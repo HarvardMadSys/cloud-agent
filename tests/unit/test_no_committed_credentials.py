@@ -24,8 +24,6 @@ import re
 import subprocess
 from pathlib import Path
 
-import pytest
-
 REPO = Path(__file__).resolve().parents[2]
 
 # Credential shapes worth failing on. Each is deliberately narrow: enough
@@ -82,10 +80,8 @@ def _tracked_files() -> list[Path]:
     ]
 
 
-@pytest.mark.parametrize("label", sorted(SECRET_SHAPES))
-def test_no_tracked_file_carries_a_credential(label: str) -> None:
-    """One case per shape, so a failure names which kind of key leaked."""
-    pattern = SECRET_SHAPES[label]
+def test_no_tracked_file_carries_a_credential() -> None:
+    """A finding names its shape, so a failure says which kind of key leaked."""
     findings: list[str] = []
 
     for path in _tracked_files():
@@ -93,18 +89,17 @@ def test_no_tracked_file_carries_a_credential(label: str) -> None:
             text = path.read_text(encoding="utf-8", errors="ignore")
         except OSError:
             continue
-        if not text:
-            continue
-        for match in pattern.finditer(text):
-            value = match.group()
-            if value in KNOWN_FIXTURES:
-                continue
-            line = text.count("\n", 0, match.start()) + 1
-            findings.append(f"{path.relative_to(REPO)}:{line} ({value[:12]}...)")
+        for label, pattern in SECRET_SHAPES.items():
+            for match in pattern.finditer(text):
+                value = match.group()
+                if value in KNOWN_FIXTURES:
+                    continue
+                line = text.count("\n", 0, match.start()) + 1
+                findings.append(f"{label}: {path.relative_to(REPO)}:{line} ({value[:12]}...)")
 
     assert not findings, (
-        f"{label} committed to the repository. Revoke it — this repository is "
-        f"public by design, so it is already published — then remove it here: "
+        "credentials committed to the repository. Revoke them — this repository is "
+        "public by design, so they are already published — then remove them here: "
         f"{findings}"
     )
 

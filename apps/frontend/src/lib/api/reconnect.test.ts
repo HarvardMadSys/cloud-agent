@@ -42,18 +42,20 @@ describe('retryAfterMs', () => {
       headers: retryAfter === undefined ? {} : { 'Retry-After': retryAfter },
     });
 
-  it.each([
-    [429, '5', 5_000],
-    [503, '5', 5_000],
-    [503, ' 12 ', 12_000],
-    [429, '0', 0],
-    [429, '3600', RETRY_AFTER_MAX_MS],
-    [429, 'soon', 0],
-    [429, undefined, 0],
-    [502, '5', 0],
-    [500, '5', 0],
-  ])('reads a %i with Retry-After %j as %i ms', (status, retryAfter, wait) => {
-    expect(retryAfterMs(answer(status, retryAfter))).toBe(wait);
+  it('reads the seconds a 429 or 503 asks for, up to the longest wait, and nothing else', () => {
+    for (const [status, retryAfter, wait] of [
+      [429, '5', 5_000],
+      [503, '5', 5_000],
+      [503, ' 12 ', 12_000],
+      [429, '0', 0],
+      [429, '3600', RETRY_AFTER_MAX_MS],
+      [429, 'soon', 0],
+      [429, undefined, 0],
+      [502, '5', 0],
+      [500, '5', 0],
+    ] as const) {
+      expect.soft(retryAfterMs(answer(status, retryAfter)), `${status} ${retryAfter}`).toBe(wait);
+    }
   });
 
   it('reads a date as the time left until it, and a date gone by as no wait', () => {

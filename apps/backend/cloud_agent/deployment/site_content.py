@@ -261,15 +261,14 @@ def _fingerprint(directory: Path) -> tuple[object, ...]:
     return tuple(marks)
 
 
-def site_content(directory: Path | None = None) -> SiteContent:
+def site_content() -> SiteContent:
     """The deployment's content, read again only when a file changed."""
     global _cached
-    directory = directory or SITE_CONTENT_DIR
-    mark = _fingerprint(directory)
+    mark = _fingerprint(SITE_CONTENT_DIR)
     with _lock:
         if _cached is not None and _cached[0] == mark:
             return _cached[1]
-    content = read_site_content(directory)
+    content = read_site_content(SITE_CONTENT_DIR)
     with _lock:
         _cached = (mark, content)
     return content

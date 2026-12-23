@@ -1,22 +1,29 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import {
+  getEnvironmentHistory,
   getEnvironmentRun,
   importEnvironmentVariables,
   previewEnvironmentImport,
+  restoreEnvironment,
   saveEnvironment,
   saveGlobalVariables,
   suggestEnvironmentScript,
   testEnvironment,
 } from '@/lib/api/environments';
-import type { EnvironmentConfig, EnvironmentRun } from '@/lib/api/environments';
+import type { EnvironmentConfig, EnvironmentRun, SavedEnvironment } from '@/lib/api/environments';
 import { setPageHidden } from '@/test/pageVisibility';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { setBrowserLocale } from '@/test/browserLocale';
 import { globalEnvironment, savedEnvironment } from '@/test/environments';
-vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
+import { held } from '@/test/heldRequest';
+vi.mock('@/components/providers', () => ({
+  useT: () => (key: string) => key,
+  useLocale: () => ({ locale: 'zh-CN' }),
+}));
 vi.mock('@/lib/api/environments', () => ({
   cancelEnvironmentRun: vi.fn(),
   getEnvironmentHistory: vi.fn(),
@@ -48,6 +55,8 @@ function open(initial: EnvironmentConfig = config, onClose = vi.fn()) {
 
 it('requires explicit Plain classification before importing a short value', async () => {
   vi.mocked(previewEnvironmentImport).mockResolvedValue({
+    revision: 1,
+    global_revision: 0,
     variables: [{ name: 'DEBUG', operation: 'add', secret: true, secret_allowed: false }],
   });
   vi.mocked(importEnvironmentVariables).mockResolvedValue({ ...config, revision: 2 });
@@ -69,7 +78,11 @@ it('requires explicit Plain classification before importing a short value', asyn
 
 it('saves a new environment before previewing an import into it', async () => {
   vi.mocked(saveEnvironment).mockResolvedValue({ ...config, id: 'created' });
-  vi.mocked(previewEnvironmentImport).mockResolvedValue({ variables: [] });
+  vi.mocked(previewEnvironmentImport).mockResolvedValue({
+    revision: 1,
+    global_revision: 0,
+    variables: [],
+  });
   open({ ...config, id: null, name: 'Fresh', revision: 0 });
   fireEvent.click(screen.getByRole('button', { name: 'environment.importEnv' }));
   expect(screen.getByText('environment.importSavesFirst')).toBeInTheDocument();
@@ -78,6 +91,48 @@ it('saves a new environment before previewing an import into it', async () => {
   await waitFor(() => expect(previewEnvironmentImport).toHaveBeenCalledWith('created', 1, 'A=1'));
   expect(saveEnvironment).toHaveBeenCalledOnce();
 });
+
+it.each([
+  ['an environment', config, ['env', 1, 5]],
+  ['the global variables', { ...globals, id: 'global', revision: 4 }, [null, 5, 5]],
+])(
+  'imports into %s once it is previewed again after the global variables changed elsewhere',
+  async (_, initial, [id, revision, globalRevision]) => {
+    const variables = [{ name: 'REGION', operation: 'add', secret: false, secret_allowed: true }];
+    const previewed = (globals: number) => ({
+      revision: initial.repo === null ? globals : 1,
+      global_revision: globals,
+      variables,
+    });
+    vi.mocked(previewEnvironmentImport)
+      .mockResolvedValueOnce(previewed(4))
+      .mockResolvedValueOnce(previewed(5));
+    vi.mocked(importEnvironmentVariables)
+      .mockRejectedValueOnce(new Error('Global variables changed; preview the import again'))
+      .mockResolvedValueOnce({ ...config, revision: 2 });
+    open(initial);
+    fireEvent.click(screen.getByRole('button', { name: 'environment.importEnv' }));
+    fireEvent.change(screen.getByLabelText('environment.dotenv'), {
+      target: { value: 'REGION=east' },
+    });
+    const preview = screen.getByRole('button', { name: 'environment.previewImport' });
+    fireEvent.click(preview);
+    fireEvent.click(await screen.findByRole('button', { name: 'environment.confirmImportOne' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('preview the import again');
+
+    fireEvent.click(preview);
+    await waitFor(() => expect(preview).toHaveAttribute('aria-disabled', 'false'));
+    fireEvent.click(screen.getByRole('button', { name: 'environment.confirmImportOne' }));
+    await waitFor(() => expect(importEnvironmentVariables).toHaveBeenCalledTimes(2));
+    expect(importEnvironmentVariables).toHaveBeenLastCalledWith(
+      id,
+      revision,
+      globalRevision,
+      'REGION=east',
+      ['REGION'],
+    );
+  },
+);
 
 it('asks before discarding unsaved changes', async () => {
   const onClose = open();
@@ -218,6 +273,41 @@ it('offers each lockfile suggestion to choose instead of reporting them as an er
   expect(screen.getByLabelText('environment.installScript')).toHaveValue('uv sync --frozen');
 });
 
+it.each([
+  ['environment.installScript', 'setup_script'],
+  ['environment.updateScript', 'update_script'],
+  ['environment.startScript', 'start_script'],
+  ['environment.verifyScript', 'verify_script'],
+])('keeps all of a script too long to save, and says so: %s', async (label, field) => {
+  vi.mocked(saveEnvironment).mockResolvedValue({ ...config, revision: 2 });
+  open();
+  fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.scripts' }));
+  const box = screen.getByLabelText(label);
+  // The browser would cut what is pasted to it, without a word.
+  expect(box).not.toHaveAttribute('maxLength');
+  fireEvent.change(box, { target: { value: 'x'.repeat(8001) } });
+  expect(box).toHaveValue('x'.repeat(8001));
+  expect(box).toBeInvalid();
+  expect(box).toHaveAccessibleDescription(/environment\.scriptTooLong/);
+
+  fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.variables' }));
+  fireEvent.click(screen.getByRole('button', { name: 'environment.save' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('environment.scriptTooLong');
+  expect(saveEnvironment).not.toHaveBeenCalled();
+  expect(screen.getByRole('tab', { name: 'environment.tab.scripts' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+
+  // The service counts characters: an emoji is one.
+  const longest = `${'x'.repeat(7999)}🚀`;
+  fireEvent.change(screen.getByLabelText(label), { target: { value: longest } });
+  expect(screen.getByLabelText(label)).toBeValid();
+  fireEvent.click(screen.getByRole('button', { name: 'environment.save' }));
+  await waitFor(() => expect(saveEnvironment).toHaveBeenCalledOnce());
+  expect(vi.mocked(saveEnvironment).mock.calls[0][0]).toMatchObject({ [field]: longest });
+});
+
 it('edits global variables without repository sections', async () => {
   vi.mocked(saveGlobalVariables).mockResolvedValue({ ...globals, id: 'global', revision: 1 });
   open(globals);
@@ -304,4 +394,153 @@ it('creates an environment for a team you administer when you choose it', async 
   );
   expect(screen.queryByLabelText('environment.owner')).toBeNull();
   expect(screen.getByText('environment.teamShared')).toBeInTheDocument();
+});
+
+it('dates a version in the app’s language, not the browser’s', async () => {
+  setBrowserLocale('de-DE');
+  const created_at = '2026-12-22T19:05:09Z';
+  vi.mocked(getEnvironmentHistory).mockResolvedValue({ versions: [{ ...config, created_at }] });
+  open();
+  fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.history' }));
+  expect(
+    await screen.findByText(new Date(created_at).toLocaleString('zh-Hans')),
+  ).toBeInTheDocument();
+  vi.restoreAllMocks();
+});
+
+describe('typing while a request is out', () => {
+  const name = () => screen.getByPlaceholderText('environment.namePlaceholder');
+  const type = (value: string) => fireEvent.change(name(), { target: { value } });
+  const press = (label: string) =>
+    fireEvent.click(screen.getByRole('button', { name: `environment.${label}` }));
+  const plain = (variable: string, value: string) => ({
+    name: variable,
+    value,
+    secret: false,
+    phase: 'both' as const,
+  });
+  const valueOf = (variable: string) => screen.queryByLabelText(`environment.value ${variable}`);
+  /** The request `press('save')` sends once the held one has answered. */
+  async function savedNext() {
+    vi.mocked(saveEnvironment).mockClear().mockResolvedValue(config);
+    expect(screen.getByText('environment.unsaved')).toBeInTheDocument();
+    press('save');
+    await waitFor(() => expect(saveEnvironment).toHaveBeenCalledOnce());
+    return vi.mocked(saveEnvironment).mock.calls[0][0];
+  }
+
+  it('keeps the text over a save, and saves it as the next version', async () => {
+    const answer = held<SavedEnvironment>();
+    vi.mocked(saveEnvironment).mockReturnValueOnce(answer.promise);
+    open({ ...config, id: null, revision: 0 });
+    type('First');
+    press('save');
+    type('First and more');
+    await answer.answer({ ...config, name: 'First', id: 'created', revision: 1 });
+    expect(name()).toHaveValue('First and more');
+    expect(await savedNext()).toMatchObject({ id: 'created', revision: 1, name: 'First and more' });
+  });
+
+  it('edits the variables as they were saved', async () => {
+    const answer = held<SavedEnvironment>();
+    vi.mocked(saveEnvironment).mockReturnValueOnce(answer.promise);
+    open({ ...config, variables: [plain('KEPT', '1'), plain('CHANGED', '1')] });
+    press('addVariable');
+    fireEvent.change(screen.getByLabelText('environment.variableName'), {
+      target: { value: 'ADDED' },
+    });
+    fireEvent.change(valueOf('ADDED')!, { target: { value: 'secret value' } });
+    press('save');
+    fireEvent.change(valueOf('CHANGED')!, { target: { value: '2' } });
+    fireEvent.click(screen.getAllByRole('button', { name: 'environment.removeVariable' }).at(-1)!);
+    await answer.answer({
+      ...config,
+      revision: 2,
+      variables: [
+        plain('KEPT', '1'),
+        plain('CHANGED', '1'),
+        { ...plain('ADDED', ''), secret: true },
+      ],
+    });
+    expect(valueOf('CHANGED')).toHaveValue('2');
+    expect(valueOf('ADDED')).toBeNull();
+    // The row dropped from the form is a saved variable by now.
+    expect((await savedNext()).variables).toMatchObject([
+      { name: 'KEPT', operation: 'keep' },
+      { name: 'CHANGED', operation: 'replace', value: '2' },
+      { name: 'ADDED', operation: 'remove', original_name: 'ADDED' },
+    ]);
+  });
+
+  it('keeps a value typed back to what it was before the save', async () => {
+    const answer = held<SavedEnvironment>();
+    vi.mocked(saveEnvironment).mockReturnValueOnce(answer.promise);
+    open({ ...config, variables: [plain('MODE', 'old')] });
+    fireEvent.change(valueOf('MODE')!, { target: { value: 'new' } });
+    press('save');
+    fireEvent.change(valueOf('MODE')!, { target: { value: 'old' } });
+    await answer.answer({ ...config, revision: 2, variables: [plain('MODE', 'new')] });
+    expect(valueOf('MODE')).toHaveValue('old');
+    expect((await savedNext()).variables).toMatchObject([
+      { name: 'MODE', operation: 'replace', value: 'old' },
+    ]);
+  });
+
+  it('keeps the text over the save before a test, which runs the saved version', async () => {
+    const answer = held<SavedEnvironment>();
+    vi.mocked(saveEnvironment).mockReturnValueOnce(answer.promise);
+    vi.mocked(testEnvironment).mockReturnValue(new Promise(() => {}));
+    open();
+    type('First');
+    press('saveAndTest');
+    type('First and more');
+    await answer.answer({ ...config, name: 'First', revision: 2 });
+    expect(testEnvironment).toHaveBeenCalledWith('env', 2, 0);
+    expect(name()).toHaveValue('First and more');
+    expect(screen.getByText('environment.unsaved')).toBeInTheDocument();
+  });
+
+  it('keeps the text over an import, beside the variables it adds', async () => {
+    const answer = held<SavedEnvironment>();
+    vi.mocked(previewEnvironmentImport).mockResolvedValue({
+      revision: 1,
+      global_revision: 0,
+      variables: [{ name: 'DEBUG', operation: 'add', secret: false, secret_allowed: true }],
+    });
+    vi.mocked(importEnvironmentVariables).mockReturnValue(answer.promise);
+    open();
+    press('importEnv');
+    fireEvent.change(screen.getByLabelText('environment.dotenv'), { target: { value: 'DEBUG=1' } });
+    press('previewImport');
+    fireEvent.click(await screen.findByRole('button', { name: 'environment.confirmImportOne' }));
+    await waitFor(() => expect(importEnvironmentVariables).toHaveBeenCalledOnce());
+    type('Renamed');
+    await answer.answer({ ...config, revision: 2, variables: [plain('DEBUG', '1')] });
+    expect(name()).toHaveValue('Renamed');
+    expect(valueOf('DEBUG')).toHaveValue('1');
+    expect(await savedNext()).toMatchObject({ revision: 2, name: 'Renamed' });
+  });
+
+  it('keeps the text over a restore, beside the rest of the restored version', async () => {
+    const answer = held<SavedEnvironment>();
+    vi.mocked(getEnvironmentHistory).mockResolvedValue({
+      versions: [{ ...config, revision: 0, setup_script: 'npm ci' }],
+    });
+    vi.mocked(restoreEnvironment).mockReturnValueOnce(answer.promise);
+    open({ ...config, variables: [plain('LATER', '1')] });
+    fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.history' }));
+    const restore = await screen.findByRole('button', { name: 'environment.restore' });
+    restore.closest('details')!.open = true;
+    fireEvent.click(restore);
+    press('confirmRestore');
+    type('Renamed');
+    await answer.answer({ ...config, revision: 2, setup_script: 'npm ci' });
+    expect(name()).toHaveValue('Renamed');
+    expect(await savedNext()).toMatchObject({
+      revision: 2,
+      name: 'Renamed',
+      setup_script: 'npm ci',
+      variables: [],
+    });
+  });
 });

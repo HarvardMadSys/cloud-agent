@@ -14,7 +14,6 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519, rsa, x25519
 from tests.servers.test_admin_compute import ADMIN, compute_api as compute_api
 
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import (
     ComputeProviderRegistry,
     build_registry,
@@ -28,9 +27,7 @@ KEYS = "/admin/agent/compute-connections"
 def _with_ssh_keys(app) -> None:
     """Add the real SSH key entry beside the fixture's CloudLab one."""
     commands = app.state.compute_commands
-    ssh = build_registry(ComputeConfiguration(), resolver=AsyncMock(), transport=AsyncMock()).get(
-        "existing_ssh"
-    )
+    ssh = build_registry(resolver=AsyncMock(), transport=AsyncMock()).get("existing_ssh")
     commands.registry = ComputeProviderRegistry([*commands.registry.entries.values(), ssh])
 
 

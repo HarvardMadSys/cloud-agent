@@ -40,9 +40,10 @@ const OTHER_CHOICES = [
   // Filters of a list, as chips that wrap.
   'app/(agents)/admin/users/Toolbar.tsx',
   'components/features/agents/context/FilterChip.tsx',
-  'components/features/agents/context/commands/CommandExecutions.tsx',
   // The programs a run called, of which one can narrow the list.
   'components/features/agents/context/commands/CommandExecutionsRail.tsx',
+  // Requests ranked by size, any of which can be the one shown.
+  'components/features/agents/context/dashboard/LargestJumps.tsx',
   // A run's executions, as many as there are, each with its status.
   'components/features/agents/job-detail/JobTranscript.tsx',
   // Servers as cards, none of them chosen at first.
@@ -51,7 +52,7 @@ const OTHER_CHOICES = [
   'components/features/landing/LandingDemo.tsx',
   'components/features/landing/ProductWindow.tsx',
   // Days of a calendar, of which one can be picked.
-  'components/features/settings/ContextActivityHeatmap.tsx',
+  'components/features/usage/ContextActivityHeatmap.tsx',
 ];
 
 function sources(folder: string): string[] {

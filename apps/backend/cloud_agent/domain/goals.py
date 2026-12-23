@@ -5,6 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+from cloud_agent_shared.storable_text import storable_json, storable_text
+
+#: The longest refusal detail its column takes.
+_MAX_DETAIL_CHARS = 500
+
 #: Why an ``active`` goal stopped continuing by itself. ``fork`` is recorded on the child: a fork
 #: copies an objective without inheriting the authority to run it. ``round_limit`` applies only when
 #: the owner stated a bound; resuming releases it.
@@ -20,7 +25,6 @@ GoalPauseReason = Literal[
     "runtime_unsupported",
     "context_lost",
     "access_denied",
-    "quota_unavailable",
     "scheduling_failed",
     "archived",
 ]
@@ -72,14 +76,23 @@ class GoalReportEnvelope:
     def from_parsed(
         cls, parsed: ParsedGoalReport, *, source_digest: str | None
     ) -> GoalReportEnvelope:
-        """The envelope for one parsed final message."""
+        """The envelope for one parsed final message.
+
+        The report's JSON escapes can spell characters Postgres does not keep, and a
+        refusal's detail quotes a field name of any length. Either would fail the write
+        that ends the turn, on every retry.
+        """
         report = parsed.report
         return cls(
             parse_result=parsed.result,
             outcome=report.outcome if report is not None else None,
-            reason=report.reason if report is not None else None,
-            evidence=list(report.evidence) if report is not None else None,
-            detail=parsed.detail,
+            reason=storable_text(report.reason) if report is not None else None,
+            evidence=storable_json(list(report.evidence)) if report is not None else None,
+            detail=(
+                storable_text(parsed.detail)[:_MAX_DETAIL_CHARS]
+                if parsed.detail is not None
+                else None
+            ),
             source_digest=source_digest,
         )
 

@@ -1,4 +1,4 @@
-"""The Usage settings page: an owner's containers, their past use, and model usage.
+"""The Usage page: an owner's containers, their past use, and model usage.
 
 Model usage is the admin Usage aggregation selected for this owner's runs.
 """
@@ -31,7 +31,13 @@ from cloud_agent.usage.owner_usage import (
     OwnerTokenUsage,
 )
 from cloud_agent.usage.usage_batches import owner_usage
-from cloud_agent.usage.usage_range import RangePreset, UsageRange, buckets, resolve_range
+from cloud_agent.usage.usage_range import (
+    RangePreset,
+    UsageRange,
+    bucket_key,
+    buckets,
+    resolve_range,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.ports import OwnerUsageQueries
@@ -129,6 +135,10 @@ async def read_owner_resources(
         user["user_id"], buckets=buckets(resolved.since, resolved.until, resolved.bucket)
     )
     history.period = resolved
+    # Named as the token history names them, also a first week or month that the range begins
+    # inside: the Usage page joins the two histories by date.
+    for day in history.days:
+        day.date = bucket_key(day.since, resolved.bucket)
     return history
 
 

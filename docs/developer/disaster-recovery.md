@@ -87,8 +87,8 @@ issues or CI logs.
    admissions and admin configuration changes, drain the hosts and wait for
    active attempts to finish. Note which hosts were already draining or
    disabled.
-2. Stop the main API and MCP listener, which also stops compute reconciliation
-   and background writers. Stop the retained sandbox containers and each host
+2. Stop the main API and the MCP, model and GitHub relays, which also stops
+   compute reconciliation and background writers. Stop the retained sandbox containers and each host
    stack, then `docker.socket`, Docker and containerd. No source host may write
    while its set is captured.
 3. With the listeners stopped, take a full database dump from the control-plane
@@ -111,8 +111,8 @@ issues or CI logs.
    warning. Capture the configuration and the stopped host storage into the same
    set with your encrypted backup tooling, transfer it off-node, record hashes,
    and check that the archive and dump are readable.
-4. Start the daemons and both listeners, then the host stacks, and run the host
-   checks; their live probes need the API and MCP listener. Verify identity,
+4. Start the daemons, the API and the relays, then the host stacks, and run the host
+   checks; their live probes need the API and the MCP relay. Verify identity,
    sandbox manager access and readiness, restore only the drain states you
    changed, and reopen admissions. A failed backup never justifies deleting or
    replacing the source state.

@@ -1,13 +1,13 @@
 'use client';
 
-import { getMeasurementWriterStatus } from '@/lib/api/adminMeasurements';
-
+import { useAdminView } from '../adminKept';
+import { measurementWriter } from '../reads/measurements';
 import { number } from '../shared';
 import { useAdminRead } from './useAdminRead';
 
 /** Nothing is shown for a healthy writer. The counters are this replica's, not the fleet's. */
 export function WriterLoss({ onDenied, refreshKey }: { onDenied: () => void; refreshKey: number }) {
-  const { data } = useAdminRead(getMeasurementWriterStatus, refreshKey, onDenied);
+  const { data } = useAdminRead(useAdminView(measurementWriter), refreshKey, onDenied);
   if (!data) return null;
   const counts = data.counts;
   const parts: [string, number][] = [

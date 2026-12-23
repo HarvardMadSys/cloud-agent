@@ -74,6 +74,13 @@ class ConversationQueries(Protocol):
         """
         ...
 
+    async def job_thread_id(self, job_id: str) -> str | None:
+        """The conversation a job belongs to, deleted or not; ``None`` for no such job.
+
+        No ownership check: its callers are workers, whose lease the write they make next checks.
+        """
+        ...
+
     async def at_running_turn_cap(
         self, *, user_id: str, default_cap: int, except_job_id: str | None = None
     ) -> bool:
@@ -83,6 +90,16 @@ class ConversationQueries(Protocol):
         the deployment's, ``0`` for no limit. Turns asked to stop count until
         they end. ``except_job_id`` leaves one turn out; an id that is not this
         owner's changes nothing.
+        """
+        ...
+
+    async def last_release_reason(
+        self, *, job_id: str, user_id: str, max_age_s: float
+    ) -> str | None:
+        """Why this owner's turn was handed back, if that was at most ``max_age_s`` ago.
+
+        This is about the last attempt that ended, also while a host tries the turn again.
+        ``None`` if it was not handed back, for a turn that has ended, and for another owner's.
         """
         ...
 

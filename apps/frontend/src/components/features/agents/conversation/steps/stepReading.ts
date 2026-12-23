@@ -485,13 +485,6 @@ function editsResult(calls: readonly ToolUseEvent[], t: Translator): string | un
   return made === 0 ? label : `${count(made, 'edits', t)} · ${label}`;
 }
 
-function editsTitle(calls: readonly ToolUseEvent[], titles: string[], t: Translator): string {
-  // A file made and then edited in one row was made by it.
-  if (new Set(titles).size === 1 || madeFile(calls[0])) return titles[0];
-  const path = pathOf(asParsedRecord(calls[0].input));
-  return path ? oneLine(fileTitle('edit', [path], t), TITLE_CHARS) : titles[0];
-}
-
 /** `calls` is one call, or neighbouring edits of one file. */
 export function readStep(calls: readonly ToolUseEvent[], t: Translator): StepReading {
   const first = readOne(calls[0], t);
@@ -500,11 +493,7 @@ export function readStep(calls: readonly ToolUseEvent[], t: Translator): StepRea
   const result = editsResult(calls, t);
   const durations = steps.flatMap(({ durationMs }) => durationMs ?? []);
   return {
-    title: editsTitle(
-      calls,
-      steps.map(({ title }) => title),
-      t,
-    ),
+    title: first.title,
     ...(result ? { result: oneLine(result, RESULT_CHARS) } : {}),
     failed: steps.some(({ failed }) => failed),
     running: steps.some(({ running }) => running),

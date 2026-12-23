@@ -11,6 +11,8 @@ MID_TURN_INPUT_CAPABILITY_PREFIX = "mid-turn-input-v1:"
 #: A binding to a tool the platform serves, not a connection the owner made. A
 #: host with no MCP relay runs the turn without these.
 PLATFORM_MCP_SERVER_PREFIX = ":platform:"
+#: Why a host hands a turn back while its disk has no room for the chat's final archive.
+DISK_FULL_RELEASE_REASON = "sandbox_disk_full"
 #: An MCP credential of a chat's resident process, which the relay resolves to
 #: whichever of the chat's turns is running. The relay opens for no other.
 RESIDENCY_MCP_CREDENTIAL_PREFIX = "amr."
@@ -109,7 +111,7 @@ SHARED_SANDBOX_RUNTIME_PINS = {
 FORK_HELPER = "claude-session-fork"
 SHARED_SANDBOX_HELPER_PINS = {
     "claude-agent-sdk": "0.2.148",
-    FORK_HELPER: "2",
+    FORK_HELPER: "3",
     "http-agent-live-bridge": "5",
     "guest-observer": "2",
     "member-window": "2",

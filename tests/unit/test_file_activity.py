@@ -81,9 +81,8 @@ def op(
     )
 
 
-@pytest.mark.parametrize(
-    ("tool", "kind", "action"),
-    [
+def test_classification_reads_exact_recorded_tool_names():
+    expected = [
         ("Read", "read", "read"),
         ("mcp__files__read", "read", "read"),
         ("Write", "write", "write"),
@@ -91,10 +90,8 @@ def op(
         ("apply_patch", "edit", "apply_patch"),
         ("Grep", "search", "search"),
         ("view_image", "image", "image"),
-    ],
-)
-def test_classification_reads_exact_recorded_tool_names(tool, kind, action):
-    assert classify(tool) == (kind, action)
+    ]
+    assert [(tool, *classify(tool)) for tool, _kind, _action in expected] == expected
 
 
 @pytest.mark.parametrize(

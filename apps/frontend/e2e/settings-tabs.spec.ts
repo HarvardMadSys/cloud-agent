@@ -18,9 +18,6 @@ const AHEAD = [
   '/agent/ssh-servers',
   '/agent/environments',
   '/agent/teams/team-1/members',
-  '/agent/usage/containers',
-  '/agent/usage/tokens',
-  '/agent/usage/resources',
   '/agent/integrations',
 ];
 
@@ -54,21 +51,18 @@ const content = (page: Page) =>
       ),
     );
 
-/** In the first list of the Usage page. */
-const USAGE_AHEAD = 'Fixture task 1';
-
 test.afterEach(noUnknownCalls);
 
 test('each settings page opens with its content, before it has ever been visited', async ({
   page,
 }) => {
   const reads = await openSettings(page);
-  // The context insights are the one part not read ahead: they stand below what Usage opens on.
-  expect(reads.asked).not.toContain('/agent/usage/context');
+  // Usage is not one of them; its reads go with the account menu (`usage.spec.ts`).
+  expect(reads.asked.filter((path) => path.startsWith('/agent/usage/'))).toEqual([]);
   reads.hold();
   for (const { name, answered } of SETTINGS_TABS) {
     await open(page, name);
-    await expect.poll(() => content(page)).toContain(name === 'Usage' ? USAGE_AHEAD : answered);
+    await expect.poll(() => content(page)).toContain(answered);
   }
 });
 

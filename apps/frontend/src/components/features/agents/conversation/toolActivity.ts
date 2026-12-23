@@ -182,7 +182,7 @@ export type ToolActivityTitle =
  * records the server beside it. No MCP tool is the runtime's task list or delegation, whatever its
  * name.
  */
-function isMcpCall(toolName: string, mcpServer?: string): boolean {
+export function isMcpCall(toolName: string, mcpServer?: string): boolean {
   return toolName.startsWith('mcp__') || Boolean(mcpServer);
 }
 
@@ -192,13 +192,9 @@ export function parseToolActivity(
   value: unknown,
   mcpServer?: string,
 ): ToolActivity | null {
+  if (isMcpCall(toolName, mcpServer)) return null;
   const key = toolKey(toolName);
   const input = record(value);
-  if (
-    isMcpCall(toolName, mcpServer) &&
-    (['tasks', 'plan'].includes(key) || Object.hasOwn(DELEGATION_TITLES, key))
-  )
-    return null;
   if (['tasks', 'plan'].includes(key) && !Array.isArray(input.tasks ?? input.plan ?? input.todos))
     return null;
   if (['todowrite', 'update_plan', 'write_todos', 'tasks', 'plan'].includes(key)) {

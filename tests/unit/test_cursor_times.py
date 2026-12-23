@@ -41,7 +41,6 @@ def _notifications(cursor: str, _scope: str) -> object:
     return decode_notification_cursor(cursor, user_id="owner", limit=50)
 
 
-@pytest.mark.parametrize("time", ["0001-01-01T00:00:00+05:00", "9999-12-31T23:00:00-05:00"])
 @pytest.mark.parametrize(
     ("decode", "fields", "name"),
     [
@@ -66,7 +65,7 @@ def _notifications(cursor: str, _scope: str) -> object:
     ],
 )
 def test_a_time_utc_cannot_hold_makes_a_bad_cursor(
-    decode: Callable[[str, str], object], fields: dict[str, Any], name: str, time: str
+    decode: Callable[[str, str], object], fields: dict[str, Any], name: str
 ) -> None:
     scope = notification_scope("owner", 50)
 
@@ -74,8 +73,9 @@ def test_a_time_utc_cannot_hold_makes_a_bad_cursor(
         return base64.urlsafe_b64encode(json.dumps({"scope": scope, **values}).encode()).decode()
 
     assert decode(cursor(fields), scope) is not None
-    with pytest.raises(ValueError, match=r"^Invalid"):
-        decode(cursor({**fields, name: time}), scope)
+    for time in ("0001-01-01T00:00:00+05:00", "9999-12-31T23:00:00-05:00"):
+        with pytest.raises(ValueError, match=r"^Invalid"):
+            decode(cursor({**fields, name: time}), scope)
 
 
 @pytest.mark.parametrize(

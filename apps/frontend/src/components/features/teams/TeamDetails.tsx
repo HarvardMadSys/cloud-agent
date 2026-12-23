@@ -50,6 +50,21 @@ interface Details {
 }
 const UNREAD: Details = { members: null, requests: [], invitations: [] };
 
+interface CreatedLink {
+  invitationId: string;
+  url: string;
+}
+
+/**
+ * The new link while it can still be used: not once its invitation is revoked, used or expired. An
+ * invitation missing from the list was created after the list was read.
+ */
+function workingLink(created: CreatedLink | null, invitations: TeamInvitation[]): string | null {
+  if (!created) return null;
+  const invitation = invitations.find(({ id }) => id === created.invitationId);
+  return !invitation || invitation.status === 'open' ? created.url : null;
+}
+
 type MemberAction = 'remove' | 'transfer' | 'promote' | 'demote';
 
 type Confirming = { kind: MemberAction; userId: string } | { kind: 'leave' | 'delete' } | null;
@@ -74,7 +89,8 @@ export function TeamDetails({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<Confirming>(null);
-  const [link, setLink] = useState<string | null>(null);
+  const [newLink, setNewLink] = useState<CreatedLink | null>(null);
+  const link = workingLink(newLink, invitations);
   const [linkLost, setLinkLost] = useState(false);
   const inviteKey = useRef(newRequestKey());
 
@@ -160,7 +176,7 @@ export function TeamDetails({
       ) : null}
 
       <SettingsSection title={t('teams.members.title')} className={error ? '!mt-4' : '!mt-0'}>
-        <SettingsGroup as="ul">
+        <SettingsGroup as="ul" rows={members.map((member) => member.user_id)}>
           {members.map((member) => {
             const name = nameOf(member);
             // The owner changes roles and hands the team over; an admin only removes ordinary
@@ -249,7 +265,7 @@ export function TeamDetails({
 
       {manager ? (
         <SettingsSection title={t('teams.requests.title')}>
-          <SettingsGroup as="ul">
+          <SettingsGroup as="ul" rows={requests.map((request) => request.id)}>
             {requests.length === 0 ? (
               <SettingsRow as="li" description={t('teams.requests.empty')} />
             ) : (
@@ -293,12 +309,16 @@ export function TeamDetails({
               disabled={busy}
               onClick={() =>
                 run(async () => {
-                  setLink(null);
+                  setNewLink(null);
                   setLinkLost(false);
                   const created = await createInvitation(team.id, inviteKey.current);
                   inviteKey.current = newRequestKey();
-                  if (created.token) setLink(invitationLink(created.token));
-                  else setLinkLost(true);
+                  if (created.token) {
+                    setNewLink({
+                      invitationId: created.invitation.id,
+                      url: invitationLink(created.token),
+                    });
+                  } else setLinkLost(true);
                 })
               }
             >
@@ -306,8 +326,11 @@ export function TeamDetails({
             </button>
           }
         >
-          <SettingsGroup as="ul">
-            {link ? <NewLink link={link} onDone={() => setLink(null)} /> : null}
+          <SettingsGroup
+            as="ul"
+            rows={[...(link ? ['link'] : []), ...invitations.map((invitation) => invitation.id)]}
+          >
+            {link ? <NewLink link={link} onDone={() => setNewLink(null)} /> : null}
             <InvitationList
               invitations={invitations}
               busy={busy}

@@ -4,14 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent.logging_utils import get_logger
 from cloud_agent.storage._sql.rows import load_json as _load_json
 
 if TYPE_CHECKING:
     import asyncpg
-
-
-logger = get_logger(__package__)
 
 
 class McpRepositoryBase:
@@ -30,10 +26,6 @@ class McpRepositoryBase:
         "request_timeout_s, refresh_generation, refresh_lease_expires_at, "
         "created_at, updated_at, deleted_at"
     )
-
-    #: Every way a held call expires, in one assignment. The arguments were kept only for the
-    #: owner's decision, so they go with it; a settled call keeps its own as the record.
-    _EXPIRED = "status = 'expired', arguments_ciphertext = NULL"
 
     @staticmethod
     async def _lock_connection(conn: Any, connection_id: int) -> bool:

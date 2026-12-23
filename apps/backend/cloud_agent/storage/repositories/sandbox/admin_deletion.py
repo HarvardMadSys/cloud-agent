@@ -270,44 +270,15 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 or group["state"] == GroupState.COLD
             ):
                 return "stale"
-            resumable_failed = (
-                group["deletion_state"] == "failed"
-                and group["deletion_request_id"] is not None
-                and group["deletion_archive_key"] is not None
-            )
-            if group["deletion_state"] in {"pending", "archived"} or resumable_failed:
-                if not resumable_failed and group["deletion_retry_exhausted_at"] is None:
-                    return "accepted"
-                state = str(group["deletion_state"])
-                request_id = str(group["deletion_request_id"])
-                resumed_state = (
-                    "archived" if group["deletion_archive_key"] is not None else "pending"
-                )
-                await self._record_trajectory_event(
+            if group["deletion_state"] in {"pending", "archived"}:
+                return await self._request_open_deletion(
                     conn,
                     group=group,
-                    event_type="deletion_retry_resumed",
-                    source=source,
-                    actor_id=actor_id,
-                    from_state=state,
-                    to_state=resumed_state,
-                    details={"request_id": request_id},
-                )
-                await conn.execute(
-                    RESUME_ADMIN_DELETION_SQL,
-                    sandbox_id,
-                    resumed_state,
-                )
-                await self._audit_admin_deletion(
-                    conn,
-                    group=group,
-                    request_id=request_id,
-                    action="agent.sandbox.delete.retry_resumed",
+                    discard=discard,
                     actor_id=actor_id,
                     admin_ip=admin_ip,
-                    archive_key=group["deletion_archive_key"],
+                    source=source,
                 )
-                return "accepted"
             if group["deletion_state"] == "deleted":
                 return "accepted"
             forced_stopped_recovery = (
@@ -353,6 +324,63 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 sandbox_manager_confirmed_stopped=forced_stopped_recovery,
                 confirmed_docker_status=confirmed_docker_status,
             )
+        return "accepted"
+
+    async def _request_open_deletion(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        group: Any,
+        discard: bool,
+        actor_id: str,
+        admin_ip: str,
+        source: str,
+    ) -> str:
+        """Resume a request whose retries stopped, or give up the archive it has yet to store.
+
+        A discard keeps the request's id, under which the host holds the sandbox and what it packed.
+        """
+        state = str(group["deletion_state"])
+        request_id = str(group["deletion_request_id"])
+        exhausted = group["deletion_retry_exhausted_at"] is not None
+        if group["deletion_discard"] and not discard and not exhausted:
+            return "discarding"
+        gives_up_archive = discard and state == "pending" and not group["deletion_discard"]
+        if not gives_up_archive and not exhausted:
+            return "accepted"
+        if gives_up_archive:
+            if await conn.fetchval(
+                "SELECT $1::timestamptz > clock_timestamp()", group["deletion_claim_expires_at"]
+            ):
+                return "archiving"
+            if not exhausted:
+                await self._report_deletion_result(
+                    conn, request_id=request_id, outcome="cancelled", reported_by=actor_id
+                )
+        await self._record_trajectory_event(
+            conn,
+            group=group,
+            event_type="admin_delete_requested" if gives_up_archive else "deletion_retry_resumed",
+            source=source,
+            actor_id=actor_id,
+            from_state=state,
+            to_state=state,
+            details={"request_id": request_id} | ({"discard": True} if gives_up_archive else {}),
+        )
+        await conn.execute(RESUME_ADMIN_DELETION_SQL, group["id"], gives_up_archive)
+        await self._audit_admin_deletion(
+            conn,
+            group=group,
+            request_id=request_id,
+            action=(
+                "agent.sandbox.delete.requested"
+                if gives_up_archive
+                else "agent.sandbox.delete.retry_resumed"
+            ),
+            actor_id=actor_id,
+            admin_ip=admin_ip,
+            archive_key=group["deletion_archive_key"],
+        )
         return "accepted"
 
     async def _discard_cold_group(
@@ -448,7 +476,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
 
     @override
     async def claim_due_admin_sandbox_deletion(
-        self, *, ttl_seconds: float
+        self, *, ttl_seconds: float, packing: bool | None = None
     ) -> dict[str, Any] | None:
         if ttl_seconds <= 0:
             raise ValueError("deletion claim TTL must be positive")
@@ -501,6 +529,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 ttl_seconds,
                 DELETION_RETRY_MAX_ATTEMPTS,
                 DELETION_RETRY_WINDOW_SECONDS,
+                packing,
             )
             if row is None:
                 return None
@@ -614,20 +643,14 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         self,
         *,
         correlation_id: str,
-        outcome: str,
-        failure_code: str | None = None,
-        sandbox_manager_status: int | None = None,
-        retry_class: str | None = None,
-        retry_scheduled: bool | None = None,
-        cleanup_outcome: str = "not_required",
+        failure_code: str,
+        sandbox_manager_status: int | None,
+        retry_class: str,
+        cleanup_outcome: str,
     ) -> bool:
-        if outcome not in {"retrying", "succeeded", "failed", "lease_expired"}:
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", failure_code):
             return False
-        if failure_code is not None and not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", failure_code):
-            return False
-        if retry_class not in {None, "transient", "permanent", "operator_action"}:
-            return False
-        if (failure_code is None) != (retry_class is None):
+        if retry_class not in {"transient", "permanent", "operator_action"}:
             return False
         if sandbox_manager_status is not None and not 100 <= sandbox_manager_status <= 599:
             sandbox_manager_status = None
@@ -638,11 +661,10 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 return await _write_attempt_result(
                     conn,
                     correlation_id=correlation_id,
-                    outcome=outcome,
+                    outcome="lease_expired",
                     failure_code=failure_code,
                     sandbox_manager_status=sandbox_manager_status,
                     retry_class=retry_class,
-                    retry_scheduled=retry_scheduled,
                     cleanup_outcome=cleanup_outcome,
                 )
         except Exception:
@@ -665,6 +687,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         sha256: str,
         size_bytes: int,
         archive_version_id: str | None = None,
+        composite_sha256: str | None = None,
     ) -> bool:
         if not archive_key.startswith("s3://") or not re.fullmatch(r"[0-9a-f]{64}", sha256):
             raise ValueError("verified archive requires an S3 location and SHA256 digest")
@@ -684,6 +707,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                     and group["deletion_sha256"] == sha256
                     and group["deletion_size_bytes"] == size_bytes
                     and group["deletion_archive_version_id"] == archive_version_id
+                    and group["deletion_composite_sha256"] == composite_sha256
                 )
             if group["deletion_state"] != "pending":
                 return False
@@ -710,6 +734,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 sha256,
                 size_bytes,
                 archive_version_id,
+                composite_sha256,
             )
         return True
 

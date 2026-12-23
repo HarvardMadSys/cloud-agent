@@ -108,7 +108,8 @@ describe('SubagentPane', () => {
     geometry.height = 500;
     rerender(<Pane agent={subagent(replied)} />);
     expect(screen.getByText('No dead code found.')).toBeInTheDocument();
-    expect(geometry.top).toBe(500);
+    // The end: the content's height less the 100px that show.
+    expect(geometry.top).toBe(400);
   });
 
   it('leaves a reader who scrolled up where they are when the reply arrives', () => {
@@ -150,5 +151,39 @@ describe('SubagentPane', () => {
     expect(line()).toHaveTextContent(/^1 step$/);
     // One main conversation, one region that reads out: not here.
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('shows how long a subagent took, and never how long its launch took', () => {
+    const { rerender } = render(<Pane agent={subagent({ ...replied, durationMs: 42_000 })} />);
+    expect(screen.getByText('42s')).toBeInTheDocument();
+
+    const background: Partial<ToolUse> = {
+      input: { description: 'Scan the repository', run_in_background: true },
+      resultState: 'received',
+      output: ['Async agent launched successfully.'],
+      structuredOutput: { status: 'async_launched', agentId: 'a0bc416394' },
+      durationMs: 237,
+    };
+    rerender(<Pane agent={subagent(background)} />);
+    expect(screen.queryByText('237ms')).toBeNull();
+    rerender(
+      <Pane
+        agent={subagent({ ...background, backgroundEnd: 'completed', backgroundMs: 76_000 })}
+      />,
+    );
+    expect(screen.getByText('1m 16s')).toBeInTheDocument();
+
+    // Codex records no end of its own for the agent it started.
+    rerender(
+      <Pane
+        agent={subagent({
+          tool: 'spawn_agent',
+          resultState: 'received',
+          output: ['{"agent_id":"be"}'],
+          durationMs: 237,
+        })}
+      />,
+    );
+    expect(screen.queryByText('237ms')).toBeNull();
   });
 });

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 
 import pytest
 from tests.support.file_activity import OTHER, OWNER, conversation
 
+from cloud_agent.file_activity.scan import scan_operations
 from cloud_agent.storage.repositories.file_activity import PostgresFileActivityQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -755,6 +757,45 @@ async def test_a_read_blocked_on_the_pool_is_cancelled_and_a_later_read_works(
         assert small.get_size() == small.get_idle_size()
     finally:
         await small.close()
+
+
+@pytest.mark.parametrize("read", ["files", "operations"])
+async def test_the_rows_are_reduced_off_the_loop_after_the_connection_is_released(
+    ledger_db, ledger_store, monkeypatch, read
+):
+    [job] = await conversation(ledger_db, ledger_store, "fa_thread_off")
+    await events(
+        ledger_db,
+        job,
+        [("lifecycle", {"phase": "started", "cwd": "/w"}), call("Read", "r1", file_path="a.py")],
+    )
+    queries = ledger_store.file_activity_queries
+    seen: list[tuple[bool, bool]] = []
+    refuse = False
+
+    def observed(rows):
+        idle = ledger_db.get_idle_size() == ledger_db.get_size()
+        seen.append((threading.current_thread() is threading.main_thread(), idle))
+        if refuse:
+            raise ValueError("refused")
+        return scan_operations(rows)
+
+    monkeypatch.setattr("cloud_agent.storage._sql.file_activity.scan_operations", observed)
+
+    async def answer():
+        if read == "files":
+            return await _view(ledger_store, job)
+        return await queries.file_operations(
+            job_id=job, user_id=OWNER, path="/w/a.py", cursor=None, limit=5
+        )
+
+    result = await answer()
+    assert (result.totals.files if read == "files" else result.total) == 1
+    assert seen == [(False, True)], "scanned on the event loop, or while holding a connection"
+    # The route answers a ValueError with a 422, so it must arrive as one.
+    refuse = True
+    with pytest.raises(ValueError, match="refused"):
+        await answer()
 
 
 async def test_a_text_block_with_escaped_quotes_before_a_big_image_counts(ledger_db, ledger_store):

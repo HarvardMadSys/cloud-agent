@@ -31,7 +31,6 @@ export function useFollowUpState({
   // What to say when `/goal` was typed with nothing after it.
   const [goalHint, setGoalHint] = useState<string | null>(null);
   const followUpBox = useRef<HTMLTextAreaElement | null>(null);
-  const [readingFiles, setReadingFiles] = useState(false);
   // Follow-ups append to the thread's latest turn, even from an older URL, and inherit what they
   // omit from it.
   const parentTurn = laterTurn(threadJobs, job.turnNo);
@@ -63,8 +62,6 @@ export function useFollowUpState({
     goalHint,
     setGoalHint,
     followUpBox,
-    readingFiles,
-    setReadingFiles,
     settings,
     attachments,
     mcp,

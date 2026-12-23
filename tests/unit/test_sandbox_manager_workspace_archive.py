@@ -144,7 +144,7 @@ async def test_a_workspace_over_the_download_limit_is_refused_whole():
     assert refused.status_code == 413
     assert (
         refused.json()["detail"]
-        == "The workspace is larger than this server's 3 MiB download limit."
+        == "The workspace, including its Git data, is larger than this server's 3 MiB download limit."
     )
     assert limits == [3 * 1024 * 1024]
     assert ("operation_closed", "athr_source", "operation-token") in supervisor.calls

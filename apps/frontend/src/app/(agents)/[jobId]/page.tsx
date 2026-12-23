@@ -19,7 +19,7 @@ import { TaskOpeningView } from '@/components/features/agents/job-detail/TaskOpe
 import { useShownTaskOpening, type TaskOpening } from '@/components/features/agents/taskOpening';
 import { isUnknownTaskAddress } from '@/components/features/agents/taskAddress';
 import { useAgentJob } from '@/components/features/agents/useAgentJob';
-import { useSkeleton } from '@/lib/useSkeleton';
+import { TASK_SKELETON_DELAY_MS, useSkeleton } from '@/lib/useSkeleton';
 import { ScreenMessage } from '@/components/ui/ScreenMessage';
 import { PageNotFound } from '@/components/PageNotFound';
 
@@ -48,7 +48,7 @@ function useTaskOutline(jobId: string, opening: TaskOpening | null, loading: boo
   // one load, so the turn it opened on goes on naming it.
   const task = useRef(jobId);
   if (opening) task.current = opening.jobId;
-  const { phase, carried } = useSkeleton(loading, task.current);
+  const { phase, carried } = useSkeleton(loading, task.current, TASK_SKELETON_DELAY_MS);
   // The opening is forgotten once its task is read; the outline still shows it.
   const last = useRef(opening);
   if (loading) last.current = opening;

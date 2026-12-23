@@ -22,7 +22,7 @@ from cloud_agent.attachments.models import AttachmentLeaseLost
 from cloud_agent.domain.host_pool import hash_secret
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable
+    from collections.abc import AsyncIterator, Callable, Iterable
 
     from fastapi import FastAPI
 
@@ -133,7 +133,20 @@ HOST_ROUTES: tuple[tuple[str, str], ...] = (
 job_routes = pytest.mark.parametrize(
     ("method", "path", "body"), JOB_ROUTES, ids=[f"{m} {p}" for m, p, _ in JOB_ROUTES]
 )
+#: One route for what the guard every job route shares answers on its own.
+_HEARTBEAT = JOB_ROUTES[0]
 host_routes = pytest.mark.parametrize(("method", "path"), HOST_ROUTES)
+
+
+def _each_route_and_the_heartbeat(everywhere: tuple[str, ...], cases: Iterable[str]) -> Any:
+    """The cases ``everywhere`` on every job route, and every other case on the heartbeat alone."""
+    pairs = [(route, case) for route in JOB_ROUTES for case in everywhere]
+    pairs += [(_HEARTBEAT, case) for case in cases if case not in everywhere]
+    return pytest.mark.parametrize(
+        ("method", "path", "body", "case"),
+        [(*route, case) for route, case in pairs],
+        ids=[f"{method} {path}-{case}" for (method, path, _), case in pairs],
+    )
 
 
 def _error(kind: str, message: str) -> dict[str, Any]:
@@ -169,6 +182,7 @@ class _LostLease:
     _ANSWERS: ClassVar[dict[str, Any]] = {
         "heartbeat": {"ok": False},
         "get_job": {"id": _JOB, "thread_id": "athr_1"},
+        "job_thread_id": "athr_1",
         "host_for_job": {"host": _HOST},
         "record_attempt_turn_summary": "lease_lost",
     }
@@ -300,11 +314,10 @@ async def test_the_tables_name_every_machine_route(app: FastAPI):
     }
 
 
-@job_routes
-@pytest.mark.parametrize("header", NO_BEARER)
-async def test_a_job_route_needs_a_bearer_credential(send, method, path, body, header):
+@_each_route_and_the_heartbeat(("no header",), NO_BEARER)
+async def test_a_job_route_needs_a_bearer_credential(send, method, path, body, case):
     response = await send(
-        method, _JOBS + path, NO_BEARER[header](_worker_token()), store=_ClosedStore(), body=body
+        method, _JOBS + path, NO_BEARER[case](_worker_token()), store=_ClosedStore(), body=body
     )
 
     assert response.status_code == 401
@@ -314,8 +327,7 @@ async def test_a_job_route_needs_a_bearer_credential(send, method, path, body, h
     assert response.headers.get("cache-control") == ("no-store" if path in uncacheable else None)
 
 
-@job_routes
-@pytest.mark.parametrize("case", WORKER_REFUSALS)
+@_each_route_and_the_heartbeat(("another job's token", "bad signature"), WORKER_REFUSALS)
 async def test_a_job_route_refuses_every_other_credential(send, method, path, body, case):
     credential, status, answer = WORKER_REFUSALS[case]
     response = await send(
@@ -334,11 +346,11 @@ async def test_a_job_route_says_there_is_no_database_before_it_reads_the_credent
     assert (response.status_code, response.json()) == (503, _NO_DATABASE)
 
 
-@job_routes
 async def test_a_job_route_without_the_signing_key_asks_the_runner_to_try_again(
-    send, monkeypatch, caplog, method, path, body
+    send, monkeypatch, caplog
 ):
     """A 503, which a runner retries while its lease holds; a 401 would end its turn."""
+    method, path, body = _HEARTBEAT
     minted = _worker_token()
     monkeypatch.delenv("AGENT_CONTROL_TOKEN_SECRET")
     for token in (minted, "ajt.e30.e30"):
@@ -357,11 +369,9 @@ async def test_a_job_route_without_the_signing_key_asks_the_runner_to_try_again(
 
 
 @pytest.mark.parametrize("path", [path for _, path, body in JOB_ROUTES if body is not None])
-@pytest.mark.parametrize("job_id", [None, _JOB, "job-other"])
-async def test_a_job_route_refuses_an_invalid_body_before_the_credential(send, path, job_id):
-    """Also for no credential at all: a runner's 422 is never reported as a 401."""
-    header = None if job_id is None else f"Bearer {_worker_token(job_id)}"
-    response = await send("POST", _JOBS + path, header, store=_ClosedStore(), body=[])
+async def test_a_job_route_refuses_an_invalid_body_before_the_credential(send, path):
+    """A runner's 422 is never reported as a 401."""
+    response = await send("POST", _JOBS + path, None, store=_ClosedStore(), body=[])
 
     assert response.status_code == 422
 
@@ -396,15 +406,14 @@ async def test_an_invalid_attachment_id_is_refused_before_the_credential(send):
 
 
 @job_routes
-@pytest.mark.parametrize("spacing", ["Bearer ", "Bearer   "])
 async def test_a_superseded_attempt_is_refused_by_its_own_fence(
-    send, monkeypatch, method, path, body, spacing
+    send, monkeypatch, method, path, body
 ):
     """A worker token carries no expiry: it dies with its lease, in the store."""
     keep = AsyncMock(return_value="lease_lost")
     monkeypatch.setattr(kept_logins, "keep_chat_login", keep)
     store = _LostLease()
-    response = await send(method, _JOBS + path, spacing + _worker_token(), store=store, body=body)
+    response = await send(method, _JOBS + path, f"Bearer {_worker_token()}", store=store, body=body)
 
     if path == "subscription-login":
         fence = keep.await_args.kwargs

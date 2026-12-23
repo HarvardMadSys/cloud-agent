@@ -4,14 +4,12 @@
 // "leave me where I am reading" are two states of one machine. The arithmetic lives in
 // `readingPosition.ts`.
 
-import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   activeTurnKey,
   grewAtLiveEnd,
   liveEndOf,
-  maxScrollTop,
   readingAnchorOf,
   readingLine,
   restoreScrollTop,
@@ -30,6 +28,15 @@ import {
   type TurnBox,
 } from './transcriptGeometry';
 import { rootRem } from '@/lib/rootRem';
+import {
+  END_SLACK_PX,
+  isAtEnd,
+  maxScrollTop,
+  READER_SCROLL_MS,
+  scrollEndOf,
+  scrollToOffset,
+  watchReaderScroll,
+} from '@/lib/scroll';
 import type {
   ConversationScroll,
   ConversationScrollMode,
@@ -37,20 +44,12 @@ import type {
   ViewportMetrics,
 } from './conversationScrollTypes';
 import {
-  glideDisclosure,
+  glideToggle,
   heldScrollTop,
   holdDisclosure,
   holdsDisclosure,
   type HeldDisclosure,
 } from './heldDisclosure';
-
-/** Slack for sub-pixel layout rounding when asking whether the end is reached. */
-const BOTTOM_EPSILON_PX = 2;
-/**
- * How long after a wheel, touch, drag or key a scroll event still counts as the reader's own: long
- * enough for momentum, short enough to exclude a layout-driven scroll.
- */
-const GESTURE_WINDOW_MS = 500;
 
 interface Geometry {
   signature: string;
@@ -75,17 +74,6 @@ function anchorOfView(
     { bottom: scrollTop + readingHeight, previous },
   );
 }
-
-const SCROLL_KEYS = new Set([
-  'ArrowUp',
-  'ArrowDown',
-  'PageUp',
-  'PageDown',
-  'Home',
-  'End',
-  ' ',
-  'Spacebar',
-]);
 
 const EMPTY_VIEWPORT: ViewportMetrics = {
   width: 0,
@@ -209,18 +197,16 @@ export function useConversationScroll({
   const writeScrollTop = useCallback((target: HTMLElement, top: number) => {
     // A write that moves nothing produces no scroll event to consume the flag, and the reader's
     // next scroll would then be mistaken for this hook's.
-    if (Math.abs(target.scrollTop - top) < 1) return;
-    // Never animated: a smooth scroll would race the reader's scrolling and output that moves the
-    // destination.
-    target.scrollTop = top;
-    wroteScrollRef.current = target.scrollTop;
-    lastScrollTopRef.current = target.scrollTop;
+    if (!scrollToOffset(target, top)) return;
+    const { top: landed } = scrollEndOf(target);
+    wroteScrollRef.current = landed;
+    lastScrollTopRef.current = landed;
   }, []);
 
   const composerClamped = useCallback(
     (target: HTMLElement): boolean =>
       composerClamp(
-        lastScrollTopRef.current - target.scrollTop,
+        lastScrollTopRef.current - scrollEndOf(target).top,
         lastComposerHeightRef.current - composerOcclusion(target, composerElement.current),
       ),
     [],
@@ -261,7 +247,7 @@ export function useConversationScroll({
       // first time can push it far below the view.
       const geometry = readGeometry(force, true, anchor.turnKey);
       if (geometry === null) return;
-      const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);
+      const maxScroll = scrollEndOf(target).max;
       const top = restoreScrollTop(anchor, geometry.turns, geometry.blocks, maxScroll);
       if (top === null) return;
       writeScrollTop(target, top);
@@ -280,7 +266,7 @@ export function useConversationScroll({
       const height = target.scrollHeight;
       const width = target.clientWidth;
       const occlusion = composerOcclusion(target, composerElement.current);
-      const maxScroll = maxScrollTop(height, target.clientHeight);
+      const { top: scrollTop, max: maxScroll } = scrollEndOf(target);
       // Whether the reader was at the end before this change: asked afterwards, a streamed token
       // would read as "no longer at the end".
       const previousMaxScroll = maxScrollTop(
@@ -289,8 +275,8 @@ export function useConversationScroll({
       );
       // Shrinking content clamps scrollTop before this runs, even for a single frame. Reaching the
       // new maximum still means the reader is at the end.
-      const before = Math.max(target.scrollTop, lastScrollTopRef.current);
-      const wasAtEnd = before >= Math.min(previousMaxScroll, maxScroll) - BOTTOM_EPSILON_PX;
+      const before = Math.max(scrollTop, lastScrollTopRef.current);
+      const wasAtEnd = before >= Math.min(previousMaxScroll, maxScroll) - END_SLACK_PX;
       // Growth from a reflow, or from the composer inside the same scroller, is not something the
       // reader has not been shown.
       const grew =
@@ -313,7 +299,7 @@ export function useConversationScroll({
         // The disclosure the reader just toggled stays under their hand, and what it opened is not
         // news. Opened, it leaves the end, so the transcript then holds.
         writeScrollTop(target, held);
-        if (held < maxScroll - BOTTOM_EPSILON_PX) enterMode('reading');
+        if (held < maxScroll - END_SLACK_PX) enterMode('reading');
       } else if (modeRef.current === 'following' && wasAtEnd) {
         writeScrollTop(target, maxScroll);
       } else if (modeRef.current === 'following') {
@@ -332,7 +318,7 @@ export function useConversationScroll({
         if (grew && grewAtLiveEnd(liveEndRef.current, liveEnd)) setHasNewContent(true);
         liveEndRef.current = liveEnd;
       }
-      lastScrollTopRef.current = target.scrollTop;
+      lastScrollTopRef.current = scrollEndOf(target).top;
     },
     [enterMode, readGeometry, restoreReadingPosition, writeScrollTop],
   );
@@ -348,12 +334,12 @@ export function useConversationScroll({
       if (!activeRef.current || modeRef.current !== 'following') return;
       if (lastContentHeightRef.current === 0 || landAtEndRef.current) return;
       if (holdsDisclosure(heldRef.current, generationRef.current)) return;
-      const { scrollHeight, clientHeight, scrollTop } = target;
-      if (scrollHeight <= lastContentHeightRef.current) return;
+      if (target.scrollHeight <= lastContentHeightRef.current) return;
+      const { top: scrollTop, max: maxScroll } = scrollEndOf(target);
       const previousEnd = maxScrollTop(lastContentHeightRef.current, lastClientHeightRef.current);
       // Past that end where this hook has pinned growth the observer has yet to see.
-      if (scrollTop < Math.max(previousEnd, lastScrollTopRef.current) - BOTTOM_EPSILON_PX) return;
-      writeScrollTop(target, maxScrollTop(scrollHeight, clientHeight));
+      if (scrollTop < Math.max(previousEnd, lastScrollTopRef.current) - END_SLACK_PX) return;
+      writeScrollTop(target, maxScroll);
     },
     [writeScrollTop],
   );
@@ -365,7 +351,8 @@ export function useConversationScroll({
       const seenHeight = scrollHeight === lastContentHeightRef.current;
       if (seenHeight && clientHeight === lastClientHeightRef.current) return;
       const seen = geometryRef.current;
-      const moved = Math.abs(target.scrollTop - lastScrollTopRef.current) >= 1;
+      const { top: scrollTop, max: end } = scrollEndOf(target);
+      const moved = Math.abs(scrollTop - lastScrollTopRef.current) >= 1;
       if (moved && seen !== null && resizedSkippedTurn(seen.turns, target)) {
         // Focus, find in page or assistive technology laid a skipped turn out and scrolled to it
         // in one task, so the offset is already in the new layout. A turn laid out because a
@@ -375,8 +362,7 @@ export function useConversationScroll({
       }
       // Content now shorter than the reader's offset, as at a lower level of Chat, clamps it.
       // That is no scroll of theirs, so the row they were on is held.
-      const end = maxScrollTop(scrollHeight, clientHeight);
-      const clamped = lastScrollTopRef.current > end + 1 && Math.abs(target.scrollTop - end) <= 1;
+      const clamped = lastScrollTopRef.current > end + 1 && Math.abs(scrollTop - end) <= 1;
       // Any other scroll moved through the layout the reader last saw, so it is anchored in the
       // cached rows, then held.
       if (
@@ -387,12 +373,12 @@ export function useConversationScroll({
       ) {
         const { readingHeight } = viewportRef.current;
         const previous = readingAnchorRef.current;
-        readingAnchorRef.current = anchorOfView(seen, target.scrollTop, readingHeight, previous);
+        readingAnchorRef.current = anchorOfView(seen, scrollTop, readingHeight, previous);
       }
       // The end is judged from where this scroll left the view, but for a composer clamp in a read
       // this hook expected: its own frame, its own write's scroll event, or the late event Chrome
       // sends for a clamp the observer saw first.
-      if (!expected || !composerClamped(target)) lastScrollTopRef.current = target.scrollTop;
+      if (!expected || !composerClamped(target)) lastScrollTopRef.current = scrollTop;
       else clampEventRef.current = true;
       absorbLayout(target);
     },
@@ -415,20 +401,19 @@ export function useConversationScroll({
         rem: rootRem(),
       });
 
-      const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);
-
       if (landAtEndRef.current) {
         landAtEndRef.current = false;
-        writeScrollTop(target, maxScroll);
+        writeScrollTop(target, scrollEndOf(target).max);
       }
 
       // Read after the landing write, so opening at the end does not flash a "back to bottom"
       // control.
-      const atEnd = target.scrollTop >= maxScroll - BOTTOM_EPSILON_PX;
+      const end = scrollEndOf(target);
+      const atEnd = isAtEnd(end);
       setAwayFromBottom(!atEnd);
       if (atEnd) setHasNewContent(false);
 
-      const line = readingLine(target.scrollTop, readingHeight);
+      const line = readingLine(end.top, readingHeight);
       // Following the end needs no row's position, so rows are measured once the reader leaves it.
       const geometry = readGeometry(false, !(atEnd && modeRef.current === 'following'));
       if (geometry === null) return;
@@ -437,12 +422,7 @@ export function useConversationScroll({
       // change must not move the reader.
       if (modeRef.current !== 'following' || !atEnd) {
         const previous = readingAnchorRef.current;
-        readingAnchorRef.current = anchorOfView(
-          geometry,
-          target.scrollTop,
-          readingHeight,
-          previous,
-        );
+        readingAnchorRef.current = anchorOfView(geometry, end.top, readingHeight, previous);
         liveEndRef.current = liveEndOf(geometry.turns, target.scrollHeight);
       } else {
         readingAnchorRef.current = null;
@@ -450,7 +430,7 @@ export function useConversationScroll({
       }
       lastContentHeightRef.current = target.scrollHeight;
       lastClientHeightRef.current = target.clientHeight;
-      lastScrollTopRef.current = target.scrollTop;
+      lastScrollTopRef.current = end.top;
     },
     [absorbUnseenLayout, publishViewport, readGeometry, setActive, writeScrollTop],
   );
@@ -496,14 +476,14 @@ export function useConversationScroll({
       const turnIndex = geometry.turns.findIndex((candidate) => candidate.key === key);
       if (turnIndex < 0) return false;
       const { top } = geometry.turns[turnIndex];
-      const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);
-      writeScrollTop(target, turnScrollTop(top, maxScroll));
+      writeScrollTop(target, turnScrollTop(top, scrollEndOf(target).max));
       // Scrolling does not move the rows, so the mark is re-derived now instead of after a frame.
-      const line = readingLine(target.scrollTop, viewportRef.current.readingHeight);
-      const atEnd = target.scrollTop >= maxScroll - BOTTOM_EPSILON_PX;
+      const end = scrollEndOf(target);
+      const line = readingLine(end.top, viewportRef.current.readingHeight);
+      const atEnd = isAtEnd(end);
       setActive(activeTurnKey(geometry.turns, line, atEnd));
       // The turn asked for holds still while the turns around it take their real size.
-      readingAnchorRef.current = { turnKey: key, turnIndex, offset: top - target.scrollTop };
+      readingAnchorRef.current = { turnKey: key, turnIndex, offset: top - end.top };
       setAwayFromBottom(!atEnd);
       return true;
     },
@@ -551,7 +531,7 @@ export function useConversationScroll({
     setUnavailableKey(null);
     setHasNewContent(false);
     enterMode('following');
-    writeScrollTop(target, maxScrollTop(target.scrollHeight, target.clientHeight));
+    writeScrollTop(target, scrollEndOf(target).max);
     scheduleSync(true);
   }, [enterMode, scheduleSync, writeScrollTop]);
 
@@ -599,7 +579,7 @@ export function useConversationScroll({
       if (!activeRef.current) return;
       // Chrome reports a clamp here first and sends its scroll event a frame later, which this
       // hook then expects.
-      if (lastScrollTopRef.current - container.scrollTop >= 1) clampEventRef.current = true;
+      if (lastScrollTopRef.current - scrollEndOf(container).top >= 1) clampEventRef.current = true;
       absorbLayout(container);
       scheduleSync(false);
     });
@@ -627,9 +607,7 @@ export function useConversationScroll({
       generationRef.current += 1;
       // A wheel at the live end has nothing left to reveal, so it does not end following; a wheel
       // away from it does.
-      const maxScroll = maxScrollTop(container.scrollHeight, container.clientHeight);
-      const atEnd = container.scrollTop >= maxScroll - BOTTOM_EPSILON_PX;
-      if (!atEnd && modeRef.current !== 'reading') enterMode('reading');
+      if (!isAtEnd(scrollEndOf(container)) && modeRef.current !== 'reading') enterMode('reading');
     };
     const onScroll = () => {
       if (!activeRef.current) return;
@@ -639,13 +617,13 @@ export function useConversationScroll({
       const expected = wrote !== null || clampEventRef.current;
       wroteScrollRef.current = null;
       clampEventRef.current = false;
-      const gesture = performance.now() - lastGestureAtRef.current < GESTURE_WINDOW_MS;
-      const maxScroll = maxScrollTop(target.scrollHeight, target.clientHeight);
-      const atEnd = target.scrollTop >= maxScroll - BOTTOM_EPSILON_PX;
+      const gesture = performance.now() - lastGestureAtRef.current < READER_SCROLL_MS;
+      const end = scrollEndOf(target);
+      const atEnd = isAtEnd(end);
       if (gesture) {
         // Output can be followed between a wheel and the scroll it causes. One event then reports
         // both, above the offset this hook wrote.
-        const left = !atEnd && (wrote === null || target.scrollTop <= wrote - 1);
+        const left = !atEnd && (wrote === null || end.top <= wrote - 1);
         if (atEnd && wrote === null && modeRef.current === 'reading') enterMode('following');
         else if (left && modeRef.current !== 'reading') enterMode('reading');
       }
@@ -654,11 +632,6 @@ export function useConversationScroll({
       // previous one and undo the reader's scroll.
       sync(false, expected);
     };
-    const onPointerDown = (event: PointerEvent) => {
-      // A press on the scrollbar lands on the container itself; pressing content is not scrolling
-      // it.
-      if (event.target === container) noteGesture();
-    };
     // Captured before the toggle's own handler changes the page. A jump still landing owns the
     // position, so a press during it holds nothing.
     const onClick = (event: MouseEvent) => {
@@ -666,29 +639,15 @@ export function useConversationScroll({
         modeRef.current === 'jumping'
           ? null
           : holdDisclosure(event.target, container, generationRef.current);
-      if (heldRef.current !== null) glideDisclosure(heldRef.current.toggle);
+      if (heldRef.current !== null) glideToggle(heldRef.current.toggle);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      // The composer's arrow keys, Home/End and input-method keys belong to the field.
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(KEYBOARD_INPUT_SELECTOR)) return;
-      if (SCROLL_KEYS.has(event.key)) noteGesture();
-    };
+    const unwatch = watchReaderScroll(container, noteGesture);
     container.addEventListener('scroll', onScroll, { passive: true });
-    container.addEventListener('wheel', noteGesture, { passive: true });
-    container.addEventListener('touchstart', noteGesture, { passive: true });
-    container.addEventListener('touchmove', noteGesture, { passive: true });
-    container.addEventListener('pointerdown', onPointerDown);
     container.addEventListener('click', onClick, { capture: true });
-    container.addEventListener('keydown', onKeyDown);
     return () => {
+      unwatch();
       container.removeEventListener('scroll', onScroll);
-      container.removeEventListener('wheel', noteGesture);
-      container.removeEventListener('touchstart', noteGesture);
-      container.removeEventListener('touchmove', noteGesture);
-      container.removeEventListener('pointerdown', onPointerDown);
       container.removeEventListener('click', onClick, { capture: true });
-      container.removeEventListener('keydown', onKeyDown);
     };
   }, [active, container, enterMode, sync]);
 

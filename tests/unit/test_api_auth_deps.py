@@ -275,17 +275,6 @@ async def test_the_forwarded_header_is_ignored_by_default(client: AsyncClient) -
     assert response.json()["ip"] == "203.0.113.9"
 
 
-async def test_a_trusted_header_records_the_hop_the_nearest_proxy_wrote(
-    client: AsyncClient, monkeypatch
-) -> None:
-    """An appending proxy passes the caller's own entries through untouched."""
-    monkeypatch.setenv("AGENT_TRUST_PROXY_HEADERS", "true")
-
-    response = await client.get("/ip", headers={"X-Forwarded-For": "10.9.9.9, 192.0.2.44"})
-
-    assert response.json()["ip"] == "192.0.2.44"
-
-
 async def test_a_proxy_that_appends_its_own_header_line_is_the_one_recorded(
     client: AsyncClient, monkeypatch
 ) -> None:

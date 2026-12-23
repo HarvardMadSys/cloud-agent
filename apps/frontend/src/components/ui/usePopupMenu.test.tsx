@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { createRef, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -55,6 +55,9 @@ function Menu({ onOpenChange = vi.fn() }: { onOpenChange?: (open: boolean) => vo
           <button role="menuitem" type="button" tabIndex={-1} disabled>
             Middle
           </button>
+          <button role="menuitem" type="button" tabIndex={-1}>
+            Next to last
+          </button>
           <button role="menuitem" type="button" tabIndex={-1} className={MENU_ROW_DESTRUCTIVE}>
             Last
           </button>
@@ -76,6 +79,8 @@ describe('usePopupMenu', () => {
     expect(screen.getByRole('menuitem', { name: 'First' })).toHaveFocus();
 
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(screen.getByRole('menuitem', { name: 'Next to last' })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(screen.getByRole('menuitem', { name: 'Last' })).toHaveFocus();
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(screen.getByRole('menuitem', { name: 'First' })).toHaveFocus();
@@ -83,6 +88,17 @@ describe('usePopupMenu', () => {
     expect(screen.getByRole('menuitem', { name: 'Last' })).toHaveFocus();
     fireEvent.keyDown(menu, { key: 'Home' });
     expect(screen.getByRole('menuitem', { name: 'First' })).toHaveFocus();
+  });
+
+  it.each([
+    ['ArrowDown', 'First'],
+    ['ArrowUp', 'Last'],
+  ])('enters at the end %s comes from while no row has focus', (key, row) => {
+    render(<Menu />);
+    const menu = openMenu();
+    act(() => (document.activeElement as HTMLElement).blur());
+    fireEvent.keyDown(menu, { key });
+    expect(screen.getByRole('menuitem', { name: row })).toHaveFocus();
   });
 
   it('closes on Tab and on an outside pointer without restoring focus', () => {

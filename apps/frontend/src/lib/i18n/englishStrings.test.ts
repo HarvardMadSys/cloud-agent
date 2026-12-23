@@ -238,13 +238,16 @@ describe("an area's English strings", () => {
     expect([...areaOf.keys()].filter((key) => !found(key))).toEqual([]);
   });
 
-  it.each(routes.map((path) => [name(path), path]))('are there for %s', (_, path) => {
-    const { server, clients } = handOver(path);
-    const outer = everyImport(layoutsAround(path));
-    // The server's own part imports nothing into the page.
-    const passedOn = [...said(server).keys()].filter((key) => !outer.has(areaOf.get(key)!));
-    expect(passedOn).toEqual([]);
-    expect([...clients].flatMap((client) => missing(client, outer))).toEqual([]);
+  it('are there for every page', () => {
+    const lacking = routes.flatMap((path) => {
+      const { server, clients } = handOver(path);
+      const outer = everyImport(layoutsAround(path));
+      // The server's own part imports nothing into the page.
+      const passedOn = [...said(server).keys()].filter((key) => !outer.has(areaOf.get(key)!));
+      const strings = [...passedOn, ...[...clients].flatMap((client) => missing(client, outer))];
+      return strings.length > 0 ? [{ page: name(path), strings }] : [];
+    });
+    expect(lacking).toEqual([]);
   });
 
   it('are looked for in every part loaded on its own', () => {

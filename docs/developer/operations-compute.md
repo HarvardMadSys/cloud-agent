@@ -326,14 +326,17 @@ tunnel credentials, install directory and enrollment stay fixed.
 
 A control-plane release rolls forward every host it installed once it runs:
 managed servers, and attached SSH servers too, whose machine lifecycle it only
-observes. A host left on an older commit would take no new chat. An
-observation-only import has no deployment profile, so it is never upgraded. Stored
-profiles that share the previous commit and bundle advance together with the
-allocations and autoscaling reservations using them, so a later replacement or
-pool member sees one revision. The deployment's readiness check does not wait
-for these hosts; they take new chats again when they report the new commit. A
-rollout that took the running generation down and then failed restores the
-previous stored bundle. File-backed profiles are never rewritten.
+observes. A host left on an older commit would take no new chat. A rollback of the
+control plane moves them back to the earlier commit the same way; a rollout that
+failed is not queued again for the same release until a rollout to another
+release has run. An observation-only import has no deployment profile, so it is
+never upgraded. Stored profiles that share the previous commit and bundle
+advance together with the allocations and autoscaling reservations using them,
+so a later replacement or pool member sees one revision. The deployment's
+readiness check does not wait for these hosts; they take new chats again when
+they report the new commit. A rollout that took the running generation down and
+then failed restores the previous stored bundle. File-backed profiles are never
+rewritten.
 
 An update that has to wait, for example because the control plane cannot reach
 the Host's sandbox manager, tries again after 30 seconds and then twice as long
@@ -610,7 +613,7 @@ plane creates from the Cloud Agent profile:
    `small-lan`'s `phystype`, `osImage`, `dataMount` and `dataSize`.
 2. Provide a public HTTPS control-plane address as **Public API URL**
    (**Admin → Settings → General**) or **Compute node registration URL**
-   (**Admin → Settings → Compute**, under Advanced in **Compute services**),
+   (**Admin → Settings → Compute**, under Advanced in **Managed servers**),
    initially
    `AGENT_PUBLIC_API_URL` or `AGENT_COMPUTE_REGISTRATION_URL`.
 3. Each acquisition passes a one-time token in the experiment parameters; the
@@ -660,8 +663,8 @@ checks the response shape and refuses redirects. See the
 Chameleon Cloud's bare-metal sites, CHI@TACC and CHI@UC, are a second testbed
 next to CloudLab. KVM@TACC and the edge site are not supported. Each Chameleon
 server is one node: a lease with one host reservation and one reserved
-floating IP, and one instance booted on that reservation. The design record is
-[`2026-12-13-chameleon-provider.md`](../agents/specs/2026-12-13-chameleon-provider.md).
+floating IP, and one instance booted on that reservation. The adapter is tested
+against a fake site, not a live one, so watch the first server at each site.
 
 1. In Chameleon, open the site's **Identity → Application Credentials**, create
    a credential with **Unrestricted** checked and an expiry after the servers'
@@ -673,7 +676,9 @@ floating IP, and one instance booted on that reservation. The design record is
    lists the project's leases and accepts only the site's own HTTPS endpoints.
 3. Provide a public HTTPS control-plane address, as for
    [CloudLab registration](#cloudlab-nodes-that-register-their-own-host-keys).
-   The node posts its host keys to it at first boot.
+   The node posts its host keys to it at first boot, with a one-time token from
+   its user data. Members of the Chameleon project can read that token and
+   already reach every project node, so keep the project membership small.
 4. Choose [the SSH key every machine signs in
    with](#the-ssh-key-every-machine-signs-in-with), if none is chosen yet: a
    saved and verified SSH key. The control plane installs its public half for
@@ -873,9 +878,10 @@ starts the count again.
 The alert `compute_operation_failing` is sent once when another operation ends in
 one of these ways, at a read's sixth error, when a replacement cannot be stopped
 after six errors, when a release has read the server nine times in a row without
-its whole node list, and when the release of an abandoned replacement node stops
-for any reason. It names the Host or server and the kind of operation; the control
-plane's log has the type of an internal error under `compute_operation_failed`.
+its whole node list or failed six times in a row to stop a node's runner, and
+when the release of an abandoned replacement node stops for any reason. It names
+the Host or server and the kind of operation; the control plane's log has the
+type of an internal error under `compute_operation_failed`.
 
 | Result | Recovery |
 | --- | --- |
@@ -944,7 +950,9 @@ moved away (handed over through a checkpoint, restored elsewhere or deleted),
 retrying each until the Host confirms, and counts them in `superseded_removed`.
 It then stops each node's runner with `docker stop`, removes the runner's
 leftover self-test sandboxes, and keeps the findings under `inventory`; the
-sandbox manager keeps running. It retries only when Docker could not be read and
+sandbox manager keeps running. While the runner cannot be stopped, as when Docker
+does not run on the node, the release waits (`host_quiesce_failed`) and tries
+again by itself. It repeats the inventory only when Docker could not be read and
 nothing else was found; any finding stops it for attention.
 
 ## Moving sandboxes out before a lease ends
@@ -1044,6 +1052,78 @@ urgent `compute_rotation_failed` alert and keeps claims paused. An unexpected
 error before the stop blocks and resumes claims. Cancellation works until the
 stop begins. Cleanup failures retry without interrupting the replacement, and
 releasing the source still passes the retained-state and allocation guards.
+
+A source whose provider confirms it gone before the takeover is verified ends
+the move, and no other type is tried. Each case sends
+`compute_rotation_failed`:
+
+- The replacement holds no copy: it is released and the move ends as `failed`
+  (`source_ended`).
+- It holds an earlier copy, whole or partial: that may be the last copy of the
+  Host's files, so it stays leased and the move blocks
+  (`source_ended_copy_kept`). The Host is never started from an earlier copy,
+  and its chats without a checkpoint are still marked lost, so take what you
+  need from the node over SSH. Unless renewal is on, its lease ends and the
+  copy ends with it. **Cancel** then releases it and deletes the copy, once you
+  confirm the deletion. A move that had blocked before the end was seen refuses
+  **Cancel** until **Retry** has checked this.
+- It holds the final copy but did not start: the move blocks with the same code
+  and claims stay paused. **Retry** starts the Host there.
+
+A replacement that failed after its copy began is also kept while the source
+Host has been silent for 90 seconds (`source_silent_copy_kept`): the provider
+may not have reported the end yet. **Retry** once the Host answers, or
+**Cancel**, with the same confirmation, to release the replacement and delete
+its copy.
+
+For both codes the operation carries the reason as `cancel_acknowledgement`,
+and the API accepts a cancel only with that value as `acknowledged_reason`. A
+cancel from a page read before the move blocked is refused with
+`rotation_copy_unacknowledged`, and the copy stays. The operation keeps the
+reason when the move blocks again with another code. A move that blocks with
+another code while the source Host is silent carries it too. The reason goes
+away when the replacement is given up, or when the move runs again and the
+source Host answers.
+
+A replacement that its provider ends after the takeover, before the old copy is
+deleted, leaves the old server with the last copy of the Host's files. That
+server is then neither wiped nor released: the move ends as `failed`
+(`replacement_ended`) with a `compute_rotation_failed` alert. If the deletion
+of the old copy had begun, the move's message says so, and the files may be
+gone. Take what you need from the old server. Its release needs a running
+Docker and an empty node, and the move stopped Docker there. Start it with
+`systemctl start docker`, then remove the sandbox containers with their
+networks and volumes, and the Host's files under `/var/lib/cloud-agent`. Then
+release the server. The records of the ended replacement can be removed only
+after that release has begun.
+
+A server whose Host is moving is not released, and a server that is being
+released is not moved. Cancel the one before you ask for the other, or wait until
+it ends; a retry is refused in the same way. Two releases of the old server go
+ahead: the one the move itself asks for after the takeover, and an
+administrator's while the move is blocked at a point where **Cancel** is refused,
+because the old node began to stop. Retry such a move first. If it keeps failing,
+release the old server. While the Host still belongs to the old server, its chats
+hold that release back, as for any server. Once the Host had moved:
+
+1. Start the release. The move stopped Docker on the old node, so the release
+   waits (`host_quiesce_failed`).
+2. Save what you need from that node: it has the original files, and the copy on
+   the replacement may not start. Start Docker and empty the node as described
+   for `replacement_ended` above. Containers that the move stopped stay stopped.
+   If `docker ps` lists one, stop it first.
+3. A release that found something on the node blocks (`inventory_not_empty`).
+   Retry it once the node is empty.
+4. When the release is finished, cancel the move.
+
+A move that is still open when its old server has been released cannot go on,
+unless only its cleanup is left. Once that release is finished, **Cancel** ends
+the move and keeps the replacement as a server of its own, with the Host if it
+had already moved. Unless renewal is on, its lease ends and the files on it end
+with it. The key that the old server copied with may still be authorized there:
+remove the `ca-transfer` line from `~/.ssh/authorized_keys` of the account that
+Cloud Agent signs in with. Release the server like any other when you no longer
+need it.
 
 ### Acceptance before enabling production traffic
 

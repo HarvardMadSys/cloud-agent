@@ -167,6 +167,9 @@ describe('TerminalWorkspace', () => {
     }
     first.focus();
     xterm.instances[0].focus.mockClear();
+    // Alt and an arrow are the browser's Back and Forward.
+    expect(fireEvent.keyDown(first, { key: 'ArrowLeft', altKey: true })).toBe(true);
+    expect(first).toHaveFocus();
 
     let mountedTerminals = 1;
     for (const [key, label] of [
@@ -900,9 +903,11 @@ describe('TerminalWorkspace', () => {
     );
     await waitFor(() => expect(resizePane).toBeTypeOf('function'));
 
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     resizePane!();
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await act(() => vi.advanceTimersByTimeAsync(120));
     expect(resizeAgentTerminal).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
 
     const shown = xterm.instances[0];
     shown.rows = 1;

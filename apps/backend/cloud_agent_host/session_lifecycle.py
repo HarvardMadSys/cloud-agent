@@ -16,6 +16,8 @@ class SessionBusy(SandboxError):
 
     #: What the refused acquire had already done to the container (CONTAINER_ACTION_HEADER).
     container_action: str | None = None
+    #: The group's final archive waits for the disk to have room.
+    disk_full: bool = False
 
 
 class SessionInTransition(SessionBusy):
@@ -49,7 +51,16 @@ CONFLICT_TRANSITION = "transition"
 CONFLICT_BUSY = "busy"
 CONFLICT_CHANGED = "changed"
 CONFLICT_LEASE_LOST = "lease_lost"
-CONFLICTS = frozenset({CONFLICT_TRANSITION, CONFLICT_BUSY, CONFLICT_CHANGED, CONFLICT_LEASE_LOST})
+CONFLICT_DISK_FULL = "disk_full"
+CONFLICTS = frozenset(
+    {
+        CONFLICT_TRANSITION,
+        CONFLICT_BUSY,
+        CONFLICT_CHANGED,
+        CONFLICT_LEASE_LOST,
+        CONFLICT_DISK_FULL,
+    }
+)
 
 #: On a refused acquire's 409: what it had already done to the group's container
 #: (``SandboxActionFacts``' literals, or ``none``). A repeat of the request would
@@ -60,6 +71,9 @@ CONTAINER_ACTIONS = frozenset({"create", "start", "reuse", CONTAINER_ACTION_NONE
 #: On a failed resident start: the models its CLI listed on its owner's sign-in
 #: (``DriverError.listed_models``), joined by commas.
 LISTED_MODELS_HEADER = "X-Sandbox-Listed-Models"
+#: On a sandbox manager's error: ``1`` when its whole detail is written for the chat's owner. Any
+#: other detail may quote Docker, the host or the agent's CLI, and stays on this host.
+OWNER_READABLE_HEADER = "X-Sandbox-Owner-Readable"
 #: Longest a request waits at any one conflict without its own ``conflict_wait_s``.
 CONFLICT_WAIT_S = 30.0
 
@@ -98,7 +112,7 @@ def conflict_kind(exc: SessionBusy | SessionLeaseLost) -> str:
     if isinstance(exc, SessionInTransition):
         return CONFLICT_TRANSITION
     if isinstance(exc, SessionBusy):
-        return CONFLICT_BUSY
+        return CONFLICT_DISK_FULL if exc.disk_full else CONFLICT_BUSY
     if isinstance(exc, SessionChanged):
         return CONFLICT_CHANGED
     return CONFLICT_LEASE_LOST

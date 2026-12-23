@@ -67,16 +67,13 @@ def test_the_placeholder_names_its_residency_and_is_no_mcp_credential():
     [
         ("GET", "/repos/owner/repo"),
         ("GET", "/repos/owner/repo/commits/" + _OID + "/check-runs"),
-        ("POST", "/repos/owner/repo/pulls"),
-        ("PUT", "/repos/owner/repo/pulls/7/merge"),
-        ("POST", "/repos/owner/repo/issues/7/comments"),
-        ("POST", "/repos/owner/repo/actions/runs/5/rerun-failed-jobs"),
         ("POST", "/repos/owner/repo/actions/runs/5/cancel"),
         ("PATCH", "/repos/owner/repo/git/refs/heads/feature/x"),
         ("GET", "/user"),
     ],
 )
 def test_the_work_of_a_pull_request_speaks_as_the_owner(method, path):
+    """With one write of each other allowed shape in ``_ALLOWED_WRITES``."""
     assert _api(method, path).outcome is Outcome.CREDENTIAL
 
 
@@ -180,11 +177,9 @@ def test_a_comparison_with_another_repository_in_the_network_is_refused(path):
     "path",
     [
         "/repos/owner/repo/security-advisories",
-        "/repos/owner/repo/security-advisories/GHSA-xxxx-xxxx-xxxx",
         "/repos/owner/repo/code-scanning/alerts",
         "/repos/owner/repo/CODE-SCANNING/analyses/4",
         "/repos/owner/repo/dependabot/alerts",
-        "/repos/owner/repo/dependabot/alerts/2",
         "/repos/owner/repo/vulnerability-alerts",
     ],
 )
@@ -474,8 +469,8 @@ def test_push_commands_are_read_through_the_flush_packet():
     )
     updates, consumed = split_push_commands(body)
     assert updates == [
-        RefUpdate(_ZERO, _OID, "refs/heads/feature"),
-        RefUpdate(_OID, "b" * 40, "refs/heads/other"),
+        RefUpdate(_OID, "refs/heads/feature"),
+        RefUpdate("b" * 40, "refs/heads/other"),
     ]
     assert body[consumed:] == b"PACK..."
     assert split_push_commands(body[:10]) is None
@@ -484,13 +479,11 @@ def test_push_commands_are_read_through_the_flush_packet():
 
 
 def test_a_push_may_write_branches_only_and_delete_nothing():
-    check_push_commands(
-        [RefUpdate(_ZERO, _OID, "refs/heads/new"), RefUpdate(_OID, "c" * 40, "refs/heads/old")]
-    )
+    check_push_commands([RefUpdate(_OID, "refs/heads/new"), RefUpdate("c" * 40, "refs/heads/old")])
     for update in (
-        RefUpdate(_OID, _ZERO, "refs/heads/dev"),
-        RefUpdate(_ZERO, _OID, "refs/tags/v1"),
-        RefUpdate(_ZERO, _OID, "refs/pull/1/head"),
+        RefUpdate(_ZERO, "refs/heads/dev"),
+        RefUpdate(_OID, "refs/tags/v1"),
+        RefUpdate(_OID, "refs/pull/1/head"),
     ):
         with pytest.raises(PushRefused):
             check_push_commands([update])

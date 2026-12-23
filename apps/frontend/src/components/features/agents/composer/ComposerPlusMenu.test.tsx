@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ComposerPlusMenu } from './ComposerPlusMenu';
@@ -43,6 +43,25 @@ describe('ComposerPlusMenu', () => {
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
     await waitFor(() => expect(trigger).toHaveAttribute('aria-expanded', 'false'));
     expect(trigger).toHaveFocus();
+  });
+
+  it('closes on Escape after a press on its padding left focus on the page, and claims the key', () => {
+    const page = vi.fn();
+    window.addEventListener('keydown', page);
+    renderMenu();
+    const menu = open();
+    act(() => (document.activeElement as HTMLElement).blur());
+    // Unclaimed, this Escape would stop the run.
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(menu).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add to message' })).toHaveFocus();
+
+    fireEvent.click(within(open()).getByRole('menuitem', { name: 'MCP servers' }));
+    act(() => (document.activeElement as HTMLElement).blur());
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.getByRole('menuitem', { name: 'MCP servers' })).toHaveFocus();
+    window.removeEventListener('keydown', page);
+    expect(page).not.toHaveBeenCalled();
   });
 
   it('omits the groups a caller has nothing for, and shows the goal this message would carry', () => {

@@ -7,14 +7,18 @@ import secrets
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, TypeVar
 
 from fastapi import Depends, Header, HTTPException, Request
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedChatLost
-from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
+from cloud_agent_host.container.chat_sandbox_models import (
+    RuntimeNotDownloaded,
+    SandboxImageReplaced,
+    SandboxRestoreFailed,
+)
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.driver_errors import DriverError
+from cloud_agent_host.driver_errors import AgentChoiceRefused, DriverError
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.operation_call import SandboxManagerCall
@@ -23,10 +27,12 @@ from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
+    OWNER_READABLE_HEADER,
     SessionBusy,
     SessionLeaseLost,
     conflict_kind,
 )
+from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
@@ -34,31 +40,42 @@ from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator, Mapping
-    from concurrent.futures import ThreadPoolExecutor
+    from concurrent.futures import Executor, ThreadPoolExecutor
 
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
+    from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointStore
+    from cloud_agent_host.archive.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.manager_api.calls import _CommandSlots, _EndpointLifecycleCalls
     from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
     from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
+    from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
     from cloud_agent_host.sandbox_incidents import SandboxIncidents
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
-#: What an owner reads in place of a terminal or workspace failure's own text.
+_Result = TypeVar("_Result")
+
+#: What an owner reads in place of a terminal, workspace or fork failure's own text.
 TERMINAL_UNAVAILABLE = "terminal is unavailable"
 WORKSPACE_UNAVAILABLE = "workspace is unavailable"
+FORK_FAILED = "chat could not be forked"
 #: The failures whose own text is written for the owner, or fixed. Any other may quote Docker.
 _OWNER_READABLE = (
     EnvironmentScriptFailed,
     RetainedChatLost,
     RetainedWorkspaceError,
+    RuntimeNotDownloaded,
+    SandboxImageReplaced,
     SessionBusy,
     SessionLeaseLost,
+    SubscriptionSignInRequired,
 )
+#: A run also records why the agent refused what the owner chose for it.
+_RUN_READABLE = (*_OWNER_READABLE, AgentChoiceRefused)
 #: The most of a hidden failure's text one log record holds.
 _LOGGED_REASON_CHARS = 2000
 
@@ -93,8 +110,23 @@ StartSeq = Annotated[int | None, Depends(_start_fence)]
 ProfilingContext = Annotated[str | None, Depends(_profiling_context)]
 
 
+def owner_readable(exc: Exception) -> bool:
+    """Whether the owner of a failed run may read a failure's whole message."""
+    return isinstance(exc, _RUN_READABLE)
+
+
 def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPException:
-    """The status a supervisor failure answers with, and its detail."""
+    """The status a supervisor failure answers with, its detail, and whether an owner may read it.
+
+    A turn's runner records only a detail the answer marks as written for the owner.
+    """
+    answer = _translated(exc, safe_detail)
+    if safe_detail is None and owner_readable(exc):
+        answer.headers = {**(answer.headers or {}), OWNER_READABLE_HEADER: "1"}
+    return answer
+
+
+def _translated(exc: Exception, safe_detail: str | None) -> HTTPException:
     detail = str(exc) if safe_detail is None else safe_detail
     brief = str(exc)[:300] if safe_detail is None else safe_detail
     if isinstance(exc, SandboxRestoreFailed):
@@ -156,6 +188,14 @@ def workspace_error_detail(exc: Exception) -> str | None:
         return None
     _log_hidden_cause("workspace", exc, SecretRedactor({}))
     return WORKSPACE_UNAVAILABLE
+
+
+def fork_error_detail(exc: Exception, *, secrets_by_name: Mapping[str, str]) -> str | None:
+    """As :func:`terminal_error_detail`, for a fork, whose failure may quote the agent's CLI."""
+    if isinstance(exc, _OWNER_READABLE):
+        return None
+    _log_hidden_cause("fork", exc, SecretRedactor(secrets_by_name))
+    return FORK_FAILED
 
 
 def _log_hidden_cause(request: str, exc: Exception, redactor: SecretRedactor) -> None:
@@ -277,9 +317,22 @@ class ManagerContext:
     #: Archive and restore calls. Each can wait minutes for the host's one capture slot; on the
     #: loop's default executor they would hold up turn starts and interrupts.
     archive_pool: ThreadPoolExecutor
+    #: Environment preparations. One can run its scripts for half an hour, and its cancel, turn
+    #: starts and interrupts use the loop's default executor.
+    preparation_pool: ThreadPoolExecutor
+    #: Requested group stops. One can wait for the capture slot behind every restore; on
+    #: ``archive_pool`` waiting stops would keep the restores someone waits for from asking for it.
+    stop_pool: ThreadPoolExecutor
     environment_preparation: EnvironmentPreparation
     settings: ManagerSettings
     incidents: SandboxIncidents
+    #: The latest checkpoint receipt of each sandbox, None without the app's own archive.
+    checkpoint_store: SandboxCheckpointStore | None
+    deletion_backup: SandboxDeletionBackupService
+    #: Set while the lifespan runs.
+    resource_collector: SandboxResourceCollector | None = None
+    #: The Docker data root the lifespan verified, when the host names one.
+    retained_docker_data_root: str | None = None
 
     def require_shared_supervisor(self) -> SharedChatSessionSupervisor:
         """The supervisor, once a dynamic archive policy has let it start."""
@@ -289,6 +342,22 @@ class ManagerContext:
                 detail="sandbox archive policy has not been confirmed",
             )
         return self.supervisor
+
+    async def supervisor_call(
+        self,
+        operation: Callable[[SharedChatSessionSupervisor], _Result],
+        *translated: type[Exception],
+        safe_detail: Callable[[Exception], str | None] | None = None,
+        executor: Executor | None = None,
+    ) -> _Result:
+        """Run ``operation`` on the supervisor, once its archive policy lets it start.
+
+        It runs on ``executor``, or the loop's default one, as a call shutdown refuses or waits
+        for, and its ``translated`` failures answer as :func:`supervised` says.
+        """
+        supervisor = self.require_shared_supervisor()
+        with supervised(*translated, safe_detail=safe_detail):
+            return await self.endpoint_calls.run_on(executor, operation, supervisor)
 
     def retained_owner(self, workspace_id: str) -> SharedChatSessionSupervisor:
         """Resolve the only supported workspace shape: a shared chat member."""

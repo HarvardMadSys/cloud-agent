@@ -29,15 +29,19 @@ function titled(groups: { title: string; fields: AdminSettingDefinition[] }[]) {
 }
 
 describe('application settings organization', () => {
-  it.each([
-    ['Sign-in provider', 'Accounts'],
-    ['Source control', 'Integrations'],
-    ['MCP', 'Integrations'],
-    ['Web search', 'Integrations'],
-    ['Security', 'Operations'],
-    ['Operations', 'Operations'],
-  ])('places registry category %s on %s', (category, expected) => {
-    expect(applicationCategory(definition('future.setting', category))).toBe(expected);
+  it('places each registry category on its tab', () => {
+    for (const [category, expected] of [
+      ['Sign-in provider', 'Accounts'],
+      ['Source control', 'Integrations'],
+      ['MCP', 'Integrations'],
+      ['Web search', 'Integrations'],
+      ['Security', 'Operations'],
+      ['Operations', 'Operations'],
+    ]) {
+      expect
+        .soft(applicationCategory(definition('future.setting', category)), category)
+        .toBe(expected);
+    }
   });
 
   it('orders categories as the settings sections list them, with unknown categories after', () => {
@@ -89,23 +93,28 @@ describe('application settings organization', () => {
     expect(applicationSettingGroup(coauthor)).toBe('GitHub');
   });
 
-  it.each([
-    ['web_base_url', 'Public addresses'],
-    ['mcp_allow_private_targets', 'MCP connections'],
-    ['mcp_registry_url', 'MCP'],
-    ['mcp_github_client_id', 'MCP'],
-  ])('organizes %s into its related group', (key, group) => {
-    const field = definition(key, 'General');
-    expect(applicationSettingGroup(field)).toBe(group);
+  it('organizes settings into their related group', () => {
+    for (const [key, group] of [
+      ['web_base_url', 'Public addresses'],
+      ['mcp_allow_private_targets', 'MCP connections'],
+      ['mcp_registry_url', 'MCP'],
+      ['mcp_github_client_id', 'MCP'],
+    ]) {
+      const field = definition(key, 'General');
+      expect.soft(applicationSettingGroup(field), key).toBe(group);
+    }
   });
 
   // Two cannot be replaced without re-encrypting what they protect.
-  it.each(['control_signing_secret', 'source_control_encryption_key', 'compute_encryption_key'])(
-    'keeps the generated key %s under Advanced',
-    (key) => {
-      expect(isAdvancedSetting(definition(key, 'Security'))).toBe(true);
-    },
-  );
+  it('keeps the generated keys under Advanced', () => {
+    for (const key of [
+      'control_signing_secret',
+      'source_control_encryption_key',
+      'compute_encryption_key',
+    ]) {
+      expect.soft(isAdvancedSetting(definition(key, 'Security')), key).toBe(true);
+    }
+  });
 
   it('keeps related keys together regardless of whether they are read only', () => {
     const field = definition('source_control_encryption_key', 'Security');
@@ -117,25 +126,26 @@ describe('application settings organization', () => {
 });
 
 describe('important settings and tuning', () => {
-  it.each(['site.app_name', 'attachments.max_user_bytes', 'compute.cloudlab_api_url'])(
-    'shows %s among the settings administrators change',
-    (key) => {
-      expect(isAdvancedSetting(definition(key, ''))).toBe(false);
-    },
-  );
+  it('shows the settings administrators change', () => {
+    for (const key of ['site.app_name', 'attachments.max_user_bytes', 'compute.cloudlab_api_url']) {
+      expect.soft(isAdvancedSetting(definition(key, '')), key).toBe(false);
+    }
+  });
 
   // One of each kind of tuning, and a limit and an address beside similar ones that stay in view.
-  it.each([
-    'github_request_timeout_s',
-    'compute.poll_seconds',
-    'mcp_catalog_retry_seconds',
-    'github_repository_cache_s',
-    'accounts.login_per_15min',
-    'attachments.staged_retention_hours',
-    'mcp_allow_plain_http',
-    'compute.registration_url',
-  ])('collapses the tuning setting %s under Advanced', (key) => {
-    expect(isAdvancedSetting(definition(key, ''))).toBe(true);
+  it('collapses tuning settings under Advanced', () => {
+    for (const key of [
+      'github_request_timeout_s',
+      'compute.poll_seconds',
+      'mcp_catalog_retry_seconds',
+      'github_repository_cache_s',
+      'accounts.login_per_15min',
+      'attachments.staged_retention_hours',
+      'mcp_allow_plain_http',
+      'compute.registration_url',
+    ]) {
+      expect.soft(isAdvancedSetting(definition(key, '')), key).toBe(true);
+    }
   });
 
   it('lists the settings administrators change first, whatever order the registry uses', () => {

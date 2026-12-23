@@ -27,8 +27,6 @@ from __future__ import annotations
 import pathlib
 import re
 
-import pytest
-
 from cloud_agent_host.container.sandbox import SANDBOX_PATH
 from cloud_agent_host.observe import member_resources
 from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_VERSION
@@ -91,17 +89,13 @@ class TestTheImagePins:
         assert found, "the sandbox image no longer declares runtime build args"
         return found
 
-    @pytest.mark.parametrize("helper_id", sorted(shared_protocol.SHARED_SANDBOX_HELPER_PINS))
-    def test_every_pinned_helper_matches_the_image(self, helper_id: str) -> None:
+    def test_every_pinned_helper_matches_the_image(self) -> None:
+        pins = shared_protocol.SHARED_SANDBOX_HELPER_PINS
         labels = self.helper_labels()
 
-        assert helper_id in labels, (
-            f"{helper_id} is attested but the sandbox image publishes no label for it"
-        )
-        assert labels[helper_id] == shared_protocol.SHARED_SANDBOX_HELPER_PINS[helper_id]
+        assert {helper: labels.get(helper) for helper in pins} == dict(pins)
 
-    @pytest.mark.parametrize("runtime_id", sorted(shared_protocol.SHARED_SANDBOX_RUNTIME_PINS))
-    def test_every_pinned_runtime_matches_the_image(self, runtime_id: str) -> None:
+    def test_every_pinned_runtime_matches_the_image(self) -> None:
         """The pair most often edited, and the next outage of this shape.
 
         A runtime bump that touches the Dockerfile and not the pin -- or the
@@ -109,12 +103,10 @@ class TestTheImagePins:
         empty list, which reads as "this host cannot attest shared-sandbox-v1"
         rather than as a version mismatch.
         """
+        pins = shared_protocol.SHARED_SANDBOX_RUNTIME_PINS
         build_args = self.runtime_build_args()
 
-        assert runtime_id in build_args, (
-            f"{runtime_id} is pinned but the sandbox image builds no {runtime_id} version"
-        )
-        assert build_args[runtime_id] == shared_protocol.SHARED_SANDBOX_RUNTIME_PINS[runtime_id]
+        assert {runtime: build_args.get(runtime) for runtime in pins} == dict(pins)
 
 
 class TestTheGuestPaths:

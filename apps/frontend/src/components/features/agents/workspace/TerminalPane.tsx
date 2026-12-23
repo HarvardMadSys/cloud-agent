@@ -16,6 +16,7 @@ import {
   type OpenedTerminalStream,
 } from '@/lib/api/agents';
 import { PlusIcon, TerminalIcon, TrashIcon } from '@/components/ui/icons';
+import { moveBetweenTabs } from '@/components/ui/choiceItems';
 
 // xterm paints to a canvas from a JS palette, which `dark:` classes cannot reach. Theme changes
 // swap the palette on the live terminal: a rebuild would drop the scrollback.
@@ -464,9 +465,10 @@ export function TerminalPane({
           ref={tabListRef}
           role="tablist"
           aria-label={t('terminal.tabs', { number: paneIndex + 1 })}
+          onKeyDown={(event) => moveBetweenTabs(event)}
           className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {sessions.map((candidate, index) => {
+          {sessions.map((candidate) => {
             const exited = exitedIds?.has(candidate.id) || candidate.state === 'exited';
             const label = `${terminalLabel(candidate, sessions, t)} · ${
               exited ? t('terminal.exited') : candidate.shell
@@ -488,22 +490,6 @@ export function TerminalPane({
                 title={label}
                 disabled={busy}
                 onClick={(event) => onSelect(candidate.id, event.detail === 0 ? 'tab' : 'terminal')}
-                onKeyDown={(event) => {
-                  const target =
-                    event.key === 'ArrowRight'
-                      ? (index + 1) % sessions.length
-                      : event.key === 'ArrowLeft'
-                        ? (index + sessions.length - 1) % sessions.length
-                        : event.key === 'Home'
-                          ? 0
-                          : event.key === 'End'
-                            ? sessions.length - 1
-                            : null;
-                  if (target !== null && !busy) {
-                    event.preventDefault();
-                    onSelect(sessions[target].id, 'tab');
-                  }
-                }}
                 className={`ui-press shrink-0 rounded-md px-2 py-1 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50 ${
                   selected
                     ? 'bg-gray-100 dark:bg-white/5 text-gray-900 dark:text-gray-50'

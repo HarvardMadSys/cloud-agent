@@ -5,11 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearComposerDrafts,
   composerDraftStorageKey,
-  useComposerDraft,
   useComposerDraftStore,
   useComposerDraftValue,
   type ComposerDraftStore,
 } from './useComposerDraft';
+
+/** The draft with its text, for a hook that reads both. */
+function useComposerDraft(options: Parameters<typeof useComposerDraftStore>[0]) {
+  const draft = useComposerDraftStore(options);
+  return { ...draft, value: useComposerDraftValue(draft) };
+}
 
 beforeEach(() => localStorage.clear());
 afterEach(() => {
@@ -346,4 +351,20 @@ describe('a draft held while its send is out', () => {
     act(() => result.current.restore(sent));
     expect(result.current.value).toBe('Edited before the send');
   });
+
+  it.each([false, true])(
+    'writes nothing back when a send fails after a sign-out (page left: %s)',
+    (left) => {
+      const { result, unmount } = renderHook(() => useDraft());
+      act(() => result.current.setValue('Send this once'));
+      const { hold, restore, capture } = result.current;
+      const sent = capture();
+      act(() => hold(sent));
+      if (left) unmount();
+      act(() => clearComposerDrafts('alice'));
+      if (!left) act(() => result.current.setValue('Typed since'));
+      act(() => restore(sent));
+      expect(saved()).toBe(left ? undefined : 'Typed since');
+    },
+  );
 });

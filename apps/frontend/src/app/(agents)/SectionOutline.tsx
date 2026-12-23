@@ -6,7 +6,7 @@ import { useLocale, useT } from '@/components/providers';
 import { adminSectionAt } from '@/components/features/admin/adminSections';
 import { ArchiveOutline } from '@/components/features/agents/sidebar/ArchiveOutline';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
-import { SETTINGS_PATHS } from '@/components/features/settings/navigation';
+import { SETTINGS_PATHS, USAGE_PATH } from '@/components/features/settings/navigation';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { TranslationKey } from '@/lib/i18n/translate';
@@ -40,10 +40,6 @@ const SETTINGS_HEADS: Record<(typeof SETTINGS_PATHS)[keyof typeof SETTINGS_PATHS
     title: 'settings.shortcuts.title',
     description: 'settings.shortcuts.description',
   },
-  [SETTINGS_PATHS.usage]: {
-    title: 'settings.usage.title',
-    description: 'settings.usage.description',
-  },
   [SETTINGS_PATHS.plugins]: {
     title: 'settings.plugins',
     description: 'settings.pluginsDescription',
@@ -71,6 +67,11 @@ const SETTINGS_HEADS: Record<(typeof SETTINGS_PATHS)[keyof typeof SETTINGS_PATHS
     title: 'gettingStarted.title',
     description: 'settings.helpDescription',
   },
+};
+
+const USAGE_HEAD: SettingsHead = {
+  title: 'usage.title',
+  description: 'usage.description',
 };
 
 /**
@@ -159,6 +160,7 @@ export function SectionOutline({ path }: { path: string }) {
     document.getElementById('agents-workspace')?.scrollTo({ top: 0 });
   }, []);
   if (path === '/archived') return <ArchiveOutline />;
+  if (path === USAGE_PATH) return <SettingsOutline name={path} head={USAGE_HEAD} />;
   if (path in SETTINGS_HEADS) {
     const head = SETTINGS_HEADS[path as keyof typeof SETTINGS_HEADS];
     return <SettingsOutline name={path} head={head} />;

@@ -5,19 +5,17 @@
 // the number of accounts, the row density and Refresh. The filters live in the
 // address bar.
 
-import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
 import { SearchField } from '@/components/ui/SearchField';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { useSearchText } from '@/lib/useSearchText';
 import { FILTER_ROW, QUICK_VIEW } from '../console';
 import type { Density } from './density';
 import { filtersFromQuery, queryFromFilters, type FilterChange, type UserFilters } from './filters';
 import { COUNT_VIEWS, FILTERS, SORTS, STATES, translated } from './options';
 
-/** How long typing pauses before it searches, as HybridInference's filter bar. */
-const SEARCH_DELAY_MS = 300;
 /** A filter's select: sharing the row on a phone, its own width beside the search. */
 const SELECT = 'ui-input h-9 min-w-[8.5rem] flex-1 text-sm sm:flex-none';
 /** The account state's select, as small as the view pills it sits beside. */
@@ -138,26 +136,12 @@ export function Toolbar({
   onDensity: (density: Density) => void;
 }) {
   const t = useT();
-  const [search, setSearch] = useState(filters.q);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  // Typing settles into the address bar once it pauses; a search that arrives
-  // there another way (a link, back and forward) fills the box.
-  const type = (value: string) => {
-    setSearch(value);
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      const q = value.trim();
-      onChange((current) => (current.q === q ? current : { ...current, q }));
-    }, SEARCH_DELAY_MS);
-  };
-  useEffect(() => {
-    setSearch((current) => (current.trim() === filters.q ? current : filters.q));
-  }, [filters.q]);
+  const [search, setSearch] = useSearchText(filters.q, (q) =>
+    onChange((current) => (current.q === q ? current : { ...current, q })),
+  );
   const filtered = queryFromFilters(filters) !== '' || search.trim() !== '';
   const clear = () => {
     // A search still waiting to settle would otherwise land after the clear.
-    window.clearTimeout(timer.current);
     setSearch('');
     onChange(filtersFromQuery(''));
   };
@@ -171,7 +155,7 @@ export function Toolbar({
           placeholder={t('adminAccounts.searchPlaceholder')}
           maxLength={320}
           value={search}
-          onChange={type}
+          onChange={setSearch}
         />
         <Views counts={counts} filters={filters} onChange={onChange} />
       </div>

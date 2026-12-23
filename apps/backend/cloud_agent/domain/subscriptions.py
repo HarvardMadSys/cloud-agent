@@ -76,7 +76,6 @@ def _settings(vendor: SubscriptionVendor) -> tuple[Setting, ...]:
             f"{vendor.agent} on owners' own {vendor.account} plans",
             CATEGORY,
             False,
-            apply_mode="next_operation",
             description=(
                 f"Lets owners run {vendor.agent} on their own {vendor.account} plans instead of "
                 f"a model connection. {_TERMS.get(vendor.runtime, '')}"

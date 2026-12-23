@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -12,7 +12,6 @@ from cloud_agent.skills.models import SkillLimits
 from cloud_agent.source_control.source_control_runtime import (
     LoadStatus,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
-from cloud_agent_shared.environment import environment_limits
 
 
 class ModelEffortOffer(BaseModel):
@@ -94,7 +93,6 @@ class ModelSignInOffer(BaseModel):
 class AgentConfigResponse(BaseModel):
     """What this deployment will actually accept, for the task composer."""
 
-    environment_limits: dict[str, Any] = Field(default_factory=environment_limits)
     skill_limits: SkillLimits = Field(default_factory=SkillLimits)
     attachment_limits: AttachmentLimits = Field(default_factory=AttachmentLimits)
     goal_limits: GoalLimits = Field(default_factory=GoalLimits)

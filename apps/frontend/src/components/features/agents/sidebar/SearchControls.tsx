@@ -11,8 +11,10 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { CloseIcon, FolderIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
 import { CONVERSATION_SEARCH_MAX_CHARS } from '@/lib/api/agents/threads';
-import { arriveInPlace, leaveInPlace, placeIn } from '@/lib/inPlace';
+import { placeIn } from '@/lib/geometry';
+import { arriveInPlace, leaveAsCopy } from '@/lib/inPlace';
 import { UI_SHIFT_SM_PX } from '@/lib/motion';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 import { projectTitle } from './conversations';
 
 /**
@@ -34,7 +36,7 @@ function useSearchPanel(panel: RefObject<HTMLDivElement>) {
         // Gone with the list, or not gone at all: a development build runs
         // every cleanup once on mount.
         if (!place || element.isConnected || !list.isConnected) return;
-        leaveInPlace(element, list, 'search', { place, shift: -UI_SHIFT_SM_PX });
+        leaveAsCopy(element, list, 'search', { place, shift: -UI_SHIFT_SM_PX });
       });
     };
   }, [panel]);
@@ -80,11 +82,11 @@ export function SearchControls({
       ref={panel}
       className="mb-3 space-y-1.5"
       onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          onClose();
-        }
+        if (event.key !== 'Escape') return;
+        event.stopPropagation();
+        if (isComposingText(event.nativeEvent)) return;
+        event.preventDefault();
+        onClose();
       }}
     >
       <div className="flex min-w-0 items-center">
@@ -99,7 +101,9 @@ export function SearchControls({
           label={t('sidebar.search')}
           placeholder={t('sidebar.searchPlaceholder')}
           onChange={onQueryChange}
-          onKeyDown={onInputKeyDown}
+          onKeyDown={(event) => {
+            if (!isComposingText(event.nativeEvent)) onInputKeyDown(event);
+          }}
           className="flex-1 !text-[13px]"
         >
           <Tooltip content={`${t('sidebar.closeSearch')} (Esc)`}>

@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
 from cloud_agent.sandbox_manager import sandbox_manager_client
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    ENVIRONMENT_PREPARATION_TIMEOUT_S,
     SandboxManagerClient,
     SandboxManagerError,
     identity_from_row,
 )
+from cloud_agent_shared.environment import BoundEnvironment
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
 
 
@@ -110,7 +114,7 @@ def _shared_snapshot() -> dict:
 @pytest.mark.parametrize(
     ("method_name", "suffix", "timeout"),
     [
-        ("prepare_sandbox_deletion", "prepare", 1800),
+        ("prepare_sandbox_deletion", "prepare", 7200),
         ("upload_sandbox_deletion_archive", "upload", 1800),
         ("commit_sandbox_deletion", "commit", 120),
         ("abort_sandbox_deletion", "abort", 120),
@@ -574,3 +578,35 @@ async def test_only_a_missing_answer_goes_without_its_traceback():
         with pytest.raises(SandboxManagerError) as failure:
             await _broker(answer).git("athr_one")
         assert failure.value.log_reason is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("required", "timeout"), [(True, ENVIRONMENT_PREPARATION_TIMEOUT_S), (False, 30)]
+)
+async def test_a_terminal_waits_for_the_environments_scripts_it_first_runs(
+    monkeypatch, required, timeout
+):
+    sandbox_manager = SandboxManagerClient("http://sandbox_manager", "secret")
+    request = AsyncMock(return_value={"id": "term_1"})
+    monkeypatch.setattr(sandbox_manager, "require_reachable", AsyncMock())
+    monkeypatch.setattr(sandbox_manager, "_request", request)
+    environment = BoundEnvironment(binding_id="bound", setup_script="make" if required else "")
+    assert environment.required is required
+
+    await sandbox_manager.create_terminal("athr_1", rows=24, cols=80, environment=environment)
+
+    assert request.await_args.kwargs["timeout"] == timeout
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("read", ["git", "git_metadata"])
+async def test_a_git_read_outlasts_the_longest_time_limit_a_host_may_have(monkeypatch, read):
+    sandbox_manager = SandboxManagerClient("http://sandbox_manager", "secret")
+    request = AsyncMock(return_value={"available": True})
+    monkeypatch.setattr(sandbox_manager, "_request", request)
+
+    await getattr(sandbox_manager, read)("athr_1")
+
+    longest = HOST_SETTINGS_BY_KEY["workspace_command_timeout_s"].maximum
+    assert request.await_args.kwargs["timeout"] == longest + 10

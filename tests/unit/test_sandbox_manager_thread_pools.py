@@ -12,17 +12,18 @@ import anyio.to_thread
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_manager_stand_ins import (
+    ArchiveController,
     QuestionlessTurn,
     SharedSupervisor,
     deliver_archive_policy,
     manager_app,
 )
-from tests.unit.test_agent_sandbox_manager import _ArchiveController
 
-from cloud_agent_host.container.sandbox import ProcessBackend
+from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.manager_api.models import SharedTurnRequest
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
+from cloud_agent_shared.environment import BoundEnvironment, environment_payload
 from cloud_agent_shared.environment_snapshots import snapshot_object_key
 
 TOKEN = "sandbox-manager-secret"
@@ -232,7 +233,7 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
     """Calls waiting for the archive service's capture slot hold none of the loop's executor."""
     default_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="loop-default")
     asyncio.get_running_loop().set_default_executor(default_executor)
-    archive = _ArchiveController([])
+    archive = ArchiveController([])
     supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     slot = threading.Event()
     waited_on: list[str] = []
@@ -325,3 +326,98 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
 
     assert [getattr(answer, "status_code", answer) for answer in answers] == [200, 200, 200]
     assert all(name.startswith("sandbox-archive") for name in waited_on)
+
+
+@pytest.mark.asyncio
+async def test_preparations_and_stops_leave_the_default_executor_to_their_cancel():
+    """Long preparations and stops hold none of the threads a cancel or an interrupt needs."""
+    default_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="loop-default")
+    asyncio.get_running_loop().set_default_executor(default_executor)
+    supervisor = SharedSupervisor()
+    cancelled = threading.Event()
+    waited_on: list[str] = []
+
+    def wait_for_the_cancel(*_args, **_kwargs) -> None:
+        waited_on.append(threading.current_thread().name.rpartition("_")[0])
+        assert cancelled.wait(10)
+        raise SandboxError("cancelled")
+
+    supervisor.prepare_environment = wait_for_the_cancel  # type: ignore[attr-defined]
+    supervisor.stop_if_idle = wait_for_the_cancel  # type: ignore[attr-defined]
+    supervisor.cancel_environment = lambda *_args: cancelled.set()  # type: ignore[attr-defined]
+    app = manager_app(supervisor)
+    environment = environment_payload(
+        BoundEnvironment(binding_id="bind-1", setup_script="sleep 900")
+    )
+    workspace, group = "/workspaces/athr_source", "/shared-sandboxes/athr_source"
+    long_calls = [
+        (f"{workspace}/environment/prepare", {"environment": environment}),
+        (f"{workspace}/environment/prepare", {"environment": environment}),
+        (f"{workspace}/terminals", {"environment": environment}),
+        (f"{group}/stop-idle", {"generation": 1, "activation_generation": 1}),
+        (f"{group}/stop-idle", {"generation": 1, "activation_generation": 1}),
+    ]
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://sandbox_manager"
+    ) as client:
+        calls = [
+            asyncio.ensure_future(client.post(path, headers=AUTH, json=body))
+            for path, body in long_calls
+        ]
+        try:
+            assert await _until(lambda: len(waited_on) == len(calls), timeout=5)
+            cancel = await asyncio.wait_for(
+                client.post(
+                    f"{workspace}/environment/cancel",
+                    headers=AUTH,
+                    params={"activation_owner": "lease"},
+                ),
+                timeout=5,
+            )
+            assert cancel.json() == {"cancelled": True}
+        finally:
+            cancelled.set()
+            await asyncio.gather(*calls, return_exceptions=True)
+            default_executor.shutdown(wait=False)
+
+    assert sorted(waited_on) == ["environment-preparation"] * 3 + ["sandbox-stop"] * 2
+
+
+@pytest.mark.asyncio
+async def test_shutdown_waits_for_a_preparation_and_closes_its_pool():
+    """A preparation whose request is gone still ends before what it uses is stopped."""
+    supervisor = SharedSupervisor()
+    started, release = threading.Event(), threading.Event()
+    pools: list[ThreadPoolExecutor] = []
+
+    def prepare(*_args, **_kwargs) -> dict[str, object]:
+        started.set()
+        assert release.wait(10)
+        supervisor.events.append("prepared")
+        return {}
+
+    supervisor.prepare_environment = prepare  # type: ignore[attr-defined]
+    app = manager_app(supervisor)
+    context = next(
+        route.endpoint.__self__._context
+        for route in app.routes
+        if getattr(route, "path", None) == "/workspaces/{workspace_id}/environment/prepare"
+    )
+    pools += [context.preparation_pool, context.stop_pool]
+    call = asyncio.ensure_future(
+        context.endpoint_calls.run_on(context.preparation_pool, supervisor.prepare_environment)
+    )
+    assert await _until(started.is_set)
+    call.cancel()
+    lifespan = app.router.lifespan_context(app)
+    await lifespan.__aenter__()
+    closing = asyncio.ensure_future(lifespan.__aexit__(None, None, None))
+    await asyncio.sleep(0.05)
+    assert not closing.done()
+    release.set()
+    await asyncio.wait_for(closing, timeout=5)
+
+    assert supervisor.events.index("prepared") < supervisor.events.index("supervisor.close")
+    for pool in pools:
+        with pytest.raises(RuntimeError, match="after shutdown"):
+            pool.submit(int)

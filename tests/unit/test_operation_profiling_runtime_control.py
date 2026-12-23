@@ -35,10 +35,8 @@ from cloud_agent_shared.profiling.measurement import to_record
 from cloud_agent_shared.profiling.schema import (
     ENV_PROFILING_RUN,
     ENV_PROFILING_SINK,
-    PRODUCER_INSTANCE_ID,
     SOURCE_ENVIRONMENT,
     STOP_REASON_EXPIRED,
-    STOP_REASON_UNAVAILABLE,
 )
 
 RUN_A = "admin-20260921T120000Z-aaaa1111"
@@ -109,13 +107,12 @@ def _state(
     )
 
 
-def _stopped(*, revision: int = 2, reason: str = "stopped"):
+def _stopped(*, revision: int = 2):
     """Return the configuration a Stop publishes: the tombstone, and no run."""
     return profiling.ControlState(
         mode=profiling.MODE_ADMIN,
         config_version=revision,
         run=None,
-        stop_reason=reason,
     )
 
 
@@ -315,7 +312,6 @@ def test_a_source_that_fails_after_answering_withdraws_its_run(monkeypatch):
     control = acting_control_state()
     assert control.config_version == 5
     assert control.mode == profiling.MODE_ADMIN
-    assert control.stop_reason == STOP_REASON_UNAVAILABLE
 
     # Still the anti-rollback floor: an older answer cannot bring the run back.
     profiling.policy_store().publish(_state(run=run, revision=4))
@@ -897,7 +893,6 @@ def test_republishing_the_same_run_does_not_hand_back_spent_budget(monkeypatch):
     # The same configuration, read again: same run, same allowance.
     profiling.policy_store().publish(_state(run=run, revision=1))
 
-    assert profiling.budget_state(RUN_A)["used"] == 2
     assert profiling.start_operation(operation="terminal.open", host="host-a") is None
 
     # A genuinely new experiment starts from a full allowance.
@@ -905,31 +900,8 @@ def test_republishing_the_same_run_does_not_hand_back_spent_budget(monkeypatch):
     profiling.policy_store().publish(_state(run=fresh, revision=2))
 
     assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
-    assert profiling.budget_state(RUN_B)["used"] == 1
-
-
-def test_budget_state_names_its_scope_and_counts_what_was_spent(monkeypatch):
-    """A per-process count presented as a fleet cap would be a quota nobody enforces."""
-    run = _run(run_id=RUN_A, max_operations=2)
-    _admin(monkeypatch, _state(run=run, revision=1))
-
-    untouched = profiling.budget_state(RUN_A)
-    assert untouched["scope"] == "producer_instance"
-    assert untouched["instance"] == PRODUCER_INSTANCE_ID
-    assert untouched["max_operations"] is None
-    assert untouched["used"] == 0
-    assert untouched["exhausted"] is False
-
     assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
-    spent = profiling.budget_state(RUN_A)
-    assert spent["max_operations"] == 2
-    assert spent["used"] == 1
-    assert spent["exhausted"] is False
-
-    assert profiling.start_operation(operation="terminal.open", host="host-a") is not None
-    exhausted = profiling.budget_state(RUN_A)
-    assert exhausted["used"] == 2
-    assert exhausted["exhausted"] is True
+    assert profiling.start_operation(operation="terminal.open", host="host-a") is None
 
 
 # ---------------------------------------------------------------------------
@@ -1015,7 +987,7 @@ print(json.dumps({
     "run_source": measurement.run_manifest.source,
     "operations": sorted(measurement.run_manifest.operations),
     "target": dict(measurement.run_manifest.target),
-    "budget": operation_profiling.budget_state(measurement.run_id)["used"],
+    "reserved": measurement.reserved,
 }))
 """
 
@@ -1094,7 +1066,7 @@ def test_a_real_child_process_continues_an_admin_selection(monkeypatch, tmp_path
     assert answer["run_source"] == profiling.SOURCE_ADMIN
     assert answer["operations"] == ["attempt.startup"]
     assert answer["target"] == {"host": "host-a"}
-    assert answer["budget"] == 0
+    assert answer["reserved"] is False
     # And the record it emitted is filed under that experiment.
     written = json.loads(sink.read_text().strip().splitlines()[-1])
     assert written["profiling_run_id"] == RUN_A

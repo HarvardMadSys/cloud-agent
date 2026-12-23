@@ -8,6 +8,17 @@ import {
   type ToolActivityTitle,
 } from './toolActivity';
 
+/** The runtimes' own tools that record a task list. */
+const TASK_TOOLS = [
+  'TodoWrite',
+  'write_todos',
+  'update_plan',
+  'TaskCreate',
+  'TaskUpdate',
+  'TaskList',
+  'TaskGet',
+];
+
 describe('the name a call is given', () => {
   it('is one that ToolActivityDetails has words for', () => {
     // A type check, run by `tsc`: a name renamed or added where a call is named fails the build.
@@ -47,7 +58,7 @@ describe('task tool arguments', () => {
 
   it('reads Claude checklists and task mutations without inventing a status', () => {
     expect(
-      parseToolActivity('mcp__tasks__TodoWrite', {
+      parseToolActivity('TodoWrite', {
         todos: [{ content: 'Read the code', status: 'pending' }],
       }),
     ).toMatchObject({ kind: 'tasks', tasks: [{ subject: 'Read the code', status: 'pending' }] });
@@ -171,7 +182,8 @@ describe('delegation tool arguments', () => {
     'followup_task',
     'interrupt_agent',
     'list_agents',
-  ])('never treats an MCP tool ending in %s as native delegation', (suffix) => {
+    ...TASK_TOOLS,
+  ])('never treats an MCP tool ending in %s as native activity', (suffix) => {
     expect(
       parseToolActivity(`mcp__review__${suffix}`, {
         id: 'worker_1',
@@ -198,6 +210,7 @@ describe('delegation tool arguments', () => {
     'list_agents',
     'tasks',
     'plan',
+    ...TASK_TOOLS,
   ])('never treats a Codex MCP tool named %s as native activity', (name) => {
     const input = {
       id: 'worker_1',

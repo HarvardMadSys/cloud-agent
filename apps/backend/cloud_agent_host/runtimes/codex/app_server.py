@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
+
+from cloud_agent_host.runtimes.events import _payload_text
+from cloud_agent_shared.event_payloads import codex_usage_is_estimate
 
 
 def codex_error_text(message: str) -> str:
@@ -20,9 +22,7 @@ def codex_tool_output(item: dict[str, Any]) -> str:
     if not output:
         error = item.get("error")
         output = (error.get("message") or error) if isinstance(error, dict) else error
-    if output is None or isinstance(output, str):
-        return output or ""
-    return json.dumps(output, ensure_ascii=False, default=str)
+    return _payload_text(output)
 
 
 def _count(value: Any) -> bool:
@@ -39,7 +39,9 @@ def _turn_usage(
     Codex repeats a notification without a new call (a rate-limit refresh); a repeat
     names the same total, so the identity made of the thread and its total counts a call
     once. ``reasoningOutputTokens`` is part of ``outputTokens``, and ``inputTokens``
-    already includes cached input.
+    already includes cached input. The context window is left out unless Codex names one.
+    Codex's own estimate is no call: it stays raw, with the total that tells it from a call
+    without counts.
     """
     thread_id = params.get("threadId")
     usage = params.get("tokenUsage")
@@ -49,6 +51,8 @@ def _turn_usage(
         return None
     last, total = usage.get("last"), usage.get("total")
     if not isinstance(last, dict) or not isinstance(total, dict):
+        return None
+    if codex_usage_is_estimate(usage):
         return None
     counters = {
         "input_tokens": last.get("inputTokens"),
@@ -60,8 +64,10 @@ def _turn_usage(
     thread_total = total.get("totalTokens")
     if not all(_count(value) for value in (*counters.values(), thread_total)):
         return None
+    window = usage.get("modelContextWindow")
     return {
         **counters,
+        **({"context_window": window} if window and _count(window) else {}),
         "usage_id": f"codex:{thread_id}:{thread_total}",
         "text": f"{counters['input_tokens']} in / {counters['output_tokens']} out tokens",
     }

@@ -1,6 +1,5 @@
 'use client';
 
-import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
 import { useT } from '@/components/providers';
 import { cancelAgentJob, forkAgentJob, restoreAgentJob } from '@/lib/api/agents';
 import { failure, say } from '@/lib/i18n/translate';
@@ -15,7 +14,7 @@ import type { ForkKind } from '../fork/ForkConfirmDialog';
 import { showForkProgress, showForkReady } from '../fork/forkToast';
 import { useGoToTask } from '../taskMove';
 import type { AgentJob } from '../types';
-import { isEmptyMessageBoxEscape } from './escapeStopsRun';
+import { isPageEscape } from './escapeStopsRun';
 
 /** A Fork or an Edit & rewind waiting for the owner to confirm it. */
 interface ForkRequest {
@@ -88,18 +87,7 @@ export function useJobRunActions({
   useEffect(() => {
     if (!isActive || stopRequested) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (
-        !isFreshEscape(event) ||
-        // A field keeps its Escape, except the empty message box, where the key has nothing to
-        // edit.
-        (target?.closest(KEYBOARD_INPUT_SELECTOR) && !isEmptyMessageBoxEscape(event)) ||
-        // The open mobile task list hides the conversation: Escape must not stop a run the owner
-        // cannot see.
-        document.getElementById('agents-workspace')?.hidden
-      ) {
-        return;
-      }
+      if (!isPageEscape(event)) return;
       event.preventDefault();
       void stop();
     };

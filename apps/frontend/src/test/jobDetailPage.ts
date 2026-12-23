@@ -82,9 +82,7 @@ vi.mock('@/lib/api/attachments', () => ({
 
 vi.mock('@/lib/api/mcp', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/mcp')>()),
-  decideMcpInvocation: vi.fn(),
   updateMcpThreadBinding: vi.fn(),
-  listMcpInvocations: vi.fn(async () => ({ invocations: [] })),
   getMcpThreadBindings: vi.fn(async () => ({ bindings: [] })),
   listMcpConnections: vi.fn(async () => ({ connections: [] })),
 }));

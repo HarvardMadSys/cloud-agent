@@ -110,7 +110,6 @@ class MarkOutcome:
     """One call's mark adoption, with the evidence a reviewer needs to check it."""
 
     call_seq: int
-    tool_use_id: str
     tool: str
     status: MarkStatus
     #: How far the message-level bracket lagged the sandbox's own marks: positive means that the
@@ -308,7 +307,6 @@ def _adopt(
     def outcome(status: MarkStatus, **evidence: int | None) -> MarkOutcome:
         return MarkOutcome(
             call_seq=call_seq,
-            tool_use_id=window.tool_use_id,
             tool=window.tool,
             status=status,
             message_duration_ms=window.duration_ms,

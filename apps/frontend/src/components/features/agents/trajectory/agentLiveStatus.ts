@@ -155,12 +155,7 @@ const SELF_ANNOUNCING_RUNTIMES: ReadonlySet<string> = new Set(['claude-code']);
 /** The milestones after which the sandbox is ready and the agent starts. */
 const BEGINNING_PHASES = ['workspace_ready', 'turn_started', 'init', 'system', 'api_retry'];
 
-const SETTLING_PHASES = [
-  'result',
-  'cancelled_by_owner',
-  'workspace_finalizing',
-  'shared_workspace_settled',
-];
+const SETTLING_PHASES = ['result', 'cancelled_by_owner', 'shared_workspace_settled'];
 
 function readCall(
   event: AgentJobEventApi,
@@ -250,6 +245,17 @@ function readStart(phase: string, payload: Record<string, unknown>, activity: Ac
   }
 }
 
+/**
+ * A `result` that ends less than the turn: Claude Code's while its background work goes on, and a
+ * Codex subagent's own.
+ */
+function endsLessThanTheTurn(payload: Record<string, unknown>): boolean {
+  return (
+    payload.phase === 'result' &&
+    (payload.settles_turn === false || Boolean(payload.agent_thread_id))
+  );
+}
+
 function readBoundary(
   event: AgentJobEventApi,
   payload: Record<string, unknown>,
@@ -260,7 +266,7 @@ function readBoundary(
     const phase = String(payload.phase);
     if (BEGINNING_PHASES.includes(phase)) activity.begun = true;
     readStart(phase, payload, activity);
-    if (SETTLING_PHASES.includes(phase)) {
+    if (SETTLING_PHASES.includes(phase) && !endsLessThanTheTurn(payload)) {
       pendingTools.clear();
       activity.response = undefined;
       activity.settled = true;

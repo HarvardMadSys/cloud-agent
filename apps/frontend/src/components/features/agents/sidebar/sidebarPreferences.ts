@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { accountSetting } from '@/lib/storedSetting';
 
 export interface SidebarPreferences {
   group: 'project' | 'flat';
@@ -21,13 +21,11 @@ export const DEFAULT_PREFERENCES: SidebarPreferences = {
   expanded: {},
   foldedForks: [],
 };
-export const sidebarPreferencesKey = (userId: string) =>
-  `agents.sidebar.navigation.${encodeURIComponent(userId)}`;
 const strings = (value: unknown): string[] =>
   Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === 'string'))] : [];
-export function readSidebarPreferences(userId: string): SidebarPreferences {
+export function parseSidebarPreferences(saved: string | null): SidebarPreferences {
   try {
-    const value = JSON.parse(localStorage.getItem(sidebarPreferencesKey(userId)) ?? 'null');
+    const value = JSON.parse(saved ?? 'null');
     if (!value || typeof value !== 'object' || Array.isArray(value)) return DEFAULT_PREFERENCES;
     const manualInitialized = value.manualInitialized === true || value.order === 'manual';
     return {
@@ -48,33 +46,8 @@ export function readSidebarPreferences(userId: string): SidebarPreferences {
     return DEFAULT_PREFERENCES;
   }
 }
-export function useSidebarPreferences(userId: string | undefined) {
-  const [saved, setSaved] = useState<{ userId?: string; value: SidebarPreferences }>({
-    value: DEFAULT_PREFERENCES,
-  });
-  useEffect(() => {
-    setSaved({ userId, value: userId ? readSidebarPreferences(userId) : DEFAULT_PREFERENCES });
-  }, [userId]);
-  const value = saved.userId === userId ? saved.value : DEFAULT_PREFERENCES;
-  const update = useCallback(
-    (change: (old: SidebarPreferences) => SidebarPreferences) => {
-      setSaved((current) => {
-        const next = change(current.userId === userId ? current.value : DEFAULT_PREFERENCES);
-        if (current.userId === userId && next === current.value) return current;
-        if (userId) {
-          try {
-            localStorage.setItem(sidebarPreferencesKey(userId), JSON.stringify(next));
-          } catch {
-            /* Storage is optional. */
-          }
-        }
-        return { userId, value: next };
-      });
-    },
-    [userId],
-  );
-  return [value, update] as const;
-}
+export const { storageKey: sidebarPreferencesKey, useSetting: useSidebarPreferences } =
+  accountSetting('agents.sidebar.navigation.', parseSidebarPreferences, JSON.stringify);
 /** Keep remembered order stable as new rows appear; unknown rows append. */
 export function manualOrder<T>(items: T[], saved: string[], key: (item: T) => string): T[] {
   const ranks = new Map(saved.map((id, index) => [id, index]));

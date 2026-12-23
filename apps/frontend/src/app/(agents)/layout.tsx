@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import NotFound from '@/app/not-found';
-import { WaitlistPanel } from '@/components/features/auth/WaitlistPanel';
+import { DeferredWaitlistPanel } from '@/components/features/auth/DeferredWaitlistPanel';
 
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -214,7 +214,7 @@ function AgentsShell({
     return (
       <>
         {header}
-        <WaitlistPanel key={state.user.id} />
+        <DeferredWaitlistPanel key={state.user.id} />
       </>
     );
   }

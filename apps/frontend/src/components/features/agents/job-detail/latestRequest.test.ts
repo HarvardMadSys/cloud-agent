@@ -41,14 +41,52 @@ const codex = (inputTokens: number, window: number | null = 258_400) => ({
   notification: {
     method: 'thread/tokenUsage/updated',
     params: {
+      threadId: 'main',
       tokenUsage: {
-        total: { inputTokens: inputTokens * 2 },
+        total: { inputTokens: inputTokens * 2, totalTokens: inputTokens * 2 + 5 },
         last: { inputTokens, cachedInputTokens: 900, outputTokens: 5 },
         modelContextWindow: window,
       },
     },
   },
 });
+
+/** The `usage` event the host stores for a Codex call it counted. */
+const codexCall = (
+  total: number,
+  input_tokens: number,
+  extra: Record<string, unknown> = { context_window: 258_400 },
+) => ({
+  input_tokens,
+  cache_read_tokens: Math.floor(input_tokens * 0.8),
+  cache_write_tokens: 0,
+  output_tokens: 5,
+  usage_id: `codex:main:${total}`,
+  ...extra,
+});
+
+/** Codex's own report of a call, naming its turn. */
+const codexReport = (total: number, inputTokens: number, turnId: string) => ({
+  protocol: 'codex-app-server',
+  notification: {
+    method: 'thread/tokenUsage/updated',
+    params: {
+      threadId: 'main',
+      turnId,
+      tokenUsage: { total: { totalTokens: total }, last: { inputTokens }, modelContextWindow: 9 },
+    },
+  },
+});
+
+const codexTurn = (id: string) => ({
+  protocol: 'codex-app-server',
+  notification: { method: 'turn/started', params: { turn: { id } } },
+});
+
+const codexCompacted = {
+  protocol: 'codex-app-server',
+  notification: { method: 'thread/compacted', params: {} },
+};
 
 const bridge = (event: Record<string, unknown>) => ({ text: JSON.stringify({ event }) });
 
@@ -186,15 +224,106 @@ describe('readLatestRequest', () => {
     expect(readLatestRequest(events(['raw', codex(1000, null)]))?.window).toBeNull();
   });
 
-  it('takes Codex’s repeated totals for the request they repeat', () => {
-    const compacted = {
-      protocol: 'codex-app-server',
-      notification: { method: 'thread/compacted', params: {} },
-    };
-    const log = events(['raw', codex(90_000)], ['raw', compacted], ['raw', codex(90_000)]);
+  it('reads a Codex call the host counted, whose input holds the cache, with its window', () => {
+    const log = events(['usage', codexCall(1500, 1200)], ['usage', codexCall(40_500, 38_800)]);
+    expect(readLatestRequest(log)).toMatchObject({ tokens: 38_800, window: 258_400 });
+    // Recorded before the host kept the window.
+    expect(readLatestRequest(events(['usage', codexCall(1500, 1200, {})]))).toMatchObject({
+      tokens: 1200,
+      window: null,
+    });
+  });
+
+  it('leaves out a Codex subagent’s calls', () => {
+    const child = { agent_thread_id: 'sub', usage_id: 'codex:sub:80009' };
+    const log = events(['usage', codexCall(1500, 1200)], ['usage', codexCall(0, 80_000, child)]);
+    expect(readLatestRequest(log)?.tokens).toBe(1200);
+  });
+
+  it('takes a Codex call reported again for the request it repeats', () => {
+    const child = { agent_thread_id: 'sub', usage_id: 'codex:sub:80009' };
+    const log = events(
+      ['usage', codexCall(90_500, 90_000)],
+      ['raw', codexCompacted],
+      ['usage', codexCall(0, 80_000, child)],
+      // As the host once stored Codex's estimate after compacting: before it kept the window.
+      ['usage', codexCall(90_500, 0, {})],
+    );
     expect(readLatestRequest(log)).toMatchObject({ tokens: 90_000, compactedAfter: true });
-    const next = events(['raw', codex(90_000)], ['raw', compacted], ['raw', codex(8_000)]);
+  });
+
+  it('says that a Codex call without counts has no known size', () => {
+    // It leaves the thread's total as it was, unlike a call with counts.
+    const counted: Row[] = [
+      ['usage', codexCall(1500, 1200)],
+      ['usage', codexCall(1500, 0)],
+    ];
+    const reported: Row[] = [
+      ['raw', codexReport(1500, 1200, 't1')],
+      ['raw', codexReport(1500, 0, 't1')],
+    ];
+    for (const [call, uncounted] of [counted, reported]) {
+      const log = events(call, uncounted, uncounted);
+      expect(readLatestRequest(log)).toMatchObject({ tokens: null });
+    }
+  });
+
+  it('takes a Codex call replayed on resume for the earlier run’s', () => {
+    const before: Row[] = [
+      ['raw', codexTurn('t1')],
+      ['usage', codexCall(90_500, 90_000)],
+      ['raw', codexCompacted],
+    ];
+    const resumed: Row[] = [
+      ['raw', codexReport(90_500, 90_000, 't1'), 2],
+      ['raw', codexTurn('t2'), 2],
+    ];
+    const earlier = { tokens: 90_000, window: 258_400, compactedAfter: true };
+    expect(readLatestRequest(events(...before, ...resumed))).toMatchObject(earlier);
+    // Codex restates it under the new turn when it compacts first, and the host counts that.
+    const restated: Row = ['usage', codexCall(90_500, 90_000), 2];
+    expect(readLatestRequest(events(...before, ...resumed, restated))).toMatchObject(earlier);
+    const own: Row = ['usage', codexCall(98_600, 8_000), 2];
+    expect(readLatestRequest(events(...before, ...resumed, own))).toMatchObject({
+      tokens: 8_000,
+      compactedAfter: false,
+    });
+    // Before the host counted calls, each one was stored as Codex reported it.
+    const report: Row = ['raw', codexReport(98_600, 8_000, 't2'), 2];
+    expect(readLatestRequest(events(...before, ...resumed, report))?.tokens).toBe(8_000);
+  });
+
+  it('takes Codex’s repeated totals for the request they repeat', () => {
+    const log = events(['raw', codex(90_000)], ['raw', codexCompacted], ['raw', codex(90_000)]);
+    expect(readLatestRequest(log)).toMatchObject({ tokens: 90_000, compactedAfter: true });
+    const next = events(['raw', codex(90_000)], ['raw', codexCompacted], ['raw', codex(8_000)]);
     expect(readLatestRequest(next)).toMatchObject({ tokens: 8_000, compactedAfter: false });
+  });
+
+  it('keeps the request before a record that is no request', () => {
+    const none = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, totalTokens: 0 };
+    const usage = (last: object, total: object): Row => {
+      const tokenUsage = { last, total, modelContextWindow: 258_400 };
+      const params = { threadId: 'main', tokenUsage };
+      const notification = { method: 'thread/tokenUsage/updated', params };
+      return ['raw', { protocol: 'codex-app-server', notification }];
+    };
+    const thread = { ...none, inputTokens: 2400, outputTokens: 10, totalTokens: 2410 };
+    // Codex's own estimate after compacting, and when a request exceeded the window.
+    const compacted = usage({ ...none, totalTokens: 9000 }, thread);
+    const full = usage(none, { ...none, totalTokens: 258_400 });
+    for (const estimate of [compacted, full]) {
+      expect(readLatestRequest(events(['raw', codex(1200)], estimate))?.tokens).toBe(1200);
+      expect(readLatestRequest(events(estimate))).toBeNull();
+    }
+    // A request whose endpoint reported no counts has no total either.
+    expect(readLatestRequest(events(['raw', codex(1200)], usage(none, thread)))).toMatchObject({
+      tokens: null,
+    });
+    // A message Claude Code wrote itself, such as an API error, is stored without usage.
+    const own: Row = ['message', { text: 'Prompt is too long', usage: null, usage_id: 'own' }];
+    const answered: Row = ['message', claude('msg_1', 10, 1000, 200)];
+    expect(readLatestRequest(events(answered, own))?.tokens).toBe(1210);
   });
 
   it('reads pi’s usage event and the window of its snapshot', () => {
@@ -255,6 +384,63 @@ describe('readLatestRequest', () => {
     );
     // ceil(101 / 4) + 6 + ceil(5 / 2)
     expect(readLatestRequest(log)?.tools).toEqual({ count: 34, tokens: 35 });
+  });
+
+  describe('when the endpoint counts no input as the answer begins', () => {
+    const before: Row = ['message', claude('msg_1', 10, 1000, 200)];
+    const unsized: Row = ['thinking', claude('msg_2', 0, 0, 0)];
+    const outputOnly: Row = ['usage', { usage_id: 'msg_2', usage: { output_tokens: 7 } }];
+
+    it('takes the size that the end of the answer reports', () => {
+      const sized: Row = ['usage', claude('msg_2', 100, 48_000, 0)];
+      expect(readLatestRequest(events(before, unsized, sized))?.tokens).toBe(48_100);
+      // Answered wholly from the cache: it has a size all the same.
+      const cached: Row = ['usage', claude('msg_2', 0, 48_000, 0)];
+      expect(readLatestRequest(events(before, unsized, cached))?.tokens).toBe(48_000);
+    });
+
+    it('says that the size is unknown when nothing reports it, and never 0', () => {
+      const window: Row = ['lifecycle', { phase: 'result', context_windows: { m: 200_000 } }];
+      expect(readLatestRequest(events(before, unsized, outputOnly, window))).toMatchObject({
+        tokens: null,
+        window: 200_000,
+      });
+      const pi: Row = ['usage', { input_tokens: 0, cache_read_tokens: 0 }];
+      const step = bridge({
+        type: 'message.part.updated',
+        properties: { part: { type: 'step-finish', tokens: { input: 0, output: 7 } } },
+      });
+      for (const row of [['raw', codex(0)], ['raw', step], pi] as Row[]) {
+        expect(readLatestRequest(events(before, row))).toMatchObject({ tokens: null });
+      }
+    });
+
+    it('takes no size for a request whose blocks are not held, as on the server', () => {
+      const late: Row = ['usage', claude('msg_2', 100, 48_000, 0)];
+      const delegated: Row = ['message', { ...unsized[1], parent_tool_use_id: 'toolu_1' }];
+      const otherAttempt: Row = ['message', unsized[1], 2];
+      for (const rows of [[], [delegated], [otherAttempt]] as Row[][]) {
+        expect(readLatestRequest(events(...rows, before, late))?.tokens).toBe(1210);
+      }
+      expect(readLatestRequest(events(late))).toBeNull();
+      // The size it began with stays.
+      const sized: Row = ['message', claude('msg_2', 5, 1300, 50)];
+      expect(readLatestRequest(events(before, sized, late))?.tokens).toBe(1355);
+    });
+
+    it('keeps the request before it while the answer still streams', () => {
+      const own: Row[] = [
+        unsized,
+        ['raw', { preview_id: 'msg_2:1', delta: 'I am' }],
+        ['thinking', { ...claude('msg_9', 5, 5, 5), parent_tool_use_id: 'toolu_1' }],
+        ['message', claude('msg_2', 0, 0, 0)],
+      ];
+      expect(readLatestRequest(events(before, ...own))?.tokens).toBe(1210);
+      expect(readLatestRequest(events(...own))).toBeNull();
+      for (const end of [outputOnly, ['tool_result', {}], ['lifecycle', {}]] as Row[]) {
+        expect(readLatestRequest(events(before, ...own, end))).toMatchObject({ tokens: null });
+      }
+    });
   });
 
   it('is null when no event reports a request', () => {

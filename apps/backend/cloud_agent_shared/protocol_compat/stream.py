@@ -97,6 +97,61 @@ def _finish_of(payload: dict[str, Any]) -> tuple[bool, str | None]:
     return True, finish
 
 
+class _ToolCallIndexes:
+    """Give each streamed tool call an index of its own, which both translators go by.
+
+    Some providers leave ``index`` out of parallel calls or repeat one for all of them,
+    and the translators would join those calls into one that nobody can run.
+    """
+
+    def __init__(self) -> None:
+        self._count = 0
+        self._last: int | None = None
+        #: The call each upstream index last named, and the call each id named.
+        self._by_index: dict[Any, int] = {}
+        self._by_id: dict[str, int] = {}
+        #: Each call's first id.
+        self._ids: dict[int, str] = {}
+
+    def renumber(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """``payload`` with its tool calls' own indexes; the caller's is not changed."""
+        choices = payload.get("choices") or []
+        if not any((choice.get("delta") or {}).get("tool_calls") for choice in choices):
+            return payload
+        return {**payload, "choices": [self._renumbered(choice) for choice in choices]}
+
+    def _renumbered(self, choice: dict[str, Any]) -> dict[str, Any]:
+        delta = choice.get("delta") or {}
+        calls = [{**call, "index": self._number(call)} for call in delta.get("tool_calls") or []]
+        return {**choice, "delta": {**delta, "tool_calls": calls}} if calls else choice
+
+    def _number(self, call: dict[str, Any]) -> int:
+        index, call_id = call.get("index"), call.get("id") or ""
+        if index is None:
+            number = self._by_id.get(call_id) if call_id else self._last
+        else:
+            number = self._by_index.get(index)
+            known = self._ids.get(number, "") if number is not None else ""
+            if known and call_id and call_id != known:
+                if call_id in self._by_id:
+                    # Pieces of calls that share an index may come in turns.
+                    number = self._by_index[index] = self._by_id[call_id]
+                elif (call.get("function") or {}).get("name"):
+                    # An id alone may change from piece to piece of one call; a new call names
+                    # its tool.
+                    number = None
+        if number is None:
+            number = self._count
+            self._count += 1
+            # A provider that left the index out may name the call's later pieces 0.
+            self._by_index[0 if index is None else index] = number
+        if call_id:
+            self._by_id[call_id] = number
+            self._ids.setdefault(number, call_id)
+        self._last = number
+        return number
+
+
 class ClientStream:
     """Feed Chat Completions stream payloads; read the client's SSE frames."""
 
@@ -116,6 +171,7 @@ class ClientStream:
         self._finished = False
         self._failure: str | None = None
         self._closed = False
+        self._tool_calls = _ToolCallIndexes()
         self._responses = (
             ResponsesStreamTranslator(
                 response_id=new_response_id(),
@@ -159,6 +215,7 @@ class ClientStream:
         return frames
 
     def _translate(self, payload: dict[str, Any]) -> list[str]:
+        payload = self._tool_calls.renumber(payload)
         if self._responses is not None:
             return self._restore(list(self._responses.feed(_data_frame(payload))))
         if self._messages is None:

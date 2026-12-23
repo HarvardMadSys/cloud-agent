@@ -65,6 +65,8 @@ def fork_title(title: str, *, turn_no: int, rewind: bool) -> str:
 #: A batch of the turns a Fork copies, in one statement: the turns' activity trigger rewrites the new
 #: conversation's row once per statement. The copies keep their order, a microsecond apart from when
 #: the first batch is made; that batch returns the time, and later ones are given it as ``$4``.
+#: What a goal's round was and reported is read from its source: without it, the page takes the
+#: platform's prompt for its owner's message. No copy counts for the Fork's own goal, whose id is new.
 _COPY_TURNS_SQL = """
     WITH made AS MATERIALIZED (
         SELECT coalesce($4::timestamptz, clock_timestamp()) AS at
@@ -73,13 +75,17 @@ _COPY_TURNS_SQL = """
             id, thread_id, parent_job_id, turn_no, native_turn_no, user_id,
             base_sha, task_prompt, runtime, model, reasoning_effort, state,
             published_pr_url, detail, metadata,
-            fork_source_job_id, skills, model_connection_id, created_at, updated_at
+            fork_source_job_id, skills, model_connection_id,
+            turn_source, goal_round, goal_id, goal_report_parse, goal_report_outcome,
+            goal_report_reason, goal_report_detail, created_at, updated_at
         )
         SELECT copy.id, $2, copy.parent_job_id, copy.turn_no, copy.native_turn_no, $3,
                copy.base_sha, copy.task_prompt, copy.runtime, copy.model,
                copy.reasoning_effort, copy.state, copy.published_pr_url, copy.detail,
                copy.metadata::jsonb, copy.fork_source_job_id, copy.skills::jsonb,
                copy.model_connection_id,
+               source.turn_source, source.goal_round, source.goal_id, source.goal_report_parse,
+               source.goal_report_outcome, source.goal_report_reason, source.goal_report_detail,
                made.at + copy.ordinal * INTERVAL '1 microsecond',
                made.at + copy.ordinal * INTERVAL '1 microsecond'
         FROM jsonb_to_recordset($1::jsonb) AS copy(
@@ -88,7 +94,9 @@ _COPY_TURNS_SQL = """
             model text, reasoning_effort text, state text, published_pr_url text,
             detail text, metadata text, fork_source_job_id text, skills text,
             model_connection_id text
-        ), made
+        )
+        JOIN agent_jobs source ON source.id = copy.fork_source_job_id
+        CROSS JOIN made
         ORDER BY copy.ordinal
     )
     SELECT at FROM made
@@ -748,7 +756,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 SET target_native_session_id = $2,
                     source_process_generation = $3,
                     target_process_generation = $4,
-                    host_receipt = $5::jsonb, state = 'materialized',
+                    host_receipt = $5::jsonb, state = 'materialized', last_error = NULL,
                     coordinator_token = NULL, coordinator_lease_expires_at = NULL,
                     updated_at = NOW()
                 WHERE id = $1
@@ -998,6 +1006,86 @@ class PostgresSessionForkRepository(SessionForkRepository):
         return True
 
     @override
+    async def fail_ended_session_fork(
+        self, *, operation_id: str, coordinator_token: str, error: str
+    ) -> bool:
+        async with self._pool.acquire() as conn, conn.transaction():
+            failed = await conn.fetchrow(
+                """
+                UPDATE agent_session_forks
+                SET state = 'failed', last_error = $3,
+                    coordinator_token = NULL, coordinator_lease_expires_at = NULL,
+                    updated_at = NOW(), completed_at = NOW()
+                WHERE id = $1 AND state = 'preparing' AND coordinator_token = $2
+                RETURNING *
+                """,
+                operation_id,
+                coordinator_token,
+                error,
+            )
+            if failed is None:
+                return False
+            # The reaper's locks, in its order: the child, then both members in thread order.
+            source, target = failed["source_thread_id"], failed["target_thread_id"]
+            await conn.execute(
+                "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", target
+            )
+            await lock_memberships(conn, [source, target])
+            await self._undo_failed_fork(conn, failed)
+        return True
+
+    @override
+    async def note_session_fork_failure(
+        self, *, operation_id: str, coordinator_token: str, error: str
+    ) -> None:
+        async with self._pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_session_forks SET last_error = $3, updated_at = NOW() "
+                "WHERE id = $1 AND state = 'preparing' AND coordinator_token = $2",
+                operation_id,
+                coordinator_token,
+                error,
+            )
+
+    @staticmethod
+    async def _undo_failed_fork(conn: Any, operation: Any) -> list[dict[str, Any]]:
+        """Free the source chat of a Fork just failed, and delete the hidden child.
+
+        Returns the residencies this took back: a process may still hold one.
+        """
+        operation_id, error = operation["id"], operation["last_error"]
+        await conn.execute(
+            REAP_STALLED_SESSION_FORKS_SOURCE_SQL,
+            operation["source_thread_id"],
+            operation_id,
+            error,
+        )
+        await conn.execute(REAP_STALLED_SESSION_FORKS_GROUP_SQL, operation["sandbox_id"])
+        host = await conn.fetchval(
+            "SELECT host FROM agent_sandboxes WHERE id = $1", operation["sandbox_id"]
+        )
+        taken_back: list[dict[str, Any]] = []
+        for role in ("source", "target"):
+            generation = operation[f"{role}_residency_generation"]
+            if generation is None:
+                continue
+            residency = await conn.fetchrow(
+                RELEASE_RESIDENCY_MEMBERS_SQL, operation[f"{role}_thread_id"], generation, host
+            )
+            if residency is not None:
+                taken_back.append({**dict(residency), "role": role})
+        # The target is only preparation's placeholder: tombstoned as an owner's delete does,
+        # which gives its resident slot back.
+        await conn.execute(
+            REAP_STALLED_SESSION_FORKS_TARGET_SQL,
+            operation["target_thread_id"],
+            operation_id,
+            error,
+        )
+        await conn.execute(_DELETE_CHILD_SQL, operation["target_thread_id"])
+        return taken_back
+
+    @override
     async def reap_stalled_session_forks(
         self, *, stall_seconds: float = 900.0
     ) -> list[dict[str, Any]]:
@@ -1072,58 +1160,9 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 )
                 if changed is None:
                     continue
-                await conn.execute(
-                    REAP_STALLED_SESSION_FORKS_SOURCE_SQL,
-                    operation["source_thread_id"],
-                    operation["id"],
-                    changed["last_error"],
-                )
-                await conn.execute(
-                    REAP_STALLED_SESSION_FORKS_GROUP_SQL,
-                    operation["sandbox_id"],
-                )
-                cleanup: list[dict[str, Any]] = []
-                sandbox_host = await conn.fetchval(
-                    "SELECT host FROM agent_sandboxes WHERE id = $1",
-                    operation["sandbox_id"],
-                )
-                for role, thread_column, generation_column in (
-                    (
-                        "source",
-                        "source_thread_id",
-                        "source_residency_generation",
-                    ),
-                    (
-                        "target",
-                        "target_thread_id",
-                        "target_residency_generation",
-                    ),
-                ):
-                    generation = operation[generation_column]
-                    if generation is None:
-                        continue
-                    residency = await conn.fetchrow(
-                        RELEASE_RESIDENCY_MEMBERS_SQL,
-                        operation[thread_column],
-                        generation,
-                        sandbox_host,
-                    )
-                    if residency is not None:
-                        member = dict(residency)
-                        member["role"] = role
-                        cleanup.append(member)
-                # The target is only preparation's placeholder: tombstoned as an owner's delete does,
-                # which gives its resident slot back.
-                await conn.execute(
-                    REAP_STALLED_SESSION_FORKS_TARGET_SQL,
-                    operation["target_thread_id"],
-                    operation["id"],
-                    changed["last_error"],
-                )
-                await conn.execute(_DELETE_CHILD_SQL, operation["target_thread_id"])
                 item = dict(changed)
                 item["recovery_action"] = "cleanup"
-                item["cleanup_residencies"] = cleanup
+                item["cleanup_residencies"] = await self._undo_failed_fork(conn, changed)
                 actions.append(item)
         return actions
 

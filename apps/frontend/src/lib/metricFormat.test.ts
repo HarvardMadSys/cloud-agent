@@ -36,6 +36,9 @@ describe('formatDuration', () => {
     expect(formatDuration(200)).toBe('200ms');
     expect(formatDuration(0)).toBe('0ms');
     expect(formatDuration(40_100)).toBe('40.1s');
+    // Just under a second is no "1000ms".
+    expect(formatDuration(999.4)).toBe('999ms');
+    expect(formatDuration(999.6)).toBe('1s');
     expect(formatDuration(65_000)).toBe('1m 5s');
     expect(formatDuration(null)).toBeNull();
     expect(formatDuration(Number.NaN)).toBeNull();
@@ -44,20 +47,18 @@ describe('formatDuration', () => {
 });
 
 describe('formatTokens', () => {
-  it.each([
-    [0, '0'],
-    [812, '812'],
-    [999, '999'],
-    [1000, '1K'],
-    [9_907, '9.9K'],
-    [59_400, '59.4K'],
-    [89_700, '89.7K'],
-    [150_000, '150K'],
-    [523_300, '523.3K'],
-    [5_800_000, '5.8M'],
-    [2_400_000_000, '2.4B'],
-  ])('writes %i as %s', (value, expected) => {
-    expect(formatTokens(value)).toBe(expected);
+  it('writes thousands, millions and billions with one decimal at most', () => {
+    for (const [value, expected] of [
+      [0, '0'],
+      [999, '999'],
+      [1000, '1K'],
+      [9_907, '9.9K'],
+      [523_300, '523.3K'],
+      [5_800_000, '5.8M'],
+      [2_400_000_000, '2.4B'],
+    ] as const) {
+      expect.soft(formatTokens(value), String(value)).toBe(expected);
+    }
   });
 
   it('keeps one decimal at every size, where the old bar dropped it from 100K up', () => {

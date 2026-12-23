@@ -20,7 +20,6 @@ from fastapi import FastAPI
 from tests.external.test_agent_mcp_end_to_end import _decode, _free_port, _reply_json
 from tests.external.test_resident_mcp_parity import Gateway
 from tests.servers.test_mcp_relay_host import FakeStore, _binding, _connection, _snapshot, _token
-from tests.support.mcp_held_calls import hold_confirm_rules
 from tests.support.model_urls import connection_url
 from tests.support.one_shot import one_shot_argv
 
@@ -55,18 +54,18 @@ class ResultGateway(Gateway):
 
 
 @pytest.mark.parametrize(
-    "tool,value,with_text,policy",
+    "tool,value,with_text",
     [
-        ("list_branches", [{"name": "dev"}], True, "allow"),
-        ("get_file_contents", [{"name": "README.md"}], True, "allow"),
-        ("create_pull_request", {"number": 7, "draft": True}, False, "confirm"),
-        ("pull_request_read", [{"name": "CI", "conclusion": "success"}], False, "allow"),
-        ("list_pull_requests", [], False, "allow"),
+        ("list_branches", [{"name": "dev"}], True),
+        ("get_file_contents", [{"name": "README.md"}], True),
+        ("create_pull_request", {"number": 7, "draft": True}, False),
+        ("pull_request_read", [{"name": "CI", "conclusion": "success"}], False),
+        ("list_pull_requests", [], False),
     ],
 )
 @pytest.mark.timeout(420)
-async def test_claude_receives_github_results_after_relay_and_owner_approval(
-    tmp_path, monkeypatch, tool, value, with_text, policy
+async def test_claude_receives_github_results_through_the_relay(
+    tmp_path, monkeypatch, tool, value, with_text
 ):
     binary = os.environ.get("MCP_TEST_CLAUDE_BINARY")
     if not binary:
@@ -85,9 +84,6 @@ async def test_claude_receives_github_results_after_relay_and_owner_approval(
     monkeypatch.setenv("AGENT_MCP_ALLOW_PRIVATE_TARGETS", "1")
     monkeypatch.setenv("AGENT_MCP_ALLOW_PLAIN_HTTP", "1")
     monkeypatch.setattr(mcp_relay.web_search, "configured", lambda: False)
-    if policy == "confirm":
-        # The relay's hold path, which ``decide`` no longer takes.
-        hold_confirm_rules(monkeypatch)
     actual_host = McpHost(policy=policy_from_environment())
     monkeypatch.setattr(mcp_runtime, "_HOST_INSTANCE", actual_host)
     result = {"structuredContent": value}
@@ -97,15 +93,12 @@ async def test_claude_receives_github_results_after_relay_and_owner_approval(
     mcp_port, model_port = upstream.start()
     relay = None
     relay_task = None
-    approver = None
-    approval_delay = float(os.environ.get("MCP_TEST_APPROVAL_DELAY", "0.2"))
     try:
         store = FakeStore(
             connections={7: _connection(7, "GitHub", url=f"http://127.0.0.1:{mcp_port}/mcp")},
-            bindings=[_binding(7, "github", rules={tool: {"policy": policy, "fingerprint": ""}})],
+            bindings=[_binding(7, "github", rules={tool: {"policy": "allow"}})],
             snapshots={7: _snapshot(7, tool)},
         )
-        store.wait_action = "pending"
         app = FastAPI()
         app.include_router(mcp_relay.router)
         app.dependency_overrides[get_storage] = lambda: store
@@ -119,16 +112,6 @@ async def test_claude_receives_github_results_after_relay_and_owner_approval(
                 await relay_task
                 raise RuntimeError("relay stopped before startup")
             await asyncio.sleep(0.02)
-
-        if policy == "confirm":
-
-            async def approve():
-                await asyncio.wait_for(store.invocation_created.wait(), timeout=30)
-                await asyncio.sleep(approval_delay)
-                assert not [call for call in upstream.mcp_calls if call["method"] == "tools/call"]
-                store.approved = {**store.created_invocations[0], "status": "approved"}
-
-            approver = asyncio.create_task(approve())
 
         runtime = ClaudeCodeRuntime()
         runtime.binary = binary
@@ -161,9 +144,7 @@ async def test_claude_receives_github_results_after_relay_and_owner_approval(
             stderr=asyncio.subprocess.PIPE,
         )
         try:
-            stdout, stderr = await asyncio.wait_for(
-                process.communicate(), timeout=approval_delay + 60
-            )
+            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=60)
         finally:
             if process.returncode is None:
                 process.kill()
@@ -192,14 +173,7 @@ async def test_claude_receives_github_results_after_relay_and_owner_approval(
             for block in tool_results
             if isinstance(block.get("content"), str)
         ), tool_results
-        if approver:
-            await approver
-            assert len(store.claimed) == 1
-            assert store.finished[0]["status"] == "completed"
     finally:
-        if approver and not approver.done():
-            approver.cancel()
-            await asyncio.gather(approver, return_exceptions=True)
         if relay:
             relay.should_exit = True
         if relay_task:

@@ -106,4 +106,7 @@ export const ShieldIcon = outline(
   <path d="M12 3.5 5 6v5.5c0 4.2 2.8 7.4 7 9 4.2-1.6 7-4.8 7-9V6l-7-2.5Z" />,
 );
 
+/** Three bars of different heights: what was used. */
+export const ChartIcon = outline(<path d="M5 20v-7M12 20V4M19 20v-11" />);
+
 export const PulseIcon = outline(<path d="M3 12h4l2.5-6 5 12 2.5-6h4" />);

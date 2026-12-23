@@ -15,7 +15,6 @@ import pytest
 
 from cloud_agent_host.bounded_output import (
     OUTPUT_CHUNK_BYTES,
-    OVERFLOW_TAIL_BYTES,
     STDERR_TAIL_BYTES,
     OutputLimitExceeded,
     capture_bounded,
@@ -202,8 +201,7 @@ def test_a_bounded_exec_that_floods_is_stopped_and_keeps_only_its_tail(monkeypat
 
     stopped, peak = _peak_while(flood)
 
-    assert (stopped.stream, stopped.limit) == (stream, EXEC_CAPTURE_LIMIT_BYTES)
-    assert stopped.tail == b"y" * OVERFLOW_TAIL_BYTES
+    assert f"more than {EXEC_CAPTURE_LIMIT_BYTES} bytes to {stream} " in str(stopped)
     # Stopped at its bound, long before its timeout, and reaped.
     assert started[0].returncode == -signal.SIGKILL
     assert peak < _PEAK_BYTES

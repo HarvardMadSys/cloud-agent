@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { McpConnectionsSection } from './McpConnectionsSection';
 import type { McpConnectionApi, McpConnectionsApi } from '@/lib/api/mcp';
@@ -33,7 +33,7 @@ import {
   saveMcpImport,
 } from '@/lib/api/mcp';
 import { expectWaiting, held, press } from '@/test/heldRequest';
-import { answerConfirmations, REFUSALS } from '@/test/dialogs';
+import { answerConfirmations, sayNo } from '@/test/dialogs';
 
 const mockedList = listMcpConnections as unknown as ReturnType<typeof vi.fn>;
 const mockedTest = testMcpConnection as unknown as ReturnType<typeof vi.fn>;
@@ -283,13 +283,13 @@ describe('McpConnectionsSection', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Team wiki disconnected.');
   });
 
-  it.each(REFUSALS)('leaves the connection alone after %s', async (_name, refuse) => {
+  it('leaves the connection alone after a no', async () => {
     confirm.stop();
     render(<McpConnectionsSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'Server details: Team wiki' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
     await screen.findByRole('dialog', { name: 'Disconnect MCP server' });
-    refuse();
+    sayNo();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(mockedDisconnect).not.toHaveBeenCalled();
   });
@@ -470,6 +470,44 @@ it('pauses and resumes account-wide access without disconnecting or losing sign-
   await waitFor(() => expect(screen.getByRole('switch')).toBeChecked());
   expect(mockedAuthorize).not.toHaveBeenCalled();
   expect(screen.getByText('Connected')).toBeInTheDocument();
+});
+
+it('says a checked program lists its tools once a chat has used it, and then what it listed', async () => {
+  // The server's check of a program reads its command only, so it leaves no server name or tools.
+  const program: McpConnectionApi = {
+    ...connection,
+    transport: 'stdio',
+    location: 'sandbox',
+    url: null,
+    argv: ['npx', '-y', 'wiki-mcp@1.0.0'],
+    auth_kind: 'none',
+    status: 'active',
+    error_kind: 'none',
+    error_detail: null,
+    server_name: null,
+    protocol_version: null,
+    tool_count: 0,
+    resource_count: 0,
+    prompt_count: 0,
+  };
+  mockedList.mockResolvedValue({
+    connections: [
+      program,
+      { ...program, id: 21, label: 'Used once', server_name: 'used-once', tool_count: 2 },
+      { ...program, id: 22, label: 'Lists nothing', server_name: 'lists-nothing' },
+    ],
+    templates: [],
+  });
+  render(<McpConnectionsSection />);
+  const card = async (name: string) =>
+    within((await screen.findByRole('switch', { name: `Enable ${name}` })).closest('li')!);
+  expect(
+    (await card('Team wiki')).getByText(
+      'npx -y wiki-mcp@1.0.0 · its tools appear once a chat has used it',
+    ),
+  ).toBeInTheDocument();
+  expect((await card('Used once')).getByText('2 tools')).toBeInTheDocument();
+  expect((await card('Lists nothing')).getByText('No tools discovered')).toBeInTheDocument();
 });
 
 describe('a server at work keeps focus on the control pressed, and ignores a second press', () => {

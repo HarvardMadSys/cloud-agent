@@ -221,7 +221,12 @@ class _Host:
 
 
 def _host(
-    tmp_path, docker: _Docker, bucket: _Bucket, *, image_docker: _FakeDocker | None = None
+    tmp_path,
+    docker: _Docker,
+    bucket: _Bucket,
+    *,
+    image_docker: _FakeDocker | None = None,
+    transport_factory: Any = None,
 ) -> _Host:
     """Wire one Sandbox Manager as ``create_app`` does for a dynamic archive policy."""
     store = SandboxCheckpointStore(tmp_path / "archives" / "checkpoints")
@@ -253,6 +258,7 @@ def _host(
     now = [1_000.0]
     supervisor = SharedChatSessionSupervisor(
         manager,
+        transport_factory=transport_factory,
         idle_timeout_s=60,
         # The test sweeps itself; the background sweep never comes round.
         sweep_interval_s=3_600,
@@ -261,12 +267,12 @@ def _host(
     )
     app = create_app(
         token=_TOKEN,
-        backend=ProcessBackend(),
+        backend=ProcessBackend(acknowledged_unsafe=True),
         shared_session_supervisor=supervisor,
         sandbox_archive_controller=controller,
     )
-    app.state.sandbox_checkpoint_store = store
-    app.state.sandbox_deletion_archive_service = SandboxDeletionBackupService(
+    app.state.context.checkpoint_store = store
+    app.state.context.deletion_backup = SandboxDeletionBackupService(
         supervisor, state_dir=tmp_path / "archives"
     )
     return _Host(supervisor, controller, store, app, now)

@@ -19,13 +19,13 @@ from tests.support.goal_wakeups import (
     arm_test_wakeup as _arm_test_wakeup,
     pending_wakeup as _pending_wakeup,
 )
+from tests.support.session_forks import forked, materialized
 
 from cloud_agent.domain.goals import GoalAction, GoalReportEnvelope
 from cloud_agent.goals.models import GoalConflict
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.settings import integer_setting, number_setting
-from cloud_agent.storage._sql.goals import arm_finish_wakeup
-from cloud_agent.storage.repositories.goals import _arm
+from cloud_agent.storage._sql.goals import arm_finish_wakeup, insert_goal_wakeup
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -694,13 +694,13 @@ async def test_arming_an_owner_event_twice_makes_one_obligation(job_store, job_p
         return {row["id"]: row["state"] for row in rows}
 
     async with job_pool.acquire() as conn:
-        first = await _arm(conn, **obligation)
+        first = await insert_goal_wakeup(conn, **obligation)
         assert first is not None
-        assert await _arm(conn, **obligation) is None
+        assert await insert_goal_wakeup(conn, **obligation) is None
         assert await states(conn) == {first: "pending"}
 
         await job_store.goal_wakeups.finish_wakeup(wakeup_id=first, detail="done", conn=conn)
-        again = await _arm(conn, **obligation)
+        again = await insert_goal_wakeup(conn, **obligation)
 
         assert again is not None and again != first
         assert await states(conn) == {first: "processed", again: "pending"}
@@ -727,6 +727,19 @@ async def test_a_claim_leases_a_wakeup_until_its_lease_expires(job_store, job_po
     reclaimed = await job_store.goal_wakeups.claim_wakeups()
     assert [row["id"] for row in reclaimed] == [wakeup_id]
     assert reclaimed[0]["attempts"] == 2
+
+
+async def test_a_claim_takes_no_more_than_its_limit_whatever_the_plan(job_pool, job_store):
+    """With the statistics of a one-row table, PostgreSQL can run a subquery once per row."""
+    armed = [await _arm_test_wakeup(job_pool, job=await _create_job(job_store))]
+    async with job_pool.acquire() as conn:
+        await conn.execute("ANALYZE agent_goal_wakeups")
+    for _ in range(2):
+        armed.append(await _arm_test_wakeup(job_pool, job=await _create_job(job_store)))
+
+    for wakeup_id in armed:
+        claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
+        assert [row["id"] for row in claimed] == [wakeup_id]
 
 
 async def test_a_released_wakeup_waits_behind_the_turn_it_yielded_to(job_pool, job_store):
@@ -772,6 +785,32 @@ async def test_a_claim_for_one_conversation_leaves_the_others_due(job_pool, job_
     assert (untouched["id"], untouched["attempts"], untouched["lease_owner"]) == (older, 0, None)
     # Named for no conversation, the claim takes the oldest due wherever it is.
     assert [row["id"] for row in await job_store.goal_wakeups.claim_wakeups()] == [older]
+
+
+@pytest.mark.parametrize("per_user", [0, 5])
+async def test_claims_of_one_pass_take_one_each_and_only_what_was_due_when_it_began(
+    job_pool, job_store, per_user
+):
+    """Neither a wakeup the pass put back nor one armed meanwhile joins the pass."""
+    wakeups = job_store.goal_wakeups
+    armed = []
+    for _ in range(2):
+        armed.append(await _arm_test_wakeup(job_pool, job=await _create_job(job_store)))
+    options = {"limit": 1, "max_queued_turns_per_user": per_user}
+
+    [first] = await wakeups.claim_wakeups(**options)
+    assert first["id"] == armed[0]
+    await wakeups.release_wakeup(wakeup_id=first["id"], lease_owner=first["lease_owner"])
+    later = await _arm_test_wakeup(job_pool, job=await _create_job(job_store))
+
+    began = first["updated_at"]
+    [second] = await wakeups.claim_wakeups(**options, unchanged_since=began)
+    assert second["id"] == armed[1]
+    assert await wakeups.claim_wakeups(**options, unchanged_since=began) == []
+    # The next pass takes them.
+    assert {
+        row["id"] for row in await wakeups.claim_wakeups(max_queued_turns_per_user=per_user)
+    } == {armed[0], later}
 
 
 async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(job_store, job_pool):
@@ -1707,3 +1746,32 @@ async def test_goal_lease_expiry_uses_current_time_in_an_open_transaction(job_st
             "SELECT state, lease_owner FROM agent_goal_wakeups WHERE id = $1", claimed["id"]
         )
         assert (row["state"], row["lease_owner"]) == ("pending", claimed["lease_owner"])
+
+
+async def test_a_forks_copy_of_a_round_is_still_the_platforms(job_pool, job_store, monkeypatch):
+    """The page tells a round from its owner's message by this record, in a Fork too."""
+    operation, job = await forked(job_store, monkeypatch, target_sorts_first=False)
+    await materialized(job_store, operation)
+    round_record = {
+        "turn_source": "goal",
+        "goal_round": 2,
+        "goal_id": "goal_of_the_source",
+        "goal_report_parse": "valid",
+        "goal_report_outcome": "complete",
+        "goal_report_reason": "the check passes",
+        "goal_report_detail": None,
+    }
+    async with job_pool.acquire() as conn:
+        assigned = ", ".join(f"{name} = ${at}" for at, name in enumerate(round_record, start=2))
+        await conn.execute(
+            f"UPDATE agent_jobs SET {assigned} WHERE id = $1", job["id"], *round_record.values()
+        )
+
+    copy = await job_store.session_fork.finalize_session_fork(operation_id=operation["id"])
+
+    assert copy is not None and copy["fork_source_job_id"] == job["id"]
+    async with job_pool.acquire() as conn:
+        copied = await conn.fetchrow(
+            f"SELECT {', '.join(round_record)} FROM agent_jobs WHERE id = $1", copy["id"]
+        )
+    assert dict(copied) == round_record

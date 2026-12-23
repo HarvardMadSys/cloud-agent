@@ -13,6 +13,7 @@ import json
 import logging
 import secrets
 import shlex
+import threading
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Generic, TypeVar
@@ -222,9 +223,12 @@ class ResidentTransport(Generic[_RuntimeT]):
     ) -> None:
         self.launch = launch
         self.session = session
+        self._close_lock = threading.Lock()
+        self._closed = False
         self._end_left_commands = end_left_commands
         #: Whether this closed CLI may have left commands that nothing has ended yet.
         self._left_commands = False
+        self._ending_commands = threading.Lock()
         #: The member's processes before this CLI's first prompt: the CLI and what it runs on,
         #: and nothing its agent started. ``None`` until a turn has been armed.
         self.resident_processes: tuple[tuple[int, int], ...] | None = None
@@ -298,6 +302,10 @@ class ResidentTransport(Generic[_RuntimeT]):
     def close(self) -> None:
         """Flush/terminate this process generation and its commands, without deleting state.
 
+        A turn's abort and a stop of its group can both close it. The second one waits for the
+        first: two kills of one process can make each other fail, and a stop whose close fails
+        skips the final archive.
+
         Never under the supervisor's state lock: ending the commands is an exec in the sandbox.
         """
         try:
@@ -307,31 +315,36 @@ class ResidentTransport(Generic[_RuntimeT]):
 
     def close_cli(self) -> None:
         """:meth:`close` without that exec, which the caller owes once it holds no state lock."""
-        if self.session.leaves_commands and not self.session.closed:
-            self._left_commands = True
-        self.session.close()
+        with self._close_lock:
+            if self._closed:
+                return
+            if self.session.leaves_commands and not self.session.closed:
+                self._left_commands = True
+            self.session.close()
+            self._closed = True
 
     def end_left_commands(self) -> None:
         """End, once, the commands that the closed CLI's agent left in the background.
 
-        A failure is logged: the history is flushed all the same, and the member's next launch
-        reaps again.
+        A second caller waits for the first. A failure is logged: the history is flushed all the
+        same, and the member's next launch reaps again.
         """
-        if not self._left_commands or self._end_left_commands is None:
-            return
-        self._left_commands = False
-        try:
-            self._end_left_commands()
-        except Exception as exc:
-            logger.warning(
-                "background commands of a closed CLI could not be ended: %s",
-                exc,
-                extra={
-                    "event": "shared_member_left_commands_cleanup_failed",
-                    "thread_id": self.launch.thread_id,
-                    "resident_slot_id": self.launch.slot_id,
-                },
-            )
+        with self._ending_commands:
+            if not self._left_commands or self._end_left_commands is None:
+                return
+            self._left_commands = False
+            try:
+                self._end_left_commands()
+            except Exception as exc:
+                logger.warning(
+                    "background commands of a closed CLI could not be ended: %s",
+                    exc,
+                    extra={
+                        "event": "shared_member_left_commands_cleanup_failed",
+                        "thread_id": self.launch.thread_id,
+                        "resident_slot_id": self.launch.slot_id,
+                    },
+                )
 
 
 class ResidentTransportFactory:

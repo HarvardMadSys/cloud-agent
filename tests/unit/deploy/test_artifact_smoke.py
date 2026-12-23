@@ -33,14 +33,10 @@ def test_every_catalog_cell_has_an_independently_registered_smoke_case() -> None
     assert all(callable(case.start) for case in smoke.SMOKE_CASES.values())
 
 
-@pytest.mark.parametrize("role", sorted(smoke.ROLES))
-def test_each_check_runs_on_the_architecture_the_artifact_deploys_to(role: str) -> None:
+def test_each_check_runs_on_the_architecture_the_artifact_deploys_to() -> None:
     """A start on the wrong architecture proves the wrong image."""
-    platforms = rm.EXPECTED_PLATFORMS[role]
-    assert len(platforms) == 1, f"{role} is expected on {platforms}"
-    assert smoke.ROLES[role].arch == platforms[0], (
-        f"{role} is started on {smoke.ROLES[role].arch} and deployed on {platforms[0]}"
-    )
+    started = {role: [case.arch] for role, case in smoke.ROLES.items()}
+    assert started == {role: list(rm.EXPECTED_PLATFORMS[role]) for role in smoke.ROLES}
 
 
 def test_every_runtime_the_sandbox_labels_is_verified() -> None:

@@ -451,11 +451,14 @@ describe('ContextDashboard', () => {
     expect(vi.mocked(getRequestComposition).mock.calls.filter(([, id]) => id === 103)).toHaveLength(
       1,
     );
-    for (const label of ['System prompt', 'Tool schemas', 'Skills', 'Tool results']) {
+    // The bar's key names the largest parts; the browser lists every one.
+    for (const label of ['System prompt', 'Tool schemas', 'Tool results']) {
       expect(within(latest).getByText(label)).toBeInTheDocument();
+    }
+    for (const label of ['System prompt', 'Tool schemas', 'Skills', 'Tool results']) {
       expect(within(browser).getAllByText(label).length).toBeGreaterThan(0);
     }
-    expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
+    expect(within(browser).queryByText('not recorded')).not.toBeInTheDocument();
     fireEvent.click(within(browser).getByRole('button', { name: /Skills/ }));
     expect(within(browser).getByText(/of this is text the platform added/)).toBeInTheDocument();
     expect(within(browser).queryByRole('searchbox')).not.toBeInTheDocument();
@@ -470,7 +473,7 @@ describe('ContextDashboard', () => {
     }));
     const { rerender } = show();
     expect(await within(card('What the agent sees now')).findByText('406')).toBeInTheDocument();
-    expect(within(card('What the agent sees now')).getAllByText('not recorded')).toHaveLength(2);
+    expect(within(card('Context browser')).getAllByText('not recorded')).toHaveLength(2);
 
     measured = true;
     rerender(
@@ -480,7 +483,7 @@ describe('ContextDashboard', () => {
     );
     const latest = card('What the agent sees now');
     expect(await within(latest).findByText('3.4K')).toBeInTheDocument();
-    expect(within(latest).queryByText('not recorded')).not.toBeInTheDocument();
+    expect(within(card('Context browser')).queryByText('not recorded')).not.toBeInTheDocument();
   });
 
   it('keeps an earlier turn’s request through a new read of the view, but never a missing one', async () => {
@@ -518,13 +521,13 @@ describe('ContextDashboard', () => {
     expect(within(card('Selected request')).getByText('206')).toBeVisible();
   });
 
-  it('names the system prompt and tool schemas in the window card when nothing measured them', async () => {
+  it('names the system prompt and tool schemas in the browser when nothing measured them', async () => {
     show();
-    const latest = card('What the agent sees now');
-    expect(await within(latest).findByText('406')).toBeInTheDocument();
-    expect(within(latest).getByText('System prompt')).toBeInTheDocument();
-    expect(within(latest).getByText('Tool schemas')).toBeInTheDocument();
-    expect(within(latest).getAllByText('not recorded')).toHaveLength(2);
+    const browser = card('Context browser');
+    expect(await within(browser).findByText('406')).toBeInTheDocument();
+    expect(within(browser).getByText('System prompt')).toBeInTheDocument();
+    expect(within(browser).getByText('Tool schemas')).toBeInTheDocument();
+    expect(within(browser).getAllByText('not recorded')).toHaveLength(2);
   });
 
   it('gives a read with nothing recorded the browser’s sentence, not a missing read’s', async () => {
@@ -554,7 +557,7 @@ describe('ContextDashboard', () => {
     expect(
       within(latest).queryByText('No recorded composition for this request.'),
     ).not.toBeInTheDocument();
-    expect(within(latest).getAllByText('not recorded')).toHaveLength(2);
+    expect(within(card('Context browser')).getAllByText('not recorded')).toHaveLength(2);
   });
 
   it('shows the window share only for a reported window', async () => {
@@ -568,6 +571,31 @@ describe('ContextDashboard', () => {
     expect(within(selected).queryByText(/^\d+\.\d%$/)).toBeNull();
     expect(within(selected).getByText('Window not reported')).toBeInTheDocument();
     expect(notesOf(selected)).toHaveTextContent('so no share is shown.');
+  });
+
+  it('says when the size was not reported, and still shows the window and the parts', async () => {
+    const data = view();
+    const unsized = { prompt_tokens: null, cache_read_tokens: null, delta_tokens: null };
+    const latest = { ...data.requests[3], ...unsized, context_window: 200_000 };
+    data.requests[3] = latest;
+    data.latest = { ...data.latest!, point: latest };
+    data.peak = data.requests[2];
+    vi.mocked(getRequestComposition).mockResolvedValue({ ...composition(103), request: latest });
+    show({ data });
+    const now = card('What the agent sees now');
+    expect(within(now).getByText('Size not reported')).toBeInTheDocument();
+    expect(within(now).getByText('Reported window: 200K')).toBeInTheDocument();
+    expect(await within(now).findByText('Tool results')).toBeInTheDocument();
+    expect(within(now).queryByText('0')).toBeNull();
+    expect(within(now).queryByText(/left in the reported window/)).toBeNull();
+    expect(notesOf(now)).toHaveTextContent('did not report how large this request’s input was');
+    expect(notesOf(now)).toHaveTextContent('reported no size for the whole request');
+    const trend = card('Context trend');
+    // In the selected request's strip and in the chart's tip.
+    expect(within(trend).getAllByText('Request 4 · run 2 · Size not reported')).toHaveLength(2);
+    expect(
+      within(trend).getByText('1 without a reported size (gaps in the line)'),
+    ).toBeInTheDocument();
   });
 
   it('keeps the selected request in a strip of the trend card, following the selection', async () => {
@@ -688,7 +716,8 @@ describe('ContextDashboard', () => {
         key: 'ArrowRight',
       },
     );
-    expect(within(trend).getByText(/Run 4 · Requests 2/)).toBeInTheDocument();
+    // In words for a screen reader, and beside the column that the key chose.
+    expect(within(trend).getAllByText(/Run 4 · Requests 2/)).toHaveLength(2);
     expect(within(strip).getByText('Request 8 · run 4 · 8K')).toBeInTheDocument();
     expect(
       await within(card('Context browser')).findByText('Request 8 · run 4'),

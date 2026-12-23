@@ -2,8 +2,8 @@
 
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
+import { scrollerOf } from '@/lib/geometry';
 import { useWatchThreadContext } from '../context/threadContextData';
-import { scrollerOf } from '../trajectory/listGeometry';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
 import { useStaleFade } from '../ReconnectingNotice';
 import { SubagentConversation } from '../conversation/SubagentConversation';

@@ -5,8 +5,10 @@ from __future__ import annotations
 import errno
 import json
 import logging
+import shutil
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -164,7 +166,7 @@ def test_a_stale_generation_names_both_generations(tmp_path, caplog):
     assert docker.removals == 0
 
 
-def test_a_request_that_prepared_an_archive_shows_its_receipt(tmp_path, caplog):
+def test_a_request_that_prepared_an_archive_shows_its_receipt(tmp_path, caplog, monkeypatch):
     spec = ChatSandboxSpec(
         thread_id="athr_origin", sandbox_id="asbx_one", generation=2, runtime_id="claude-code"
     )
@@ -176,14 +178,20 @@ def test_a_request_that_prepared_an_archive_shows_its_receipt(tmp_path, caplog):
         expected_container_id="container-1",
     )
     service = SandboxDeletionBackupService(supervisor, state_dir=tmp_path)
+    # Whatever the disk of the machine that runs the tests has left.
+    monkeypatch.setattr(
+        shutil, "disk_usage", lambda _path: SimpleNamespace(total=2**40, free=2**39)
+    )
     prepared = ArchiveIdentity("athr_origin", "delete-1", 2, "container-1", "archives/one.tar")
     service.prepare(prepared)
+    # The removal of the container was authorized, with its archive stored.
+    (service._directory(prepared) / "commit.json").write_text("{}")
 
     with pytest.raises(SessionLeaseLost, match="cannot be discarded"):
         service.discard(replace(prepared, archive_key=""), sandbox_id="asbx_one")
 
     rendered = _as_json(_refusal(caplog))
-    assert rendered["receipts"] == ["prepare"]
+    assert rendered["receipts"] == ["prepare", "commit"]
     assert rendered["archive_request"] == "this"
     # Not the shape of a Docker id: left out rather than logged as given.
     assert rendered["container"] == "invalid"
@@ -253,7 +261,7 @@ async def test_a_receipt_the_filesystem_refuses_is_logged_and_still_answered_500
     app = create_app(
         token="host-secret", backend=ProcessBackend(), shared_session_supervisor=supervisor
     )
-    app.state.sandbox_deletion_archive_service = SandboxDeletionBackupService(
+    app.state.context.deletion_backup = SandboxDeletionBackupService(
         supervisor, state_dir=state_dir
     )
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)

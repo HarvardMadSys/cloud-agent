@@ -1,7 +1,7 @@
 'use client';
 
-// The product window's chat: the request, a row for each call the agent makes, its answer and the
-// quiet row a turn ends with, then the turn that opens the pull request.
+// The product window's chat: the request, a row for each call the agent makes, on one ground, its
+// answer and the quiet row a turn ends with, then the turn that opens the pull request.
 
 import {
   useLayoutEffect,
@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
+import { placeIn } from '@/lib/geometry';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { ReasoningMark } from '../agents/conversation/ReasoningMark';
 import type { DemoExample, DemoFrame, DemoStep } from './demoScript';
@@ -185,12 +186,7 @@ function PullRequestTurn({ frame, example }: TurnProps) {
  * sliding in is its lines' offset parent, so the offsets are added up to the thread.
  */
 function bottomWithin(thread: HTMLElement, line: HTMLElement): number {
-  let bottom = line.offsetHeight;
-  for (let at: Element | null = line; at instanceof HTMLElement && at !== thread; ) {
-    bottom += at.offsetTop;
-    at = at.offsetParent;
-  }
-  return bottom;
+  return (placeIn(thread, line)?.top ?? 0) + line.offsetHeight;
 }
 
 /**
@@ -248,7 +244,7 @@ export function Thread({ frame, example }: TurnProps) {
       >
         <PromptText text={example.prompt} sections={example.draft !== undefined} />
       </p>
-      <ol className={styles.steps}>
+      <ol className={styles.steps} data-ground={frame.stepsStarted > 0}>
         {example.steps.map((step, index) => (
           <StepRow
             key={index}
@@ -257,7 +253,7 @@ export function Thread({ frame, example }: TurnProps) {
             done={index < frame.stepsDone}
           />
         ))}
-        {/* The next call takes this line's place, at the same height. */}
+        {/* The next call takes this line's place, at the same height and on the same ground. */}
         {thinking ? (
           <li className={styles.thinking} data-shown="true">
             <Thinking />

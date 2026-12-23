@@ -49,7 +49,7 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.RESOURCE_RETIRING)
             if (
                 not node["scope_complete"]
-                or node["observed_state"] not in {"ready", "active", "running"}
+                or node["observed_state"] != "ready"
                 or observation_error_blocks(node["observation_error"])
                 or not node["observation_fresh"]
                 or node["allocation_node_count"] != 1

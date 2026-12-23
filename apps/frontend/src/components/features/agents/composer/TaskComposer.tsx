@@ -24,7 +24,7 @@ import { useComposerConfig } from './useComposerConfig';
 import { useOfferedEffort } from './effort';
 import { useAuth, useT } from '@/components/providers';
 import { failure, say } from '@/lib/i18n/translate';
-import { useComposerDraft } from './useComposerDraft';
+import { useComposerDraftStore } from './useComposerDraft';
 import { Picker } from './Picker';
 import { PromptRewrite } from './PromptRewrite';
 import { ComposerFrame } from './composerFrame';
@@ -43,8 +43,7 @@ import { withGoalCommand } from './composerCommands';
 import { useContextCommandDialog } from '../context/ContextCommandDialog';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useAttachments } from '../attachments/useAttachments';
-import { droppedFiles } from '../attachments/droppedFiles';
-import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
+import { useFileDrop } from '../attachments/useFileDrop';
 import { useGoalCommand } from '../goal/useGoalCommand';
 import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
@@ -53,7 +52,7 @@ import type { SelectedSkillApi } from '@/lib/api/skills';
 import { readNewTaskDraft } from './newTaskDraft';
 import { newTaskRequest } from './newTaskRequest';
 import { pluginGate } from './pluginGate';
-import { branchListNote, useBranchChoice, useBranchList } from './useBranchChoice';
+import { branchListNote, ownBranch, useBranchChoice, useBranchList } from './useBranchChoice';
 import { useRepositoryChoice } from './useRepositoryChoice';
 import { useRepositoryRequest } from './useRepositoryRequest';
 import { FirstVisitSteps } from './FirstVisitSteps';
@@ -99,7 +98,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const userProfile = useUserHomeProfile(userId);
   // A create made before New task was opened again can land while it shows that task's text, which
   // Run would then create a second time.
-  const draftStore = useComposerDraft({
+  // Only written here: the box shows `task`, and reading the store too would draw every keystroke
+  // twice.
+  const draftStore = useComposerDraftStore({
     userId,
     threadId: 'new-task',
     onSentElsewhere: () => setTask(''),
@@ -107,7 +108,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const mounted = useMountedRef();
   // The draft noted before a trip to GitHub fills in when none was saved here.
   const [draft] = useState(() => {
-    const saved = readNewTaskDraft(draftStore.value);
+    const saved = readNewTaskDraft(draftStore.capture().value);
     const returning = peekComposerDraft(userId);
     return saved ?? (returning ? { ...returning, effort: '', branch: '', plugins: [] } : null);
   });
@@ -123,9 +124,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [goalHint, setGoalHint] = useState<string | null>(null);
   const contextCommand = useContextCommandDialog(() => taskBox.current?.focus());
-  const [dropping, setDropping] = useState(false);
-  // Drops whose folders are still being walked; their files are not attached yet.
-  const [readingDrops, setReadingDrops] = useState(0);
   const taskBox = useRef<HTMLTextAreaElement>(null);
   const composerFrame = useRef<HTMLDivElement>(null);
   useAutoGrow(taskBox, task, 3);
@@ -173,8 +171,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const mcp = useComposerMcp(t, userId);
   const ssh = useComposerSsh();
   const saveDraft = draftStore.setValue;
-  const savedBranch =
-    branchOptionsRepo === repo ? branch : draft?.repo === repo ? draft.branch : '';
+  const savedBranch = ownBranch(branchChoice.picked.current, draft, repo);
   const draftFor = (where: string) =>
     JSON.stringify({
       task,
@@ -297,10 +294,13 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     !(repo && !environmentSelection && environmentStatus !== 'error') &&
     // A file still in flight has no id yet: running now would queue a job without the attachment.
     !attachments.uploading &&
-    readingDrops === 0 &&
     !pluginsBlocked &&
     Boolean(repo && runtime && model);
   useFocusOnArrival(taskBox, locked);
+  const drop = useFileDrop({
+    disabled: locked || busy,
+    onDrop: (files) => void attachments.addDropped(files, setError),
+  });
 
   /** Go to GitHub for one step and come back here with the draft intact. */
   async function goToGitHub(kind: 'connect' | 'manage') {
@@ -378,7 +378,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         plugins,
         runtime,
         requestFields,
-        branch,
+        // `branch` is empty until the list is read; the owner's own pick need not wait for it. A
+        // temporary workspace has no branch, though a draft carried from one may name it.
+        branch: temporary || branchOptionsRepo === repo ? branch : savedBranch,
         environmentSelection,
         effort,
       },
@@ -463,27 +465,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       <div
         ref={composerFrame}
         aria-disabled={locked || undefined}
-        onDragOver={(event) => {
-          if (locked || !event.dataTransfer.types.includes('Files')) return;
-          event.preventDefault();
-          setDropping(true);
-        }}
-        onDragLeave={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-          setDropping(false);
-        }}
-        onDrop={(event) => {
-          if (locked) return;
-          event.preventDefault();
-          setDropping(false);
-          setReadingDrops((count) => count + 1);
-          void filesFromDataTransfer(event.dataTransfer)
-            .then((dropped) => attachments.add(droppedFiles(dropped, setError, t)))
-            .catch(() => setError(t('attach.dropFailed')))
-            .finally(() => setReadingDrops((count) => count - 1));
-        }}
+        {...drop.handlers}
         style={{ '--ui-welcome-order': 1 } as CSSProperties}
-        className={`${taskBoxClass(still)} ${dropping ? 'ui-composer-dropping' : ''} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
+        className={`${taskBoxClass(still)} ${drop.className} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
       >
         <ComposerFrame.Provider value={composerFrame}>
           <ComposerCommandMenu

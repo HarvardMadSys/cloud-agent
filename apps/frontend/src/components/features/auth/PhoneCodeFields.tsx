@@ -103,10 +103,10 @@ export function PhoneCodeFields({
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="[0-9]{6}"
-              maxLength={6}
               required
               value={code}
-              onChange={(e) => onCode(e.target.value.replace(/\D/g, ''))}
+              // Not maxLength: it would cut a pasted "123 456" before the space is dropped.
+              onChange={(e) => onCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
             />
           </FormField>
         </div>

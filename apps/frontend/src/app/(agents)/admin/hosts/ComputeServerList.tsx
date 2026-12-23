@@ -7,6 +7,7 @@ import { Select } from '@/components/ui/Select';
 import { MoreIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
+import { useLiveClock } from '@/lib/liveClock';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
@@ -39,6 +40,11 @@ export function State({ label }: { label: string }) {
   );
 }
 
+/** A `State` whose words may say how long ago something started. */
+export function LiveState({ read }: { read: () => string }) {
+  return <State label={useLiveClock(read)} />;
+}
+
 const QUIET = 'text-muted';
 
 /** A measured share: a thin meter and the figure, or why there is no figure. */
@@ -61,15 +67,22 @@ function Load({ cell, stale }: { cell: LoadCell | undefined; stale: boolean }) {
   );
 }
 
+function LeaseEnd({ expiresAt }: { expiresAt: string }) {
+  const ending = useLiveClock(() => Date.parse(expiresAt) - Date.now() < 3_600_000);
+  const text = useLiveClock(() => remainingTime(expiresAt).replace(' remaining', ' left'));
+  return (
+    <span className={ending ? 'text-status-warning' : ''} title={timeTitle(expiresAt)}>
+      {text}
+    </span>
+  );
+}
+
 /** When a lease ends, in amber during its last hour; "None" for a server without one. */
 function Lease({ lease }: { lease?: { expiresAt: string; nodes: number } }) {
   if (!lease) return <span className={QUIET}>None</span>;
-  const ending = new Date(lease.expiresAt).getTime() - Date.now() < 3_600_000;
   return (
     <span className="whitespace-nowrap">
-      <span className={ending ? 'text-status-warning' : ''} title={timeTitle(lease.expiresAt)}>
-        {remainingTime(lease.expiresAt).replace(' remaining', ' left')}
-      </span>
+      <LeaseEnd expiresAt={lease.expiresAt} />
       {lease.nodes > 1 && <span className={QUIET}> · {lease.nodes} nodes</span>}
     </span>
   );
@@ -88,7 +101,7 @@ function ServerRow({
 }: {
   name: string;
   source: string;
-  status: string;
+  status: () => string;
   selected: boolean;
   sandboxes: number | null;
   load: ServerLoad | null;
@@ -121,7 +134,7 @@ function ServerRow({
         )}
       </th>
       <td className={DATA_TD}>
-        <State label={status} />
+        <LiveState read={status} />
       </td>
       <td
         className={`${DATA_TD} ${NUMERIC} whitespace-nowrap`}
@@ -374,7 +387,7 @@ export default function ComputeServerList({
                     key={allocation.id}
                     name={allocation.name}
                     source={allocation.provider_id === 'existing_ssh' ? 'SSH' : providerName}
-                    status={serverStatus(allocation, hosts)}
+                    status={() => serverStatus(allocation, hosts)}
                     selected={
                       activeHost !== null &&
                       (hostIds.includes(activeHost) ||
@@ -402,7 +415,7 @@ export default function ComputeServerList({
                     key={host.host}
                     name={host.name}
                     source="Existing server"
-                    status={existingServerStatus(host)}
+                    status={() => existingServerStatus(host)}
                     selected={host.members.some((member) => member.host === activeHost)}
                     sandboxes={inventory ? host.retained_groups : null}
                     load={loadOf?.(memberIds) ?? null}

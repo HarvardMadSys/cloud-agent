@@ -6,8 +6,6 @@ import inspect
 from itertools import combinations
 from typing import Protocol
 
-import pytest
-
 from cloud_agent.ports.environments import (
     EnvironmentBindingRepository,
     EnvironmentConfigurationRepository,
@@ -91,16 +89,10 @@ def _all_methods(protocol: type[Protocol]) -> set[str]:
     }
 
 
-@pytest.mark.parametrize(
-    ("protocol", "expected"),
-    _FACETS,
-    ids=("configuration", "bindings", "runs", "workspace"),
-)
-def test_each_environment_facet_owns_only_its_operations(
-    protocol: type[Protocol], expected: set[str]
-) -> None:
+def test_each_environment_facet_owns_only_its_operations() -> None:
     """A consumer can request one cohesive capability without unrelated methods."""
-    assert _declared_methods(protocol) == expected
+    for protocol, expected in _FACETS:
+        assert _declared_methods(protocol) == expected, protocol.__name__
 
 
 def test_environment_facets_are_disjoint_and_compose_the_aggregate() -> None:

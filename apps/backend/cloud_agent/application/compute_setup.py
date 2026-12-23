@@ -7,6 +7,7 @@ allocation until every tunnel is provisioned. Retries reuse those exact inputs.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
@@ -35,7 +36,6 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
-    from cloud_agent.providers.compute.compute_config import ComputeConfiguration
     from cloud_agent.providers.compute.compute_secrets import (
         ComputeSecretResolver,
         ComputeSecretStore,
@@ -188,7 +188,6 @@ class AutomaticComputeSetup:
         repository: ComputeResourceRepository,
         secrets: ComputeSecretStore,
         resolver: ComputeSecretResolver,
-        configuration: ComputeConfiguration,
         tunnels: SshTunnelSetup,
         release_directory: Path = Path("/app/compute-host-release"),
         published_sandbox_image: Callable[[str], Awaitable[str | None]] = (
@@ -199,7 +198,6 @@ class AutomaticComputeSetup:
         self.published_sandbox_image = published_sandbox_image
         self.secrets = secrets
         self.resolver = resolver
-        self.configuration = configuration
         self.tunnels = tunnels
         self.release_directory = release_directory
 
@@ -219,6 +217,12 @@ class AutomaticComputeSetup:
             sha = self._release().sha
         except ComputeRefusal as exc:
             blocked.append({"code": exc.code, "message": str(exc)})
+        blocked.extend(self._missing_credentials())
+        return {"available": not blocked, "deployment_sha": sha, "blocked_reasons": blocked}
+
+    def _missing_credentials(self) -> list[dict[str, str]]:
+        """The deployment credentials setup needs and does not have, as blocked reasons."""
+        blocked = []
         if not self.secrets.configured:
             blocked.append(
                 {
@@ -233,11 +237,11 @@ class AutomaticComputeSetup:
                     "message": "Configure the existing sandbox manager credential in Admin Settings.",
                 }
             )
-        return {"available": not blocked, "deployment_sha": sha, "blocked_reasons": blocked}
+        return blocked
 
     async def read_status(self) -> dict[str, Any]:
         """Restore non-secret infrastructure inputs and interrupted request identity."""
-        status = self.status()
+        status = await asyncio.to_thread(self.status)
         saved = await self.repository.provider_defaults("automatic_setup")
         request = saved.get("request")
         if not isinstance(request, dict):
@@ -250,7 +254,8 @@ class AutomaticComputeSetup:
         defaults = {key: value for key, value in request.items() if key != "request_id"}
         status["defaults"] = defaults
         status["pending_request_id"] = None
-        if saved.get("source_commit") == status["deployment_sha"]:
+        # A finished setup stays finished when one of its slots is removed later.
+        if saved.get("source_commit") == status["deployment_sha"] and not saved.get("completed"):
             request_id = request.get("request_id")
             rows = [
                 row
@@ -528,10 +533,9 @@ class AutomaticComputeSetup:
 
     async def create(self, request: AutomaticDeploymentSetup) -> dict[str, Any]:
         """Checkpoint exact inputs, provision scoped access, and activate all slots."""
-        release = self._release()
-        status = self.status()
-        if not status["available"]:
-            blocked = status["blocked_reasons"][0]
+        # Up to 64 MiB to hash and decompress: once, and not on the event loop.
+        release = await asyncio.to_thread(self._release)
+        for blocked in self._missing_credentials():
             raise ComputeRefusal(blocked["code"], blocked["message"], status=503)
         request = await self._with_one_key(request)
         request_fingerprint = fingerprint(

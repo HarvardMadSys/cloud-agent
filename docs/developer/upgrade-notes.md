@@ -196,6 +196,16 @@ interrupted, apply the revision again, which drops the invalid index and builds
 it anew. The control plane being replaced serves on this revision, and the
 downgrade drops the index.
 
+### Erasing an account checks its foreign keys through indexes
+
+`0172_foreign_key_indexes` adds four indexes, which erasing an account with
+many turns needs to finish in seconds, and drops thirteen that no query needs.
+It changes no row. Every index is built and dropped `CONCURRENTLY`: writes go
+on, and each step waits for the transactions already running to finish. When it
+is interrupted, apply the revision again, which drops an invalid index and
+builds it anew. The control plane being replaced serves on this revision. The
+downgrade refuses nothing: it builds the thirteen again and drops the four.
+
 ### Imported notes wait for their owner's approval
 
 `0161_pending_native_memories` lets a memory's status be `pending`: a memory
@@ -452,6 +462,51 @@ The revision changes only those rows, which no worker holds, and waits at most
 five seconds for each lock. The control plane being replaced serves on it. If
 that control plane leaves another operation `unknown` before its replacement
 starts, retry it under **Activity**. The downgrade changes nothing.
+
+### The table of held MCP calls is dropped
+
+`0173_drop_mcp_approvals` drops the table `agent_mcp_invocations`, which held
+the MCP calls that waited for their owner's approval, and the two functions its
+triggers ran. Agents run without tool approvals, so nothing reads it. The rows
+are deleted for good.
+
+A control plane built before commit `ae31cd3e7` still uses the table, so it
+cannot serve on this revision. When replacing one, stop its writers before
+applying the revision, as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does.
+
+The revision waits at most five seconds for each lock and fails without a
+change when it cannot get one; apply it again. The downgrade puts the table and
+the functions back, empty.
+
+### Archives of deleted sandboxes are uploaded in parts
+
+`0174_deletion_composite_sha256` adds a nullable column to `agent_sandboxes`: the
+checksum S3 answers for a deletion's archive that was stored in parts. It is
+empty for every archive stored before, and those are still verified by the
+SHA-256 of the whole object. The control plane being replaced serves on the
+revision. The revision waits at most five seconds for its lock and fails without
+a change when it cannot get it; apply it again.
+
+**Archive to S3 and delete** needs a control plane and a host of this release.
+While only one of them is updated, each such request fails and the container
+stays, and an administrator has to make the request again after the rollout. That
+includes the requests the control plane makes for the sandboxes of deleted chats,
+and requests whose archive the host had packed before its update. Deletions that
+an earlier release had already verified in S3 finish as before, and so does
+**Delete without archive**. Update the hosts soon after the control plane.
+
+The archive's S3 identity needs `s3:AbortMultipartUpload` on
+`cloud-agent/sandbox/deletion/*`. A bucket set up as
+[operations](operations.md#sandbox-archives) describes grants it already. Check
+that the bucket's `AbortIncompleteMultipartUpload` rule covers that prefix. It
+now matters for these archives too: it removes the parts of an upload that
+neither the control plane nor a later attempt could abort, up to 100 GiB each,
+which S3 keeps and charges for otherwise.
+
+The downgrade drops the column. A control plane of the earlier release cannot
+verify an archive stored in parts, so let deletions finish before it.
 
 ### Requests that span the upgrade
 

@@ -57,8 +57,8 @@ of these, and use them on every `dev.sh` call:
 - `LOCAL_PROJECT_NAME`, `LOCAL_SANDBOX_IMAGE`, `AGENT_NETWORK_NAME` and
   `LOCAL_RELAY_NETWORK`;
 - `LOCAL_CHAT_NETWORK_POOL`, not overlapping the first stack's pool;
-- `LOCAL_EDGE_PORT`, `AGENT_CONTROL_PLANE_PORT`, `AGENT_MCP_RELAY_PORT` and
-  `AGENT_WEB_PORT`.
+- `LOCAL_EDGE_PORT`, `AGENT_CONTROL_PLANE_PORT`, `AGENT_MCP_RELAY_PORT`,
+  `AGENT_MODEL_RELAY_PORT` and `AGENT_WEB_PORT`.
 
 An existing `.env.local` names its sandbox image tag explicitly, so change it
 when you change the project name. `up`, `start` and `smoke` refuse networks
@@ -112,5 +112,6 @@ It runs no turn: the stack has no model. To exercise the CLIs, add a model
 connection for a public provider in the browser and start a task. The runner
 takes two concurrent turns by default (`LOCAL_HOST_SLOTS`, at least 2 for
 concurrent forks; the Servers page can change it live). The local idle
-timeout is 15 seconds instead of production's 1800, and it never stops an
-active turn.
+timeout is 60 seconds instead of production's 1800, and it never stops an
+active turn. `LOCAL_CHAT_IDLE_TIMEOUT_S` is read only when the host first
+enrolls; change it later on the Servers page.

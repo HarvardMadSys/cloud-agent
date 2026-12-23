@@ -67,10 +67,6 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
     return thread_id
 
 
-# Every model id the tests submit must resolve.
-_TEST_MODELS = ("glm-5.1", "qwen-next", "m")
-
-
 class _FakeOwners:
     """The account directory, answered in-process: every owner holds ``agent.use``."""
 
@@ -118,6 +114,11 @@ async def client(store: FakeStorage):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as async_client:
         yield async_client
+
+
+def _claim_body(worker_id: str = "w1", **fields: Any) -> dict[str, Any]:
+    """A host's claim, with the attestation every claim carries."""
+    return {"worker_id": worker_id, "attestation": {}, **fields}
 
 
 async def _create_job_raw(client: AsyncClient, *, model: str = "glm-5.1"):

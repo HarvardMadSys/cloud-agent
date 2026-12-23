@@ -7,13 +7,15 @@ requests, the Host's removal requests and the operation's recorded outcome.
 
 from __future__ import annotations
 
+import asyncio
 from copy import deepcopy
 from datetime import timedelta
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
+from tests.unit.test_compute_reconcile import NOW, REF, TARGET, harness, observed
 
+from cloud_agent.application import compute_reconcile
 from cloud_agent.domain.compute import public_operation
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
@@ -133,7 +135,7 @@ def alerts(monkeypatch) -> list[tuple[str, str]]:
     async def deliver(event, details):
         sent.append((event, details["reason"]))
 
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
     return sent
 
 
@@ -206,6 +208,95 @@ async def test_a_whole_node_list_ends_the_count_of_incomplete_ones(monkeypatch, 
     assert alerts == [_WAITS]
     await _run(h, _UNLISTED, 2)
     assert alerts == [_WAITS, _WAITS]
+
+
+@pytest.mark.asyncio
+async def test_a_whole_node_list_ends_a_mark_left_without_its_count(monkeypatch, alerts):
+    """A control plane that does not know the mark ends only the count."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    _marks_absent(h)
+    whole = h.provider.inspect.return_value
+    h.repository.retirement_impact.return_value = {"blocked_reasons": ["retained_groups"]}
+    await _run(h, _UNLISTED, 9)
+    del h.operation["result"]["incomplete_reads"]
+
+    await _run(h, whole)
+    await _run(h, _UNLISTED, 9)
+
+    assert alerts == [_WAITS, _WAITS]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("before", [8, 9, 20])
+async def test_a_release_alerts_from_the_ninth_incomplete_list_until_somebody_was_told(
+    monkeypatch, before
+):
+    """A run cut short while it sends has counted its read already."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    _marks_absent(h)
+    h.operation["result"]["incomplete_reads"] = before
+    h.provider.inspect.return_value = _UNLISTED
+    deliver = AsyncMock(side_effect=[asyncio.CancelledError(), None])
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
+
+    with pytest.raises(asyncio.CancelledError):
+        await h.reconciler.execute(h.operation)
+    await _run(h, _UNLISTED, 3)
+
+    assert deliver.await_count == 2
+    assert deliver.await_args.args[1]["reason"] == _WAITS[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("granted", [True, False])
+async def test_a_sent_extension_is_settled_although_the_node_list_is_incomplete(
+    monkeypatch, granted
+):
+    """The release of the server waits behind it, and only the release needs the list."""
+    h = harness(monkeypatch, kind="extend", identified=True)
+    h.allocation["desired_state"] = "absent"
+    h.provider.extend.side_effect = ProviderError("result_unknown", "The answer was lost")
+    await h.reconciler.execute(h.operation)
+    assert (h.operation["state"], h.operation["result"]["external_pending"]) == ("waiting", True)
+    unlisted = observed(state="pending").model_copy(update={"nodes": (), "scope_complete": False})
+    h.provider.inspect.return_value = unlisted
+
+    await h.reconciler.execute(h.operation)
+    assert (h.operation["state"], h.operation["step"]) == ("waiting", "confirming_extension")
+    assert h.repository.record_observation_error.await_args.kwargs["message"] == (
+        "resource_scope_incomplete"
+    )
+    if granted:
+        h.provider.inspect.return_value = unlisted.model_copy(update={"expires_at": TARGET})
+    else:
+        monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=11))
+    await h.reconciler.execute(h.operation)
+
+    assert (h.operation["state"], h.operation["step"]) == (
+        ("succeeded", "extended") if granted else ("blocked", "extension_unconfirmed")
+    )
+    assert h.operation["result"]["external_pending"] is False
+    h.provider.extend.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_sent_extension_is_not_confirmed_by_a_server_with_another_node(monkeypatch):
+    h = harness(monkeypatch, kind="extend", identified=True)
+    h.allocation["desired_state"] = "absent"
+    h.provider.extend.side_effect = ProviderError("result_unknown", "The answer was lost")
+    await h.reconciler.execute(h.operation)
+    whole = observed(state="pending", expires=TARGET)
+    other = whole.nodes[0].model_copy(update={"instance_identity": "another-node"})
+    h.provider.inspect.return_value = whole.model_copy(
+        update={"nodes": (other,), "scope_complete": False}
+    )
+
+    await h.reconciler.execute(h.operation)
+
+    assert h.operation["state"] == "blocked"
+    assert [reason["code"] for reason in h.operation["result"]["blocked_reasons"]] == [
+        "resource_identity_changed"
+    ]
 
 
 @pytest.mark.asyncio
@@ -436,6 +527,22 @@ async def test_a_refused_inventory_keeps_what_the_node_showed(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_an_inventory_the_store_no_longer_accepts_stops_the_release(monkeypatch):
+    """The node list changed since it was read: the release stops before anything is released."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    h.bootstrap.inventory.return_value = HostInventory(complete=True)
+    h.repository.record_inventory.return_value = False
+
+    await h.reconciler.execute(h.operation)
+
+    h.repository.record_inventory.assert_awaited_once()
+    assert h.operation["state"] == "blocked"
+    assert h.operation["result"]["blocked_reasons"][0]["code"] == "resource_state_conflict"
+    h.repository.commit_release.assert_not_awaited()
+    h.provider.release.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_an_inventory_that_could_not_be_read_is_read_again(monkeypatch):
     h = harness(monkeypatch, kind="retire", identified=True)
     h.bootstrap.inventory.return_value = HostInventory(
@@ -463,6 +570,39 @@ async def test_a_runner_that_could_not_be_stopped_is_never_inventoried(monkeypat
     assert h.operation["state"] == "waiting"
     h.bootstrap.inventory.assert_not_awaited()
     h.repository.commit_release.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_release_that_never_stops_the_runner_alerts_once_and_goes_on(monkeypatch, alerts):
+    h = harness(monkeypatch, kind="retire", identified=True)
+    h.bootstrap.inventory.return_value = HostInventory(complete=True)
+    failed = ProviderError("host_quiesce_failed", "Start Docker there", retryable=True)
+    unreachable = ProviderError("ssh_connection_failed", "No answer", retryable=True)
+    told = ("compute_operation_failing", "retire waits: host_quiesce_failed")
+
+    async def runs(error: ProviderError, times: int) -> None:
+        h.bootstrap.quiesce.side_effect = error
+        for _ in range(times):
+            await h.reconciler.execute(h.operation)
+            assert h.operation["state"] == "waiting"
+            assert h.operation["result"]["blocked_reasons"][0]["message"] == str(error)
+
+    await runs(failed, 5)
+    assert alerts == []
+    await runs(failed, 4)
+    assert alerts == [told]
+    # Another reason in between starts the count again.
+    await runs(unreachable, 1)
+    await runs(failed, 5)
+    assert alerts == [told]
+    await runs(failed, 2)
+    assert alerts == [told, told]
+
+    h.bootstrap.quiesce.side_effect = None
+    h.bootstrap.quiesce.return_value = 0
+    await h.reconciler.execute(h.operation)
+    assert h.operation["state"] == "succeeded"
+    assert alerts == [told, told]
 
 
 @pytest.mark.asyncio

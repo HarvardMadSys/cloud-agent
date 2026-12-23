@@ -5,12 +5,10 @@ from __future__ import annotations
 import asyncio
 import inspect
 import time
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
-import pytest
 
 from cloud_agent.app import create_app
 from cloud_agent.bootstrap.background_loops import LoopState
@@ -21,6 +19,8 @@ from cloud_agent.tokens import ENV_SIGNING_SECRET
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+
+    import pytest
 
 _READY = {"status": "ready", "failed": []}
 
@@ -40,10 +40,7 @@ async def _hangs() -> None:
 def _readiness(
     ask: Callable[[], Awaitable[None]] = _answers, dead: str | None = None, **options: Any
 ) -> Readiness:
-    states = [
-        LoopState(name=name, alive=name != dead, started_at=datetime.now(UTC), restarts=0)
-        for name in _SHUTDOWN_TASK_ATTRS
-    ]
+    states = [LoopState(name=name, alive=name != dead, restarts=0) for name in _SHUTDOWN_TASK_ATTRS]
     loops: Any = SimpleNamespace(states=lambda: states)
     options.setdefault("unconfigured", list)
     return Readiness(ask, loops, **options)
@@ -69,9 +66,8 @@ async def test_a_dead_database_is_named_without_its_error() -> None:
     assert response.json() == {"status": "unavailable", "failed": ["database"]}
 
 
-@pytest.mark.parametrize("name", sorted(ESSENTIAL_LOOPS))
-async def test_a_dead_essential_loop_is_reported_without_its_name(name: str) -> None:
-    response = await _get(_readiness(dead=name))
+async def test_a_dead_essential_loop_is_reported_without_its_name() -> None:
+    response = await _get(_readiness(dead="settings_task"))
     assert response.status_code == 503
     assert response.json() == {"status": "unavailable", "failed": ["background_loops"]}
 

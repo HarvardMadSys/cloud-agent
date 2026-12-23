@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { StrictMode, type ReactNode } from 'react';
+import { StrictMode, type ClipboardEvent, type ReactNode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -147,6 +147,24 @@ describe('useAttachments reservation ownership', () => {
     expect(result.current.ids).toEqual([3]);
   });
 
+  it('refuses a second file at a path until the first is gone', async () => {
+    vi.mocked(uploadAttachment).mockResolvedValueOnce(saved(1)).mockResolvedValueOnce(saved(2));
+    const { result } = renderHook(() => useAttachments(t, { ...limits, max_files: 10 }), {
+      wrapper,
+    });
+
+    await act(async () => result.current.add([file('report.csv'), file('report.csv')]));
+    expect(uploadAttachment).toHaveBeenCalledOnce();
+    expect(result.current.entries).toMatchObject([
+      { path: 'report.csv', status: 'ready' },
+      { path: 'report.csv', status: 'rejected', error: 'attach.errorDuplicate' },
+    ]);
+
+    act(() => result.current.entries.forEach(({ key }) => result.current.remove(key)));
+    await act(async () => result.current.add([file('report.csv')]));
+    expect(result.current.ids).toEqual([2]);
+  });
+
   it('asks for a shorter name without sending a file the sandbox cannot write', () => {
     const { result } = renderHook(() => useAttachments(t, limits), { wrapper });
 
@@ -245,6 +263,49 @@ describe('uploads a composer leaves behind', () => {
     ).toEqual([1, 2]);
   });
 
+  it.each(['read', 'refused'] as const)(
+    'uploads nothing, and says nothing, when a drop is %s after it has gone',
+    async (outcome) => {
+      const notify = vi.fn();
+      vi.mocked(uploadAttachment).mockResolvedValue(saved(1));
+      const bounds = { ...limits, max_files: 10 };
+      const { result, unmount } = renderHook(() => useAttachments(t, bounds), { wrapper });
+      const drop = () => {
+        let settle = () => {};
+        const entry = {
+          isFile: true,
+          isDirectory: false,
+          fullPath: '/notes.md',
+          file: (ok: (found: File) => void, fail: (cause: Error) => void) => {
+            settle = () => (outcome === 'read' ? ok(file('notes.md')) : fail(new Error('moved')));
+          },
+        };
+        const transfer = {
+          items: [{ kind: 'file', webkitGetAsEntry: () => entry }],
+          files: [],
+        } as unknown as DataTransfer;
+        const read = result.current.addDropped(transfer, notify);
+        return async () => {
+          settle();
+          await read;
+        };
+      };
+      // StrictMode has run the effects twice, and the composer is still here.
+      let finish!: () => Promise<void>;
+      act(() => (finish = drop()));
+      await act(async () => finish());
+      expect(uploadAttachment).toHaveBeenCalledTimes(outcome === 'read' ? 1 : 0);
+      expect(notify).toHaveBeenCalledTimes(outcome === 'read' ? 0 : 1);
+
+      act(() => result.current.reset());
+      act(() => (finish = drop()));
+      unmount();
+      await act(async () => finish());
+      expect(uploadAttachment).toHaveBeenCalledTimes(outcome === 'read' ? 1 : 0);
+      expect(notify).toHaveBeenCalledTimes(outcome === 'read' ? 0 : 1);
+    },
+  );
+
   it.each([true, false])(
     'waits for a submission in flight, and keeps what it delivered (accepted: %s)',
     async (accepted) => {
@@ -303,6 +364,23 @@ describe('uploads a composer leaves behind', () => {
 
     act(() => result.current.remove(result.current.entries[0]!.key));
     expect(revoked).toHaveBeenCalledExactlyOnceWith('blob:1');
+  });
+
+  it('leaves copied spreadsheet cells to the box, though a picture of them comes along', () => {
+    const { result } = renderHook(() => useAttachments(t, limits), { wrapper });
+    const preventDefault = vi.fn();
+    const clipboardData = { files: [image()], getData: () => 'Region\tSales' };
+
+    act(() =>
+      result.current.onPaste({
+        clipboardData,
+        preventDefault,
+      } as unknown as ClipboardEvent<HTMLTextAreaElement>),
+    );
+
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(result.current.entries).toEqual([]);
+    expect(uploadAttachment).not.toHaveBeenCalled();
   });
 
   it('revokes every live preview on reset, and leaves plain files without one', async () => {

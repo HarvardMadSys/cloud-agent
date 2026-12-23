@@ -52,7 +52,6 @@ class StandInManager:
         self.host_rule_renewals = 0
         self.host_rule_renewal_failures = 0
         self.pruned_specs: list[ChatSandboxSpec] = []
-        self.pruned_observed: list[ChatSandboxInspection] | None = None
         self.process_baseline: tuple[tuple[int, int], ...] = ((41, 400),)
         self.initial_archive_marker: bytes | None = None
         self.exact = self  # The stand-in is its own identity gate.
@@ -103,7 +102,6 @@ class StandInManager:
 
     def ensure_downloaded_runtime(self, _spec: ChatSandboxSpec, runtime: str, version: str) -> None:
         """The image already holds every version these tests launch."""
-        self.runtimes_ensured = [*getattr(self, "runtimes_ensured", []), (runtime, version)]
 
     @property
     def network(self) -> StandInManager:
@@ -211,7 +209,6 @@ class StandInManager:
         self, specs: list[ChatSandboxSpec], observed: list[ChatSandboxInspection] | None = None
     ) -> None:
         self.pruned_specs = specs
-        self.pruned_observed = observed
 
     def renew_host_rules(self) -> None:
         self.host_rule_renewals += 1
@@ -420,3 +417,10 @@ class StandInTransportFactory:
 
     def fork_native(self, *_args, **_kwargs) -> str:
         raise AssertionError("this test did not configure native fork behavior")
+
+
+def sample_and_checkpoint(supervisor: Any) -> int:
+    """One census tick, back once the checkpoints it started are parked."""
+    sampled = supervisor.sample_open_windows()
+    supervisor._windows.quiesce()
+    return sampled

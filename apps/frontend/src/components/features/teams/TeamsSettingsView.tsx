@@ -3,6 +3,7 @@
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { MovingRows } from '@/components/ui/MovingRows';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale, useT } from '@/components/providers';
 import {
@@ -154,7 +155,9 @@ function Teams({ account }: { account: string }) {
           </SettingsGroup>
         </SettingsSection>
       ) : (
-        <ul
+        <MovingRows
+          as="ul"
+          rows={teams.map((team) => team.id)}
           className="mt-10 divide-y divide-border border-y border-border"
           aria-label={t('teams.listLabel')}
         >
@@ -190,7 +193,7 @@ function Teams({ account }: { account: string }) {
               </Disclosing>
             );
           })}
-        </ul>
+        </MovingRows>
       )}
     </SettingsPage>
   );
@@ -212,8 +215,9 @@ function CreateTeam({
   const labelId = useId();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
-  // A retry after a lost response finds the first create instead of making a second team.
-  const requestKey = useRef(newRequestKey());
+  // A retry after a lost response finds the first create instead of making a second team. Another
+  // name is another team, so it takes another key.
+  const intent = useRef<{ name: string; key: string } | null>(null);
 
   return (
     <form
@@ -226,9 +230,12 @@ function CreateTeam({
         if (!trimmed || saving) return;
         setSaving(true);
         setError(null);
+        if (intent.current?.name !== trimmed) {
+          intent.current = { name: trimmed, key: newRequestKey() };
+        }
         try {
-          const team = await createTeam(trimmed, requestKey.current);
-          requestKey.current = newRequestKey();
+          const team = await createTeam(trimmed, intent.current.key);
+          intent.current = null;
           setName('');
           onCreated(team);
         } catch (cause) {

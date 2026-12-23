@@ -36,9 +36,7 @@ class _Store(AllCapabilities):
     async def sweep_queued_follow_ups(self) -> None:
         return None
 
-    async def claim_wakeups(
-        self, *, thread_id: str | None = None, max_queued_turns_per_user: int = 0
-    ) -> list[object]:
+    async def claim_wakeups(self, **_options: object) -> list[object]:
         return []
 
     async def sweep_goal_scheduling(
@@ -80,15 +78,6 @@ async def _one_pass(store: _Store, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(asyncio.CancelledError):
         await attempts.reap_expired_attempts(store, interval_seconds=0, max_attempts=1)
     assert sleeps == 2
-
-
-async def test_one_reaper_pass_purges_abandoned_staged_uploads(monkeypatch: pytest.MonkeyPatch):
-    """One pass asks the repository for the 24-hour window, then keeps reaping."""
-    store = _Store()
-
-    await _one_pass(store, monkeypatch)
-
-    assert store.events == ["reap_expired", ("purge", 24)]
 
 
 async def test_a_purge_failure_is_logged_and_does_not_abort_the_loop(

@@ -2,24 +2,21 @@
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { StatusText } from '@/components/ui/StatusText';
-import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import { CloseIcon } from '@/components/ui/icons';
-import {
-  listMeasurements,
-  type MeasurementFilters,
-  type MeasurementSummary,
-} from '@/lib/api/adminMeasurements';
-import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
-import { getErrorMessage } from '@/lib/utils/errors';
+import { listMeasurements, type MeasurementSummary } from '@/lib/api/adminMeasurements';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
+import { useAdminView } from '../adminKept';
+import { samples } from '../reads/measurements';
 import { Notice } from '../console';
-import { accessDenied, dateTime, LoadMore, timeTitle } from '../shared';
+import { dateTime, LoadMore, timeTitle } from '../shared';
+import { useCursorPages } from '../useCursorPages';
 import { RowsSkeleton } from './RowsSkeleton';
 import { SampleBreakdown } from './SampleBreakdown';
 import {
@@ -29,8 +26,7 @@ import {
   operationName,
   sampleResult,
 } from './present';
-import { filterChips, parseAttemptId, type MeasurementSelection } from './selection';
-import { useAdminRead } from './useAdminRead';
+import { filterChips, sampleFilters, type MeasurementSelection } from './selection';
 
 /** The operation menu's value when a link selected several operations at once. */
 const SEVERAL = '\u0000several';
@@ -41,78 +37,30 @@ export function SamplesPanel({
   update,
   onDenied,
   refreshKey,
+  unsettled,
 }: {
   selection: MeasurementSelection;
   runId: string | null;
   update: (patch: Partial<MeasurementSelection>) => void;
   onDenied: () => void;
   refreshKey: number;
+  /** The list may still say that the run is gone, so no error about it is shown yet. */
+  unsettled: boolean;
 }) {
-  const filters: MeasurementFilters = {
-    run_id: runId ?? undefined,
-    operation: selection.operation,
-    request_kind: selection.request_kind,
-    coverage_scope: selection.coverage_scope,
-    outcome: selection.outcome ?? undefined,
-    collection_complete: selection.collection_complete ?? undefined,
-    job_id: selection.job_id ?? undefined,
-    thread_id: selection.thread_id ?? undefined,
-    // The URL reader refuses an attempt id it cannot parse before this panel mounts, so this never
-    // widens a read by dropping one.
-    attempt_id: parseAttemptId(selection.attempt_id ?? '').attemptId ?? undefined,
-    interaction_id: selection.interaction_id ?? undefined,
-  };
-  const filterKey = JSON.stringify(filters);
-  const read = useCallback(
-    (signal: AbortSignal) => listMeasurements(JSON.parse(filterKey) as MeasurementFilters, signal),
-    [filterKey],
-  );
-  const { data, error, loading, stale } = useAdminRead(read, refreshKey, onDenied);
-
-  const [more, setMore] = useState<{
-    rows: MeasurementSummary[];
-    next: string | null;
-  } | null>(null);
-  const [moreLoading, setMoreLoading] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
-  const moreRequest = useRef<AbortController | null>(null);
-  useEffect(() => {
-    // A new first page starts the list again.
-    moreRequest.current?.abort();
-    setMore(null);
-    setMoreLoading(false);
-    setMoreError(null);
-  }, [data]);
-  useEffect(() => () => moreRequest.current?.abort(), []);
-
-  const rows = data ? [...data.measurements, ...(more?.rows ?? [])] : [];
-  const next = more ? more.next : (data?.next_cursor ?? null);
-
-  async function loadMore() {
-    if (!next || moreLoading) return;
-    moreRequest.current?.abort();
-    const controller = new AbortController();
-    moreRequest.current = controller;
-    setMoreLoading(true);
-    setMoreError(null);
-    try {
-      const page = await listMeasurements(
-        { ...(JSON.parse(filterKey) as MeasurementFilters), after: next },
-        controller.signal,
-      );
-      if (controller.signal.aborted) return;
-      setMore((current) => ({
-        rows: [...(current?.rows ?? []), ...page.measurements],
-        next: page.next_cursor,
-      }));
-    } catch (e) {
-      if (controller.signal.aborted) return;
-      if (accessDenied(e)) onDenied();
-      else setMoreError(getErrorMessage(e));
-    } finally {
-      if (!controller.signal.aborted) setMoreLoading(false);
-    }
-  }
+  const filters = sampleFilters(selection, runId);
+  const { page, loading, moreLoading, error, stale, loadMore } = useCursorPages({
+    first: useAdminView(samples, filters),
+    refreshKey,
+    next: (after, _last, signal) => listMeasurements({ ...filters, after }, signal),
+    merge: (previous, next) => ({
+      ...next,
+      measurements: [...previous.measurements, ...next.measurements],
+    }),
+    onDenied,
+  });
+  const rows = page?.measurements ?? [];
+  // Said under the rows it was to add to.
+  const moreFailed = error !== null && page !== null && !stale;
 
   const chips = filterChips(selection);
   const operationValue =
@@ -127,7 +75,7 @@ export function SamplesPanel({
     !LISTED_OPERATIONS.includes(operationValue);
   const open = selection.measurement;
   const openElsewhere =
-    open !== null && data !== null && !rows.some((row) => row.measurement_id === open);
+    open !== null && page !== null && !rows.some((row) => row.measurement_id === open);
   const narrowed = chips.length > 0 || selection.operation.length > 0;
 
   return (
@@ -180,7 +128,7 @@ export function SamplesPanel({
         </div>
       )}
 
-      {error && (
+      {error && !moreFailed && !unsettled && (
         <Notice error>
           {error}
           {stale && ' Couldn’t refresh; showing the previous read.'}
@@ -209,13 +157,13 @@ export function SamplesPanel({
         </div>
       )}
 
-      {loading && !data ? (
+      {loading ? (
         <RowsSkeleton rows={4} />
       ) : (
-        data && (
+        page && (
           <>
             {rows.length === 0 ? (
-              <EmptyState title={data.empty_reason}>
+              <EmptyState title={page.empty_reason}>
                 {narrowed
                   ? 'No samples match these filters.'
                   : 'No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files.'}
@@ -258,8 +206,8 @@ export function SamplesPanel({
                 </table>
               </TableScroll>
             )}
-            {moreError && <Notice error>{moreError}</Notice>}
-            {next && (
+            {moreFailed && <Notice error>{error}</Notice>}
+            {page.next_cursor && (
               <LoadMore
                 loading={moreLoading}
                 onClick={() => void loadMore()}
@@ -301,9 +249,6 @@ function SampleRow({
   const toggle = () => update({ measurement: open ? null : row.measurement_id });
   const unlined = open ? 'border-b-0' : '';
   const cell = `${DATA_TD} whitespace-nowrap ${unlined}`;
-  // A breakdown the reader opens fades in; one the page's address opened is
-  // there with the page.
-  const opened = useOpenedAfterMount(open);
   return (
     <>
       <tr
@@ -337,26 +282,24 @@ function SampleRow({
           {dateTime(row.observed_at)}
         </td>
       </tr>
-      {open && (
-        <tr>
-          <td
-            colSpan={5}
-            className={`border-b border-border/60 bg-surface-muted/50 px-3 pb-5 pt-2 ${opened ? 'ui-enter' : ''}`}
-          >
-            {/* Zero intrinsic width: the breakdown fills the row without reflowing the columns
-                above it. */}
-            <div className="w-0 min-w-full">
-              <SampleBreakdown
-                measurementId={row.measurement_id}
-                runId={runId}
-                update={update}
-                onDenied={onDenied}
-                refreshKey={refreshKey}
-              />
-            </div>
-          </td>
-        </tr>
-      )}
+      <TableDetailRow
+        open={open}
+        columns={5}
+        className="border-b border-border/60 bg-surface-muted/50 px-3 pb-5 pt-2"
+      >
+        {() => (
+          // Zero intrinsic width: the breakdown fills the row without reflowing the columns above.
+          <div className="w-0 min-w-full">
+            <SampleBreakdown
+              measurementId={row.measurement_id}
+              runId={runId}
+              update={update}
+              onDenied={onDenied}
+              refreshKey={refreshKey}
+            />
+          </div>
+        )}
+      </TableDetailRow>
     </>
   );
 }

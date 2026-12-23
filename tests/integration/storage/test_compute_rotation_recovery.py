@@ -9,7 +9,7 @@ import asyncpg
 import pytest
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all, successor_of
 
-from cloud_agent.application import compute_rotation
+from cloud_agent.application import compute_rotation, compute_steps
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
@@ -171,7 +171,7 @@ async def test_an_original_node_that_cannot_restart_alerts_and_keeps_claims_paus
     async def deliver(event, details):
         alerts.append((event, details["reason"]))
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     real_now = compute_rotation._now
     attempts = 0
 
@@ -205,6 +205,111 @@ async def test_an_original_node_that_cannot_restart_alerts_and_keeps_claims_paus
     await r.repo.retry_operation(rotation["id"])
     await run_all(r, host_pool_db)
     assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
+
+
+def _shifted_clock(monkeypatch):
+    """The rotation's clock; the returned function moves it forward."""
+    real_now = compute_rotation._now
+    offset = timedelta(0)
+
+    def advance(**elapsed):
+        nonlocal offset
+        offset += timedelta(**elapsed)
+
+    monkeypatch.setattr(compute_rotation, "_now", lambda: real_now() + offset)
+    return advance
+
+
+@pytest.mark.parametrize("slow_step", ["stage", "deploy"])
+async def test_a_second_takeover_gets_its_own_time_to_come_online(
+    host_pool_db, host_pool_store, hosts, monkeypatch, slow_step
+):
+    """Neither the first takeover nor a slow start counts against the second one's wait."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    r.nodes.fail_start_on = {"t1-node"}
+    advance = _shifted_clock(monkeypatch)
+    original = getattr(r.nodes, slow_step)
+
+    async def slow(node, *args, **kwargs):
+        if node.display_name == "t2-node":
+            advance(minutes=30)
+        return await original(node, *args, **kwargs)
+
+    monkeypatch.setattr(r.nodes, slow_step, slow)
+    polls = []
+
+    async def serving(host, node, *_, since):
+        if node.display_name != "t2-node":
+            return True
+        polls.append(since)
+        return len(polls) > 1
+
+    monkeypatch.setattr(r.worker.reconciler.rotation, "_serving", serving)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+
+    rotation = await rotation_of(r, r.allocation_id)
+    assert rotation["state"] == "succeeded", rotation
+    assert [attempt["node_type"] for attempt in rotation["result"]["attempts"]] == ["t1"]
+
+
+async def test_a_retry_restarts_an_original_node_that_never_came_back(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    r.nodes.fail_final_copy = True
+    advance = _shifted_clock(monkeypatch)
+
+    async def serving(*_, **__):
+        if r.nodes.calls.count(("deploy", "first-node")) > 2:
+            return True
+        advance(minutes=11)
+        return False
+
+    monkeypatch.setattr(r.worker.reconciler.rotation, "_serving", serving)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+    rotation = await rotation_of(r, r.allocation_id)
+    assert rotation["state"] == "blocked", rotation
+    assert r.nodes.calls.count(("deploy", "first-node")) == 2
+
+    await r.repo.retry_operation(rotation["id"])
+    await run_all(r, host_pool_db)
+
+    assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
+    assert r.nodes.calls.count(("deploy", "first-node")) == 3
+
+
+async def test_a_slow_restart_leaves_the_original_node_time_to_come_back(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    r.nodes.fail_final_copy = True
+    advance = _shifted_clock(monkeypatch)
+    original = r.nodes.deploy
+
+    async def deploy(node, *args, **kwargs):
+        if node.display_name == "first-node":
+            advance(minutes=11)
+        return await original(node, *args, **kwargs)
+
+    monkeypatch.setattr(r.nodes, "deploy", deploy)
+    polls = 0
+
+    async def serving(*_, **__):
+        nonlocal polls
+        polls += 1
+        return polls > 1
+
+    monkeypatch.setattr(r.worker.reconciler.rotation, "_serving", serving)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+
+    rotation = await rotation_of(r, r.allocation_id)
+    assert rotation["state"] == "succeeded", rotation
 
 
 async def test_an_unexpected_failure_before_the_stop_resumes_claims(
@@ -247,7 +352,7 @@ async def test_a_database_error_after_claims_paused_resumes_them_and_alerts(
     async def deliver(event, details):
         alerts.append((event, details["reason"]))
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     original = getattr(r.repo, failing)
     failed = False
 
@@ -341,7 +446,7 @@ async def test_a_database_error_after_the_stop_alerts_urgently_and_keeps_claims_
     async def deliver(event, details):
         alerts.append((event, details["reason"]))
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     original = r.repo.rebind_slot_host
     failed = False
 
@@ -457,7 +562,7 @@ async def test_a_move_whose_last_write_fails_alerts_once(
             raise asyncpg.DeadlockDetectedError("deadlock detected")
         return await finish(**kwargs)
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     monkeypatch.setattr(r.worker.reconciler.rotation, "_free_profile", none_spare)
     monkeypatch.setattr(r.repo, "finish_operation", fail_once)
     await queue_move(r, source)
@@ -488,7 +593,7 @@ async def test_an_error_after_a_rollback_is_not_taken_for_a_stopped_host(
             raise asyncpg.DeadlockDetectedError("deadlock detected")
         return await checkpoint(**kwargs)
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     monkeypatch.setattr(r.repo, "checkpoint_operation", fail_once_undone)
     await queue_move(r, source)
     await run_all(r, host_pool_db)
@@ -519,7 +624,7 @@ async def test_an_error_outside_the_move_repeats_it_and_then_stops_it_for_attent
     async def deliver(event, details):
         alerts.append((event, details["reason"]))
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     rotate = r.worker.reconciler.rotation.rotate
     raised = 0
 
@@ -615,6 +720,124 @@ async def test_an_unexpected_failure_after_takeover_only_retries_cleanup(
     # The verified replacement kept the Host: nothing was rolled back.
     assert r.nodes.calls.count(("deploy", "first-node")) == 1
     assert r.cloud.released == [source["external_id"]]
+
+
+@pytest.mark.parametrize("failing", ["create_operation", "get_allocation"])
+async def test_a_move_ends_when_its_old_server_is_released_before_it_recorded_that(
+    host_pool_db, host_pool_store, hosts, monkeypatch, failing
+):
+    """The release goes ahead while the move waits to try its cleanup again."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    create, read = r.repo.create_operation, r.repo.get_allocation
+    queued = failed = False
+
+    async def create_operation(**kwargs):
+        nonlocal queued, failed
+        operation = await create(**kwargs)
+        if kwargs["kind"] == "retire" and not queued:
+            queued = True
+            if failing == "create_operation":
+                failed = True
+                raise ConnectionResetError("the answer was lost")
+        return operation
+
+    async def get_allocation(allocation_id):
+        nonlocal failed
+        if queued and not failed:
+            failed = True
+            raise ConnectionResetError("the answer was lost")
+        return await read(allocation_id)
+
+    monkeypatch.setattr(r.repo, "create_operation", create_operation)
+    monkeypatch.setattr(r.repo, "get_allocation", get_allocation)
+    move = await queue_move(r, source)
+    for _ in range(80):
+        operation = await r.repo.claim_operation(worker_id="rotation-test")
+        if operation is not None:
+            await r.worker.execute_claimed(operation)
+        elif failed:
+            break
+        else:
+            async with host_pool_db.acquire() as conn:
+                await conn.execute(
+                    "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE state='waiting'"
+                )
+    old = await r.repo.get_allocation(r.allocation_id)
+    assert (old["observed_state"], bool(old["release_committed_at"])) == ("terminated", True)
+    rotation = await r.repo.get_operation(move["id"])
+    assert (rotation["state"], rotation["step"]) == ("waiting", "cleaning_up")
+
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE state='waiting'"
+        )
+    await run_all(r, host_pool_db)
+
+    rotation = await r.repo.get_operation(move["id"])
+    assert rotation["state"] == "succeeded", rotation
+    assert len(await r.repo.list_operations(kinds=["retire"])) == 1
+    assert r.cloud.released == [source["external_id"]]
+    # Neither the old server's records nor its setup wait for the move any more.
+    await r.repo.remove_allocation(allocation_id=old["id"], expected_revision=old["revision"])
+    assert await r.repo.get_allocation(old["id"]) is None
+
+
+async def test_a_finished_move_and_the_release_of_its_old_server_never_run_together(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    move = await queue_move(r, source)
+
+    async def claimed() -> str | None:
+        operation = await r.repo.claim_operation(worker_id="worker")
+        return operation and operation["id"]
+
+    async def update(operation, change: str) -> None:
+        async with host_pool_db.acquire() as conn:
+            await conn.execute(
+                f"UPDATE agent_compute_operations SET {change} WHERE id=$1", operation["id"]
+            )
+
+    due = "state='waiting',next_attempt_at=NOW()-INTERVAL '1 minute'"
+    expired = "lease_expires_at=NOW()-INTERVAL '1 minute'"
+    await update(move, due + ",result='{\"verified\": true}'")
+    release = await r.repo.create_operation(
+        request_id="release",
+        fingerprint="release",
+        kind="retire",
+        allocation_id=r.allocation_id,
+        parameters={},
+        requested_by="admin",
+    )
+
+    # The older one goes first, and holds the other back even when its worker is lost.
+    assert await claimed() == move["id"]
+    assert await claimed() is None
+    await update(move, expired)
+    assert await claimed() == move["id"]
+
+    await update(move, "state='waiting',next_attempt_at=NOW()+INTERVAL '1 hour'")
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_allocations SET release_committed_at=NOW() WHERE id=$1",
+            r.allocation_id,
+        )
+    assert await claimed() == release["id"]
+    await update(move, due)
+    assert await claimed() is None
+    await update(release, expired)
+    assert await claimed() == release["id"]
+    # Nor does the move run while the provider's answer to the release is awaited.
+    await update(
+        release,
+        "state='waiting',next_attempt_at=NOW()+INTERVAL '1 hour',"
+        "result='{\"external_pending\": true}'",
+    )
+    assert await claimed() is None
+    await update(release, "state='succeeded'")
+    assert await claimed() == move["id"]
 
 
 async def test_resuming_claims_is_durable_before_new_work_can_start(

@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from tests.support.bridge_clock import pass_bridge_close_at_once
 from tests.support.owners import launch_connection
 from tests.support.runtime_lines import (
     ANSWER,
@@ -24,6 +25,7 @@ from cloud_agent_host.manager_api import turns
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
+from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
 
 
 class _Factory(StandInTransportFactory):
@@ -211,6 +213,7 @@ def test_a_line_of_unreadable_kind_fails_the_turn_at_once(
     monkeypatch, tmp_path, runtime_id, found, changed
 ):
     """It may have been the turn's end, so nothing tells whether the CLI still works: it is lost."""
+    pass_bridge_close_at_once(monkeypatch)
     host = _Host(runtime_id, str(tmp_path), _closing(runtime_id, found, changed))
 
     code, control, finish = _run_attempt(monkeypatch, runtime_id, host)
@@ -219,4 +222,4 @@ def test_a_line_of_unreadable_kind_fails_the_turn_at_once(
         host.acquire(4)
     control.settle_chat_sandbox.assert_not_called()
     assert (code, finish.call_args.args[0]) == (1, "failed")
-    assert "could not be read" in finish.call_args.args[1]
+    assert finish.call_args.args[1] == SANDBOX_FAILED

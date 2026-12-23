@@ -255,3 +255,173 @@ def test_a_long_answer_streamed_a_token_at_a_time_arrives_exactly():
     message, call = by_type["response.completed"][0]["response"]["output"]
     assert message["content"][0]["text"] == text
     assert call["arguments"] == arguments
+
+
+def _piece(index=None, call_id=None, name=None, arguments=""):
+    """One streamed piece of a tool call; what is ``None`` is left out."""
+    function = {"arguments": arguments, **({"name": name} if name else {})}
+    call = {"index": index, "id": call_id}
+    return {
+        **{key: value for key, value in call.items() if value is not None},
+        "function": function,
+    }
+
+
+def _streamed_calls(client: str, pieces: list[dict]) -> list[tuple[str, str, str]]:
+    """Each call the client is given: its id, name and whole arguments."""
+    chunks = [_chunk({"tool_calls": [piece]}) for piece in pieces]
+    events = _run(client, [*chunks, _chunk({}, "tool_calls")])
+    assert _outcome(client, events) == "success"
+    if client == "responses":
+        output = next(e["response"]["output"] for e in events if e["type"] == "response.completed")
+        return [(item["call_id"], item["name"], item["arguments"]) for item in output]
+    calls: dict[int, list[str]] = {}
+    for event in events:
+        if event["type"] == "content_block_start":
+            block = event["content_block"]
+            calls[event["index"]] = [block["id"], block["name"], ""]
+        elif event["type"] == "content_block_delta":
+            calls[event["index"]][2] += event["delta"]["partial_json"]
+    return [(call_id, name, arguments) for call_id, name, arguments in calls.values()]
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("index", [None, 0], ids=["missing", "repeated"])
+def test_parallel_calls_without_their_own_index_stay_apart(client, index):
+    pieces = [
+        _piece(index, "a", "read", '{"p":'),
+        _piece(index, arguments="1}"),
+        _piece(index, "b", "list", '{"q":'),
+        _piece(index, arguments="2}"),
+    ]
+    assert _streamed_calls(client, pieces) == [
+        ("a", "read", '{"p":1}'),
+        ("b", "list", '{"q":2}'),
+    ]
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+def test_calls_that_share_an_index_and_come_in_turns_stay_apart(client):
+    pieces = [
+        _piece(0, "a", "tool", '{"p":'),
+        _piece(0, "b", "tool", '{"q":'),
+        _piece(0, "a", arguments="1}"),
+        _piece(0, "b", arguments="2}"),
+    ]
+    assert _streamed_calls(client, pieces) == [
+        ("a", "tool", '{"p":1}'),
+        ("b", "tool", '{"q":2}'),
+    ]
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize(
+    "later",
+    [
+        pytest.param([_piece(0, "a", "", "{}")], id="same-id"),
+        pytest.param([_piece(0, "", "", "{}")], id="empty-id"),
+        pytest.param([_piece(None, None, None, "{}")], id="index-only-at-first"),
+    ],
+)
+def test_a_call_in_pieces_stays_one_call(client, later):
+    assert _streamed_calls(client, [_piece(0, "a", "read"), *later]) == [("a", "read", "{}")]
+
+
+@pytest.mark.parametrize("client", CLIENTS)
+def test_a_call_whose_index_comes_late_stays_one_call(client):
+    pieces = [_piece(None, "a", "read"), _piece(0, arguments="{}")]
+    assert _streamed_calls(client, pieces) == [("a", "read", "{}")]
+
+
+@pytest.mark.parametrize(("finish", "reason"), [("stop", "tool_use"), ("length", "max_tokens")])
+def test_a_streamed_call_finished_with_stop_is_still_run(finish, reason):
+    called = _chunk({"tool_calls": [_piece(0, "a", "read", "{}")]})
+    events = _run("anthropic_messages", [called, _chunk({}, finish)])
+    (ended,) = [event for event in events if event["type"] == "message_delta"]
+    assert ended["delta"]["stop_reason"] == reason
+
+
+def _call(index: int, arguments: str, name: str | None = None) -> dict[str, Any]:
+    call: dict[str, Any] = {"index": index, "function": {"arguments": arguments}}
+    if name:
+        call |= {"id": f"call_{name}", "type": "function"}
+        call["function"]["name"] = name
+    return call
+
+
+def _blocks(events: list[dict]) -> list[tuple[str, str]]:
+    """Each content block in order, as a client puts it together: its name or type, and its text."""
+    blocks: dict[int, list[str]] = {}
+    closed: set[int] = set()
+    for event in events:
+        if event["type"] == "content_block_start":
+            block = event["content_block"]
+            blocks[event["index"]] = [block.get("name", block["type"]), ""]
+        elif event["type"] == "content_block_delta":
+            assert event["index"] not in closed
+            delta = event["delta"]
+            blocks[event["index"]][1] += next(v for k, v in delta.items() if k != "type")
+        elif event["type"] == "content_block_stop":
+            closed.add(event["index"])
+    assert closed == set(blocks)
+    return [(kind, text) for _, (kind, text) in sorted(blocks.items())]
+
+
+@pytest.mark.parametrize("field", ["content", "reasoning_content"])
+@pytest.mark.parametrize("same_chunk", [False, True])
+def test_text_inside_a_tool_call_does_not_split_it(field, same_chunk):
+    """A provider may send the line break after a call before the call's last brace."""
+    last = {"tool_calls": [_call(0, "}")]}
+    between = (
+        [_chunk({field: "\n", **last})] if same_chunk else [_chunk({field: "\n"}), _chunk(last)]
+    )
+    events = _run(
+        "anthropic_messages",
+        [
+            _chunk({"tool_calls": [_call(0, '{"path": "a"', name="Write")]}),
+            *between,
+            _chunk({"tool_calls": [_call(1, '{"command": "ls"}', name="Bash")]}),
+            _chunk(finish="tool_calls"),
+        ],
+    )
+
+    kind = "text" if field == "content" else "thinking"
+    assert _blocks(events) == [
+        ("Write", '{"path": "a"}'),
+        (kind, "\n"),
+        ("Bash", '{"command": "ls"}'),
+    ]
+
+
+def test_white_space_after_a_finished_tool_call_starts_no_nameless_call():
+    events = _run(
+        "anthropic_messages",
+        [
+            _chunk({"tool_calls": [_call(0, '{"path": "a"}', name="Write")]}),
+            _chunk({"tool_calls": [_call(0, "\n")]}),
+            _chunk({"content": "Then:"}),
+            _chunk({"tool_calls": [_call(0, "\n")]}),
+            _chunk({"tool_calls": [_call(1, "{}", name="List")]}),
+            _chunk(finish="tool_calls"),
+        ],
+    )
+
+    assert _blocks(events) == [
+        ("Write", '{"path": "a"}\n'),
+        ("text", "Then:"),
+        ("List", "{}"),
+    ]
+
+
+def test_text_after_a_tool_call_without_arguments_still_arrives():
+    events = _run(
+        "anthropic_messages",
+        [
+            _chunk({"tool_calls": [_call(0, "", name="List")]}),
+            _chunk({"content": "One "}),
+            _chunk({"content": "moment."}),
+            _chunk(finish="tool_calls"),
+        ],
+    )
+
+    assert _blocks(events) == [("List", ""), ("text", "One moment.")]

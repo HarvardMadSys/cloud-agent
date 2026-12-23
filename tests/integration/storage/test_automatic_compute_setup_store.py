@@ -8,6 +8,7 @@ import json
 
 import pytest
 
+from cloud_agent.application.compute_setup import AutomaticComputeSetup
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -201,3 +202,37 @@ async def test_activation_refusal_rolls_back_every_slot_and_releases_locks(
         "ready"
     ] is True
     assert await repo.get_deployment_profile(second_id) == second
+
+
+async def test_a_finished_setup_stays_finished_after_one_of_its_slots_is_removed(
+    host_pool_store, monkeypatch
+):
+    repo = host_pool_store.compute_resources
+    commit = "a" * 40
+    setup = AutomaticComputeSetup(repository=repo, secrets=None, resolver=None, tunnels=None)
+    monkeypatch.setattr(setup, "status", lambda: {"deployment_sha": commit})
+    slots = [
+        await _save_profile(repo, "first-slot"),
+        await _save_profile(repo, "second-slot", slot=1),
+    ]
+    await repo.set_provider_defaults(
+        "automatic_setup",
+        {"request": {"request_id": _REQUEST, "slots": 2}, "source_commit": commit},
+    )
+    assert (await setup.read_status())["pending_request_id"] == _REQUEST
+
+    # Another setup that finishes says nothing about the saved one.
+    other = await _save_profile(repo, "other", request_id="other-setup")
+    for request_id, rows in (("other-setup", [other]), (_REQUEST, slots)):
+        assert (await setup.read_status())["pending_request_id"] == _REQUEST
+        await repo.activate_automatic_profiles(
+            profile_ids=[row["id"] for row in rows],
+            request_id=request_id,
+            request_fingerprint=_FINGERPRINT,
+        )
+    removed = await repo.get_deployment_profile("first-slot")
+    await repo.remove_deployment_profile(
+        profile_id="first-slot", expected_revision=removed["revision"]
+    )
+
+    assert (await setup.read_status())["pending_request_id"] is None

@@ -22,11 +22,11 @@ const skill = (id: number, name: string): SelectedSkillApi => ({
 });
 
 /** One MCP server that is on, and one that is off. */
-function servers() {
+function servers(toolCount = 12) {
   const choice = (id: number, label: string, selected: boolean) => ({
     connection: { id, label },
     selected,
-    toolCount: 12,
+    toolCount,
     busy: false,
     blocked: false,
   });
@@ -86,6 +86,11 @@ describe('the new task’s line', () => {
   it('is not there while everything is a default', () => {
     show();
     expect(line()).toBeNull();
+  });
+
+  it('counts one MCP tool in the singular', () => {
+    show({ mcp: servers(1) as unknown as Props['mcp'] });
+    expect(screen.getByTitle('Notion · 1 tool')).toBeInTheDocument();
   });
 
   it('names what was added, then the skills, without a token count', () => {

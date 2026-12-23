@@ -12,6 +12,8 @@ from cloud_agent.domain.compute import (
     OBSERVATION_FRESH_SECONDS,
     REJECTED_RECHECK_SECONDS,
     observation_error_blocks,
+    rotation_needs_source,
+    rotation_stuck,
 )
 from cloud_agent.schemas.compute import RenewalPolicy
 
@@ -35,7 +37,7 @@ def _failed_read_reason(
     if not error or row.get("observed_state") in {"terminated", "absent"}:
         return None
     # One still being created runs no sandboxes: it waits as long as its creation does.
-    serving = row.get("observed_state") in {"ready", "active", "running"}
+    serving = row.get("observed_state") == "ready"
     if not observation_error_blocks(error):
         since = row.get("observed_at") or (None if serving else row.get("created_at"))
         age = (now or datetime.now(UTC)) - since if since else None
@@ -146,13 +148,20 @@ class ServerQueries:
         stale = _failed_read_reason(row, entry.label if entry else row["provider_id"], now)
         if stale is not None:
             reasons.append(stale)
+        rotation: dict[str, Any] | None = row.get("rotation") or None
         if not terminal and caps:
             self._lifecycle_actions(
                 row, caps, actions, reasons, autoscaling_owned=autoscaling_owned
             )
+            if (
+                rotation is not None
+                and rotation_needs_source(rotation, row)
+                and not rotation_stuck(rotation)
+            ):
+                # The store refuses it until the move is cancelled or finished.
+                actions = [action for action in actions if action != "retire"]
         hosts = row.get("hosts") or []
         policy = RenewalPolicy.model_validate(row.get("policy") or {})
-        rotation: dict[str, Any] | None = row.get("rotation") or None
         moving = rotation is not None and rotation["state"] not in {
             "succeeded",
             "failed",
@@ -166,6 +175,7 @@ class ServerQueries:
             and (row.get("configuration") or {}).get("host_key_source") == "registration"
             and policy.node_types
             and len(hosts) == 1
+            and row.get("desired_state", "present") == "present"
             and not moving
             and not autoscaling_owned
             and not rejected

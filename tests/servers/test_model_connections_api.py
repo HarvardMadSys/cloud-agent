@@ -1013,6 +1013,14 @@ async def test_a_failed_listing_answers_only_its_category(listing, caplog, error
     assert store.model_connections.rows == {}
 
 
+@pytest.mark.parametrize("host", ["api..example.com", ".example.com"])
+async def test_a_listing_of_a_host_that_is_no_valid_name_is_unreachable(host):
+    response = await _discover(_Store(), {"base_url": f"https://{host}/v1", "api_key": _NEW_KEY})
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["error"]["type"] == "model_connection_unreachable"
+
+
 @pytest.mark.parametrize(
     "base_url",
     [

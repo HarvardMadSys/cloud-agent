@@ -7,6 +7,8 @@ Each test gets a Docker-in-Docker node of its own, where the control plane's
   and exits, so ``unless-stopped`` restarts it;
 * the ``sandbox-manager`` service, which release must leave running.
 
+One test also runs the ``stop`` of a node move there and starts Docker again.
+
 The labels are captured from the code that writes them.
 
 Run by hand with ``pytest -m external tests/external/test_host_release_real_docker.py``.
@@ -265,17 +267,21 @@ def node_image() -> str:
     return NODE_IMAGE
 
 
+def _wait_for_daemon(node: Node) -> None:
+    deadline = time.monotonic() + 60
+    while _docker("exec", node.name, "docker", "info", check=False).returncode:
+        if time.monotonic() > deadline:
+            pytest.fail("the node's Docker daemon did not start")
+        time.sleep(0.5)
+
+
 @pytest.fixture
 def node(node_image: str) -> Iterator[Node]:
     name = f"ca-release-node-{secrets.token_hex(4)}"
     _docker("run", "-d", "--privileged", "--name", name, "-e", "DOCKER_TLS_CERTDIR=", node_image)
     try:
         node = Node(name)
-        deadline = time.monotonic() + 60
-        while _docker("exec", name, "docker", "info", check=False).returncode:
-            if time.monotonic() > deadline:
-                pytest.fail("the node's Docker daemon did not start")
-            time.sleep(0.5)
+        _wait_for_daemon(node)
         image = subprocess.run(["docker", "save", BASE], capture_output=True, check=True).stdout
         subprocess.run(
             ["docker", "exec", "-i", name, "docker", "load", "-q"],
@@ -315,7 +321,11 @@ def _start_stack(node: Node, *, self_tests: bool = True) -> None:
                 ],
                 "command": ["sh", "-c", refused if self_tests else working],
             },
-            "sandbox-manager": {"image": BASE, "command": ["sleep", "1d"]},
+            "sandbox-manager": {
+                "image": BASE,
+                "restart": "unless-stopped",
+                "command": ["sh", "-c", working],
+            },
         }
     }
     node.sh(f"printf '%s' '{json.dumps(compose)}' > {ROOT}/compose.yml")
@@ -438,6 +448,43 @@ async def test_release_keeps_owner_sandboxes_and_other_deployments(node):
         "retained_containers_present",
         "unmanaged_containers_present",
     }
+
+
+@pytest.mark.asyncio
+async def test_starting_docker_after_a_move_stopped_it_starts_no_container(node):
+    """The Host runs on the replacement by then; the old node only shows what it still holds."""
+    _start_stack(node)
+    _wait(lambda: len(node.probes()) >= 1, "the runner never created its self-test")
+    owner = " ".join(_sandbox_labels(PROJECT))
+    node.sh(f"docker run -d --name owner-sandbox {owner} {BASE} sleep 1d")
+    # The node has no systemd. Its daemon ends with the node's container, below.
+    node.sh(
+        "printf '%s\\n' '#!/bin/sh' 'case $1 in is-active) test ! -e /stopped;; "
+        "stop) touch /stopped; sleep 2;; esac' > /usr/local/bin/systemctl && "
+        "chmod +x /usr/local/bin/systemctl"
+    )
+    bootstrap = SshHostBootstrap(transport=NodeTransport(node), resolver=None)
+
+    await bootstrap.stop(NODE, PROFILE, INTENT)
+
+    assert {c["state"] for c in node.containers()} == {"exited"}
+    # Not stopped by the move, so Docker does start this one again.
+    node.sh(f"docker run -d --name other --restart unless-stopped {BASE} sleep 1d")
+    _docker("restart", "-t", "30", node.name)
+    _wait_for_daemon(node)
+
+    def running() -> list[str]:
+        return [c["name"] for c in node.containers() if c["state"] != "exited"]
+
+    _wait(lambda: running() == ["other"], "Docker did not start its containers again")
+    time.sleep(3)
+    assert running() == ["other"]
+    node.sh("docker rm --force other")
+    await bootstrap.quiesce(NODE, PROFILE, INTENT)
+    inventory = await bootstrap.inventory(NODE, PROFILE, INTENT)
+    assert inventory.complete
+    assert inventory.retained_containers == 1
+    assert "retained_containers_present" in inventory.blocked_reasons
 
 
 @pytest.mark.asyncio

@@ -39,16 +39,18 @@ export function duration(us: number | null | undefined): FormattedDuration {
   const exact = `${number(us)} µs`;
   const size = Math.abs(us);
   if (size < 1_000) return { display: exact, exact };
-  if (size < 1_000_000) {
+  // Each unit ends where its rounded number would reach the next one: 999.6 ms is 1.00 s.
+  if (Math.round(size / 1_000) < 1_000) {
     const ms = (size < 10_000 ? ONE_DECIMAL : NO_DECIMALS).format(us / 1_000);
     return { display: `${ms} ms`, exact };
   }
-  if (size < 60_000_000) {
+  if (Math.round(size / 10_000) < 6_000) {
     const seconds = TWO_DECIMALS.format(us / 1_000_000);
     return { display: `${seconds} s`, exact };
   }
-  const minutes = Math.floor(size / 60_000_000);
-  const seconds = Math.round((size % 60_000_000) / 1_000_000);
+  const whole = Math.round(size / 1_000_000);
+  const minutes = Math.floor(whole / 60);
+  const seconds = whole % 60;
   return { display: `${us < 0 ? '-' : ''}${minutes} min ${seconds} s`, exact };
 }
 

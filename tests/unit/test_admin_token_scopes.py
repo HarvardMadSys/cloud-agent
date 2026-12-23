@@ -177,9 +177,8 @@ def test_a_prefix_is_matched_as_a_path_segment() -> None:
     assert not never_reached("/admin/agent/pgadmin-status")
 
 
-@pytest.mark.parametrize(
-    ("name", "valid"),
-    [
+def test_a_name_the_audit_log_can_show_as_it_is() -> None:
+    expected = [
         ("deploy-bot", True),
         ("ci.nightly_2", True),
         ("A", True),
@@ -189,7 +188,7 @@ def test_a_prefix_is_matched_as_a_path_segment() -> None:
         ("has space", False),
         ("owned·by", False),
         ("", False),
-    ],
-)
-def test_a_name_the_audit_log_can_show_as_it_is(name: str, valid: bool) -> None:
-    assert (re.fullmatch(NAME_PATTERN, name) is not None) is valid
+    ]
+    assert [
+        (name, re.fullmatch(NAME_PATTERN, name) is not None) for name, _ in expected
+    ] == expected

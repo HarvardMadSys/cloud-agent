@@ -28,7 +28,17 @@ RUN sed -i "s|http://deb.debian.org|${DEBIAN_MIRROR%/}|g" /etc/apt/sources.list.
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PIP_NO_CACHE_DIR=1
+    PIP_NO_CACHE_DIR=1 \
+    UV_COMPILE_BYTECODE=1
+
+# Every start imports the app: the API, both relays, migrate and keys. With no
+# bytecode in the image each one compiles its imports again. uv compiles what it
+# installs; this compiles the standard library, which the base image ships as
+# source. Checked against source hashes, so a rewritten build timestamp does not
+# invalidate them.
+RUN python -m compileall -q -j 0 --invalidation-mode checked-hash \
+        -x '/(site-packages|idlelib|tkinter|turtledemo|lib2to3|pydoc_data|ensurepip)/' \
+        "$(python -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')"
 
 WORKDIR /app
 
@@ -48,9 +58,13 @@ COPY apps/backend/cloud_agent_host/ apps/backend/cloud_agent_host/
 COPY apps/backend/migrations/ apps/backend/migrations/
 COPY --from=host-release /compute-host-release/ /app/compute-host-release/
 
+# /app stays root's: the service writes nothing there, and a recursive chown would
+# copy the whole virtualenv into this layer, which every commit rebuilds. The
+# chmod is for a checkout made under a restrictive umask; Alembic reads
+# pyproject.toml.
 RUN uv sync --frozen --no-dev --no-editable \
+    && chmod -R a+rX apps compute-host-release pyproject.toml \
     && useradd --create-home --uid 10001 cloudagent \
-    && chown -R cloudagent:cloudagent /app \
     && install -d -m 0750 -o cloudagent -g cloudagent /var/lib/cloud-agent/pgadmin-bootstrap
 
 # Never root: this process holds a git credential and a database.

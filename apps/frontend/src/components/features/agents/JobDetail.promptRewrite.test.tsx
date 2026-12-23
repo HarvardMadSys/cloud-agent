@@ -112,22 +112,6 @@ describe('Improve prompt in a conversation', () => {
     expect(preview()).not.toBeInTheDocument();
   });
 
-  it('offers the result beside the follow-up; Use this puts it in the box and Revert puts the draft back', async () => {
-    vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
-    await optimizeDraft();
-    expect(preview()!.textContent).toBe(OPTIMIZED);
-    expect(followUp()).toHaveValue(DRAFT);
-    expect(sendButton()).toBeEnabled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
-    expect(followUp()).toHaveValue(OPTIMIZED);
-    expect(followUp()).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
-    expect(followUp()).toHaveValue(DRAFT);
-    expect(followUp()).toHaveFocus();
-    expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
-  });
-
   it('sends the improved prompt once it is used', async () => {
     vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
     await optimizeDraft();

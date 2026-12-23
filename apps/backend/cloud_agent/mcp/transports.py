@@ -390,12 +390,10 @@ class StreamableHttpTransport:
         finally:
             await response.aclose()
 
-    async def notify(self, method: str, params: Mapping[str, Any] | None = None) -> None:
+    async def notify(self, method: str) -> None:
         """Send one notification, which expects no reply."""
         async with _call_deadline(self._config, method):
-            response = await self._post(
-                encode_notification(method, params), method=method, params=params
-            )
+            response = await self._post(encode_notification(method), method=method, params=None)
             try:
                 await self._raise_for_status(response, method)
                 self._capture(response)

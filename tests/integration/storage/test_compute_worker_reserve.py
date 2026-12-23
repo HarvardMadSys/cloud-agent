@@ -76,9 +76,8 @@ async def test_servers_are_read_while_every_other_worker_waits_for_a_deployment(
         execute=execute,
         repository=repo,
         schedule=AsyncMock(),
-        commands=SimpleNamespace(configuration=None),
     )
-    monkeypatch.setattr(compute_resources, "current_poll_seconds", lambda _configuration: 30)
+    monkeypatch.setattr(compute_resources, "poll_seconds", lambda: 30)
     worker = ComputeResourceWorker(reconciler, autoscaler=AsyncMock())
     running = asyncio.create_task(worker.run())
     try:

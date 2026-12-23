@@ -5,6 +5,8 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { MENU_EMPTY, MENU_SCROLL } from '@/components/ui/menuStyles';
 import { SwapFade } from '@/components/ui/SwapFade';
 import { SearchField } from '@/components/ui/SearchField';
+import { stepTarget } from '@/components/ui/listKeys';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 import { PickerOptions } from './PickerOptions';
 
 /** A list longer than this has a search field above it. */
@@ -27,17 +29,16 @@ function bestMatch(enabled: string[], needle: string, labelOf: (option: string) 
   return best;
 }
 
-function moveActive(
-  key: string,
+/** The option a key moves the highlight to. In the search field, Home and End move the caret. */
+function optionAfter(
+  event: KeyboardEvent,
+  inSearch: boolean,
   matches: string[],
   current: string,
-  setActive: (value: string) => void,
-) {
-  const index = matches.indexOf(current);
-  const step = key === 'ArrowDown' ? 1 : -1;
-  let next = key === 'Home' ? 0 : key === 'End' ? matches.length - 1 : index + step;
-  next = Math.max(0, Math.min(matches.length - 1, next));
-  setActive(matches[next] ?? '');
+): string | undefined {
+  if (inSearch && (event.key === 'Home' || event.key === 'End')) return undefined;
+  const next = stepTarget(event, matches.indexOf(current), matches.length);
+  return next === null ? undefined : matches[next];
 }
 
 function typeAhead(
@@ -74,12 +75,6 @@ function closesPopup(event: KeyboardEvent, close: (() => void) | undefined): boo
   return true;
 }
 
-function movesActive(key: string, inSearch: boolean): boolean {
-  return (
-    key === 'ArrowDown' || key === 'ArrowUp' || (!inSearch && (key === 'Home' || key === 'End'))
-  );
-}
-
 /**
  * The list's keyboard contract. In the search field, keys type; on the list, Space chooses, Home
  * and End move, and a character jumps to a row that starts with it. A list inside a panel (no
@@ -89,31 +84,30 @@ function listKeyDown(
   event: KeyboardEvent,
   {
     inSearch,
-    matches,
-    current,
+    next,
     choose,
     close,
     setActive,
     typeahead,
   }: {
     inSearch: boolean;
-    matches: string[];
-    current: string;
-    choose: (value: string) => void;
+    /** Where the key moves the highlight. */
+    next: string | undefined;
+    choose: () => void;
     close?: () => void;
     setActive: (value: string) => void;
     typeahead: (key: string) => void;
   },
 ) {
-  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+  if (isComposingText(event.nativeEvent)) return;
   if (closesPopup(event, close)) return;
   if (event.key === 'Enter' || (event.key === ' ' && !inSearch)) {
     event.preventDefault();
     event.stopPropagation();
-    if (matches.length) choose(current);
-  } else if (movesActive(event.key, inSearch)) {
+    choose();
+  } else if (next !== undefined) {
     event.preventDefault();
-    moveActive(event.key, matches, current, setActive);
+    setActive(next);
   } else if (!inSearch && typesCharacter(event)) {
     event.preventDefault();
     typeahead(event.key);
@@ -129,12 +123,6 @@ function reveal(scroller: HTMLElement | null, targetId: string | undefined) {
   const viewport = scroller.getBoundingClientRect();
   if (bounds.top < viewport.top) scroller.scrollTop -= viewport.top - bounds.top;
   else if (bounds.bottom > viewport.bottom) scroller.scrollTop += bounds.bottom - viewport.bottom;
-}
-
-/** Whether a key takes the highlight to the list's last option, or holds it there. */
-function reachesEnd(key: string, inSearch: boolean, enabled: string[], current: string): boolean {
-  if (key === 'End') return !inSearch;
-  return key === 'ArrowDown' && enabled.indexOf(current) >= enabled.length - 2;
 }
 
 export interface PickerListProps {
@@ -251,12 +239,14 @@ export function PickerList({
     // A control drawn under the list, such as an Add button, keeps its own keys.
     if (event.target !== list.current && event.target !== searchField.current) return;
     const inSearch = event.target === searchField.current;
-    if (reachesEnd(event.key, inSearch, enabled, current)) reveal(scroller.current, noteId);
+    const next = optionAfter(event, inSearch, enabled, current);
+    if (next !== undefined && next === enabled.at(-1)) reveal(scroller.current, noteId);
     listKeyDown(event, {
       inSearch,
-      matches: enabled,
-      current,
-      choose,
+      next,
+      choose: () => {
+        if (enabled.length) choose(current);
+      },
       close,
       setActive,
       typeahead: (key) =>

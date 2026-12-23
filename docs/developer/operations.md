@@ -5,9 +5,10 @@ It covers provisioning hosts, deploying Cloud Agent, protecting retained
 workspaces, and diagnosing job and network failures.
 
 The control plane owns the job API, the database, accounts and admission, the
-MCP, GitHub and model relays, and the admin settings. Every turn runs on a
-model connection: either one its owner added with their own provider key, or
-one the deployment provides through the model relay.
+MCP, GitHub and model relays, and the admin settings. A turn runs on a
+model connection, either one its owner added with their own provider key or one
+the deployment provides through the model relay, or, where an administrator
+allows it, on its owner's own subscription.
 
 Start with the task you need:
 
@@ -80,11 +81,11 @@ card links to the page where an administrator acts on it:
 the failed-turn count and the sensitive actions in one read. The servers come
 from the Servers routes. `GET /admin/agent/overview/top-users` returns the top
 token users with the week it counted, which ends when it is read. It gives the
-Usage page's numbers for that week, but sums them in bounded batches, as an
-owner's own usage is summed, so a week with more turns than one Usage read
-takes is counted rather than refused. Each card loads on its own, so a card
-whose read fails shows the error and **Retry** while the others still show
-their numbers.
+Usage page's numbers for that week, but the database sums them. Only turns whose
+stored token counts are missing or out of date are read themselves, in bounded
+batches, so a week with more turns than one Usage read takes is counted rather
+than refused. Each card loads on its own, so a card whose read fails shows the
+error and **Retry** while the others still show their numbers.
 
 ### The security checklist
 
@@ -235,7 +236,7 @@ encryption keys and sandbox manager credential, and logs a one-time setup code
    administrator.
 2. Confirm the site address the page offers; account emails link to it.
 3. In **Admin → Settings → Compute**, configure **Server setup**, which adds
-   the SSH key every server signs in with, and add the cloud account the first
+   the SSH key new servers sign in with, and add the cloud account the first
    cloud server uses. Then, on **Admin →
    Servers**, add the server with **Add server**, which writes the host's
    configuration ([Compute resources](operations-compute.md)).
@@ -349,9 +350,10 @@ without an archive. Each request writes one object,
 
 The control plane signs and verifies the upload with the policy's saved access
 key or, without one, its standard AWS SDK credential chain, preferably an IAM
-workload role. That identity needs `s3:PutObject` and `s3:GetObject` on
+workload role. That identity needs `s3:PutObject`, `s3:GetObject` and
+`s3:AbortMultipartUpload` on
 `arn:aws:s3:::<bucket>/cloud-agent/sandbox/deletion/*` (the lifecycle grant on
-`cloud-agent/sandbox/*` already includes both), plus `kms:GenerateDataKey` and
+`cloud-agent/sandbox/*` already includes them), plus `kms:GenerateDataKey` and
 `kms:Decrypt` on the key if the bucket applies SSE-KMS by default. It does not
 need `s3:DeleteObject`. A policy's expected bucket owner is asserted on the
 `HeadObject`.
@@ -375,12 +377,49 @@ modes. For shared profiles, mount the files read-only and set
 `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE` and `AWS_PROFILE`. Neither path
 gives AWS credentials to sandboxes, the web app or the MCP relay.
 
-The host gets a 15-minute presigned PUT with a fixed byte length, a full-object
-SHA-256 and `If-None-Match: *`. An archive over **5 GiB** is refused and the
-container kept, and a retry after a successful upload can get HTTP 412. Before
-deleting, the control plane reads `HeadObject` with `ChecksumMode=ENABLED` and
-requires the exact SHA-256 and length that S3 verified; ETags and supplied
-metadata do not count.
+The host packs the container on its own disk and hashes the archive once, as a
+whole and in parts of 16 MiB. The control plane starts a multipart upload and
+gives the host a presigned request for each part, valid for five minutes and
+bound to the part's length and SHA-256. It signs again every part that S3 has
+not accepted, so an upload can take longer than one signature lasts. Only the
+control plane completes the upload, with `If-None-Match: *`, which leaves an
+object that is already at the key as it is.
+
+After an error of S3 or the network, the host keeps the packed archive, and the
+next attempt sends it in a new upload. If S3 has stored the object by then, no
+part is sent again. After the last automatic attempt that the host answers, and
+after an error that another attempt cannot solve, such as a different object at
+the key, the host deletes the packed archive. A failed attempt aborts its upload, and the next
+attempt or the end of the request aborts it again, because S3 may store a part
+that arrived during the first abort. The bucket's
+`AbortIncompleteMultipartUpload` rule removes the parts that are left when
+neither could, for example after a host was lost.
+
+Before deleting, the control plane reads `HeadObject` with
+`ChecksumMode=ENABLED`; ETags and supplied metadata do not count. For an object
+stored in parts, S3 answers a composite checksum: the SHA-256 of the parts'
+SHA-256 digests, with the number of parts. The control plane computes that value
+from the digests the host took of the packed archive, and requires the same
+checksum and the exact length. For an archive that an earlier release stored
+with one PUT, it requires the SHA-256 of the whole object.
+
+An archive may have up to **100 GiB**; the container of a larger one is kept.
+Neither the container nor the archive is compressed on the way, so the limit
+bounds the disk space and the time one deletion takes on a host. An hour is the
+most one export may take. The archive stays on the disk under
+`AGENT_SANDBOX_ARCHIVE_STATE_DIR` until it is stored, which can take hours. An
+archive over 5 GiB therefore leaves 5% of that disk free, at least 1 GiB and at
+most 20 GiB, for the running sandboxes and their own archives. A smaller one
+leaves 1 GiB, so that a nearly full host can still remove small sandboxes. The
+host refuses to pack a sandbox that does not fit, and stops when the disk fills
+up meanwhile. The request then fails: free some disk space and make it again, or
+delete the sandbox without an archive. A request that finds four deletions'
+archives on its host already is tried again, like after an error of S3.
+
+The control plane has one archive packed and sent at a time, so an archive waits
+until the ones before it are stored. **Delete without archive**, the removal of a
+container whose archive is stored already, and the sweep of deleted chats do not
+wait for it.
 
 Use a private bucket with public access blocked, encryption, retention and
 recovery access. Other principals must keep the objects immutable too: a bucket
@@ -576,7 +615,8 @@ one answers `503`, like any job.
 `GET /v1/agent/jobs/{job_id}/workspace/archive` downloads any retained chat's
 `/workspace` as a gzipped tar. The host compresses it to disk first, so a
 workspace over `workspace_download_max_mib` (default 1024 MiB, before
-compression) is refused with `413` instead of arriving truncated.
+compression) is refused with `413` instead of arriving truncated. Its Git data
+counts toward the limit, though the download leaves it out.
 
 ### Conversation titles
 
@@ -716,11 +756,12 @@ whole retained filesystem (`manifest.json` and `container-rootfs.tar`, with the
 workspace and native session files) has been uploaded to the
 **Sandbox archives** bucket and verified
 ([Sandbox archive storage](#sandbox-archive-storage)). New turns, Fork and
-workspace operations wait while the archive is prepared. An archive over 5 GiB
-is refused, and a failed upload keeps the container. The host removes the
-container only after the object's SHA-256 and length match and the receipt is
-committed; if the host reports the container missing or changed first, the
-request fails for operator review. Once an archive is verified, an uncertain
+workspace operations wait while the archive is prepared. An archive over 100 GiB
+is refused, and so is one that the host has no disk space for; the details say
+which. A refusal or a failed upload keeps the container. The host
+removes the container only after the object's checksum and length match and the
+receipt is committed; if the host reports the container missing or changed first,
+the request fails for operator review. Once an archive is verified, an uncertain
 deletion acknowledgement keeps admission blocked and retries the same request,
 and the sandbox manager keeps its deletion receipts on its persistent volume
 across restarts.
@@ -733,11 +774,16 @@ and what ends the wait: the host reconnecting, or being enrolled again. The
 exception is a host whose server its provider confirmed `terminated`: after 10
 minutes of silence, the container is taken as gone with the machine and the
 deletion finishes without it (`host_reclaimed` in the trajectory and audit),
-even after automatic retries have stopped. Let a pending or verified archive
-deletion finish or fail before you choose this action. Because the workspace
-files and native session history cannot be recovered, the red button stays
-disabled until you type the phrase shown, such as `delete 1 sandbox`; the
-browser then asks once more before the request is sent.
+even after automatic retries have stopped. Because the workspace files and native
+session history cannot be recovered, the red button stays disabled until you type
+the phrase shown, such as `delete 1 sandbox`; the browser then asks once more
+before the request is sent.
+
+**Delete without archive** also takes over a request for an archive that waits for
+its turn or for its next attempt, or whose retries have stopped. The host first
+deletes what it had packed, and the control plane aborts the uploads. While an
+attempt runs, the action is refused; try it again later. Once an archive is
+verified, the request for it deletes the container, and the archive stays in S3.
 
 A `cold` sandbox lives only in its
 [checkpoint](#restoring-a-removed-hosts-sandboxes), so
@@ -771,13 +817,22 @@ but deleted native sessions cannot resume. Each row shows a deletion as pending,
 failed or deleted, and a finished one leaves the default inventory
 (**Include removed sandboxes** lists it).
 
-**How requests run.** One worker handles deletion requests one at a time, in
-order. Only transient failures retry, with backoff from one minute to one hour,
-for up to eight claims or 24 hours. A stopped request stays fenced. After you fix
-the cause, **Resume deletion** starts a new retry window for the same request,
-keeping its archive or discard choice and any verified receipt. The details show
-each request's attempts (host, last confirmed stage, outcome, failure code); this
-history is best-effort and never holds up a deletion.
+**How requests run.** The control plane works on two requests at a time: one that
+has its sandbox packed and sent to S3, and one of all others. Each kind is
+handled in order. Only transient failures retry, with backoff from one minute to
+one hour, for up to eight attempts or 24 hours after the first one. If the host
+answered the last of them but no archive was verified, the request fails, the
+host deletes what it had packed, and you can request either deletion again. Any
+other stopped request stays fenced. After you fix the cause, **Resume deletion**
+starts a new retry window for the same request, keeping its archive or discard
+choice and any verified receipt. The details show each request's attempts (host,
+last confirmed stage, outcome, failure code); this history is best-effort and
+never holds up a deletion.
+
+When the host did not answer the last attempt, or the control plane was killed
+during it, the host keeps what it had packed. The packed archive takes disk space
+and one of the host's four places for pending archives until you choose
+**Resume deletion** or **Delete without archive**.
 
 ### Removing a stale entry
 
@@ -795,9 +850,8 @@ the same reversible visibility control for stopped sandboxes.
 ### Batch operations
 
 Select rows, or **Select all visible sandboxes** (only what the current filters
-show), choose an action, then **Review selected sandboxes**. The action menu
-starts on _Choose an action…_, and review stays disabled until you pick one. The
-review reads each sandbox's current details and lists blockers. The button below
+show), then press an action. Pressing it reads each sandbox's current details
+and lists blockers; nothing is applied yet. The button below
 the list names the action, the number of eligible sandboxes and their owner,
 such as _Archive and delete 2 sandboxes owned by ada@example.edu_, and is red for
 the two deletions. **Delete without archive** also asks you to type
@@ -822,7 +876,7 @@ resource history.
 
 ### The owner's Usage page
 
-**Settings → Usage** (`/settings/usage`) shows each owner their own containers,
+**Usage** in the account menu (`/usage`) shows each owner their own containers,
 what the running ones use now, and what their work used over the last 7 or 30
 UTC days. It reads three owner-scoped routes, none of which names a host,
 container ID, image or generation:
@@ -1051,6 +1105,12 @@ in People, before erasing it
 ([Closing and erasing](local-accounts.md#closing-and-erasing)); a team whose
 owner is suspended or lost access cannot yet be moved.
 
+An account creates teams only while it owns fewer than 20. A team has at most 50
+active members, its owner included, and 20 unclaimed invitations at once
+(`domain/teams.py`). Membership shares the team's
+[environments](#team-environments) and nothing else: it grants no repository
+access and no model connection.
+
 ## MCP servers
 
 MCP calls pass through the control plane. The sandbox holds only a scoped relay
@@ -1068,8 +1128,8 @@ released, it authorizes nothing. A follow-up whose MCP servers did not change
 keeps the live process; adding or removing a connection restarts it, because a
 CLI reads its servers once, at start. A request keeps the attempt and residency
 it was authenticated with, and the relay checks both again after waiting for
-OAuth, an approval or an upstream session. Memory writes, Web Search admission
-and approval claims also check the residency inside their transactions.
+OAuth or an upstream session. Memory writes and Web Search admission also check
+the residency inside their transactions.
 
 What a sandbox can make the relay hold at once is bounded (`_LIMITS` in
 `api/mcp_relay.py`). Once its credential is accepted, and before any of its body
@@ -1089,8 +1149,8 @@ group bridge.
 
 **Keep the tool relay off the public main API.** The public edge forwards
 `/api/*` to port 8000, where no tool route is mounted, so a leaked MCP credential
-cannot be replayed there. Connection management, OAuth callbacks and approvals
-also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
+cannot be replayed there. Connection management, OAuth callbacks and a
+conversation's server selection also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
 whole prefix at the edge. Point the sandbox MCP tunnel at 8001.
 
 Users add connections through `/v1/agent/mcp`: a remote URL, an imported
@@ -1107,9 +1167,9 @@ server offers elicitation, sampling, resource subscriptions, tasks or MCP Apps,
 the connection's diagnostics mark them unsupported.
 
 Discovery runs when a connection is tested
-(`POST /v1/agent/mcp/connections/{connection_id}/test`, which the Integrations
-page calls), and it is bounded, because the relay reloads the stored snapshot
-with every message it routes to that server. The whole discovery, connecting
+(`POST /v1/agent/mcp/connections/{connection_id}/test`, which the
+**Plugins & MCPs** page calls), and it is bounded, because the relay reloads the
+stored snapshot with every message it routes to that server. The whole discovery, connecting
 included, has 240 seconds. It keeps at most 2,000 entries per surface (tools,
 resources, resource templates, prompts) and 4,000 in all, at most 4 MiB of
 them, and reads at most 16 MiB across all pages. An entry without a name, URI
@@ -1132,13 +1192,13 @@ the connection is marked failed, and its earlier snapshot is not replaced.
   or schema changed, and a connection edited since the conversation chose it.
 - **Credentials fail closed.** A missing encryption key, unreadable ciphertext,
   an expired connection with no refresh, or a disconnected connection removes
-  that server from the owner's reachable set, and the Integrations page says
-  why.
+  that server from the owner's reachable set, and the **Plugins & MCPs**
+  page says why.
 - **Bindings are read on every call**, so narrowing a session takes effect on
   its next call.
 - **One endpoint.** `/v1/agent/mcp` merges the job's connections into one
-  catalogue, which all five adapters receive as one entry named `session`. It
-  answers requests only.
+  catalogue, which the five adapters with MCP support receive as one entry named
+  `session`. It answers requests only.
 - **Streamable HTTP only.** A remote server is reached over Streamable HTTP. A
   server that offers only the HTTP+SSE transport of MCP 2024-11-05 is refused
   with an error that asks for its Streamable HTTP address.
@@ -1151,8 +1211,8 @@ logged and skipped, so the others stay usable.
 
 The merged endpoint also serves the platform's own tools: `web_search` when a
 search provider is configured, and `memory_save`, `memory_update` and
-`memory_delete` for every task (named in the claim by the markers
-`:platform:web-search` and `:platform:memory`). A memory tool writes only for
+`memory_delete` for every task on an agent with MCP support (named in the
+claim by the markers `:platform:web-search` and `:platform:memory`). A memory tool writes only for
 the owner and task its fenced token names, and only to that task's repository or
 the owner's user scope.
 
@@ -1177,7 +1237,8 @@ any other location.
 ### Deployment and rollback
 
 Apply migrations through head before replacing the API, then deploy the runner
-and sandbox artifacts from the same release; MCP is on for every runtime.
+and sandbox artifacts from the same release; MCP is on for Claude Code,
+Codex, pi, OpenCode and Kilo.
 
 Before launching members, the runner upgrades retained containers' adapter files
 and the patched Kilo 7.4.17 (built from the revision and patch recorded beside
@@ -1427,8 +1488,9 @@ Besides the enrollment credential, it holds `COMPOSE_PROJECT`,
 `AGENT_SANDBOX_IMAGE`, `AGENT_EGRESS_CHAT_NETWORK_POOL` and
 `AGENT_EGRESS_DNS_SERVER` (each interpolated with `:?` in
 `docker-compose.sandbox.yml`, so an unset one stops the render),
-`AGENT_SANDBOX_MANAGER_TOKEN`, the two tunnel destinations with their own keys
-and known-hosts files, and the three sandbox manager reverse-forward settings.
+`AGENT_SANDBOX_MANAGER_TOKEN`, the three tunnel destinations (MCP, control and
+model) with their own keys and known-hosts files, and the three sandbox manager
+reverse-forward settings.
 
 ### 2. Credentials
 
@@ -2103,6 +2165,11 @@ allocated at the provider, and Cloud Agent keeps no record of it: check there
 and delete it yourself. On Chameleon such an IP carries the description
 `cloud-agent allocation <server ID>`.
 
+When the provider's answer to a server's creation was lost, no machine is on
+record, but one may be running and billed. **Force removal** neither looks for
+it nor deletes it: find it at the provider and delete it there, with its
+address and its lease.
+
 Force removal changes nothing while one of the server's hosts reported in the
 last 10 minutes, an operation is running, the server is moving to a replacement
 node, or the default placement pin, a running attempt or a deployment drain
@@ -2241,6 +2308,31 @@ Sandbox Manager that exited, a `docker stop` behind its back) has no final
 archive. It records a `skipped` final marker (`sandbox_final_archive_skipped`)
 and the chat continues through the ordinary native-resume checks.
 
+**The end of a Sandbox Manager.** A Sandbox Manager that is told to end, as in a
+deploy, works in this order:
+
+1. It cuts the requests that are still open after 5 seconds, such as an open
+   terminal or a running turn. The step that such a request is in is finished, and
+   its later steps are not begun, so a fork or the opening of a terminal can end
+   between two of its steps. Only the packing or the upload of a deletion's
+   archive is stopped. The next Sandbox Manager goes on with a packed archive, and
+   packs the sandbox again if it was not packed to the end.
+2. It stops the running sandboxes, up to eight at once, and tries once more those
+   that Docker refused to stop. It uploads no archive of these sandboxes yet; the
+   upload of archives queued earlier goes on meanwhile.
+3. It finishes the archives queued earlier, tries again to stop a sandbox that
+   still runs, and then stores the final archives of its own stops. The deploy
+   script gives it the time that takes.
+4. It leaves the checkpoints that it has not begun to the next Sandbox Manager
+   (`sandbox_checkpoint_left`), which takes them in the background.
+
+When a Sandbox Manager is killed during step 3, as by the shorter window of a
+direct Compose operation, nothing of the sandboxes it had stopped is lost: the
+next one finishes their archives and checkpoints. A sandbox that it had not begun
+to stop gets no clean stop. That can happen when a step that is still being
+finished, such as the preparation of an environment, takes longer than the
+window.
+
 **Workspaces too large to archive.** The maximum archive size counts compressed
 bytes. Docker hands the workspace over uncompressed, so a host also limits those
 bytes, to four times the maximum archive size (8 GiB at the default of 2 GiB). A
@@ -2254,7 +2346,9 @@ workspace over either limit is not archived, and its chat continues:
 
 The sandbox gets an `archive_too_large` [incident](#sandbox-incidents), and the
 host's log says in `detail` what was over its limit. Raising the maximum archive
-size raises the limit on uncompressed bytes with it.
+size raises the limit on uncompressed bytes with it. The limit applies when an
+archive, checkpoint or environment snapshot is made: lowering it leaves the ones
+already stored restorable.
 
 **Disk space and time for an archive.** A host builds archives on the disk that
 holds its containers. One build takes up to five times the maximum archive size
@@ -2263,18 +2357,23 @@ less than 1 GiB free fails, and so does one during which the disk or a quota fil
 up:
 
 - A clean stop is tried again until there is space, and its chats wait for that.
-  The host tries one such stop at a time: after 1 minute, after 5 more, and then
-  every 10 minutes. They take turns, and one that failed with as much free space
-  as there is now goes after those that did not. A stop does not wait for that
-  delay when at least 256 MiB more is free than when it last failed, or when
-  another one has just succeeded. A stop that is asked for, as at the end of the
-  Sandbox Manager, tries at once.
+  The host tries one such stop at a time: 1 minute after the first try has
+  failed, 5 minutes after the second, and 10 minutes after each later one. They
+  take turns, and one that was tried with as much free space as there is now goes
+  after those that were not. A stop does not wait for that delay when at least
+  256 MiB more is free than when it was last tried, with a minute between two such
+  tries, or when another one has just succeeded. A stop that is asked for, as at
+  the end of the Sandbox Manager, tries at once.
 - A first prompt ends with an error.
 
 The sandbox gets an `archive_no_space` [incident](#sandbox-incidents), at most once
 an hour while the stop waits, and the host logs `sandbox_archive_no_space` for
-every try. Free disk space on the host. The host's next try follows within 10
-minutes, and that of one chat when its turn comes.
+every try. Free disk space on the host. The host's next try starts about 10
+minutes after the last one has ended, or sooner. A chat waits for its turn, which
+can take that long for each stop before it. A message sent to such a chat stays
+queued, and the chat says that the server has no room to save its files. The host
+refuses to delete such a sandbox, with or without an archive, until its stop is
+archived.
 
 Building may take 8 of the 12 minutes an archive operation has. A clean stop that
 runs out of them is tried again too. If its workspace holds more uncompressed
@@ -2380,14 +2479,18 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
-- A Sandbox Manager that is killed during a clean stop leaves a record of the
-  checkpoint. The next one takes it (`sandbox_checkpoint_resumed`), unless the
-  container has started again, and gives up after two more managers were killed
-  during it. One killed in the instant before it writes the record leaves a stop
-  whose checkpoint covers nothing.
-- It takes such checkpoints in the background, one at a time. Each sandbox's chats
-  wait for its own and for those ahead of it, other background recoveries queue
-  behind them, and a final archive can wait for the one being taken.
+- A Sandbox Manager that ends or is killed before it has taken the checkpoint of a
+  clean stop leaves a record of it. The next one takes it
+  (`sandbox_checkpoint_resumed`), unless the container has started again, and
+  gives up after two more managers were killed during it. One killed in the
+  instant before it writes the record leaves a stop whose checkpoint covers
+  nothing.
+- It takes such checkpoints in the background, one at a time, together with the
+  final archives that a killed Sandbox Manager left of stopped sandboxes. Each
+  sandbox's chats wait for its own and for those ahead of it: a new turn goes back
+  to the queue after 30 seconds, and a stop, an archive or a deletion of the
+  sandbox is refused as in progress. Other background recoveries queue behind
+  them, and a final archive can wait for the one being taken.
 - At its start a Sandbox Manager removes the checkpoint images of its deployment
   that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
   finishes for a killed manager after that is removed at the start after.
@@ -2500,7 +2603,9 @@ stored like a checkpoint.
   is queued when a new task had none, its lockfiles changed, the owner asked
   (**Prebuild again**, which first deletes the current snapshots), or an
   environment test passed, and only one per installation is queued or running
-  at a time. Prebuilds use environment-run slots. After a failed build, tasks
+  at a time. Prebuilds use environment-run slots. A build whose install script
+  initialises a submodule fails, since a snapshot keeps none of the repository
+  and so not that submodule. After a failed build, tasks
   queue none for that installation for 6 hours, and a prebuild no host started
   within a day is failed.
 - **Use.** A new group uses a snapshot only on a host whose sandbox image is the
@@ -2666,7 +2771,7 @@ These guards add no idle states and do not stop a healthy group:
 
 | Setting | Default | What it bounds |
 | --- | --- | --- |
-| `AGENT_TIMEOUT_S` | 3600 s | One hung agent turn, which is cancelled and fenced |
+| `AGENT_TIMEOUT_S` | 7200 s | One hung agent turn, which is cancelled and fenced |
 | `AGENT_TERMINAL_IDLE_TTL_SECONDS` | 30 min | A terminal whose client and process have gone quiet; in a retained chat, the earlier of this and the chat clock applies |
 | `AGENT_TERMINAL_HARD_TTL_SECONDS` | 8 h | Any one terminal, however busy |
 | `AGENT_RESIDENCY_TTL_S` | 1800 s | A member's ownership of its live process; losing it restarts the member and ends an unfinished activation as LOST |
@@ -2677,10 +2782,11 @@ separately. See [sandbox settings](configuration.md#sandbox-settings-from-the-ad
 
 #### Resume, Fork, and pull requests
 
-All five agents are claimable only after image, runtime and helper attestation.
+Every agent is claimable only after image, runtime and helper attestation.
 A follow-up sends only the new prompt to the resident process, and recovery
-resumes the pinned native session in a new process. Fork is immediate inside the
-same container, from any settled turn with a persisted native ordinal, and Edit &
+resumes the pinned native session in a new process. Fork, which
+Grok Build, Muse Code and Antigravity do not have, is immediate inside the same
+container, from any settled turn with a persisted native ordinal, and Edit &
 rewind forks from the nearest earlier such boundary with the replacement text in
 the composer. The UI shows context as `NEW`, `LIVE`, `RESTORED` or `LOST`.
 
@@ -2822,14 +2928,30 @@ the [upgrade notes](upgrade-notes.md) say a migration needs stopped writers,
 apply it as follows.
 
 The runner holds no database connection (its heartbeats are HTTP calls to the
-control plane), so stopping the control plane, the MCP relay and the web tier
-leaves the database with no writer. The `psql` commands below run in the bundled
-Postgres container against its `POSTGRES_DB`, the database `AGENT_POSTGRES_DB`
-names, which must be the one `AGENT_DATABASE_URL` uses
+control plane), so stopping the control plane, the MCP, model and GitHub relays
+and the web tier leaves the database with no writer. The `psql` commands below run
+in the bundled Postgres container against its `POSTGRES_DB`, the database
+`AGENT_POSTGRES_DB` names, which must be the one `AGENT_DATABASE_URL` uses
 ([database settings](../../ENVIRONMENT.md#database)).
 
-1. Drain the hosts, keep the generated `cloudagent-undrain-*.sql`, and wait for
-   both counts to reach zero; neither can settle once the writers stop:
+1. Drain each online host with
+   [`host_fence`](deployment-reliability.md#reaching-the-fence-without-a-credential):
+
+   ```bash
+   docker exec cloudagent-control-plane-1 \
+     python -m cloud_agent.deployment.host_fence snapshot
+   docker exec -i cloudagent-control-plane-1 \
+     python -m cloud_agent.deployment.host_fence drain <host> < acquire.json
+   ```
+
+   `acquire.json` holds the host's `drain_fence_token` (or `null`) and
+   `drain_fence_epoch` from the snapshot as `expected_fence_token` and
+   `expected_fence_epoch`, and a new UUID as `fence_token`. Keep each host's
+   `fence_token` for step 4. The command is refused for a host an operator already
+   drained: leave it as it is, and leave it out of step 4.
+
+   Then wait for both counts to reach zero; neither can settle once the writers
+   stop:
 
    ```bash
    docker exec -i cloudagent-postgres-1 sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
@@ -2845,8 +2967,11 @@ names, which must be the one `AGENT_DATABASE_URL` uses
 2. Stop the writers:
 
    ```bash
-   docker stop cloudagent-control-plane-1 cloudagent-mcp-relay-1 cloudagent-web-1
+   docker stop cloudagent-control-plane-1 cloudagent-mcp-relay-1 \
+     cloudagent-model-relay-1 cloudagent-web-1
    ```
+
+   With the `github-relay` profile, stop `cloudagent-github-relay-1` too.
 
 3. From the deploy root, with the target commit checked out, build and run the
    target's `migrate` image while nothing writes:
@@ -2859,12 +2984,16 @@ names, which must be the one `AGENT_DATABASE_URL` uses
      run --rm --no-deps migrate
    ```
 
-4. Undrain the hosts recorded in step 1, then deploy the target commit as usual.
-   Its migration is now a no-op, and readiness can see a host that may claim:
+4. Undrain each host drained in step 1, then deploy the target commit as usual.
+   `release.json` holds that host's `fence_token` alone. The control plane is
+   stopped, so the command runs in a one-off container of the image step 3 built.
+   The deployment's migration is now a no-op, and readiness can see a host that
+   may claim:
 
    ```bash
-   docker exec -i cloudagent-postgres-1 sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' \
-     < cloudagent-undrain-$(date +%F).sql
+   docker compose -p cloudagent --env-file .env -f deploy/control-plane/docker-compose.yml \
+     run --rm --no-deps -T control-plane \
+     python -m cloud_agent.deployment.host_fence undrain <host> < release.json
    deploy/control-plane/deploy.sh "${AGENT_DEPLOYMENT_SHA}"
    ```
 
@@ -3026,7 +3155,7 @@ placement is enforced when a runner claims a job:
   The admin page warns when the selected host has not polled recently, but the
   signals that count are its heartbeat and its sandbox manager probe.
 
-A second machine needs more than this switch: it needs the two tunnels described
+A second machine needs more than this switch: it needs the tunnels described
 next and everything in
 [§0 above](#0-the-sandbox-network-needs-its-host-rules-a-resolver-and-its-relay).
 Preflight refuses on that machine at startup, rather than failing jobs at their
@@ -3067,8 +3196,9 @@ deploy/host/sandbox_host.sh down
 ```
 
 `deploy/host/docker-compose.sandbox.yml` holds the runner, the sandbox manager
-and its archive relay ([Archive requests](#archive-requests)), the two tunnels
-and two networks: the stack's own network and the route-less relay network.
+and its archive relay ([Archive requests](#archive-requests)), the tunnels
+(MCP, control plane, model, and GitHub with the `github-relay` profile) and two
+networks: the stack's own network and the route-less relay network.
 
 | Variable | Notes |
 | --- | --- |
@@ -3816,7 +3946,7 @@ model with the connection's saved key, as saving the connection does. It uses
 one of the owner's hourly checks, and the provider may bill the few requests.
 Nothing is added, and no model runs, until the owner clicks. In the new-task
 composer, a dot on the run settings chip says that some of these models are
-new, and its panel lists them above the models, each with an **Add** and the
+new, and its panel lists them under the models, each with an **Add** and the
 same note on what adding costs, with a link to **Settings → Models**, where
 they are marked **New** until the owner has seen them in the panel.
 
@@ -4427,9 +4557,18 @@ or runs out of time, the run's recorded reason is
 script's output, as plain text with known Secrets masked. A script out of time
 has exit code 124. Chat and the run's details in the Trajectory show it; admin
 pages show only that the script failed, and its exit code. Any other failure of
-a preparation, such as one of Docker's, records only
-`sandbox manager failed unexpectedly` with the error's type and the route. Its
-message stays in the sandbox manager's log.
+a preparation, such as one of Docker's, is recorded as the next paragraph says.
+
+When a sandbox or the start of its agent fails for another reason, the error's
+text may quote Docker, the host or the agent's CLI, so the run does not record
+it. Before the agent has the message, such a failure is recorded as
+`sandbox could not be prepared for this message` or
+`agent could not be started for this message`. Later ones are recorded as
+`sandbox failed: the response could not be finished` or
+`shared live chat failed unexpectedly`. Admin pages name each kind. The host
+logs the cause as `run failed`, with the stage, the job's ID and known Secrets
+masked. Reasons written for the owner keep their text, such as a sign-in the
+agent needs or a repository over the import limit.
 
 A terminal's owner sees the same script message when the script runs because
 they opened a terminal, and never the text of a Docker or host error. When the
@@ -4444,6 +4583,11 @@ or `git workspace inspection failed`, and the sandbox manager logs the cause as
 `workspace request failed`. A terminal request can also be answered with
 `workspace is unavailable`, because the control plane registers the chat with
 its host first.
+
+When the host cannot copy the chat for a Fork, a failure whose text could quote
+Docker, the host or the agent's CLI is answered with `chat could not be forked`.
+The sandbox manager logs the cause as `fork request failed`, with the
+credentials and Secrets of both chats masked.
 
 The output of tests, preparation and actions is stored masked and bounded, with
 each NUL and unpaired surrogate replaced by U+FFFD, because Postgres stores
@@ -4471,8 +4615,7 @@ own or administer. Every active member sees them there and in the new-task
 picker, marked with the team's name, and can view, test, copy and choose them.
 Only the owner and admins can edit, restore, remove, rebuild or delete snapshots
 (anyone else gets 403), and creating, editing and removing a team environment is
-recorded in the team's audit log. See
-[Teams](../agents/specs/2026-10-15-team-shared-workspace-design.zh-CN.md) §6.
+recorded in the team's audit log.
 
 - **Each member's own container.** A team environment is shared configuration,
   not a shared workspace. A member's task runs in that member's own container,
@@ -4495,6 +4638,7 @@ recorded in the team's audit log. See
   member can still close a terminal they had open, and its shell keeps what it
   already read until then. Rejoining does not revive old conversations, and a repository default
   naming a team environment the member can no longer use is cleared at their
-  next task.
+  next task, or when they create an environment of their own there, which then
+  becomes the default.
 - **Removal.** Removing a team environment clears every member's default that
   names it; conversations already bound keep their fixed configuration.

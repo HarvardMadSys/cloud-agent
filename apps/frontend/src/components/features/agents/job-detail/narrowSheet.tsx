@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { inertOutside } from '@/components/ui/useModalDialog';
 import { isFreshEscape } from '@/lib/keyboardShortcuts';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 import { ExitGhost } from '@/lib/exitGhost';
 
 // Below 1024px a side panel opens as a sheet over the page, a modal layer with the page dimmed and
@@ -21,20 +22,6 @@ const SCRIM = 'data-sheet-scrim';
  * still take them inside a sheet.
  */
 export const OTHER_DIALOG = `[role="dialog"]:not([${SHEET}])`;
-
-/** Whether the query matches; false until the first effect and where `matchMedia` is missing. */
-function useMediaQuery(media: string): boolean {
-  const [matches, setMatches] = useState(false);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return undefined;
-    const query = window.matchMedia(media);
-    const sync = () => setMatches(query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, [media]);
-  return matches;
-}
 
 export const useNarrowLayout = () => useMediaQuery(NARROW_QUERY);
 

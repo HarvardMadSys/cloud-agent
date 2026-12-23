@@ -10,16 +10,14 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
     _api_key_secret,
+    _claim_body,
     _create_job,
     client,
     store,
 )
 from tests.support.owners import on_connection
 from tests.unit.test_mcp_connections_api import FakeStore, _client as mcp_client, _seed
-from tests.unit.test_mcp_invocation_history_reads import _PAGE, _history
 
-from cloud_agent.mcp.host import encode_arguments
-from cloud_agent.mcp.registry import invocation_cipher
 from cloud_agent.schemas.jobs import MAX_JOB_METADATA_DEPTH
 from cloud_agent_shared.event_payloads import FLATTENING_NOTICE
 
@@ -83,42 +81,26 @@ async def test_a_stored_task_with_deeper_metadata_is_listed_and_claimed(
     assert shown["metadata"]["origin"] == "script"
     assert FLATTENING_NOTICE.strip() in str(shown["metadata"]["value"])
 
-    claimed = await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})
+    claimed = await client.post("/v1/agent/worker/claim", json=_claim_body())
     assert claimed.status_code == 200, claimed.text
     assert claimed.json()["job_id"] == job_id
     assert claimed.json()["metadata"]["origin"] == "script"
 
 
-async def test_a_waiting_mcp_call_with_deep_arguments_is_shown_beside_the_others() -> None:
-    fake = FakeStore()
-    _history(fake, [_seed(fake)], rows=2)
-    fake.invocations[1]["arguments_ciphertext"] = invocation_cipher().encrypt(
-        encode_arguments({"title": "Fix", **_nested(_TOO_DEEP)})
-    )
-    with mcp_client(fake) as http:
-        answer = http.get("/v1/agent/mcp/invocations", params=_PAGE)
-    assert answer.status_code == 200, answer.text
-    views = {view["id"]: view for view in answer.json()["invocations"]}
-    assert set(views) == {1, 2}
-    assert views[1]["arguments"]["title"] == "Fix"
-    assert FLATTENING_NOTICE.strip() in str(views[1]["arguments"]["value"])
-
-
 async def test_a_tool_with_a_deep_schema_is_shown_beside_the_others() -> None:
     fake = FakeStore()
     connection_id = _seed(fake)
-    _history(fake, [connection_id], rows=1)
-    tools = fake.capabilities[connection_id]["tools"]
-    tools[0]["input_schema"] = {"type": "object", **_nested(_TOO_DEEP)}
-    tools[1]["annotations"] = _nested(_TOO_DEEP)
+    fake.capabilities[connection_id] = {
+        "tools": [
+            {"name": "deep_schema", "input_schema": {"type": "object", **_nested(_TOO_DEEP)}},
+            {"name": "deep_annotations", "annotations": _nested(_TOO_DEEP)},
+            {"name": "plain"},
+        ]
+    }
     with mcp_client(fake) as http:
         tools_shown = http.get(f"/v1/agent/mcp/connections/{connection_id}/capabilities")
-        calls = http.get("/v1/agent/mcp/invocations", params=_PAGE)
     assert tools_shown.status_code == 200, tools_shown.text
     shown = tools_shown.json()
-    assert [tool["name"] for tool in shown] == [f"tool_{index}" for index in range(5)]
+    assert [tool["name"] for tool in shown] == ["deep_schema", "deep_annotations", "plain"]
     assert shown[0]["input_schema"]["type"] == "object"
-    # The waiting call is one of ``tool_1``, whose annotations it repeats.
-    assert calls.status_code == 200, calls.text
-    [call] = calls.json()["invocations"]
-    assert call["capability_name"] == "tool_1"
+    assert FLATTENING_NOTICE.strip() in str(shown[1]["annotations"]["value"])

@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.saved_settings import adopt_settings
 
 from cloud_agent.api import admin_compute
 from cloud_agent.application import compute_resources
@@ -25,7 +26,6 @@ from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderCapabilities
 from cloud_agent.providers.compute import compute_registry
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 from cloud_agent.schemas.compute import (
     AutomaticDeploymentSetup,
@@ -284,7 +284,7 @@ class MemoryResources:
             "release_committed": bool(row.get("release_committed_at")),
         }
 
-    async def cancel_operation(self, operation_id):
+    async def cancel_operation(self, operation_id, *, acknowledged_reason=None):
         row = self.operations[operation_id]
         if self.allocations[row["allocation_id"]].get("release_committed_at"):
             raise StorageConflict(ConflictCode.RELEASE_COMMITTED)
@@ -352,7 +352,7 @@ async def compute_api(monkeypatch):
             )
         ]
     )
-    configuration = ComputeConfiguration(observation_seconds=75)
+    adopt_settings(monkeypatch, {"compute.observation_seconds": 75})
     repo.profiles["kata"] = {
         "id": "kata",
         "label": "Kata",
@@ -391,7 +391,6 @@ async def compute_api(monkeypatch):
         repository=repo,
         registry=registry,
         secrets=ComputeSecretStore(repo, key="test-compute-key-material" * 2),
-        configuration=configuration,
         cloudlab_inventory=cast("Any", cloudlab_inventory),
     )
     app = FastAPI()
@@ -1108,10 +1107,10 @@ async def test_a_new_cloudlab_server_takes_its_account_settings_from_cloudlab_de
 @pytest.mark.parametrize(
     ("provider_id", "defaults"), [("cloudlab", CloudLabDefaults), ("chameleon", ChameleonDefaults)]
 )
-def test_every_field_settings_owns_is_a_saved_provider_default(provider_id, defaults):
+def test_every_field_settings_owns_is_a_saved_provider_default(monkeypatch, provider_id, defaults):
     """Add server hides a "setting" field, so the provider's defaults must be able to hold it."""
+    adopt_settings(monkeypatch, {"compute.cloudlab_api_url": "https://cloudlab.example"})
     registry = compute_registry.build_registry(
-        ComputeConfiguration(cloudlab_api_url="https://cloudlab.example"),
         resolver=AsyncMock(),
         transport=AsyncMock(),
     )
@@ -1876,7 +1875,7 @@ async def test_unresolved_external_result_returns_safe_conflict(compute_api, mon
         kind="retire", state="blocked", step="awaiting_reconciliation"
     )
 
-    async def refuse_cancel(operation_id):
+    async def refuse_cancel(operation_id, *, acknowledged_reason=None):
         assert operation_id == operation["id"]
         raise StorageConflict(ConflictCode.EXTERNAL_OPERATION_UNRESOLVED)
 

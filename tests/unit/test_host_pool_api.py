@@ -1311,8 +1311,11 @@ def test_a_claim_warns_about_a_new_untrusted_group_without_a_disk_quota(
         assert events[0].job_id == "ajob_1"  # type: ignore[attr-defined]
 
 
-async def test_request_body_host_identity_is_rejected(claim_client):
-    """A stale or malicious caller cannot supply a host name in JSON."""
+@pytest.mark.parametrize(
+    "body", [{"worker_id": "w1", "attestation": {}, "host": "runner-b"}, {"worker_id": "w1"}]
+)
+async def test_a_host_name_or_a_missing_attestation_is_rejected(claim_client, body):
+    """A caller cannot name a host in JSON, nor claim without saying what it runs."""
     async_client, store = claim_client
     from cloud_agent.tokens import mint_host_token
 
@@ -1321,10 +1324,7 @@ async def test_request_body_host_identity_is_rejected(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json={
-            "worker_id": "w1",
-            "host": "runner-b",
-        },
+        json=body,
         headers={"Authorization": f"Bearer {credential}"},
     )
 
@@ -1342,7 +1342,7 @@ async def test_a_revoked_host_credential_cannot_claim(claim_client):
 
     response = await async_client.post(
         "/v1/agent/worker/claim",
-        json={"worker_id": "w1"},
+        json={"worker_id": "w1", "attestation": {}},
         headers={"Authorization": f"Bearer {credential}"},
     )
 

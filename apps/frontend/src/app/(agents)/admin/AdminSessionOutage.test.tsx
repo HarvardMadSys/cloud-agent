@@ -183,15 +183,15 @@ describe('a refused session', () => {
   });
 });
 
-it.each([
-  [null, true],
-  [408, true],
-  [429, true],
-  [502, true],
-  [503, true],
-  [400, false],
-  [403, false],
-  [409, false],
-])('counts a read failed with %s as unreachable: %s', (status, expected) => {
-  expect(unreachable(status)).toBe(expected);
+it('counts no answer, 408, 429 and 5xx as unreachable', () => {
+  for (const [status, expected] of [
+    [null, true],
+    [408, true],
+    [429, true],
+    [502, true],
+    [400, false],
+    [403, false],
+  ] as const) {
+    expect.soft(unreachable(status), String(status)).toBe(expected);
+  }
 });

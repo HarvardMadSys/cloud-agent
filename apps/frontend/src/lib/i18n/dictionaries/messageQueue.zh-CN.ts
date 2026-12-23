@@ -6,7 +6,8 @@ export const messageQueueZhCN: Record<keyof typeof messageQueueEn, string> = {
   'queue.countMany': '{count} 条待发送',
   'queue.afterThisTurn': '本次运行结束后发送',
   'queue.steerHint': '{keys} 插入本次运行',
-  'queue.state.editing': '编辑中',
+  'queue.onHold': '已暂停：这条消息正在另一个标签页编辑，或编辑没有完成。后面的消息也会等它。',
+  'queue.letGoLabel': '把这条消息放回队列',
   'queue.state.refused': '校验失败',
   'queue.state.sending': '待插入',
   'queue.state.sendingTitle':

@@ -208,6 +208,7 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
         request_fingerprint: str,
     ) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
+            await lock_runner_policy(conn, exclusive=True)
             rows = await conn.fetch(
                 "SELECT id,configuration FROM agent_compute_deployment_profiles WHERE id=ANY($1::text[]) FOR UPDATE",
                 profile_ids,
@@ -228,6 +229,14 @@ class ProfilesMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     revision=revision+1,updated_at=NOW()
                 WHERE id=ANY($1::text[]) AND configuration #>> '{automatic_setup,ready}' = 'false'""",
                 profile_ids,
+            )
+            await conn.execute(
+                """UPDATE agent_runner_policy
+                SET compute_defaults=jsonb_set(
+                        compute_defaults,'{automatic_setup,completed}','true'::jsonb),
+                    updated_at=NOW()
+                WHERE id AND compute_defaults #>> '{automatic_setup,request,request_id}'=$1""",
+                request_id,
             )
 
     @override

@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from tests.support.named_processes import NAMES, NamedProcesses, named_processes as named_processes
 
 from cloud_agent_host import environment_process
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_process import prepare_operation
+
+needs_proc = pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="needs /proc")
 
 #: Stand-ins for the steps, recording where they ran: the real reap would kill
 #: every process of the identity on this machine.
@@ -135,6 +141,49 @@ def test_each_step_keeps_its_own_error(status, message):
     assert (kwargs["user_uid"], kwargs["user_gid"], kwargs["workdir"]) == (30001, 10001, "/")
     # Each step's own limit, and the runner's start beside them.
     assert kwargs["timeout_s"] == 40
+
+
+def _reap(monkeypatch) -> int | str | None:
+    """Run the real reap in this process, behind the fence, and return its exit status."""
+    monkeypatch.setattr(sys, "argv", ["-c", str(os.getuid())])
+    with pytest.raises(SystemExit) as stop:
+        exec(compile(environment_process._REAP, "<reap>", "exec"), {"__name__": "__main__"})
+    return stop.value.code
+
+
+@needs_proc
+@pytest.mark.parametrize("name", NAMES.values(), ids=NAMES.keys())
+def test_the_reap_ends_a_process_whatever_it_calls_itself(
+    named_processes: NamedProcesses, monkeypatch, name: bytes
+):
+    child = named_processes.start(name)
+    named_processes.fence(monkeypatch)
+
+    assert not _reap(monkeypatch)
+    assert child.poll() == -signal.SIGTERM
+
+
+@needs_proc
+def test_the_reap_ends_a_process_whose_main_thread_has_exited(
+    named_processes: NamedProcesses, monkeypatch
+):
+    child = named_processes.start(b"threads", threaded=True)
+    named_processes.fence(monkeypatch)
+
+    assert not _reap(monkeypatch)
+    assert child.poll() == -signal.SIGTERM
+
+
+@needs_proc
+def test_the_reap_waits_for_no_process_that_has_ended(named_processes: NamedProcesses, monkeypatch):
+    child = named_processes.start(b"ended")
+    child.kill()
+    # Ended, and left for its parent to collect: it stays in /proc.
+    os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+    monkeypatch.setattr(os, "listdir", lambda _path: [str(child.pid)])
+    monkeypatch.setattr(os, "kill", lambda pid, _sig: pytest.fail(f"signalled {pid}"))
+
+    assert not _reap(monkeypatch)
 
 
 def test_an_unreserved_identity_is_refused_before_anything_runs():

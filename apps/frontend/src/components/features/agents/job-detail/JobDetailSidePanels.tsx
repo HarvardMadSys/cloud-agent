@@ -4,23 +4,26 @@ import type { TranscriptPresentation } from '../conversation/transcriptPresentat
 import { useT } from '@/components/providers';
 import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import {
   memo,
   useCallback,
+  useEffect,
   useRef,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
-import { WorkspaceEnvironment } from '../environment/WorkspaceEnvironment';
 import { chatSignIn } from '../composer/providedModels';
 import { PANE_SEAM_PX, PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
 import type { AgentJob } from '../types';
 import { useInspectorSteps, type ForkLineage } from '../fork/useForkLineage';
 import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
+import { shownChangeCount } from '../workspace/changeCount';
 import { changedFileCount } from '../workspace/workspaceGitMetadata';
+import { workspaceMayHaveChanged } from '../workspace/workspaceGitNews';
 import { WorkspaceTabBar } from '../workspace/WorkspaceTabBar';
 import { GitPanel } from './GitPanel';
 import { OTHER_DIALOG, SheetScrim, sheetRole, useNarrowLayout, useSheet } from './narrowSheet';
@@ -29,6 +32,7 @@ import {
   SideChat,
   TerminalWorkspace,
   TrajectoryInspector,
+  WorkspaceEnvironment,
   WorkspaceFiles,
 } from './LazyPanels';
 import type { JobDetailPanels } from './useJobDetailPanels';
@@ -50,6 +54,7 @@ const WORKSPACE_JOB_FIELDS = [
   'workspaceGitChanges',
   'workspaceGitRevision',
   'workspaceGitMetadataPending',
+  'workspaceGitMetadataFailed',
   'workspaceGitAvailable',
   'workspaceGitTooLarge',
   'sandboxId',
@@ -187,6 +192,13 @@ function WorkspacePanelsView({
 }) {
   const t = useT();
   const isArchived = Boolean(job.archivedAt);
+  const { threadId } = job;
+  // No turn says that a command typed here changed a file, so leaving the terminals does.
+  const inTerminal = open && tab === 'terminal' && !isArchived;
+  useEffect(() => {
+    if (!inTerminal) return undefined;
+    return () => workspaceMayHaveChanged(threadId);
+  }, [inTerminal, threadId]);
   return (
     <>
       <WorkspaceTabBar
@@ -201,7 +213,7 @@ function WorkspacePanelsView({
         fullScreen={fullScreen}
         onToggleFullScreen={onToggleFullScreen}
       />
-      <TabPanel tab="environment" selected={tab} className="overflow-y-auto">
+      <TabPanel tab="environment" selected={tab} className={SCROLL_AREA}>
         {tab === 'environment' && (
           <WorkspaceEnvironment
             key={job.threadId}
@@ -212,7 +224,7 @@ function WorkspacePanelsView({
           />
         )}
       </TabPanel>
-      <TabPanel tab="git" selected={tab} className="overflow-y-auto p-5">
+      <TabPanel tab="git" selected={tab} className={`p-5 ${SCROLL_AREA}`}>
         {!gitInitialized ? null : recordedFile ? (
           <RecordedDiffPanel
             selection={recordedFile}
@@ -224,6 +236,7 @@ function WorkspacePanelsView({
         ) : (
           <GitPanel
             job={job}
+            changeCount={shownChangeCount(job)}
             active={open && tab === 'git'}
             onReview={onReview}
             onWatchPr={onWatchPr}

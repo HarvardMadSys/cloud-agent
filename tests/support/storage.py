@@ -79,6 +79,11 @@ class AllCapabilities:
         job = await self.get_job(job_id)  # type: ignore[attr-defined]
         return job is not None and job["user_id"] == user_id and job.get("deleted_at") is None
 
+    async def job_thread_id(self, job_id: str) -> str | None:
+        """The job's conversation, from the fake's full job read."""
+        job = await self.get_job(job_id)  # type: ignore[attr-defined]
+        return None if job is None else job.get("thread_id")
+
     async def terminal_control_route(
         self, *, job_id: str, user_id: str
     ) -> TerminalControlRoute | None:

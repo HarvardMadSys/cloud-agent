@@ -123,7 +123,7 @@ async def hand_over_claim(
     *,
     app_credentials: Any | None,
     owners: Any,
-    attestation: WorkerClaimAttestation | None,
+    attestation: WorkerClaimAttestation,
     host: str,
 ) -> WorkerClaimResponse:
     """Check, credential and describe one claimed turn for the host that took it.
@@ -135,7 +135,7 @@ async def hand_over_claim(
     warn_on_unbounded_untrusted_group(claim, attestation, host=host)
     await require_owner_agent_access(store, owners, claim)
     await require_entitled_repository(store, claim, app_credentials=app_credentials)
-    capabilities = attestation.runner_capabilities if attestation else []
+    capabilities = attestation.runner_capabilities
     environment, environment_snapshot = await claim_environment(store, claim, attestation)
     ssh_state, ssh_access = await claim_ssh_access(store, claim)
     credentials = await _mint_credentials(
@@ -221,13 +221,13 @@ async def _end_turn(
 
 
 def warn_on_unbounded_untrusted_group(
-    claim: ClaimRow, attestation: WorkerClaimAttestation | None, *, host: str
+    claim: ClaimRow, attestation: WorkerClaimAttestation, *, host: str
 ) -> None:
     """Log a new untrusted group handed to a host that sets no disk quota.
 
     A quota is recommended, not required: the group shares one disk with the others.
     """
-    if attestation is None or attestation.sandbox_disk_limit_mib != 0:
+    if attestation.sandbox_disk_limit_mib != 0:
         return
     if claim.get("execution_profile") != ExecutionProfile.UNTRUSTED_KATA_V1:
         return
@@ -313,7 +313,7 @@ async def require_entitled_repository(
 async def claim_environment(
     store: ClaimStorage,
     claim: ClaimRow,
-    attestation: WorkerClaimAttestation | None,
+    attestation: WorkerClaimAttestation,
 ) -> tuple[BoundEnvironment | None, dict[str, Any] | None]:
     """The chat's required environment and the snapshot it may start from, if any."""
     binding_id = claim.get("environment_binding_id")
@@ -364,7 +364,7 @@ async def _environment_snapshot(
     claim: ClaimRow,
     binding_id: str,
     environment: BoundEnvironment,
-    attestation: WorkerClaimAttestation | None,
+    attestation: WorkerClaimAttestation,
 ) -> dict[str, Any] | None:
     """The installation snapshot a new workspace may start from, if any."""
     if not (
@@ -377,7 +377,7 @@ async def _environment_snapshot(
     return await store.environment_snapshots.snapshot_for_claim(
         user_id=claim["user_id"],
         binding_id=binding_id,
-        base_image=attestation.sandbox_image_digest if attestation else None,
+        base_image=attestation.sandbox_image_digest,
     )
 
 
@@ -439,7 +439,8 @@ async def mcp_bindings(
     if claim["runtime"] not in runtimes_supporting_mcp():
         return [], []
     mcp_aliases, sandbox_mcp_servers = split_bindings(
-        await resolve_for_thread(store.mcp, thread_id=str(claim["thread_id"]))
+        # The claim names servers, not their tools.
+        await resolve_for_thread(store.mcp, thread_id=str(claim["thread_id"]), load_snapshot=False)
     )
     if web_search.configured():
         mcp_aliases.append(web_search.RUNTIME_SERVER_ID)

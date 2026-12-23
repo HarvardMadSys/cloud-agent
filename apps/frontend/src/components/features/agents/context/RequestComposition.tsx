@@ -3,6 +3,7 @@
 // Parts of the Context Browser (`dashboard/ContextBrowser.tsx`): the provider's input, the CLI's
 // own account and the reconstructed items. None of it is called the live window.
 
+import { DisclosedChange, Disclosing } from '@/components/ui/Disclosing';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -31,6 +32,7 @@ import {
   withPage,
   type BarSegment,
 } from './requestPresent';
+import { requestSize } from './requestSize';
 
 export function Note({ children }: { children: React.ReactNode }) {
   return <p className="mt-2 text-xs text-secondary">{children}</p>;
@@ -62,7 +64,7 @@ export function ProviderInput({ request }: { request: ContextPointApi }) {
   return (
     <div className="mt-2 rounded-lg border border-border px-3 py-2 text-xs">
       <p className="font-medium text-foreground">
-        {t('contextRequest.provider')}: {formatTokens(request.prompt_tokens)}
+        {t('contextRequest.provider')}: {requestSize(request.prompt_tokens, t)}
       </p>
       <p className="tabular-nums text-foreground">
         {t('contextRequest.providerDetail', {
@@ -266,6 +268,13 @@ export function BoundaryNote({ rebuilt }: { rebuilt: ReconstructedCompositionApi
   return <Note>{t('contextRequest.reconstructed.boundary', { turn: boundary.turn_no })}</Note>;
 }
 
+/** An item's name: a prompt has none of its own, so it goes by its run. */
+export function entryLabel(entry: CompositionEntryApi, t: Translator): string {
+  return entry.event_id === null
+    ? t('contextRequest.entry.prompt', { turn: entry.turn_no })
+    : entry.label;
+}
+
 export function EntryRow({
   entry,
   jobId,
@@ -281,11 +290,7 @@ export function EntryRow({
   isNew?: boolean;
 }) {
   const { t } = useLocale();
-  const [open, setOpen] = useState(false);
-  const label =
-    entry.event_id === null
-      ? t('contextRequest.entry.prompt', { turn: entry.turn_no })
-      : entry.label;
+  const label = entryLabel(entry, t);
   return (
     <li className="px-2 py-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -309,8 +314,29 @@ export function EntryRow({
         </span>
         <span className="shrink-0 tabular-nums">{formatTokens(entry.tokens)}</span>
       </div>
+      <EntryText entry={entry} jobId={jobId} onOpenPoint={onOpenPoint} onOpenTurn={onOpenTurn} />
+    </li>
+  );
+}
+
+/** An item's first words, and the ways to the rest of it: its stored text, and its step. */
+export function EntryText({
+  entry,
+  jobId,
+  onOpenPoint,
+  onOpenTurn,
+}: {
+  entry: CompositionEntryApi;
+  jobId: string;
+  onOpenPoint: OpenPoint;
+  onOpenTurn: OpenTurn;
+}) {
+  const { t } = useLocale();
+  const [open, setOpen] = useState(false);
+  return (
+    <Disclosing open={open}>
       <p className="truncate text-secondary">{entry.preview}</p>
-      <div className="mt-1 flex flex-wrap gap-2">
+      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
         {entry.event_id !== null ? (
           <button
             type="button"
@@ -334,9 +360,11 @@ export function EntryRow({
         </button>
       </div>
       {open && entry.event_id !== null ? (
-        <EntryContent jobId={jobId} eventId={entry.event_id} />
+        <div data-disclosure-body="">
+          <EntryContent jobId={jobId} eventId={entry.event_id} />
+        </div>
       ) : null}
-    </li>
+    </Disclosing>
   );
 }
 
@@ -382,6 +410,7 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
   const text = pages.map((page) => page.text).join('');
   return (
     <div className="mt-1">
+      <DisclosedChange on={pages.length} />
       <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-surface-muted p-2 font-mono text-[12px] text-foreground">
         {text}
       </pre>

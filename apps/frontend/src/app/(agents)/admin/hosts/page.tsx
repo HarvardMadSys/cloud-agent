@@ -34,14 +34,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import { hasAgentPermission, useSignedInAccount } from '@/components/providers/AuthProvider';
 import type {
   AgentHostCapacityHistory,
   AgentRunnerHost,
   AgentRunnerHostPool,
   CapacityRange,
-  HostSettingDefinition,
-  HostSettingValues,
 } from '@/lib/api/admin';
 import {
   forgetAgentRunnerHost,
@@ -56,8 +54,11 @@ import {
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { useLiveClock } from '@/lib/liveClock';
+import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
 import CapacityPanel from './CapacityPanel';
 import ComputeResources from './ComputeResources';
@@ -68,17 +69,15 @@ import { HostTableHead, StaleReadNote, TableSkeleton } from './HostTableHead';
 import PlacementControl from './PlacementControl';
 import UnavailableServers from './UnavailableServers';
 import hostStyles from './host-controls.module.css';
-import {
-  type HostGroupCapacity,
-  groupCapacityFacts,
-  liveAgeSeconds,
-  monotonicNow,
-} from './capacity';
-import { countOf, curveSource, curveSourceHosts, formatAge, serverInventory } from './format';
+import { type HostGroupCapacity, groupCapacityFacts, lastExpiryMs, monotonicNow } from './capacity';
+import { countOf, curveSource, curveSourceHosts, serverInventory } from './format';
 import { serverLoad } from './serverLoad';
 import { AdminNavigation } from '../AdminNavigation';
 import { accessDenied, ADMIN_CONFIRM, AdminRequired } from '../shared';
+import { useAgainAfterChange } from '../adminKept';
 import { ADMIN_PAGE } from '../adminPage';
+import { computeServers, runnerPool, type RunnerPoolRead } from '../reads/servers';
+import { snapshotOf, type PoolSnapshot } from './poolSnapshot';
 
 // A host heartbeats every 30 seconds, busy or idle, so ten missed heartbeats
 // mean it has gone quiet, not that it is busy.
@@ -87,10 +86,6 @@ const QUIET_HOST_SECONDS = 300;
 // Well under the staleness threshold, so a host that stops heartbeating is
 // reported as stale within a poll or two of actually becoming so.
 const REFRESH_MS = 30_000;
-
-// Re-evaluate staleness once a second so a reading crosses the freshness
-// threshold promptly even when refreshes are failing.
-const AGE_TICK_MS = 1_000;
 
 const DEFAULT_EXECUTION_PROFILE = 'untrusted-kata-v1';
 
@@ -103,19 +98,6 @@ export default function AdminHostsPage() {
     return <AdminRequired message="The runner host pool is visible to admins only." />;
   }
   return <HostsView key={state.user?.id ?? 'admin'} />;
-}
-
-interface PoolSnapshot {
-  hosts: AgentRunnerHost[];
-  executionProfile: string;
-  activeHost: string | null;
-  /** Runtime settings set for every server. */
-  hostSettings: HostSettingValues;
-  /** Every runtime setting an admin may set. */
-  hostSettingDefinitions: HostSettingDefinition[];
-  observedAt: string | null;
-  /** A monotonic reading taken when this snapshot was applied. */
-  appliedAtMs: number;
 }
 
 interface HistoryTarget {
@@ -149,16 +131,21 @@ const UNMOVED_REASONS: Record<string, (host: string) => string> = {
 };
 
 function HostsView() {
-  const [computeInventory, setComputeInventory] = useState<ComputeServerSnapshot | null>(null);
-  const [pool, setPool] = useState<PoolSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const account = useSignedInAccount();
+  const [computeInventory, setComputeInventory] = useState<ComputeServerSnapshot | null>(() =>
+    computeServers.last(account),
+  );
+  const [pool, setPool] = useState<PoolSnapshot | null>(() => {
+    const kept = runnerPool.last(account);
+    return kept && snapshotOf(kept);
+  });
+  const [loading, setLoading] = useState(pool === null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
   /** A failed background poll: the last good numbers stay, flagged. */
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const [nowMs, setNowMs] = useState(monotonicNow);
 
   const [expanded, setExpanded] = useState<string | null>(null);
   /** Which enrollment's curve the open panel shows; null means the default. */
@@ -170,7 +157,6 @@ function HostsView() {
   const [historyError, setHistoryError] = useState<string | null>(null);
 
   const mounted = useRef(true);
-  const poolRequest = useRef<AbortController | null>(null);
   /** The newest poll, so a slow one cannot land on a newer answer. */
   const pollSeq = useRef(0);
   /** Bumped whenever a pool is applied, so an action beats an earlier poll. */
@@ -178,35 +164,25 @@ function HostsView() {
   const historyRequest = useRef<AbortController | null>(null);
   const historyTargetRef = useRef<HistoryTarget | null>(null);
 
-  // The local half of every age on the page. `performance.now()` cannot be
-  // moved by a clock adjustment, which is the property that matters: an
-  // operator watching a sick machine must not see its age go backwards.
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(monotonicNow()), AGE_TICK_MS);
-    return () => clearInterval(timer);
-  }, []);
-
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      poolRequest.current?.abort();
       historyRequest.current?.abort();
     };
   }, []);
 
-  const applyPool = useCallback((next: AgentRunnerHostPool) => {
-    const hosts = next.hosts;
-    const nextEpochs = new Map(hosts.map((host) => [host.host, host.capacity_epoch] as const));
-    setPool({
-      hosts,
-      executionProfile: next.execution_profile,
-      activeHost: next.active_host,
-      hostSettings: next.host_settings,
-      hostSettingDefinitions: next.host_setting_definitions,
-      observedAt: next.observed_at,
-      appliedAtMs: monotonicNow(),
-    });
+  /** Whether there is a pool on screen: at first, the one kept from the last visit. */
+  const shown = useRef(pool !== null);
+  const applyPool = useCallback((next: RunnerPoolRead) => {
+    shown.current = true;
+    const nextEpochs = new Map(
+      next.pool.hosts.map((host) => [host.host, host.capacity_epoch] as const),
+    );
+    setLoading(false);
+    setError(null);
+    setRefreshFailed(false);
+    setPool(snapshotOf(next));
     // A rotated epoch is a different machine behind the same name: whatever is
     // cached for the old one describes hardware that is no longer there.
     setHistory((current) => {
@@ -216,11 +192,11 @@ function HostsView() {
   }, []);
 
   const clearAll = useCallback(() => {
-    poolRequest.current?.abort();
     historyRequest.current?.abort();
     pollSeq.current += 1;
     historyTargetRef.current = null;
     setDenied(true);
+    shown.current = false;
     setPool(null);
     setHistory(null);
     setHistoryError(null);
@@ -235,24 +211,21 @@ function HostsView() {
 
   const load = useCallback(
     async (background = false) => {
-      if (!background) setLoading(true);
-      setError(null);
-      poolRequest.current?.abort();
-      const controller = new AbortController();
-      poolRequest.current = controller;
+      if (!background) {
+        setLoading(true);
+        setError(null);
+      }
       const seq = (pollSeq.current += 1);
       // A poll issued before an action must not land on top of its answer: the
       // action is a fresh read of the same pool and is always the newer fact.
       const applied = appliedSeq.current;
       try {
-        const next = await getAgentRunnerHosts(controller.signal);
-        if (!mounted.current || controller.signal.aborted) return;
-        if (seq !== pollSeq.current || applied !== appliedSeq.current) return;
+        const next = await runnerPool.read(account);
+        if (!mounted.current || seq !== pollSeq.current || applied !== appliedSeq.current) return;
         applyPool(next);
         appliedSeq.current += 1;
-        setRefreshFailed(false);
       } catch (e) {
-        if (!mounted.current || controller.signal.aborted) return;
+        if (!mounted.current || seq !== pollSeq.current) return;
         if (accessDenied(e)) {
           clearAll();
           return;
@@ -261,13 +234,15 @@ function HostsView() {
         // than replacing it with an error: the numbers going stale is a
         // smaller lie than the page claiming there is nothing there. The
         // indication matters, though — unlabelled stale numbers are the lie.
-        if (background) setRefreshFailed(true);
+        // With no pool yet there is nothing to leave there, only the error.
+        if (background && shown.current) setRefreshFailed(true);
         else setError(getErrorMessage(e));
       } finally {
-        if (mounted.current && seq === pollSeq.current && !background) setLoading(false);
+        // Also a background read, which may have taken the place of the first one.
+        if (mounted.current && seq === pollSeq.current) setLoading(false);
       }
     },
-    [applyPool, clearAll],
+    [account, applyPool, clearAll],
   );
 
   const loadHistory = useCallback(
@@ -275,7 +250,7 @@ function HostsView() {
       const requested = historyTargetRef.current;
       if (requested === null) return;
       historyRequest.current?.abort();
-      const controller = new AbortController();
+      const controller = startRead();
       historyRequest.current = controller;
       if (!background) setHistoryLoading(true);
       setHistoryError(null);
@@ -306,40 +281,31 @@ function HostsView() {
         }
         setHistoryError(getErrorMessage(e));
       } finally {
-        if (mounted.current) setHistoryLoading(false);
+        // One that a later read replaced leaves the loading state to it.
+        if (historyRequest.current === controller) {
+          historyRequest.current = null;
+          if (mounted.current) setHistoryLoading(false);
+        }
       }
     },
     [clearAll],
   );
 
   useEffect(() => {
-    void load();
-    const timer = setInterval(() => {
-      if (document.hidden) return;
-      void load(true);
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
+    void load(shown.current);
   }, [load]);
+  useAgainAfterChange(() => void load(true));
 
   // Everything here is time-relative — heartbeat ages, and the warning that fires
   // when the pinned host goes quiet. Fetched once, the ages freeze at whatever
   // they were when the tab was opened and the warning can never appear for a
   // machine that dies afterwards, which is exactly when an operator is looking.
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) return;
-      void load(true);
-      void loadHistory(true);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [load, loadHistory]);
+  usePoll(() => load(true), REFRESH_MS, { everyReturn: true });
 
   const executionProfile = pool?.executionProfile ?? DEFAULT_EXECUTION_PROFILE;
   const hostSettings = pool?.hostSettings ?? {};
   const settingDefinitions = pool?.hostSettingDefinitions ?? [];
-  // Memoised so the inventory below is not rebuilt on every age tick: the
-  // pool object only changes when a response lands.
+  // Memoised so the inventory below is rebuilt only when a response lands.
   const hosts = useMemo(() => pool?.hosts ?? [], [pool]);
   const servers = useMemo(
     () => serverInventory(hosts, executionProfile),
@@ -366,7 +332,12 @@ function HostsView() {
         (executionProfile === 'trusted-v1' || host.sandbox_runtime === 'io.containerd.kata.v2'),
     ),
   );
-  const elapsedMs = pool === null ? 0 : Math.max(0, nowMs - pool.appliedAtMs);
+  // The local half of staleness. `performance.now()` cannot be moved by a clock
+  // adjustment, which is the property that matters: an operator watching a sick
+  // machine must not see its age go backwards. It ticks every second, but the
+  // page is drawn again only when a reading expires.
+  const readAtMs = pool?.readAtMs ?? 0;
+  const elapsedMs = useLiveClock((nowMs) => lastExpiryMs(hosts, nowMs - readAtMs));
 
   const openServer = expanded === null ? null : (servers.find((s) => s.name === expanded) ?? null);
   const openFacts = openServer === null ? null : groupCapacityFacts(openServer.members, elapsedMs);
@@ -397,8 +368,6 @@ function HostsView() {
   const historyEpoch = openServer === null ? null : (openSource?.capacity_epoch ?? null);
   const historyTarget: HistoryTarget | null =
     historyHost === null ? null : { host: historyHost, epoch: historyEpoch, range };
-  const historyTargetKey =
-    historyHost === null ? null : `${historyHost}\u0000${historyEpoch ?? ''}\u0000${range}`;
 
   useEffect(() => {
     historyTargetRef.current =
@@ -415,14 +384,11 @@ function HostsView() {
     void loadHistory();
   }, [historyHost, historyEpoch, range, loadHistory]);
 
-  useEffect(() => {
-    if (historyTargetKey === null) return;
-    const timer = setInterval(() => {
-      if (document.hidden) return;
-      void loadHistory(true);
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [historyTargetKey, loadHistory]);
+  usePoll(
+    () => (awaitsRead(historyRequest.current) ? undefined : loadHistory(true)),
+    historyHost === null ? null : REFRESH_MS,
+    { everyReturn: true },
+  );
 
   // Every action returns the whole pool, so they all end the same way. An
   // action whose effect is visible on the row it changed passes no notice:
@@ -442,8 +408,9 @@ function HostsView() {
         // The action's snapshot is newer than any poll already in flight.
         pollSeq.current += 1;
         appliedSeq.current += 1;
-        applyPool(next);
-        setRefreshFailed(false);
+        const answer = { pool: next, readAtMs: monotonicNow() };
+        runnerPool.keep(account, answer);
+        applyPool(answer);
         setNotice(typeof ok === 'function' ? ok(next) : ok);
       } catch (e) {
         if (!mounted.current) return;
@@ -456,7 +423,7 @@ function HostsView() {
         if (mounted.current) setBusy(false);
       }
     },
-    [applyPool, clearAll],
+    [account, applyPool, clearAll],
   );
 
   const handlePin = (host: string | null) =>
@@ -648,53 +615,51 @@ function HostsView() {
                         }
                         onRemove={() => handleRemoveClick(host)}
                       />
-                      {open && openServer && openFacts && (
-                        // The band is the detail surface, and the panel draws
-                        // on it directly.
-                        // It fades in: a band opens only on a press here. The
-                        // cell takes the fade, not the row, and nothing moves:
-                        // a transform on a table row is unreliable.
-                        <tr>
-                          <td colSpan={8} className="ui-enter pb-6 pt-4">
-                            <CapacityPanel
-                              id={panelId}
-                              name={name}
-                              source={openSource?.host ?? null}
-                              sources={openSources}
-                              onSourceChange={selectSource}
-                              sandboxes={openFacts.sandboxes}
-                              stale={openFacts.stale}
-                              range={range}
-                              onRangeChange={setRange}
-                              history={
-                                sameTarget(history?.key ?? null, historyTarget)
-                                  ? (history?.data ?? null)
-                                  : null
-                              }
-                              loading={historyLoading}
-                              error={historyError}
-                              onRetry={() => void loadHistory()}
-                              restarted={
-                                panelEpoch !== null &&
-                                openSource?.capacity_epoch != null &&
-                                openSource.capacity_epoch !== panelEpoch
-                              }
-                            />
-                            {settingDefinitions.length > 0 && (
-                              <ServerSettingsPanel
+                      {/* The band is the detail surface, and the panel draws on it directly. */}
+                      <TableDetailRow open={open} columns={8} className="pb-6 pt-4">
+                        {() =>
+                          openFacts && (
+                            <>
+                              <CapacityPanel
+                                id={panelId}
                                 name={name}
-                                host={host}
-                                definitions={settingDefinitions}
-                                globalValues={hostSettings}
-                                busy={busy}
-                                onChange={(key, value) =>
-                                  handleServerSetting(host.host, key, value)
+                                source={openSource?.host ?? null}
+                                sources={openSources}
+                                onSourceChange={selectSource}
+                                sandboxes={openFacts.sandboxes}
+                                stale={openFacts.stale}
+                                range={range}
+                                onRangeChange={setRange}
+                                history={
+                                  sameTarget(history?.key ?? null, historyTarget)
+                                    ? (history?.data ?? null)
+                                    : null
+                                }
+                                loading={historyLoading}
+                                error={historyError}
+                                onRetry={() => void loadHistory()}
+                                restarted={
+                                  panelEpoch !== null &&
+                                  openSource?.capacity_epoch != null &&
+                                  openSource.capacity_epoch !== panelEpoch
                                 }
                               />
-                            )}
-                          </td>
-                        </tr>
-                      )}
+                              {settingDefinitions.length > 0 && (
+                                <ServerSettingsPanel
+                                  name={name}
+                                  host={host}
+                                  definitions={settingDefinitions}
+                                  globalValues={hostSettings}
+                                  busy={busy}
+                                  onChange={(key, value) =>
+                                    handleServerSetting(host.host, key, value)
+                                  }
+                                />
+                              )}
+                            </>
+                          )
+                        }
+                      </TableDetailRow>
                     </Fragment>
                   );
                 })}
@@ -740,7 +705,8 @@ function HostsView() {
                 quiet={
                   staleActive && {
                     host: staleActive.host,
-                    age: formatAge(liveAgeSeconds(staleActive.seconds_since_seen, elapsedMs)),
+                    secondsSinceSeen: staleActive.seconds_since_seen,
+                    readAtMs,
                   }
                 }
               />

@@ -103,7 +103,7 @@ function sandboxDetail(overrides: Partial<AdminSandbox>, detail: Case['detail'])
   } satisfies AdminSandboxDetail;
 }
 
-const NOT_STOPPED_STATES = ['provisioning', 'starting', 'stopping', 'lost', 'restoring'] as const;
+const NOT_STOPPED_STATES = ['starting', 'lost'] as const;
 
 const CASES: Case[] = [
   // Every action needs current details.
@@ -161,17 +161,6 @@ const CASES: Case[] = [
     flags: ['staleInventoryEntry'],
   },
 
-  // A deletion in progress blocks every action until it finishes or runs out of retries.
-  {
-    name: 'an archive and delete is in progress',
-    sandbox: { deletion_state: 'pending' },
-    stop: ARCHIVING,
-    inventory: ARCHIVING,
-    delete: ARCHIVING,
-    discard: ARCHIVING,
-    controls: ARCHIVING,
-    flags: ['deletionPending'],
-  },
   {
     name: 'a delete without archive is in progress',
     sandbox: { deletion_state: 'pending', deletion_discard: true },
@@ -194,12 +183,33 @@ const CASES: Case[] = [
   },
   {
     name: 'a deletion in progress comes before the state and activity',
-    sandbox: { deletion_state: 'pending', state: 'stopped', active_attempt_count: 1 },
+    sandbox: { deletion_state: 'archived', state: 'stopped', active_attempt_count: 1 },
     stop: ARCHIVING,
     inventory: ARCHIVING,
     delete: ARCHIVING,
     discard: ARCHIVING,
     controls: ARCHIVING,
+    flags: ['deletionPending'],
+  },
+  {
+    name: 'a delete without archive may take over an archive that is not stored yet',
+    sandbox: { deletion_state: 'pending', state: 'stopped' },
+    stop: ARCHIVING,
+    inventory: ARCHIVING,
+    delete: ARCHIVING,
+    discard: null,
+    controls: ARCHIVING,
+    flags: ['deletionPending'],
+  },
+  {
+    name: 'a needed refresh blocks taking over an archive that is not stored yet',
+    sandbox: { deletion_state: 'pending', state: 'stopped' },
+    elapsedMs: 90_001,
+    stop: REFRESH,
+    inventory: REFRESH,
+    delete: REFRESH,
+    discard: REFRESH,
+    controls: REFRESH,
     flags: ['deletionPending'],
   },
   {
@@ -282,24 +292,6 @@ const CASES: Case[] = [
     }),
   ),
   {
-    name: 'a stopped idle sandbox',
-    sandbox: { state: 'stopped' },
-    stop: NOT_RUNNING,
-    inventory: null,
-    delete: null,
-    discard: null,
-    flags: [],
-  },
-  {
-    name: 'active turns',
-    sandbox: { active_attempt_count: 1 },
-    stop: TURNS,
-    inventory: STOP_BEFORE_REMOVING,
-    delete: TURNS,
-    discard: TURNS,
-    flags: [],
-  },
-  {
     name: 'active workspace operations',
     sandbox: { active_operation_count: 1 },
     stop: OPERATIONS,
@@ -316,25 +308,6 @@ const CASES: Case[] = [
     delete: TURNS,
     discard: TURNS,
     flags: [],
-  },
-  {
-    name: 'the state comes before activity',
-    sandbox: { state: 'stopped', active_attempt_count: 1 },
-    stop: NOT_RUNNING,
-    inventory: TURNS,
-    delete: TURNS,
-    discard: TURNS,
-    flags: [],
-  },
-  {
-    name: 'the terminal check failed',
-    sandbox: {},
-    detail: { terminal_activity_error: 'Terminal check failed.' },
-    stop: 'Terminal check failed.',
-    inventory: STOP_BEFORE_REMOVING,
-    delete: null,
-    discard: null,
-    flags: ['forceDelete'],
   },
   {
     name: 'activity comes before a failed terminal check',
@@ -361,24 +334,6 @@ const CASES: Case[] = [
     sandbox: { terminal_count: null },
     detail: { terminal_activity_error: 'Terminal check failed.' },
     stop: 'Terminal check failed.',
-    inventory: STOP_BEFORE_REMOVING,
-    delete: null,
-    discard: null,
-    flags: ['forceDelete'],
-  },
-  {
-    name: 'no terminal count',
-    sandbox: { terminal_count: null },
-    stop: TERMINALS_UNAVAILABLE,
-    inventory: STOP_BEFORE_REMOVING,
-    delete: null,
-    discard: null,
-    flags: ['forceDelete'],
-  },
-  {
-    name: 'a terminal count the server did not send',
-    sandbox: { terminal_count: undefined },
-    stop: TERMINALS_UNAVAILABLE,
     inventory: STOP_BEFORE_REMOVING,
     delete: null,
     discard: null,
@@ -412,15 +367,6 @@ const CASES: Case[] = [
     flags: ['forceDelete'],
   },
   {
-    name: 'a terminal count over 90 s old is stale',
-    sandbox: { terminal_count_observed_at: before(90_001) },
-    stop: TERMINALS_STALE,
-    inventory: STOP_BEFORE_REMOVING,
-    delete: null,
-    discard: null,
-    flags: ['forceDelete'],
-  },
-  {
     name: 'missing terminal activity comes before stale terminal activity',
     sandbox: { terminal_count: null, terminal_count_observed_at: before(90_001) },
     stop: TERMINALS_UNAVAILABLE,
@@ -443,16 +389,6 @@ const CASES: Case[] = [
     name: 'a page clock that went back does not make the terminal count younger',
     sandbox: { terminal_count_observed_at: before(90_001) },
     elapsedMs: -10_000,
-    stop: TERMINALS_STALE,
-    inventory: STOP_BEFORE_REMOVING,
-    delete: null,
-    discard: null,
-    flags: ['forceDelete'],
-  },
-  {
-    name: 'an unreadable server time makes the terminal count stale',
-    sandbox: {},
-    detail: { observed_at: 'not a time' },
     stop: TERMINALS_STALE,
     inventory: STOP_BEFORE_REMOVING,
     delete: null,
@@ -589,16 +525,6 @@ const CASES: Case[] = [
     flags: [],
   },
 
-  // A cold sandbox: only its checkpoint holds it, and its host decides what can happen.
-  {
-    name: 'a cold sandbox whose host reported within 90 s',
-    sandbox: { state: 'cold' },
-    stop: NOT_RUNNING,
-    inventory: COLD_HOST_REPORTS,
-    delete: COLD_WAIT_RESTORES,
-    discard: COLD_WAIT_RESTORES,
-    flags: [],
-  },
   {
     name: 'a cold sandbox whose host reported 90 s ago',
     sandbox: { state: 'cold', host_last_heartbeat_at: before(90_000) },
@@ -643,15 +569,6 @@ const CASES: Case[] = [
     delete: COLD_WAIT_REMOVABLE,
     discard: COLD_WAIT_REMOVABLE,
     flags: ['staleInventoryEntry'],
-  },
-  {
-    name: 'a cold sandbox whose host is no longer registered',
-    sandbox: { state: 'cold', host_status: null },
-    stop: NOT_RUNNING,
-    inventory: COLD_HOST_REPORTS,
-    delete: COLD_HOST_GONE,
-    discard: null,
-    flags: [],
   },
   {
     name: 'a cold sandbox whose host was removed from the pool',

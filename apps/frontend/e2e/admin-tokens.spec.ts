@@ -202,13 +202,15 @@ for (const width of [1100, 404]) {
   }, testInfo) => {
     await page.setViewportSize({ width, height: 760 });
     const created = token({ id: 'atk_04', name: 'server-rotation', scope: 'servers' });
+    let tokens = TOKENS;
     await page.route('**/api/admin/agent/admin-tokens', async (route) => {
       if (route.request().method() === 'POST') {
+        tokens = [created, ...TOKENS];
         await route.fulfill({ status: 201, json: { token: created, secret: SECRET } });
         return;
       }
       await route.fulfill({
-        json: { tokens: TOKENS, default_expiry_days: 90, max_expiry_days: 365 },
+        json: { tokens, default_expiry_days: 90, max_expiry_days: 365 },
       });
     });
     await page.goto('/admin/settings?tab=admin-tokens');

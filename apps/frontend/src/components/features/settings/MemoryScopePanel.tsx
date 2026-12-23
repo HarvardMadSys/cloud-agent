@@ -3,6 +3,7 @@
 import { Switch } from '@/components/ui/Switch';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
+import { MovingRows } from '@/components/ui/MovingRows';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -37,12 +38,14 @@ const PROBLEMS = {
   conflict: 'settings.memory.conflict',
   invalid: 'settings.memory.invalid',
   full: 'settings.memory.full',
+  exists: 'settings.memory.exists',
 } as const;
 type Problem = keyof typeof PROBLEMS;
 
 function problemOf(cause: unknown): Problem {
   if (cause instanceof APIError) {
     if (cause.code === 'memory_scope_full') return 'full';
+    if (cause.code === 'memory_exists') return 'exists';
     if (cause.statusCode === 409) return 'conflict';
     if (cause.statusCode === 400 || cause.statusCode === 422) return 'invalid';
   }
@@ -192,6 +195,12 @@ export function MemoryScopePanel({
   // Clear deletes archived and waiting memories too. Its question, once open, can always be closed.
   const nothingToClear =
     !confirmClear && !scope.memories.length && !scope.archived.length && !scope.pending?.length;
+  // Two of the sections come and go with what is in them.
+  const sections = [
+    ...(scope.pending?.length ? ['pending'] : []),
+    'memories',
+    ...(scope.archived.length ? ['archived'] : []),
+  ];
   const closeClear = () => {
     setConfirmClear(false);
     setRefocus('clear');
@@ -199,80 +208,83 @@ export function MemoryScopePanel({
 
   return (
     <div ref={panel} aria-busy={pending}>
-      <FirstSection
-        title={title}
-        headerSlot={headerSlot}
-        action={
-          <button
-            ref={clearButton}
-            type="button"
-            aria-expanded={confirmClear}
-            onClick={() => {
-              if (!pending && !nothingToClear) setConfirmClear((current) => !current);
-            }}
-            // Marked, not disabled: focus comes back here once the scope is cleared.
-            aria-disabled={pending || nothingToClear}
-            className={`ui-button ui-button-ghost ui-ghost-end ${ROW_BUTTON} aria-expanded:bg-surface-hover aria-expanded:text-foreground ${BUSY}`}
-          >
-            {t('settings.memory.clear')}
-          </button>
-        }
-      >
-        <SettingsGroup>
-          <ScopeSwitches
-            scope={scope}
-            repo={repo}
-            pending={pending}
-            onChange={(send) =>
-              void run(async (signal) => {
-                const next = (await send(signal)) as AgentMemoryScope;
-                memoryScope.keep(account, next, repo);
-                return next;
-              }, true)
-            }
-          />
-          <AddMemoryForm
-            id={addId}
-            pending={pending}
-            onAdd={(content) => run((signal) => addMemory(repo, content, signal))}
-          />
-        </SettingsGroup>
-        <DisclosingSlot>
-          {confirmClear ? (
-            <ClearConfirm
-              title={clearTitle}
+      <MovingRows rows={sections}>
+        <FirstSection
+          title={title}
+          headerSlot={headerSlot}
+          action={
+            <button
+              ref={clearButton}
+              type="button"
+              aria-expanded={confirmClear}
+              onClick={() => {
+                if (!pending && !nothingToClear) setConfirmClear((current) => !current);
+              }}
+              // Marked, not disabled: focus comes back here once the scope is cleared.
+              aria-disabled={pending || nothingToClear}
+              className={`ui-button ui-button-ghost ui-ghost-end ${ROW_BUTTON} aria-expanded:bg-surface-hover aria-expanded:text-foreground ${BUSY}`}
+            >
+              {t('settings.memory.clear')}
+            </button>
+          }
+        >
+          <SettingsGroup>
+            <ScopeSwitches
+              scope={scope}
+              repo={repo}
               pending={pending}
-              onConfirm={async () => {
-                if (pending || !(await run((signal) => clearMemories(repo, signal)))) return;
-                closeClear();
-              }}
-              onCancel={() => {
-                if (!pending) closeClear();
-              }}
+              onChange={(send) =>
+                void run(async (signal) => {
+                  const next = (await send(signal)) as AgentMemoryScope;
+                  memoryScope.keep(account, next, repo);
+                  return next;
+                }, true)
+              }
             />
+            <AddMemoryForm
+              id={addId}
+              pending={pending}
+              onAdd={(content) => run((signal) => addMemory(repo, content, signal))}
+            />
+          </SettingsGroup>
+          <DisclosingSlot>
+            {confirmClear ? (
+              <ClearConfirm
+                title={clearTitle}
+                pending={pending}
+                onConfirm={async () => {
+                  if (pending || !(await run((signal) => clearMemories(repo, signal)))) return;
+                  closeClear();
+                }}
+                onCancel={() => {
+                  if (!pending) closeClear();
+                }}
+              />
+            ) : null}
+          </DisclosingSlot>
+          {problem ? (
+            <ErrorText role="alert" className="mt-3 px-4 text-[13px] leading-5">
+              {t(PROBLEMS[problem])}
+            </ErrorText>
           ) : null}
-        </DisclosingSlot>
-        {problem ? (
-          <ErrorText role="alert" className="mt-3 px-4 text-[13px] leading-5">
-            {t(PROBLEMS[problem])}
-          </ErrorText>
-        ) : null}
-      </FirstSection>
+        </FirstSection>
 
-      <PendingSection memories={scope.pending ?? []} pending={pending} change={change} />
+        <PendingSection memories={scope.pending ?? []} pending={pending} change={change} />
 
-      <SettingsSection
-        title={
-          <>
-            {t('settings.memory.memories')}{' '}
-            <span className="tabular-nums">
-              {t('settings.memory.count', { count: scope.memories.length })}
-            </span>
-          </>
-        }
-      >
-        {scope.memories.length ? (
-          <SettingsGroup as="ul">
+        <SettingsSection
+          title={
+            <>
+              {t('settings.memory.memories')}{' '}
+              <span className="tabular-nums">
+                {t('settings.memory.count', { count: scope.memories.length })}
+              </span>
+            </>
+          }
+        >
+          <SettingsGroup as="ul" rows={scope.memories.map((memory) => memory.id)}>
+            {scope.memories.length === 0 ? (
+              <SettingsRow as="li" description={t('settings.memory.empty')} />
+            ) : null}
             {scope.memories.map((memory, index) => (
               <MemoryRow
                 key={memory.id}
@@ -310,19 +322,15 @@ export function MemoryScopePanel({
               />
             ))}
           </SettingsGroup>
-        ) : (
-          <SettingsGroup>
-            <SettingsRow description={t('settings.memory.empty')} />
-          </SettingsGroup>
-        )}
-      </SettingsSection>
+        </SettingsSection>
 
-      <ArchivedSection
-        scope={scope}
-        pending={pending}
-        change={change}
-        onMore={() => void loadArchives()}
-      />
+        <ArchivedSection
+          scope={scope}
+          pending={pending}
+          change={change}
+          onMore={() => void loadArchives()}
+        />
+      </MovingRows>
     </div>
   );
 }
@@ -424,7 +432,7 @@ function PendingSection({
       title={t('settings.memory.pendingTitle')}
       description={t('settings.memory.pendingHint')}
     >
-      <SettingsGroup as="ul">
+      <SettingsGroup as="ul" rows={memories.map((memory) => memory.id)}>
         {memories.map((memory, index) => {
           // The next memory waiting, else the one before, else the field.
           const next = memories[index + 1] ?? memories[index - 1];
@@ -482,7 +490,7 @@ function ArchivedSection({
   return (
     <Disclosing open={open}>
       <SettingsSection>
-        <SettingsGroup as="ul">
+        <SettingsGroup as="ul" rows={open ? archived.map((memory) => memory.id) : null}>
           <li className="bg-surface">
             <button
               type="button"
@@ -512,7 +520,6 @@ function ArchivedSection({
                 as="li"
                 plain
                 disclosed
-                className="ui-enter"
                 title={<span className="whitespace-pre-wrap text-secondary">{memory.content}</span>}
               >
                 <button

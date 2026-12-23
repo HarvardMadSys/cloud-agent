@@ -27,32 +27,36 @@ const editedTo = (base_url: string): ConnectionFields => ({
 describe('a Base URL the server saves as the saved one', () => {
   // The server lowers the scheme and host and drops the default port and
   // trailing slashes (`clean_base_url`), and keeps the saved key for it.
-  it.each([
-    'https://api.example.com/custom/v1',
-    'https://api.example.com/custom/v1/',
-    'https://API.Example.COM/custom/v1',
-    'HTTPS://api.example.com/custom/v1',
-    'https://api.example.com:443/custom/v1',
-    'https://api.example.com:0443/custom/v1//',
-  ])('%s is no change: the saved key lists, and nothing is sent', (typed) => {
-    expect(sameBaseUrl(typed, saved.base_url)).toBe(true);
-    expect(keyRequired(saved, editedTo(typed))).toBe(false);
-    expect(connectionChanges(saved, editedTo(typed))).toEqual({});
-    expect(modelListSource(saved, editedTo(typed))).toEqual({
-      request: { base_url: typed, connection_id: saved.id },
-    });
+  it('is no change: the saved key lists, and nothing is sent', () => {
+    for (const typed of [
+      'https://api.example.com/custom/v1',
+      'https://api.example.com/custom/v1/',
+      'https://API.Example.COM/custom/v1',
+      'HTTPS://api.example.com/custom/v1',
+      'https://api.example.com:443/custom/v1',
+      'https://api.example.com:0443/custom/v1//',
+    ]) {
+      expect.soft(sameBaseUrl(typed, saved.base_url), typed).toBe(true);
+      expect.soft(keyRequired(saved, editedTo(typed)), typed).toBe(false);
+      expect.soft(connectionChanges(saved, editedTo(typed)), typed).toEqual({});
+      expect.soft(modelListSource(saved, editedTo(typed)), typed).toEqual({
+        request: { base_url: typed, connection_id: saved.id },
+      });
+    }
   });
 
-  it.each([
-    'https://api.example.com/Custom/v1',
-    'https://api.example.com/custom/v1/chat',
-    'https://other.example.com/custom/v1',
-    'https://api.example.com',
-  ])('%s is a change that needs the key typed in', (typed) => {
-    expect(sameBaseUrl(typed, saved.base_url)).toBe(false);
-    expect(keyRequired(saved, editedTo(typed))).toBe(true);
-    expect(connectionChanges(saved, editedTo(typed))).toEqual({ base_url: typed });
-    expect(modelListSource(saved, editedTo(typed))).toEqual({ missing: 'newKey' });
+  it('is not the case for another path or host, which needs the key typed in', () => {
+    for (const typed of [
+      'https://api.example.com/Custom/v1',
+      'https://api.example.com/custom/v1/chat',
+      'https://other.example.com/custom/v1',
+      'https://api.example.com',
+    ]) {
+      expect.soft(sameBaseUrl(typed, saved.base_url), typed).toBe(false);
+      expect.soft(keyRequired(saved, editedTo(typed)), typed).toBe(true);
+      expect.soft(connectionChanges(saved, editedTo(typed)), typed).toEqual({ base_url: typed });
+      expect.soft(modelListSource(saved, editedTo(typed)), typed).toEqual({ missing: 'newKey' });
+    }
   });
 });
 

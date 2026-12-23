@@ -96,6 +96,8 @@ export type AdminRunFailureReason =
   | 'site_misconfigured'
   | 'sign_in_required'
   | 'sandbox_failed'
+  | 'sandbox_not_prepared'
+  | 'agent_not_started'
   | 'agent_missing'
   | 'dispatch_failed'
   | 'host_error'

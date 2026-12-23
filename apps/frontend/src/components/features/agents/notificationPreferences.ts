@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useRef } from 'react';
-import { accountSetting } from './accountFlag';
+import { accountSetting } from '@/lib/storedSetting';
 
 export interface NotificationPreferences {
   enabled: boolean;

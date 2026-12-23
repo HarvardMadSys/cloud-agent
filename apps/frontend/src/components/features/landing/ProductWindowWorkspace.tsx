@@ -80,7 +80,8 @@ function Tabs({
   }, [id, pane, first, changed]);
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
     const step = KEY_STEP[event.key];
-    if (!step) return;
+    // Alt and an arrow are the browser's Back and Forward.
+    if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     const next = PANES[step(index)].pane;
     onSelect(next);

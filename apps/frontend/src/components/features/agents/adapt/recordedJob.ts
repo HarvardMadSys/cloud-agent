@@ -1,4 +1,5 @@
 import type { AgentJobApi } from '@/lib/api/agents';
+import { promptTitle } from '@/lib/cutText';
 import { projectKey } from '@/lib/temporaryWorkspace';
 import { recordedResultUrl } from '../recordedResultUrl';
 import type { AgentJob } from '../types';
@@ -12,16 +13,12 @@ import {
 } from './jobState';
 import { toTurnResources } from './resources';
 
-export function promptTitle(job: AgentJobApi): string {
-  return job.task_prompt.split('\n')[0].slice(0, 80);
-}
-
 /** What the reader asked for, and with what. */
 function request(job: AgentJobApi) {
   const attachments = attachedFiles(job);
   const goalTurn = storedGoalTurn(job);
   return {
-    title: job.title ?? promptTitle(job),
+    title: job.title ?? promptTitle(job.task_prompt),
     prompt: job.task_prompt,
     ...(attachments ? { attachmentCount: attachments.length, attachments } : {}),
     repo: projectKey(job.repo),

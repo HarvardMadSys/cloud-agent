@@ -15,12 +15,19 @@ from tests.support.compute_resources import (
     resource,
 )
 from tests.support.follow_ups import append_follow_up
-from tests.support.sandbox_restores import covered, settled_stopped_group, state
+from tests.support.sandbox_restores import (
+    RESTORE_HOST,
+    claim_on_host,
+    covered,
+    enrol_host,
+    receipt,
+    settled_stopped_group,
+    state,
+)
 
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE, RECLAIMED_QUIET_SECONDS
 from cloud_agent.ports.errors import ConflictCode
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
@@ -34,7 +41,6 @@ def _commands(store) -> ComputeCommands:
         repository=repo,
         registry=ComputeProviderRegistry([]),
         secrets=ComputeSecretStore(repo, key="x" * 32),
-        configuration=ComputeConfiguration(),
     )
 
 
@@ -111,6 +117,43 @@ async def test_a_silent_servers_records_go_and_what_only_its_machine_held_is_los
     assert queued["state"] == "failed"
     assert "reclaimed by its provider" in queued["detail"]
     assert history == 1
+
+
+async def test_a_removed_servers_late_checkpoint_still_restores_its_chat(job_pool, job_store):
+    """Recorded after the end was observed, and still there once the server's records are gone."""
+    job, group = await settled_stopped_group(job_pool, job_store)
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    assert follow_up is not None
+    server = await _server_of_runner_a(job_pool, job_store)
+    repo = job_store.compute_resources
+    await repo.observe_allocation(
+        allocation_id=server["id"],
+        observation={"observed_state": "terminated", "scope_complete": True},
+    )
+    assert await job_store.sandbox.record_sandbox_checkpoint(
+        host="runner-a", thread_id=job["thread_id"], checkpoint=receipt(group, job)
+    )
+    ended = await repo.get_allocation(server["id"])
+    assert ended is not None
+
+    async def on_ended() -> None:
+        raise AssertionError("the provider had already confirmed the end")
+
+    kept_by = await _commands(job_store).force_remove_server(
+        server["id"], expected_revision=ended["revision"], on_ended=on_ended
+    )
+
+    assert kept_by is None
+    assert await repo.get_allocation(server["id"]) is None
+    assert await job_store.host_pool.get_host(host="runner-a") is None
+    assert (await state(job_pool, group["sandbox_id"]))["state"] == "cold"
+    await enrol_host(job_store, "runner-c", RESTORE_HOST)
+    claim = await claim_on_host(job_store, "runner-c", RESTORE_HOST)
+    assert claim is not None and claim["id"] == follow_up["id"]
+    restoring = await state(job_pool, group["sandbox_id"])
+    assert (restoring["state"], restoring["host"]) == ("restoring", "runner-c")
 
 
 @pytest.mark.parametrize("state", ["pending", "blocked"])

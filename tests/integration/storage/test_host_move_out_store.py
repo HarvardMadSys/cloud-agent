@@ -9,9 +9,12 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from tests.support.admin_sandboxes import seed
 from tests.support.agent_jobs import create_job as _create_job
+from tests.support.compute_resources import autoscaling_slot_member
 from tests.support.db import settle_task as _settle, waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
+from tests.support.sandbox_checkpoints import checkpoint
 from tests.support.sandbox_restores import (
     ARCHIVE_HOST as _ARCHIVE_HOST,
     RESTORE_HOST as _RESTORE_HOST,
@@ -28,6 +31,7 @@ from tests.support.sandbox_restores import (
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
 from cloud_agent.domain.host_pool import SILENT_HOST_HANDOVER_SECONDS
+from cloud_agent.ports.errors import StorageConflict
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.settings import number_setting
 from cloud_agent.workers import sandbox_deletion
@@ -605,6 +609,113 @@ async def test_a_reclaimed_machines_covered_group_moves_instead_of_being_lost(
     assert (await _state(job_pool))["state"] == "cold"
 
 
+async def _ended_before_its_checkpoint(pool, store: Storage) -> tuple[dict, dict]:
+    """A stopped group whose machine was observed gone before its checkpoint was recorded."""
+    job, group = await _settled_stopped_group(pool, store)
+    await _on_machine(pool, "ended")
+    await store.compute_resources.observe_allocation(
+        allocation_id="ended", observation={"observed_state": "terminated"}
+    )
+    assert (await _state(pool))["state"] == "stopped"
+    return job, group
+
+
+@pytest.mark.parametrize("silent_minutes", [0, 20])
+async def test_a_checkpoint_recorded_after_its_machines_end_still_moves_the_group(
+    job_pool, job_store: Storage, silent_minutes
+):
+    job, group = await _ended_before_its_checkpoint(job_pool, job_store)
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    assert follow_up is not None
+    assert await job_store.sandbox.record_sandbox_checkpoint(
+        host="runner-a", thread_id=job["thread_id"], checkpoint=_receipt(group, job)
+    )
+    await _silent(job_pool, minutes=silent_minutes)
+
+    lost = await job_store.compute_resources.lose_reclaimed_groups(
+        allocation_id="ended", quiet_seconds=600
+    )
+
+    assert lost == []
+    assert (await _state(job_pool))["state"] == "cold"
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
+    assert claim is not None and claim["id"] == follow_up["id"]
+    assert claim["thread_sandbox"]["state"] == "restoring"
+    assert claim["thread_sandbox"]["host"] == "runner-c"
+
+
+async def test_a_checkpoint_committed_while_the_pass_waits_for_its_group_still_moves_it(
+    job_pool, job_store: Storage
+):
+    await _covered(job_pool, job_store)
+    await _on_machine(job_pool, "ended", observed_state="terminated")
+    await _silent(job_pool)
+    async with job_pool.acquire() as conn:
+        recorded = await conn.fetchval("SELECT to_jsonb(c) FROM agent_sandbox_checkpoints c")
+        await conn.execute("UPDATE agent_sandboxes SET restore_checkpoint_id = NULL")
+        await conn.execute("DELETE FROM agent_sandbox_checkpoints")
+    giving_up = None
+    async with job_pool.acquire() as recorder:
+        try:
+            async with recorder.transaction():
+                # As ``record_sandbox_checkpoint`` writes them: the group is locked first.
+                await recorder.execute("SELECT id FROM agent_sandboxes FOR UPDATE")
+                await recorder.execute(
+                    "INSERT INTO agent_sandbox_checkpoints SELECT * FROM "
+                    "jsonb_populate_record(NULL::agent_sandbox_checkpoints, $1::jsonb)",
+                    recorded,
+                )
+                await recorder.execute(
+                    "UPDATE agent_sandboxes SET restore_checkpoint_id = $1", "c" * 32
+                )
+                giving_up = asyncio.create_task(
+                    job_store.compute_resources.lose_reclaimed_groups(
+                        allocation_id="ended", quiet_seconds=600
+                    )
+                )
+                await _waiting_on(job_pool, await recorder.fetchval("SELECT pg_backend_pid()"))
+            assert await asyncio.wait_for(giving_up, timeout=10) == []
+        finally:
+            await _settle(giving_up)
+
+    assert (await _state(job_pool))["state"] == "cold"
+
+
+async def test_a_turn_still_running_keeps_a_covered_group_on_its_ended_machine(
+    job_pool, job_store: Storage
+):
+    """The Host may have claimed it before the end: the attempt reaper goes first."""
+    job, _ = await _covered(job_pool, job_store)
+    await _on_machine(job_pool, "ended", observed_state="terminated")
+    await _silent(job_pool)
+    repo = job_store.compute_resources
+    for turn, group in (("running", "stopped"), ("succeeded", "cold")):
+        async with job_pool.acquire() as conn:
+            await conn.execute("UPDATE agent_jobs SET state = $2 WHERE id = $1", job["id"], turn)
+        assert await repo.lose_reclaimed_groups(allocation_id="ended", quiet_seconds=600) == []
+        assert (await _state(job_pool))["state"] == group
+
+
+async def test_a_checkpoint_that_misses_the_last_turn_does_not_save_a_reclaimed_group(
+    job_pool, job_store: Storage
+):
+    job, group = await _ended_before_its_checkpoint(job_pool, job_store)
+    receipt = _receipt(group, job)
+    receipt["members"][0]["last_settled_job_id"] = "an-earlier-turn"
+    assert await job_store.sandbox.record_sandbox_checkpoint(
+        host="runner-a", thread_id=job["thread_id"], checkpoint=receipt
+    )
+    await _silent(job_pool)
+
+    assert await job_store.compute_resources.lose_reclaimed_groups(
+        allocation_id="ended", quiet_seconds=600
+    ) == [group["sandbox_id"]]
+    assert (await _state(job_pool))["state"] == "lost"
+
+
 async def test_a_claim_of_a_reclaimed_machines_group_wins_over_giving_it_up(
     job_pool, job_store: Storage
 ):
@@ -995,3 +1106,67 @@ async def test_queue_health_lets_any_restore_host_take_a_removed_hosts_cold_grou
 
     await _host(job_store, "runner-c", _RESTORE_HOST)
     assert await _queue(job_store) == (1, 0)
+
+
+@pytest.mark.parametrize("handed_over", [True, False])
+async def test_a_handed_over_group_no_longer_holds_its_last_host(
+    job_pool, job_store: Storage, handed_over: bool
+):
+    """A move-out called off leaves the Host in the pool, with only the name of the group."""
+    pool_repo = job_store.compute_resources
+    allocation_id, _ = await autoscaling_slot_member(
+        job_pool, job_store, job_store.host_pool, name="left"
+    )
+    await seed(job_pool, job_store, "asbx_left", state="stopped", host="left")
+    receipt = checkpoint("asbx_left")
+    await job_pool.execute(
+        """INSERT INTO agent_sandbox_checkpoints
+           (id,sandbox_id,generation,host,container_id,base_image,runtime_id,object_key,sha256,
+            size_bytes,new_layer_bytes,layer_count,format_version,captured_at)
+           VALUES ($1,'asbx_left',1,'left',$2,$3,'claude-code',$4,$5,1,1,1,1,NOW())""",
+        receipt["checkpoint_id"],
+        receipt["container_id"],
+        receipt["base_image"],
+        receipt["object_key"],
+        receipt["sha256"],
+    )
+    if handed_over:
+        await job_pool.execute(
+            "UPDATE agent_sandboxes SET state='cold',restore_checkpoint_id=$1 WHERE id='asbx_left'",
+            receipt["checkpoint_id"],
+        )
+    await job_pool.execute("UPDATE agent_cloudlab_autoscaling_policy SET scale_down_enabled=TRUE")
+
+    observation = await job_store.host_pool.autoscaling_observation(expected_deployment_sha="")
+    allocation = await pool_repo.get_allocation(allocation_id)
+    inventory = await pool_repo.server_inventory()
+    held = 0 if handed_over else 1
+    assert [
+        host["retained_groups"]
+        for hosts in (
+            observation["hosts"],
+            allocation["hosts"],
+            inventory["hosts"],
+            inventory["allocations"][0]["hosts"],
+        )
+        for host in hosts
+    ] == [held] * 4
+    _, _, _, owners = await job_store.host_pool.deployment_runner_pool()
+    assert owners == (set() if handed_over else {"left"})
+
+    retire = pool_repo.queue_autoscale_retire(
+        expected_revision=0,
+        expected_generation=0,
+        allocation_id=allocation_id,
+        request_id="scale-down",
+        fingerprint="scale-down",
+        parameters={"allocation_id": allocation_id},
+        requested_by="system:cloudlab-autoscaler",
+        decision={"action": "scale_down_idle", "allocation_id": allocation_id},
+        cooldown_seconds=60,
+    )
+    if handed_over:
+        assert (await retire)["operation"]["kind"] == "retire"
+    else:
+        with pytest.raises(StorageConflict, match="autoscaling_member_not_idle"):
+            await retire

@@ -247,12 +247,12 @@ msgstr ""
 
 #: ../developer/disaster-recovery.md:90
 msgid ""
-"Stop the main API and MCP listener, which also stops compute "
-"reconciliation and background writers. Stop the retained sandbox "
+"Stop the main API and the MCP, model and GitHub relays, which also stops "
+"compute reconciliation and background writers. Stop the retained sandbox "
 "containers and each host stack, then `docker.socket`, Docker and "
 "containerd. No source host may write while its set is captured."
 msgstr ""
-"停止主 API 和 MCP 监听进程，这也会停止计算资源对账和后台写入。停止保留的沙箱容器和每台主机上的服务，然后停止 "
+"停止主 API 以及 MCP、模型和 GitHub 中继，这也会停止计算资源对账和后台写入。停止保留的沙箱容器和每台主机上的服务，然后停止 "
 "`docker.socket`、Docker 和 containerd。采集恢复集期间，任何源主机都不得写入。"
 
 #: ../developer/disaster-recovery.md:94
@@ -279,14 +279,15 @@ msgstr ""
 
 #: ../developer/disaster-recovery.md:114
 msgid ""
-"Start the daemons and both listeners, then the host stacks, and run the "
-"host checks; their live probes need the API and MCP listener. Verify "
+"Start the daemons, the API and the relays, then the host stacks, and run "
+"the host checks; their live probes need the API and the MCP relay. Verify "
 "identity, sandbox manager access and readiness, restore only the drain "
 "states you changed, and reopen admissions. A failed backup never "
 "justifies deleting or replacing the source state."
 msgstr ""
-"启动守护进程和两个监听进程，再启动各主机上的服务，运行主机检查；这些检查的实时探测需要 API 和 MCP 监听进程。确认身份、sandbox "
-"manager 访问和就绪状态，只恢复你改过的排空状态，然后重新开放准入。备份失败绝不能成为删除或替换源状态的理由。"
+"启动守护进程、API 和各个中继，再启动各主机上的服务，运行主机检查；这些检查的实时探测需要 API 和 MCP "
+"中继。确认身份、sandbox manager "
+"访问和就绪状态，只恢复你改过的排空状态，然后重新开放准入。备份失败绝不能成为删除或替换源状态的理由。"
 
 #: ../developer/disaster-recovery.md:120
 msgid ""

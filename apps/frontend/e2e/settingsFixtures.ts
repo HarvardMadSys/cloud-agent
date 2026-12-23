@@ -3,7 +3,7 @@
 
 import { type Page } from '@playwright/test';
 import { chatOnly, connectionList, connectionView } from './modelConnectionFixtures';
-import { BUSY_ACCOUNT } from './usageSettingsFixtures';
+import { BUSY_ACCOUNT } from './usageFixtures';
 
 const environment = {
   id: 'env-1',
@@ -175,7 +175,6 @@ export const SETTINGS_TABS = [
   { name: 'Account', path: '/settings/account', answered: 'fixture-login' },
   { name: 'Models', path: '/settings/models', answered: 'Fixture connection' },
   { name: 'Memory', path: '/settings/memory', answered: 'Remembered for the user.' },
-  { name: 'Usage', path: '/settings/usage', answered: 'Compare the two samplers' },
   { name: 'Plugins & MCPs', path: '/settings/plugins', answered: 'Fixture tools' },
   { name: 'Integrations', path: '/settings/integrations', answered: 'fixture-owner' },
   { name: 'SSH connections', path: '/settings/ssh-connections', answered: 'fixture-server' },

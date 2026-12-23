@@ -10,6 +10,7 @@ import {
 import { CloseIcon, FolderIcon, PlusIcon, TerminalIcon } from '@/components/ui/icons';
 import { useChangeCount } from './changeCount';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
+import { moveBetweenTabs } from '@/components/ui/choiceItems';
 
 function FullScreenButton({ fullScreen, onToggle }: { fullScreen: boolean; onToggle: () => void }) {
   const t = useT();
@@ -133,9 +134,10 @@ export function WorkspaceTabBar({
           aria-label={t('workspaceTabs.views')}
           role="tablist"
           ref={rule.strip}
+          onKeyDown={(event) => moveBetweenTabs(event)}
           className={`flex min-w-0 flex-1 gap-1 overflow-x-auto ${SLIDING_STRIP}`}
         >
-          {tabs.map((tab, index) => (
+          {tabs.map((tab) => (
             <div
               key={tab.key}
               data-side-chat-id={tab.chat?.id}
@@ -149,23 +151,6 @@ export function WorkspaceTabBar({
                 aria-selected={selected === tab.key}
                 tabIndex={selected === tab.key ? 0 : -1}
                 onClick={() => onSelect(tab.key)}
-                onKeyDown={(event) => {
-                  const target =
-                    event.key === 'ArrowRight'
-                      ? (index + 1) % tabs.length
-                      : event.key === 'ArrowLeft'
-                        ? (index + tabs.length - 1) % tabs.length
-                        : event.key === 'Home'
-                          ? 0
-                          : event.key === 'End'
-                            ? tabs.length - 1
-                            : null;
-                  if (target !== null) {
-                    event.preventDefault();
-                    onSelect(tabs[target].key);
-                    setFocusTab(tabs[target].key);
-                  }
-                }}
                 // Names the tab while a narrow bar shows only its icon.
                 title={tab.fixed ? tab.label : undefined}
                 className={`ui-tab relative inline-flex min-h-11 items-center py-3 group-data-[sliding]/strip:aria-selected:border-b-transparent ${tab.fixed ? 'agent-workspace-tab' : 'pl-3 pr-1'}`}

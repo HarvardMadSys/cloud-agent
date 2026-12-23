@@ -142,7 +142,7 @@ export function TimingStats({
   if (!timing || timing.active_ms <= 0) {
     return (
       <DashCard title={t('dashboard.timing.title')} notes={notes}>
-        <p className="text-xs text-secondary">
+        <p className="text-[13px] text-secondary">
           {t(loading ? 'context.loading' : 'dashboard.timing.empty')}
         </p>
       </DashCard>
@@ -182,7 +182,7 @@ export function TimingStats({
           label={t('dashboard.timing.title')}
         />
         <TimingStrip timing={timing} hover={hover} onHover={setHover} />
-        <p className="mt-1 text-[12px] tabular-nums text-muted">
+        <p className="mt-2 text-[12px] leading-5 tabular-nums text-secondary">
           {t('dashboard.timing.counts', {
             executions: counted(
               timing.executions,
@@ -227,10 +227,10 @@ function TimingStrip({
   // No mark at the end: the strip's length is the recorded spans, not Elapsed.
   const ticks = [0, 0.25, 0.5, 0.75];
   return (
-    <div className="mt-3" role="img" aria-label={t('dashboard.timing.strip')}>
+    <div className="mt-4" role="img" aria-label={t('dashboard.timing.strip')}>
       <div className="relative">
         <div
-          className="relative h-1.5 w-full overflow-hidden rounded-full bg-surface-hover"
+          className="relative h-2.5 w-full overflow-hidden rounded bg-surface-hover"
           onMouseMove={(event) => {
             const rect = event.currentTarget.getBoundingClientRect();
             if (rect.width <= 0) return;
@@ -257,7 +257,7 @@ function TimingStrip({
             model.bands.map((item, index) => (
               <div
                 key={index}
-                className={`absolute inset-y-0 ${TIMING_SWATCH[item.kind].bg} ${
+                className={`absolute inset-y-0 transition-opacity ${TIMING_SWATCH[item.kind].bg} ${
                   hovered && hovered !== item.kind ? 'opacity-25' : ''
                 }`}
                 style={{ left: `${item.leftPct}%`, width: `${item.widthPct}%` }}

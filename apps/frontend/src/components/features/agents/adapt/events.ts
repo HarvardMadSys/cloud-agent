@@ -236,6 +236,17 @@ function attemptSupersededRow({ sourceEventId }: RowSource): AgentEvent {
   return { kind: 'lifecycle', text: 'attempt_superseded', sourceEventId };
 }
 
+/**
+ * Whether a run's `started` record says that the platform added the conversation's goal to its
+ * prompt, and with it the request to end with a report (`prompt_injections.py`). Undefined for any
+ * other record.
+ */
+export function startedUnderGoal({ event_type, payload }: AgentJobEventApi): boolean | undefined {
+  if (event_type !== 'lifecycle' || payload?.phase !== 'started') return undefined;
+  const added = payload.context_injections;
+  return Array.isArray(added) && added.some((one) => asRecord(one).producer === 'goal');
+}
+
 function lifecycleRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent | null {
   // A subagent finishing its own turn is not this conversation's milestone.
   if (owner) return null;
@@ -291,17 +302,11 @@ const LIFECYCLE_LABELS: Record<string, string> = {
   checked_out: 'Repository ready',
   workspace_reused: 'Reusing this task\u2019s workspace',
   workspace_created: 'Empty workspace ready',
-  context_restored: 'Previous work restored',
   setup: 'Installing project dependencies',
   workspace_preparing: 'Preparing workspace',
   workspace_ready: 'Workspace ready',
-  workspace_finalizing: 'Saving workspace changes',
   compact_boundary: 'Context compacted to keep going',
   result: 'Agent finished',
-  publishing: 'Opening draft pull request',
-  published: 'Draft pull request ready',
-  shared_snapshot_publishing: 'Opening draft pull request',
-  shared_snapshot_published: 'Draft pull request ready',
   cancelled_by_owner: 'Stopped by you',
 };
 

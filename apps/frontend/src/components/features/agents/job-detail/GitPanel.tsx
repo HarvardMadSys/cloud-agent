@@ -1,24 +1,26 @@
 'use client';
 
-import { useT } from '@/components/providers';
+import { useLocale, useT } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentDiffFile, AgentJob } from '../types';
 import { ChangedFilePreview } from '../workspace/ChangedFilePreview';
 import { DiffFileFacts } from '../workspace/DiffFileFacts';
-import { useChangeCount } from '../workspace/changeCount';
+import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
 import { diffDisplay } from '../workspace/diffDisplay';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { knownTooLarge, loadWorkspaceGit } from '../workspace/workspaceGitCache';
+import { fullViewFiles } from '../workspace/workspaceGitMetadata';
 import { ChangedFilesStack, LineCounts } from './ChangedFilesStack';
 import {
   GitReadChip,
   GitReadNotice,
   NoChanges,
   gitReadFailure,
+  type GitRead,
   type GitReadFailure,
 } from './GitReadState';
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
@@ -47,7 +49,8 @@ const diffHeight = (file: AgentDiffFile) =>
 const PREVIEW_HEIGHT = 'min(28rem, 60vh)';
 
 function DiffLinesView({ file }: { file: AgentDiffFile }) {
-  const t = useT();
+  const { locale, t } = useLocale();
+  const lang = LOCALE_HTML_LANG[locale];
   const region = useRef<HTMLPreElement>(null);
   const { lines, facts } = diffDisplay(file);
   // Rows the owner has asked to see. A new diff of the file starts again from its first rows.
@@ -57,7 +60,7 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
   const shown = lines.slice(0, current ? drawn.rows : MAX_DIFF_LINES);
   const remaining = lines.length - shown.length;
   const rest = t(remaining === 1 ? 'gitPanel.showRest.one' : 'gitPanel.showRest.other', {
-    count: remaining.toLocaleString(),
+    count: remaining.toLocaleString(lang),
   });
   return (
     <>
@@ -83,8 +86,8 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-[12px] text-secondary">
           <p>
             {t('gitPanel.diffLimited', {
-              shown: shown.length.toLocaleString(),
-              total: lines.length.toLocaleString(),
+              shown: shown.length.toLocaleString(lang),
+              total: lines.length.toLocaleString(lang),
             })}
           </p>
           <button
@@ -97,7 +100,7 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
             className="ui-button ui-button-secondary ui-button-compact"
           >
             {remaining > MAX_DIFF_LINES
-              ? t('gitPanel.showMore', { count: MAX_DIFF_LINES.toLocaleString() })
+              ? t('gitPanel.showMore', { count: MAX_DIFF_LINES.toLocaleString(lang) })
               : rest}
           </button>
         </div>
@@ -147,8 +150,25 @@ function GitHeading({
   );
 }
 
+/** The number of files the panel lists or, while it has read none, what the page's badge says. */
+function useFileCount(
+  files: AgentDiffFile[],
+  {
+    live,
+    loading,
+    changeCount = 'jobPage.changesUncounted',
+  }: Pick<GitRead, 'live' | 'loading'> & { changeCount?: ShownChangeCount },
+): string {
+  const t = useT();
+  const count = live?.available || files.length ? files.length : changeCount;
+  const { title } = useChangeCount(typeof count === 'number' ? count : 0);
+  if (typeof count === 'number') return title;
+  return t(loading ? 'jobPage.countingChanges' : count);
+}
+
 export function GitPanel({
   job,
+  changeCount,
   active,
   onReview,
   onWatchPr,
@@ -172,6 +192,8 @@ export function GitPanel({
     | 'workspaceGitAvailable'
     | 'workspaceGitTooLarge'
   >;
+  /** The changed files as the page counts them. */
+  changeCount?: ShownChangeCount;
   active: boolean;
   onReview?: () => void;
   onWatchPr?: () => void;
@@ -204,7 +226,9 @@ export function GitPanel({
   );
   useEffect(() => {
     if (!active || job.workspaceGitMetadataPending) return undefined;
-    if (job.workspaceGitAvailable === false) {
+    const refresh = refreshKey > appliedRefresh.current;
+    if (refresh) appliedRefresh.current = refreshKey;
+    if (!refresh && job.workspaceGitAvailable === false) {
       setLive({
         available: false,
         revision: job.workspaceGitRevision,
@@ -219,8 +243,6 @@ export function GitPanel({
       return undefined;
     }
     let cancelled = false;
-    const refresh = refreshKey > appliedRefresh.current;
-    if (refresh) appliedRefresh.current = refreshKey;
     if (!refresh && knownTooLarge(gitTarget)) {
       setLive(null);
       setLoading(false);
@@ -257,7 +279,7 @@ export function GitPanel({
   ]);
 
   const files = useMemo(
-    () => (live?.available ? toDiffFileDetails(live.patch) : (job.diffFileDetails ?? [])),
+    () => (live?.available ? fullViewFiles(live) : (job.diffFileDetails ?? [])),
     [job.diffFileDetails, live],
   );
   // The file the stack brings into view next.
@@ -272,7 +294,7 @@ export function GitPanel({
   );
 
   const read = { live, loading, failure: error };
-  const changedFiles = useChangeCount(files.length).title;
+  const changedFiles = useFileCount(files, { live, loading, changeCount });
 
   return (
     <div className="agent-git-workspace min-w-0 space-y-4" aria-label={t('gitPanel.region')}>

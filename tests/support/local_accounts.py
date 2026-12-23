@@ -15,8 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import pytest
-from tests.support.db import db_config, reset_agent_tables
-from tests.support.migrations import apply_migrations
+from tests.support.db import db_config, migrate_to_head, reset_agent_tables
 
 from cloud_agent.accounts import tokens
 from cloud_agent.accounts.passwords import hash_password
@@ -36,7 +35,7 @@ async def open_pool(max_size: int = 8) -> asyncpg.Pool:
     except Exception as exc:  # pragma: no cover - the tier's precondition
         pytest.fail(f"PostgreSQL is required for the dbtest tier: {exc}")
     try:
-        apply_migrations(config)
+        await migrate_to_head(pool, config)
         async with pool.acquire() as conn:
             await reset_agent_tables(conn)
     except BaseException:

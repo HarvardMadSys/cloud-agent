@@ -10,6 +10,12 @@ import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { NEUTRAL_SITE_CONFIG, type SiteBranding } from '@/config/site';
 import { announceProfileSaved } from '@/lib/api/profileEvents';
+import {
+  getContextInsights,
+  getOwnerContainers,
+  getOwnerResources,
+  getOwnerTokens,
+} from '@/lib/api/ownerUsage';
 import { getUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
@@ -41,6 +47,13 @@ vi.mock('react-hot-toast', () => ({ default: { error: vi.fn() } }));
 
 vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn() }));
 
+vi.mock('@/lib/api/ownerUsage', () => ({
+  getContextInsights: vi.fn(),
+  getOwnerContainers: vi.fn(),
+  getOwnerResources: vi.fn(),
+  getOwnerTokens: vi.fn(),
+}));
+
 vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
   return {
@@ -69,6 +82,8 @@ beforeEach(() => {
   logout.mockReset();
   vi.mocked(toast.error).mockReset();
   vi.mocked(getUserProfile).mockReset().mockResolvedValue(PROFILE);
+  for (const read of [getContextInsights, getOwnerContainers, getOwnerResources, getOwnerTokens])
+    vi.mocked(read).mockReset().mockRejectedValue(new Error('Not part of this test'));
   vi.stubGlobal(
     'matchMedia',
     vi.fn((media: string) => ({
@@ -82,6 +97,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.documentElement.classList.remove(DARK_CLASS);
   document.documentElement.lang = 'en';
@@ -321,6 +337,36 @@ describe('account menu', () => {
     ).toBeInTheDocument();
   });
 
+  it('places a submenu again in a window narrowed beside it, and measures it off screen each time it opens', async () => {
+    vi.stubGlobal('innerWidth', 1200);
+    vi.stubGlobal('innerHeight', 800);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(216);
+    renderMenu();
+    const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
+    trigger.getBoundingClientRect = () => new DOMRect(0, 740, 288, 40);
+    const menu = await openMenu();
+    menu.getBoundingClientRect = () =>
+      new DOMRect(parseFloat(menu.style.left), parseFloat(menu.style.top), 248, 300);
+    expect(submenu('Appearance')).toHaveStyle({ left: '272px' });
+
+    vi.stubGlobal('innerWidth', 400);
+    fireEvent(window, new Event('resize'));
+    expect(menu).toHaveStyle({ left: '20px' });
+    // 400 - 216 - 8: it covers part of the menu, and ends at the margin.
+    expect(screen.getByRole('menu', { name: 'Appearance' })).toHaveStyle({ left: '176px' });
+
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    const measuredAt: string[] = [];
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.getAttribute('aria-label') === 'Language') measuredAt.push(this.style.left);
+      return 216;
+    });
+    expect(submenu('Language')).toHaveStyle({ left: '176px' });
+    expect(measuredAt[0]).toBe('-9999px');
+  });
+
   it('opens on whole pixels from a trigger on a fraction of one', async () => {
     vi.stubGlobal('innerWidth', 1200);
     vi.stubGlobal('innerHeight', 800);
@@ -328,11 +374,12 @@ describe('account menu', () => {
     const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
     trigger.getBoundingClientRect = () =>
       ({ left: 0, right: 305, width: 305, top: 435.18, bottom: 475.18, height: 40 }) as DOMRect;
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(300);
     fireEvent.click(trigger);
-    // (305 - 248) / 2 and 435.18 - 6; jsdom gives the menu no height.
+    // (305 - 248) / 2 and 435.18 - 6 - 300.
     expect(screen.getByRole('menu', { name: 'Account menu' })).toHaveStyle({
       left: '29px',
-      top: '429px',
+      top: '129px',
     });
   });
 
@@ -417,6 +464,52 @@ describe('account menu', () => {
     expect(document.activeElement).toBe(settings);
   });
 
+  it('closes on Escape wherever focus is, a submenu first, and claims the key', async () => {
+    const page = vi.fn();
+    renderMenu();
+    const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
+    window.addEventListener('keydown', page);
+    await openMenu();
+    submenu('Appearance');
+    act(() => (document.activeElement as HTMLElement).blur());
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Appearance' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Appearance' })).toHaveFocus();
+    act(() => (document.activeElement as HTMLElement).blur());
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    window.removeEventListener('keydown', page);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(page).not.toHaveBeenCalled();
+  });
+
+  it('stays open while the page behind it scrolls, and closes when focus goes elsewhere', async () => {
+    renderMenu();
+    render(<button type="button">Elsewhere</button>);
+    const menu = await openMenu();
+    fireEvent.scroll(document.createElement('div'));
+    fireEvent.scroll(window);
+    fireEvent.scroll(menu);
+    expect(menu).toBeInTheDocument();
+    act(() => screen.getByRole('button', { name: 'Elsewhere' }).focus());
+    expect(menu).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
+  });
+
+  it('goes on from its button on Tab, from the menu and from a submenu', async () => {
+    renderMenu();
+    const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
+    await openMenu();
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    await openMenu();
+    submenu('Language');
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it('closes on a click outside', async () => {
     renderMenu();
     await openMenu();
@@ -470,14 +563,58 @@ describe('account menu sign-out', () => {
     const item = (menu: HTMLElement, name: string) =>
       within(menu).queryByRole('menuitem', { name });
 
-    it('offers Admin to an administrator, after My settings', async () => {
+    it('offers Usage to an account that may use agents, after My settings', async () => {
+      auth.user = {
+        id: 'ada',
+        agent_access: { allowed: true, permissions: ['agent.use'] },
+      };
+      renderMenu();
+      const menu = await openMenu();
+      const items = within(menu)
+        .getAllByRole('menuitem')
+        .map((entry) => entry.textContent);
+      expect(items.slice(0, 3)).toEqual(['My settings', 'Usage', 'Appearance']);
+      expect(item(menu, 'Usage')).toHaveAttribute('href', '/usage');
+
+      fireEvent.click(item(menu, 'Usage')!);
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('reads what Usage opens on as the menu opens, once, and not its heaviest read', async () => {
+      const first = [getOwnerContainers, getOwnerTokens, getOwnerResources].map((read) =>
+        vi.mocked(read as () => Promise<object>).mockResolvedValue({}),
+      );
+      auth.user = {
+        id: 'reads-ahead',
+        agent_access: { allowed: true, permissions: ['agent.use'] },
+      };
+      renderMenu();
+      const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
+      expect(getOwnerContainers).not.toHaveBeenCalled();
+      for (let opened = 0; opened < 2; opened += 1) {
+        fireEvent.click(trigger);
+        await waitFor(() => first.forEach((read) => expect(read).toHaveBeenCalledOnce()));
+        await act(async () => fireEvent.click(trigger));
+      }
+      expect(getContextInsights).not.toHaveBeenCalled();
+    });
+
+    it('offers no Usage, and reads none, for an account that may not use agents', async () => {
+      auth.user = { id: 'waiting', agent_access: { allowed: false, permissions: [] } };
+      renderMenu();
+      expect(item(await openMenu(), 'Usage')).not.toBeInTheDocument();
+      await act(async () => undefined);
+      expect(getOwnerContainers).not.toHaveBeenCalled();
+    });
+
+    it('offers Admin to an administrator, after Usage', async () => {
       auth.user = { id: 'ada', agent_access: admin };
       renderMenu();
       const menu = await openMenu();
       const items = within(menu)
         .getAllByRole('menuitem')
         .map((entry) => entry.textContent);
-      expect(items.slice(0, 2)).toEqual(['My settings', 'Admin']);
+      expect(items.slice(0, 3)).toEqual(['My settings', 'Usage', 'Admin']);
       expect(item(menu, 'Admin')).toHaveAttribute('href', '/admin');
       expect(item(menu, 'Admin')).not.toHaveAttribute('aria-current');
       expect(item(menu, 'Admin')).not.toHaveAttribute('target');
@@ -498,23 +635,22 @@ describe('account menu sign-out', () => {
     });
 
     it.each([
-      ['/', null, null],
-      ['/job-1', null, null],
-      ['/admin', 'page', null],
-      ['/admin/runs/job-1', 'true', null],
-      ['/admin/users', 'true', null],
-      ['/administrator', null, null],
-      ['/settings/my-settings', null, 'page'],
-      ['/settings/plugins', null, 'page'],
+      ['/', null, null, null],
+      ['/admin', 'page', null, null],
+      ['/admin/runs/job-1', 'true', null, null],
+      ['/administrator', null, null, null],
+      ['/settings/my-settings', null, 'page', null],
+      ['/usage', null, null, 'page'],
     ])(
-      'marks the current area on %s: Admin %s, My settings %s',
-      async (route, onAdmin, onSettings) => {
+      'marks the current area on %s: Admin %s, My settings %s, Usage %s',
+      async (route, onAdmin, onSettings, onUsage) => {
         auth.user = { id: 'ada', agent_access: admin };
         pathname = route;
         renderMenu();
         const menu = await openMenu();
         expect(item(menu, 'Admin')?.getAttribute('aria-current') ?? null).toBe(onAdmin);
         expect(item(menu, 'My settings')?.getAttribute('aria-current') ?? null).toBe(onSettings);
+        expect(item(menu, 'Usage')?.getAttribute('aria-current') ?? null).toBe(onUsage);
         expect(item(menu, 'Admin')?.classList.contains('font-medium')).toBe(onAdmin !== null);
       },
     );

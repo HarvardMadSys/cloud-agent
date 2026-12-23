@@ -49,44 +49,19 @@ def test_every_route_is_the_relay_or_liveness(mcp_paths: set[str]) -> None:
     )
 
 
-def test_the_control_planes_own_routes_are_absent(
-    mcp_paths: set[str], control_plane_paths: set[str]
-) -> None:
-    """Derived from the real route table, so a new router cannot slip past."""
-    trusted = {
-        path
-        for path in control_plane_paths
-        if not path.startswith(_MCP_PREFIX) and path not in _ALWAYS
-    }
-    assert trusted, "sanity: the control plane should have routes of its own"
-    assert "/healthz" in control_plane_paths, "built for contract tests though not published"
-    leaked = sorted(trusted & mcp_paths)
-    assert not leaked, f"reachable from a sandbox: {leaked}"
-
-
-def test_the_control_plane_serves_no_tool_route(control_plane_paths: set[str]) -> None:
-    """The relay lives on the MCP listener alone, never behind the public edge."""
-    assert _MCP_PREFIX not in control_plane_paths
-
-
-@pytest.mark.parametrize("method", ["POST"])
 @pytest.mark.parametrize("path", [_MCP_PREFIX, _MCP_PREFIX + "/docs"])
-def test_a_tool_call_on_the_control_plane_finds_no_route(
-    control_plane: Any, method: str, path: str
-) -> None:
-    """Asked over HTTP, not read from the schema."""
+def test_a_tool_call_on_the_control_plane_finds_no_route(control_plane: Any, path: str) -> None:
+    """The relay lives on the MCP listener alone, never behind the public edge."""
     from fastapi.testclient import TestClient
 
-    response = TestClient(control_plane).request(
-        method, path, json={} if method == "POST" else None
-    )
-    assert response.status_code == 404, (method, path, response.status_code)
+    response = TestClient(control_plane).post(path, json={})
+    assert response.status_code == 404, (path, response.status_code)
 
 
 def test_the_owner_facing_mcp_surface_stays_on_the_control_plane(
     control_plane_paths: set[str],
 ) -> None:
-    """Moving the relay must not take connections, OAuth or approvals with it."""
+    """Moving the relay must not take connections or OAuth with it."""
     from fastapi import FastAPI
 
     from cloud_agent.api import mcp_connections
@@ -100,7 +75,7 @@ def test_the_owner_facing_mcp_surface_stays_on_the_control_plane(
 
 
 def test_connection_management_is_not_reachable_from_a_sandbox(mcp_paths: set[str]) -> None:
-    """Adding a connection or approving a call is owner work, not sandbox work."""
+    """Adding a connection or changing a selection is owner work, not sandbox work."""
     prefix = _MCP_PREFIX + "/"
     management = sorted(path for path in mcp_paths if path.startswith(prefix))
     assert not management, f"the sandbox listener serves management routes: {management}"
@@ -157,25 +132,24 @@ def test_the_relay_listener_runs_no_background_work(monkeypatch: pytest.MonkeyPa
 _DOCS_PATHS = ("/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect")
 
 
-@pytest.mark.parametrize("path", _DOCS_PATHS)
-@pytest.mark.parametrize("enabled", ["true"])
-def test_the_mcp_listener_never_publishes_api_docs(monkeypatch, path: str, enabled) -> None:
+def test_the_mcp_listener_never_publishes_api_docs(monkeypatch) -> None:
     """A sandbox's listener describes nothing, even where a developer turned docs on."""
     from fastapi.testclient import TestClient
 
-    monkeypatch.setenv("AGENT_API_DOCS", enabled)
-    assert TestClient(create_mcp_app()).get(path).status_code == 404
+    monkeypatch.setenv("AGENT_API_DOCS", "true")
+    client = TestClient(create_mcp_app())
+    assert [client.get(path).status_code for path in _DOCS_PATHS] == [404] * len(_DOCS_PATHS)
 
 
-@pytest.mark.parametrize("path", _DOCS_PATHS)
 def test_the_main_listener_publishes_no_api_docs_by_default(
-    monkeypatch, control_plane: Any, path: str
+    monkeypatch, control_plane: Any
 ) -> None:
     """The schema and the CDN-loaded pages are a developer's opt-in, not the default."""
     from fastapi.testclient import TestClient
 
     monkeypatch.delenv("AGENT_API_DOCS", raising=False)
-    assert TestClient(control_plane).get(path).status_code == 404
+    client = TestClient(control_plane)
+    assert [client.get(path).status_code for path in _DOCS_PATHS] == [404] * len(_DOCS_PATHS)
 
 
 def test_the_main_listener_publishes_api_docs_when_asked(monkeypatch, control_plane: Any) -> None:

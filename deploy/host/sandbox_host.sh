@@ -751,8 +751,8 @@ cmd_prepare() {
 }
 
 # Resolve every process before stopping any, then let each finish its own
-# shutdown: the sandbox manager archives every retained group, which no Compose
-# grace period bounds.
+# shutdown: the sandbox manager stores the final archive of every group it stops,
+# which no Compose grace period bounds.
 drain_runners_then_sandbox_manager() {
   local runner_ids_text sandbox_manager_ids_text
   local -a runner_ids=()
@@ -853,7 +853,7 @@ cmd_check() {
 cmd_status() {
   compose ps
   printf '\n'
-  local services=(mcp-tunnel control-plane-tunnel archive-relay sandbox-manager runner)
+  local services=(mcp-tunnel model-tunnel control-plane-tunnel archive-relay sandbox-manager runner)
   compose logs --tail 20 "${services[@]}"
 }
 

@@ -49,6 +49,7 @@ from cloud_agent.api._model_relay_limits import (
     RelayBusy,
     RelayLimits,
 )
+from cloud_agent.api._relay_pool import limit_idle_connections
 from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import bearer_token, get_storage
 from cloud_agent.application.model_connection_check import guard_base_url
@@ -76,6 +77,8 @@ from cloud_agent_shared.shared_protocol import is_residency_model_credential
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
+
+    from starlette.types import Scope
 
     from cloud_agent.api._model_relay_limits import RelaySlot
     from cloud_agent.domain.model_request import ModelRequest
@@ -123,9 +126,9 @@ _FORWARDED_HEADERS = frozenset(
 #: An answer can stream for minutes; a stalled connection still ends.
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
 #: Connections to providers, as many as the requests let in flight at once
-#: (``_model_relay_limits``), so none waits for one. Few idle ones are kept: httpcore 1.0's pool
-#: walks every connection per idle one, and keeping 150 made the next 150 calls take four
-#: seconds to dispatch on this one event loop.
+#: (``_model_relay_limits``), so none waits for one. Few idle ones are kept
+#: (``_relay_pool``): httpcore 1.0's pool walks every connection per idle one, and keeping 150
+#: made the next 150 calls take four seconds to dispatch on this one event loop.
 _UPSTREAM_LIMITS = httpx.Limits(
     max_connections=MAX_IN_FLIGHT, max_keepalive_connections=20, keepalive_expiry=5.0
 )
@@ -188,9 +191,9 @@ def close_limits() -> None:
     _LIMITS.close()
 
 
-async def close_pending(timeout: float = 10.0) -> None:
+async def close_pending() -> None:
     """Before the process stops: try each charge not written yet once more."""
-    await _PENDING.close(timeout)
+    await _PENDING.close(10.0)
 
 
 def get_relay_client(request: Request) -> httpx.AsyncClient | None:
@@ -210,13 +213,14 @@ def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asy
     request. The pool's limits are the transport's, because httpx ignores a client's when given
     one. ``transport`` replaces the pinned dial in a test.
     """
-    return httpx.AsyncClient(
+    client = httpx.AsyncClient(
         transport=transport if transport is not None else pinned_transport(limits=_UPSTREAM_LIMITS),
         follow_redirects=False,
         trust_env=False,
         timeout=_UPSTREAM_TIMEOUT,
         cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
     )
+    return client if transport is not None else limit_idle_connections(client)
 
 
 #: Charge writes still running after their request was cancelled, held so the loop does not drop
@@ -359,6 +363,24 @@ def _refusal(raw_path: str, refused: _Refused) -> Response:
     return JSONResponse(body, status_code=refused.status, headers=refused.headers)
 
 
+def _raw_path(scope: Scope) -> str:
+    """The path exactly as it was sent, without its query."""
+    return (scope.get("raw_path") or b"/").split(b"?", 1)[0].decode("latin-1")
+
+
+def database_unavailable_response(scope: Scope) -> Response:
+    """The relay's answer while its database is out of reach: a refusal to retry."""
+    return _refusal(
+        _raw_path(scope),
+        _Refused(
+            503,
+            "relay_unavailable",
+            "The model relay is briefly unavailable. Try again shortly.",
+            retry_after=RETRY_AFTER_S,
+        ),
+    )
+
+
 def _presented(request: Request) -> str | None:
     """The credential a request carries, as ``x-api-key`` or a bearer token."""
     key = (request.headers.get("x-api-key") or "").strip()
@@ -488,7 +510,7 @@ async def relay(
 ) -> Response:
     """Forward one model request with the key the sandbox does not hold, or refuse it."""
     del path  # The route is decided from the path exactly as it was sent.
-    raw_path = (request.scope.get("raw_path") or b"/").split(b"?", 1)[0].decode("latin-1")
+    raw_path = _raw_path(request.scope)
     started = time.monotonic()
     admitted: _Admitted | None = None
     try:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -10,13 +11,19 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 
-from cloud_agent.api import queue_status
+from cloud_agent.api import queue_status, worker
 from cloud_agent.api.deps import get_owner_directory, get_storage, verify_admin_access
 from cloud_agent.deployment import operational_health as health
 from cloud_agent.tokens import ENV_SIGNING_SECRET
+from cloud_agent_host.service.host_runtime import HANDOVER_TIMEOUT_S
+from cloud_agent_host.service.host_service import run_forever
+from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S
+from cloud_agent_host.turn.acquire_retry import ACQUIRE_RETRY_BUDGET_S
 
 OWNER_PATH = "/v1/agent/queue-status"
 ADMIN_PATH = "/admin/agent/queue-status"
+
+_STARTING = {"stalled": None, "at_running_turn_cap": False, "waits_for_disk_space": False}
 
 
 @pytest.fixture()
@@ -36,6 +43,7 @@ def app(monkeypatch):
         queue_health=AsyncMock(return_value={"queued": 0, "unavailable": 0, "running": 1})
     )
     at_cap = AsyncMock(return_value=False)
+    release_reason = AsyncMock(return_value=None)
     saved = {"turns.max_running_per_user": 0}
     monkeypatch.setattr(queue_status, "integer_setting", saved.__getitem__)
     exceptions = Mock(return_value=False)
@@ -45,12 +53,15 @@ def app(monkeypatch):
     application.dependency_overrides[get_storage] = lambda: SimpleNamespace(
         local_accounts=SESSIONS,
         host_pool=host_pool,
-        conversation_queries=SimpleNamespace(at_running_turn_cap=at_cap),
+        conversation_queries=SimpleNamespace(
+            at_running_turn_cap=at_cap, last_release_reason=release_reason
+        ),
     )
     application.dependency_overrides[queue_status.get_queue_status_reader] = lambda: reader
     application.dependency_overrides[verify_admin_access] = lambda: "admin-1"
     application.state.host_pool = host_pool
     application.state.at_cap = at_cap
+    application.state.release_reason = release_reason
     application.state.exceptions = exceptions
     application.state.saved = saved
     return application
@@ -70,16 +81,8 @@ async def test_owner_reads_null_while_turns_start_and_never_a_cached_answer(app)
     read = await _get(app, OWNER_PATH)
     assert read.status_code == 200
     assert read.headers["cache-control"] == "no-store"
-    assert read.json() == {"stalled": None, "at_running_turn_cap": False}
+    assert read.json() == _STARTING
     assert (await _get(app, OWNER_PATH, signed_in=False)).status_code == 401
-
-
-async def test_owner_is_told_the_reason_and_nothing_else(app):
-    app.state.host_pool.queue_health.return_value = {"queued": 3, "unavailable": 3, "running": 0}
-    assert (await _get(app, OWNER_PATH)).json() == {
-        "stalled": "queued_without_host",
-        "at_running_turn_cap": False,
-    }
 
 
 async def test_an_empty_credential_stops_turns_even_without_the_queue(app, monkeypatch):
@@ -88,6 +91,7 @@ async def test_an_empty_credential_stops_turns_even_without_the_queue(app, monke
     assert (await _get(app, OWNER_PATH)).json() == {
         "stalled": "execution_unconfigured",
         "at_running_turn_cap": False,
+        "waits_for_disk_space": False,
     }
     admin = (await _get(app, ADMIN_PATH)).json()
     assert admin["alarm"] == "execution_unconfigured"
@@ -99,6 +103,7 @@ async def test_an_empty_signing_key_is_named_to_the_admin_only(app, monkeypatch)
     assert (await _get(app, OWNER_PATH)).json() == {
         "stalled": "execution_unconfigured",
         "at_running_turn_cap": False,
+        "waits_for_disk_space": False,
     }
     admin = (await _get(app, ADMIN_PATH)).json()
     assert admin["alarm"] == "execution_unconfigured"
@@ -108,7 +113,7 @@ async def test_an_empty_signing_key_is_named_to_the_admin_only(app, monkeypatch)
 
 async def test_a_failed_read_is_no_outage_to_the_owner_but_is_one_to_the_admin(app):
     app.state.host_pool.queue_health.side_effect = RuntimeError("database down")
-    assert (await _get(app, OWNER_PATH)).json() == {"stalled": None, "at_running_turn_cap": False}
+    assert (await _get(app, OWNER_PATH)).json() == _STARTING
     admin = await _get(app, ADMIN_PATH)
     assert admin.headers["cache-control"] == "no-store"
     assert admin.json()["alarm"] == "queue_health_unavailable"
@@ -158,6 +163,7 @@ async def test_an_owner_at_the_cap_is_told_so_and_another_owner_is_not(app):
         assert (await _get(app, OWNER_PATH, owner=owner)).json() == {
             "stalled": None,
             "at_running_turn_cap": owner == "owner-1",
+            "waits_for_disk_space": False,
         }
     assert app.state.host_pool.queue_health.await_count == 1
 
@@ -181,7 +187,7 @@ async def test_an_accounts_own_cap_is_answered_like_the_deployments(app):
     app.state.exceptions.return_value = False
     app.state.saved["turns.max_running_per_user"] = 1
     assert (await _get(app, OWNER_PATH)).json() == own
-    assert own == {"stalled": None, "at_running_turn_cap": True}
+    assert own == {**_STARTING, "at_running_turn_cap": True}
 
 
 async def test_a_stall_of_the_deployment_is_the_reason_given_at_the_cap(app):
@@ -191,6 +197,7 @@ async def test_a_stall_of_the_deployment_is_the_reason_given_at_the_cap(app):
     assert (await _get(app, OWNER_PATH)).json() == {
         "stalled": "queued_without_host",
         "at_running_turn_cap": False,
+        "waits_for_disk_space": False,
     }
     app.state.at_cap.assert_not_awaited()
 
@@ -200,7 +207,7 @@ async def test_a_failed_count_says_nothing(app):
     app.state.at_cap.side_effect = RuntimeError("database down")
     read = await _get(app, OWNER_PATH)
     assert read.status_code == 200
-    assert read.json() == {"stalled": None, "at_running_turn_cap": False}
+    assert read.json() == _STARTING
 
 
 async def test_the_turn_asked_about_is_left_out_of_the_callers_own_count(app):
@@ -218,3 +225,64 @@ async def test_the_turn_asked_about_is_left_out_of_the_callers_own_count(app):
         user_id="owner-1", default_cap=1, except_job_id="ajob_mine"
     )
     assert app.state.at_cap.await_count == 2
+
+
+async def test_a_turn_handed_back_for_disk_space_says_so_and_another_turn_does_not(app):
+    reasons = {("ajob_1", "owner-1"): "sandbox_disk_full", ("ajob_2", "owner-1"): "sandbox_busy"}
+    app.state.release_reason.side_effect = lambda *, job_id, user_id, max_age_s: reasons.get(
+        (job_id, user_id)
+    )
+
+    async def waits(job_id: str, owner: str) -> bool:
+        answer = await _get(app, f"{OWNER_PATH}?job_id={job_id}", owner=owner)
+        return answer.json()["waits_for_disk_space"]
+
+    assert await waits("ajob_1", "owner-1") is True
+    assert await waits("ajob_2", "owner-1") is False
+    assert await waits("ajob_1", "owner-2") is False
+
+
+@pytest.mark.parametrize(("age_s", "waits"), [(140, True), (160, False)])
+async def test_a_turn_handed_back_long_ago_waits_for_the_cap_alone(app, age_s, waits):
+    app.state.saved["turns.max_running_per_user"] = 1
+    app.state.at_cap.return_value = True
+    app.state.release_reason.side_effect = lambda *, job_id, user_id, max_age_s: (
+        "sandbox_disk_full" if age_s <= max_age_s else None
+    )
+    assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == {
+        "stalled": None,
+        "at_running_turn_cap": True,
+        "waits_for_disk_space": waits,
+    }
+
+
+def test_the_reason_lasts_until_a_host_that_takes_the_turn_hands_it_back_again():
+    asks_every_s = inspect.signature(run_forever).parameters["tick_s"].default
+    longest = (
+        worker.RELEASE_RETRY_DELAY_S
+        + asks_every_s
+        + HANDOVER_TIMEOUT_S
+        + CONFLICT_WAIT_S
+        + ACQUIRE_RETRY_BUDGET_S
+    )
+    assert longest == 135
+    assert longest < queue_status.DISK_FULL_REASON_MAX_AGE_S < longest + 30
+
+
+async def test_the_disk_is_not_asked_about_without_a_turn(app):
+    app.state.release_reason.return_value = "sandbox_disk_full"
+    assert (await _get(app, OWNER_PATH)).json() == _STARTING
+    app.state.release_reason.assert_not_awaited()
+
+
+async def test_a_stall_of_the_deployment_is_the_reason_given_with_a_full_disk(app):
+    app.state.release_reason.return_value = "sandbox_disk_full"
+    app.state.host_pool.queue_health.return_value = {"queued": 1, "unavailable": 1, "running": 0}
+    stalled = (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json()
+    assert stalled == {**_STARTING, "stalled": "queued_without_host"}
+    app.state.release_reason.assert_not_awaited()
+
+
+async def test_a_failed_read_of_the_release_says_nothing(app):
+    app.state.release_reason.side_effect = RuntimeError("database down")
+    assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == _STARTING

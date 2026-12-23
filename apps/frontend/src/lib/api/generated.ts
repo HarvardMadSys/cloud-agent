@@ -370,7 +370,7 @@ export interface ApiSchemas {
   AdminRunFailure: {
     /** The exit code the message names, for an agent or setup exit. */
     exit_code?: number | null;
-    reason: 'agent_error' | 'agent_server_failed' | 'agent_exited' | 'setup_failed' | 'timed_out' | 'repository_too_large' | 'site_misconfigured' | 'sign_in_required' | 'sandbox_failed' | 'agent_missing' | 'dispatch_failed' | 'host_error' | 'sandbox_not_restored' | 'finalization_expired' | 'server_lost' | 'unrecognized' | 'not_recorded';
+    reason: 'agent_error' | 'agent_server_failed' | 'agent_exited' | 'setup_failed' | 'timed_out' | 'repository_too_large' | 'site_misconfigured' | 'sign_in_required' | 'sandbox_failed' | 'sandbox_not_prepared' | 'agent_not_started' | 'agent_missing' | 'dispatch_failed' | 'host_error' | 'sandbox_not_restored' | 'finalization_expired' | 'server_lost' | 'unrecognized' | 'not_recorded';
   };
   /** A stable creation-time window and a keyset page within it. */
   AdminRunList: {
@@ -800,7 +800,6 @@ export interface ApiSchemas {
     default_model_connection_id?: string | null;
     /** Disabled connections with a model this owner could run once enabled. */
     disabled_model_connections?: number;
-    environment_limits?: Record<string, unknown>;
     github_connected?: boolean;
     github_install_url?: string | null;
     github_load_status: 'unconfigured' | 'unavailable' | 'ready';
@@ -894,7 +893,7 @@ export interface ApiSchemas {
     cpu_missing_reason?: string | null;
     cpu_percent?: number | null;
     cpu_window_seconds?: number | null;
-    freshness: 'fresh' | 'stale' | 'unavailable';
+    freshness: 'fresh' | 'stale';
     inventory: ApiSchemas['HostCapacityInventory'];
     linux_boot_id?: string | null;
     memory_available_bytes?: number | null;
@@ -1761,16 +1760,6 @@ export interface ApiSchemas {
     password?: string | null;
     phone: string;
   };
-  /** One connection's selection for a session. */
-  BindingRequest: {
-    alias?: string | null;
-    connection_id: number;
-    enabled?: boolean;
-    prompts?: Record<string, string>;
-    resources?: Record<string, string>;
-    tools?: Record<string, string>;
-    use_defaults?: boolean;
-  };
   /** What one session is currently allowed to use. */
   BindingResponse: {
     alias: string;
@@ -1857,6 +1846,11 @@ export interface ApiSchemas {
   BrowserAccountsResponse: {
     accounts: ApiSchemas['BrowserAccountEntry'][];
     max_accounts: number;
+  };
+  /** Cancel an operation, naming the loss the administrator was shown when there is one. */
+  CancelComputeOperation: {
+    /** The operation's cancel_acknowledgement. A cancel that may delete the last copy of a Host's files is refused without it. */
+    acknowledged_reason?: 'source_ended_copy_kept' | 'source_silent_copy_kept' | null;
   };
   /** Whether sign-up forms are checked by a captcha while sign-up is open. */
   CaptchaSecurityCheck: {
@@ -2207,7 +2201,7 @@ export interface ApiSchemas {
     job_id: string;
     model?: string | null;
     output_tokens?: number | null;
-    prompt_tokens: number;
+    prompt_tokens?: number | null;
     seq: number;
     step_ms?: number | null;
     turn_no: number;
@@ -2400,11 +2394,6 @@ export interface ApiSchemas {
   };
   /** An owner or admin's decision on one join request. */
   DecideJoinRequest: {
-    approve: boolean;
-  };
-  /** Approve or deny one pending call. */
-  DecisionRequest: {
-    always_allow?: boolean;
     approve: boolean;
   };
   /** A repository default choice; null selects the platform base. */
@@ -2698,7 +2687,7 @@ export interface ApiSchemas {
     max_rounds?: number | null;
     objective: string;
     pause_detail?: string | null;
-    pause_reason?: 'user' | 'fork' | 'needs_input' | 'round_limit' | 'execution_failed' | 'cancelled' | 'report_invalid' | 'report_unavailable' | 'runtime_unsupported' | 'context_lost' | 'access_denied' | 'quota_unavailable' | 'scheduling_failed' | 'archived' | null;
+    pause_reason?: 'user' | 'fork' | 'needs_input' | 'round_limit' | 'execution_failed' | 'cancelled' | 'report_invalid' | 'report_unavailable' | 'runtime_unsupported' | 'context_lost' | 'access_denied' | 'scheduling_failed' | 'archived' | null;
     revision: number;
     rounds_used: number;
     state: 'active' | 'paused' | 'complete';
@@ -2980,35 +2969,6 @@ export interface ApiSchemas {
     request_state: 'pending' | 'approved' | 'declined' | 'cancelled' | 'expired' | null;
     status: 'open' | 'claimed' | 'revoked' | 'expired';
   };
-  /** One call that needed a decision. */
-  InvocationView: {
-    always_allow_status?: string | null;
-    arguments?: Record<string, unknown> | null;
-    arguments_digest: string;
-    attempt_id?: number | null;
-    capability_annotations?: Record<string, unknown>;
-    capability_description?: string | null;
-    capability_kind?: string;
-    capability_name: string;
-    connection_id: number;
-    connection_label?: string | null;
-    created_at?: string | null;
-    decided_at?: string | null;
-    expires_at?: string | null;
-    guidance?: string;
-    id: number;
-    job_id: string;
-    result_summary?: string | null;
-    status: string;
-    thread_id: string;
-    thread_title?: string | null;
-  };
-  /** A page of the owner's waiting calls or scoped history, newest first. */
-  InvocationsResponse: {
-    has_more?: boolean;
-    invocations?: ApiSchemas['InvocationView'][];
-    next_before_id?: number | null;
-  };
   /** Admin request for a one-time host enrollment token. */
   IssueHostEnrollTokenRequest: {
     /** The name this token may register. Naming a live host revokes its credential. */
@@ -3129,8 +3089,9 @@ export interface ApiSchemas {
   /**
    * One connection's use by a session: a map of capability to policy.
    *
-   * A name that is absent is denied. ``use_defaults`` turns the server on before its
-   * tools are known, and every tool it lists then asks first.
+   * A new session's ``mcp_bindings`` and a change to a session's selection both take it.
+   * A name that is absent is denied, as ``deny`` is. ``use_defaults`` turns the server on
+   * before its tools are known, and every tool it lists then asks first.
    */
   McpBindingInput: {
     /** Stable prefix for the tool names this connection contributes. */
@@ -3147,18 +3108,6 @@ export interface ApiSchemas {
     alias: string;
     connection_id: number;
     label?: string;
-  };
-  /** One catalogue MCP server, without credential or address, and the user's connection to it. */
-  McpIntegrationResponse: {
-    account_label?: string | null;
-    capabilities?: string[];
-    configured?: boolean;
-    connect_url?: string | null;
-    connected?: boolean;
-    description?: string;
-    error?: string | null;
-    label: string;
-    name: string;
   };
   /** What the request's attempt sent ahead of the conversation, as its meter measured it. */
   MeasuredPrefix: {
@@ -3497,6 +3446,8 @@ export interface ApiSchemas {
     at_running_turn_cap: boolean;
     /** Null when turns are starting. Otherwise why none can: `execution_unconfigured` (the deployment cannot hand turns to any server until an administrator finishes its setup), `queued_without_host` (no server that may run a waiting turn is online) or `queue_not_starting` (turns wait and none runs). */
     stalled: 'execution_unconfigured' | 'queued_without_host' | 'queue_not_starting' | null;
+    /** Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set. */
+    waits_for_disk_space: boolean;
   };
   /** One UTC day of the window; the last one ends now. */
   OwnerResourceDay: {
@@ -3823,7 +3774,7 @@ export interface ApiSchemas {
   };
   /** Replace a session's selection wholesale. */
   ReplaceBindingsRequest: {
-    bindings?: ApiSchemas['BindingRequest'][];
+    bindings?: ApiSchemas['McpBindingInput'][];
   };
   /** Branches of one repository the caller is entitled to. */
   RepoBranchesResponse: {
@@ -4342,7 +4293,6 @@ export interface ApiSchemas {
   };
   /** Everything the Integrations page shows the current user. */
   SourceControlIntegrationsResponse: {
-    mcp?: ApiSchemas['McpIntegrationResponse'][];
     providers: ApiSchemas['SourceControlProviderResponse'][];
   };
   /** Connection and capability status for one supported provider. */
@@ -4914,8 +4864,8 @@ export interface ApiSchemas {
   };
   /** Worker request to claim the next queued job. */
   WorkerClaimRequest: {
-    /** What this exact runner replica runs; required for every retained claim. */
-    attestation?: ApiSchemas['WorkerClaimAttestation'] | null;
+    /** What this exact runner replica runs; required for every claim. */
+    attestation: ApiSchemas['WorkerClaimAttestation'];
     /** How long the lease is valid without a heartbeat. */
     lease_ttl_seconds?: number;
     /** Stable identifier of the claiming worker. */
@@ -5169,7 +5119,7 @@ export interface ApiSchemas {
   };
   /** Protected workspace phase that requires every owner PTY to pause. */
   WorkerTerminalSuspendRequest: {
-    phase: 'workspace_preparing' | 'workspace_finalizing';
+    phase: 'workspace_preparing';
   };
   /** The durable same-host container mapping carried with a claimed turn. */
   WorkerThreadSandbox: {

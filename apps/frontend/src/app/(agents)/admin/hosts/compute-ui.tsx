@@ -10,6 +10,7 @@ import type {
   ComputeField,
   ComputeOperation,
 } from '@/lib/api/compute';
+import { LiveText } from '@/lib/liveClock';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Select } from '@/components/ui/Select';
 import { BackLink } from '@/components/ui/BackLink';
@@ -283,7 +284,8 @@ export function OperationDetails({ operation }: { operation: ComputeOperation })
       <p>Current step: {operation.step}</p>
       {IN_PROGRESS.has(operation.state) && (
         <p>
-          Started {elapsedSince(operation.created_at)} ago (<Time value={operation.created_at} />)
+          Started <LiveText read={() => elapsedSince(operation.created_at)} /> ago (
+          <Time value={operation.created_at} />)
         </p>
       )}
       {operation.message && <p>{operation.message}</p>}

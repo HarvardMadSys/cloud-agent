@@ -261,6 +261,17 @@ describe('GoalBar controls', () => {
     expect(clearAgentGoal).not.toHaveBeenCalled();
   });
 
+  it('keeps its question on an Escape that is an input method’s, and answers the next', () => {
+    render(<GoalBar threadId="thread_1" goal={goal()} state={idle} onChanged={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Goal options' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Clear goal' }));
+    const question = screen.getByRole('group', { name: /Clear/ });
+    fireEvent.keyDown(question, { key: 'Escape', keyCode: 229 });
+    expect(question).toBeInTheDocument();
+    fireEvent.keyDown(question, { key: 'Escape' });
+    expect(question).not.toBeInTheDocument();
+  });
+
   it('names a pause that needs input separately from an ordinary user pause', () => {
     render(
       <GoalBar

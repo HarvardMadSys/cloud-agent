@@ -1,14 +1,18 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
-import type { ComputeServerSnapshot } from '@/lib/api/compute';
+import type { ComputeOperation, ComputeServerSnapshot } from '@/lib/api/compute';
 import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
 import { deferred } from '@/test/deferred';
 import ComputeResources from './ComputeResources';
 
+vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'admin-1',
+}));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeProviders: vi.fn(async () => ({
@@ -20,7 +24,10 @@ vi.mock('@/lib/api/compute', async (original) => ({
   getComputeServers: vi.fn(),
   getComputeOperations: vi.fn(),
 }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const servers: ComputeServerSnapshot = {
   allocations: [
@@ -67,4 +74,84 @@ it('drops an answer still on its way when another read is refused', async () => 
   await act(async () => late.resolve(servers));
   expect(onInventory).not.toHaveBeenCalled();
   expect(screen.queryByText('node-one')).not.toBeInTheDocument();
+});
+
+it('says when the servers kept from the last visit were read, when they cannot be read again', async () => {
+  vi.mocked(api.getComputeOperations).mockResolvedValue({ operations: [] });
+  vi.mocked(api.getComputeServers).mockResolvedValueOnce(servers);
+  const visit = render(<ComputeResources onHostsChanged={vi.fn()} />);
+  await screen.findByText('node-one');
+  await act(async () => {});
+  visit.unmount();
+  vi.mocked(api.getComputeServers).mockRejectedValueOnce(new Error('Out of reach'));
+  render(<ComputeResources onHostsChanged={vi.fn()} />);
+  expect(await screen.findByText('Out of reach')).toBeInTheDocument();
+  expect(screen.getByText('node-one')).toBeInTheDocument();
+  expect(screen.getByText(/^Last updated/)).not.toHaveTextContent('Not observed');
+});
+
+it('cancels a move kept from the last visit only for the reason it shows', async () => {
+  const waiting: ComputeOperation = {
+    id: 'move-1',
+    request_id: 'request-1',
+    kind: 'rotate',
+    allocation_id: 'allocation-1',
+    state: 'waiting',
+    step: 'draining',
+    message: 'Waiting for the running turns.',
+    created_at: '2026-12-22T00:00:00Z',
+    updated_at: '2026-12-22T00:00:00Z',
+    allowed_actions: ['cancel'],
+    cancel_acknowledgement: null,
+    blocked_reasons: [],
+  };
+  const stopped: ComputeOperation = {
+    ...waiting,
+    state: 'blocked',
+    message: 'The old server ended.',
+    cancel_acknowledgement: 'source_ended_copy_kept',
+  };
+  const cancelled = { ...stopped, state: 'cancelled', allowed_actions: [] };
+  vi.mocked(api.getComputeServers).mockResolvedValue(servers);
+  vi.mocked(api.getComputeOperations).mockResolvedValueOnce({ operations: [waiting] });
+  const visit = render(<ComputeResources onHostsChanged={vi.fn()} />);
+  await screen.findByRole('button', { name: /Activity.*1 active/ });
+  await act(async () => {});
+  visit.unmount();
+
+  // The next visit shows the kept move. Its own read is slow, and was answered before the move
+  // stopped.
+  const late = deferred<Awaited<ReturnType<typeof api.getComputeOperations>>>();
+  vi.mocked(api.getComputeOperations)
+    .mockReturnValueOnce(late.promise)
+    .mockResolvedValue({ operations: [stopped] });
+  const refusal = 'Cancelling the move deletes that copy.';
+  const detail = { code: 'rotation_copy_unacknowledged', message: refusal };
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ detail }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ operation: cancelled }, { status: 202 }));
+  vi.stubGlobal('fetch', send);
+  render(<ComputeResources onHostsChanged={vi.fn()} />);
+  fireEvent.click(await screen.findByRole('button', { name: /Activity.*1 active/ }));
+  fireEvent.click(screen.getByRole('button', { name: /rotate · node-one · waiting/ }));
+  const cancel = () => fireEvent.click(screen.getByRole('button', { name: 'Cancel operation' }));
+  const sent = (call: number) => JSON.parse(send.mock.calls[call][1].body);
+
+  cancel();
+  expect(await screen.findByText(refusal)).toBeInTheDocument();
+  expect(sent(0)).toEqual({});
+  expect(await screen.findByText('rotate: blocked')).toBeInTheDocument();
+  await act(async () => late.resolve({ operations: [waiting] }));
+  expect(screen.getByText('rotate: blocked')).toBeInTheDocument();
+
+  cancel();
+  expect(send).toHaveBeenCalledOnce();
+  expect(screen.getByRole('dialog', { name: /delete the copy/ })).toHaveTextContent(
+    'The old server has ended.',
+  );
+  vi.mocked(api.getComputeOperations).mockResolvedValue({ operations: [cancelled] });
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel move and delete copy' }));
+  expect(await screen.findByText('rotate: cancelled')).toBeInTheDocument();
+  expect(sent(1)).toEqual({ acknowledged_reason: 'source_ended_copy_kept' });
 });

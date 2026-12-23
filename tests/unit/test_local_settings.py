@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from cloud_agent_host import session_lifecycle
 from cloud_agent_host.service import local_settings
 
 _MIB = 1024 * 1024
@@ -18,7 +19,9 @@ def _no_host_values(monkeypatch) -> None:
 
 
 def test_with_nothing_set_every_local_value_is_the_built_in_default() -> None:
-    values = local_settings._runner_local_settings(local_settings._local_agent_timeout_s())
+    values = local_settings._runner_local_settings(
+        local_settings.host_setting("agent_timeout_s", None)
+    )
 
     assert values == {
         "agent_timeout_s": 7200.0,
@@ -41,8 +44,12 @@ def test_with_nothing_set_every_local_value_is_the_built_in_default() -> None:
 
 
 _NUMBERS = [
-    ("AGENT_TIMEOUT_S", local_settings._local_agent_timeout_s, 7200.0),
-    ("AGENT_CHAT_IDLE_TIMEOUT_S", local_settings._chat_idle_timeout_s, 1800.0),
+    ("AGENT_TIMEOUT_S", lambda: local_settings.host_setting("agent_timeout_s", None), 7200.0),
+    (
+        "AGENT_CHAT_IDLE_TIMEOUT_S",
+        lambda: local_settings.host_setting("chat_idle_timeout_s", None),
+        1800.0,
+    ),
     (
         "AGENT_STORAGE_MIN_AVAILABLE_MIB",
         lambda: local_settings._runner_local_settings(1)["storage_min_available_mib"],
@@ -70,7 +77,7 @@ def test_a_number_is_taken_as_it_is_and_anything_else_is_the_default(
 _WHOLE_NUMBERS = [
     (
         "AGENT_SHARED_RESIDENT_CAPACITY",
-        local_settings.local_shared_resident_capacity,
+        lambda: local_settings.host_setting("shared_resident_capacity", None),
         8,
         ("2", "128"),
         ("1", "129", "-1", "8.0", "eight"),
@@ -118,7 +125,7 @@ def test_a_whole_number_outside_its_bounds_is_the_default(
 def test_an_unusable_sandbox_resource_is_refused(monkeypatch, raw, message) -> None:
     monkeypatch.setenv("AGENT_SANDBOX_MEMORY_MIB", raw)
     with pytest.raises(ValueError) as refused:
-        local_settings.sandbox_resource_setting("sandbox_memory_mib", {})
+        local_settings.host_setting("sandbox_memory_mib", {})
     assert str(refused.value) == message
 
 
@@ -139,3 +146,28 @@ def test_a_turns_storage_reserve_falls_back_to_the_hosts_own(monkeypatch, capsys
     assert (
         capsys.readouterr().err == "ignoring AGENT_STORAGE_MIN_AVAILABLE_MIB='2G': not a number\n"
     )
+
+
+def test_a_turns_value_comes_before_the_hosts_own(monkeypatch) -> None:
+    monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", "16")
+    monkeypatch.setenv("AGENT_SANDBOX_MEMORY_MIB", "lots")
+    turn = {"shared_resident_capacity": 32.0, "sandbox_memory_mib": 8192.0}
+
+    assert local_settings.host_setting("shared_resident_capacity", turn) == 32
+    assert local_settings.host_setting("shared_resident_capacity", {}) == 16
+    assert local_settings.host_setting("sandbox_memory_mib", turn) == 8192
+    # A turn's sandbox limit is held to the same bounds as the host's own.
+    with pytest.raises(ValueError, match="from 128 through 1048576 MiB"):
+        local_settings.host_setting("sandbox_memory_mib", {"sandbox_memory_mib": 64.0})
+
+
+def test_chat_idle_timeout_has_one_canonical_setting(monkeypatch):
+    monkeypatch.setenv("AGENT_SESSION_IDLE_TIMEOUT_S", "12")
+    monkeypatch.delenv("AGENT_CHAT_IDLE_TIMEOUT_S", raising=False)
+    assert (
+        local_settings.host_setting("chat_idle_timeout_s", None)
+        == session_lifecycle.DEFAULT_CHAT_IDLE_TIMEOUT_S
+    )
+
+    monkeypatch.setenv("AGENT_CHAT_IDLE_TIMEOUT_S", "34")
+    assert local_settings.host_setting("chat_idle_timeout_s", None) == 34

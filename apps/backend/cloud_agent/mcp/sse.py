@@ -66,7 +66,6 @@ class SseDecoder:
     _event_bytes: int = field(default=0, init=False)
     _id_bytes: int = field(default=0, init=False)
     _retry: int | None = field(default=None, init=False)
-    last_event_id: str = field(default="", init=False)
 
     def feed(self, chunk: bytes) -> list[SseEvent]:
         """Consume bytes, returning every event that completed."""
@@ -172,8 +171,6 @@ class SseDecoder:
             id=self._id,
             retry=self._retry,
         )
-        if event.id:
-            self.last_event_id = event.id
         self._data = []
         self._data_bytes = 0
         self._event = ""

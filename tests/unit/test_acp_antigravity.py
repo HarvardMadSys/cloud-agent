@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from tests.unit.test_acp_session import _AcpProcess, _answer, _initialized, _text
 
+from cloud_agent_host.driver_errors import AgentChoiceRefused
 from cloud_agent_host.drivers import DriverError, LaunchContext, TurnInput
 from cloud_agent_host.runtimes.acp.session import AcpSession
 from cloud_agent_host.runtimes.base import (
@@ -355,7 +356,7 @@ def test_a_level_the_turns_model_does_not_offer_fails_the_turn(tmp_path) -> None
     session, _ = _session(process, tmp_path)
 
     with pytest.raises(
-        DriverError,
+        AgentChoiceRefused,
         match=r"Antigravity offers no xhigh thinking level for gemini-4-carbon "
         r"\(it offers Low, Medium, High\)",
     ):
@@ -372,7 +373,9 @@ def test_a_level_antigravity_refuses_fails_the_turn_with_its_reason(tmp_path) ->
     )
     session, _ = _session(process, tmp_path)
 
-    with pytest.raises(DriverError, match="Antigravity refused the thinking level: Thinking level"):
+    with pytest.raises(
+        AgentChoiceRefused, match="Antigravity refused the thinking level: Thinking level"
+    ):
         session.ensure_started(model=_MODEL, reasoning_effort="high")
 
 
@@ -384,7 +387,7 @@ def test_a_session_with_no_thinking_level_fails_a_turn_that_names_one(tmp_path) 
     session, _ = _session(process, tmp_path)
 
     with pytest.raises(
-        DriverError, match="Antigravity offers no thinking level for gemini-4-hydrogen"
+        AgentChoiceRefused, match="Antigravity offers no thinking level for gemini-4-hydrogen"
     ):
         session.ensure_started(model=_MODEL, reasoning_effort="high")
 

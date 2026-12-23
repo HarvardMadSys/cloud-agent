@@ -17,7 +17,7 @@ import {
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
-import { answerConfirmations, REFUSALS, sayYesTwice } from '@/test/dialogs';
+import { answerConfirmations, sayNo, sayYesTwice } from '@/test/dialogs';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -365,29 +365,19 @@ describe('reviewed batch sandbox changes', () => {
     );
   });
 
-  it('performs no mutation when the single batch confirmation is cancelled', async () => {
-    confirm.mockReturnValue(false);
-    render(controls([observation('one'), observation('two')]));
-    await review(2);
-    apply(2);
-
-    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
-    for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
-    expect(onChanged).not.toHaveBeenCalled();
-    expect(onCompleted).not.toHaveBeenCalled();
-  });
-
-  it.each(REFUSALS)('sends nothing after %s', async (_name, refuse) => {
+  it('sends nothing after a no', async () => {
     confirm.stop();
     render(controls([observation('one'), observation('two')]));
     await review(2);
     apply(2);
     await screen.findByRole('dialog', { name: 'Archive and delete 2 sandboxes' });
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    refuse();
+    sayNo();
     await act(async () => {});
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(onCompleted).not.toHaveBeenCalled();
   });
 
   it('sends each sandbox once after a yes', async () => {

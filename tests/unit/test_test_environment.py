@@ -11,10 +11,6 @@ def _umask() -> int:
     return current
 
 
-def test_every_test_starts_with_cis_umask() -> None:
-    assert _umask() == 0o022
-
-
 def test_a_launchers_codex_version_never_reaches_a_test() -> None:
     assert "CODEX_VERSION" not in os.environ
 

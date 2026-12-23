@@ -71,7 +71,8 @@ describe('SubagentConversation', () => {
     // Everything fit on screen, so the reader was at the end: follow.
     geometry.height = 500;
     rerender(<View events={messages(2)} />);
-    expect(geometry.top).toBe(500);
+    // The end: the content's height less the 100px that show.
+    expect(geometry.top).toBe(400);
 
     // The reader scrolls up to read; new records leave them there.
     geometry.top = 100;
@@ -85,7 +86,7 @@ describe('SubagentConversation', () => {
     fireEvent.scroll(region);
     geometry.height = 900;
     rerender(<View events={messages(4)} />);
-    expect(geometry.top).toBe(900);
+    expect(geometry.top).toBe(800);
     expect(screen.getByText('Finding 4')).toBeInTheDocument();
   });
 
@@ -116,5 +117,22 @@ describe('SubagentConversation', () => {
     rerender(view({ ...job, state: 'done' }));
     expect(screen.getByRole('button', { name: '1 step' })).toBeVisible();
     expect(screen.queryByRole('timer')).toBeNull();
+  });
+
+  it('shows how long a background subagent took, not its launch', () => {
+    const background = {
+      ...agent,
+      reply: { state: 'background' as const },
+      sourceEvent: { ...agent.sourceEvent, durationMs: 237 },
+    };
+    const view = (shown: typeof background) => (
+      <SubagentConversation agent={shown} events={[]} jobId="ajob_1" onBack={() => {}} />
+    );
+    const { rerender } = render(view(background));
+    expect(screen.queryByText('237ms')).toBeNull();
+    rerender(
+      view({ ...background, sourceEvent: { ...background.sourceEvent, backgroundMs: 76_000 } }),
+    );
+    expect(screen.getByText('1m 16s')).toBeInTheDocument();
   });
 });

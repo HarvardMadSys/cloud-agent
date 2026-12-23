@@ -9,6 +9,7 @@ const OTHER_PAGES = [
   'archived',
   'integrations',
   'settings',
+  'usage',
   'connected',
   'admin',
   'login',

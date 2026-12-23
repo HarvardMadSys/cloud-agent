@@ -19,8 +19,9 @@ import { resumeAfter, withWholePrompts, type HeldThreadLog } from './conversatio
 import { useThreadHistory, type ThreadHistoryControl } from './conversation/useThreadHistory';
 import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { reconnectDelay, StreamRefusedError } from '@/lib/api/reconnect';
+import { pause, reconnectDelay, StreamRefusedError } from '@/lib/api/reconnect';
 import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 import { earlyEvents } from './earlyEvents';
 import { jobReadError } from './readFailures';
 import { takesTaskAway, useKeepShownTask, useTaskStart } from './shownTaskState';
@@ -28,7 +29,7 @@ import type { AgentJob } from './types';
 import { isActiveJobState, isActiveConversationState } from './conversationJob';
 import { hasActiveGoal } from './goal/liveWork';
 import { applyAgentLifecycleEvent } from './agentLifecycle';
-import { leavingFor, taskOpeningSeq } from './taskOpening';
+import { leavingFor, restLeft, taskOpeningSeq } from './taskOpening';
 import { preserveResolvedTaskTitle, taskTitleNeedsGeneration } from './taskTitles';
 import { overlayPushed, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from './agentPush';
 import { usePushedJobReads } from './usePushedJobReads';
@@ -66,29 +67,17 @@ function pollRow(
   apply: (latest: AgentJobApi) => void,
 ): () => void {
   const version = generation.current;
-  let cancelled = false;
   let requests = 0;
-  let pending = false;
-  const read = () => {
-    if (document.visibilityState === 'hidden' || pending || requests >= limit) return;
-    pending = true;
-    if (++requests >= limit) clearInterval(timer);
-    void getAgentJob(jobId)
-      .then((latest) => {
-        if (!cancelled && generation.current === version) apply(latest);
-      })
-      .catch(() => {})
-      .finally(() => {
-        pending = false;
-      });
-  };
-  const timer = setInterval(read, intervalMs);
-  document.addEventListener('visibilitychange', read);
-  return () => {
-    cancelled = true;
-    clearInterval(timer);
-    document.removeEventListener('visibilitychange', read);
-  };
+  return pollWhileVisible(
+    async (signal) => {
+      requests += 1;
+      const latest = await getAgentJob(jobId).catch(() => null);
+      if (latest && !signal.aborted && generation.current === version) apply(latest);
+      return requests < limit ? intervalMs : null;
+    },
+    intervalMs,
+    { everyReturn: true },
+  );
 }
 
 /** The turn whose log was last read in full, and how far its stream has got since. */
@@ -276,7 +265,16 @@ export function useAgentJob(
     // The turn's row is read before its events: a turn stores every event before it ends, so events
     // read after a row that says it ended are all of them.
     const openings = taskOpeningSeq();
-    Promise.all([reads.getAgentJob(jobId), readThread(jobId, Boolean(moveToNewer.current))])
+    const readRows = () =>
+      Promise.all([reads.getAgentJob(jobId), readThread(jobId, Boolean(moveToNewer.current))]);
+    const readUnlessLeft = () => {
+      controller.signal.throwIfAborted();
+      return readRows();
+    };
+    // The page shows its kept copy meanwhile.
+    const rest = standing.current === 'kept' ? restLeft() : 0;
+    const rows = rest ? pause(rest, controller.signal).then(readUnlessLeft) : readRows();
+    rows
       .then(async ([job, foundThread]) => {
         if (stale()) return null;
         const newest = foundThread?.current_job_id;

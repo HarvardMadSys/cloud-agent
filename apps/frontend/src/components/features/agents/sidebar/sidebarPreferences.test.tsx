@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_PREFERENCES,
   manualOrder,
-  readSidebarPreferences,
+  parseSidebarPreferences,
   sidebarPreferencesKey,
   useSidebarPreferences,
 } from './sidebarPreferences';
+const readSidebarPreferences = (userId: string) =>
+  parseSidebarPreferences(localStorage.getItem(sidebarPreferencesKey(userId)));
 beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
@@ -28,6 +30,15 @@ describe('personal sidebar preferences', () => {
     rerender({ id: 'alice' });
     expect(result.current[0].addedProjects).toEqual(['owner/empty']);
     expect(result.current[0].manualInitialized).toBe(false);
+  });
+  it('draws the saved order first, without a frame of the default', () => {
+    localStorage.setItem(
+      sidebarPreferencesKey('alice'),
+      JSON.stringify({ ...DEFAULT_PREFERENCES, group: 'flat' }),
+    );
+    const drawn = vi.fn();
+    renderHook(() => drawn(useSidebarPreferences('alice')[0].group));
+    expect(drawn.mock.calls[0]).toEqual(['flat']);
   });
   it('deduplicates added workspaces and discards malformed entries', () => {
     localStorage.setItem(
@@ -75,6 +86,22 @@ describe('personal sidebar preferences', () => {
     act(() => result.current[1]((old) => ({ ...old, group: 'flat' })));
     expect(result.current[0].group).toBe('flat');
   });
+  it.each([sidebarPreferencesKey('alice'), null])(
+    'keeps what another tab saved, told of a change to %s',
+    (key) => {
+      const { result } = renderHook(() => useSidebarPreferences('alice'));
+      localStorage.setItem(
+        sidebarPreferencesKey('alice'),
+        JSON.stringify({ ...DEFAULT_PREFERENCES, addedProjects: ['owner/new'] }),
+      );
+      act(() => void window.dispatchEvent(new StorageEvent('storage', { key })));
+      act(() => result.current[1]((old) => ({ ...old, group: 'flat' })));
+      expect(readSidebarPreferences('alice')).toMatchObject({
+        addedProjects: ['owner/new'],
+        group: 'flat',
+      });
+    },
+  );
   it('preserves remembered positions as new tasks appear', () => {
     expect(manualOrder(['new', 'b', 'a'], ['a', 'b'], (id) => id)).toEqual(['a', 'b', 'new']);
   });

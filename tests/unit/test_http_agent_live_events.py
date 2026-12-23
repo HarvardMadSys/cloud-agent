@@ -1451,10 +1451,10 @@ def _live_descendants(root: int, *, everyone: bool = False) -> set[int]:
         if not name.isdigit():
             continue
         try:
-            fields = Path(f"/proc/{name}/stat").read_text().rsplit(") ", 1)[1].split()
+            fields = Path(f"/proc/{name}/stat").read_bytes().rsplit(b") ", 1)[1].split()
         except (OSError, IndexError):
             continue
-        if fields[0] not in {"Z", "X"}:
+        if fields[0] not in {b"Z", b"X"}:
             parents[int(name)] = int(fields[1])
     if everyone:
         return set(parents)
@@ -1770,6 +1770,12 @@ def test_the_mark_is_read_from_the_environment_a_process_started_with(tmp_path):
         for value in ("abc", "abcd")
     ]
     try:
+        # ``Popen`` returns once the program is loaded, just before the kernel publishes its
+        # environment: until then the file reads empty.
+        deadline = time.monotonic() + 10
+        while not all(Path(f"/proc/{process.pid}/environ").read_bytes() for process in processes):
+            assert time.monotonic() < deadline, "no process published its environment"
+            time.sleep(0.005)
         assert carries_mark(processes[0].pid, entry)
         assert not carries_mark(processes[1].pid, entry)
         assert not carries_mark(os.getpid(), entry)

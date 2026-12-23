@@ -9,6 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from tests.support.bridge_clock import pass_bridge_close_at_once
 from tests.support.model_urls import connection_url
 
 from cloud_agent_host.drivers import (
@@ -21,10 +22,13 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.runtimes import (
     EMPTY_RUNTIME_MCP_CONFIG,
+    ERROR,
     ClaudeCodeRuntime,
     CodexRuntime,
+    GrokRuntime,
     OpencodeRuntime,
     PiRuntime,
+    SubscriptionBaseUrl,
     registered_runtimes,
 )
 from cloud_agent_host.runtimes.acp.session import AcpSession
@@ -585,8 +589,15 @@ def _protocol_context(process: _LiveProcess, tmp_path):
 
 def _json_runtime_turn(runtime_id: str, process: _LiveProcess, tmp_path):
     context, _ = _protocol_context(process, tmp_path)
+    if runtime_id == "grok":
+        context = replace(
+            context,
+            model_base_url=SubscriptionBaseUrl("https://grok.test"),
+            member_config_dir="/member-home",
+        )
     runtime = {
         "codex": CodexRuntime(),
+        "grok": GrokRuntime(),
         "opencode": OpencodeRuntime(),
         "pi": PiRuntime(),
     }[runtime_id]
@@ -596,6 +607,11 @@ def _json_runtime_turn(runtime_id: str, process: _LiveProcess, tmp_path):
             {"id": "initialize-1", "result": {"userAgent": "codex"}},
             {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
             {"id": "turn-3", "result": {"turn": {"id": "turn-a"}}},
+        )
+    elif runtime_id == "grok":
+        process.feed = _turn_lines(
+            {"id": "initialize-1", "result": {"protocolVersion": 1}},
+            {"id": "session-new-2", "result": {"sessionId": "session-a"}},
         )
     elif runtime_id == "opencode":
         process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
@@ -618,13 +634,18 @@ def _json_settlement(runtime_id: str) -> dict:
             "method": "turn/completed",
             "params": {"turn": {"id": "turn-a", "status": "completed"}},
         }
+    if runtime_id == "grok":
+        return {"id": "prompt-3", "result": {"stopReason": "end_turn"}}
     if runtime_id == "opencode":
         return {"bridge": "settled", "turn_id": "turn-1", "status": "completed"}
     return {"type": "agent_end", "willRetry": False}
 
 
 @pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
-def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(tmp_path, runtime_id):
+def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(
+    tmp_path, monkeypatch, runtime_id
+):
+    pass_bridge_close_at_once(monkeypatch)
     process = _LiveProcess()
     session, turn = _json_runtime_turn(runtime_id, process, tmp_path)
     process.feed = _turn_lines(_json_settlement(runtime_id))
@@ -647,8 +668,9 @@ def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(tmp_path,
     session.close()
 
 
-@pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
-def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, runtime_id):
+@pytest.mark.parametrize("runtime_id", ["codex", "grok", "opencode", "pi"])
+def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, monkeypatch, runtime_id):
+    pass_bridge_close_at_once(monkeypatch)
     process = _LiveProcess()
     session, first = _json_runtime_turn(runtime_id, process, tmp_path)
     process.feed = _turn_lines(_json_settlement(runtime_id))
@@ -667,8 +689,34 @@ def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, runtime
     session.close()
 
 
+@pytest.mark.parametrize("runtime_id", ["codex", "opencode"])
+def test_a_refused_late_interrupt_is_no_error_of_the_next_turn(tmp_path, monkeypatch, runtime_id):
+    pass_bridge_close_at_once(monkeypatch)
+    process = _LiveProcess()
+    session, first = _json_runtime_turn(runtime_id, process, tmp_path)
+    process.feed = _turn_lines(_json_settlement(runtime_id))
+    list(first.iter_events())
+    first.interrupt()
+    interrupt = json.loads(process.sent[-1])
+
+    if runtime_id == "codex":
+        process.feed = _turn_lines({"id": "turn-5", "result": {"turn": {"id": "turn-b"}}})
+        refusal = {"id": interrupt["id"], "error": {"code": -32600, "message": "no active turn"}}
+    else:
+        refusal = {"bridge": "command_error", "id": interrupt["id"], "detail": "stale turn"}
+    second = session.start_turn(TurnInput(prompt="successor", model="m"))
+    (event,) = second.events_for_line(json.dumps(refusal))
+
+    assert interrupt["id"].startswith("interrupt-")
+    assert event.event_type != ERROR
+    assert event.raw_line == json.dumps(refusal)
+
+
 @pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
-def test_json_runtime_settlement_racing_an_admitted_interrupt_retires_safely(tmp_path, runtime_id):
+def test_json_runtime_settlement_racing_an_admitted_interrupt_retires_safely(
+    tmp_path, monkeypatch, runtime_id
+):
+    pass_bridge_close_at_once(monkeypatch)
     process = _LiveProcess()
     interrupt_entered = threading.Event()
     release_interrupt = threading.Event()

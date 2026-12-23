@@ -157,7 +157,8 @@ class MemberSessions:
 
         ``wait_until`` is when every conflict wait gives up, on the monotonic clock; without
         it, each waits :data:`CONFLICT_WAIT_S`. A refused conflict says what this request had
-        done to the container by then: a repeat would report only ``reuse``.
+        done to the container by then: a repeat would report only ``reuse``. It also says when
+        the group waits for the disk to have room.
         """
         facts = SandboxActionFacts()
         try:
@@ -182,7 +183,15 @@ class MemberSessions:
                 if facts.container_action == "unknown"
                 else facts.container_action
             )
+            if isinstance(exc, SessionBusy):
+                exc.disk_full = self._waits_for_space(spec.sandbox_id)
             raise
+
+    def _waits_for_space(self, sandbox_id: str) -> bool:
+        with self._state.lock:
+            group = self._state.groups.get(sandbox_id)
+            container_id = None if group is None else group.inspection.container_id
+        return container_id is not None and self._state.archive.final_waits_for_space(container_id)
 
     def _acquire(
         self,
@@ -465,7 +474,8 @@ class MemberSessions:
             self._unwind_unadmitted_turn(group, member, turn, fences)
             raise SessionLeaseLost("shared sandbox lifecycle changed during turn admission")
         for pending in held_inputs:
-            turn.inject(pending.text, message_id=pending.message_id)
+            # The caller reads the turn's stream only once this returns.
+            turn.inject_before_stream(pending.text, message_id=pending.message_id)
         return turn
 
     def _turn_admissible_locked(

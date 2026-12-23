@@ -78,6 +78,7 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.window.observedNote':
     '服务商为那次请求报告的输入，包含缓存读取和写入；不是此刻的窗口。',
   'dashboard.window.free': '报告的窗口还剩 {free}',
+  'dashboard.window.noSize': '服务商没有报告这次请求的输入有多大，因此不显示比例。',
   'dashboard.window.noWindow': '没有报告窗口大小，因此不显示比例。',
   'dashboard.window.beforeCompaction': '压缩前的最后一次请求',
   'dashboard.window.parts': '各部分（估算）',
@@ -91,6 +92,8 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
     '报告的输入中没有任何记录逐项列出的部分：存下时被截短的文字、分叉时复制过来的运行，以及估算的误差。这部分不标大小。',
   'dashboard.window.estimate':
     '各部分按文字的大小估算，合计 {estimate}。服务商报告的整个请求为 {observed}。',
+  'dashboard.window.estimateAlone':
+    '各部分按文字的大小估算，合计 {estimate}。服务商没有报告整个请求的大小。',
   'dashboard.window.exceeds':
     '各部分按文字的大小估算，合计 {estimate}，超过服务商报告的 {observed}：估算较粗，或 CLI 发送的内容少于存储的内容。',
   'dashboard.window.noRecorded': '这次请求没有记录的构成。',
@@ -112,7 +115,8 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.trend.areas': '面积',
   'dashboard.trend.areasTip':
     '面积：每次请求带上的存储文字，按类别堆叠（估算值）。线是服务商报告的输入。',
-  'dashboard.trend.deltaTip': '变化：每次请求的存储文字比前一次增加或减少了多少。',
+  'dashboard.trend.deltaTip':
+    '变化：每次请求的存储文字比前一次增加或减少了多少。压缩时的下降会超出图的范围，这样其他变化仍然看得清。',
   'dashboard.trend.dnaTip':
     'DNA：把每次请求画成它带上的存储条目，按顺序，每个条目一段。同一条目在各次请求间对齐，可以看出每次请求新加了什么。',
   'dashboard.trend.dnaDisabled':
@@ -120,7 +124,8 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.trend.extras': '叠加',
   'dashboard.trend.noOverlay': 'Token',
   'dashboard.trend.duration': '时长',
-  'dashboard.trend.durationTip': '事件之间的步骤时间（虚线）。',
+  'dashboard.trend.durationTip': '事件之间的步骤时间，在图表下方用单独的刻度显示。',
+  'dashboard.trend.durationLegend': '步骤时间',
   'dashboard.trend.adaptive': '自适应',
   'dashboard.trend.adaptiveTip':
     '自适应刻度：让高度适应当前显示的请求，小的变化也看得见。关闭时，整个任务用同一个刻度。',
@@ -136,8 +141,8 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.trend.stepTime': '步骤时间 {ms}（事件）',
   'dashboard.trend.noDuration': '没有记录时长。',
   'dashboard.trend.observedLegend': '观测输入（报告）',
-  'dashboard.trend.durationLegend': '时长',
   'dashboard.trend.missing': '{count} 个没有类别（断开）',
+  'dashboard.trend.unsized': '{count} 个没有报告大小（线条中断处）',
   'dashboard.trend.dnaLoading': '正在读取条目…',
   'dashboard.trend.dnaNote': '条目大小为记录估算。',
   'dashboard.trend.window': '显示 {count} 个中的 {from}–{to}',
@@ -145,6 +150,8 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.trend.gapTip':
     '斜线部分是报告的输入中不属于任何面积的内容：系统提示词和工具定义、存下时被截短的文字、分叉时复制过来的运行，以及估算的误差。',
   'dashboard.trend.windowLegend': '上下文窗口',
+  'dashboard.trend.jumps': '增长最多的请求',
+  'dashboard.trend.jumpMostly': '主要是{category}',
   'dashboard.trend.windowAbove': '上下文窗口，超出当前刻度',
   'dashboard.trend.windowTip':
     '虚线是 Agent 随这些请求报告的窗口。窗口超过最大一次请求的十倍时留在图表上方；自适应刻度不包含它。',
@@ -152,10 +159,18 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.browser.title': '上下文浏览器',
   'dashboard.browser.sources': '数据来源、未计入的内容和 CLI 自己的统计',
   'dashboard.browser.base': '与前一个比较',
+  'dashboard.browser.versus': '对比前一个',
+  'dashboard.browser.column.part': '部分',
+  'dashboard.browser.column.change': '变化',
+  'dashboard.browser.column.tokens': 'Token',
+  'dashboard.browser.column.share': '占比',
+  'dashboard.browser.smaller': '另外 {count} 个较小的部分',
+  'dashboard.browser.fewer': '收起较小的部分',
+  'dashboard.browser.largest': '最大的条目',
+  'dashboard.browser.clipped': '{count} 条存储时被截短',
   'dashboard.browser.previous': '上一次请求',
   'dashboard.browser.next': '下一次请求',
   'dashboard.browser.request': '第 {index} 次请求 · 第 {turn} 次运行',
-  'dashboard.browser.bar': '构成（估算）',
   'dashboard.browser.platform':
     '其中 {tokens} 是平台在运行的提示词外加上的文字（附件、记忆、技能、SSH 服务器、沙箱提示、目标），按每次运行开始时这些文字的大小估算。这些文字本身不保存，所以这里没有对应条目。',
   'dashboard.browser.dna': '这次请求的条目（按顺序）',

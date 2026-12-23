@@ -6,15 +6,7 @@
 
 import { glideShift } from '@/lib/glide';
 
-/** The page's scroller, which the list shares with the composer that stays over its end. */
-export function scrollerOf(section: HTMLElement): HTMLElement | null {
-  for (let node = section.parentElement; node; node = node.parentElement) {
-    const { overflowY } = getComputedStyle(node);
-    if (overflowY === 'auto' || overflowY === 'scroll') return node;
-  }
-  return null;
-}
-
+/** The composer over the end of the page the list scrolls with. */
 export function dockOf(scroller: HTMLElement): HTMLElement | null {
   return scroller.querySelector<HTMLElement>('[data-composer-dock]');
 }

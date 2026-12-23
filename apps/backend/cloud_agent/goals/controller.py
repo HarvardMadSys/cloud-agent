@@ -32,12 +32,16 @@ from cloud_agent.source_control.entitlement import (
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from cloud_agent.source_control.source_control_runtime import GitHubAppSource
 
 logger = logging.getLogger(__name__)
 
 #: The one stale reason that leaves the goal owing a decision afterwards.
 _OWNER_HAS_SPOKEN = "the owner has spoken since"
+#: How many wakeups one pass consumes at most.
+WAKEUPS_PER_PASS = 8
 
 
 def client_request_id_for(*, thread_id: str, goal_id: str, trigger_ref: str) -> str:
@@ -61,31 +65,48 @@ async def run_goal_wakeups(
     claim spends one of a wakeup's attempts, and without credentials the
     entitlement check would pause the goal for a deployment fault. A failed
     access lookup gives the attempt back for the same reason.
+
+    Each wakeup is claimed just before it is consumed, so a pass cut short by its
+    deadline spends no attempt or lease of one it never reached.
     """
     try:
         app_credentials = github_app.get() if github_app is not None else None
     except SourceControlUnavailable:
         return 0
-    claimed = await store.goal_wakeups.claim_wakeups(
-        thread_id=thread_id,
-        max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
-    )
-    for wakeup in claimed:
-        try:
-            await consume_wakeup(
-                store=store, wakeup=wakeup, app_credentials=app_credentials, owners=owners
-            )
-        except RepoAccessUnavailable:
-            await _retry_later(
-                store, wakeup, "repository access is temporarily unavailable; retrying"
-            )
-        except AgentAccessUnavailable:
-            _warn("agent_goal_owner_access_unavailable", wakeup)
-            await _retry_later(store, wakeup, "Agent access could not be confirmed; retrying")
-        except Exception:
-            _warn("agent_goal_wakeup_failed", wakeup)
-            await _retry_or_pause(store, wakeup)
-    return len(claimed)
+    began: datetime | None = None
+    for consumed in range(WAKEUPS_PER_PASS):
+        claimed = await store.goal_wakeups.claim_wakeups(
+            thread_id=thread_id,
+            max_queued_turns_per_user=integer_setting(MAX_QUEUED_TURNS_SETTING),
+            limit=1,
+            unchanged_since=began,
+        )
+        if not claimed:
+            return consumed
+        # One armed or put back from here on is for the next pass.
+        began = began or claimed[0]["updated_at"]
+        await _consume_or_retry(
+            store=store, wakeup=claimed[0], app_credentials=app_credentials, owners=owners
+        )
+    return WAKEUPS_PER_PASS
+
+
+async def _consume_or_retry(
+    *, store: Any, wakeup: dict[str, Any], app_credentials: Any | None, owners: Any | None
+) -> None:
+    """Consume one claimed wakeup; a failure puts it back for later, or pauses its goal."""
+    try:
+        await consume_wakeup(
+            store=store, wakeup=wakeup, app_credentials=app_credentials, owners=owners
+        )
+    except RepoAccessUnavailable:
+        await _retry_later(store, wakeup, "repository access is temporarily unavailable; retrying")
+    except AgentAccessUnavailable:
+        _warn("agent_goal_owner_access_unavailable", wakeup)
+        await _retry_later(store, wakeup, "Agent access could not be confirmed; retrying")
+    except Exception:
+        _warn("agent_goal_wakeup_failed", wakeup)
+        await _retry_or_pause(store, wakeup)
 
 
 def _warn(event: str, wakeup: dict[str, Any]) -> None:
@@ -237,7 +258,8 @@ def _context_for(
 
     An owner's write authorizes the next round itself, so the last turn's result
     is not judged: a resume would otherwise read the round its pause cancelled
-    and pause straight back. A person's turn never carries a report.
+    and pause straight back. Nor is which goal it worked on, or a new objective
+    would never get its first round. A person's turn never carries a report.
     """
     if turn is None:
         return GoalContext(
@@ -259,7 +281,7 @@ def _context_for(
         max_rounds=goal["max_rounds"],
         rounds_used=goal["rounds_used"],
         turn_job_id=turn["id"],
-        turn_goal_id=turn["goal_id"],
+        turn_goal_id=None if owner_triggered else turn["goal_id"],
         turn_state="succeeded" if owner_triggered else turn["state"],
         turn_stopped=turn["cancel_requested"] and not owner_triggered,
         report_parse=report_parse,

@@ -44,26 +44,32 @@ describe('AdminNavigation', () => {
 });
 
 describe('adminSectionAt', () => {
-  it.each([
-    ['/admin', 'overview', 'Overview'],
-    ['/admin/users/teams/team_1', 'users', 'Users'],
-    ['/admin/hosts', 'servers', 'Servers'],
-    ['/admin/servers', 'servers', 'Servers'],
-    ['/admin/conversations/thread_1', 'activity', 'Activity'],
-    ['/admin/runs/job_1', 'activity', 'Activity'],
-    ['/admin/settings/github-app', 'settings', 'Settings'],
-  ])('finds the section that marks %s', (pathname, key, label) => {
-    expect(adminSectionAt(pathname)).toEqual({ key, label });
+  it('finds the section that marks a page below it', () => {
+    for (const [pathname, key, label] of [
+      ['/admin', 'overview', 'Overview'],
+      ['/admin/users/teams/team_1', 'users', 'Users'],
+      ['/admin/hosts', 'servers', 'Servers'],
+      ['/admin/servers', 'servers', 'Servers'],
+      ['/admin/conversations/thread_1', 'activity', 'Activity'],
+      ['/admin/runs/job_1', 'activity', 'Activity'],
+      ['/admin/settings/github-app', 'settings', 'Settings'],
+    ]) {
+      expect.soft(adminSectionAt(pathname), pathname).toEqual({ key, label });
+    }
   });
 
-  it.each([
-    ['/admin/', 'overview'],
-    ['/admin/usage/', 'usage'],
-  ])('reads %s with its trailing slash as %s', (pathname, key) => {
-    expect(adminSectionAt(pathname)?.key).toBe(key);
+  it('reads an address with its trailing slash', () => {
+    for (const [pathname, key] of [
+      ['/admin/', 'overview'],
+      ['/admin/usage/', 'usage'],
+    ]) {
+      expect.soft(adminSectionAt(pathname)?.key, pathname).toBe(key);
+    }
   });
 
-  it.each(['/admin/overview', '/admin/no-such-page'])('finds none at %s', (pathname) => {
-    expect(adminSectionAt(pathname)).toBeNull();
+  it('finds none at an address no section has', () => {
+    for (const pathname of ['/admin/overview', '/admin/no-such-page']) {
+      expect.soft(adminSectionAt(pathname), pathname).toBeNull();
+    }
   });
 });

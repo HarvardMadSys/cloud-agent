@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useLocale } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useMountedRef } from '@/lib/useMountedRef';
+import { useSettledValue } from '@/lib/useSettledValue';
 
 import type { AgentJob } from '../types';
 import { useWorkspaceFiles, type WorkspaceDirectory } from './useWorkspaceFiles';
@@ -15,14 +16,21 @@ import { changedFileCount } from './workspaceGitMetadata';
 import { useRefreshFromEmpty, WorkspaceFilesEmpty, workspaceIsEmpty } from './WorkspaceFilesEmpty';
 import { FileTreeToggle } from './FileTreeToggle';
 import { TreeLevel } from './WorkspaceFileTree';
-import { useSettledCount } from './useSettledCount';
 import { useWorkspaceChanges } from './useWorkspaceChanges';
 import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { BackIcon } from '@/components/ui/icons';
+import { SCROLL_AREA_BOTH, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
 
 /** Below this the tree and the file take turns instead of sharing the width. */
 const TWO_PANE_MIN_WIDTH = 560;
+
+/**
+ * How long the change count must stand before the tree reads again: the agent adds files one at a
+ * time, and reading for each cost over a hundred requests in a twenty-file turn. The job's state is
+ * in the same key, so a turn that ends still reads at once.
+ */
+const DIFF_SETTLE_MS = 1500;
 
 type SidebarMode = 'files' | 'changes';
 
@@ -67,7 +75,7 @@ export function WorkspaceFiles({
 }) {
   const { locale, t } = useLocale();
   const changeCount = changedFileCount(job);
-  const settledDiffCount = useSettledCount(changeCount);
+  const settledDiffCount = useSettledValue(changeCount, DIFF_SETTLE_MS);
   const {
     directories,
     expanded,
@@ -397,7 +405,7 @@ export function WorkspaceFiles({
                 role="tabpanel"
                 aria-labelledby={`${listId}-tab-files`}
                 hidden={mode !== 'files'}
-                className="min-h-0 flex-1 overflow-auto px-1 py-1"
+                className={`min-h-0 flex-1 p-1 ${SCROLL_AREA_BOTH}`}
               >
                 {mode === 'files' ? (
                   <TreeLevel
@@ -417,7 +425,7 @@ export function WorkspaceFiles({
                 role="tabpanel"
                 aria-labelledby={`${listId}-tab-changes`}
                 hidden={mode !== 'changes'}
-                className="min-h-0 flex-1 overflow-auto px-1 py-1"
+                className={`min-h-0 flex-1 p-1 ${SCROLL_AREA_BOTH}`}
               >
                 {mode === 'changes' ? (
                   <ChangedList
@@ -448,7 +456,7 @@ export function WorkspaceFiles({
                 returnToList();
               }
             }}
-            className={`ui-focus-ring min-w-0 flex-1 overflow-auto bg-surface -outline-offset-2 ${showTree && narrow ? 'hidden' : ''}`}
+            className={`min-w-0 flex-1 bg-surface ${SCROLL_AREA_BOTH} ${SCROLL_FOCUS} ${showTree && narrow ? 'hidden' : ''}`}
           >
             {fileLoading ? (
               <PaneMessage>{t('workspaceFiles.loadingFile')}</PaneMessage>

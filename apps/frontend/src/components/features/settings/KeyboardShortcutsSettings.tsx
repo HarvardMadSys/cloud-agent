@@ -17,6 +17,7 @@ import {
   type KeyboardShortcuts,
   type ShortcutAction,
   type ShortcutBinding,
+  isComposingText,
 } from '@/lib/keyboardShortcuts';
 import { useApplePlatform, useKeyboardShortcuts } from './keyboardShortcutPreferences';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
@@ -120,7 +121,7 @@ function ShortcutRow({
             setError(null);
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            if (isComposingText(event.nativeEvent)) return;
             if (event.key === 'Tab') return;
             event.preventDefault();
             event.stopPropagation();

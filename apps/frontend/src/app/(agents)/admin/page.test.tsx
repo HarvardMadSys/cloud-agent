@@ -343,7 +343,7 @@ describe('the admin Overview', () => {
     expect(within(users).getByRole('group', { name: 'About heavy@example.edu' })).toHaveTextContent(
       'acct-heavy',
     );
-    fireEvent.blur(heavy);
+    fireEvent.focusIn(document.body);
     expect(within(users).getByRole('row', { name: /heavy@example.edu/ })).toHaveTextContent(
       'heavy@example.edu81M',
     );

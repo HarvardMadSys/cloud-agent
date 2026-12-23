@@ -32,12 +32,20 @@ describe('the edits a run saved', () => {
     expect(savedEdits([edit('a.ts', { parentToolUseId: 'toolu_agent' })]).count).toBe(1);
   });
 
-  it.each(['failed', 'skipped', 'waiting', 'not_recorded', 'cancelled', 'unknown'] as const)(
-    'leaves out an edit whose result is %s',
-    (resultState) => {
-      expect(savedEdits([edit('a.ts', { resultState })])).toEqual({ count: 0, paths: [] });
-    },
-  );
+  it('leaves out an edit with any other result', () => {
+    for (const resultState of [
+      'failed',
+      'skipped',
+      'waiting',
+      'not_recorded',
+      'cancelled',
+      'unknown',
+    ] as const) {
+      expect
+        .soft(savedEdits([edit('a.ts', { resultState })]), resultState)
+        .toEqual({ count: 0, paths: [] });
+    }
+  });
 
   it('leaves out an error, a read, a command, and an MCP server’s own edit tool', () => {
     expect(
@@ -50,16 +58,18 @@ describe('the edits a run saved', () => {
     ).toBe(0);
   });
 
-  it.each([
-    '/tmp/probe.py',
-    '/home/agent/.claude/plans/p.md',
-    '/workspace',
-    '/workspace-old/a.ts',
-    '/workspace/../etc/hosts',
-    '../a.ts',
-    'src/../../a.ts',
-  ])('leaves out %s, which is outside the workspace', (path) => {
-    expect(savedEdits([edit(path), write(path)])).toEqual({ count: 0, paths: [] });
+  it('leaves out paths outside the workspace', () => {
+    for (const path of [
+      '/tmp/probe.py',
+      '/home/agent/.claude/plans/p.md',
+      '/workspace',
+      '/workspace-old/a.ts',
+      '/workspace/../etc/hosts',
+      '../a.ts',
+      'src/../../a.ts',
+    ]) {
+      expect.soft(savedEdits([edit(path), write(path)]), path).toEqual({ count: 0, paths: [] });
+    }
   });
 
   it('reads every spelling of a path in the workspace as one file', () => {

@@ -16,9 +16,9 @@ from cloud_agent.application.compute_rotation import (
     classify_candidate_failure,
     next_node_type,
 )
+from cloud_agent.application.compute_steps import OperationSteps
 from cloud_agent.domain.compute import refused_for_capacity
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.schemas.compute import RenewalPolicy
 
 NOW = datetime.now(UTC)
@@ -39,6 +39,7 @@ def row(**overrides):
         "name": "lab",
         "mode": "provision",
         "management_mode": "manage",
+        "desired_state": "present",
         "created_at": NOW - timedelta(days=2),
         "external_id": "experiment-a",
         "observed_at": NOW,
@@ -67,7 +68,7 @@ def rotation() -> ComputeRotation:
         host_pool=SimpleNamespace(),
         bootstrap=None,
         commands=None,
-        steps=SimpleNamespace(),
+        steps=OperationSteps(SimpleNamespace()),  # type: ignore[arg-type]
     )
     return ComputeRotation(reconciler)  # type: ignore[arg-type]
 
@@ -115,6 +116,8 @@ def test_an_unconfirmed_extension_moves_the_host_halfway_through_the_lead_time()
         {"management_mode": "observe"},
         {"hosts": []},
         {"autoscaling_owned": True},
+        {"desired_state": "absent"},
+        {"desired_state": "absent", "created_at": NOW - timedelta(days=8)},
         {"policy": {**POLICY.model_dump(), "rotation_enabled": False}},
     ],
 )
@@ -226,7 +229,6 @@ async def test_scheduler_moves_an_old_node_instead_of_extending_it(monkeypatch):
     )
     commands = SimpleNamespace(
         repository=repository,
-        configuration=ComputeConfiguration(observation_seconds=120),
         extend=AsyncMock(),
         queue_inspection=AsyncMock(),
     )
@@ -250,7 +252,6 @@ async def test_scheduler_extends_owned_autoscaling_node_instead_of_rotating_lega
     )
     commands = SimpleNamespace(
         repository=repository,
-        configuration=ComputeConfiguration(observation_seconds=120),
         extend=AsyncMock(),
         queue_inspection=AsyncMock(),
     )
@@ -281,7 +282,6 @@ def old_node_scheduler(operations, *, expires, existing=None):
     )
     commands = SimpleNamespace(
         repository=repository,
-        configuration=ComputeConfiguration(observation_seconds=120),
         extend=AsyncMock(),
         queue_inspection=AsyncMock(),
     )
@@ -354,7 +354,7 @@ async def test_an_unfinished_move_alerts_once_in_the_final_hour(monkeypatch):
     async def deliver(event, details):
         delivered.append((event, details))
 
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
     active = {"id": "rotate-1", "kind": "rotate", "state": "waiting", "step": "draining"}
     mover = rotation()
     late = NOW + timedelta(minutes=50)

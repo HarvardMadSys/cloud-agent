@@ -133,8 +133,6 @@ class ControlState:
     mode: str = MODE_DISABLED
     config_version: int = 0
     run: ProfilingRun | None = None
-    #: Why there is no run; shown on the Admin page, never branched on.
-    stop_reason: str = ""
 
 
 @dataclass
@@ -224,7 +222,6 @@ class Measurement:
     frozen_outcome: str = ""
     frozen_complete: bool = False
     frozen_payload: dict[str, Any] | None = None
-    frozen_failure_stage: str | None = None
     #: The budget slot is held from selection and returned by `discard`.
     reserved: bool = True
     selected: bool = True

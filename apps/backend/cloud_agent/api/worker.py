@@ -131,6 +131,9 @@ MAX_TURN_RESOURCES_BODY_BYTES = 16 * 1024
 #: for returning the claim to the queue and telling the host so.
 CLAIM_HAND_OVER_DEADLINE_S = CLAIM_REQUEST_TIMEOUT_S - 10
 
+#: How long a turn that was handed back stays in the queue before a host may claim it again.
+RELEASE_RETRY_DELAY_S = 30
+
 
 class _BoundedTurnResourcesRoute(HostBodyLimitRoute):
     """The host body ceiling, and a smaller one with a fixed 422 for turn-resource reports."""
@@ -306,7 +309,7 @@ async def worker_claim(
         lease_ttl_seconds=body.lease_ttl_seconds,
         host=claiming_host["host"],
         host_credential_hash=claiming_host["credential_hash"],
-        claim_attestation=(body.attestation.model_dump() if body.attestation is not None else None),
+        claim_attestation=body.attestation.model_dump(),
         expected_deployment_sha=(os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip() or None,
         max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
         running_turn_exceptions=running_turn_exceptions_may_exist(),
@@ -347,7 +350,7 @@ async def worker_claim(
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
                 reason="claim_failed",
-                retry_after_seconds=30,
+                retry_after_seconds=RELEASE_RETRY_DELAY_S,
             )
         raise typed_error(
             503,
@@ -568,11 +571,10 @@ async def worker_report_continuity(
 
 async def _worker_thread_id(job_store: ConversationQueries, job_id: str) -> str:
     """Resolve the claimed job's thread for restartable-sandbox writes."""
-    job = await job_store.get_job(job_id)
-    thread_id = None if job is None else job.get("thread_id")
+    thread_id = await job_store.job_thread_id(job_id)
     if not thread_id:
         raise HTTPException(status_code=409, detail="this job has no chat thread")
-    return str(thread_id)
+    return thread_id
 
 
 @router.post(
@@ -628,7 +630,7 @@ async def worker_reserve_thread_sandbox(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:
         raise _lease_lost()
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post("/worker/jobs/{job_id}/environment-snapshot", status_code=204)
@@ -684,7 +686,7 @@ async def worker_mark_thread_sandbox_running(
     # Read after the group became running, so it holds every SSH change the claim
     # missed; the sandbox manager keeps the newer whichever arrives first.
     background.add_task(push_ssh_access, job_store, thread_ids=[thread_id])
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post(
@@ -842,7 +844,7 @@ async def worker_settle_thread_sandbox(
     )
     if row is None:
         raise _lease_lost()
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post(
@@ -878,7 +880,7 @@ async def worker_abandon_thread_sandbox(
             generation=int(row["residency_generation"]),
             host=str(row["host"]),
         )
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post("/worker/jobs/{job_id}/resources", response_model=WorkerAckResponse)
@@ -1025,7 +1027,7 @@ async def worker_release(
         job_id=job_id,
         **claims,
         reason=body.reason,
-        retry_after_seconds=30,
+        retry_after_seconds=RELEASE_RETRY_DELAY_S,
     )
     if not released:
         raise typed_error(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 
@@ -129,7 +130,7 @@ async def test_a_release_goes_on_by_itself_once_the_provider_lists_every_node_ag
     """Meanwhile a read of the server only waits, and no extension is sent for it."""
     r, allocation = await _served(host_pool_store, hosts, monkeypatch)
     alerts = AsyncMock()
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", alerts)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", alerts)
     r.provider.extend = AsyncMock()
     _answers(r, **_RESTARTING, nodes=())
     release = await _queue(r, allocation, "retire")
@@ -160,6 +161,66 @@ async def test_a_release_goes_on_by_itself_once_the_provider_lists_every_node_ag
     r.provider.release.assert_awaited_once()
     r.provider.extend.assert_not_awaited()
     assert alerts.await_count == 1
+
+
+async def test_a_release_gets_its_turn_after_an_extension_whose_answer_was_lost(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    """The extension is sent while the list is whole for a moment, and holds the release back."""
+    r, allocation = await _served(host_pool_store, hosts, monkeypatch)
+    alerts = AsyncMock()
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", alerts)
+    lease_end = datetime.now(UTC) + timedelta(hours=4)
+    _answers(r, **_RESTARTING, nodes=(), expires_at=lease_end)
+    release = await _queue(r, allocation, "retire")
+    await _run_due(r, host_pool_db)
+    _answers(r, expires_at=lease_end)
+    r.provider.extend = AsyncMock(side_effect=ProviderError("result_unknown", "no answer"))
+    target = (lease_end + timedelta(hours=8)).isoformat()
+    extension = await _queue(r, allocation, "extend", target_expires_at=target, reason="Finish")
+    assert (await run_next(r))["id"] == extension
+
+    _answers(r, **_RESTARTING, nodes=(), expires_at=lease_end)
+    await _run_due(r, host_pool_db)
+    assert (await r.repo.get_operation(release))["result"]["incomplete_reads"] == 1
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET result=result || jsonb_build_object("
+            "'extension_requested_at',(NOW() - INTERVAL '11 minutes')::text) WHERE id=$1",
+            extension,
+        )
+    for _ in range(9):
+        await _run_due(r, host_pool_db)
+    given_up = await r.repo.get_operation(extension)
+    assert (given_up["state"], given_up["step"]) == ("blocked", "extension_unconfirmed")
+    r.provider.extend.assert_awaited_once()
+    assert (await r.repo.get_operation(release))["result"]["incomplete_reads"] >= 9
+    assert [call.args[1]["reason"] for call in alerts.await_args_list] == [
+        "retire waits: resource_scope_incomplete"
+    ]
+
+
+async def test_an_alert_whose_worker_stopped_is_sent_by_the_one_that_claims_next(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r, allocation = await _served(host_pool_store, hosts, monkeypatch)
+    alerts = AsyncMock(side_effect=[asyncio.CancelledError(), None])
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", alerts)
+    _answers(r, **_RESTARTING, nodes=())
+    release = await _queue(r, allocation, "retire")
+    for _ in range(9):
+        await _run_due(r, host_pool_db)
+    assert alerts.await_count == 1
+    assert (await r.repo.get_operation(release))["state"] == "running"
+
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET lease_expires_at=NOW() WHERE id=$1", release
+        )
+    for _ in range(3):
+        await _run_due(r, host_pool_db)
+    assert alerts.await_count == 2
+    assert (await r.repo.get_operation(release))["state"] == "waiting"
 
 
 @pytest.mark.parametrize("submitted", [False, True], ids=["not-committed", "delete-unanswered"])

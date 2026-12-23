@@ -10,7 +10,7 @@ import {
   type AgentRunnerHostPool,
 } from '@/lib/api/admin';
 import { APIError } from '@/lib/utils/errors';
-import { REFUSALS, sayYesTwice } from '@/test/dialogs';
+import { sayNo, sayYesTwice } from '@/test/dialogs';
 import AdminHostsPage from './page';
 
 // Setup notices have their own tests; this page uses a configured deployment.
@@ -174,9 +174,9 @@ async function ask({ host, button, title, asks }: Case) {
 describe.each(CASES)('$name', (asked) => {
   const before = asked.before ?? 0;
 
-  it.each(REFUSALS)('sends nothing after %s', async (_name, refuse) => {
+  it('sends nothing after a no', async () => {
     await ask(asked);
-    refuse();
+    sayNo();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await act(async () => {});
     expect(asked.sent).toHaveBeenCalledTimes(before);

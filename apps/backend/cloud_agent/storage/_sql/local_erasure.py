@@ -191,9 +191,14 @@ ORDER BY id
 """
 
 
-def _listed(values: list[str], limit: int = 5) -> str:
-    shown = ", ".join(values[:limit])
-    return shown + (f" and {len(values) - limit} more" if len(values) > limit else "")
+#: How many ids a refusal names before it only counts the rest.
+_LISTED_MAX = 5
+
+
+def _listed(values: list[str]) -> str:
+    shown = ", ".join(values[:_LISTED_MAX])
+    more = len(values) - _LISTED_MAX
+    return shown + (f" and {more} more" if more > 0 else "")
 
 
 async def require_hosts_clean(conn: Any, account_id: str) -> None:

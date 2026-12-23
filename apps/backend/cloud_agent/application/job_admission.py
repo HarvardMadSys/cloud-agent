@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import TYPE_CHECKING, Protocol
 
+from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.application.model_connections import (
     model_connections_enabled,
     resolve_turn_connection,
@@ -21,10 +21,6 @@ from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
 from cloud_agent.domain.requests import request_fingerprint
 from cloud_agent.domain.ssh_servers import SshServerUnavailable
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.authorization import binding_from_selection, binding_row
-from cloud_agent.mcp.binding_aliases import binding_aliases, default_alias
-from cloud_agent.mcp.models import ToolPolicy
-from cloud_agent.mcp.registry import resolve_connection
 from cloud_agent.schemas.jobs import BASE_REF_METADATA_KEY, RESET_REASONING_EFFORT
 from cloud_agent.settings import integer_setting
 from cloud_agent.skills.models import SkillError
@@ -51,6 +47,7 @@ if TYPE_CHECKING:
         SourceControlRepository as SourceControlPort,
     )
     from cloud_agent.schemas.jobs import AgentJobCreate
+    from cloud_agent.schemas.mcp import McpBindingInput
 
 
 #: The routes' logger name, which the deployment's log pipeline selects on.
@@ -135,7 +132,11 @@ async def _admit_effort(
 
 
 async def _resolve_mcp_bindings(
-    requested: list[Any] | None, *, runtime: str, store: McpConnectionRepository, user_id: str
+    requested: list[McpBindingInput] | None,
+    *,
+    runtime: str,
+    store: McpConnectionRepository,
+    user_id: str,
 ) -> list[dict[str, Any]]:
     """Settle which MCP connections a new session may use, or refuse to create it.
 
@@ -151,79 +152,7 @@ async def _resolve_mcp_bindings(
             f"the {runtime!r} runtime cannot be given MCP connections on this "
             f"deployment. Runtimes that can: {supported}."
         )
-    prepared: list[dict[str, Any]] = []
-    aliases: list[tuple[int, str | None, str]] = []
-    for entry in requested:
-        connection_id = int(getattr(entry, "connection_id", 0) or 0)
-        row = await store.get_mcp_connection(connection_id=connection_id, user_id=user_id)
-        if row is None:
-            raise _invalid(f"you have no MCP connection with id {connection_id}.")
-        resolved = await resolve_connection(store, row=row)
-        if not resolved.usable:
-            raise _invalid(
-                f"the {resolved.connection.label!r} MCP connection cannot be used: {resolved.error}"
-            )
-        snapshot = resolved.snapshot
-        available = {capability.name for capability in (snapshot.tools if snapshot else ())}
-        selected = {
-            str(name): str(policy) for name, policy in (getattr(entry, "tools", None) or {}).items()
-        }
-        unknown = sorted(set(selected) - available)
-        if unknown:
-            raise _invalid(
-                f"{resolved.connection.label!r} does not offer: "
-                f"{', '.join(unknown)}. Run a connection test to refresh what "
-                "it advertises."
-            )
-        rules: dict[str, ToolPolicy] = {}
-        for name, policy in selected.items():
-            try:
-                rules[name] = ToolPolicy(policy)
-            except ValueError as exc:
-                raise _invalid(
-                    f"unknown tool policy {policy!r}; use deny, confirm or allow."
-                ) from exc
-        try:
-            other_rules = {
-                kind: {
-                    str(name): ToolPolicy(str(policy))
-                    for name, policy in (getattr(entry, kind, None) or {}).items()
-                }
-                for kind in ("resources", "prompts")
-            }
-        except ValueError as exc:
-            raise _invalid("Unknown MCP capability policy; use deny, confirm or allow.") from exc
-        defaults = bool(getattr(entry, "use_defaults", False))
-        has_selection = any(
-            policy is not ToolPolicy.DENY
-            for policies in (rules, *other_rules.values())
-            for policy in policies.values()
-        )
-        binding = binding_from_selection(
-            thread_id="",
-            connection=resolved.connection,
-            alias="",
-            rules=rules,
-            resources=other_rules["resources"],
-            prompts=other_rules["prompts"],
-            capabilities=tuple(snapshot.tools if snapshot else ()),
-        )
-        prepared.append(
-            binding_row(
-                replace(
-                    binding,
-                    enabled=bool(getattr(entry, "enabled", True)) and (has_selection or defaults),
-                    selection_pending=defaults,
-                )
-            )
-        )
-        aliases.append((connection_id, getattr(entry, "alias", None), default_alias(row)))
-    try:
-        for stored, alias in zip(prepared, binding_aliases(aliases), strict=True):
-            stored["alias"] = alias
-    except ValueError as exc:
-        raise _invalid(str(exc)) from exc
-    return prepared
+    return await prepare_bindings(store, requested, user_id=user_id, require_usable=True)
 
 
 def require_registered_runtime(runtime: str) -> None:

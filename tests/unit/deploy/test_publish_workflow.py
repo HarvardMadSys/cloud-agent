@@ -188,7 +188,11 @@ const listWorkflowRuns = async (query) => {
 const github = { rest: { actions: { listWorkflowRuns } } };
 const context = { repo: { owner: 'o', repo: 'r' } };
 const say = () => {};
-const core = { setOutput: (k, v) => { seen.outputs[k] = v; }, notice: say, info: say, warning: say };
+const core = {
+  setOutput: (k, v) => { seen.outputs[k] = v; },
+  setFailed: (why) => { seen.failed = why; },
+  notice: say, info: say, warning: say,
+};
 const AsyncFunction = (async () => {}).constructor;
 new AsyncFunction('github', 'context', 'core', script)(github, context, core).then(() => {
   console.log(JSON.stringify({ ...seen, minutes: now / 60000 }));
@@ -238,6 +242,39 @@ def test_a_push_builds_only_once_its_ci_run_has_its_turn(
     query = {"owner": "o", "repo": "r", "workflow_id": "ci.yml", "head_sha": "c0ffee"}
     assert seen["queries"] == [{**query, "event": "push", "per_page": 20}] * polled
     assert seen["minutes"] < job("commit")["timeout-minutes"]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+@pytest.mark.parametrize(
+    ("polls", "outputs", "failed"),
+    [
+        pytest.param(
+            [None, [[7, "in_progress", None]], None, [[7, "completed", "success"]]],
+            {"green": "true"},
+            False,
+            id="api-errors-on-the-way",
+        ),
+        pytest.param([None], {}, True, id="the-api-never-answers"),
+    ],
+)
+def test_the_release_waits_for_cis_verdict_through_api_errors(
+    polls: list[Any], outputs: dict[str, str], failed: bool
+) -> None:
+    """One failed request lost the release after every image was built and accepted."""
+    wait = step("Wait for CI to conclude", "ci")
+    ran = subprocess.run(
+        ["node", "-e", _SCRIPT_HARNESS, wait["with"]["script"], json.dumps(polls)],
+        env={**os.environ, "SHA": "c0ffee"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+
+    seen = json.loads(ran.stdout)
+    assert seen["outputs"] == outputs
+    assert ("failed" in seen) is failed
+    assert seen["minutes"] < job("ci")["timeout-minutes"]
 
 
 # --------------------------------------------------------------------- matrix

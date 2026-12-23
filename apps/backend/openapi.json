@@ -2086,6 +2086,8 @@
               "site_misconfigured",
               "sign_in_required",
               "sandbox_failed",
+              "sandbox_not_prepared",
+              "agent_not_started",
               "agent_missing",
               "dispatch_failed",
               "host_error",
@@ -4777,11 +4779,6 @@
             "title": "Disabled Model Connections",
             "type": "integer"
           },
-          "environment_limits": {
-            "additionalProperties": true,
-            "title": "Environment Limits",
-            "type": "object"
-          },
           "github_connected": {
             "default": false,
             "title": "Github Connected",
@@ -5237,8 +5234,7 @@
           "freshness": {
             "enum": [
               "fresh",
-              "stale",
-              "unavailable"
+              "stale"
             ],
             "title": "Freshness",
             "type": "string"
@@ -10568,65 +10564,6 @@
         "title": "BindPhoneRequest",
         "type": "object"
       },
-      "BindingRequest": {
-        "additionalProperties": false,
-        "description": "One connection's selection for a session.",
-        "properties": {
-          "alias": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Alias"
-          },
-          "connection_id": {
-            "maximum": 9.223372036854776e+18,
-            "minimum": 1.0,
-            "title": "Connection Id",
-            "type": "integer"
-          },
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "prompts": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Prompts",
-            "type": "object"
-          },
-          "resources": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Resources",
-            "type": "object"
-          },
-          "tools": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Tools",
-            "type": "object"
-          },
-          "use_defaults": {
-            "default": false,
-            "title": "Use Defaults",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "connection_id"
-        ],
-        "title": "BindingRequest",
-        "type": "object"
-      },
       "BindingResponse": {
         "description": "What one session is currently allowed to use.",
         "properties": {
@@ -11138,6 +11075,30 @@
           "max_accounts"
         ],
         "title": "BrowserAccountsResponse",
+        "type": "object"
+      },
+      "CancelComputeOperation": {
+        "additionalProperties": false,
+        "description": "Cancel an operation, naming the loss the administrator was shown when there is one.",
+        "properties": {
+          "acknowledged_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "source_ended_copy_kept",
+                  "source_silent_copy_kept"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operation's cancel_acknowledgement. A cancel that may delete the last copy of a Host's files is refused without it.",
+            "title": "Acknowledged Reason"
+          }
+        },
+        "title": "CancelComputeOperation",
         "type": "object"
       },
       "CaptchaSecurityCheck": {
@@ -13302,9 +13263,16 @@
             "title": "Output Tokens"
           },
           "prompt_tokens": {
-            "minimum": 0.0,
-            "title": "Prompt Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
           },
           "seq": {
             "title": "Seq",
@@ -13353,8 +13321,7 @@
           "job_id",
           "turn_no",
           "attempt_id",
-          "seq",
-          "prompt_tokens"
+          "seq"
         ],
         "title": "ContextPoint",
         "type": "object"
@@ -14447,26 +14414,6 @@
           "approve"
         ],
         "title": "DecideJoinRequest",
-        "type": "object"
-      },
-      "DecisionRequest": {
-        "additionalProperties": false,
-        "description": "Approve or deny one pending call.",
-        "properties": {
-          "always_allow": {
-            "default": false,
-            "title": "Always Allow",
-            "type": "boolean"
-          },
-          "approve": {
-            "title": "Approve",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "approve"
-        ],
-        "title": "DecisionRequest",
         "type": "object"
       },
       "DefaultInput": {
@@ -16023,7 +15970,6 @@
                   "runtime_unsupported",
                   "context_lost",
                   "access_denied",
-                  "quota_unavailable",
                   "scheduling_failed",
                   "archived"
                 ],
@@ -17627,209 +17573,6 @@
         "title": "InvitationResponse",
         "type": "object"
       },
-      "InvocationView": {
-        "description": "One call that needed a decision.",
-        "properties": {
-          "always_allow_status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Always Allow Status"
-          },
-          "arguments": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Arguments"
-          },
-          "arguments_digest": {
-            "title": "Arguments Digest",
-            "type": "string"
-          },
-          "attempt_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Attempt Id"
-          },
-          "capability_annotations": {
-            "additionalProperties": true,
-            "title": "Capability Annotations",
-            "type": "object"
-          },
-          "capability_description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Capability Description"
-          },
-          "capability_kind": {
-            "default": "tool",
-            "title": "Capability Kind",
-            "type": "string"
-          },
-          "capability_name": {
-            "title": "Capability Name",
-            "type": "string"
-          },
-          "connection_id": {
-            "title": "Connection Id",
-            "type": "integer"
-          },
-          "connection_label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Connection Label"
-          },
-          "created_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created At"
-          },
-          "decided_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decided At"
-          },
-          "expires_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expires At"
-          },
-          "guidance": {
-            "default": "",
-            "title": "Guidance",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "integer"
-          },
-          "job_id": {
-            "title": "Job Id",
-            "type": "string"
-          },
-          "result_summary": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Result Summary"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "thread_id": {
-            "title": "Thread Id",
-            "type": "string"
-          },
-          "thread_title": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thread Title"
-          }
-        },
-        "required": [
-          "id",
-          "job_id",
-          "thread_id",
-          "connection_id",
-          "capability_name",
-          "status",
-          "arguments_digest"
-        ],
-        "title": "InvocationView",
-        "type": "object"
-      },
-      "InvocationsResponse": {
-        "description": "A page of the owner's waiting calls or scoped history, newest first.",
-        "properties": {
-          "has_more": {
-            "default": false,
-            "title": "Has More",
-            "type": "boolean"
-          },
-          "invocations": {
-            "items": {
-              "$ref": "#/components/schemas/InvocationView"
-            },
-            "title": "Invocations",
-            "type": "array"
-          },
-          "next_before_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Before Id"
-          }
-        },
-        "title": "InvocationsResponse",
-        "type": "object"
-      },
       "IssueHostEnrollTokenRequest": {
         "description": "Admin request for a one-time host enrollment token.",
         "properties": {
@@ -18402,7 +18145,8 @@
         "type": "object"
       },
       "McpBindingInput": {
-        "description": "One connection's use by a session: a map of capability to policy.\n\nA name that is absent is denied. ``use_defaults`` turns the server on before its\ntools are known, and every tool it lists then asks first.",
+        "additionalProperties": false,
+        "description": "One connection's use by a session: a map of capability to policy.\n\nA new session's ``mcp_bindings`` and a change to a session's selection both take it.\nA name that is absent is denied, as ``deny`` is. ``use_defaults`` turns the server on\nbefore its tools are known, and every tool it lists then asks first.",
         "properties": {
           "alias": {
             "anyOf": [
@@ -18483,80 +18227,6 @@
           "alias"
         ],
         "title": "McpBindingSummary",
-        "type": "object"
-      },
-      "McpIntegrationResponse": {
-        "description": "One catalogue MCP server, without credential or address, and the user's connection to it.",
-        "properties": {
-          "account_label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Account Label"
-          },
-          "capabilities": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Capabilities",
-            "type": "array"
-          },
-          "configured": {
-            "default": false,
-            "title": "Configured",
-            "type": "boolean"
-          },
-          "connect_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Connect Url"
-          },
-          "connected": {
-            "default": false,
-            "title": "Connected",
-            "type": "boolean"
-          },
-          "description": {
-            "default": "",
-            "title": "Description",
-            "type": "string"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Error"
-          },
-          "label": {
-            "title": "Label",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "label"
-        ],
-        "title": "McpIntegrationResponse",
         "type": "object"
       },
       "MeasuredPrefix": {
@@ -20273,11 +19943,17 @@
             ],
             "description": "Null when turns are starting. Otherwise why none can: `execution_unconfigured` (the deployment cannot hand turns to any server until an administrator finishes its setup), `queued_without_host` (no server that may run a waiting turn is online) or `queue_not_starting` (turns wait and none runs).",
             "title": "Stalled"
+          },
+          "waits_for_disk_space": {
+            "description": "Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set.",
+            "title": "Waits For Disk Space",
+            "type": "boolean"
           }
         },
         "required": [
           "stalled",
-          "at_running_turn_cap"
+          "at_running_turn_cap",
+          "waits_for_disk_space"
         ],
         "title": "OwnerQueueStatus",
         "type": "object"
@@ -21895,7 +21571,7 @@
         "properties": {
           "bindings": {
             "items": {
-              "$ref": "#/components/schemas/BindingRequest"
+              "$ref": "#/components/schemas/McpBindingInput"
             },
             "title": "Bindings",
             "type": "array"
@@ -24871,13 +24547,6 @@
       "SourceControlIntegrationsResponse": {
         "description": "Everything the Integrations page shows the current user.",
         "properties": {
-          "mcp": {
-            "items": {
-              "$ref": "#/components/schemas/McpIntegrationResponse"
-            },
-            "title": "Mcp",
-            "type": "array"
-          },
           "providers": {
             "items": {
               "$ref": "#/components/schemas/SourceControlProviderResponse"
@@ -28136,15 +27805,8 @@
         "description": "Worker request to claim the next queued job.",
         "properties": {
           "attestation": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WorkerClaimAttestation"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What this exact runner replica runs; required for every retained claim."
+            "$ref": "#/components/schemas/WorkerClaimAttestation",
+            "description": "What this exact runner replica runs; required for every claim."
           },
           "lease_ttl_seconds": {
             "default": 120.0,
@@ -28163,7 +27825,8 @@
           }
         },
         "required": [
-          "worker_id"
+          "worker_id",
+          "attestation"
         ],
         "title": "WorkerClaimRequest",
         "type": "object"
@@ -29672,10 +29335,7 @@
         "description": "Protected workspace phase that requires every owner PTY to pause.",
         "properties": {
           "phase": {
-            "enum": [
-              "workspace_preparing",
-              "workspace_finalizing"
-            ],
+            "const": "workspace_preparing",
             "title": "Phase",
             "type": "string"
           }
@@ -32182,7 +31842,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ComputeOperationAction"
+                "$ref": "#/components/schemas/CancelComputeOperation"
               }
             }
           },
@@ -41309,7 +40969,7 @@
     },
     "/v1/agent/integrations": {
       "get": {
-        "description": "Return configured and connected state for source control and MCP.",
+        "description": "Return configured and connected state for source control.",
         "operationId": "list_source_control_integrations_v1_agent_integrations_get",
         "parameters": [
           {
@@ -45436,7 +45096,7 @@
         ]
       },
       "patch": {
-        "description": "Edit a connection.\n\nA target change invalidates its approvals and drops the stored credential.",
+        "description": "Edit a connection.\n\nA target change refuses calls being prepared for the old one and drops the stored credential.",
         "operationId": "update_connection_v1_agent_mcp_connections__connection_id__patch",
         "parameters": [
           {
@@ -45840,197 +45500,6 @@
         ]
       }
     },
-    "/v1/agent/mcp/invocations": {
-      "get": {
-        "description": "Page one job's history, one conversation, or the owner's pending inbox.\n\nThe owner is part of the query: these rows carry decrypted arguments, so trusting the\ncaller's ``job_id`` would let a guessed id read another user's calls.",
-        "operationId": "list_invocations_v1_agent_mcp_invocations_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "job_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Job Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "thread_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Thread Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "pending_only",
-            "required": false,
-            "schema": {
-              "default": false,
-              "title": "Pending Only",
-              "type": "boolean"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 50,
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "before_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "exclusiveMinimum": 0,
-                  "maximum": 9223372036854775807,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Before Id"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvocationsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Invocations",
-        "tags": [
-          "agent-mcp"
-        ]
-      }
-    },
-    "/v1/agent/mcp/invocations/{invocation_id}/decision": {
-      "post": {
-        "description": "Approve or deny one pending call.",
-        "operationId": "decide_invocation_v1_agent_mcp_invocations__invocation_id__decision_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "invocation_id",
-            "required": true,
-            "schema": {
-              "title": "Invocation Id",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DecisionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InvocationView"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Decide Invocation",
-        "tags": [
-          "agent-mcp"
-        ]
-      }
-    },
     "/v1/agent/mcp/oauth/callback/{provider}": {
       "get": {
         "description": "Complete a browser authorization, fenced to the flow that started it.\n\nA flow is consumed only for the account that started it, before any code is exchanged.\nOtherwise a consent URL started by one user and approved in another person's browser would\nstore that person's grant on the first user's connection (RFC 9700's code injection, which\nPKCE does not stop because the platform holds the verifier).",
@@ -46230,7 +45699,7 @@
     },
     "/v1/agent/mcp/threads/{thread_id}/bindings/{connection_id}": {
       "put": {
-        "description": "Change one server without reapproving or overwriting another server's rules.",
+        "description": "Change one server without overwriting another server's rules.",
         "operationId": "update_thread_binding_v1_agent_mcp_threads__thread_id__bindings__connection_id__put",
         "parameters": [
           {
@@ -46272,7 +45741,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BindingRequest"
+                "$ref": "#/components/schemas/McpBindingInput"
               }
             }
           },
@@ -50815,7 +50284,7 @@
         "summary": "Get Agent Goal"
       },
       "put": {
-        "description": "Create, replace or edit the conversation's completion condition.\n\nA new objective is a new authorization: it mints a new goal, starts the round count over and\nbecomes active. Editing the bound leaves all three alone. A write against an outdated\n``expected_revision`` is refused with a 409; omitted, it writes whatever the goal currently\nsays.",
+        "description": "Create, replace or edit the conversation's completion condition.\n\nA new objective is a new authorization: it mints a new goal and starts the round count over.\nEditing only the bound leaves both alone, unless the goal was complete: that authorizes it\nagain, as a new goal. The goal is active afterwards, except that a paused one stays paused\nuntil it is resumed. A write against an outdated ``revision`` is refused with a 409; omitted,\nit overwrites whatever the goal currently says.",
         "operationId": "set_agent_goal_v1_agent_threads__thread_id__goal_put",
         "parameters": [
           {

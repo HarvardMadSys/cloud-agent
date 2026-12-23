@@ -164,6 +164,22 @@ async def test_bulk_operation_windows_match_per_allocation_queries(host_pool_db)
     assert "old-renew" in {row["id"] for row in snapshot.lifecycle_operations["allocation-1"]}
 
 
+async def test_later_inspections_do_not_hide_the_newest_upgrade(host_pool_db):
+    await seed_inventory(host_pool_db, 1)
+    async with host_pool_db.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO agent_compute_operations(id,request_id,fingerprint,allocation_id,kind,state,created_at)
+            SELECT 'op-'||n,'request-'||n,'f','allocation-1',
+                   CASE WHEN n<=220 THEN 'inspect' ELSE 'upgrade' END,
+                   'succeeded',NOW()-n*interval '1 minute'
+            FROM generate_series(1,222) n
+        """)
+    snapshot = await PostgresComputeResourceRepository(host_pool_db).scheduling_inventory()
+    operations = snapshot.operations["allocation-1"]
+    assert [row["id"] for row in operations if row["kind"] == "upgrade"] == ["op-221"]
+    assert len(operations) == 201
+
+
 async def test_bulk_children_and_operations_use_the_allocation_snapshot(host_pool_db):
     await seed_inventory(host_pool_db, 1)
 

@@ -4,9 +4,12 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'r
 import { formatBytes, type AttachmentLimits } from '@/lib/attachmentLimits';
 import { isSafeUploadPath, isUploadNameTooLong, uploadPathFor } from '@/lib/attachmentPath';
 import { imagesFromClipboard } from '@/lib/clipboardImages';
+import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
 import { deleteAttachment, uploadAttachment } from '@/lib/api/attachments';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 import type { Translator } from '@/lib/i18n/translate';
+import { droppedFiles } from './droppedFiles';
 
 /** One picked file. A rejected one stays in the list with its reason and is never sent. */
 export interface AttachmentEntry {
@@ -41,13 +44,16 @@ function revokePreview(url: string | undefined): void {
  */
 export function useAttachments(t: Translator, limits: AttachmentLimits | undefined) {
   const [entries, setEntries] = useState<AttachmentEntry[]>([]);
+  /** Drops whose folders are still being walked. */
+  const [reading, setReading] = useState(0);
+  const mounted = useMountedRef();
   const nextKey = useRef(0);
   // A running tally rather than `entries`: a multi-file pick is admitted before any of it is in
   // state.
   const tally = useRef({ count: 0, bytes: 0 });
   // Outside React state, so that a removal and a late upload cannot release the same slot twice.
   const reservations = useRef(
-    new Map<string, { size: number; id?: number; previewUrl?: string }>(),
+    new Map<string, { path: string; size: number; id?: number; previewUrl?: string }>(),
   );
   const release = useCallback((key: string) => {
     const reservation = reservations.current.get(key);
@@ -134,6 +140,11 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
           reject(t('attach.errorEmpty'));
           continue;
         }
+        // The server refuses the whole message for two files at one path.
+        if ([...reservations.current.values()].some((held) => held.path === path)) {
+          reject(t('attach.errorDuplicate'));
+          continue;
+        }
         if (limits && file.size > limits.max_file_bytes) {
           reject(t('attach.errorFileTooLarge', { limit: formatBytes(limits.max_file_bytes) }));
           continue;
@@ -149,7 +160,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
         tally.current.count += 1;
         tally.current.bytes += file.size;
         const previewUrl = previewUrlFor(file, path);
-        reservations.current.set(key, { size: file.size, previewUrl });
+        reservations.current.set(key, { path, size: file.size, previewUrl });
         queued.push({ ...entry, previewUrl });
         void uploadAttachment(file, path)
           .then((saved) => {
@@ -190,6 +201,25 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
     [add],
   );
 
+  /** `notify` is told what the drop left out, and why. */
+  const addDropped = useCallback(
+    async (transfer: DataTransfer, notify: (notice: string) => void) => {
+      setReading((count) => count + 1);
+      try {
+        const found = await filesFromDataTransfer(transfer);
+        // Added after the composer has gone, they would be uploaded with nothing left to discard
+        // them.
+        if (mounted.current) add(droppedFiles(found, notify, t));
+      } catch {
+        // The browser's own words for this are not in the reader's language.
+        if (mounted.current) notify(t('attach.dropFailed'));
+      } finally {
+        setReading((count) => count - 1);
+      }
+    },
+    [add, mounted, t],
+  );
+
   const remove = useCallback(
     (key: string) => {
       const going = release(key);
@@ -211,6 +241,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
   return {
     entries,
     add,
+    addDropped,
     onPaste,
     remove,
     reset,
@@ -221,6 +252,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
     ),
     /** What the create request sends. Empty until every upload has landed. */
     ids: live.flatMap((entry) => (entry.id === undefined ? [] : [entry.id])),
-    uploading: live.some((entry) => entry.status === 'uploading'),
+    /** Something chosen has no id yet: a send now would leave it out. */
+    uploading: reading > 0 || live.some((entry) => entry.status === 'uploading'),
   };
 }

@@ -67,19 +67,23 @@ def _mypy(cache: Path, fixture: Path) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.fixture(scope="module")
-def mypy_run(pytestconfig: pytest.Config, worker_id: str) -> subprocess.CompletedProcess[str]:
-    """Run mypy once over the fixture, with the project's own configuration."""
+def mypy_cache(pytestconfig: pytest.Config, worker_id: str) -> Path:
+    """The import cache both fixtures' runs use: they import the same packages."""
     # Mypy invalidates changed source/configuration itself. Reuse its import
     # cache across runs without sharing the production gate's cache, and keep
     # concurrent pytest workers from writing the same cache files.
-    return _mypy(pytestconfig.cache.mkdir("mypy-negative") / worker_id, FIXTURE)
+    return pytestconfig.cache.mkdir("mypy-ports") / worker_id
 
 
-def test_mypy_accepts_the_narrow_callers_of_unported_repositories(
-    pytestconfig: pytest.Config, worker_id: str
-) -> None:
+@pytest.fixture(scope="module")
+def mypy_run(mypy_cache: Path) -> subprocess.CompletedProcess[str]:
+    """Run mypy once over the fixture, with the project's own configuration."""
+    return _mypy(mypy_cache, FIXTURE)
+
+
+def test_mypy_accepts_the_narrow_callers_of_unported_repositories(mypy_cache: Path) -> None:
     """The repositories the assembly names still fit the Protocols their callers use."""
-    run = _mypy(pytestconfig.cache.mkdir("mypy-positive") / worker_id, POSITIVE_FIXTURE)
+    run = _mypy(mypy_cache, POSITIVE_FIXTURE)
     assert run.returncode == 0, (
         "a repository the assembly names no longer satisfies its caller's Protocol:\n"
         f"stdout:\n{run.stdout}\nstderr:\n{run.stderr}"

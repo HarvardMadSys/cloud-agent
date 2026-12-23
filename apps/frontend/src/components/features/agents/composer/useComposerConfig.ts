@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
+import { usePoll } from '@/lib/usePoll';
 import { forgetComposerConfig, keepComposerConfig, keptComposerConfig } from './keptComposerConfig';
 import { onModelConnectionsChanged } from './modelConnectionEvents';
 import { SOURCE_CONTROL_RECHECK_MS } from '../sourceControlRecovery';
@@ -116,13 +117,10 @@ export function useComposerConfig(
     };
   }, [refresh, reuseFor, confirm]);
 
-  useEffect(() => {
-    if (!retrySourceControl) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'hidden' && !pendingLatest.current) void refresh();
-    }, SOURCE_CONTROL_RECHECK_MS);
-    return () => window.clearInterval(timer);
-  }, [retrySourceControl, refresh]);
+  usePoll(
+    () => (pendingLatest.current ? undefined : refresh()),
+    retrySourceControl ? SOURCE_CONTROL_RECHECK_MS : null,
+  );
 
   return { loading, refreshing, refresh };
 }

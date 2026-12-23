@@ -9,7 +9,6 @@ import pytest
 
 from cloud_agent.mcp import config_import, launch, net_policy
 from cloud_agent.mcp.models import (
-    InvalidEnvironmentName,
     LaunchSpec,
     Transport,
 )
@@ -87,6 +86,20 @@ class TestNetPolicy:
             net_policy.normalize_url("https://user:pw@example.com/mcp")
 
     @pytest.mark.parametrize(
+        "host", ["api..example.com", ".example.com", "example.com..", f"{'a' * 64}.com"]
+    )
+    def test_a_host_no_resolver_can_be_asked_for_is_refused(self, host: str) -> None:
+        """``getaddrinfo`` raises ``UnicodeError`` for it, which no caller expects."""
+        with pytest.raises(net_policy.EndpointRejected) as refused:
+            net_policy.validate_endpoint(f"https://{host}/mcp", net_policy.EgressPolicy())
+        assert refused.value.kind == "unreachable"
+
+    @pytest.mark.parametrize("host", ["example.com.", "bücher.example", "8.8.8.8", "[2606::1]"])
+    def test_an_ordinary_host_is_accepted(self, host: str) -> None:
+        """A fully qualified name, a unicode one and both kinds of address."""
+        net_policy.validate_endpoint(f"https://{host}/mcp", net_policy.EgressPolicy())
+
+    @pytest.mark.parametrize(
         "address",
         [
             "127.0.0.1",
@@ -128,21 +141,13 @@ class TestNetPolicy:
             "2002:a9fe:a9fe::1",
         ],
     )
-    @pytest.mark.parametrize(
-        "policy",
-        [
-            net_policy.EgressPolicy(),
-            net_policy.EgressPolicy(
-                allow_private=True,
-                allow_plain_http=True,
-                allowed_hosts=frozenset({"bridge.internal"}),
-            ),
-        ],
-    )
-    def test_metadata_is_refused_even_when_the_policy_is_widened(
-        self, address: str, policy: net_policy.EgressPolicy
-    ) -> None:
+    def test_metadata_is_refused_even_when_the_policy_is_widened(self, address: str) -> None:
         """Opened private space and trusted hosts cannot reach cloud metadata."""
+        policy = net_policy.EgressPolicy(
+            allow_private=True,
+            allow_plain_http=True,
+            allowed_hosts=frozenset({"bridge.internal"}),
+        )
         with pytest.raises(net_policy.EndpointRejected, match="never dials"):
             net_policy.check_addresses("bridge.internal", ["93.184.216.34", address], policy)
 
@@ -167,17 +172,10 @@ class TestNetPolicy:
         with pytest.raises(net_policy.EndpointRejected, match="never dials"):
             net_policy.check_addresses("bridge.internal", [address], policy)
 
-    @pytest.mark.parametrize("address", ["fd00:ec2::1", "fd20:ce::1"])
-    @pytest.mark.parametrize(
-        "policy",
-        [
-            net_policy.EgressPolicy(allow_private=True, allow_plain_http=True),
-        ],
-    )
-    def test_private_ipv6_servers_remain_allowed(
-        self, address: str, policy: net_policy.EgressPolicy
-    ) -> None:
+    def test_a_private_server_beside_googles_metadata_address_remains_allowed(self) -> None:
         """Blocking the metadata endpoint does not block trusted private servers."""
+        policy = net_policy.EgressPolicy(allow_private=True, allow_plain_http=True)
+        address = "fd20:ce::1"
         assert net_policy.check_addresses("bridge.internal", [address], policy) == (address,)
 
     def test_refuses_when_one_of_several_addresses_is_private(self) -> None:
@@ -340,6 +338,52 @@ class TestConfigImport:
         assert draft.launch is not None
         assert draft.launch.env["API_KEY"] == "secret://API_KEY"
 
+    def test_a_reference_in_an_argument_is_filled_or_left_to_the_host(self) -> None:
+        """The host fills only ``${NAME}``, from the chat's environment."""
+        document = {
+            "inputs": [{"id": "log-level", "value": "debug"}],
+            "servers": {
+                "docs": {
+                    "command": "npx",
+                    "args": ["docs@1.2.3", "--log=${input:log-level}", "${env:ROOT}", "${HOME}"],
+                }
+            },
+        }
+        [draft] = config_import.parse_import(json.dumps(document)).drafts
+        assert draft.launch is not None
+        assert draft.launch.args == ("docs@1.2.3", "--log=debug", "${ROOT}", "${HOME}")
+        assert draft.warnings == ("ROOT is read from the chat's environment; set it there",)
+
+    @pytest.mark.parametrize(
+        ("entry", "reference"),
+        [
+            ({"command": "npx", "args": ["--org=${input:org}"]}, "${input:org}"),
+            ({"command": "npx", "args": ["--with=${input:api-token}"]}, "${input:api-token}"),
+            ({"command": "npx", "args": ["--with=${input:login}"]}, "${input:login}"),
+            ({"command": "${env:RUNNER}"}, "${env:RUNNER}"),
+            ({"url": "https://x.example/${env:TENANT}/mcp"}, "${env:TENANT}"),
+            ({"url": "https://x.example/mcp?k=${input:login}"}, "${input:login}"),
+        ],
+        ids=["no-value", "secret-name", "password", "command", "url", "url-secret"],
+    )
+    def test_a_reference_nothing_may_fill_rejects_its_entry(
+        self, entry: dict[str, object], reference: str
+    ) -> None:
+        """Kept as it is, it would reach the server literally; a secret would be stored readable."""
+        document = {
+            "inputs": [
+                {"id": "org"},
+                {"id": "api-token", "value": "s3cret-value"},
+                {"id": "login", "password": True, "value": "s3cret-value"},
+            ],
+            "servers": {"docs": entry},
+        }
+        result = config_import.parse_import(json.dumps(document))
+        assert result.drafts == ()
+        [(_, reason)] = result.rejected
+        assert reference in reason
+        assert "s3cret-value" not in reason
+
     @pytest.mark.parametrize("declared", ["sse"])
     def test_an_http_sse_entry_is_refused_with_streamable_http_named(self, declared: str) -> None:
         """Importing it would save a connection the platform never opens."""
@@ -350,24 +394,59 @@ class TestConfigImport:
         assert name == "old"
         assert "HTTP+SSE" in reason and "Streamable HTTP" in reason
 
+    @pytest.mark.parametrize(
+        ("headers", "lost"),
+        [
+            ({"DD-API-KEY": "${env:A}", "DD-APPLICATION-KEY": "${env:B}"}, "DD-APPLICATION-KEY"),
+            ({"X-Project": "abc", "Authorization": "Bearer t0ken"}, "X-Project"),
+            ({"X-Project": "abc", "X-Region": "eu"}, "X-Project, X-Region"),
+        ],
+        ids=["second-key", "beside-a-key", "no-key"],
+    )
+    def test_an_entry_with_a_header_a_server_cannot_keep_is_rejected(
+        self, headers: dict[str, str], lost: str
+    ) -> None:
+        """A connection carries one header, so the others would be lost without a word."""
+        servers = {
+            "good": {"url": "https://x.example/mcp"},
+            "bad": {"url": "https://y.example/mcp", "headers": headers},
+        }
+        result = config_import.parse_import(json.dumps({"mcpServers": servers}))
+        assert [draft.label for draft in result.drafts] == ["good"]
+        assert result.rejected == (
+            (
+                "bad",
+                "an imported server keeps only one header, the one that carries its key or token; "
+                f"this entry would lose {lost}",
+            ),
+        )
+
+    @pytest.mark.parametrize(
+        ("headers", "secrets"),
+        [
+            ({"X-Api-Key": "${env:KEY}"}, ["X-Api-Key"]),
+            (
+                {"Content-Type": "application/json", "accept": "*/*", "X-Api-Key": "k3y"},
+                ["X-Api-Key"],
+            ),
+            ({}, []),
+        ],
+        ids=["one-to-give", "sent-with-every-request", "none"],
+    )
+    def test_an_entry_that_loses_no_header_is_read_without_a_note_about_headers(
+        self, headers: dict[str, str], secrets: list[str]
+    ) -> None:
+        entry = {"url": "https://x.example/mcp", "headers": headers}
+        result = config_import.parse_import(json.dumps({"mcpServers": {"docs": entry}}))
+        assert result.rejected == ()
+        [draft] = result.drafts
+        assert [secret.name for secret in draft.secrets] == secrets
+        assert not [warning for warning in draft.warnings if "headers" in warning]
+
     def test_refuses_something_that_is_not_a_configuration(self) -> None:
         """A paste with no server map is an error worth naming."""
         with pytest.raises(config_import.ImportError_):
             config_import.parse_import('{"unrelated": 1}')
-
-
-class TestLaunchSpec:
-    """What a launch spec refuses to hold."""
-
-    @pytest.mark.parametrize("name", ["", "A=B"], ids=["empty", "equals"])
-    def test_an_environment_name_no_process_takes_is_refused_with_the_name(self, name: str) -> None:
-        """The refusal carries the name, so each caller shows it its own way."""
-        with pytest.raises(InvalidEnvironmentName) as refused:
-            LaunchSpec(command="npx", env={"GOOD": "x", name: "y"})
-
-        assert isinstance(refused.value, ValueError)
-        assert refused.value.name == name
-        assert str(refused.value) == f"invalid environment variable name: {name!r}"
 
 
 class TestLaunchPlan:

@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode, RefObject } from 'react';
+import type { ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -9,24 +9,16 @@ import { LoadingLine } from '@/components/ui/LoadingLine';
 export function ComposerDialogLoading({
   title,
   onClose,
-  returnFocus,
   children,
 }: {
   title: string;
   onClose: () => void;
-  returnFocus?: RefObject<HTMLElement>;
   /** In place of the plain Loading line. */
   children?: ReactNode;
 }) {
   const t = useT();
   return (
-    <DialogFrame
-      standIn
-      title={title}
-      closeLabel={t('skills.cancel')}
-      onClose={onClose}
-      returnFocus={returnFocus}
-    >
+    <DialogFrame standIn title={title} closeLabel={t('skills.cancel')} onClose={onClose}>
       {children ?? <LoadingLine className="text-sm">{t('common.loading')}</LoadingLine>}
     </DialogFrame>
   );

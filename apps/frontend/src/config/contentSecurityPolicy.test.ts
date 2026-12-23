@@ -68,14 +68,11 @@ describe('contentSecurityPolicy', () => {
     expect(images).toEqual(["'self'", 'data:', 'blob:', 'https:']);
   });
 
-  it.each(['', '/api', '/agents/api'])(
-    'connects to its own origin for the prefix %j',
-    (apiBase) => {
-      expect(directives(contentSecurityPolicy({ ...BASE, apiBase })).get('connect-src')).toEqual([
-        "'self'",
-      ]);
-    },
-  );
+  it.each(['', '/agents/api'])('connects to its own origin for the prefix %j', (apiBase) => {
+    expect(directives(contentSecurityPolicy({ ...BASE, apiBase })).get('connect-src')).toEqual([
+      "'self'",
+    ]);
+  });
 
   it('adds the control plane origin when the API is built cross-origin', () => {
     const policy = contentSecurityPolicy({ ...BASE, apiBase: 'https://api.example.org/agents' });

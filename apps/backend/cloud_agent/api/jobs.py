@@ -470,10 +470,11 @@ async def set_agent_goal(
 ) -> GoalResponse:
     """Create, replace or edit the conversation's completion condition.
 
-    A new objective is a new authorization: it mints a new goal, starts the round count over and
-    becomes active. Editing the bound leaves all three alone. A write against an outdated
-    ``expected_revision`` is refused with a 409; omitted, it writes whatever the goal currently
-    says.
+    A new objective is a new authorization: it mints a new goal and starts the round count over.
+    Editing only the bound leaves both alone, unless the goal was complete: that authorizes it
+    again, as a new goal. The goal is active afterwards, except that a paused one stays paused
+    until it is resumed. A write against an outdated ``revision`` is refused with a 409; omitted,
+    it overwrites whatever the goal currently says.
     """
     job_store = require_store(store)
     try:

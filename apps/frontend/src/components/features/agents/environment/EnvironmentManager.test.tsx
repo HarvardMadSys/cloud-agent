@@ -18,10 +18,18 @@ import { EnvironmentManager } from './EnvironmentManager';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { agentConfig } from '@/test/connectionConfig';
 import { expectWaiting, held, press } from '@/test/heldRequest';
+import { setBrowserLocale } from '@/test/browserLocale';
 import { savedEnvironment } from '@/test/environments';
+import { fakePollTimers } from '@/test/pollTimers';
+import { setPageHidden } from '@/test/pageVisibility';
+/** How a copy is named: by its key, but where a test sets the words. */
+const words = vi.hoisted(() => ({ copyName: null as ((name: string) => string) | null }));
 vi.mock('@/components/providers', () => ({
-  useT: () => (key: string, vars?: { team?: string }) =>
-    key === 'environment.ownerTeam' ? `${key} ${vars?.team}` : key,
+  useT: () => (key: string, vars?: { team?: string; name?: string }) => {
+    if (key === 'environment.copyName' && words.copyName) return words.copyName(vars!.name!);
+    return key === 'environment.ownerTeam' ? `${key} ${vars?.team}` : key;
+  },
+  useLocale: () => ({ locale: 'zh-CN' }),
 }));
 vi.mock('@/components/DocumentTitle', () => ({ useDocumentTitle: () => {} }));
 vi.mock('@/lib/api/agents', () => ({ getAgentConfig: vi.fn() }));
@@ -78,6 +86,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  words.copyName = null;
 });
 
 it('groups environments by repository with their default and test state', async () => {
@@ -149,7 +158,7 @@ it('follows a test the editor left running until it ends', async () => {
   vi.mocked(listEnvironments)
     .mockResolvedValue(tested('succeeded'))
     .mockResolvedValueOnce(tested('running'));
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  fakePollTimers();
   try {
     render(<EnvironmentManager />);
     const web = (await screen.findByText('org/web')).closest('section')!;
@@ -170,8 +179,8 @@ it('follows a running test only while the page is shown', async () => {
     globals,
     environments: [environment({ latest_test })],
   });
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  fakePollTimers();
+  setPageHidden(true);
   try {
     render(<EnvironmentManager />);
     await screen.findByText('org/web');
@@ -180,13 +189,14 @@ it('follows a running test only while the page is shown', async () => {
       vi.advanceTimersByTime(60_000);
     });
     expect(listEnvironments).toHaveBeenCalledTimes(reads);
-    hidden.mockReturnValue(false);
+    await act(async () => setPageHidden(false));
+    expect(listEnvironments).toHaveBeenCalledTimes(reads + 1);
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
-    expect(listEnvironments).toHaveBeenCalledTimes(reads + 1);
+    expect(listEnvironments).toHaveBeenCalledTimes(reads + 2);
   } finally {
-    hidden.mockRestore();
+    setPageHidden(false);
     vi.useRealTimers();
   }
 });
@@ -204,18 +214,30 @@ it('asks before removing an environment', async () => {
 });
 
 /** One environment, whose installation is saved. */
-function listPrebuilt() {
+function listPrebuilt(ready_at?: string) {
   vi.mocked(listEnvironments).mockResolvedValue({
     globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
     snapshots_enabled: true,
     environments: [
       environment({
         setup_script: 'npm ci',
-        snapshot: { state: 'ready' },
+        snapshot: { state: 'ready', ready_at },
       }),
     ],
   });
 }
+
+it('dates a saved installation in the app’s language, not the browser’s', async () => {
+  setBrowserLocale('de-DE');
+  const ready_at = '2026-12-22T19:05:09Z';
+  listPrebuilt(ready_at);
+  render(<EnvironmentManager />);
+  expect(await screen.findByText('environment.snapshot.ready')).toHaveAttribute(
+    'title',
+    new Date(ready_at).toLocaleString('zh-Hans'),
+  );
+  vi.restoreAllMocks();
+});
 
 const rowOf = (name: string) => screen.getByText(name).closest('li')!;
 
@@ -351,6 +373,26 @@ it('copies with one idempotency key per request and opens the copy', async () =>
   expect(first.slice(0, 4)).toEqual(['env', 3, 'org/web', 'environment.copyName']);
 });
 
+it.each([
+  ['keeps a name that fits', 'a'.repeat(75), `${'a'.repeat(75)} copy`],
+  ['shortens one that does not', 'a'.repeat(80), `${'a'.repeat(75)} copy`],
+  ['leaves no space where it cut', `${'a'.repeat(74)} bbbbb`, `${'a'.repeat(74)} copy`],
+  ['cuts no character in half', `${'a'.repeat(74)}🚀🚀`, `${'a'.repeat(74)} copy`],
+])('suggests a name for a copy that the service accepts: %s', async (_, name, suggested) => {
+  words.copyName = (original) => `${original} copy`;
+  vi.mocked(listEnvironments).mockResolvedValue({
+    globals: environment({ id: 'global', repo: null, name: 'Global' }),
+    environments: [environment({ name })],
+  });
+  render(<EnvironmentManager />);
+  fireEvent.click(await screen.findByRole('button', { name: 'environment.manageItem' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'environment.copy' }));
+  const box = screen.getByRole('textbox', { name: 'environment.name' });
+  expect(box).toHaveValue(suggested);
+  // As the editor's own box does.
+  expect(box).toHaveAttribute('maxLength', '80');
+});
+
 it("gives focus to a copy's row once its editor closes, or else back to the row it came from", async () => {
   const listed = await listEnvironments();
   const copy = environment({ id: 'copy', name: 'Copied' });
@@ -429,7 +471,7 @@ it('keeps a removed environment off the list when an earlier poll answers late',
     .mockImplementationOnce(() => new Promise((resolve) => (answerPoll = resolve)))
     .mockResolvedValueOnce({ ...before, environments: [building] });
   vi.mocked(deleteEnvironment).mockResolvedValue(undefined);
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  fakePollTimers();
   try {
     render(<EnvironmentManager />);
     await screen.findByText('Integration');

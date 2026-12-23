@@ -14,7 +14,7 @@ import ssl
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Annotated, Any, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal, cast
 from urllib.parse import urlencode, urlsplit
 from uuid import UUID
 from xml.etree import ElementTree
@@ -54,7 +54,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from urllib.parse import SplitResult
 
-    from cloud_agent.ports.external.compute_provider import SecretResolver
+    from cloud_agent.ports.external.compute_provider import DiagnosticReason, SecretResolver
 
 
 class CloudLabConfig(CloudNodeConfig):
@@ -201,7 +201,7 @@ def _error_text(body: dict[str, Any]) -> str:
     return " ".join(" ".join(parts).split()).lower()
 
 
-def _reason_code(status: int, body: dict[str, Any]) -> str:
+def _reason_code(status: int, body: dict[str, Any]) -> DiagnosticReason:
     """Map provider text to a stable reason code; never return that text."""
     text = _error_text(body)
     if status == 401 and _USER_GONE.search(text):
@@ -211,7 +211,7 @@ def _reason_code(status: int, body: dict[str, Any]) -> str:
     if status == 404:
         return "resource_not_found"
     if isinstance(code := body.get("code"), str) and code in _REASON_CODES:
-        return code
+        return cast("DiagnosticReason", code)
     if status == 429:
         if "rate limit" in text or "too many requests" in text:
             return "rate_limited"
@@ -232,7 +232,7 @@ def _reason_code(status: int, body: dict[str, Any]) -> str:
     return "provider_server_error" if status >= 500 else "http_rejected"
 
 
-def _connection_failure(error: BaseException, url: SplitResult) -> tuple[str, str]:
+def _connection_failure(error: BaseException, url: SplitResult) -> tuple[DiagnosticReason, str]:
     """Name why no byte reached CloudLab: a fixed reason code and message.
 
     The message names the configured endpoint, never provider exception text,
@@ -385,7 +385,7 @@ class _Reply:
     request_id: str | None
     labels: dict[str, str]
 
-    def diagnostics(self, reason_code: str) -> dict[str, str | int | bool]:
+    def diagnostics(self, reason_code: DiagnosticReason) -> dict[str, str | int | bool]:
         return {
             "http_status": self.status,
             "provider_reason_code": reason_code,
@@ -396,7 +396,7 @@ class _Reply:
     def error(
         self,
         message: str,
-        reason_code: str = "invalid_response_shape",
+        reason_code: DiagnosticReason = "invalid_response_shape",
         code: str = "invalid_response",
         *,
         retryable: bool = False,
@@ -471,7 +471,7 @@ class CloudLabProvider(ComputeProvider):
 
     @staticmethod
     def observation_diagnostics(
-        observation: ResourceObservation, *, reason_code: str
+        observation: ResourceObservation, *, reason_code: DiagnosticReason
     ) -> dict[str, str | int | bool]:
         """Summarize a successful CloudLab read without retaining provider text."""
         config = observation.ref.config
@@ -516,6 +516,7 @@ class CloudLabProvider(ComputeProvider):
             can_extend=True,
             can_release=True,
             recovers_unanswered_create=True,
+            places_after_accepting=True,
         )
 
     def validate_config(self, mode: str, config: dict[str, Any]) -> dict[str, Any]:

@@ -24,7 +24,9 @@
 #   COMPOSE_PROJECT  compose project name (default cloudagent)
 #   ALLOW_DIRTY=1 deploy over local modifications instead of refusing
 #   AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE  optional absolute path to an
-#                         operator-owned private Compose override, appended last
+#                         operator-owned private Compose override, appended last.
+#                         Set in the deployment's .env; only artifacts mode also
+#                         takes it from the environment
 #   AGENT_DEPLOY_DRAINING_HOST  optional exact host that must stay idle and
 #                              draining through the compatibility fence
 #   AGENT_DEPLOY_MODE=artifacts uses AGENT_RELEASE_MANIFEST and the packaged
@@ -382,6 +384,16 @@ wait_for "control plane" "http://127.0.0.1:${CP_PORT}/healthz"
 wait_for "MCP relay"     "http://127.0.0.1:${MCP_PORT}/healthz"
 wait_for "web"           "http://127.0.0.1:${WEB_PORT}/"
 if grep -qx edge <<<"${ACTIVE_SERVICES}"; then
+  # Compose recreates a service when its definition changes, not when a file it
+  # mounts does, and a replaced file is a new inode the running container never
+  # sees. Without this the edge would keep routing by the old release's rules.
+  EDGE_CONFIG="$(from_env AGENT_EDGE_CONFIG_FILE)"; EDGE_CONFIG="${EDGE_CONFIG:-./edge.nginx.conf}"
+  [[ "${EDGE_CONFIG}" == /* ]] || EDGE_CONFIG="$(dirname "${COMPOSE_FILE}")/${EDGE_CONFIG}"
+  if ! compose exec -T edge cat /etc/nginx/conf.d/default.conf </dev/null 2>/dev/null \
+      | cmp -s - "${EDGE_CONFIG}"; then
+    log "restarting edge to load its new configuration"
+    compose restart edge
+  fi
   wait_for "edge web route" "http://127.0.0.1:${EDGE_PORT}/"
   wait_for "edge API route" "http://127.0.0.1:${EDGE_PORT}/api/healthz"
 fi

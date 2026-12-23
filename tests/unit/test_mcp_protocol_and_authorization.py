@@ -152,9 +152,9 @@ class _FakeTransport:
             raise jsonrpc.JsonRpcError(jsonrpc.METHOD_NOT_FOUND, f"no {method}")
         return reply
 
-    async def notify(self, method: str, params: dict | None = None) -> None:
+    async def notify(self, method: str) -> None:
         """Record a notification."""
-        self.calls.append((method, params))
+        self.calls.append((method, None))
 
 
 class TestProtocol:
@@ -317,14 +317,9 @@ class TestAuthorization:
     """Who may call what, and when the answer is "ask the owner"."""
 
     def _binding(self, connection: McpConnection, **overrides: object) -> ThreadBinding:
-        capability = _capability()
         rules = overrides.pop(
             "rules",
-            {
-                "search": ToolRule(
-                    name="search", policy=ToolPolicy.ALLOW, fingerprint=capability.fingerprint()
-                )
-            },
+            {"search": ToolRule(name="search", policy=ToolPolicy.ALLOW)},
         )
         base: dict[str, object] = {
             "thread_id": "t1",
@@ -447,11 +442,36 @@ class TestHostRendering:
         # Still a successful call: only ``isError`` makes one a failure.
         assert not result.is_error
 
-    def test_arguments_have_a_stable_digest(self) -> None:
-        """The digest binds an approval to what the owner was shown."""
-        left = host.arguments_digest({"b": 1, "a": 2})
-        right = host.arguments_digest({"a": 2, "b": 1})
-        assert left == right
+    @pytest.mark.asyncio
+    async def test_a_long_answer_says_how_much_of_it_is_left_out(self) -> None:
+        """A model shown 64 of 66 items would take them for all there are."""
+        built = self._host()
+        count = host.MAX_CONTENT_BLOCKS + 2
+        text = {"type": "text", "text": "ok"}
+
+        def session(result: dict[str, object]) -> host.Session:
+            return host.Session(
+                key=host.SessionKey(connection_id="1", member="m"),
+                transport=_FakeTransport(
+                    {protocol.RESOURCES_READ: result, protocol.PROMPTS_GET: result}
+                ),
+                handshake=protocol.Handshake(protocol_version="2026-07-28"),
+            )
+
+        tool = built.render_result({"content": [text] * count})
+        resource = await built.read_resource(
+            session({"contents": [{"uri": "a", "text": "ok"}] * count}), uri="a"
+        )
+        prompt = await built.get_prompt(
+            session({"messages": [{"role": "user", "content": text}] * count}), name="p"
+        )
+        for items, last in (
+            (tool.content, tool.content[-1].text),
+            (resource["contents"], resource["contents"][-1]["text"]),
+            (prompt["messages"], prompt["messages"][-1]["content"]["text"]),
+        ):
+            assert len(items) == host.MAX_CONTENT_BLOCKS + 1
+            assert last.startswith(f"2 of {count} ")
 
     @pytest.mark.asyncio
     async def test_a_multi_round_trip_call_is_continued(self) -> None:
@@ -473,7 +493,7 @@ class TestHostRendering:
                     }
                 return {"resultType": "complete", "content": [{"type": "text", "text": "done"}]}
 
-            async def notify(self, method: str, params: dict | None = None) -> None:
+            async def notify(self, method: str) -> None:
                 return None
 
         transport = _Transport()

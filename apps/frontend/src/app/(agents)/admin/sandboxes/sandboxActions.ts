@@ -125,6 +125,14 @@ function isDeletionComplete(sandbox: AdminSandbox | undefined): boolean {
   return sandbox?.deletion_state === 'deleted';
 }
 
+/**
+ * Whether Delete without archive takes over the sandbox's deletion, whose archive is not
+ * stored yet. The server refuses it while an attempt runs.
+ */
+export function givesUpArchive(sandbox: AdminSandbox | undefined): boolean {
+  return sandbox?.deletion_state === 'pending' && !sandbox.deletion_discard;
+}
+
 /** What a deletion in progress waits for; null when none is in progress. */
 export function deletionBusyReason(sandbox: AdminSandbox | undefined): string | null {
   return isDeletionPending(sandbox)
@@ -277,7 +285,7 @@ export function sandboxActionState(
   const deleteBlocked = controlsBlocked ?? deleteBlockedReason(sandbox, serverNow);
   const discardBlocked = discardBlockedReason(
     sandbox,
-    deleteBlocked,
+    givesUpArchive(sandbox) ? reviewBlocked : deleteBlocked,
     controlsBlocked,
     idleBlocked,
     serverNow,

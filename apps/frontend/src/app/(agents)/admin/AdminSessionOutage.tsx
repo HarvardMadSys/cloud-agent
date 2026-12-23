@@ -9,6 +9,7 @@ import { accountSignInUrl } from '@/lib/auth/signin';
 import { AdminSectionLinks } from '@/components/features/admin/AdminSectionLinks';
 import { adminSectionAt } from '@/components/features/admin/adminSections';
 import { useMountedRef } from '@/lib/useMountedRef';
+import { useNow } from '@/lib/useNow';
 import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from './AdminNavigation';
@@ -41,7 +42,7 @@ function useRetry(retry: () => Promise<void>, automatic: boolean): Retry {
   const [failures, setFailures] = useState(0);
   const [step, setStep] = useState(0);
   const [due, setDue] = useState<number | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow(due !== null);
   const mounted = useMountedRef();
 
   // A read that opens the page unmounts this notice before it returns.
@@ -61,17 +62,10 @@ function useRetry(retry: () => Promise<void>, automatic: boolean): Retry {
   useEffect(() => {
     if (!automatic || checking) return;
     const delay = RETRY_DELAYS_S[Math.min(step, RETRY_DELAYS_S.length - 1)] * 1000;
-    setNow(Date.now());
     setDue(Date.now() + delay);
     const timer = setTimeout(() => void run(false), delay);
     return () => clearTimeout(timer);
   }, [automatic, checking, step, run]);
-
-  useEffect(() => {
-    if (due === null) return;
-    const tick = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(tick);
-  }, [due]);
 
   return {
     checking,

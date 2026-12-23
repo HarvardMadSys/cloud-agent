@@ -14,7 +14,6 @@ from tests.servers.test_mcp_relay_host import (
     host as host,
     store as store,
 )
-from tests.support.mcp_held_calls import held_confirm_rules as held_confirm_rules
 
 from cloud_agent.api import _mcp_relay_callers
 from cloud_agent.mcp.refresh import RefreshRefused
@@ -172,35 +171,3 @@ async def test_the_selected_call_uses_its_fresh_credential(client, store, host, 
     )
     assert "result" in response.json()
     assert host.opened[-1]["secret"] == "fresh-fixture"
-
-
-@pytest.mark.usefixtures("held_confirm_rules")
-async def test_approval_cannot_dispatch_after_its_refresh_outlives_the_lease(
-    client, store, host, monkeypatch
-):
-    _oauth(store)
-    store.bindings[0]["rules"]["get_issue"]["policy"] = "confirm"
-    store.wait_action = "pending"
-    started, finish = asyncio.Event(), asyncio.Event()
-
-    async def refresh(repository, *, row, policy):
-        if store.created_invocations:
-            started.set()
-            await finish.wait()
-        return row
-
-    monkeypatch.setattr(_mcp_relay_callers, "ensure_fresh", refresh)
-    task = asyncio.create_task(
-        client.post(
-            "/v1/agent/mcp", json=_rpc("tools/call", name="github__get_issue"), headers=_auth()
-        )
-    )
-    await asyncio.wait_for(started.wait(), _HANG_GUARD_S)
-    store.approved = {**store.created_invocations[0], "status": "approved"}
-    store.live = False
-    finish.set()
-    response = await asyncio.wait_for(task, _HANG_GUARD_S)
-    assert "error" in response.json()
-    assert store.created_invocations[0]["status"] == "expired"
-    assert store.claimed == []
-    assert host.opened == []

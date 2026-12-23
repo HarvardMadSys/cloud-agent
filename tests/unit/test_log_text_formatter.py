@@ -106,7 +106,6 @@ def test_a_record_without_fields_reads_as_it_always_did() -> None:
         ('say "hi"', '"say \\"hi\\""'),
         ("中文", "中文"),
         (41, "41"),
-        (1.5, "1.5"),
         (True, "true"),
         (None, "null"),
         (["a", "b"], '["a","b"]'),

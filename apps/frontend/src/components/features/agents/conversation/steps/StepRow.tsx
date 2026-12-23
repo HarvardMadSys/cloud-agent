@@ -8,7 +8,7 @@ import { memo, useId, useMemo, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { LiveTool } from '../../trajectory/agentLiveStatus';
-import { OutcomeMark, ToolIcon } from '../activityIcons';
+import { FailedMark, ToolIcon } from '../activityIcons';
 import { drawsSame } from '../drawsSame';
 import { usePaced } from '../LatestOutputLine';
 import { latestOutputLines } from '../latestOutputLines';
@@ -48,7 +48,7 @@ function StepMark({ reading: { running, failed, icon } }: { reading: StepReading
   return (
     // As large as the icon it takes the place of.
     <span className="flex [&_svg]:h-4 [&_svg]:w-4">
-      <OutcomeMark outcome="failed" label={t('transcript.callFailed')} />
+      <FailedMark label={t('transcript.callFailed')} />
     </span>
   );
 }

@@ -7,13 +7,14 @@ import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import {
-  listAdminTokens,
   revokeAdminToken,
   type AdminToken,
   type AdminTokenList,
   type CreatedAdminToken,
 } from '@/lib/api/adminTokens';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -21,7 +22,9 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { Fact, Facts } from '@/components/ui/Facts';
 
+import { useAgainAfterChange } from '../adminKept';
 import { adminUserHref } from '../adminLinks';
+import { adminTokens } from '../reads/settings';
 import { FINE_PRINT } from '../console';
 import { ago, accessDenied, dateTime } from '../shared';
 import {
@@ -37,40 +40,49 @@ import { useVisited } from './useVisited';
 export const ADMIN_TOKENS_TARGET = 'admin-tokens-setting-list';
 
 function useAdminTokens(onAccessDenied?: (cause: unknown) => void) {
-  const [list, setList] = useState<AdminTokenList | null>(null);
+  const account = useSignedInAccount();
+  // What the last visit read, until it is read again.
+  const [list, setList] = useState<AdminTokenList | null>(() => adminTokens.last(account));
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        const answer = await listAdminTokens(signal);
-        if (signal?.aborted) return;
-        setList(answer);
-        setError(null);
-      } catch (cause) {
-        if (signal?.aborted) return;
-        if (accessDenied(cause)) onAccessDenied?.(cause);
-        setError(getErrorMessage(cause));
-      }
-    },
-    [onAccessDenied],
-  );
+  const mounted = useMountedRef();
+  /** Raised by a change made here, which a read sent before it may not have. */
+  const changes = useRef(0);
+  const load = useCallback(async () => {
+    const before = changes.current;
+    const current = () => mounted.current && before === changes.current;
+    try {
+      const answer = await adminTokens.read(account);
+      if (!current()) return;
+      setList(answer);
+      setError(null);
+    } catch (cause) {
+      if (!current()) return;
+      if (accessDenied(cause)) onAccessDenied?.(cause);
+      setError(getErrorMessage(cause));
+    }
+  }, [account, mounted, onAccessDenied]);
   useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
+    void load();
   }, [load]);
-  const put = useCallback((token: AdminToken) => {
-    setList((current) => {
-      if (!current) return current;
-      const listed = current.tokens.some((item) => item.id === token.id);
-      return {
-        ...current,
-        tokens: listed
-          ? current.tokens.map((item) => (item.id === token.id ? token : item))
-          : [token, ...current.tokens],
-      };
-    });
-  }, []);
+  useAgainAfterChange(() => void load());
+  const put = useCallback(
+    (token: AdminToken) => {
+      changes.current += 1;
+      setList((current) => {
+        if (!current) return current;
+        const listed = current.tokens.some((item) => item.id === token.id);
+        return {
+          ...current,
+          tokens: listed
+            ? current.tokens.map((item) => (item.id === token.id ? token : item))
+            : [token, ...current.tokens],
+        };
+      });
+      // The list on screen may be one kept from before, and the read behind it no longer counts.
+      void load();
+    },
+    [load],
+  );
   return { list, error, load, put };
 }
 
@@ -219,9 +231,9 @@ export default function AdminTokensSettings({
       {error && (
         <RetryNotice
           className="mt-4 text-sm"
-          message={error}
+          message={list ? `${error} The tokens below are from the previous read.` : error}
           label="Retry"
-          onRetry={list ? undefined : () => void load()}
+          onRetry={() => void load()}
         />
       )}
       {!list && !error && <LoadingLine className="mt-4 text-sm">Loading…</LoadingLine>}

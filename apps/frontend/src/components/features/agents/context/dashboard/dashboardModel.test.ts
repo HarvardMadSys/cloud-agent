@@ -2,18 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentThreadStatsApi, ContextPointApi, ThreadTimingApi } from '@/lib/api/agents';
 import { translate, type TranslationKey } from '@/lib/i18n/translate';
-import { basePoint, itemKey } from './ContextBrowser';
+import { basePoint } from './ContextBrowser';
 import { TOP_PAIR_PX, TWO_COLUMNS_PX, layoutFor } from './ContextDashboard';
 import { shareText } from './DashCard';
-import { shareSpans } from './ShareBar';
+import { barSpans } from './PartsBar';
 import { timingRows } from './TimingStats';
 import { reportedValues } from './TokenStats';
 import { coverageOf } from './WindowCard';
+import { itemKey, largestItems } from './items';
 import { bandAt, stripBands, stripGradient } from './timingModel';
 import { FOLDED_KEY, dnaRanges, withFolded } from './useDnaBands';
 import {
   clampWindow,
   deltaColumns,
+  gapRuns,
   dnaDelta,
   initialWindow,
   lineRuns,
@@ -53,25 +55,36 @@ function point(index: number, overrides: Partial<ContextPointApi> = {}): Context
 const t = (key: TranslationKey, vars?: Record<string, string | number>) =>
   translate('en', key, vars);
 
-describe('shareSpans', () => {
-  it('gives each positive segment its share and drops the rest', () => {
-    const spans = shareSpans([
-      { key: 'a', bg: 'b', value: 75 },
-      { key: 'zero', bg: 'b', value: 0 },
-      { key: 'nan', bg: 'b', value: Number.NaN },
-      { key: 'b', bg: 'b', value: 25 },
-    ]);
-    expect(spans).toEqual([
-      { key: 'a', bg: 'b', pct: 75 },
-      { key: 'b', bg: 'b', pct: 25 },
+describe('barSpans', () => {
+  const part = (key: string, value: number) => ({ key, bg: 'b', value });
+
+  it('lays each part after the last, and keeps the place of one worth nothing', () => {
+    const spans = barSpans(
+      [part('a', 75), part('zero', 0), part('nan', Number.NaN), part('b', 25)],
+      0,
+    );
+    expect(spans.map(({ key, start, pct }) => [key, start, pct])).toEqual([
+      ['a', 0, 75],
+      ['zero', 75, 0],
+      ['nan', 75, 0],
+      ['b', 75, 25],
     ]);
   });
 
-  it('draws one segment as the whole bar, and nothing for no value', () => {
-    expect(shareSpans([{ key: 'a', bg: 'b', value: 3 }])).toEqual([
-      { key: 'a', bg: 'b', pct: 100 },
-    ]);
-    expect(shareSpans([{ key: 'a', bg: 'b', value: 0 }])).toEqual([]);
+  it('draws one part as the whole bar, and nothing for no value', () => {
+    expect(barSpans([part('a', 3)], 0)).toMatchObject([{ start: 0, pct: 100 }]);
+    expect(barSpans([part('a', 0)], 0)).toEqual([]);
+  });
+
+  it('leaves the rest of a larger whole empty', () => {
+    expect(barSpans([part('a', 20), part('b', 30)], 100).map(({ pct }) => pct)).toEqual([20, 30]);
+  });
+
+  it('draws a tiny part long enough to see, at the cost of the long ones', () => {
+    const spans = barSpans([part('tiny', 1), part('big', 999)], 0, 2);
+    expect(spans[0].pct).toBe(2);
+    expect(spans[1].pct).toBeCloseTo(98);
+    expect(spans[1].start).toBe(2);
   });
 });
 
@@ -103,6 +116,22 @@ describe('coverageOf', () => {
     expect(coverage.exceeds).toBe(true);
     expect(coverage.uncoveredPct).toBe(0);
     expect(coverage.parts.map((part) => part.widthPct)).toEqual([50, 50]);
+  });
+
+  it('draws the parts alone when the input’s size was not reported', () => {
+    const coverage = coverageOf(parts(100, 300), null)!;
+    expect(coverage.exceeds).toBe(false);
+    expect(coverage.uncoveredPct).toBe(0);
+    expect(coverage.parts.map((part) => part.widthPct)).toEqual([25, 75]);
+  });
+
+  it('stands for the reported window, with what is left of it empty', () => {
+    const coverage = coverageOf(parts(100, 300), 1000, 2000)!;
+    expect(coverage.scale).toBe(2000);
+    expect(coverage.parts.map((part) => part.widthPct)).toEqual([5, 15]);
+    expect(coverage.uncoveredPct).toBeCloseTo(30);
+    // A request larger than its window is drawn whole.
+    expect(coverageOf(parts(100, 300), 3000, 2000)!.scale).toBe(3000);
   });
 
   it('has no track when no part has a size, and draws no empty part', () => {
@@ -150,6 +179,33 @@ describe('trend model', () => {
     const delta = maxima(deltaColumns(columns));
     expect(delta.up).toBe(200);
     expect(delta.down).toBe(100);
+  });
+
+  it('leaves a gap where a request’s size was not reported, and never draws it as 0', () => {
+    const columns = trendColumns(
+      points.map((each, i) => (i === 1 ? { ...each, prompt_tokens: null } : each)),
+      'step',
+    );
+    expect(columns.map((column) => column.observed)).toEqual([100, null, 200, 250]);
+    expect(deltaColumns(columns).map((column) => column.observed)).toEqual([0, null, null, 50]);
+    expect(maxima(columns).total).toBe(250);
+    // The areas are still drawn there; nothing says how much more the request held.
+    expect(maxima(columns, 1, 1).total).toBe(70);
+    expect(gapRuns(columns.slice(0, 2), Number, Number)).toEqual([]);
+    expect(trendColumns(points.slice(0, 2), 'turn')[0].observed).toBe(300);
+  });
+
+  it('has no gap for a request on its own whose parts reach what was reported', () => {
+    const alone = (observed: number | null, categories: number[] | null) =>
+      gapRuns(
+        trendColumns([point(0, { prompt_tokens: observed, categories })], 'step'),
+        Number,
+        Number,
+      );
+    expect(alone(100, [60, 40])).toEqual([]);
+    expect(alone(100, null)).toEqual([]);
+    expect(alone(null, [60])).toEqual([]);
+    expect(alone(100, [60])).toHaveLength(1);
   });
 
   it('opens on the latest columns and keeps a moved window in range', () => {
@@ -422,6 +478,14 @@ describe('browser helpers', () => {
     const entry = { event_id: 7, job_id: 'j' } as Parameters<typeof itemKey>[0];
     expect(itemKey(entry)).toBe('e7');
     expect(itemKey({ ...entry, event_id: null })).toBe('pj');
+  });
+
+  it('lists the largest items of a request that carries more than the list holds', () => {
+    const item = (tokens: number) =>
+      ({ event_id: tokens, job_id: 'j', tokens }) as Parameters<typeof itemKey>[0];
+    const sizes = [3, 90, 0, 40, 7, 60, 12];
+    expect(largestItems(sizes.map(item)).map(({ tokens }) => tokens)).toEqual([90, 60, 40, 12, 7]);
+    expect(largestItems(sizes.slice(0, 5).map(item))).toEqual([]);
   });
 
   it('compares with the previous request, or the previous turn’s last', () => {

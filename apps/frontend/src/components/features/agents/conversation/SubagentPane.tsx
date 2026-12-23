@@ -4,17 +4,19 @@
 // main conversation leaves their calls to it (`useSubagentPane`).
 
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
-import { useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
 
 import { useT } from '@/components/providers';
 import { Markdown } from '@/components/ui/Markdown';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { CloseIcon } from '@/components/ui/icons';
+import { SCROLL_AREA, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
 import { PaneResizer } from '../PaneResizer';
 import type { ResizablePane } from '../useResizablePane';
 import type { AgentEvent, AgentJob } from '../types';
 import { Chevron, ToolIcon } from './activityIcons';
 import {
+  subagentDurationMs,
   subagentFinalMessage,
   subagentReturn,
   subagentStatus,
@@ -23,10 +25,10 @@ import {
 import { EventList } from './ChatMessages';
 import type { InspectEvent } from './steps/types';
 import { subagentNow } from './subagentNow';
-import type { DelegationReply } from './toolActivity';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { formatDuration } from '@/lib/metricFormat';
+import { useFollowEnd } from '@/lib/useFollowEnd';
 
 /** The element the pane is, which its toggle and resizer control. */
 export const SUBAGENT_PANE_ID = 'job-subagent-pane';
@@ -34,33 +36,6 @@ export const SUBAGENT_PANE_ID = 'job-subagent-pane';
 export interface SubagentRecord {
   agent: OverviewSubagent;
   events: AgentEvent[];
-}
-
-/** Slack for sub-pixel layout rounding when asking whether the end is reached. */
-const END_EPSILON_PX = 2;
-
-/**
- * Keeps the newest record in view while the reader is at its end. The reply counts too: the main
- * agent records it, so it can arrive while the subagent's own records stay the same array.
- */
-function useFollowEnd(events: readonly AgentEvent[], reply: DelegationReply | undefined) {
-  const ref = useRef<HTMLDivElement>(null);
-  const following = useRef(true);
-  useLayoutEffect(() => {
-    const body = ref.current;
-    if (!body) return undefined;
-    const onScroll = () => {
-      following.current = body.scrollHeight - body.scrollTop - body.clientHeight <= END_EPSILON_PX;
-    };
-    body.addEventListener('scroll', onScroll, { passive: true });
-    return () => body.removeEventListener('scroll', onScroll);
-  }, []);
-  // Before paint, so a followed record never flashes in below the box's edge.
-  useLayoutEffect(() => {
-    const body = ref.current;
-    if (body && following.current) body.scrollTop = body.scrollHeight;
-  }, [events, reply?.state, reply?.status, reply?.text, reply?.truncated]);
-  return ref;
 }
 
 function SubagentBox({
@@ -85,13 +60,27 @@ function SubagentBox({
   const { activity } = agent;
   const title = activity.description ?? activityTitle(t, activity.title);
   const status = subagentStatus(agent);
-  const duration = formatDuration(agent.sourceEvent.durationMs);
+  const duration = formatDuration(subagentDurationMs(agent));
   // As in the subagent's own conversation, the reply is shown only when the transcript did not
   // record one.
   const answered = events.some((event) => event.kind === 'message');
   const returned = answered ? undefined : subagentReturn(agent);
   const calls = events.filter((event) => event.kind === 'tool_use').length;
-  const body = useFollowEnd(events, returned);
+  const body = useRef<HTMLDivElement>(null);
+  const followEnd = useFollowEnd(
+    useCallback(() => body.current, []),
+    { opensAtEnd: true },
+  );
+  // The reply counts too: the main agent records it, so it can arrive while the subagent's own
+  // records stay the same array.
+  useLayoutEffect(followEnd, [
+    followEnd,
+    events,
+    returned?.state,
+    returned?.status,
+    returned?.text,
+    returned?.truncated,
+  ]);
   const now = subagentNow(agent, events, jobId, job);
   const titleId = useId();
   // An article, not a region: the subagent's own conversation in Chat is the region that carries
@@ -147,7 +136,7 @@ function SubagentBox({
         role="group"
         aria-label={t('subagent.activity')}
         tabIndex={0}
-        className="max-h-80 min-h-0 overflow-y-auto px-3 py-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+        className={`max-h-80 min-h-0 overflow-y-auto px-3 py-2 ${SCROLL_FOCUS}`}
       >
         {activity.prompt ? (
           <details className="text-xs">
@@ -241,7 +230,7 @@ export function SubagentPane({
         <ul
           role="list"
           aria-label={t('subagentPane.list')}
-          className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] content-start gap-3 overflow-y-auto p-3"
+          className={`grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(18rem,1fr))] content-start gap-3 p-3 ${SCROLL_AREA}`}
         >
           {records.map((record) => (
             <li key={record.agent.key} className="min-w-0">

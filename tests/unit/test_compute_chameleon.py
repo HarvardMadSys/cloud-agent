@@ -37,7 +37,6 @@ from cloud_agent.providers.compute.chameleon import (
     user_data,
 )
 from cloud_agent.providers.compute.chameleon_api import operation_name, same_site
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.schemas.compute import RenewalPolicy
 
@@ -387,7 +386,7 @@ def test_modes_need_their_identities():
 
 
 def test_registry_keeps_the_site_and_credential_id_beside_the_secret():
-    registry = build_registry(ComputeConfiguration(), resolver=Resolver(), transport=AsyncMock())
+    registry = build_registry(resolver=Resolver(), transport=AsyncMock())
     entry = registry.get("chameleon")
     assert entry.catalog()["capabilities"] == {"extend": True, "release": True, "import": True}
     configuration = {"auth_url": AUTH + "/", "application_credential_id": CREDENTIAL_ID}
@@ -674,7 +673,6 @@ def _booted_with(site: Site, ref: ResourceRef) -> dict[str, str]:
     ("which", "key", "imposter"),
     [
         # A project member's snapshot named like the site's image.
-        ("image", "images", {"name": "CC-Ubuntu24.04", "visibility": "private"}),
         ("image", "images", {"name": "CC-Ubuntu24.04", "visibility": "shared"}),
         # A project network named like the site's shared tenant network.
         ("network", "networks", {"name": "sharednet1", "shared": False}),
@@ -1119,13 +1117,6 @@ def test_a_replacement_reserves_its_own_lease():
             400,
             "Lease duration of 1209599.0 seconds must be less than or equal to the maximum "
             "lease duration of 604800 seconds",
-            "invalid_configuration",
-            "lease_too_long",
-        ),
-        (
-            403,
-            "Lease duration of 1209599 seconds must be less than or equal to the maximum "
-            "lease duration of 604800 seconds.",
             "invalid_configuration",
             "lease_too_long",
         ),

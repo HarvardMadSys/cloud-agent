@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
@@ -20,13 +20,12 @@ from tests.support.storage import AllCapabilities, OneFake
 from tests.support.unstorable import refuse_unstorable
 
 from cloud_agent.accounts.config import LOCAL_SESSION_COOKIE
-from cloud_agent.api import mcp_authorization, mcp_connections, mcp_invocations
+from cloud_agent.api import mcp_authorization, mcp_connections
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.api.errors import install_domain_errors
 from cloud_agent.mcp import oauth_authorization
 from cloud_agent.mcp.errors import McpCredentialWriteRejected
-from cloud_agent.mcp.models import CapabilityKind
 from cloud_agent.mcp.registry import mcp_cipher
 
 if TYPE_CHECKING:
@@ -52,9 +51,7 @@ class FakeStore(AllCapabilities):
         self.connections: dict[int, dict[str, Any]] = {}
         self.capabilities: dict[int, dict[str, Any]] = {}
         self.bindings: dict[str, list[dict[str, Any]]] = {}
-        self.invocations: dict[int, dict[str, Any]] = {}
         self.threads: dict[str, dict[str, Any]] = {}
-        self.jobs: dict[str, dict[str, Any]] = {}
         self.created: list[dict[str, Any]] = []
         #: One pending OAuth flow, keyed by the state hash the callback presents.
         self.oauth_flow: dict[str, Any] | None = None
@@ -229,7 +226,11 @@ class FakeStore(AllCapabilities):
         previous = row["auth_config"] or {}
         row["auth_config"] = {**previous, **(kwargs.get("auth_config_patch") or {})}
         secret, client_id = kwargs.get("client_secret_ciphertext"), previous.get("client_id")
-        if secret is not None or client_id not in (None, row["auth_config"].get("client_id")):
+        if (
+            secret is not None
+            or client_id not in (None, row["auth_config"].get("client_id"))
+            or row["issuer"] not in (None, kwargs.get("issuer") or row["issuer"])
+        ):
             row["client_secret_ciphertext"] = secret
         for key in (
             "expires_at",
@@ -267,21 +268,17 @@ class FakeStore(AllCapabilities):
         row["launch_spec"] = kwargs["launch_spec"]
         return True
 
-    async def set_mcp_client_registration(
-        self,
-        *,
-        connection_id: int,
-        user_id: str,
-        client_id: str,
-        client_secret_ciphertext: str | None,
-    ) -> bool:
-        row = self.connections.get(connection_id)
-        if row is None or row["user_id"] != user_id:
+    async def set_mcp_client_registration(self, **kwargs: Any) -> bool:
+        row = self.connections.get(kwargs["connection_id"])
+        if row is None or row["user_id"] != kwargs["user_id"]:
+            return False
+        if row["issuer"] not in (None, kwargs["issuer"]):
             return False
         previous = (row["auth_config"] or {}).get("client_id")
-        row["auth_config"] = {**(row["auth_config"] or {}), "client_id": client_id}
-        if client_secret_ciphertext or previous != client_id:
-            row["client_secret_ciphertext"] = client_secret_ciphertext
+        row["auth_config"] = {**(row["auth_config"] or {}), "client_id": kwargs["client_id"]}
+        if kwargs["client_secret_ciphertext"] or previous != kwargs["client_id"]:
+            row["client_secret_ciphertext"] = kwargs["client_secret_ciphertext"]
+        row["issuer"] = kwargs["issuer"]
         row["registration"] = "preregistered"
         row["oauth_generation"] += 1
         return True
@@ -358,57 +355,6 @@ class FakeStore(AllCapabilities):
 
     async def get_thread(self, thread_id: str) -> dict[str, Any] | None:
         return self.threads.get(thread_id)
-
-    async def list_mcp_invocations(self, **kwargs: Any) -> list[dict[str, Any]]:
-        rows = list(self.invocations.values())
-        if kwargs.get("user_id") is not None:
-            owned = []
-            for row in rows:
-                job = await self.get_job(row["job_id"])
-                if (
-                    job is not None
-                    and job.get("user_id") == kwargs["user_id"]
-                    and job.get("deleted_at") is None
-                ):
-                    owned.append(row)
-            rows = owned
-        if kwargs.get("job_id") is not None:
-            rows = [row for row in rows if row["job_id"] == kwargs["job_id"]]
-        if kwargs.get("thread_id") is not None:
-            rows = [row for row in rows if row["thread_id"] == kwargs["thread_id"]]
-        if kwargs.get("statuses"):
-            rows = [row for row in rows if row["status"] in kwargs["statuses"]]
-            rows = [
-                row
-                for row in rows
-                if row["status"] != "pending" or row["expires_at"] > datetime.now(UTC)
-            ]
-        if kwargs.get("before_id") is not None:
-            rows = [row for row in rows if row["id"] < kwargs["before_id"]]
-        return sorted(rows, key=lambda row: row["id"], reverse=True)[: kwargs.get("limit", 50)]
-
-    async def get_mcp_invocation(self, *, invocation_id: int) -> dict[str, Any] | None:
-        return self.invocations.get(invocation_id)
-
-    async def get_job(self, job_id: str) -> dict[str, Any] | None:
-        return self.jobs.get(job_id, {"id": job_id, "user_id": _OWNER, "thread_id": "thread-1"})
-
-    async def decide_mcp_invocation(
-        self,
-        *,
-        invocation_id: int,
-        approve: bool,
-        decided_by: str,
-        always_allow_rule: dict[str, Any] | None = None,
-    ) -> dict[str, Any] | None:
-        row = self.invocations.get(invocation_id)
-        if row is None or row["status"] != "pending":
-            return None
-        row["status"] = "approved" if approve else "denied"
-        row["decided_by"] = decided_by
-        row["always_allow_rule"] = always_allow_rule
-        row["always_allow_status"] = "pending" if always_allow_rule else None
-        return dict(row)
 
 
 def _client(store: FakeStore, *, user_id: str = _OWNER) -> TestClient:
@@ -1820,8 +1766,7 @@ class TestBindings:
             "discovered_at": datetime.now(UTC),
         }
 
-    def test_a_selection_is_stored_with_its_fingerprints(self) -> None:
-        """The rule records what it was approved against, not just its name."""
+    def test_a_selection_is_stored(self) -> None:
         store = FakeStore()
         connection_id = _seed(store)
         self._with_capabilities(store, connection_id)
@@ -1842,8 +1787,7 @@ class TestBindings:
         assert response.status_code == 200
         stored = store.bindings["thread-1"][0]
         assert stored["alias"] == "docs"
-        assert stored["rules"]["search"]["policy"] == "allow"
-        assert stored["rules"]["search"]["fingerprint"]
+        assert stored["rules"] == {"search": {"policy": "allow"}}
 
     def test_a_rule_for_a_tool_the_server_does_not_offer_is_refused(self) -> None:
         """Storing it would grant nothing now and something odd after discovery."""
@@ -1876,7 +1820,7 @@ class TestBindings:
         assert store.bindings["thread-1"][0]["enabled"] is False
 
     def test_an_alias_that_cannot_be_a_url_segment_is_refused(self) -> None:
-        """The alias is a relay path segment and a tool-name prefix at once."""
+        """A relay path segment and a tool-name prefix; the request model caps its length."""
         store = FakeStore()
         connection_id = _seed(store)
         self._with_capabilities(store, connection_id)
@@ -1895,7 +1839,7 @@ class TestBindings:
                         ]
                     },
                 )
-                assert response.status_code == 400, alias
+                assert response.status_code == (422 if len(alias) > 40 else 400), alias
 
     def test_an_alias_is_derived_when_the_caller_gives_none(self) -> None:
         """A default that is valid by construction, so the common case is silent."""
@@ -1918,357 +1862,6 @@ class TestBindings:
         with _client(store, user_id=_OTHER) as client:
             response = client.get("/v1/agent/mcp/threads/thread-1/bindings")
         assert response.status_code == 404
-
-
-class TestInvocationDecisions:
-    """Approving and denying a held call."""
-
-    def _pending(self, store: FakeStore, connection_id: int) -> int:
-        invocation_id = 1
-        store.invocations[invocation_id] = {
-            "id": invocation_id,
-            "job_id": "job-1",
-            "thread_id": "thread-1",
-            "connection_id": connection_id,
-            "capability_name": "create_issue",
-            "status": "pending",
-            "arguments_digest": "d",
-            "arguments_ciphertext": None,
-            "created_at": datetime.now(UTC),
-            "expires_at": datetime.now(UTC) + timedelta(minutes=5),
-            "decided_at": None,
-            "result_summary": None,
-        }
-        return invocation_id
-
-    @pytest.mark.parametrize("attempt_id", [41])
-    def test_lists_and_decisions_report_the_attempt_that_raised_the_call(
-        self, attempt_id: int | None
-    ) -> None:
-        """A retried job cannot make an earlier approval appear to belong to its new attempt."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        if attempt_id is not None:
-            store.invocations[invocation_id]["attempt_id"] = attempt_id
-        store.jobs["job-1"] = {
-            "id": "job-1",
-            "user_id": _OWNER,
-            "current_attempt_id": 42,
-        }
-        with _client(store) as client:
-            listed = client.get(
-                "/v1/agent/mcp/invocations", params={"job_id": "job-1", "pending_only": True}
-            )
-            decided = client.post(
-                f"/v1/agent/mcp/invocations/{invocation_id}/decision", json={"approve": True}
-            )
-        assert listed.status_code == decided.status_code == 200
-        assert listed.json()["invocations"][0]["attempt_id"] == attempt_id
-        assert decided.json()["attempt_id"] == attempt_id
-
-    @pytest.mark.parametrize("kind", ["tool", "resource_template"])
-    def test_always_allow_records_the_exact_held_capability(self, kind) -> None:
-        """An approval carries its server-derived permission intent in the same write."""
-        from cloud_agent.mcp.models import Capability
-
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        row = store.invocations[invocation_id]
-        row.update(capability_revision=1, capability_kind=kind)
-        surfaces = {
-            "tool": "tools",
-            "prompt": "prompts",
-            "resource": "resources",
-            "resource_template": "resource_templates",
-        }
-        entry = {
-            "name": "create_issue",
-            "description": "Review this capability",
-            "input_schema": {"type": "object"},
-        }
-        store.capabilities[connection_id] = {
-            "capability_revision": 1,
-            surfaces[kind]: [entry],
-        }
-        with _client(store) as client:
-            response = client.post(
-                f"/v1/agent/mcp/invocations/{invocation_id}/decision",
-                json={"approve": True, "always_allow": True},
-            )
-        assert response.status_code == 200
-        assert response.json()["always_allow_status"] == "pending"
-        assert store.invocations[invocation_id]["always_allow_rule"] == {
-            "policy": "allow",
-            "fingerprint": Capability(
-                kind=CapabilityKind(kind),
-                name="create_issue",
-                description=entry["description"],
-                input_schema=entry["input_schema"],
-            ).fingerprint(),
-        }
-        assert store.bindings == {}
-
-    @pytest.mark.parametrize("change", ["missing", "revision", "deny", "other-owner"])
-    def test_invalid_always_allow_does_not_write_a_decision(self, change) -> None:
-        """Neither stale definitions nor a client assertion authorize a saved permission."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        store.invocations[invocation_id]["capability_revision"] = 1
-        store.capabilities[connection_id] = {
-            "capability_revision": 2 if change == "revision" else 1,
-            "tools": [] if change == "missing" else [{"name": "create_issue"}],
-        }
-        with _client(store, user_id=_OTHER if change == "other-owner" else _OWNER) as client:
-            response = client.post(
-                f"/v1/agent/mcp/invocations/{invocation_id}/decision",
-                json={"approve": change != "deny", "always_allow": True},
-            )
-        assert response.status_code == (
-            404 if change == "other-owner" else 422 if change == "deny" else 409
-        )
-        assert store.invocations[invocation_id]["status"] == "pending"
-
-    def test_a_second_decision_is_a_conflict(self) -> None:
-        """A decided call cannot be decided again, in either direction."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        with _client(store) as client:
-            client.post(
-                f"/v1/agent/mcp/invocations/{invocation_id}/decision", json={"approve": True}
-            )
-            second = client.post(
-                f"/v1/agent/mcp/invocations/{invocation_id}/decision", json={"approve": False}
-            )
-        assert second.status_code == 409
-
-    def test_deleted_conversation_history_is_not_accessible_by_job(self) -> None:
-        """A retained ledger row does not make a deleted conversation visible."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        self._pending(store, connection_id)
-        store.jobs["job-1"] = {
-            "id": "job-1",
-            "user_id": _OWNER,
-            "deleted_at": datetime.now(UTC),
-        }
-        with _client(store) as client:
-            response = client.get("/v1/agent/mcp/invocations", params={"job_id": "job-1"})
-        assert response.status_code == 404
-
-    @pytest.mark.parametrize("approve", [True])
-    def test_deleted_conversation_calls_cannot_be_decided(self, approve: bool) -> None:
-        """Neither an approval nor a denial may edit a deleted conversation."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        store.jobs["job-1"] = {
-            "id": "job-1",
-            "user_id": _OWNER,
-            "deleted_at": datetime.now(UTC),
-        }
-        store.decide_mcp_invocation = AsyncMock(  # type: ignore[method-assign]
-            wraps=store.decide_mcp_invocation
-        )
-        with _client(store) as client:
-            response = client.post(
-                f"/v1/agent/mcp/invocations/{invocation_id}/decision", json={"approve": approve}
-            )
-        assert response.status_code == 404
-        store.decide_mcp_invocation.assert_not_awaited()
-        assert store.invocations[invocation_id]["status"] == "pending"
-
-    @pytest.mark.parametrize("scoped", [False])
-    def test_deleted_conversation_calls_are_omitted_from_inboxes(self, scoped: bool) -> None:
-        """Both the owner-wide and conversation inbox hide tombstoned calls."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        store.jobs["job-1"] = {
-            "id": "job-1",
-            "user_id": _OWNER,
-            "deleted_at": datetime.now(UTC),
-        }
-        with _client(store) as client:
-            params: dict[str, Any] = {"pending_only": True}
-            if scoped:
-                params["thread_id"] = "thread-1"
-            response = client.get("/v1/agent/mcp/invocations", params=params)
-        assert response.status_code == 200
-        assert response.json()["invocations"] == []
-        assert response.json()["has_more"] is False
-        assert store.invocations[invocation_id]["status"] == "pending"
-
-    def test_listing_requires_a_job_or_a_conversation(self) -> None:
-        """History remains scoped even though the pending inbox is account-wide."""
-        with _client(FakeStore()) as client:
-            assert client.get("/v1/agent/mcp/invocations").status_code == 400
-
-    def test_the_global_pending_inbox_is_scoped_to_the_owner(self) -> None:
-        """Foreign calls and their decrypted arguments never enter the inbox."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        mine = self._pending(store, connection_id)
-        store.threads["thread-1"] = {
-            "id": "thread-1",
-            "user_id": _OWNER,
-            "title": "Repair the integration",
-        }
-        store.invocations[2] = dict(
-            store.invocations[mine],
-            id=2,
-            job_id="other-job",
-            thread_id="other-thread",
-            arguments_ciphertext=mcp_invocations.mcp_invocation_cipher().encrypt(
-                json.dumps({"private": "another owner's document"})
-            ),
-        )
-        store.jobs["other-job"] = {"id": "other-job", "user_id": _OTHER}
-        store.invocations[3] = dict(store.invocations[mine], id=3, status="completed")
-        with _client(store) as client:
-            response = client.get("/v1/agent/mcp/invocations", params={"pending_only": True})
-        assert response.status_code == 200
-        assert [row["id"] for row in response.json()["invocations"]] == [mine]
-        assert response.json()["invocations"][0]["thread_title"] == "Repair the integration"
-        assert "another owner's document" not in response.text
-        assert response.json()["has_more"] is False
-        assert response.json()["next_before_id"] is None
-
-    def test_inbox_pagination_does_not_skip_calls_when_new_calls_arrive(self) -> None:
-        """A later insert must not shift the continuation page or repeat a call."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        first_id = self._pending(store, connection_id)
-        for invocation_id in (2, 3, 4):
-            store.invocations[invocation_id] = dict(store.invocations[first_id], id=invocation_id)
-        with _client(store) as client:
-            first = client.get(
-                "/v1/agent/mcp/invocations", params={"pending_only": True, "limit": 2}
-            ).json()
-            store.invocations[5] = dict(store.invocations[first_id], id=5)
-            second = client.get(
-                "/v1/agent/mcp/invocations",
-                params={"pending_only": True, "limit": 2, "before_id": first["next_before_id"]},
-            ).json()
-        assert [row["id"] for row in first["invocations"]] == [4, 3]
-        assert first["has_more"] is True
-        assert first["next_before_id"] == 3
-        assert [row["id"] for row in second["invocations"]] == [2, 1]
-        assert second["has_more"] is False
-        assert second["next_before_id"] is None
-
-    @pytest.mark.parametrize("params", [{"limit": 101}])
-    def test_invocation_pages_reject_invalid_bounds(self, params: dict[str, int]) -> None:
-        """Clients cannot request unbounded pages or an invalid continuation."""
-        with _client(FakeStore()) as client:
-            response = client.get(
-                "/v1/agent/mcp/invocations", params={"pending_only": True, **params}
-            )
-        assert response.status_code == 422
-
-    @pytest.mark.parametrize("status", ["pending"])
-    def test_history_displays_elapsed_deadlines_without_mutating_a_call(self, status: str) -> None:
-        """A lagging expiry worker must not leave an actionable-looking card."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        store.invocations[invocation_id].update(
-            status=status, expires_at=datetime.now(UTC) - timedelta(seconds=1)
-        )
-        with _client(store) as client:
-            history = client.get("/v1/agent/mcp/invocations", params={"job_id": "job-1"}).json()
-            inbox = client.get("/v1/agent/mcp/invocations", params={"pending_only": True}).json()
-        assert history["invocations"][0]["status"] == "expired"
-        assert "expired" in history["invocations"][0]["guidance"]
-        assert inbox["invocations"] == []
-        assert store.invocations[invocation_id]["status"] == status
-
-    def test_thread_titles_are_owned_and_cached_per_page(self) -> None:
-        """Metadata cannot leak a foreign title or require one query per call."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        store.invocations[2] = dict(store.invocations[invocation_id], id=2)
-        store.invocations[3] = dict(
-            store.invocations[invocation_id], id=3, thread_id="foreign-thread"
-        )
-        store.threads["thread-1"] = {"user_id": _OWNER, "title": "Owned conversation"}
-        store.threads["foreign-thread"] = {"user_id": _OTHER, "title": "Private title"}
-        store.get_thread = AsyncMock(wraps=store.get_thread)  # type: ignore[method-assign]
-        with _client(store) as client:
-            response = client.get("/v1/agent/mcp/invocations", params={"pending_only": True})
-        views = response.json()["invocations"]
-        assert views[0]["thread_title"] is None
-        assert [view["thread_title"] for view in views[1:]] == [
-            "Owned conversation",
-            "Owned conversation",
-        ]
-        assert store.get_thread.await_count == 2
-
-    def _catalogue(self, store: FakeStore, connection_id: int, revision: int) -> None:
-        store.capabilities[connection_id] = {
-            "connection_id": connection_id,
-            "capability_revision": revision,
-            "tools": [
-                {
-                    "name": "create_issue",
-                    "description": "Open an issue in a repository.",
-                    "input_schema": {"type": "object"},
-                    "annotations": {"title": "Create issue", "destructiveHint": False},
-                }
-            ],
-            "resources": [],
-            "resource_templates": [],
-            "prompts": [
-                {"name": "create_issue", "description": "A prompt of the same name."},
-            ],
-        }
-
-    def test_a_held_call_carries_what_the_server_says_it_does(self) -> None:
-        """The owner decides on the tool's own description, not only its name."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        store.invocations[invocation_id].update(capability_kind="tool", capability_revision=3)
-        self._catalogue(store, connection_id, revision=3)
-        with _client(store) as client:
-            response = client.get("/v1/agent/mcp/invocations", params={"job_id": "job-1"})
-        assert response.status_code == 200
-        view = response.json()["invocations"][0]
-        assert view["capability_kind"] == "tool"
-        assert view["capability_description"] == "Open an issue in a repository."
-        assert view["capability_annotations"] == {"title": "Create issue", "destructiveHint": False}
-
-    def test_a_replaced_catalogue_does_not_describe_an_older_call(self) -> None:
-        """A newer discovery may describe a different tool under the same name."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        store.invocations[invocation_id].update(capability_kind="tool", capability_revision=2)
-        self._catalogue(store, connection_id, revision=3)
-        with _client(store) as client:
-            response = client.get("/v1/agent/mcp/invocations", params={"job_id": "job-1"})
-        view = response.json()["invocations"][0]
-        assert view["capability_description"] is None
-        assert view["capability_annotations"] == {}
-
-    def test_a_held_call_is_described_from_its_own_surface(self) -> None:
-        """A prompt and a tool may share a name; the call's kind picks which."""
-        store = FakeStore()
-        connection_id = _seed(store)
-        invocation_id = self._pending(store, connection_id)
-        store.invocations[invocation_id].update(capability_kind="prompt", capability_revision=3)
-        self._catalogue(store, connection_id, revision=3)
-        with _client(store) as client:
-            response = client.post(
-                f"/v1/agent/mcp/invocations/{invocation_id}/decision", json={"approve": True}
-            )
-        view = response.json()
-        assert view["capability_kind"] == "prompt"
-        assert view["capability_description"] == "A prompt of the same name."
 
 
 class TestPerServiceTimeouts:

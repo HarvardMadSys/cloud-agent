@@ -31,7 +31,7 @@ from cloud_agent.domain.chameleon import (
     MAX_CHAMELEON_NODE_TYPES,
 )
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES, MAX_CLOUDLAB_NODE_TYPES
-from cloud_agent.domain.compute import DEFAULT_MOVE_OUT_BEFORE_SECONDS
+from cloud_agent.domain.compute import DEFAULT_MOVE_OUT_BEFORE_SECONDS, LastCopyReason
 from cloud_agent.ports.external.host_bootstrap import validate_sandbox_storage_path
 from cloud_agent.schemas._datetimes import (
     AwareUtcDatetime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -436,6 +436,18 @@ class RemoveComputeRequest(ComputeRequest):
 
 class ComputeOperationAction(ComputeRequest):
     """An explicit action whose current state is checked under the operation lock."""
+
+
+class CancelComputeOperation(ComputeOperationAction):
+    """Cancel an operation, naming the loss the administrator was shown when there is one."""
+
+    acknowledged_reason: LastCopyReason | None = Field(
+        default=None,
+        description=(
+            "The operation's cancel_acknowledgement. A cancel that may delete the last copy of a "
+            "Host's files is refused without it."
+        ),
+    )
 
 
 class ResolveComputeOperation(ComputeRequest):

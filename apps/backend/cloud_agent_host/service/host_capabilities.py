@@ -14,7 +14,7 @@ from cloud_agent_host.container.sandbox import ContainerBackend, SandboxBackend
 from cloud_agent_host.runtimes import get_runtime, registered_runtimes
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.service.host_runtime import default_slots
-from cloud_agent_host.service.local_settings import sandbox_resource_setting
+from cloud_agent_host.service.local_settings import host_setting
 from cloud_agent_shared.model_connections import MODEL_RELAY_CAPABILITY, MODEL_RELAY_URL_ENV
 from cloud_agent_shared.shared_protocol import (
     SHARED_SANDBOX_CAPABILITY,
@@ -136,9 +136,7 @@ def claim_attestation(
     # So the control plane can warn about a new untrusted group with no quota.
     # Zero, or a value the turn would refuse, is none.
     try:
-        stamp["sandbox_disk_limit_mib"] = sandbox_resource_setting(
-            "sandbox_disk_mib", host_settings or {}
-        )
+        stamp["sandbox_disk_limit_mib"] = int(host_setting("sandbox_disk_mib", host_settings))
     except ValueError:
         stamp["sandbox_disk_limit_mib"] = 0
     if sandbox_archive_settings_applied_revision is not None:

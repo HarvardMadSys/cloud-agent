@@ -33,7 +33,6 @@ EVENT_PAGE = 500
 #: Characters a path search may name.
 MAX_SEARCH_CHARS = 200
 
-SORTS: tuple[SortKey, ...] = ("active", "lines", "latest", "path", "name")
 FILTERS: tuple[FilterKey, ...] = ("all", "read", "written", "searched", "images")
 
 

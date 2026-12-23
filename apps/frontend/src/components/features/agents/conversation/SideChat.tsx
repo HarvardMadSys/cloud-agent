@@ -29,6 +29,7 @@ import { SideChatTranscript } from './SideChatTranscript';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { useMountedRef } from '@/lib/useMountedRef';
+import { ScrollArea } from '@/components/ui/ScrollArea';
 
 interface SideChatProps {
   sourceJob: SideChatSource &
@@ -290,12 +291,10 @@ function SideChatContent({
           active={selected && current.state === 'running' && !unavailable}
         />
       ) : null}
-      <div
+      <ScrollArea
         ref={scroll.containerRef}
-        role="region"
-        aria-label={t('sideChat.messages')}
-        tabIndex={0}
-        className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+        label={t('sideChat.messages')}
+        className="flex flex-1 flex-col [overflow-anchor:none]"
       >
         <SideChatTranscript
           history={history}
@@ -328,13 +327,13 @@ function SideChatContent({
           <SideChatComposer
             send={send}
             attachments={attachments}
+            setActionError={setActionError}
             draft={draft}
             setDraft={setDraft}
             userId={userId}
             ready={ready}
             unavailable={unavailable}
             submitting={submitting}
-            submission={submission}
             picker={picker}
             pickedModel={pickedModel}
             pickedEffort={pickedEffort}
@@ -367,7 +366,7 @@ function SideChatContent({
             reload={reload}
           />
         </div>
-      </div>
+      </ScrollArea>
     </section>
   );
 }

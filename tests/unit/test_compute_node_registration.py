@@ -70,7 +70,6 @@ def commands(outcome: str) -> tuple[ComputeCommands, AsyncMock]:
             repository=repository,  # type: ignore[arg-type]
             registry=SimpleNamespace(),  # type: ignore[arg-type]
             secrets=SimpleNamespace(),  # type: ignore[arg-type]
-            configuration=SimpleNamespace(observation_seconds=120),  # type: ignore[arg-type]
         ),
         repository.complete_node_registration,
     )

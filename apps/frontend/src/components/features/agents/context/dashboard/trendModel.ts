@@ -14,8 +14,8 @@ export interface TrendColumn {
   turnNo: number;
   /** Recorded categories (estimate); null when unknown. */
   cats: number[] | null;
-  /** Observed input (exact) or its change. */
-  observed: number;
+  /** Observed input (exact) or its change; null when the size was not reported. */
+  observed: number | null;
   window: number | null;
   afterCompaction: boolean;
   stepMs: number | null;
@@ -57,13 +57,17 @@ function sumKnown(a: number | null, b: number | null): number | null {
   return a === null || b === null ? null : a + b;
 }
 
+function difference(value: number | null, before: number | null): number | null {
+  return value === null || before === null ? null : value - before;
+}
+
 /** Each column's change from the column before; unknown when either side is. */
 export function deltaColumns(columns: TrendColumn[]): TrendColumn[] {
   return columns.map((column, i) => {
     const previous = i > 0 ? columns[i - 1] : null;
     return {
       ...column,
-      observed: previous ? column.observed - previous.observed : 0,
+      observed: previous ? difference(column.observed, previous.observed) : 0,
       cats:
         previous && column.cats && previous.cats
           ? column.cats.map((value, k) => value - (previous.cats as number[])[k])
@@ -84,8 +88,9 @@ export function maxima(columns: TrendColumn[], from = 0, to = columns.length - 1
   const m: Maxima = { total: 1, up: 0, down: 0, durationMs: 0 };
   for (let i = Math.max(0, from); i <= Math.min(to, columns.length - 1); i += 1) {
     const column = columns[i];
-    let up = Math.max(0, column.observed);
-    let down = Math.max(0, -column.observed);
+    const observed = column.observed ?? 0;
+    let up = Math.max(0, observed);
+    let down = Math.max(0, -observed);
     let stacked = 0;
     if (column.cats) {
       let cu = 0;
@@ -98,12 +103,17 @@ export function maxima(columns: TrendColumn[], from = 0, to = columns.length - 1
       down = Math.max(down, cd);
       stacked = cu;
     }
-    m.total = Math.max(m.total, column.observed, stacked);
+    m.total = Math.max(m.total, observed, stacked);
     m.up = Math.max(m.up, up);
     m.down = Math.max(m.down, down);
     m.durationMs = Math.max(m.durationMs, column.stepMs ?? 0);
   }
   return m;
+}
+
+/** The columns that say how much requests change the context: all but the drops at compactions. */
+export function withoutDrops(columns: TrendColumn[]): TrendColumn[] {
+  return columns.filter((column) => !(column.afterCompaction && (column.observed ?? 0) < 0));
 }
 
 const WINDOW_SCALE_SHARE = 0.1;
@@ -130,6 +140,27 @@ export function windowRuns(columns: TrendColumn[]): { from: number; to: number; 
     else runs.push({ from: i, to: i, window });
   });
   return runs;
+}
+
+/** The shown columns of each run, which the axis under the plot names. */
+export function runSpans(columns: TrendColumn[]): { turnNo: number; from: number; to: number }[] {
+  const spans: { turnNo: number; from: number; to: number }[] = [];
+  columns.forEach(({ turnNo }, i) => {
+    const last = spans.at(-1);
+    if (last && last.turnNo === turnNo) last.to = i;
+    else spans.push({ turnNo, from: i, to: i });
+  });
+  return spans;
+}
+
+/** Which of the labels at `places`, in pixels, stand at least `apart` from the one before. */
+export function spacedLabels(places: number[], apart: number): boolean[] {
+  let last = Number.NEGATIVE_INFINITY;
+  return places.map((place) => {
+    if (place - last < apart) return false;
+    last = place;
+    return true;
+  });
 }
 
 /** About four round values from `-down` to `up`, 0 among them. */
@@ -260,6 +291,23 @@ function lastAtOrBefore(columns: TrendColumn[], fits: (column: TrendColumn) => b
   return -1;
 }
 
+/** Half the width of a request drawn as a column: nothing beside it makes an area with it. */
+const ALONE_HALF = 5;
+
+/** The outline of an area: along its top, then back along its bottom. */
+function outline(top: [number, number][], bottom: [number, number][]): string {
+  const points = [...top, ...bottom.reverse()];
+  const column = top.length === 1 ? [-1, 1, 1, -1] : null;
+  // One column's outline is a rectangle round its place.
+  const around = column ? [top[0], top[0], bottom[0], bottom[0]] : points;
+  return around
+    .map(
+      ([cx, cy], i) =>
+        `${(cx + (column ? column[i] * ALONE_HALF : 0)).toFixed(2)},${cy.toFixed(2)}`,
+    )
+    .join(' ');
+}
+
 /** Stacked areas: per category, the polygon points of each unbroken run. */
 export function stackedRuns(
   columns: TrendColumn[],
@@ -269,10 +317,10 @@ export function stackedRuns(
 ): { key: string; polygons: string[] }[] {
   return keys.map((key, k) => {
     const polygons: string[] = [];
-    let top: string[] = [];
-    let bottom: string[] = [];
+    let top: [number, number][] = [];
+    let bottom: [number, number][] = [];
     const flush = () => {
-      if (top.length > 0) polygons.push([...top, ...bottom.reverse()].join(' '));
+      if (top.length > 0) polygons.push(outline(top, bottom));
       top = [];
       bottom = [];
     };
@@ -288,9 +336,8 @@ export function stackedRuns(
         if ((v >= 0 ? 1 : -1) === sign) base += v;
       }
       const value = column.cats[k] ?? 0;
-      const cx = x(i).toFixed(2);
-      top.push(`${cx},${y(base + value).toFixed(2)}`);
-      bottom.push(`${cx},${y(base).toFixed(2)}`);
+      top.push([x(i), y(base + value)]);
+      bottom.push([x(i), y(base)]);
     });
     flush();
     return { key, polygons };
@@ -307,17 +354,17 @@ export function gapRuns(
   y: (value: number) => number,
 ): string[] {
   const polygons: string[] = [];
-  let top: string[] = [];
-  let bottom: string[] = [];
-  const at = (cx: number, value: number) => `${cx.toFixed(2)},${y(value).toFixed(2)}`;
+  let top: [number, number][] = [];
+  let bottom: [number, number][] = [];
+  const at = (cx: number, value: number): [number, number] => [cx, y(value)];
   const flush = () => {
-    if (top.length > 1) polygons.push([...top, ...bottom.reverse()].join(' '));
+    if (top.length > (columns.length === 1 ? 0 : 1)) polygons.push(outline(top, bottom));
     top = [];
     bottom = [];
   };
   let previous: { cx: number; stacked: number; gap: number } | null = null;
   columns.forEach((column, i) => {
-    if (!column.cats) {
+    if (!column.cats || column.observed === null) {
       flush();
       previous = null;
       return;

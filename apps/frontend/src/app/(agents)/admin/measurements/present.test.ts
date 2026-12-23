@@ -96,6 +96,12 @@ describe('durations', () => {
     expect(duration(95_000_000).display).toBe('1 min 35 s');
   });
 
+  it('moves to the next unit once the rounded number reaches it', () => {
+    expect(duration(999_600).display).toBe('1.00 s');
+    expect(duration(59_996_000).display).toBe('1 min 0 s');
+    expect(duration(119_600_000).display).toBe('2 min 0 s');
+  });
+
   it('shows a sub-millisecond duration in microseconds rather than as 0 ms', () => {
     expect(duration(420).display).toBe('420 µs');
     expect(duration(0).display).toBe('0 µs');

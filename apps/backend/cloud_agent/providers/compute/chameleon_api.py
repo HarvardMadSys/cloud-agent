@@ -16,7 +16,7 @@ import ssl
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -34,7 +34,7 @@ from cloud_agent.providers.compute.cloud_common import (
 )
 
 if TYPE_CHECKING:
-    from cloud_agent.ports.external.compute_provider import SecretResolver
+    from cloud_agent.ports.external.compute_provider import DiagnosticReason, SecretResolver
 
 #: A token is used until this long before Keystone says it expires.
 _TOKEN_MARGIN = timedelta(minutes=5)
@@ -44,13 +44,13 @@ _SERVICES = ("reservation", "compute", "network", "image")
 
 class _Refusal(NamedTuple):
     code: str
-    reason: str
+    reason: DiagnosticReason
     message: str
     retryable: bool = False
 
 
 #: No other node type can help with a missing floating IP, so acquire stops early.
-FLOATING_IP_UNAVAILABLE = "floating_ip_unavailable"
+FLOATING_IP_UNAVAILABLE: Final = "floating_ip_unavailable"
 #: Blazar's refusals of a resource it cannot reserve, raised before the lease
 #: is stored. A lease also reserves a public IP: a site can have free hosts and
 #: none of its reservable floating IPs, so that refusal is named apart.
@@ -292,7 +292,7 @@ class Reply:
 
     def json(self) -> dict[str, Any]:
         """The response's JSON object, or a safe ``invalid_response``."""
-        reason = "response_too_large"
+        reason: DiagnosticReason = "response_too_large"
         if not self.answer.too_large:
             reason = "invalid_json_response"
             with suppress(ValueError):

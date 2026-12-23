@@ -18,7 +18,6 @@ from tests.servers.test_mcp_relay_host import (
     client as client,
     store as store,
 )
-from tests.support.mcp_held_calls import held_confirm_rules as held_confirm_rules
 from tests.unit.test_mcp_refresh import (
     FakeStore as CredentialStore,
     forget_refreshes as forget_refreshes,
@@ -223,16 +222,22 @@ async def test_a_call_no_longer_allowed_is_not_sent_again(
     assert upstream.sent == [("tools/call", "old-access")]
 
 
-async def test_an_approved_call_sent_again_is_settled_once(
-    client, store, upstream, held_confirm_rules
+@pytest.mark.parametrize(
+    "failure",
+    [
+        refresh.RefreshRefused("no answer", kind="unreachable"),
+        refresh.RequestRefused("the token endpoint answered 400 (invalid_request)"),
+    ],
+    ids=["may-pass", "request-refused"],
+)
+async def test_a_renewal_that_may_work_later_does_not_send_the_owner_to_reconnect(
+    client, store, upstream, failure
 ) -> None:
-    store.bindings = [
-        _binding(8, "docs", rules={"search": {"policy": "confirm", "fingerprint": ""}})
-    ]
-    store.approved = {"id": 41, "status": "approved", "residency_generation": 3}
-    assert "result" in await _call(client)
-    assert store.claimed == [41]
-    assert [(row["invocation_id"], row["status"]) for row in store.finished] == [(41, "completed")]
+    store.connections[8]["expires_at"] = datetime.now(UTC) - timedelta(minutes=5)
+    upstream.token_answer = failure
+    message = (await _call(client))["error"]["message"]
+    assert "try again" in message
+    assert "reconnect" not in message
 
 
 async def test_a_grant_its_issuer_refused_is_shown_as_needing_a_sign_in(

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import itertools
 import threading
 from types import SimpleNamespace
@@ -104,11 +105,21 @@ def _old_initial_archive_drain(group: Any) -> str | None:
     )
 
 
-def _old_refusal(group: Any, operation: Operation, allow: bool) -> tuple[type, str] | None:
+def _old_refusal(held: frozenset[Blocker], operation: Operation) -> tuple[type, str] | None:
     for refusal in ADMISSION[operation]:
-        if any(_OLD_HOLDS[blocker](group, allow) for blocker in refusal.blockers):
+        if not held.isdisjoint(refusal.blockers):
             return refusal.error, refusal.message
     return None
+
+
+@functools.cache
+def _old_refusals(held: tuple[bool, ...]) -> list[tuple[type, str] | None]:
+    """How each operation was refused where the blockers of ``_OLD_HOLDS`` held as ``held``.
+
+    Many states hold the same blockers, so each set of them is worked out once.
+    """
+    blockers = frozenset(itertools.compress(_OLD_HOLDS, held))
+    return [_old_refusal(blockers, operation) for operation in Operation]
 
 
 def _old_flags(group: _Group) -> SimpleNamespace:
@@ -237,26 +248,33 @@ def every_state() -> Iterator[_Group]:
 
 def test_every_state_admits_every_operation_as_the_flags_it_replaced_did() -> None:
     mismatches: list[tuple[Operation, bool, tuple[str, ...]]] = []
+    operations = list(Operation)
+    old_holds = list(_OLD_HOLDS.values())
+    states = 0
     for group in every_state():
+        states += 1
         old = _old_flags(group)
-        lifecycle = group.lifecycle
-        for operation in Operation:
-            for allow in (False, True):
-                refused = lifecycle.refusal(operation, allow_lifecycle_check=allow)
+        refusal = group.lifecycle.refusal
+        for allow in (False, True):
+            expected = _old_refusals(tuple([bool(holds(old, allow)) for holds in old_holds]))
+            for operation, was in zip(operations, expected, strict=True):
+                refused = refusal(operation, allow_lifecycle_check=allow)
                 new = None if refused is None else (type(refused), str(refused))
-                if new != _old_refusal(old, operation, allow):
+                if new != was:
                     mismatches.append((operation, allow, group.life.combination()))
     assert mismatches == []
+    assert states == 92_160
 
 
 def test_the_initial_archive_waits_name_what_the_hand_written_waits_named() -> None:
+    token_maps: tuple[dict[str, str], ...] = ({}, {"t": "athr_source"})
     for group in every_state():
-        for tokens in ({}, {"t": "athr_source"}):
-            group.operation_tokens = dict(tokens)
-            for terminals in ({}, {"t": "athr_source"}):
-                group.terminal_tokens = dict(terminals)
-                old = _old_flags(group)
-                lifecycle = group.lifecycle
+        old = _old_flags(group)
+        lifecycle = group.lifecycle
+        for tokens in token_maps:
+            group.operation_tokens = old.operation_tokens = tokens
+            for terminals in token_maps:
+                group.terminal_tokens = old.terminal_tokens = terminals
                 assert lifecycle.busy_reason(
                     Operation.INITIAL_ARCHIVE_WAIT
                 ) == _old_initial_archive_wait(old)

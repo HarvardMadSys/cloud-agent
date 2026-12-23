@@ -118,6 +118,30 @@ describe('turn screenshots', () => {
     expect(listAgentJobArtifactImages).toHaveBeenCalledTimes(1);
   });
 
+  it('asks again for a turn that finished after the listing was read', async () => {
+    const listing = { images: [image('page.png', '2026-11-05T10:02:00.000Z')], truncated: false };
+    vi.mocked(listAgentJobArtifactImages)
+      .mockResolvedValueOnce({ images: [], truncated: false })
+      .mockResolvedValue(listing);
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(FINISHED) - 10_000);
+    try {
+      const earlier = {
+        ...JOB,
+        id: 'turn-1',
+        startedAt: '2026-11-05T09:00:00.000Z',
+        finishedAt: '2026-11-05T09:10:00.000Z',
+      };
+      const { rerender } = render(<TurnScreenshots key="turn-1" job={earlier} />);
+      await waitFor(() => expect(listAgentJobArtifactImages).toHaveBeenCalledTimes(1));
+
+      now.mockReturnValue(Date.parse(FINISHED) + 1_000);
+      rerender(<TurnScreenshots key="turn-2" job={JOB} />);
+      expect(await screen.findByRole('button', { name: 'Open page.png' })).toBeInTheDocument();
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('shows the latest six and says how many earlier ones there are', async () => {
     const images = Array.from({ length: 8 }, (_, index) =>
       image(`shot-${index}.png`, `2026-11-05T10:0${index % 5}:0${index}.000Z`),

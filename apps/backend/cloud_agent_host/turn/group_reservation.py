@@ -12,13 +12,16 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSand
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.service.local_settings import (
-    local_shared_resident_capacity,
-    sandbox_resource_setting,
+    host_setting,
+)
+from cloud_agent_host.turn.run_failure import (
+    control_plane_failure,
+    log_hidden_cause,
+    with_reason,
 )
 from cloud_agent_host.turn.startup_requests import (
     HandBack,
     ask_control_plane,
-    owner_visible_error,
 )
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
@@ -67,7 +70,6 @@ class GroupPlan:
     manager: ChatSandboxManager
     stamp: dict[str, Any]
     existing: dict[str, Any]
-    capacity: int
     origin_thread_id: str
     seed_spec: ChatSandboxSpec
 
@@ -103,7 +105,7 @@ def plan_group(
     capacity = int(
         existing["resident_slot_capacity"]
         if existing
-        else settings.get("shared_resident_capacity") or local_shared_resident_capacity()
+        else host_setting("shared_resident_capacity", settings)
     )
     if not MIN_RESIDENT_SLOTS <= capacity <= MAX_RESIDENT_SLOTS:
         raise GroupRefused(
@@ -141,7 +143,6 @@ def plan_group(
         manager=manager,
         stamp=stamp,
         existing=existing,
-        capacity=capacity,
         origin_thread_id=origin_thread_id,
         seed_spec=seed_spec,
     )
@@ -175,9 +176,9 @@ def _group_limits(
             int(existing["disk_limit_mib"]),
         )
     try:
-        memory_limit = f"{sandbox_resource_setting('sandbox_memory_mib', settings)}m"
-        cpu_limit = f"{sandbox_resource_setting('sandbox_cpu_millicores', settings) / 1000:g}"
-        disk_limit_mib = sandbox_resource_setting("sandbox_disk_mib", settings)
+        memory_limit = f"{int(host_setting('sandbox_memory_mib', settings))}m"
+        cpu_limit = f"{host_setting('sandbox_cpu_millicores', settings) / 1000:g}"
+        disk_limit_mib = int(host_setting("sandbox_disk_mib", settings))
     except ValueError as exc:
         raise GroupRefused(str(exc)) from exc
     if job.execution_profile == UNTRUSTED_EXECUTION_PROFILE and not disk_limit_mib:
@@ -238,7 +239,8 @@ def reserve_group(
     except (LeaseLost, HandBack):
         raise
     except Exception as exc:
-        raise GroupRefused(f"{_NOT_RESERVED}: {owner_visible_error(exc)}") from exc
+        log_hidden_cause(exc, stage="reserve", job_id=plan.job.job_id, redactor=control.redactor)
+        raise GroupRefused(with_reason(_NOT_RESERVED, control_plane_failure(exc))) from exc
 
     if any(reservation.get(key) != requested[key] for key in _CONFIRMED_LIMITS):
         raise GroupRefused(

@@ -73,6 +73,10 @@ export type AgentEvent =
        * row in place.
        */
       streaming?: boolean;
+      /** Its run was told to end with a goal report (`startedUnderGoal`). */
+      underGoal?: boolean;
+      /** What the text ended with, in an owner's turn (`goalRows`). */
+      report?: GoalReport;
     }
   | {
       kind: 'tool_use';
@@ -113,6 +117,8 @@ export type AgentEvent =
        * does not mean it still runs.
        */
       backgroundEnd?: string;
+      /** From this call to that task's end; `durationMs` is only what starting it took. */
+      backgroundMs?: number;
       outputIsError?: boolean;
       outputTruncated?: boolean;
       attemptNo?: number;
@@ -146,6 +152,18 @@ export interface AgentThreadMessage {
   jobId: string;
   /** Sent into the turn while it ran; not the turn's prompt. */
   midTurn?: boolean;
+  /**
+   * It is of an owner's turn whose run was told to end with a goal report, or may have been: the
+   * log is still being read.
+   */
+  underGoal?: boolean;
+  /** What the text ended with, in an owner's turn (`goalRows`). */
+  report?: GoalReport;
+  /**
+   * Set on a last reply that may end with a report while only its beginning is here. `content` is
+   * all of that; the message's own has no part of the report.
+   */
+  unreadReport?: ReportReading & { content: string };
 }
 
 /** `path` is under the sandbox's `/uploads`. */
@@ -178,6 +196,8 @@ export interface DiffLine {
 export interface AgentWorkspaceGitChange {
   code: string;
   path: string;
+  /** The name a renamed file had, where one entry stands for both names. */
+  from?: string;
 }
 
 export interface AgentDiffFile {
@@ -256,6 +276,21 @@ export interface AgentGoal {
   completionBasis?: 'model_reported';
 }
 
+/** What an agent says about its goal at the end of a message (`goals/report.py`). */
+export interface GoalReport {
+  outcome: GoalReportOutcome;
+  reason: string;
+  evidence: string[];
+}
+
+/** What decides how the end of a turn's last message is read. */
+export interface ReportReading {
+  /** The platform's own reading, which only a goal round has. */
+  reportParse?: GoalReportParse;
+  /** The turn ended before the agent did, so its message may be cut off. */
+  stopped?: boolean;
+}
+
 /** An automatic goal round, and what it said about the goal. */
 export interface GoalTurn {
   round?: number;
@@ -264,6 +299,8 @@ export interface GoalTurn {
   reportOutcome?: GoalReportOutcome;
   /** A failed parse's explanation, or the reason a valid report carried. */
   reportDetail?: string;
+  /** What the report names as proof, read from the round's final message. */
+  evidence?: string[];
 }
 
 export interface AgentJob {

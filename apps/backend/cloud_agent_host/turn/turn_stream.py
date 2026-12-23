@@ -19,6 +19,7 @@ from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
 )
+from cloud_agent_host.turn.run_failure import SANDBOX_FAILED, log_hidden_text
 from cloud_agent_shared import operation_profiling
 
 if TYPE_CHECKING:
@@ -40,6 +41,10 @@ _SHARED_TURN_INTERRUPT_DRAIN_S = 180.0
 #: How soon a failed interrupt is asked again. A CLI answers one it receives
 #: within a second, during an API retry's backoff too.
 _SHARED_TURN_INTERRUPT_RETRY_S = 5.0
+
+#: The relay waits while a running turn's checkpoint is posted: a slow control plane costs that
+#: checkpoint, not the turn's output.
+_CHECKPOINT_TIMEOUT_S = 2.0
 
 logger = get_logger("cloud_agent_host.runner")
 
@@ -165,13 +170,11 @@ class _TurnRelay:
     def __init__(
         self,
         *,
-        job: ClaimedJob,
         control: ControlPlane,
         heart: Heartbeater,
         interrupter: _Interrupter,
         timeout_s: float,
     ) -> None:
-        self._job = job
         self._control = control
         self._heart = heart
         self._interrupter = interrupter
@@ -246,7 +249,7 @@ class _TurnRelay:
             checkpoint = _reportable_turn_resources(frame.get("turn_resources"))
             if checkpoint is not None:
                 with contextlib.suppress(Exception):
-                    self._control.report_turn_resources(checkpoint)
+                    self._control.report_turn_resources(checkpoint, timeout=_CHECKPOINT_TIMEOUT_S)
             return None
         if kind == "result":
             self._result_frame = frame
@@ -257,8 +260,17 @@ class _TurnRelay:
         if kind == "error":
             self._result_frame = frame
             detail = str(frame.get("detail") or "shared turn failed")
-            self._tail.append(self._control.redactor.tail(detail, 2000))
-            self._sandbox_error = detail
+            if frame.get("owner_readable") is True:
+                self._sandbox_error = f"sandbox failed: {self._control.redactor.head(detail, 900)}"
+            else:
+                self._sandbox_error = SANDBOX_FAILED
+                log_hidden_text(
+                    detail,
+                    error_type="turn_error",
+                    stage="turn_stream",
+                    job_id=self._control.job_id,
+                    redactor=self._control.redactor,
+                )
             return self._outcome(self._forced_exit_code or 1)
         if kind == "client_error":
             # The result may have crossed the wire before the transport failed.
@@ -324,7 +336,7 @@ class _TurnRelay:
             prefix = "" if error.startswith(SERVER_FAILED_PREFIX) else "agent reported an error: "
             reported = f"{prefix}{error}"
         elif self._sandbox_error:
-            reported = f"sandbox failed: {self._control.redactor.head(self._sandbox_error, 900)}"
+            reported = self._sandbox_error
         else:
             reported = None
         return _TurnOutcome(
@@ -361,7 +373,6 @@ def _stream_shared_agent_turn(
     if measurement is not None and on_frozen is not None:
         on_frozen(measurement)
     relay = _TurnRelay(
-        job=job,
         control=control,
         heart=heart,
         interrupter=_Interrupter(supervisor, job, lease_token),

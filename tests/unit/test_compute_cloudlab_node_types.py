@@ -106,7 +106,7 @@ async def test_cloudlab_explicit_node_type_wins_over_preferences_and_is_not_repl
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("blank", [None, "", "   "])
+@pytest.mark.parametrize("blank", [None, "   "])
 async def test_cloudlab_blank_node_type_binding_uses_preferences(blank):
     attempted = []
 

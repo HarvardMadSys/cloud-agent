@@ -103,7 +103,7 @@ async def env(monkeypatch, db):
     provider = _ChatOnlyProvider()
     transport = httpx.MockTransport(provider)
     monkeypatch.setattr(model_connection_check, "_system_resolve", _public_address)
-    monkeypatch.setattr(model_connection_check, "pinned_transport", lambda: transport)
+    monkeypatch.setattr(model_connection_check, "pinned_transport", lambda **_: transport)
 
     async def no_sandbox_manager(*_args: Any, **_kwargs: Any) -> None:
         return None

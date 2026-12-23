@@ -15,6 +15,8 @@ import stat
 import subprocess
 from pathlib import Path
 
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
+
 _LOCAL_DEV_SCRIPT = Path(__file__).resolve().parents[2] / "deploy/local/dev.sh"
 
 
@@ -31,8 +33,10 @@ _RETAINED_LOCAL_ENV = (
 )
 
 
-def _local_up(tmp_path: Path) -> tuple[subprocess.CompletedProcess, list]:
-    """`dev.sh up --no-build` over a stand-in Compose."""
+def _local_up(
+    tmp_path: Path, *arguments: str, full_stack: str = "--no-build"
+) -> tuple[subprocess.CompletedProcess, list]:
+    """`dev.sh` with ``arguments`` over a stand-in Compose, up to `up --detach <full_stack>`."""
     script = tmp_path / "repo/deploy/local/dev.sh"
     script.parent.mkdir(parents=True)
     shutil.copy2(_LOCAL_DEV_SCRIPT, script)
@@ -52,13 +56,13 @@ def _local_up(tmp_path: Path) -> tuple[subprocess.CompletedProcess, list]:
         'case "$*" in\n'
         "  *' exec -T postgres pg_isready') exit 0 ;;\n"
         # The full stack is where this test stops: nothing after it is asked.
-        "  *' up --detach --no-build') exit 23 ;;\n"
+        f"  *' up --detach {full_stack}') exit 23 ;;\n"
         "  *) exit 0 ;;\n"
         "esac\n"
     )
     compose.chmod(0o755)
     result = subprocess.run(
-        ["sh", str(script), "up", "--no-build"],
+        ["sh", str(script), *arguments],
         env={
             **os.environ,
             "PATH": f"{fake_bin}:{os.environ['PATH']}",
@@ -73,7 +77,7 @@ def _local_up(tmp_path: Path) -> tuple[subprocess.CompletedProcess, list]:
 
 def test_local_up_probes_the_database_before_migrating_it(tmp_path: Path) -> None:
     """The order the production deploy keeps: probe, migrate, then start."""
-    _result, calls = _local_up(tmp_path)
+    _result, calls = _local_up(tmp_path, "up", "--no-build")
 
     def first(fragment: str) -> int:
         return next(index for index, call in enumerate(calls) if call.endswith(fragment))
@@ -84,6 +88,24 @@ def test_local_up_probes_the_database_before_migrating_it(tmp_path: Path) -> Non
     migrate = first(" run --rm --no-deps migrate")
     assert probe < migrate
     assert any(call.endswith(" up --detach --no-build") for call in calls[migrate:])
+
+
+def test_local_dev_without_a_command_builds_and_starts_the_stack(tmp_path: Path) -> None:
+    result, calls = _local_up(tmp_path, full_stack="--build")
+    assert result.returncode == 23, result.stderr
+    assert calls[-1].endswith(" up --detach --build")
+
+
+def test_an_env_file_without_the_model_relay_port_gets_the_local_one(tmp_path: Path) -> None:
+    """The production default, 8002, may be taken on a developer's machine."""
+    script, fake_bin = _local_checkout(tmp_path)
+    (script.parent / ".env.local").write_text(_RETAINED_LOCAL_ENV)
+    seen = tmp_path / "port"
+    (fake_bin / "docker-compose").write_text(
+        f'#!/bin/sh\nprintf "%s" "$AGENT_MODEL_RELAY_PORT" >"{seen}"\n'
+    )
+    assert _local_config(script, fake_bin).returncode == 0
+    assert seen.read_text() == "18002"
 
 
 def _local_config(script: Path, fake_bin: Path) -> subprocess.CompletedProcess:
@@ -148,6 +170,12 @@ def test_a_fresh_local_env_is_private_with_its_own_account_and_settings_keys(
         secrets = [values[name] for name in _SECRET_NAMES]
         assert all(re.fullmatch(r"[0-9a-f]{64}", secret) for secret in secrets), values
         assert len(set(secrets)) == len(secrets), "each secret is drawn on its own"
+        assert values["AGENT_MODEL_RELAY_BIND"] == "127.0.0.1"
+        assert values["AGENT_MODEL_RELAY_PORT"] == "18002"
+        # Below its minimum the host's first enrollment drops it.
+        assert HOST_SETTINGS_BY_KEY["chat_idle_timeout_s"].accepts(
+            int(values["LOCAL_CHAT_IDLE_TIMEOUT_S"])
+        )
         # The account system's key alone: a Gateway session secret is never written.
         assert "AGENT_SESSION_SECRET" not in values
     first, second = generated

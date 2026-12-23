@@ -172,9 +172,6 @@ class OutputLimitExceeded(SandboxError):
     """
 
     def __init__(self, stream: str, limit: int, tail: bytes) -> None:
-        self.stream = stream
-        self.limit = limit
-        self.tail = tail
         message = f"command wrote more than {limit} bytes to {stream} and was stopped"
         if stream == "stderr":
             message += ": " + tail[-300:].decode("utf-8", "replace")

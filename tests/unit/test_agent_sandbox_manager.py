@@ -26,6 +26,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.owners import launch_connection
 from tests.support.sandbox_checkpoints import checkpoint
 from tests.support.sandbox_manager_stand_ins import (
+    ArchiveController,
     QuestionlessTurn,
     RecordingTerminalProcess,
     RunningTerminalProcess,
@@ -284,51 +285,7 @@ async def test_sandbox_manager_serves_no_schema_or_docs_route(path):
     assert response.status_code == 404
 
 
-class _ArchiveController:
-    def __init__(self, events: list[str]) -> None:
-        self.events = events
-        self.enabled = False
-        self.revision: int | None = None
-
-    def start(self) -> None:
-        self.events.append("archive.start")
-
-    def close(self) -> None:
-        self.events.append("archive.close")
-
-    def queue_final(self, *_args, **_kwargs) -> None:
-        self.events.append("archive.final")
-
-    def apply(self, settings):
-        self.enabled = bool(settings["enabled"])
-        self.revision = int(settings["revision"])
-        return self.status()
-
-    def status(self):
-        return {
-            "configured": self.revision is not None,
-            "enabled": self.enabled,
-            "running": True,
-            "applied_revision": self.revision,
-        }
-
-    def prepare_final(self, *_args, **_kwargs) -> None:
-        return
-
-    def invalidate_final(self, *_args, **_kwargs) -> None:
-        return
-
-    def prepare_start(self, *_args, **_kwargs) -> None:
-        return
-
-    def complete_start(self, *_args, **_kwargs) -> None:
-        return
-
-    def prepare_markerless_final(self, *_args, **_kwargs) -> bool:
-        return self.revision is not None and not self.enabled
-
-
-class _SnapshotController(_ArchiveController):
+class _SnapshotController(ArchiveController):
     def __init__(self, events: list[str]) -> None:
         super().__init__(events)
         self.captured: list[str] = []
@@ -464,7 +421,7 @@ async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
     path: str,
     extra: dict[str, object],
 ) -> None:
-    archive = _ArchiveController([])
+    archive = ArchiveController([])
     supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     unsafe = "https://s3.invalid/private-object?credential=secret s3://private-bucket/private-key"
     failure = SandboxError(unsafe)
@@ -537,7 +494,7 @@ async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_s
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     events: list[str] = []
-    archive = _ArchiveController(events)
+    archive = ArchiveController(events)
     supervisor = SharedSupervisor(events=events, archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     unsafe = "https://user:secret@example.com/private-final?token=leaked"
     provider_error = RuntimeError(unsafe)
@@ -560,7 +517,9 @@ async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_s
         ):
             await deliver_archive_policy(client, "sandbox-manager-secret")
 
-    assert events[-4:] == [
+    assert events[-6:] == [
+        "archive.leave_checkpoints",
+        "supervisor.stop_running",
         "supervisor.quiesce",
         "supervisor.stop_all",
         "supervisor.close",
@@ -590,7 +549,7 @@ async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_man
     None
 ):
     events: list[str] = []
-    controller = _ArchiveController(events)
+    controller = ArchiveController(events)
     supervisor = SharedSupervisor(events=events, archive_policy=ControllerArchivePolicy(controller))  # type: ignore[arg-type]
     app = create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
@@ -610,7 +569,9 @@ async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_man
         assert supervisor.archive_markerless_prepare_hook(None, None) is True
 
     assert supervisor.shutdown_stopped is True
-    assert events[-4:] == [
+    assert events[-6:] == [
+        "archive.leave_checkpoints",
+        "supervisor.stop_running",
         "supervisor.quiesce",
         "supervisor.stop_all",
         "supervisor.close",
@@ -868,7 +829,7 @@ async def test_inventory_syncs_one_group_and_reads_only_cached_resources(running
     app = manager_app(supervisor)
     calls = []
     sample = {"sample_id": "resource-sample", "sample_age_ms": 4000, "memory_bytes": 1024}
-    app.state.sandbox_resource_collector = SimpleNamespace(
+    app.state.context.resource_collector = SimpleNamespace(
         sync_targets=lambda rows: calls.append(("sync", [dict(row) for row in rows])),
         latest=lambda container: calls.append(("latest", container)) or sample,
     )
@@ -903,7 +864,7 @@ async def test_targeted_inventory_reads_cached_resources_without_syncing_collect
     app = manager_app(supervisor)
     calls = []
     sample = {"sample_id": "resource-sample", "sample_age_ms": 4000, "memory_bytes": 1024}
-    app.state.sandbox_resource_collector = SimpleNamespace(
+    app.state.context.resource_collector = SimpleNamespace(
         sync_targets=lambda _rows: pytest.fail("partial inventory must not evict other groups"),
         latest=lambda container: calls.append(("latest", container)) or sample,
     )
@@ -938,14 +899,14 @@ async def test_resource_collector_is_owned_and_cleaned_up_by_sandbox_manager_lif
     supervisor = SharedSupervisor()
     app = manager_app(supervisor)
     assert calls == []
-    assert app.state.sandbox_resource_collector is None
+    assert app.state.context.resource_collector is None
     with pytest.raises(RuntimeError, match="request failure"):
         async with app.router.lifespan_context(app):
             assert calls == ["construct", "start"]
-            assert app.state.sandbox_resource_collector is collector
+            assert app.state.context.resource_collector is collector
             raise RuntimeError("request failure")
     assert calls == ["construct", "start", "close"]
-    assert app.state.sandbox_resource_collector is None
+    assert app.state.context.resource_collector is None
     assert supervisor.closed
 
 
@@ -1427,7 +1388,7 @@ async def test_the_runner_sets_the_sandbox_managers_runtime_settings_over_its_ow
                 }
             },
         )
-        terminals = app.state.terminal_manager
+        terminals = app.state.context.terminals
         assert (terminals._max_sessions, terminals._idle_ttl_s) == (16, 1800)
         assert supervisor.idle_timeout_s == 600
         cleared = await client.post("/host-settings", headers=headers, json={"settings": {}})
@@ -1452,7 +1413,7 @@ async def test_reset_uses_defaults_after_the_sandbox_manager_bootstrapped_from_e
     supervisor = SharedSupervisor()
     app = manager_app(supervisor)
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
-    assert app.state.terminal_manager._max_sessions == 99
+    assert app.state.context.terminals._max_sessions == 99
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
@@ -1464,7 +1425,7 @@ async def test_reset_uses_defaults_after_the_sandbox_manager_bootstrapped_from_e
     assert reset.json()["local"]["terminal_max_sessions"] == 99
     assert reset.json()["local"]["chat_idle_timeout_s"] == 600
     assert reset.json()["local"]["terminal_input_max_kib"] == 2
-    assert app.state.terminal_manager._max_sessions == 64
+    assert app.state.context.terminals._max_sessions == 64
     assert supervisor.idle_timeout_s == 1800
 
 
@@ -2494,7 +2455,7 @@ async def test_a_terminal_stream_first_says_where_its_history_ends(monkeypatch):
             "/workspaces/athr_source/terminals", headers=headers, json={"rows": 24, "cols": 80}
         )
         terminal_id = created.json()["id"]
-        terminals = app.state.terminal_manager
+        terminals = app.state.context.terminals
         _wait_for(lambda: _state(terminals, terminal_id) == "exited")
         replay = await client.get(
             f"/workspaces/athr_source/terminals/{terminal_id}/stream", headers=headers
@@ -2607,7 +2568,6 @@ async def test_shared_turn_returns_closed_member_telemetry_and_exact_tool_marks(
         started_guest_mono_ns=1_001_000_000,
         exited_guest_mono_ns=1_001_600_000,
         started_host_mono=1e20,
-        exited_host_mono=1e20,
         exit_code=0,
         observed_fork=True,
         observed_exec=True,
@@ -2686,7 +2646,6 @@ def test_build_turn_resources_adopts_late_announced_guest_marks_and_logs_them(ca
         started_guest_mono_ns=5_005_000_000,
         exited_guest_mono_ns=5_015_000_000,
         started_host_mono=100.005,
-        exited_host_mono=100.015,
         exit_code=0,
         observed_fork=True,
         observed_exec=True,
@@ -2745,7 +2704,7 @@ async def test_inventory_rows_carry_each_groups_latest_checkpoint(tmp_path):
         checkpoint(session_descriptor("athr_source").sandbox_id, container_id="container-shared")
     )
     store.save(receipt)
-    app.state.sandbox_checkpoint_store = store
+    app.state.context.checkpoint_store = store
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://sandbox_manager"
     ) as client:
@@ -2754,7 +2713,7 @@ async def test_inventory_rows_carry_each_groups_latest_checkpoint(tmp_path):
             headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},
             params={"thread_id": "athr_source"},
         )
-        app.state.sandbox_checkpoint_store = None
+        app.state.context.checkpoint_store = None
         without_store = await client.get(
             "/sandboxes",
             headers={"X-Agent-Workspace-Token": "sandbox-manager-secret"},

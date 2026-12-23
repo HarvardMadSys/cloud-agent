@@ -2,9 +2,10 @@
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import { Badge } from '@/components/ui/Badge';
-import { useT } from '@/components/providers';
+import { useLocale, useT } from '@/components/providers';
 import { restoreEnvironment } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { variableCount } from './EnvironmentStatus';
@@ -36,6 +37,7 @@ export function HistoryTab({
   focusHistoryTab: () => void;
 }) {
   const t = useT();
+  const { locale } = useLocale();
   return !history ? (
     <LoadingLine>{t('environment.loading')}</LoadingLine>
   ) : history.length === 0 ? (
@@ -60,7 +62,7 @@ export function HistoryTab({
                 </span>
                 {version.created_at ? (
                   <time dateTime={version.created_at} className="ml-auto text-xs text-muted">
-                    {new Date(version.created_at).toLocaleString()}
+                    {new Date(version.created_at).toLocaleString(LOCALE_HTML_LANG[locale])}
                   </time>
                 ) : null}
               </>

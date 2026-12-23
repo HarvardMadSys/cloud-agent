@@ -159,11 +159,19 @@ export function singleKeyLabel(key: string): string {
     : key.replace(/\b[a-z]\b/g, (letter) => letter.toUpperCase());
 }
 
+/**
+ * Whether a keypress belongs to an input method (Chinese, Japanese, Korean) that is composing a
+ * word: Enter commits it and Escape drops it. Some browsers report only the key code.
+ */
+export function isComposingText(event: Pick<KeyboardEvent, 'isComposing' | 'keyCode'>): boolean {
+  return event.isComposing || event.keyCode === 229;
+}
+
 /** Keys some layouts type with Shift, and the capital that is one on every layout. */
 const SHIFTED_KEYS = new Set(['?', '/', 'O', '1', '2', '3']);
 
 function isBareKey(event: KeyboardEvent): boolean {
-  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return false;
+  if (event.defaultPrevented || isComposingText(event)) return false;
   if (event.metaKey || event.ctrlKey || event.altKey) return false;
   return !event.shiftKey || SHIFTED_KEYS.has(event.key);
 }
@@ -188,8 +196,7 @@ export function matchesShortcut(event: KeyboardEvent, binding: ShortcutBinding |
   return Boolean(
     binding &&
     !event.defaultPrevented &&
-    !event.isComposing &&
-    event.keyCode !== 229 &&
+    !isComposingText(event) &&
     !(event.target instanceof Element && event.target.closest('[data-shortcut-recorder]')) &&
     hasPrimaryModifier(event) &&
     !event.altKey &&

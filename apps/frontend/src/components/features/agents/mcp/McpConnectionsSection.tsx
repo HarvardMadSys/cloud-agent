@@ -51,7 +51,9 @@ function connectionKind(location: string): string {
 }
 
 function cardSummary(connection: McpConnectionApi, active: boolean): string {
-  if (active) return capabilitySummary(connection);
+  // Until a chat has run a program and listed its tools, it has no server name.
+  const unused = connection.location === 'sandbox' && !connection.server_name;
+  if (active && !unused) return capabilitySummary(connection);
   if (connection.location === 'sandbox') {
     return `${connection.argv.join(' ')} · its tools appear once a chat has used it`;
   }
@@ -401,7 +403,7 @@ export function McpConnectionsSection({
             }}
           />
         ) : null}
-        <SettingsGroup as="ul">
+        <SettingsGroup as="ul" rows={data ? connections.map((connection) => connection.id) : null}>
           {loading && !data ? (
             <SettingsRow as="li" description={<span role="status">Loading servers…</span>} />
           ) : null}

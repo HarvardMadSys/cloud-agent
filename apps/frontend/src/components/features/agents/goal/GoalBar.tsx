@@ -12,7 +12,7 @@ import { writeGoal } from './goalApi';
 import { useGoalWrite } from './useGoalWrite';
 import { GoalActionsMenu } from './GoalActionsMenu';
 import type { GoalLimitsApi, GoalPauseReason } from '@/lib/api/agents';
-import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
+import { hasPrimaryModifier, isComposingText } from '@/lib/keyboardShortcuts';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { CheckIcon } from '@/components/ui/icons';
 
@@ -176,7 +176,7 @@ export function GoalBar({
           role="group"
           aria-labelledby={clearPrompt}
           onKeyDown={(event) => {
-            if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+            if (event.key !== 'Escape' || isComposingText(event.nativeEvent)) return;
             event.preventDefault();
             event.stopPropagation();
             if (!busy) cancelClear();
@@ -283,7 +283,7 @@ function GoalEditor({
     <div
       className="w-full"
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+        if (isComposingText(event.nativeEvent)) return;
         if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
@@ -303,7 +303,7 @@ function GoalEditor({
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
             // An IME's Escape cancels the candidate it is showing, not the edit.
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            if (isComposingText(event.nativeEvent)) return;
             // The objective may run to several lines, so Enter is a newline and Cmd/Ctrl+Enter
             // saves.
             if (event.key === 'Enter' && hasPrimaryModifier(event)) {
@@ -454,7 +454,6 @@ const PAUSE_KEYS: Record<GoalPauseReason, TranslationKey> = {
   runtime_unsupported: 'goal.pauseRuntimeUnsupported',
   context_lost: 'goal.pauseContextLost',
   access_denied: 'goal.pauseAccessDenied',
-  quota_unavailable: 'goal.pauseQuotaUnavailable',
   scheduling_failed: 'goal.pauseSchedulingFailed',
   archived: 'goal.pauseArchived',
 };

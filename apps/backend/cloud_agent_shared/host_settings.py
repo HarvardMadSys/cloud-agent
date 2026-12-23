@@ -321,8 +321,8 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         env="AGENT_WORKSPACE_DOWNLOAD_MAX_MIB",
         label="Workspace download size limit",
         description=(
-            "Largest workspace one archive download may hold, before compression; a larger one "
-            "is refused. Applies to new requests."
+            "Largest workspace one download may hold, before compression. Its Git data counts "
+            "too, though it is left out. Applies to new requests."
         ),
         unit="MiB",
         default=1024,

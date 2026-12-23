@@ -5,8 +5,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, cast, override
 
+from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.thread_history import THREAD_PAGE_SIZE
 from cloud_agent.ports.conversation_queries import ConversationQueries
@@ -166,12 +167,48 @@ class PostgresConversationQueries(ConversationQueries):
         return bool(owned)
 
     @override
+    async def job_thread_id(self, job_id: str) -> str | None:
+        async with self._pool.acquire() as conn:
+            thread_id = await conn.fetchval(
+                "SELECT thread_id FROM agent_jobs WHERE id = $1", job_id
+            )
+        return None if thread_id is None else str(thread_id)
+
+    @override
     async def at_running_turn_cap(
         self, *, user_id: str, default_cap: int, except_job_id: str | None = None
     ) -> bool:
         async with self._pool.acquire() as conn:
             return await owner_at_running_cap(
                 conn, user_id, default=default_cap, except_job_id=except_job_id
+            )
+
+    @override
+    async def last_release_reason(
+        self, *, job_id: str, user_id: str, max_age_s: float
+    ) -> str | None:
+        async with self._pool.acquire() as conn:
+            return cast(
+                "str | None",
+                await conn.fetchval(
+                    """
+                    SELECT e.payload ->> 'reason'
+                    FROM (
+                        SELECT a.id, a.finished_at FROM agent_attempts a
+                        JOIN agent_jobs j ON j.id = a.job_id
+                        WHERE j.id = $1 AND j.user_id = $2 AND j.state IN ('queued', 'running')
+                          AND a.finished_at IS NOT NULL
+                        ORDER BY a.attempt_no DESC LIMIT 1
+                    ) ended
+                    JOIN agent_job_events e ON e.attempt_id = ended.id
+                    WHERE e.event_type = $3
+                      AND ended.finished_at > NOW() - make_interval(secs => $4)
+                    """,
+                    job_id,
+                    user_id,
+                    EVENT_ATTEMPT_ABORTED,
+                    max_age_s,
+                ),
             )
 
     @override
@@ -422,8 +459,10 @@ class PostgresConversationQueries(ConversationQueries):
                        ) AS active_count,
                        MAX(GREATEST(t.updated_at, j.updated_at)) AS last_activity_at,
                        MAX(t.pinned_at) AS pinned_at,
-                       bit_xor(('x' || md5(ROW(j.id, j.revision, t.id, t.revision)::text))::bit(128))::text AS refresh_token,
-                       bit_xor(('x' || md5(ROW(j.id, t.id)::text))::bit(128))::text AS membership_token
+                       (bit_xor(hash_record_extended(ROW(j.id, j.revision, t.id, t.revision), 0))::bit(64)
+                           || bit_xor(hash_record_extended(ROW(j.id, j.revision, t.id, t.revision), 1))::bit(64))::text AS refresh_token,
+                       (bit_xor(hash_record_extended(ROW(j.id, t.id), 0))::bit(64)
+                           || bit_xor(hash_record_extended(ROW(j.id, t.id), 1))::bit(64))::text AS membership_token
                 FROM agent_jobs j
                 JOIN agent_threads t ON t.id = j.thread_id AND t.user_id = $1
                 WHERE j.user_id = $1
@@ -462,7 +501,7 @@ class PostgresConversationQueries(ConversationQueries):
             await conn.execute(CUSTOM_PLANS_SQL)
             projects = (
                 await conn.fetch(
-                    session_query()
+                    session_query(archived=archived)
                     + "SELECT repo, COUNT(*) AS count FROM matched GROUP BY repo ORDER BY repo",
                     user_id,
                     archived,
@@ -473,7 +512,7 @@ class PostgresConversationQueries(ConversationQueries):
                 else None
             )
             rows = await conn.fetch(
-                session_query(filter_repo=True)
+                session_query(archived=archived, filter_repo=True)
                 + f"""
                 SELECT t.*, NOT {SESSION_FORKING_SQL} AS can_delete
                 FROM matched t

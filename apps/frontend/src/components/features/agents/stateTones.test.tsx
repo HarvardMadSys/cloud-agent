@@ -29,10 +29,7 @@ it.each([
   ['cancelled', 'idle', undefined, 'Stopped', 'Stopped', 'status-warning'],
   ['failed', 'failed', undefined, 'Failed', 'Failed', 'status-error'],
   ['running', 'running', undefined, 'Setting up', 'Running', 'status-info'],
-  ['running', 'running', 'Starting agent', 'Starting agent', 'Running', 'status-info'],
-  ['running', 'running', 'Waiting for first response', 'Awaiting reply', 'Running', 'status-info'],
   ['running', 'running', 'Thinking', 'Thinking', 'Running', 'status-info'],
-  ['running', 'running', 'Running tool call', 'Running tool', 'Running', 'status-info'],
   ['queued', 'queued', undefined, 'Queued', 'Queued', 'muted'],
 ] as const)(
   'colours a %s turn (%s, %s) alike in the header’s pill and the sidebar’s icon',

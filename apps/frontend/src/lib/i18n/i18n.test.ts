@@ -4,14 +4,12 @@ import { en } from './dictionaries/en';
 import {
   DEFAULT_LOCALE,
   LOCALES,
-  LOCALE_COOKIE,
   LOCALE_STORAGE_KEY,
   acceptedLanguages,
   isLocale,
   negotiateLocale,
   readStoredLocale,
   requestLocale,
-  writeLocaleCookie,
   writeStoredLocale,
   type Locale,
 } from './locales';
@@ -93,30 +91,16 @@ describe('the language a request asks for', () => {
     expect(requestLocale(undefined, 'zh-CN', 'xx')).toBe('zh-CN');
     expect(requestLocale(undefined, 'zh-CN', null)).toBe('zh-CN');
   });
-
-  it('keeps the cookie the server reads equal to the stored choice', () => {
-    const cookie = () =>
-      document.cookie
-        .split('; ')
-        .find((part) => part.startsWith(`${LOCALE_COOKIE}=`))
-        ?.slice(LOCALE_COOKIE.length + 1);
-    writeLocaleCookie('zh-CN');
-    expect(cookie()).toBe('zh-CN');
-    writeLocaleCookie('en');
-    expect(cookie()).toBe('en');
-    writeLocaleCookie(null);
-    expect(cookie()).toBeUndefined();
-  });
 });
 
 describe('translate', () => {
   it('substitutes placeholders', () => {
-    expect(translate('en', 'settings.usage.showMore', { count: 7 })).toBe('Show 7 more');
-    expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 })).toBe('再显示 7 个');
+    expect(translate('en', 'usage.showMore', { count: 7 })).toBe('Show 7 more');
+    expect(translate('zh-CN', 'usage.showMore', { count: 7 })).toBe('再显示 7 个');
   });
 
   it('leaves an unsupplied placeholder visible rather than blanking it', () => {
-    expect(translate('en', 'settings.usage.showMore')).toBe('Show {count} more');
+    expect(translate('en', 'usage.showMore')).toBe('Show {count} more');
   });
 
   it('answers in the requested language', () => {

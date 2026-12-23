@@ -440,6 +440,18 @@ def openai_response_to_anthropic(resp: dict[str, Any], *, model: str) -> dict[st
     }
 
 
+def _is_whole_object(pieces: list[str]) -> bool:
+    """Whether a call's argument fragments so far make one JSON object."""
+    # Asked for each piece of text that waits, so the whole is parsed only when it can have ended.
+    last = next((piece.rstrip() for piece in reversed(pieces) if piece.strip()), "")
+    if not last.endswith("}"):
+        return False
+    try:
+        return isinstance(json.loads("".join(pieces)), dict)
+    except json.JSONDecodeError:
+        return False
+
+
 class OpenAIToAnthropicStreamTranslator:
     """Feed OpenAI SSE chunks, read Anthropic SSE frames, then :meth:`finalize`.
 
@@ -456,6 +468,10 @@ class OpenAIToAnthropicStreamTranslator:
         self._current_text_index: int | None = None
         #: The open tool blocks' Anthropic index, by OpenAI tool index.
         self._tool_blocks: dict[int, int] = {}
+        #: Every tool call's arguments so far, by OpenAI tool index.
+        self._tool_arguments: dict[int, list[str]] = {}
+        #: Thinking and text, by kind, that wait for an open call's arguments to be whole.
+        self._held: list[tuple[str, str]] = []
         self._next_index = 0
         self._finish_reason: str | None = None
         self._usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
@@ -474,8 +490,12 @@ class OpenAIToAnthropicStreamTranslator:
             return
         if not self._started:
             yield from self._emit_message_start()
+        yield from self._emit_held()
         yield from self._close_blocks()
         stop_reason = _FINISH_REASON_MAP.get(self._finish_reason or "stop", "end_turn")
+        # As in ``openai_response_to_anthropic``: a tool call finished with "stop".
+        if stop_reason == "end_turn" and self._tool_arguments:
+            stop_reason = "tool_use"
         yield self._sse(
             "message_delta",
             {
@@ -526,22 +546,43 @@ class OpenAIToAnthropicStreamTranslator:
         if not self._started:
             yield from self._emit_message_start()
 
-        reasoning = (
-            delta.get("reasoning_content") or delta.get("reasoning") or delta.get("thinking")
-        )
-        if isinstance(reasoning, str) and reasoning:
-            yield from self._emit_thinking(reasoning)
-
-        text = delta.get("content")
-        if text:
-            yield from self._emit_text(text)
-
-        for tc in delta.get("tool_calls") or []:
-            yield from self._emit_tool_call_delta(tc)
+        yield from self._handle_delta(delta)
 
         fr = choice.get("finish_reason")
         if fr:
             self._finish_reason = fr
+
+    def _handle_delta(self, delta: dict[str, Any]) -> Iterator[bytes]:
+        reasoning = (
+            delta.get("reasoning_content") or delta.get("reasoning") or delta.get("thinking")
+        )
+        if isinstance(reasoning, str) and reasoning:
+            self._held.append(("thinking", reasoning))
+
+        text = delta.get("content")
+        if text:
+            self._held.append(("text", text))
+
+        # Before the calls when none is in the middle of its arguments, else once they are whole.
+        if self._held and self._arguments_whole():
+            yield from self._emit_held()
+        for tc in delta.get("tool_calls") or []:
+            yield from self._emit_tool_call_delta(tc)
+        if self._held and self._arguments_whole():
+            yield from self._emit_held()
+
+    def _arguments_whole(self) -> bool:
+        """Whether no open tool block still lacks a part of its arguments.
+
+        Text closes the open tool blocks, and some providers send a line break before a call's last
+        brace. A block closed there would leave the brace to start a second call, without a name.
+        """
+        return all(_is_whole_object(self._tool_arguments[idx]) for idx in self._tool_blocks)
+
+    def _emit_held(self) -> Iterator[bytes]:
+        held, self._held = self._held, []
+        for kind, text in held:
+            yield from self._emit_thinking(text) if kind == "thinking" else self._emit_text(text)
 
     def _start_block(self, index: int, block: dict[str, Any]) -> bytes:
         payload = {"type": "content_block_start", "index": index, "content_block": block}
@@ -609,8 +650,11 @@ class OpenAIToAnthropicStreamTranslator:
         idx = tc.get("index", 0)
         fn = tc.get("function") or {}
         if idx not in self._tool_blocks:
+            if idx in self._tool_arguments and not fn.get("name"):
+                return  # White space after a call whose arguments were whole.
             yield from self._close_blocks(tools=False)
             self._tool_blocks[idx] = self._take_index()
+            self._tool_arguments[idx] = []
             yield self._start_block(
                 self._tool_blocks[idx],
                 {
@@ -625,6 +669,7 @@ class OpenAIToAnthropicStreamTranslator:
         if isinstance(partial, dict):
             partial = json.dumps(partial)
         if partial and isinstance(partial, str):
+            self._tool_arguments[idx].append(partial)
             yield self._delta(
                 self._tool_blocks[idx], {"type": "input_json_delta", "partial_json": partial}
             )

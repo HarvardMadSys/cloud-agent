@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 
+import asyncpg
 import pytest
 from tests.support.admin_sandboxes import archive_request, member, seed
 from tests.support.agent_jobs import (
@@ -94,6 +96,29 @@ async def test_discard_deletes_without_an_archive_receipt(ledger_db, ledger_stor
     listed = await ledger_store.admin_sandboxes.list_sandboxes(cursor=None, limit=100, state="all")
     assert [row.id for row in listed.sandboxes] == ["asbx_discard"]
     assert await archive_request(ledger_store, "asbx_discard", archived=True) == "accepted"
+
+
+async def test_a_retry_gets_the_checksum_of_an_archive_stored_in_parts(ledger_db, ledger_store):
+    """S3 verifies the object again by it before the container goes."""
+    composite = "A" * 43 + "=-6400"
+    origin = await seed(ledger_db, ledger_store, "asbx_parts", state="stopped")
+    await member(ledger_db, "asbx_parts", origin, 0)
+    assert await request_delete(ledger_store, "asbx_parts") == "accepted"
+    claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+    assert claim is not None and claim["deletion_composite_sha256"] is None
+    with pytest.raises(asyncpg.CheckViolationError):
+        await checkpoint_archive(ledger_store, claim, composite_sha256=DIGEST)
+    assert await checkpoint_archive(ledger_store, claim, composite_sha256=composite)
+    assert await checkpoint_archive(ledger_store, claim, composite_sha256=composite)
+    assert not await checkpoint_archive(ledger_store, claim)
+    await ledger_store.sandbox.fail_admin_sandbox_deletion(
+        **worker_fence(claim), error="lost answer", retain_pending=True, retry_class="transient"
+    )
+    async with ledger_db.acquire() as conn:
+        await conn.execute("UPDATE agent_sandboxes SET deletion_retry_at = NOW()")
+    again = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+    assert again is not None
+    assert (again["deletion_state"], again["deletion_composite_sha256"]) == ("archived", composite)
 
 
 async def test_deletion_requires_verified_archive_and_retains_native_and_job_ledger(
@@ -392,6 +417,38 @@ async def test_claim_serves_a_newer_request_before_older_ones_due_again(ledger_d
     assert retry is not None and retry["id"] == "asbx_old_a"
 
 
+async def test_a_claim_can_leave_out_what_takes_hours_or_all_else(ledger_db, ledger_store):
+    """One deletion's archive must not hold up a discard, or the rest of an archived deletion."""
+
+    async def claim_all(**selection):
+        claims = []
+        while claim := await ledger_store.sandbox.claim_due_admin_sandbox_deletion(
+            ttl_seconds=3600, **selection
+        ):
+            claims.append(claim)
+        return claims
+
+    for sandbox_id in ("asbx_pack", "asbx_stored", "asbx_cleanup", "asbx_discard"):
+        await seed(ledger_db, ledger_store, sandbox_id, state="stopped")
+        discard = sandbox_id == "asbx_discard"
+        assert await request_delete(ledger_store, sandbox_id, discard=discard) == "accepted"
+    claims = {claim["id"]: claim for claim in await claim_all()}
+    assert len(claims) == 4
+    assert await checkpoint_archive(ledger_store, claims["asbx_stored"])
+    assert await ledger_store.sandbox.renew_admin_sandbox_deletion_claim(
+        **worker_fence(claims["asbx_cleanup"]), for_cleanup=True, cleanup_archive_key="key"
+    )
+    async with ledger_db.acquire() as conn:
+        await conn.execute("UPDATE agent_sandboxes SET deletion_claim_expires_at=NULL")
+
+    assert [claim["id"] for claim in await claim_all(packing=True)] == ["asbx_pack"]
+    assert {claim["id"] for claim in await claim_all(packing=False)} == {
+        "asbx_stored",
+        "asbx_cleanup",
+        "asbx_discard",
+    }
+
+
 async def test_deletion_receipt_rechecks_claim_expiry_after_a_plain_row_lock(
     ledger_db, ledger_store
 ):
@@ -521,19 +578,11 @@ async def test_deletion_attempt_ledger_records_sanitized_failure_details(ledger_
         sandbox_manager_status=503,
         cleanup_outcome="unconfirmed",
     )
-    assert await ledger_store.sandbox.fail_admin_sandbox_deletion(
-        **worker_fence(claim),
-        error="The container is retained.",
-        retain_pending=True,
-        retry_class="transient",
-    )
     assert await ledger_store.sandbox.finish_admin_sandbox_deletion_attempt(
         correlation_id=correlation_id,
-        outcome="retrying",
         failure_code="sandbox_manager_unavailable",
         sandbox_manager_status=503,
         retry_class="transient",
-        retry_scheduled=True,
         cleanup_outcome="unconfirmed",
     )
     detail = await ledger_store.admin_sandboxes.detail("asbx_attempt_ledger")
@@ -544,11 +593,36 @@ async def test_deletion_attempt_ledger_records_sanitized_failure_details(ledger_
     assert attempt.request_id == claim["deletion_request_id"]
     assert attempt.host_id == claim["host"]
     assert attempt.stage == "archive_upload"
-    assert attempt.outcome == "retrying"
+    assert attempt.outcome == "lease_expired"
     assert attempt.failure_code == "sandbox_manager_unavailable"
     assert attempt.sandbox_manager_status == 503
     assert attempt.retry_class == "transient"
-    assert attempt.retry_scheduled is True
+    assert attempt.retry_scheduled is None
+    assert attempt.cleanup_outcome == "unconfirmed"
+
+
+async def test_a_failed_attempt_that_runs_again_is_recorded_as_retrying(ledger_db, ledger_store):
+    await seed(ledger_db, ledger_store, "asbx_attempt_retry", state="stopped")
+    assert await request_delete(ledger_store, "asbx_attempt_retry") == "accepted"
+    claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+    assert claim is not None
+    assert await ledger_store.sandbox.fail_admin_sandbox_deletion(
+        **worker_fence(claim),
+        error="The container is retained.",
+        retain_pending=True,
+        attempt_correlation_id=claim["deletion_attempt_correlation_id"],
+        failure_code="sandbox_manager_unavailable",
+        sandbox_manager_status=503,
+        retry_class="transient",
+        cleanup_outcome="unconfirmed",
+    )
+    detail = await ledger_store.admin_sandboxes.detail("asbx_attempt_retry")
+    assert detail is not None and detail.sandbox.deletion_state == "pending"
+    [attempt] = detail.deletion_attempts
+    assert (attempt.outcome, attempt.retry_scheduled) == ("retrying", True)
+    assert attempt.failure_code == "sandbox_manager_unavailable"
+    assert attempt.sandbox_manager_status == 503
+    assert attempt.retry_class == "transient"
     assert attempt.cleanup_outcome == "unconfirmed"
 
 
@@ -1213,6 +1287,127 @@ async def test_retry_window_expiry_is_durable_and_keeps_archive_receipt(ledger_d
     assert detail.sandbox.deletion_retry_exhausted_at is not None
     assert detail.sandbox.deletion_request_id == claim["deletion_request_id"]
     assert detail.sandbox.deletion_archive_key == ARCHIVE_URI
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+async def test_the_retry_window_opens_with_the_first_attempt(ledger_db, ledger_store, resumed):
+    """A request can wait for longer than the window while the ones before it are packed."""
+    await seed(ledger_db, ledger_store, "asbx_waited", state="stopped")
+    assert await request_delete(ledger_store, "asbx_waited") == "accepted"
+    if resumed:
+        async with ledger_db.acquire() as conn:
+            await conn.execute("UPDATE agent_sandboxes SET deletion_retry_exhausted_at=NOW()")
+        assert await request_delete(ledger_store, "asbx_waited") == "accepted"
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_sandboxes SET deletion_requested_at=NOW()-INTERVAL '25 hours', "
+            "deletion_retry_at=NOW()-INTERVAL '25 hours', "
+            "deletion_retry_started_at=NOW()-INTERVAL '25 hours'"
+        )
+    claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+    assert claim is not None
+    assert claim["deletion_retry_count"] == 1
+    assert datetime.now(UTC) - claim["deletion_retry_started_at"] < timedelta(minutes=5)
+    decision = await ledger_store.sandbox.fail_admin_sandbox_deletion(
+        **worker_fence(claim), error="timed out", retain_pending=True, retry_class="transient"
+    )
+    assert decision.retry_scheduled
+    # A later attempt does not open it again.
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_sandboxes SET deletion_retry_at=NOW(), "
+            "deletion_retry_started_at=NOW()-INTERVAL '23 hours'"
+        )
+    claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+    assert claim is not None
+    assert datetime.now(UTC) - claim["deletion_retry_started_at"] > timedelta(hours=22)
+
+
+@pytest.mark.parametrize("before", ["queued", "retrying", "expired claim", "exhausted", "cleanup"])
+async def test_a_discard_takes_over_a_request_whose_archive_is_not_stored(
+    ledger_db, ledger_store, before
+):
+    origin = await seed(ledger_db, ledger_store, "asbx_takeover", state="stopped")
+    await member(ledger_db, "asbx_takeover", origin, 0)
+    assert await request_delete(ledger_store, "asbx_takeover") == "accepted"
+    old = None
+    if before != "queued":
+        old = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+        assert old is not None
+        fence = worker_fence(old)
+        if before == "cleanup":
+            assert await ledger_store.sandbox.renew_admin_sandbox_deletion_claim(
+                **fence, for_cleanup=True, cleanup_archive_key="archives/request.tar"
+            )
+        if before == "expired claim":
+            async with ledger_db.acquire() as conn:
+                await conn.execute(
+                    "UPDATE agent_sandboxes SET deletion_claim_expires_at=NOW()-INTERVAL '1 second'"
+                )
+        else:
+            decision = await ledger_store.sandbox.fail_admin_sandbox_deletion(
+                **fence,
+                error="S3 did not answer.",
+                retain_pending=True,
+                retry_class="transient" if before == "retrying" else "operator_action",
+            )
+            assert decision.retry_scheduled is (before == "retrying")
+
+    assert await request_delete(ledger_store, "asbx_takeover", discard=True) == "accepted"
+    # Asked again, it changes nothing more.
+    assert await request_delete(ledger_store, "asbx_takeover", discard=True) == "accepted"
+    # A page that still shows the archive must not hear that one will be made.
+    assert await request_delete(ledger_store, "asbx_takeover") == "discarding"
+    if old is not None:
+        # The worker that had the request can neither store an archive nor release the sandbox.
+        assert not await checkpoint_archive(ledger_store, old)
+        assert not await ledger_store.sandbox.renew_admin_sandbox_deletion_claim(
+            **worker_fence(old), for_cleanup=True, cleanup_archive_key="archives/request.tar"
+        )
+    claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(
+        ttl_seconds=3600, packing=False
+    )
+    assert claim is not None
+    assert claim["deletion_discard"] is True
+    assert claim["deletion_retry_count"] == 1
+    assert not claim["deletion_cleanup_required"]
+    assert claim["deletion_cleanup_archive_key"] is None
+    if old is not None:
+        # The host holds the sandbox, and what it packed, under this id.
+        assert claim["deletion_request_id"] == old["deletion_request_id"]
+    assert await ledger_store.sandbox.complete_admin_sandbox_discard(**worker_fence(claim))
+    async with ledger_db.acquire() as conn:
+        events = await conn.fetch(
+            "SELECT event_type, actor_id, details FROM agent_sandbox_events "
+            "WHERE sandbox_id='asbx_takeover' AND event_type='admin_delete_requested' ORDER BY id"
+        )
+        results = await conn.fetch(
+            "SELECT r.outcome, r.reported_by FROM agent_admin_audit_log l "
+            "LEFT JOIN agent_admin_audit_outcomes r ON r.event_id = l.id "
+            "WHERE l.action = 'agent.sandbox.delete.requested' ORDER BY l.id"
+        )
+    assert [json.loads(row["details"])["discard"] for row in events] == [False, True]
+    assert {row["actor_id"] for row in events} == {"admin:operator"}
+    stopped = before in {"exhausted", "cleanup"}
+    assert [tuple(row) for row in results] == [
+        ("failed", "sandbox-deletion-worker") if stopped else ("cancelled", "admin:operator"),
+        ("applied", "sandbox-deletion-worker"),
+    ]
+
+
+async def test_a_discard_is_refused_while_the_sandbox_is_being_archived(ledger_db, ledger_store):
+    await seed(ledger_db, ledger_store, "asbx_archiving", state="stopped")
+    assert await request_delete(ledger_store, "asbx_archiving") == "accepted"
+    claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+    assert claim is not None
+    assert await request_delete(ledger_store, "asbx_archiving", discard=True) == "archiving"
+    # An archive that is stored stays, and the container goes with this request.
+    assert await checkpoint_archive(ledger_store, claim)
+    assert await request_delete(ledger_store, "asbx_archiving", discard=True) == "accepted"
+    detail = await ledger_store.admin_sandboxes.detail("asbx_archiving")
+    assert detail.sandbox.deletion_state == "archived"
+    assert not detail.sandbox.deletion_discard
+    assert await ledger_store.sandbox.complete_admin_sandbox_deletion(**worker_fence(claim))
 
 
 @pytest.mark.parametrize("transition", ["requested", "completed"])

@@ -44,6 +44,7 @@ from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
+    OWNER_READABLE_HEADER,
     SessionBusy,
     SessionChanged,
     SessionInTransition,
@@ -68,11 +69,20 @@ def _reset_profiling_cache():
 # ── the sandbox manager names its conflicts ────────────────────────────────
 
 
+def _disk_full(kind: type[SessionBusy]) -> SessionBusy:
+    refusal = kind("shared workspace final archive retry is pending")
+    refusal.disk_full = True
+    return refusal
+
+
 @pytest.mark.parametrize(
     ("error", "kind"),
     [
         (SessionInTransition("shared sandbox lifecycle check is in progress"), "transition"),
         (SessionBusy("chat 'athr_a' already has an active turn"), "busy"),
+        (_disk_full(SessionBusy), "disk_full"),
+        # Over by itself, whatever the disk: the archive may be stored this time.
+        (_disk_full(SessionInTransition), "transition"),
         (SessionChanged("shared sandbox lifecycle changed during activation"), "changed"),
         (SessionLeaseLost("member activation generation is stale"), "lease_lost"),
         (StaleStartFence("start fence is sealed"), "lease_lost"),
@@ -84,7 +94,7 @@ def test_every_409_says_which_conflict_it_is(error, kind):
     assert isinstance(refusal, HTTPException)
     assert refusal.status_code == 409
     assert refusal.detail == str(error)
-    assert refusal.headers == {CONFLICT_HEADER: kind}
+    assert refusal.headers == {CONFLICT_HEADER: kind, OWNER_READABLE_HEADER: "1"}
 
 
 def _group_in(**life) -> SimpleNamespace:
@@ -245,6 +255,7 @@ def _refusing_client(status: int, headers: dict[str, str]) -> SandboxManagerClie
     ("status", "headers", "conflict"),
     [
         (409, {CONFLICT_HEADER: "transition"}, "transition"),
+        (409, {CONFLICT_HEADER: "disk_full"}, "disk_full"),
         (409, {CONFLICT_HEADER: "busy"}, "busy"),
         # A 409 naming nothing, or a value this runner does not know, names
         # no conflict.
@@ -638,11 +649,19 @@ def test_a_turn_that_meets_a_momentary_conflict_runs_without_going_back_to_the_q
     assert not any("active turn" in line or "lifecycle" in line for line in logged)
 
 
-@pytest.mark.parametrize("conflict", ["busy", "lease_lost", None])
+@pytest.mark.parametrize(
+    ("conflict", "reason"),
+    [
+        ("busy", "sandbox_busy"),
+        ("lease_lost", "sandbox_busy"),
+        (None, "sandbox_busy"),
+        ("disk_full", "sandbox_disk_full"),
+    ],
+)
 def test_a_lasting_conflict_a_stale_lease_or_an_unnamed_one_goes_back_at_once(
-    monkeypatch, caplog, conflict
+    monkeypatch, caplog, conflict, reason
 ):
-    """Another owner's turn, a newer activation, or a 409 that named nothing."""
+    """Another owner's turn, a newer activation, a 409 that named nothing, or a full disk."""
     clock = _fake_clock(monkeypatch)
     caplog.set_level(logging.WARNING, logger="cloud_agent_host.runner")
 
@@ -653,7 +672,7 @@ def test_a_lasting_conflict_a_stale_lease_or_an_unnamed_one_goes_back_at_once(
     assert result == 0
     supervisor.acquire_shared.assert_called_once()
     assert clock.sleeps == []
-    control.release_turn.assert_called_once_with("sandbox_busy")
+    control.release_turn.assert_called_once_with(reason)
     control.admit_chat_turn.assert_not_called()
     finish.assert_not_called()
     logged = _conflict_records(caplog)

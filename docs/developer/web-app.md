@@ -87,27 +87,39 @@ dialog or sheet that opens over the page ends the motion at once, and the
 motion leaves no style behind on the page. With reduced motion the change is
 immediate (`pageEntrance.ts`).
 
-Opening Archived, a page of **My settings** or a page of Admin is a navigation,
-and the page on screen would stay until the route's own request had answered.
-Instead, the click draws the new page's heading and tab title at once, where
-the page has them, over an outline, and the sidebar marks it. The outline stays
+Opening Archived, Usage, a page of **My settings** or a page of Admin is a
+navigation, and the page on screen would stay until the route's own request had
+answered. Instead, the click draws the new page's heading and tab title at once,
+where the page has them, over an outline, and the sidebar marks it, or the
+account menu for Usage. The outline stays
 until the router has moved there or somewhere else; a click on the page still
 shown takes the reader back to it at once (`sectionOpening.ts`,
 `SectionStage.tsx`). The sidebar's and the account menu's links to these pages
 are `SectionLink`s. While one is in view it fetches the route's whole payload
 once, so a click usually sends the web server no request. The payload holds no
 account's data, as these pages read theirs from the API. A new settings page
-needs its heading and description in `SectionOutline.tsx`; the heading of an
-Admin page is its label in `adminSections.ts`.
+needs its heading and description in `SectionOutline.tsx`, where Usage has its
+own; the heading of an Admin page is its label in `adminSections.ts`.
 
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay
 in the same places as the reader moves between them; in **My settings** the
 sidebar holds the settings navigation instead of the task list. The account
-menu lists **My settings**, Admin for administrators only, and Status where the
-deployment has a status page, and marks the area the page is in. An item's
-`aria-current` is `page` on the page it opens and `true` elsewhere in that area
-(`AccountMenu.tsx`).
+menu lists **My settings**, Usage for an account that may use agents, Admin for
+administrators only, and Status where the deployment has a status page, and
+marks the area the page is in. An item's `aria-current` is `page` on the page it
+opens and `true` elsewhere in that area (`AccountMenu.tsx`).
+
+**Usage** (`/usage`) is the account's own figures: its containers, what they use
+now, its token and container-time history, and Context insights
+([The owner's Usage page](operations.md#the-owners-usage-page)). It holds
+nothing to configure, so it is a page beside **My settings** and not one of its
+pages, and the task list stays beside it. It is not the Usage page of Admin,
+which covers every account. `/settings/usage`, where it was, redirects to it
+(`next.config.js`), and the browser keeps the fragment. Each section also answers
+to the id it had there, such as `settings-context-insights`, so a link saved then
+still lands on it (`formerId` in
+[`layout.tsx`](../../apps/frontend/src/components/features/settings/layout.tsx)).
 
 Moving between the settings pages does not wait for the API either. Each page
 shows the last answer the account got, and reads it again behind that. The
@@ -117,8 +129,7 @@ and a session that ends or changes drops them all. Once Settings is open
 and the browser is idle, it reads what the other pages open with, three
 requests at a time, so that the first click on one shows its content too
 ([`settingsPreload.ts`](../../apps/frontend/src/components/features/settings/settingsPreload.ts)).
-Context insights on the Usage page is not read ahead, because it is the heaviest
-read. A read sent before a change never replaces what the change left, and one
+A read sent before a change never replaces what the change left, and one
 that finishes while a profile is being edited leaves the edits alone. A kept
 Integrations answer older than eight minutes hides its links until it is read
 again, since the authorization they start is refused after ten. A new settings
@@ -126,6 +137,30 @@ page keeps its read with
 [`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it to the
 reads ahead
 ([`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-tabs.spec.ts)).
+
+Usage keeps its answers in the same way
+([`usageReads.ts`](../../apps/frontend/src/components/features/usage/usageReads.ts)).
+Opening the account menu reads what the page opens with, where nothing is kept
+yet ([`usePreloadedUsage.ts`](../../apps/frontend/src/components/features/usage/usePreloadedUsage.ts)).
+Context insights is not read ahead, because it is the heaviest read
+([`usage.spec.ts`](../../apps/frontend/e2e/usage.spec.ts)).
+
+Admin's pages work the same way. Their reads are in
+[`admin/reads/`](../../apps/frontend/src/app/(agents)/admin/reads), a file for
+each section so that a page does not download the code of the others, and
+[`adminKept`](../../apps/frontend/src/app/(agents)/admin/adminKept.ts) keeps
+them. One change can show on several pages, so each one sent from Admin makes
+every kept answer outdated. A page opened while a change is being sent reads
+once it has been answered, or after five seconds; in that case it reads again
+when the change ends. A request refused with 401 or 403 empties the kept
+answers, and so does losing administrator access. The other pages' first
+reads are sent ahead too
+([`adminPreload.ts`](../../apps/frontend/src/app/(agents)/admin/adminPreload.ts)),
+except those that add up many records or ask another service: the Overview's
+most active users, Usage, the timings of a measurement run, pgAdmin's state and
+the agents' updates. A list keeps its rows while it is read again, and **Show
+more** waits for that read
+([`admin-tabs.spec.ts`](../../apps/frontend/e2e/admin-tabs.spec.ts)).
 
 ### Forks in the list
 
@@ -307,8 +342,8 @@ starts in the top third, with its controls and **Run** above the fold, and a
 414px phone shows the whole box on its first screen. Above the box are only
 the heading, with the avatar beside it, and what must be dealt with before a
 task can run: the model set-up notice and GitHub's unavailable or
-no-repository steps. The keys hint, the Getting started checklist and the
-suggestions are below it.
+no-repository steps. The Getting started checklist and the suggestions are below
+it.
 
 A signed-in reader's page arrives with the app's frame in its HTML: the
 sidebar with its links, the heading and the task box (`OpeningShell.tsx`). The
@@ -318,13 +353,13 @@ where it was, and keeps the text and the caret. Enter runs nothing until the
 choices have loaded. What a first visit adds around the box comes with them,
 at once, and leaves the box where it is (`NewTaskHeading.tsx`).
 
-The keys hint shows until the account has started three tasks from the box in
-this browser (`keysHint.ts`); the box is still described by it. Each suggestion
-is a chip with its title. Its reason and advice describe the chip, and show in a
-line under the chips for the chip last pointed at, focused or pressed, so a
-touch screen shows them too. Pressing a chip adds opening words for that part of
-the request to the box, on a line of their own after the draft, such as
-*Expected behavior:*, and puts the caret after them, with a long draft scrolled
+The keys that run the task describe the box to a screen reader and are not
+drawn: **Run**'s mark and title show them. Each suggestion is a chip with its
+title. Its reason and advice describe the chip, and show in a line under the
+chips for the chip last pointed at, focused or pressed, so a touch screen shows
+them too. Pressing a chip adds opening words for that part of the request to the
+box, on a line of their own after the draft, such as *Expected behavior:*, and
+puts the caret after them, with a long draft scrolled
 to its end. A draft that already ends with those words is left as it is
 ([`UserHomeInsights.tsx`](../../apps/frontend/src/components/features/agents/composer/UserHomeInsights.tsx),
 [`suggestionStarter.ts`](../../apps/frontend/src/components/features/agents/composer/suggestionStarter.ts)).
@@ -450,8 +485,9 @@ transcript, and a composer that takes no text, so nothing typed goes to the
 task being left. After **Run** the outline starts with the message just sent,
 and the conversation's first message then takes its place. The page draws the
 same outline while the task's first read is under way, without a title when the
-address was opened directly (`taskOpening.ts`, `TaskOpeningView.tsx`). Until
-the address reaches the opened task or goes somewhere else, the sidebar marks
+address was opened directly (`taskOpening.ts`, `TaskOpeningView.tsx`). The
+transcript's outline is drawn only after 300 ms, so a task that is read sooner
+goes from its title straight to its conversation. Until the address reaches the opened task or goes somewhere else, the sidebar marks
 the row being opened rather than the one the reader left. After a second click,
 the first click's page arriving late keeps the second row marked
 (`useActiveRowKey.ts`).
@@ -464,10 +500,36 @@ conversation: if another turn has started meanwhile, the page shows the copy
 and goes on to that turn in one step, as after a follow-up. A running turn's
 stream opens after that read, from the last event it returned. The copies
 belong to the account's read scope and go with it on sign-out or a change of
-account. There are at most eight, the conversations shown last, with at most 24
-million characters in all. One is dropped when its conversation is deleted,
-archived or restored, and when the server answers 404 or 403 for it
-(`shownTasks.ts`, `shownTaskState.ts`).
+account. There are at most 20, with at most 24 million characters in all: the
+conversations shown last, and those read ahead. One is dropped when its
+conversation is deleted, archived or restored, and when the server answers 404
+or 403 for it (`shownTasks.ts`, `shownTaskState.ts`).
+
+A first click finds such a copy too. While the task list is shown and the
+browser is idle, it reads the 12 conversations with the newest activity, two at
+a time with a pause after each, and keeps them as if the reader had left them.
+A conversation whose turn has ended since, or that has a new turn, is read
+again from where its copy stops. These are plain reads of the turn's row, the
+conversation and its events: none marks a conversation read, wakes its sandbox
+or opens its stream. The ones read ahead are the first to be dropped, so they
+take no room from the tasks the reader left. A log of more than 4,000 events is
+left to its page. Nothing is read ahead while the tab is hidden or the list is
+collapsed, or for a reader whose browser asks for little data
+(`tasksAhead.ts`, `useTasksAhead.ts`).
+
+A reader who clicks quickly through the list passes most tasks. On a task
+opened within 700 ms of the one before, the page shows its copy at once and
+waits 300 ms before it reads the task again, or reads what stands beside the
+conversation: usage, timings, connections, waiting messages and the workspace's
+changes. A page left before then sends none of these (`onceRested` in
+`taskOpening.ts`). A read that a page makes only for something beside its
+conversation belongs in `onceRested` too.
+
+A long conversation opens at its end, so the turns that surely lie above the
+view are drawn after the others, one by one and the nearest first. Until then
+each is as tall as the browser takes a skipped turn to be, so nothing in view
+moves. One that comes near the view before its time is drawn at once
+(`laterTurns.ts`).
 
 The click starts the task's reads: its turn and the conversation page it opens
 on, and after the turn's row the first page of its events. A mouse resting on a
@@ -623,11 +685,19 @@ triangle in place of **High** and a filled octagon in place of **Nearly
 full**, and the rest is in its name. Below 22rem, as on a 320px phone, the
 header has no meter, so the title stays readable.
 
+Some endpoints report no input size, or count it as 0. No request has an empty
+input, so the size is then unknown: the meter says **Not reported**, beside the
+window where one is known, and the Context tab and the insights in Settings say
+the same. An endpoint translated from chat completions counts the input only as
+an answer ends. Until then the meter keeps the size of the request before it. It
+also keeps that size after a record that is no request: Codex's own estimate of
+the context after compacting, or an error message that Claude Code wrote itself.
+
 Where the header is one row, the meter shows what fits in the room the controls
 leave beside a title of 10rem, so it never sends the header to two rows. With
 42.5rem of that room it shows everything. From 36rem it shows the size, the
-share and the mark, and from 32.5rem the share and the mark alone, or the size
-when no window was reported. A header that takes one row leaves at least that.
+share and the mark, and from 32.5rem the share and the mark alone, the size
+when no window was reported, or a dash when the size was not. A header that takes one row leaves at least that.
 Below 32.5rem, as in one that keeps its one row while it is narrowed to 72rem,
 there is no meter.
 
@@ -1319,8 +1389,9 @@ and [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-de
 After a turn settles, the transcript shows up to six of the latest raster
 images written under the workspace artifacts directory between `startedAt`
 minus 2 seconds and `finishedAt` plus 5 seconds. The listing is cached per
-conversation for 20 seconds, and a cold or deleted sandbox shows nothing. A
-`lifecycle` event with phase `sandbox_incident` (`out_of_memory`,
+conversation for 20 seconds, but one read less than 5 seconds after a turn's
+`finishedAt` is read again for that turn. A cold or deleted sandbox shows
+nothing. A `lifecycle` event with phase `sandbox_incident` (`out_of_memory`,
 `container_exited`, `mcp_server_failed`) shows as a one-line notice without
 limits or exit codes.
 
@@ -1528,9 +1599,10 @@ says what it counts and names the other view's number where the two differ:
 | Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
 | Tool calls | The composer's status line | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. Every runtime writes one record per call, so the count means the same for each. |
 | Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |
-| Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
+| Model requests | The figures under **What the agent sees now** | The main agent's requests, with the subagents' given apart. |
+| Recent growth | The figures under **What the agent sees now** | `recentGrowth` in [`insights.ts`](../../apps/frontend/src/components/features/agents/context/dashboard/insights.ts): the mean change of the reported input over the last ten requests, or since the last compaction where that is nearer, and how many more requests like them fit the reported window. It needs four requests with a reported size, and says so when there are fewer. |
 | Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the latest run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
-| Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and **Settings → Usage** | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
+| Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and the **Usage** page | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
 | A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 
@@ -1588,11 +1660,19 @@ checks that Context's Timing stats and the strip show the same **Elapsed**.
 
 ### Reading the Context tab
 
-The tab reads top to bottom: **What the agent sees now**, the trend and the
-browser of the selected request, the latest run's usage, the token and timing
-stats, and **Diagnostics**, which folds the context events, the file activity
-and the commands. Diagnostics starts closed and reads nothing until it is
-opened; the browser stores the choice (`agents.context.diagnostics.open`).
+The tab reads top to bottom, from how full the context is to why: **What the
+agent sees now**, four figures of the whole conversation, the trend beside the
+browser of the selected request, the token stats (with the latest run's usage)
+beside the timing stats, and **Diagnostics**, which folds the context events,
+the file activity and the commands. Diagnostics starts closed and reads nothing
+until it is opened; the browser stores the choice
+(`agents.context.diagnostics.open`). The pairs stand on two equal columns, and
+one above the other where the page is narrower than `TWO_COLUMNS_PX`.
+
+A category has one color in every card
+([`palette.ts`](../../apps/frontend/src/components/features/agents/context/dashboard/palette.ts)).
+Pointing at one in the bar, the trend's legend or a row of the browser dims the
+others in the bar, the trend and the browser.
 
 Each card shows at most one short caption. The (i) beside a card's title opens
 its notes: how each number is made and what it does not cover. A click, a tap
@@ -1604,29 +1684,37 @@ in the Trajectory explain **Continuity** in hover text alone.
 
 The Context trend always offers per request or per run, and **Overview**. Its
 views for a closer look are behind **Advanced**: **Total** or **Delta**,
-**Areas** or **DNA**, the **Duration** overlay and the **Adaptive** scale.
+**Areas** or **DNA**, the **Duration** lane and the **Adaptive** scale.
 While it is closed, the button counts the ones set away from their default that
 apply to the plot, as **Advanced (1 on)**; DNA kept on while the trend shows
-runs is not counted.
+runs is not counted. **Largest jumps**, under the trend, lists the five requests
+that added the most to the reported input, each with the category that grew the
+most. Pressing one selects it.
 
 The trend's axis is in tokens. A dashed line marks the context window over the
-requests whose agent reported one, and the legend gives each window's size. A
-window over ten times the largest request is left above the scale, as the legend
-then says. The hatched area up
-to the reported line is input that no area itemizes. It includes the system
-prompt and tool schemas, which the areas never show.
+requests whose agent reported one, and the legend gives each window's size. The
+reported line has a gap at a request whose size was not reported, and the legend
+counts them. A window over ten times the largest request is left above the
+scale, as the legend then says. The hatched area up to the reported line is
+input that no area itemizes. It includes the system prompt and tool schemas,
+which the areas never show. The scale of **Delta** leaves out the drops at
+compactions, which run off the plot, so that the other changes stay visible. A
+line marks where each run begins, and the runs are named under the plot. A card
+beside the column under the mouse gives its numbers. After an arrow key or a tap
+it stands beside the selected column, until Escape or a press elsewhere.
 
 **What the agent sees now** is the latest request reported, never a live
 reading, because no agent CLI streams how full its window is. It shows the
-reported size, the share of the window where the agent reported one, and the
-request's parts as one bar and a list. The card's notes say how the parts'
-estimated total relates to the reported size. Until a new request's parts are
+reported size, the share of the window where the agent reported one and the
+room left in it, and the request's parts as one bar. The bar stands for the
+reported window, so its empty end is the room left. The key under it names the
+largest parts, and pressing a part there or in the bar opens it in the Context
+browser, which lists all of them. The card's notes say how the parts' estimated
+total relates to the reported size. Until a new request's parts are
 read, the ones read before stay under their own request's number. Once the agent
 has compacted the conversation after that request, the card is titled **Last
-request before the compaction**. **Tool permissions**, on the tool schemas' row,
-opens the task's per-tool Allow and Deny; an archived task and one whose session
-is lost do not offer it. While a run is live, the line over the cards repeats
-the latest request's size.
+request before the compaction**. While a run is live, a line under the
+conversation's figures repeats the latest request's size.
 
 The card's notes say what the next request will carry if the conversation
 continues: the same parts again, with this request's reply and what came after
@@ -1637,13 +1725,23 @@ the conversation, and the notes say what that removes. A finished run can still
 get a follow-up, so both stay after it ends. With an earlier request selected,
 the card is titled **Selected request** and offers **Show the latest request**.
 
-In the Context browser, the **System prompt** row opens to say what is known
-about the prompt: its size and number of parts where the request meter
+The Context browser lists the parts of the selected request, the largest first,
+with each one's change since the compared request, its size and its share. Two or
+more parts beyond the six largest are behind one line, which gives their sum. A
+part that nothing measured stays in the list, and so do the tool schemas while
+they offer **Tool permissions**. A part opens to its items. **Items of this request in order** draws every
+stored item in the order it was sent, and **Largest items** lists the five that
+take the most room, whatever their category. **Tool permissions**, on the tool
+schemas' row, opens the task's per-tool Allow and Deny; an archived task and one
+whose session is lost do not offer it.
+
+The **System prompt** row opens to say what is known about the prompt: its size and number of parts where the request meter
 measured it, or why nothing did. The platform records only the size, never the
 text, so the row cannot show the text.
 
 Sources: [`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx),
 [`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx),
+[`PartsTable.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PartsTable.tsx),
 [`PrefixRows.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PrefixRows.tsx),
 [`Diagnostics.tsx`](../../apps/frontend/src/components/features/agents/context/Diagnostics.tsx),
 [`InfoPopover.tsx`](../../apps/frontend/src/components/ui/InfoPopover.tsx)
@@ -1935,9 +2033,23 @@ points to **Download workspace**
 When the status read below already found the diff too large, the tab says so at
 once without asking for it; **Refresh** reads it. The header's **Changes**
 count and the Git tab's count come from the lighter status read, which leaves
-out the same ignored files as the diff. Until it answers, the header's badge is
-empty, and its tooltip says that the files are being counted, or that they
-could not be counted. The status read names up to 200 changed files; a longer
+out the same ignored files as the diff. Once the Git tab has read the diff, both
+count the files it lists. That can lower the count: a status names both ends of
+a rename, which the diff shows as one file, and it names a file that was
+committed and then changed back, which the diff leaves out. Of several reads,
+the one that began last counts, in whatever order they answer. While there is no
+count, the header's badge shows a dash, and its tooltip says that the files are
+being counted, that they could not be counted, or, while a live turn's status
+was read before the turn had a workspace, that they have not been counted yet. A
+failed status read is made again up to six times, with pauses that grow to
+about a minute, then whenever the window gets focus. The first read after a
+reload of the task counts as one of the six, so during an outage a live turn,
+which reloads whenever its stream fails, can use them up sooner. A read that is
+answered starts the six again. A refusal, such as a 403 or a 404, is not made
+again. The status is read again when the turn's state changes and when the
+reader leaves the Terminal tab, where a command may have changed a file
+([`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/workspace/useTurnGitMetadata.ts)).
+The status read names up to 200 changed files; a longer
 **Changes** list in Files is read when it is shown. From 1,000 files on the
 counts are rounded down to two figures with a plus, such as 2.4K+ in English
 and 2400+ in Chinese, and the **Changes** tooltip gives the exact count
@@ -2106,11 +2218,11 @@ cleared, and the form asks for it again. After a change whose end is not known,
 the connections are not kept for the next visit
 ([`useConnectionList.ts`](../../apps/frontend/src/components/features/settings/useConnectionList.ts)).
 
-**Settings → Usage** draws each section once the lists above it are read, in the
+The **Usage** page draws each section once the lists above it are read, in the
 same way. A link to a section that is not drawn yet, such as the one `/context`
 gives to Context insights, reaches it when it is, unless the reader has scrolled
 or moved the focus since
-([`BelowRead.tsx`](../../apps/frontend/src/components/features/settings/BelowRead.tsx)).
+([`BelowRead.tsx`](../../apps/frontend/src/components/ui/BelowRead.tsx)).
 
 [`new-models.spec.ts`](../../apps/frontend/e2e/new-models.spec.ts) checks the
 chip's dot, the new models' layout and keyboard use in the panel at 884 x 685
@@ -2217,7 +2329,9 @@ A scope holds up to 30 active memories of at most 240 characters. When it is
 full, an imported memory is archived first, the least recently used, and then
 the least recently used one an agent saved; owner-written or edited ones never
 are, so a scope full of them refuses a new one. Archived memories can be
-restored for 90 days.
+restored for 90 days. A scope never takes the same rule twice, letter case
+and final punctuation aside: adding it again returns the one saved, and an edit,
+restore or approval that would repeat one is refused with `memory_exists` (409).
 
 Claude Code also keeps notes of its own in a chat's sandbox, its auto memory.
 A repository takes them until its owner turns off its **Import Claude Code

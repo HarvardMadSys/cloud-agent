@@ -9,6 +9,7 @@ import { getEventContent, type CommandExecutionApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import { CHIP } from '@/components/features/agents/chipInks';
+import { Disclosing } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { OUTPUT_CLIP, clip, statusTone } from './commandsPresent';
@@ -41,7 +42,7 @@ export function CommandRow({
   const tooltip = [t(STATUS_LABEL[execution.status]), ...rowFacts(execution, t)];
   if (execution.exit_code == null) tooltip.push(t('executions.noExit'));
   return (
-    <li className="min-w-0">
+    <Disclosing as="li" open={open} className="min-w-0">
       <button
         type="button"
         aria-expanded={open}
@@ -110,15 +111,17 @@ export function CommandRow({
         </span>
       </button>
       {open ? (
-        <CommandDetails
-          key={`${jobId}:${execution.id}:${execution.result_event_id}`}
-          execution={execution}
-          jobId={jobId}
-          onOpenPoint={onOpenPoint}
-          onOpenTurn={onOpenTurn}
-        />
+        <div data-disclosure-body="">
+          <CommandDetails
+            key={`${jobId}:${execution.id}:${execution.result_event_id}`}
+            execution={execution}
+            jobId={jobId}
+            onOpenPoint={onOpenPoint}
+            onOpenTurn={onOpenTurn}
+          />
+        </div>
       ) : null}
-    </li>
+    </Disclosing>
   );
 }
 

@@ -746,6 +746,27 @@ def test_a_running_background_agent_still_holds_the_result(resident):
     )
 
 
+def test_a_result_the_turn_goes_on_after_says_so(resident):
+    """Its first result is not the end while an agent runs, so no reader may take it for one."""
+    process = resident.process
+    process.emit(
+        _INIT,
+        _running(("agent-1", "local_agent")),
+        _say("started"),
+        _RESULT,
+        _running(),
+        _finished("agent-1"),
+        _INIT,
+        _say("the review found nothing"),
+        _NOTIFIED,
+    )
+    turn = _turn(resident, "review it")
+    events = _Background(lambda: list(turn.iter_events())).result()
+
+    results = [event.payload for event in events if event.payload.get("phase") == "result"]
+    assert [payload.get("settles_turn") for payload in results] == [False, None]
+
+
 def test_a_notice_left_unread_at_the_result_still_waits_for_its_own_turn(resident):
     """A task that ends during the model's last request is answered after the result."""
     process = resident.process

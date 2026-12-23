@@ -126,6 +126,9 @@ describe('RunSettings', () => {
     openPanel();
     const codex = screen.getByRole('radio', { name: 'codex' });
     act(() => codex.focus());
+    // Alt and an arrow are the browser's Back and Forward.
+    expect(fireEvent.keyDown(codex, { key: 'ArrowRight', altKey: true })).toBe(true);
+    expect(codex).toHaveFocus();
     expect(fireEvent.keyDown(codex, { key: 'ArrowDown' })).toBe(false);
     const pi = screen.getByRole('radio', { name: 'pi' });
     expect(pi).toHaveFocus();

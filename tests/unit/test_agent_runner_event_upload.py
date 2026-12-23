@@ -23,10 +23,10 @@ from tests.unit.test_secret_redaction import STRADDLED, held_pieces
 
 from cloud_agent_host import control_plane_client, question_change_signals, runtimes
 from cloud_agent_host.claimed_job import LeaseLost
-from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import local_settings
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
+from cloud_agent_shared.errors import SourceRefused
 from cloud_agent_shared.secret_redaction import SecretRedactor
 from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 
@@ -354,7 +354,7 @@ def test_a_turn_whose_events_cannot_be_recorded_fails_instead_of_settling(monkey
     assert result == 2
     finish.assert_called_once()
     assert finish.call_args.args[0] == "failed"
-    assert finish.call_args.args[1].endswith("connection refused")
+    assert finish.call_args.args[1].endswith(": the control plane did not answer")
     supervisor.settle_shared.assert_not_called()
     control.settle_chat_sandbox.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
@@ -422,7 +422,7 @@ def test_event_upload_gives_up_inside_its_budget(monkeypatch):
         control.close()
 
     assert len(tries) > 2
-    assert max(clock.sleeps) == control_plane_client._EVENT_RETRY_MAX_DELAY_S
+    assert max(clock.sleeps) == control_plane_client._RETRY_MAX_DELAY_S
     assert (
         clock.now <= control_plane_client._EVENT_RETRY_BUDGET_S < local_settings.DEFAULT_LEASE_TTL_S
     )
@@ -520,15 +520,11 @@ _CUTS = {
         lambda _posted, outcome: outcome[1],
         2000,
     ),
-    # The sandbox manager's reason, which the output tail keeps the end of.
-    "sandbox error": (
-        lambda inside: [{"kind": "error", "detail": _straddling(2000, inside, head=False)}],
-        lambda _posted, outcome: outcome[1],
-        2000,
-    ),
-    # The same reason, as the turn's failure quotes it.
+    # The sandbox manager's reason, when it is written for the owner.
     "quoted sandbox error": (
-        lambda inside: [{"kind": "error", "detail": _straddling(900, inside)}],
+        lambda inside: [
+            {"kind": "error", "detail": _straddling(900, inside), "owner_readable": True}
+        ],
         lambda _posted, outcome: outcome[4].removeprefix("sandbox failed: "),
         900,
     ),
@@ -639,7 +635,7 @@ def test_a_released_activations_reason_is_masked_before_it_is_cut(inside):
 def test_a_failed_attempt_reports_its_reason_masked_before_it_is_cut(monkeypatch, inside):
     def configure(control, _supervisor, _finish):
         control.redactor = SecretRedactor({"API_KEY": STRADDLED})
-        control.suspend_terminals.side_effect = SandboxError(_straddling(1000, inside))
+        control.suspend_terminals.side_effect = SourceRefused(_straddling(1000, inside))
 
     result, control, _supervisor, finish = _run_shared_boundary_case(
         monkeypatch, 0, None, "claude-code", configure=configure

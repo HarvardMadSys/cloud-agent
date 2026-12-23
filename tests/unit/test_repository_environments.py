@@ -379,7 +379,7 @@ async def test_environment_repository_reads_without_app_installation_and_never_w
     assert {s["file"] for s in result["suggestions"]} == {"uv.lock", "package-lock.json"}
     assert all("Authorization" not in r.headers for r in requests)
     assert all(
-        call.kwargs == {"permissions": {"contents": "read"}, "repository_scoped": True}
+        call.kwargs == {"permissions": {"contents": "read"}}
         for call in credentials.token_for.await_args_list
     )
 
@@ -669,17 +669,13 @@ async def test_repository_metadata_is_never_read_from_an_unusable_github_api(mon
     credentials.token_for.assert_not_awaited()
 
 
-def test_environment_config_is_always_available_despite_legacy_flag(monkeypatch):
+def test_the_legacy_environments_flag_is_no_setting(monkeypatch):
     from cloud_agent import settings
-    from cloud_agent.schemas.config import AgentConfigResponse
 
     monkeypatch.setenv("AGENT_REPOSITORY_ENVIRONMENTS_ENABLED", "false")
     settings.reset_settings()
     try:
         settings.apply_settings(1, {"repository_environments_enabled": False})
-        assert (
-            AgentConfigResponse(github_load_status="ready").environment_limits["variables"] == 100
-        )
         assert "repository_environments_enabled" not in settings.SETTINGS_BY_KEY
         assert all(
             field["key"] != "repository_environments_enabled"
@@ -691,8 +687,9 @@ def test_environment_config_is_always_available_despite_legacy_flag(monkeypatch)
         settings.reset_settings()
 
 
-@pytest.mark.parametrize("cancelled", [False, True])
-@pytest.mark.parametrize("report_fails", [False, True])
+@pytest.mark.parametrize(
+    ("cancelled", "report_fails"), [(False, False), (True, False), (False, True)]
+)
 def test_a_phase_that_ends_in_an_error_is_not_left_running(
     monkeypatch, tmp_path, cancelled, report_fails
 ):

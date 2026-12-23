@@ -20,8 +20,6 @@ from cloud_agent_shared.host_settings import (
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicyError
 
 if TYPE_CHECKING:
-    from starlette.datastructures import State
-
     from cloud_agent_host.manager_api.context import ManagerContext
 
 _DEFAULT_SETTINGS = default_values(SANDBOX_MANAGER_SETTING_KEYS)
@@ -30,9 +28,8 @@ _DEFAULT_SETTINGS = default_values(SANDBOX_MANAGER_SETTING_KEYS)
 class SettingsRoutes:
     """The runner's configuration pushes and its health probe."""
 
-    def __init__(self, context: ManagerContext, state: State) -> None:
+    def __init__(self, context: ManagerContext) -> None:
         self._context = context
-        self._state = state
 
     @route("POST", "/profiling-policy")
     async def profiling_policy(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -111,11 +108,7 @@ class SettingsRoutes:
         return {
             "ok": True,
             "sandbox_archives": self._archive_health(),
-            "retained_docker_data_root": getattr(
-                self._state,
-                "retained_docker_data_root",
-                None,
-            ),
+            "retained_docker_data_root": self._context.retained_docker_data_root,
         }
 
     def _archive_health(self) -> dict[str, Any]:

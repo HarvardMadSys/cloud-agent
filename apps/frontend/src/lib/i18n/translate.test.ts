@@ -27,7 +27,7 @@ describe('loadDictionary', () => {
     vi.resetModules();
     const { loadDictionary, translate } = await import('./translate');
     const { usageEn } = await import('./dictionaries/usage');
-    expect(translate('en', 'settings.usage.showMore', { count: 7 })).toBe('Show 7 more');
+    expect(translate('en', 'usage.showMore', { count: 7 })).toBe('Show 7 more');
     await expect(loadDictionary('en')).resolves.toMatchObject(usageEn);
   });
 
@@ -35,12 +35,12 @@ describe('loadDictionary', () => {
     const { isDictionaryLoaded, loadDictionary, translate } = await freshTranslate();
     expect(isDictionaryLoaded('zh-CN')).toBe(false);
     expect(translate('zh-CN', 'settings.title')).toBe('My settings');
-    expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 })).toBe('Show 7 more');
+    expect(translate('zh-CN', 'usage.showMore', { count: 7 })).toBe('Show 7 more');
 
     await loadDictionary('zh-CN');
     expect(isDictionaryLoaded('zh-CN')).toBe(true);
     expect(translate('zh-CN', 'settings.title')).toBe('我的设置');
-    expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 })).toBe('再显示 7 个');
+    expect(translate('zh-CN', 'usage.showMore', { count: 7 })).toBe('再显示 7 个');
   });
 
   it('fetches a dictionary once, however many ask for it', async () => {
@@ -77,12 +77,12 @@ describe('strings the server sent', () => {
     expect(translate('zh-CN', 'settings.title', undefined, sent)).toBe('我的设置');
     // A caller without them, such as another request's page, reads English.
     expect(translate('zh-CN', 'settings.title')).toBe('My settings');
-    expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 }, sent)).toBe('Show 7 more');
+    expect(translate('zh-CN', 'usage.showMore', { count: 7 }, sent)).toBe('Show 7 more');
     expect(translate('en', 'settings.title', undefined, sent)).toBe('My settings');
     expect(isDictionaryLoaded('zh-CN')).toBe(false);
 
     await loadDictionary('zh-CN');
-    expect(translate('zh-CN', 'settings.usage.showMore', { count: 7 }, sent)).toBe('再显示 7 个');
+    expect(translate('zh-CN', 'usage.showMore', { count: 7 }, sent)).toBe('再显示 7 个');
     expect(translate('zh-CN', 'settings.title', undefined, { 'settings.title': 'stale' })).toBe(
       '我的设置',
     );

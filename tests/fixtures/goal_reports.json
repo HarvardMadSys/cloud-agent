@@ -1,0 +1,289 @@
+{
+  "about": "Final messages of a turn under a goal, and the report that both cloud_agent/goals/report.py and the web app's goal/goalReport.ts read at their end, or null. <x*3> stands for xxx.",
+  "cases": [
+    {
+      "name": "a report after some words",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": {
+        "outcome": "complete",
+        "reason": "It says hello.",
+        "evidence": [
+          "cat hello.txt: hello"
+        ]
+      }
+    },
+    {
+      "name": "nothing but the report",
+      "text": "```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": {
+        "outcome": "complete",
+        "reason": "It says hello.",
+        "evidence": [
+          "cat hello.txt: hello"
+        ]
+      }
+    },
+    {
+      "name": "blanks after both fences",
+      "text": "Done.\n\n```cloud-agent-goal-report  \n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```  \n \n",
+      "report": {
+        "outcome": "complete",
+        "reason": "It says hello.",
+        "evidence": [
+          "cat hello.txt: hello"
+        ]
+      }
+    },
+    {
+      "name": "a report that needs input, without evidence",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"needs_input\",\"reason\":\"It says hello.\"}\n```",
+      "report": {
+        "outcome": "needs_input",
+        "reason": "It says hello.",
+        "evidence": []
+      }
+    },
+    {
+      "name": "evidence that is null",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":null}\n```",
+      "report": {
+        "outcome": "complete",
+        "reason": "It says hello.",
+        "evidence": []
+      }
+    },
+    {
+      "name": "a reason and evidence with blanks around them",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"  It says hello. \",\"evidence\":[\" cat hello.txt: hello  \"]}\n```",
+      "report": {
+        "outcome": "complete",
+        "reason": "It says hello.",
+        "evidence": [
+          "cat hello.txt: hello"
+        ]
+      }
+    },
+    {
+      "name": "backticks inside the reason",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"The README ends in ``` now.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": {
+        "outcome": "complete",
+        "reason": "The README ends in ``` now.",
+        "evidence": [
+          "cat hello.txt: hello"
+        ]
+      }
+    },
+    {
+      "name": "a quoted key inside the reason",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It has \\\"reason\\\": and \\\"version\\\": in it.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": {
+        "outcome": "complete",
+        "reason": "It has \"reason\": and \"version\": in it.",
+        "evidence": [
+          "cat hello.txt: hello"
+        ]
+      }
+    },
+    {
+      "name": "a reason of the longest length",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"<x*2000>\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": {
+        "outcome": "complete",
+        "reason": "<x*2000>",
+        "evidence": [
+          "cat hello.txt: hello"
+        ]
+      }
+    },
+    {
+      "name": "a reason of the longest length, in emoji",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"<😀*1500>\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": {
+        "outcome": "complete",
+        "reason": "<😀*1500>",
+        "evidence": [
+          "cat hello.txt: hello"
+        ]
+      }
+    },
+    {
+      "name": "eight items, one of the longest length",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"<x*1000>\",\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\"]}\n```",
+      "report": {
+        "outcome": "complete",
+        "reason": "It says hello.",
+        "evidence": [
+          "<x*1000>",
+          "a",
+          "b",
+          "c",
+          "d",
+          "e",
+          "f",
+          "g"
+        ]
+      }
+    },
+    {
+      "name": "no report",
+      "text": "Done.",
+      "report": null
+    },
+    {
+      "name": "other JSON",
+      "text": "Done.\n\n```json\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "the JSON without its fence",
+      "text": "Done.\n\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}",
+      "report": null
+    },
+    {
+      "name": "a fence whose name goes on",
+      "text": "```cloud-agent-goal-report-v2\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "a fence with an info string",
+      "text": "```cloud-agent-goal-report json\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "the fence in prose",
+      "text": "It must end in ```cloud-agent-goal-report``` to count.",
+      "report": null
+    },
+    {
+      "name": "words after the block",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```\n\nOne more thing.",
+      "report": null
+    },
+    {
+      "name": "two blocks",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "the fence again inside the reason",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"I wrote ```cloud-agent-goal-report here.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "a block without its end",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n",
+      "report": null
+    },
+    {
+      "name": "four backticks at the end",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n````",
+      "report": null
+    },
+    {
+      "name": "JSON that does not parse",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\n```",
+      "report": null
+    },
+    {
+      "name": "a list",
+      "text": "Done.\n\n```cloud-agent-goal-report\n[]\n```",
+      "report": null
+    },
+    {
+      "name": "an unknown field",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"],\"confidence\":1}\n```",
+      "report": null
+    },
+    {
+      "name": "a version that is not known",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":2,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "a version in words",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":\"1\",\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "a version that is true",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":true,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "no version",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "an outcome that is not known",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"working\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "no outcome",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "no reason",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "a blank reason",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\" \",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "a reason one character too long",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"<x*2001>\",\"evidence\":[\"cat hello.txt: hello\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "a key given twice",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"needs_input\",\"outcome\":\"complete\",\"reason\":\"It says hello.\"}\n```",
+      "report": null
+    },
+    {
+      "name": "a key given twice, once escaped",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"r\\u0065ason\":\"It does.\"}\n```",
+      "report": null
+    },
+    {
+      "name": "evidence that is one text",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":\"cat hello.txt: hello\"}\n```",
+      "report": null
+    },
+    {
+      "name": "evidence that is not text",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[1]}\n```",
+      "report": null
+    },
+    {
+      "name": "a blank item",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\",\" \"]}\n```",
+      "report": null
+    },
+    {
+      "name": "an item one character too long",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"<x*1001>\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "nine items",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\"]}\n```",
+      "report": null
+    },
+    {
+      "name": "more than 8 KB of JSON",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"It says hello.\",\"evidence\":[\"cat hello.txt: hello\"]}< *8192>\n```",
+      "report": null
+    },
+    {
+      "name": "more than 8 KB in fewer characters",
+      "text": "Done.\n\n```cloud-agent-goal-report\n{\"version\":1,\"outcome\":\"complete\",\"reason\":\"<目*1900>\",\"evidence\":[\"<目*900>\"]}\n```",
+      "report": null
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import { isActiveJobState } from '../conversationJob';
 import { recordedResultUrl } from '../recordedResultUrl';
 import type { AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import { attachedFiles } from './attachedFiles';
+import { startedUnderGoal } from './events';
 import { displayEvents } from './transcriptFold';
 import { storedGoalTurn, toDisplayState } from './jobState';
 import { mapThreadMessage } from './threadMessage';
@@ -40,6 +41,30 @@ export function extendsRecords<T>(next: readonly T[], previous: readonly T[]): b
   return true;
 }
 
+/**
+ * The turn's stored messages. An owner's turn has its log say whether its last run was told to end
+ * with a goal report. Until that is read it may have been, and so may any turn that a fork copied,
+ * since a copy has no log. A goal round's job says so itself.
+ */
+function storedMessages(
+  job: AgentJobApi,
+  messages: AgentThreadMessageApi[],
+  events: AgentJobEventApi[],
+  historyLoading: boolean,
+): DisplayThreadMessage[] {
+  if (messages.length === 0) return [];
+  const mapped = messages.map(mapThreadMessage);
+  if (job.turn_source === 'goal') return mapped;
+  const lastRun = events.findLast((event) => startedUnderGoal(event) !== undefined);
+  const underGoal = lastRun
+    ? startedUnderGoal(lastRun)
+    : historyLoading || Boolean(job.forked_from_job_id);
+  if (!underGoal) return mapped;
+  return mapped.map((message) =>
+    message.role === 'assistant' ? { ...message, underGoal } : message,
+  );
+}
+
 export function displayHistoryTurn(
   job: AgentJobApi,
   messages: AgentThreadMessageApi[],
@@ -56,7 +81,7 @@ export function displayHistoryTurn(
     ...(job.native_fork_unavailable ? { forkUnavailable: job.native_fork_unavailable } : {}),
     ...(goalTurn ? { goalTurn } : {}),
     ...(attachments ? { attachments } : {}),
-    messages: messages.map(mapThreadMessage),
+    messages: storedMessages(job, messages, events, historyLoading),
     events: transcriptRows(displayEvents(events, job), messages, historyLoading),
     startedAt: job.started_at,
     finishedAt: job.finished_at,
@@ -164,7 +189,7 @@ export function projectThread(
     historicalJobs = [],
   }: Partial<ThreadFacts> = facts ?? {};
   const ownMessages: DisplayThreadMessage[] = showsStoredCopy(job, facts, events, historyLoading)
-    ? (messagesByJob.get(job.id) ?? []).map(mapThreadMessage)
+    ? storedMessages(job, messagesByJob.get(job.id) ?? [], events, historyLoading)
     : [];
   const historyTurns =
     threadEvents &&

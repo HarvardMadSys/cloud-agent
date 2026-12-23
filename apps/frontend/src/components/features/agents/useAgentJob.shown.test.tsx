@@ -15,9 +15,12 @@ import {
 } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { APIError } from '@/lib/utils/errors';
-import { AgentReadProvider } from './AgentReadProvider';
+import type { AgentReadScope } from '@/lib/api/agentReadScope';
+import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
 import { PUSH_BATCH_MS, receiveThreadChange, resetAgentPush } from './agentPush';
+import { openTask, QUICK_MOVE_REST_MS, resetTaskOpenings } from './taskOpening';
 import { useAgentJob } from './useAgentJob';
+import { shownChangeCount, type ShownChangeCount } from './workspace/changeCount';
 
 // A task that is left and opened again: what its page shows before any answer, what it reads then,
 // and when the copy kept of it is dropped.
@@ -52,11 +55,16 @@ function refuseWith(status: number) {
 }
 
 let page: ReturnType<typeof useAgentJob>;
+let reads: AgentReadScope;
 /** What every render of the page has shown. */
 let drawn: string[][];
+/** The changed files that every render of the task has counted. */
+let counts: ShownChangeCount[];
 
 function Page({ keepShown }: { keepShown: boolean }) {
   page = useAgentJob(running.id, { keepShown });
+  if (page.job) counts.push(shownChangeCount(page.job));
+  reads = useAgentReads();
   drawn.push(page.job ? page.events.map(({ payload }) => String(payload?.text)) : ['nothing']);
   return null;
 }
@@ -70,6 +78,7 @@ function openShell({ keepShown = true } = {}) {
   const view = render(shell(false));
   const show = (open: boolean, userId?: string) => {
     drawn = [];
+    counts = [];
     return act(async () => view.rerender(shell(open, userId)));
   };
   return { open: (userId?: string) => show(true, userId), leave: () => show(false) };
@@ -92,7 +101,9 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.mocked(getAgentJobGitMetadata).mockReset();
   resetAgentPush();
+  resetTaskOpenings();
   vi.useRealTimers();
 });
 
@@ -124,6 +135,42 @@ describe('a task opened again', () => {
     vi.mocked(getAgentJobGitMetadata).mockImplementationOnce(unanswered);
     await shell.open();
     expect(page.job?.diffFiles).toEqual(['src/app.ts']);
+  });
+
+  it('keeps a newer copy read while its page had only the older one', async () => {
+    const shell = await visited(ended);
+    answerNothing();
+    await shell.open();
+    const older = reads.shownTasks.get(ended.id)!;
+    reads.shownTasks.keepAhead({ ...older, events: [...older.events, said(3, 'Third')], after: 3 });
+    await shell.leave();
+    await shell.open();
+    expect(drawn[0]).toEqual(['First', 'Second', 'Third']);
+  });
+
+  it('is read again only once the reader stays, when clicking quickly through the list', async () => {
+    const shell = await visited(ended);
+    vi.useFakeTimers();
+    const counted = [getAgentJob, getAgentJobThread, getAgentJobGitMetadata];
+    const passBy = async () => {
+      openTask({ jobId: 'another', title: 'Another' });
+      openTask({ jobId: ended.id, title: 'Task', shown: true });
+      for (const read of counted) vi.mocked(read).mockClear();
+      await shell.open();
+      expect(drawn[0]).toEqual(['First', 'Second']);
+      await act(async () => vi.advanceTimersByTime(QUICK_MOVE_REST_MS - 1));
+      for (const read of counted) expect(read).not.toHaveBeenCalled();
+    };
+    await passBy();
+    await shell.leave();
+    await act(async () => vi.advanceTimersByTime(QUICK_MOVE_REST_MS));
+    for (const read of counted) expect(read).not.toHaveBeenCalled();
+
+    await passBy();
+    server.events = [...server.events, said(3, 'Third')];
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    for (const read of counted) expect(read).toHaveBeenCalled();
+    expect(drawn.at(-1)).toEqual(['First', 'Second', 'Third']);
   });
 
   it('reads only what came after what it holds', async () => {
@@ -178,6 +225,16 @@ describe('a running task opened again', () => {
     // Sent again by a stream that starts a little earlier.
     await act(async () => lastStream().onEvent(said(3, 'While away')));
     expect(drawn.at(-1)).toEqual(['First', 'Second', 'While away']);
+  });
+
+  it('counts no changes when it has ended since, until its workspace is read again', async () => {
+    // Left before it had a workspace.
+    const shell = await visited(running);
+    vi.mocked(getAgentJobGitMetadata).mockImplementation(unanswered);
+    server.job = ended;
+    await shell.open();
+    expect(page.job?.state).toBe('needs_review');
+    expect([...new Set(counts)]).toEqual(['jobPage.changesNotCounted', 'jobPage.countingChanges']);
   });
 
   it('opens no stream until the kept copy has been read again', async () => {

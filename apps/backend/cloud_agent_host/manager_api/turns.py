@@ -18,7 +18,7 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.calls import _EndingStreamingResponse
-from cloud_agent_host.manager_api.context import supervised
+from cloud_agent_host.manager_api.context import owner_readable
 from cloud_agent_host.manager_api.models import (
     SharedTurnRequest,  # noqa: TC001 — FastAPI resolves it.
 )
@@ -223,6 +223,7 @@ class _TurnStream:
                 {
                     "kind": "error",
                     "detail": str(exc),  # Whole, for the same reason.
+                    "owner_readable": owner_readable(exc),
                     "resources": resources
                     or build_turn_resources(telemetry, tool_windows, thread_id=thread_id),
                 }
@@ -333,19 +334,21 @@ class TurnRoutes:
     @route("POST", "/shared-sandboxes/{thread_id}/turn")
     async def run_shared_turn(self, thread_id: str, body: SharedTurnRequest) -> StreamingResponse:
         """Start one turn and stream its frames as NDJSON until its result or error."""
-        owner = self._context.require_shared_supervisor()
         endpoint_calls = self._context.endpoint_calls
-        with supervised(DriverError, SandboxError, ValueError):
-            turn = await endpoint_calls.run(
-                owner.start_turn,
+        turn = await self._context.supervisor_call(
+            lambda owner: owner.start_turn(
                 thread_id,
                 body.token,
                 prompt=body.prompt,
                 model=body.model,
                 reasoning_effort=body.reasoning_effort,
-            )
+            ),
+            DriverError,
+            SandboxError,
+            ValueError,
+        )
 
-        stream = _TurnStream(owner, thread_id, body.token, turn)
+        stream = _TurnStream(self._context.supervisor, thread_id, body.token, turn)
         feed = _TurnFeed(stream.frames())
 
         def end_stream() -> None:

@@ -19,9 +19,12 @@ import { EnvironmentDialog } from './EnvironmentDialog';
 import { expectWaiting, held, press } from '@/test/heldRequest';
 import { globalEnvironment, savedEnvironment } from '@/test/environments';
 
-type ImportPreview = Awaited<ReturnType<typeof previewEnvironmentImport>>['variables'][number];
+type ImportPreview = Awaited<ReturnType<typeof previewEnvironmentImport>>;
 
-vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
+vi.mock('@/components/providers', () => ({
+  useT: () => (key: string) => key,
+  useLocale: () => ({ locale: 'zh-CN' }),
+}));
 vi.mock('@/lib/api/environments', () => ({
   cancelEnvironmentRun: vi.fn(),
   getEnvironmentHistory: vi.fn(),
@@ -165,7 +168,7 @@ it('gives focus to Run test once Cancel test has stopped the run', async () => {
 });
 
 it('keeps focus on Preview and Import while they are sent, then returns it to Import .env', async () => {
-  const previewed = held<{ variables: ImportPreview[] }>();
+  const previewed = held<ImportPreview>();
   const imported = held<SavedEnvironment>();
   vi.mocked(previewEnvironmentImport).mockReturnValueOnce(previewed.promise);
   vi.mocked(importEnvironmentVariables).mockReturnValueOnce(imported.promise);
@@ -181,7 +184,7 @@ it('keeps focus on Preview and Import while they are sent, then returns it to Im
   expectWaiting(preview);
   expect(previewEnvironmentImport).toHaveBeenCalledOnce();
   const variable = { name: 'API_URL', operation: 'add', secret: false, secret_allowed: true };
-  await previewed.answer({ variables: [variable] });
+  await previewed.answer({ revision: 1, global_revision: 0, variables: [variable] });
   expect(preview).toHaveFocus();
 
   const importing = screen.getByRole('button', { name: 'environment.confirmImportOne' });

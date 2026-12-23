@@ -114,7 +114,8 @@ async def get_thread_context_timing(
     )
     if result is None:
         raise _not_found(job_id)
-    return assemble_timing(result["attempts"])
+    # Off the event loop, as the view above.
+    return await asyncio.to_thread(assemble_timing, result["attempts"])
 
 
 @router.get("/jobs/{job_id}/thread/context/dna", response_model=DnaBands)

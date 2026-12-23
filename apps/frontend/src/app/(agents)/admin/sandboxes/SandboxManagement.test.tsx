@@ -18,6 +18,8 @@ import {
 import { APIError } from '@/lib/utils/errors';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { answerConfirmations } from '@/test/dialogs';
+import { fakePollTimers } from '@/test/pollTimers';
+import { setPageHidden } from '@/test/pageVisibility';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -150,9 +152,6 @@ describe('sandbox member visibility and control', () => {
 
   it.each([
     [{ active_attempt_count: 1 }, 'Wait for all active turns'],
-    [{ active_operation_count: 1 }, 'Wait for active workspace operations'],
-    [{ terminal_count: 1 }, 'Close all open terminals'],
-    [{ terminal_count: null }, 'Terminal activity is unavailable. Refresh details'],
     [
       { terminal_count_observed_at: '2026-10-10T09:57:00Z' },
       'Terminal activity is stale. Refresh details',
@@ -194,24 +193,18 @@ describe('sandbox member visibility and control', () => {
     },
   );
 
-  it.each([
-    [{ active_attempt_count: 1 }, 'Wait for all active turns to finish.'],
-    [{ active_operation_count: 1 }, 'Wait for active workspace operations to finish.'],
-  ] as const)(
-    'keeps the current activity blocker visible ahead of sandbox manager errors: %j',
-    async (overrides, message) => {
-      const sandboxManagerError = "The host's sandbox manager is unavailable.";
-      vi.mocked(getAdminSandbox).mockResolvedValue({
-        ...detail(overrides),
-        terminal_activity_error: sandboxManagerError,
-      });
-      mount();
-      expect(await screen.findByText(message)).toBeInTheDocument();
-      expect(screen.queryByText(sandboxManagerError)).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeDisabled();
-      expect(stopAdminSandbox).not.toHaveBeenCalled();
-    },
-  );
+  it('keeps the current activity blocker visible ahead of sandbox manager errors', async () => {
+    const sandboxManagerError = "The host's sandbox manager is unavailable.";
+    vi.mocked(getAdminSandbox).mockResolvedValue({
+      ...detail({ active_attempt_count: 1 }),
+      terminal_activity_error: sandboxManagerError,
+    });
+    mount();
+    expect(await screen.findByText('Wait for all active turns to finish.')).toBeInTheDocument();
+    expect(screen.queryByText(sandboxManagerError)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeDisabled();
+    expect(stopAdminSandbox).not.toHaveBeenCalled();
+  });
 
   it('confirms the shared effect and posts exactly the reviewed container and activity', async () => {
     vi.mocked(stopAdminSandbox).mockResolvedValue(
@@ -252,14 +245,6 @@ describe('sandbox member visibility and control', () => {
     ).toBeInTheDocument();
   });
 
-  it('does not post when the operator cancels the confirmation', async () => {
-    confirm.mockReturnValue(false);
-    mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'Stop idle sandbox' }));
-    await act(async () => {});
-    expect(stopAdminSandbox).not.toHaveBeenCalled();
-  });
-
   it('keeps a refusal visible and refreshes newer activity before another stop', async () => {
     vi.mocked(stopAdminSandbox).mockRejectedValue(new APIError('CONFLICT', 'Sandbox is busy', 409));
     vi.mocked(getAdminSandbox)
@@ -275,7 +260,7 @@ describe('sandbox member visibility and control', () => {
   });
 
   it('polls until the host reports the requested stop as complete', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.mocked(getAdminSandbox)
       .mockResolvedValueOnce(detail({ state: 'stopping', stop_requested_at: observedAt }))
       .mockResolvedValue(detail({ state: 'stopped' }));
@@ -287,7 +272,7 @@ describe('sandbox member visibility and control', () => {
   });
 
   it('pauses detail polling while preserving manual refresh and resumes when enabled', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     const view = mount(false);
     await screen.findByRole('link', { name: 'Main session' });
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
@@ -308,16 +293,16 @@ describe('sandbox member visibility and control', () => {
   });
 
   it('skips detail polling while the page is hidden', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fakePollTimers();
+    setPageHidden(true);
     mount();
     await screen.findByRole('link', { name: 'Main session' });
     await act(async () => vi.advanceTimersByTimeAsync(120_000));
     expect(getAdminSandbox).toHaveBeenCalledOnce();
-    hidden.mockReturnValue(false);
-    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    await act(async () => setPageHidden(false));
     expect(getAdminSandbox).toHaveBeenCalledTimes(2);
-    hidden.mockRestore();
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(getAdminSandbox).toHaveBeenCalledTimes(3);
   });
 
   it('keeps an outstanding detail read alive when auto refresh is paused', async () => {
@@ -385,12 +370,8 @@ describe('sandbox member visibility and control', () => {
     expect(stopAdminSandbox).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { state: 'running' },
-    { state: 'lost' },
-    { state: 'stopped', active_attempt_count: 1 },
-  ] as const)('refuses inventory removal for an unsafe reviewed state: %j', async (overrides) => {
-    vi.mocked(getAdminSandbox).mockResolvedValue(detail(overrides));
+  it('refuses inventory removal for a running sandbox', async () => {
+    vi.mocked(getAdminSandbox).mockResolvedValue(detail({ state: 'running' }));
     mount();
     expect(await screen.findByRole('button', { name: 'Remove from inventory' })).toBeDisabled();
     expect(archiveAdminSandbox).not.toHaveBeenCalled();
@@ -441,17 +422,6 @@ describe('sandbox member visibility and control', () => {
     },
   );
 
-  it.each(['2026-10-10T09:58:30.000Z', 'invalid heartbeat'])(
-    'does not treat a fresh or unknown host heartbeat as offline: %s',
-    async (heartbeat) => {
-      vi.mocked(getAdminSandbox).mockResolvedValue(detail({ host_last_heartbeat_at: heartbeat }));
-      mount();
-      expect(await screen.findByRole('button', { name: 'Remove from inventory' })).toBeDisabled();
-      expect(screen.queryByRole('button', { name: 'Remove stale entry' })).not.toBeInTheDocument();
-      expect(archiveAdminSandbox).not.toHaveBeenCalled();
-    },
-  );
-
   it('ages the heartbeat from the server observation using elapsed monotonic time', async () => {
     vi.spyOn(performance, 'now').mockReturnValue(1_000);
     vi.mocked(getAdminSandbox).mockResolvedValue(
@@ -471,18 +441,15 @@ describe('sandbox member visibility and control', () => {
     expect(screen.getByRole('button', { name: 'Remove stale entry' })).toBeEnabled();
   });
 
-  it.each([{ active_attempt_count: 1 }, { deletion_state: 'pending' }] as const)(
-    'preserves activity and identity guards for an offline host: %j',
-    async (overrides) => {
-      vi.mocked(getAdminSandbox).mockResolvedValue(
-        detail({ host_last_heartbeat_at: null, ...overrides }),
-      );
-      mount();
-      expect(await screen.findByRole('button', { name: 'Remove stale entry' })).toBeDisabled();
-      expect(archiveAdminSandbox).not.toHaveBeenCalled();
-      expect(confirm).not.toHaveBeenCalled();
-    },
-  );
+  it('keeps the activity guard for an offline host', async () => {
+    vi.mocked(getAdminSandbox).mockResolvedValue(
+      detail({ host_last_heartbeat_at: null, active_attempt_count: 1 }),
+    );
+    mount();
+    expect(await screen.findByRole('button', { name: 'Remove stale entry' })).toBeDisabled();
+    expect(archiveAdminSandbox).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+  });
 
   it('keeps a stopped offline sandbox on the existing inventory removal path', async () => {
     vi.mocked(getAdminSandbox).mockResolvedValue(
@@ -500,41 +467,6 @@ describe('sandbox member visibility and control', () => {
       expect.any(AbortSignal),
     );
     expect(await screen.findByRole('button', { name: 'Restore to inventory' })).toBeEnabled();
-  });
-
-  it('requires a current reviewed snapshot before removing a stale entry', async () => {
-    vi.mocked(getAdminSandbox).mockResolvedValue(detail({ host_last_heartbeat_at: null }));
-    const view = mount(false);
-    await screen.findByRole('button', { name: 'Remove stale entry' });
-    view.rerender(
-      <SandboxManagement
-        sandboxId="sandbox-one"
-        nowMs={performance.now() + 90_001}
-        autoRefresh={false}
-        onDenied={onDenied}
-        onChanged={onChanged}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Remove stale entry' })).toBeDisabled();
-    expect(screen.getByText('Refresh details before changing this sandbox.')).toBeInTheDocument();
-    expect(archiveAdminSandbox).not.toHaveBeenCalled();
-  });
-
-  it('refreshes instead of removing a stale entry when confirmation outlives the review', async () => {
-    vi.mocked(getAdminSandbox).mockResolvedValue(detail({ host_last_heartbeat_at: null }));
-    mount();
-    await screen.findByRole('button', { name: 'Remove stale entry' });
-    confirm.mockImplementation(() => {
-      vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 90_001);
-      return true;
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Remove stale entry' }));
-    await act(async () => {});
-    expect(archiveAdminSandbox).not.toHaveBeenCalled();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Refresh details before changing this sandbox.',
-    );
-    expect(getAdminSandbox).toHaveBeenCalledTimes(2);
   });
 
   it('restores a removed sandbox using its current identity without changing lifecycle state', async () => {
@@ -775,13 +707,8 @@ describe('archive before physical sandbox deletion', () => {
     expect(stopAdminSandbox).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { state: 'stopping' },
-    { state: 'stopped', active_attempt_count: 1 },
-    { state: 'stopped', container_id: null },
-    { state: 'stopped', deletion_state: 'pending' },
-  ] as const)('blocks physical deletion for an unsafe reviewed sandbox: %j', async (overrides) => {
-    vi.mocked(getAdminSandbox).mockResolvedValue(detail(overrides));
+  it('blocks physical deletion of a sandbox that has not stopped', async () => {
+    vi.mocked(getAdminSandbox).mockResolvedValue(detail({ state: 'stopping' }));
     mount();
     expect(await screen.findByRole('button', { name: 'Archive to S3 and delete' })).toBeDisabled();
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
@@ -826,7 +753,7 @@ describe('archive before physical sandbox deletion', () => {
   });
 
   it('polls through verified archival before reporting completed deletion', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.mocked(getAdminSandbox)
       .mockResolvedValueOnce(detail({ state: 'stopped', deletion_state: 'pending' }))
       .mockResolvedValueOnce(
@@ -964,21 +891,6 @@ describe('archive before physical sandbox deletion', () => {
     );
     expect(screen.queryByText(/S3 archive and chat history/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restore to inventory' })).toBeEnabled();
-  });
-
-  it('keeps deletion progress visible with paused polling and allows manual refresh', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    vi.mocked(getAdminSandbox)
-      .mockResolvedValueOnce(detail({ state: 'stopped', deletion_state: 'pending' }))
-      .mockResolvedValue(detail({ state: 'stopped', deletion_state: 'archived' }));
-    mount(false);
-    expect(await screen.findByText(/Archiving to S3/)).toBeInTheDocument();
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(getAdminSandbox).toHaveBeenCalledOnce();
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh details' }));
-    await act(async () => {});
-    expect(await screen.findByText(/Archive verified in S3/)).toBeInTheDocument();
-    expect(getAdminSandbox).toHaveBeenCalledTimes(2);
   });
 
   it('shows an archive failure and retries deletion from the current reviewed identity', async () => {

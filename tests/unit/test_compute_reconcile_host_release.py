@@ -7,6 +7,7 @@ import pytest
 from tests.unit.test_compute_reconcile import NOW, RELEASE, harness
 
 from cloud_agent.application import compute_reconcile
+from cloud_agent.application.compute_rotation import host_release_blocks_rotation
 from cloud_agent.ports.compute_resources import ComputeSchedulingSnapshot
 from cloud_agent.schemas.compute import RenewalPolicy
 
@@ -60,3 +61,51 @@ async def test_retiring_allocation_keeps_rotation_guard_for_active_upgrade(monke
     h.reconciler.rotation.start.assert_not_awaited()
     h.commands.extend.assert_awaited_once()
     h.repository.create_operation.assert_not_awaited()
+
+
+def _upgrade(operation_id, sha, state, step):
+    return {
+        "id": operation_id,
+        "kind": "upgrade",
+        "state": state,
+        "step": step,
+        "request_id": operation_id,
+        "parameters": {"deployment_sha": sha},
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("state", "step", "queued"),
+    [
+        ("blocked", "restored", False),
+        ("failed", "deploying", False),
+        ("cancelled", "superseded", True),
+    ],
+)
+async def test_only_a_superseded_rollout_is_queued_again(monkeypatch, state, step, queued):
+    """Rolling a failed release out again would take the restored host down in a loop."""
+    h = harness(monkeypatch, identified=True)
+    h.allocation["observed_state"] = "ready"
+    h.repository.list_operations.return_value = [
+        _upgrade("newest", RELEASE.sha, state, step),
+        _upgrade("older", "f" * 40, "succeeded", "ready"),
+    ]
+    h.repository.create_operation = AsyncMock()
+    monkeypatch.setattr(compute_reconcile, "load_control_plane_host_release", lambda: RELEASE)
+
+    await h.reconciler.schedule()
+
+    assert [
+        call.kwargs["request_id"] for call in h.repository.create_operation.await_args_list
+    ] == ([f"host-release:{h.allocation['id']}:{RELEASE.sha}:newest"] if queued else [])
+
+
+def test_an_old_failed_rollout_does_not_hold_rotation_after_a_newer_one_succeeded():
+    operations = [
+        _upgrade("again", RELEASE.sha, "succeeded", "ready"),
+        _upgrade("between", "f" * 40, "succeeded", "ready"),
+        _upgrade("first", RELEASE.sha, "blocked", "restored"),
+    ]
+    assert not host_release_blocks_rotation(operations, RELEASE)
+    assert host_release_blocks_rotation(operations[2:], RELEASE)

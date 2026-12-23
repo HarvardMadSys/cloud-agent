@@ -4,12 +4,13 @@
 // `*.` for subdomains) that the `domains` approval policy approves, and the
 // retention of sign-in records. The switches themselves are in
 // Admin → Settings → Accounts.
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useState, type FormEvent } from 'react';
 import { FormField } from '@/components/ui/FormField';
+import { DisclosingSlot } from '@/components/ui/Disclosing';
+import { MovingRows } from '@/components/ui/MovingRows';
 import { useT } from '@/components/providers/LocaleProvider';
 import {
   addSignupDomain,
-  listSignupDomains,
   purgeLoginEvents,
   removeSignupDomain,
   type SignupDomains,
@@ -18,36 +19,36 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { Section } from '@/components/ui/Section';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useAdminView } from '../../adminKept';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../adminPage';
+import { signupDomains } from '../../reads/users';
 import { DETAIL_COLUMN, PAGE_STACK, Notice } from '../../console';
+import { useAdminRead } from '../../measurements/useAdminRead';
+import { AdminRequired } from '../../shared';
 import { TypedConfirmation } from '../../TypedConfirmation';
 import { FLAT_CONFIRMATION } from '../detail';
 
-function DomainList() {
+function DomainList({ onDenied }: { onDenied: () => void }) {
   const t = useT();
-  const [domains, setDomains] = useState<SignupDomains | null>(null);
+  const {
+    data: domains,
+    error: readError,
+    stale,
+    replace,
+  } = useAdminRead(useAdminView(signupDomains), 0, onDenied);
   const [entry, setEntry] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [changeError, setChangeError] = useState<string | null>(null);
+  const error = changeError ?? readError;
   const [busy, setBusy] = useState(false);
-  const load = useCallback(async () => {
-    try {
-      setDomains(await listSignupDomains());
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    }
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
   async function change(action: () => Promise<SignupDomains>) {
     setBusy(true);
-    setError(null);
+    setChangeError(null);
     try {
-      setDomains(await action());
+      replace(await action());
       setEntry('');
     } catch (cause) {
-      setError(getErrorMessage(cause));
+      setChangeError(getErrorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -71,7 +72,9 @@ function DomainList() {
     >
       {error && (
         <div className="pb-3">
-          <Notice error>{error}</Notice>
+          <Notice error>
+            {error} {stale && !changeError && t('adminAccounts.previousRead')}
+          </Notice>
         </div>
       )}
       <form className="flex flex-wrap gap-2 pt-1" onSubmit={add}>
@@ -87,7 +90,11 @@ function DomainList() {
           {t('adminAccounts.policy.addDomain')}
         </button>
       </form>
-      <ul className="mt-3 text-sm leading-5">
+      <MovingRows
+        as="ul"
+        rows={domains && domains.domains.map((row) => `${row.domain}:${row.is_wildcard}`)}
+        className="mt-3 text-sm leading-5"
+      >
         {domains?.domains.map((row) => (
           <li
             key={`${row.domain}:${row.is_wildcard}`}
@@ -108,7 +115,7 @@ function DomainList() {
             </button>
           </li>
         ))}
-      </ul>
+      </MovingRows>
     </Section>
   );
 }
@@ -177,38 +184,43 @@ function SignInRetention() {
           )}
         </FormField>
       </form>
-      {confirming && (
-        // Deleted records are gone for good: the number of days, typed out
-        // again, enables the red button.
-        <div className={`pt-3 ${FLAT_CONFIRMATION}`}>
-          <TypedConfirmation
-            label={t('adminAccounts.policy.records')}
-            consequence={
-              one
-                ? t('adminAccounts.policy.purgeConfirmOne')
-                : t('adminAccounts.policy.purgeConfirm', { days: asked })
-            }
-            warning={t('adminAccounts.history.unrecoverable')}
-            prompt={t('adminAccounts.policy.typePrompt')}
-            phrase={asked}
-            confirm={
-              one
-                ? t('adminAccounts.policy.deleteOlderOne')
-                : t('adminAccounts.policy.deleteOlder', { days: asked })
-            }
-            cancel={t('adminAccounts.confirm.keep')}
-            autoFocus
-            onConfirm={() => void purge()}
-            onCancel={() => setConfirming(false)}
-          />
-        </div>
-      )}
+      <DisclosingSlot>
+        {confirming ? (
+          // Deleted records are gone for good: the number of days, typed out
+          // again, enables the red button.
+          <div className={`pt-3 ${FLAT_CONFIRMATION}`}>
+            <TypedConfirmation
+              label={t('adminAccounts.policy.records')}
+              consequence={
+                one
+                  ? t('adminAccounts.policy.purgeConfirmOne')
+                  : t('adminAccounts.policy.purgeConfirm', { days: asked })
+              }
+              warning={t('adminAccounts.history.unrecoverable')}
+              prompt={t('adminAccounts.policy.typePrompt')}
+              phrase={asked}
+              confirm={
+                one
+                  ? t('adminAccounts.policy.deleteOlderOne')
+                  : t('adminAccounts.policy.deleteOlder', { days: asked })
+              }
+              cancel={t('adminAccounts.confirm.keep')}
+              autoFocus
+              onConfirm={() => void purge()}
+              onCancel={() => setConfirming(false)}
+            />
+          </div>
+        ) : null}
+      </DisclosingSlot>
     </Section>
   );
 }
 
 export default function AccountPolicyPage() {
   const t = useT();
+  const [denied, setDenied] = useState(false);
+  const onDenied = useCallback(() => setDenied(true), []);
+  if (denied) return <AdminRequired />;
   return (
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
@@ -219,7 +231,7 @@ export default function AccountPolicyPage() {
         />
         <AdminNavigation current="users" />
         <div className={`${DETAIL_COLUMN} max-w-3xl`}>
-          <DomainList />
+          <DomainList onDenied={onDenied} />
           <SignInRetention />
         </div>
       </section>

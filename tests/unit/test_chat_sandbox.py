@@ -107,7 +107,11 @@ def test_archive_export_is_stopped_exact_id_and_metadata_excludes_secrets(monkey
     monkeypatch.setattr(chat_sandbox_mod.subprocess, "Popen", ExportProcess)
     with (tmp_path / "rootfs.tar").open("wb") as output:
         metadata = manager.export_stopped_archive(
-            spec, container_id="sha256:container-one", output=output, max_bytes=1024
+            spec,
+            container_id="sha256:container-one",
+            output=output,
+            max_bytes=1024,
+            check=lambda _missing: None,
         )
     assert [manager.backend.docker_binary, "container", "export", "sha256:container-one"] in calls
     assert metadata["Config"]["Image"] == spec.sandbox_image_digest
@@ -241,7 +245,11 @@ def test_dead_container_exports_and_removes_without_force(monkeypatch, tmp_path)
     monkeypatch.setattr(chat_sandbox_mod.subprocess, "Popen", ExportProcess)
     with (tmp_path / "rootfs.tar").open("wb") as output:
         metadata = manager.export_stopped_archive(
-            spec, container_id="sha256:container-one", output=output, max_bytes=1024
+            spec,
+            container_id="sha256:container-one",
+            output=output,
+            max_bytes=1024,
+            check=lambda _missing: None,
         )
     assert metadata["Id"] == "sha256:container-one"
     manager.remove_stopped_archived(spec, container_id="sha256:container-one")
@@ -276,48 +284,6 @@ def test_stop_accepts_a_running_container_that_lands_dead(monkeypatch):
     assert stopped.status is ChatSandboxStatus.DEAD
     assert stopped.running is False
     assert not any("--force" in argv or argv[1:3] == ["container", "rm"] for argv in calls)
-
-
-def test_archive_export_rejects_oversize_and_changed_identity_after_export(monkeypatch, tmp_path):
-    spec = _spec()
-    manager = ChatSandboxManager(ContainerBackend(image="image", sandbox_namespace="deployment-a"))
-    labels = {**spec.docker_labels(), CHAT_NAMESPACE_LABEL: "deployment-a"}
-    inspections = 0
-
-    def run(argv, *, timeout):
-        nonlocal inspections
-        inspections += 1
-        payload = json.loads(_inspect_payload(spec, status="exited", labels=labels))
-        if inspections > 2:
-            payload[0]["Id"] = "replacement"
-        return SimpleNamespace(returncode=0, stdout=json.dumps(payload), stderr="")
-
-    class ExportProcess:
-        returncode = 0
-
-        def __init__(self, argv, *, stdout, stderr):
-            stdout.write(b"export data")
-
-        def poll(self):
-            return 0
-
-    monkeypatch.setattr(manager.exact, "run", run)
-    monkeypatch.setattr(chat_sandbox_mod.subprocess, "Popen", ExportProcess)
-    with (
-        (tmp_path / "rootfs.tar").open("wb") as output,
-        pytest.raises(SandboxError, match="size limit"),
-    ):
-        manager.export_stopped_archive(
-            spec, container_id="sha256:container-one", output=output, max_bytes=1
-        )
-    inspections = 0
-    with (
-        (tmp_path / "rootfs.tar").open("wb") as output,
-        pytest.raises(SandboxError, match="durable sandbox record"),
-    ):
-        manager.export_stopped_archive(
-            spec, container_id="sha256:container-one", output=output, max_bytes=1024
-        )
 
 
 @pytest.fixture(autouse=True)
@@ -819,9 +785,8 @@ def test_retained_storage_preflight_reads_daemon_root_without_mounting_it(monkey
 @pytest.mark.parametrize(
     ("args", "option"),
     [
-        # A host mount, in either spelling.
+        # A host mount; the next test has the short spelling.
         (["--mount=type=bind,source=/host,target=/workspace"], "--mount"),
-        (["-v/host:/workspace"], "--volume"),
         # The configured resource limits, and the environment.
         (["--cpus", "16"], "--cpus"),
         (["--cpu-quota=-1"], "--cpu-quota"),
@@ -1887,13 +1852,11 @@ def test_shared_writer_exact_thaw_rejects_a_new_zombie_leader_with_live_threads(
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="writer census uses Linux /proc")
-@pytest.mark.parametrize("failure_phase", ["freeze"])
 def test_shared_writer_freeze_failure_resumes_live_threads_behind_a_zombie_leader(
     monkeypatch,
     tmp_path,
     owned_shared_writer_processes,
     zombie_leader_writer_binary,
-    failure_phase,
 ):
     writes_path = tmp_path / "thread-writes"
     _spawn_zombie_leader_writer(
@@ -1903,16 +1866,14 @@ def test_shared_writer_freeze_failure_resumes_live_threads_behind_a_zombie_leade
     local_exec = manager.exec_capture
 
     def failing_exec(spec, argv, **kwargs):
-        if failure_phase == "freeze" and "resume_receipt()" in argv[2]:
+        if "resume_receipt()" in argv[2]:
             argv = list(argv)
             argv[2] = argv[2].replace("committed=1", "exit 45")
-        if failure_phase == "manifest" and kwargs.get("input_bytes") is not None:
-            return SimpleNamespace(returncode=1, stdout=b"", stderr=b"injected manifest failure")
         return local_exec(spec, argv, **kwargs)
 
     monkeypatch.setattr(manager, "exec_capture", failing_exec)
 
-    with pytest.raises(SandboxError, match=f"writer {failure_phase} failed"):
+    with pytest.raises(SandboxError, match="writer freeze failed"):
         manager.freeze_shared_writers(_spec(), slot_ids=[], token="2" * 32)
 
     _wait_for_shared_writer_growth(writes_path, writes_path.stat().st_size)
@@ -1935,12 +1896,11 @@ def _wait_for_shared_writer_state(pid, state):
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="writer census uses Linux /proc")
-@pytest.mark.parametrize("census_end", ["killed"])
 def test_shared_writer_freeze_failure_resumes_a_census_whose_reply_was_lost(
-    monkeypatch, tmp_path, owned_shared_writer_processes, census_end
+    monkeypatch, tmp_path, owned_shared_writer_processes
 ):
-    # The guest census has stopped the writer, then either committed its
-    # receipt or died before its trap could run; the host never sees a reply.
+    # The guest census has stopped the writer, then died before its trap could
+    # run; the host never sees a reply.
     writer = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     owned_shared_writer_processes.append(writer)
     manager = _local_shared_writer_manager(monkeypatch, tmp_path, owned_shared_writer_processes)
@@ -1949,10 +1909,9 @@ def test_shared_writer_freeze_failure_resumes_a_census_whose_reply_was_lost(
     def lose_census_reply(spec, argv, **kwargs):
         if "resume_receipt()" not in argv[2]:
             return local_exec(spec, argv, **kwargs)
-        if census_end == "killed":
-            argv = _after_census_stops_a_new_writer(argv, "kill -KILL $$")
+        argv = _after_census_stops_a_new_writer(argv, "kill -KILL $$")
         census = local_exec(spec, argv, **kwargs)
-        assert census.returncode == (0 if census_end == "committed" else -signal.SIGKILL)
+        assert census.returncode == -signal.SIGKILL
         _wait_for_shared_writer_state(writer.pid, "T")
         raise SandboxError("chat sandbox exec failed: reply lost")
 

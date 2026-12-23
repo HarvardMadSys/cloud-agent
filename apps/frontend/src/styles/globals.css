@@ -87,8 +87,8 @@
     --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
     /*
      * Springs, for a transform. `snappy` answers a press and overshoots by about 4%; `smooth` is a
-     * surface arriving; `gentle` is the same curve over a longer time, for an agent's state and what
-     * a live run adds. Colour and opacity keep `--ui-ease`: an overshoot there reads as a flicker.
+     * surface arriving and what it displaces; `gentle` is the same curve over a longer time, for an
+     * agent's state. Colour and opacity keep `--ui-ease`: an overshoot there reads as a flicker.
      */
     --ui-duration-snappy: 260ms;
     --ui-duration-smooth: 360ms;
@@ -776,11 +776,11 @@
       ui-drawer-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
-  /* What a live run adds to the page, and the body a disclosure opens. */
+  /* What opens under the row pressed, as fast as what it displaces slides (`Disclosing`). */
   .ui-arrive {
     animation:
       ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
-      ui-arrive-in var(--ui-duration-gentle) var(--ui-spring-gentle) backwards;
+      ui-arrive-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
   /* One state's words giving way to the next's in the same place
@@ -1289,7 +1289,8 @@
   margin-inline-start: 0.25rem;
 }
 
-.agent-conversation-meter-mark {
+.agent-conversation-meter-mark,
+.agent-conversation-meter-short {
   display: none;
 }
 
@@ -1307,6 +1308,10 @@
 @container conversation-context (width < 36rem) {
   .agent-conversation-meter-size {
     display: none;
+  }
+
+  .agent-conversation-meter-short {
+    display: inline;
   }
 }
 
@@ -1584,13 +1589,6 @@
   }
 }
 
-@keyframes landing-fade {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-}
-
 /* While parts of the page glide to their new places (`lib/glide.ts`), one
    sliding in from below does not make the page longer. Sideways nothing is
    cut. */
@@ -1604,21 +1602,141 @@
   overflow-x: hidden;
 }
 
-/* A bordered list whose rows close up under it: they start below its edge, so
-   it stops cutting them off there until they are in place. Meanwhile its first
-   and last rows follow the corners themselves. */
-[data-gliding] .ui-rows:has([data-disclosure='closing']) {
+/* A bordered list whose rows are on their way up starts them below its edge, so
+   it stops cutting them off there until they are in place (`lib/glide.ts`).
+   Meanwhile its first and last rows follow the corners themselves. */
+.ui-rows[data-rows-rising] {
   overflow: visible;
 }
 
-[data-gliding] .ui-rows > :first-child,
-[data-gliding] .ui-rows > :first-child > [data-disclosure] {
+.ui-rows[data-rows-rising] > :first-child,
+.ui-rows[data-rows-rising] > :first-child > [data-disclosure] {
   border-top-left-radius: 0.75rem;
   border-top-right-radius: 0.75rem;
 }
 
-[data-gliding] .ui-rows > :last-child,
-[data-gliding] .ui-rows > :last-child > [data-disclosure] {
+.ui-rows[data-rows-rising] > :last-child,
+.ui-rows[data-rows-rising] > :last-child > [data-disclosure] {
   border-bottom-left-radius: 0.75rem;
   border-bottom-right-radius: 0.75rem;
+}
+
+/*
+ * A strip of headline figures: two to a row where it is narrow, then as many
+ * as fill whole rows with each figure at least 9rem wide. It goes by its own
+ * width, not the screen's, since it also sits beside the task list and in
+ * panels. It is here because a stylesheet of its own is a file more for each
+ * page and tab that shows one.
+ */
+.ui-stat-strip {
+  container-type: inline-size;
+  /* Hides the hairline of each row's first figure, and keeps room for a focus ring. */
+  clip-path: inset(-0.5rem);
+}
+
+/* Each figure has a hairline and padding before it. The grid starts that much
+   further out, so the first figure of a row lines up with the page. */
+.ui-stat-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  row-gap: 1.25rem;
+  margin-left: calc(-1rem - 1px);
+}
+
+.ui-stat-figures > * {
+  border-left: 1px solid rgb(var(--ui-border));
+  padding-inline: 1rem;
+}
+
+.ui-stat-figures[data-count='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@container (width >= 27rem) {
+  .ui-stat-figures[data-count='3'],
+  .ui-stat-figures[data-count='6'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container (width >= 36rem) {
+  .ui-stat-figures[data-count='4'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (width >= 54rem) {
+  .ui-stat-figures[data-count='6'] {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/*
+ * In a card, each figure is a cell. The hairlines are drawn in the one-pixel
+ * gaps: a background there would show as a grey block where the last row has
+ * fewer cells. The strip runs a pixel past its card, which cuts off the last
+ * column's line: it would double the card's own border.
+ */
+.ui-stat-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 1px;
+  margin-right: -1px;
+  background: rgb(var(--ui-surface));
+}
+
+.ui-stat-cells > * {
+  padding: 0.875rem 1rem;
+  background: rgb(var(--ui-surface));
+  box-shadow:
+    1px 0 0 0 rgb(var(--ui-border)),
+    0 1px 0 0 rgb(var(--ui-border)),
+    1px 1px 0 0 rgb(var(--ui-border));
+}
+
+/*
+ * The Context tab: a category pointed at anywhere stands out everywhere. Its row takes a ground, and
+ * the marks of every other category fade. `useCrossHighlight.ts` writes the key, and its test keeps
+ * these lists equal to the palette's.
+ */
+.agent-context-parts :is(polygon, rect)[data-part] {
+  transition: opacity var(--ui-duration-fast) var(--ui-ease);
+}
+
+.agent-context-parts [data-part-row] {
+  transition: background-color var(--ui-duration-fast) var(--ui-ease);
+}
+
+.agent-context-parts[data-lit] [data-part] {
+  opacity: 0.2;
+}
+
+.agent-context-parts[data-lit='system_prompt'] [data-part='system_prompt'],
+.agent-context-parts[data-lit='tool_schemas'] [data-part='tool_schemas'],
+.agent-context-parts[data-lit='user'] [data-part='user'],
+.agent-context-parts[data-lit='inject'] [data-part='inject'],
+.agent-context-parts[data-lit='skill'] [data-part='skill'],
+.agent-context-parts[data-lit='summary'] [data-part='summary'],
+.agent-context-parts[data-lit='assistant'] [data-part='assistant'],
+.agent-context-parts[data-lit='reasoning'] [data-part='reasoning'],
+.agent-context-parts[data-lit='tool_calls'] [data-part='tool_calls'],
+.agent-context-parts[data-lit='tool_results'] [data-part='tool_results'],
+.agent-context-parts[data-lit='other'] [data-part='other'],
+.agent-context-parts[data-lit='folded'] [data-part='folded'] {
+  opacity: 1;
+}
+
+.agent-context-parts[data-lit='system_prompt'] [data-part-row='system_prompt'],
+.agent-context-parts[data-lit='tool_schemas'] [data-part-row='tool_schemas'],
+.agent-context-parts[data-lit='user'] [data-part-row='user'],
+.agent-context-parts[data-lit='inject'] [data-part-row='inject'],
+.agent-context-parts[data-lit='skill'] [data-part-row='skill'],
+.agent-context-parts[data-lit='summary'] [data-part-row='summary'],
+.agent-context-parts[data-lit='assistant'] [data-part-row='assistant'],
+.agent-context-parts[data-lit='reasoning'] [data-part-row='reasoning'],
+.agent-context-parts[data-lit='tool_calls'] [data-part-row='tool_calls'],
+.agent-context-parts[data-lit='tool_results'] [data-part-row='tool_results'],
+.agent-context-parts[data-lit='other'] [data-part-row='other'],
+.agent-context-parts[data-lit='folded'] [data-part-row='folded'] {
+  background-color: rgb(var(--ui-surface-hover));
 }

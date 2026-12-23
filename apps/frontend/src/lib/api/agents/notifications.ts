@@ -6,7 +6,7 @@ export interface AgentNotificationJobApi {
   title: string;
   thread_revision: number;
   repo: string | null;
-  state: 'queued' | 'waiting' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+  state: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
   current_attempt_id: number | null;
   turn_no: number;
   revision: number;

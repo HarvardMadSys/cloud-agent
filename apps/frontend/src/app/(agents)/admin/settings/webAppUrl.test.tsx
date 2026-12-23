@@ -37,20 +37,22 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('the Web app URL compared with the address the console is open at', () => {
-  it.each([
-    ['https://agent.example.org/', 'https://agent.example.org', null],
-    ['https://agent.example.org/app', 'http://agent.example.org', 'https://agent.example.org'],
-    [
-      'https://agent.example.org:8443',
-      'https://agent.example.org',
-      'https://agent.example.org:8443',
-    ],
-    ['  https://other.example.org  ', 'https://agent.example.org', 'https://other.example.org'],
-    ['', 'https://agent.example.org', null],
-    ['not a url', 'https://agent.example.org', null],
-    [null, 'https://agent.example.org', null],
-  ])('finds %j on another origin than %s: %s', (value, served, other) => {
-    expect(otherWebOrigin(value, served)).toBe(other);
+  it('finds another origin than the one served, and none in a blank or unreadable value', () => {
+    for (const [value, served, other] of [
+      ['https://agent.example.org/', 'https://agent.example.org', null],
+      ['https://agent.example.org/app', 'http://agent.example.org', 'https://agent.example.org'],
+      [
+        'https://agent.example.org:8443',
+        'https://agent.example.org',
+        'https://agent.example.org:8443',
+      ],
+      ['  https://other.example.org  ', 'https://agent.example.org', 'https://other.example.org'],
+      ['', 'https://agent.example.org', null],
+      ['not a url', 'https://agent.example.org', null],
+      [null, 'https://agent.example.org', null],
+    ] as const) {
+      expect.soft(otherWebOrigin(value, served), `${value} at ${served}`).toBe(other);
+    }
   });
 
   it('says why a mismatch matters, and says nothing when they match', () => {

@@ -7,13 +7,17 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { ArchiveDeleteDialog } from './ArchiveControls';
 
-function dialog(count: number, { skipped = 0, titles = [] as string[] } = {}) {
+function dialog(
+  count: number,
+  { skipped = 0, titles = [] as string[], scratch = [] as string[] } = {},
+) {
   return (
     <ArchiveDeleteDialog
       count={count}
       skipped={skipped}
       scope="Task: Task a"
       titles={titles}
+      scratchJobIds={scratch}
       busy={false}
       error={null}
       onCancel={vi.fn()}
@@ -46,6 +50,22 @@ describe('ArchiveDeleteDialog', () => {
     const one = await screen.findByRole('dialog', { name: '永久删除这个任务？' });
     expect(one).toHaveTextContent('恢复这个任务，');
     expect(one).not.toHaveTextContent('这些任务');
+  });
+
+  it('warns that changes never pushed go with a task that has a repository', () => {
+    const warning = /Changes that were not pushed to GitHub/;
+    render(dialog(1));
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    cleanup();
+    render(dialog(2, { scratch: ['scratch-1'] }));
+    expect(screen.getByText(warning)).toBeInTheDocument();
+    cleanup();
+    // Without a repository nothing can be pushed, and the dialog says so in its own words.
+    render(dialog(2, { scratch: ['scratch-1', 'scratch-2'] }));
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    cleanup();
+    render(dialog(0));
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
   });
 
   it('counts one session preparing a fork, and one more unlisted, in the singular', () => {

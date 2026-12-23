@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
 
-from cloud_agent.application import compute_acquisition, compute_rotation
+from cloud_agent.application import compute_acquisition, compute_steps
 from cloud_agent.application.compute_creation_progress import BOOT_LIMIT
 from cloud_agent.ports.external.compute_provider import (
     ProviderCapabilities,
@@ -46,7 +46,7 @@ def _booting(
         }
     h.provider.inspect.return_value = observed(state="pending")
     h.alerts = AsyncMock()
-    monkeypatch.setattr(compute_rotation, "deliver_event", h.alerts)
+    monkeypatch.setattr(compute_steps, "deliver_event", h.alerts)
     return h
 
 

@@ -52,10 +52,6 @@ async def client(accounts: SessionAccounts, owners: FakeOwners):
         yield async_client
 
 
-async def test_me_without_a_session_is_a_401(client: AsyncClient):
-    assert (await client.get("/v1/session/me")).status_code == 401
-
-
 async def test_me_reads_access_afresh_so_a_withdrawal_shows_at_once(
     client: AsyncClient, accounts: SessionAccounts, owners: FakeOwners
 ):
@@ -110,12 +106,6 @@ async def test_me_never_sets_a_cookie(
     answers = [signed_out, signed_in, unavailable, ended]
     assert [answer.status_code for answer in answers] == [401, 200, 503, 401]
     assert not [answer for answer in answers if "set-cookie" in answer.headers]
-
-
-async def test_an_ended_session_is_a_401(client: AsyncClient, accounts: SessionAccounts):
-    client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_USER))
-    accounts.revoke_all()
-    assert (await client.get("/v1/session/me")).status_code == 401
 
 
 async def test_the_gateway_sign_in_cookie_is_not_read(

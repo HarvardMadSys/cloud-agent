@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import re
 import subprocess
@@ -99,7 +100,13 @@ def scan() -> Scan:
     # empty set: the failure that let test_environment_inventory read nothing
     # after the packages moved.
     assert any(path.as_posix().endswith("cloud_agent/settings.py") for path in sources)
-    reads = scan_paths(sources, root=REPO, package_root=REPO / "apps" / "backend")
+    # The parsed trees are all in use until the scan ends, so a collection
+    # meanwhile walks millions of nodes and frees none.
+    gc.disable()
+    try:
+        reads = scan_paths(sources, root=REPO, package_root=REPO / "apps" / "backend")
+    finally:
+        gc.enable()
     templates = template_names(REPO, files)
     assert {t.kind for t in templates} >= {"compose", "container", "example", "web"}
     scripts = {path: (REPO / path).read_text(encoding="utf-8") for path in shell_sources(files)}
@@ -622,9 +629,7 @@ def test_a_host_setting_read_outside_its_bootstrap_fails() -> None:
         'def f():\n    setting_env("AGENT_TIMEOUT_S")\n'
     )
     assert "control plane reads HOST_SETTINGS" in resolver_bypasses(_reads(control))[0]
-    bootstrap = (
-        'import os\ndef _chat_idle_timeout_s():\n    os.environ.get("AGENT_CHAT_IDLE_TIMEOUT_S")\n'
-    )
+    bootstrap = 'import os\ndef host_setting():\n    os.environ.get("AGENT_CHAT_IDLE_TIMEOUT_S")\n'
     assert (
         resolver_bypasses(
             _reads(bootstrap, "apps/backend/cloud_agent_host/service/local_settings.py")
@@ -633,18 +638,19 @@ def test_a_host_setting_read_outside_its_bootstrap_fails() -> None:
     )
 
 
-@pytest.mark.parametrize("reader", ["_local_number", "_local_whole_number"])
-def test_a_new_caller_of_a_host_setting_reader_fails(reader: str) -> None:
-    """The host's shared readers do not hide which function reads which variable."""
+def test_a_new_caller_of_the_host_setting_reader_fails() -> None:
+    """The host's shared reader does not hide which function reads which variable."""
     module = "apps/backend/cloud_agent_host/service/local_settings.py"
     source = (REPO / module).read_text(encoding="utf-8")
     assert resolver_bypasses(_reads(source, module)) == []
     assert unexplained_reads(_reads(source, module)) == []
 
-    named = f'{source}\n\ndef new_reader():\n    return {reader}("AGENT_TIMEOUT_S")\n'
+    named = f'{source}\n\ndef new_reader():\n    return _environment_value("AGENT_TIMEOUT_S")\n'
     (problem,) = resolver_bypasses(_reads(named, module))
     assert "new_reader" in problem and "AGENT_TIMEOUT_S" in problem
-    unnamed = f"{source}\n\ndef new_reader(settings):\n    return {reader}(settings.pick())\n"
+    unnamed = (
+        f"{source}\n\ndef new_reader(settings):\n    return _environment_value(settings.pick())\n"
+    )
     (problem,) = unexplained_reads(_reads(unnamed, module))
     assert "new_reader" in problem
 

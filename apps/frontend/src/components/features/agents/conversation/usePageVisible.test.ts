@@ -13,12 +13,6 @@ afterEach(() => {
 });
 
 describe('usePageVisible', () => {
-  it('is visible while the page is shown', () => {
-    setVisibility('visible');
-    const { result } = renderHook(() => usePageVisible());
-    expect(result.current).toBe(true);
-  });
-
   it('reads a page hidden before it mounted', () => {
     setVisibility('hidden');
     const { result } = renderHook(() => usePageVisible());

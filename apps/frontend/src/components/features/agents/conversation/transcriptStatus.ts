@@ -11,7 +11,6 @@ const SETUP_PHASES: ReadonlySet<string> = new Set([
   'checked_out',
   'workspace_reused',
   'workspace_created',
-  'context_restored',
   'setup',
   'workspace_ready',
   'init',

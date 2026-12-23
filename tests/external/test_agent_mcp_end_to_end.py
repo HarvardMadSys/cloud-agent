@@ -464,7 +464,6 @@ async def _seed(
     *,
     upstream_url: str,
     runtime: str = "pi",
-    policy: str = "allow",
     tool_name: str = _TOOL,
 ) -> str:
     """One connection, one bound session, one live attempt, and its residency's MCP credential."""
@@ -541,10 +540,10 @@ async def _seed(
                 "authorization_epoch": 1,
                 "capability_revision": 2,
                 "policy_revision": 1,
-                "rules": {tool_name: {"policy": policy, "fingerprint": ""}},
+                "rules": {tool_name: {"policy": "allow"}},
                 "resource_rules": {
-                    "repo://files/{path}": policy,
-                    "repo://mirrors/{+path}/again/{+path}": policy,
+                    "repo://files/{path}": "allow",
+                    "repo://mirrors/{+path}/again/{+path}": "allow",
                 },
                 "prompt_rules": {},
             }

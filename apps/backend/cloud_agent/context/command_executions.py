@@ -83,7 +83,6 @@ class CommandReadTimeout(RuntimeError):
 
     def __init__(self, seconds: float) -> None:
         super().__init__(f"The command read did not finish within {seconds:g}s.")
-        self.seconds = seconds
 
 
 class CommandExecution(BaseModel):
@@ -253,7 +252,6 @@ class _Execution:
     event_id: int | None = None
     result_event_id: int | None = None
     at: datetime | None = None
-    result_at: datetime | None = None
     is_error: bool = False
     exit_code: int | None = None
     background: bool = False
@@ -405,7 +403,6 @@ def _apply_result(execution: _Execution, row: Mapping[str, Any]) -> bool:
         _structured_evidence(execution, structured) if isinstance(structured, Mapping) else False
     )
     execution.result_event_id = int(row["event_id"])
-    execution.result_at = row.get("at")
     if _truth(row.get("is_error")):
         execution.is_error = True
         settled = True

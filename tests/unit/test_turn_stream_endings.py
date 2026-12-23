@@ -5,11 +5,14 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from tests.unit.test_agent_runner import _JOB, _Control, _Supervisor
 
+from cloud_agent_host.control_plane_client import ControlPlane
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import turn_stream
+from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
 from cloud_agent_shared import operation_profiling
 
 _COMPLETED = {"kind": "result", "status": "completed", "exit_code": 0}
@@ -95,9 +98,31 @@ def test_a_sandbox_failure_ends_the_turn_without_counting_its_failed_calls():
     outcome = _relay([_FAILED_CALL, error, _COMPLETED], control=control)
 
     assert outcome[0] == 1
-    assert "shared turn failed" in outcome[1]
-    assert tuple(outcome)[2:] == (["denied"], error, "sandbox failed: shared turn failed")
+    assert tuple(outcome)[1:] == ("", ["denied"], error, SANDBOX_FAILED)
     assert [kind for kind, _payload in control.events] == ["lifecycle", "tool_result"]
+
+
+@pytest.mark.parametrize(
+    ("written_for_the_owner", "reported"),
+    [
+        (True, "sandbox failed: docker: no such container"),
+        (False, SANDBOX_FAILED),
+        (None, SANDBOX_FAILED),
+        ("yes", SANDBOX_FAILED),
+    ],
+)
+def test_only_a_reason_written_for_the_owner_is_quoted(caplog, written_for_the_owner, reported):
+    error = {"kind": "error", "detail": "docker: no such container"}
+    if written_for_the_owner is not None:
+        error["owner_readable"] = written_for_the_owner
+
+    outcome = _relay([error], control=_Control())
+
+    assert (outcome.tail, outcome.reported_failure) == ("", reported)
+    logged = [r for r in caplog.records if getattr(r, "event", None) == "run_failure_cause"]
+    assert [r.getMessage().partition("turn_error: ")[2] for r in logged] == (
+        [] if written_for_the_owner is True else ["'docker: no such container'"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -163,3 +188,42 @@ def test_the_startup_sample_is_handed_over_before_the_turn_is_relayed(monkeypatc
     )
 
     assert steps == [(measurement, "dispatched", []), (measurement, "frozen", [])]
+
+
+def test_a_running_turns_checkpoint_waits_two_seconds_at_most_for_the_control_plane():
+    """The relay reads nothing while it posts one, and the client's own timeout is 30 seconds."""
+    timeouts: list[dict[str, float]] = []
+
+    def stalled(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"])
+        raise httpx.ReadTimeout("no answer", request=request)
+
+    control = ControlPlane("https://control.test", "test-token")
+    control.close()
+    control.job_id = "ajob_1"
+    control._client = httpx.Client(timeout=30, transport=httpx.MockTransport(stalled))
+
+    class _Reporting(_Control):
+        report_turn_resources = staticmethod(control.report_turn_resources)
+
+    checkpoint = {
+        **dict.fromkeys(turn_stream._TURN_RESOURCES_KEYS),
+        "schema_version": 1,
+        "measurement_id": "m-1",
+        "state": "collecting",
+        "report_seq": 1,
+    }
+    try:
+        outcome = _relay(
+            [{"kind": "resource_checkpoint", "turn_resources": checkpoint}, _COMPLETED],
+            control=_Reporting(),
+        )
+        control.report_turn_resources({**checkpoint, "state": "final"})
+    finally:
+        control.close()
+
+    assert outcome[0] == 0
+    during, final = timeouts
+    assert set(during.values()) == {2.0}
+    # The final report is not optional, and no output waits behind it.
+    assert set(final.values()) == {30}

@@ -12,15 +12,16 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.context import (
+    fork_error_detail,
     shared_manifest,
     shared_spec,
-    supervised,
     supervisor_error,
     terminal_error_detail,
     workspace_error_detail,
 )
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     SharedAbandonRequest,
+    SharedForkEndRequest,
     SharedForkRequest,
     SharedIdleStopRequest,
     SharedInputRequest,
@@ -46,11 +47,9 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
+from cloud_agent_shared.secret_redaction import merged_secrets
 
 if TYPE_CHECKING:
-    from starlette.datastructures import State
-
-    from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointStore
     from cloud_agent_host.manager_api.context import ManagerContext
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
@@ -59,9 +58,8 @@ logger = get_logger("cloud_agent_host.sandbox_manager")
 class SharedSessionRoutes:
     """One member's lease and resident process, and the group's observation."""
 
-    def __init__(self, context: ManagerContext, state: State) -> None:
+    def __init__(self, context: ManagerContext) -> None:
         self._context = context
-        self._state = state
 
     @route("POST", "/shared-sandboxes/{thread_id}/acquire")
     async def acquire_shared_chat_sandbox(
@@ -115,17 +113,20 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedSandboxIdentityRequest
     ) -> dict[str, Any]:
         """Restore DB-owned member aliases without waking the container."""
-        owner = self._context.require_shared_supervisor()
+        self._context.require_shared_supervisor()
         if thread_id != body.origin_thread_id:
             raise HTTPException(status_code=422, detail="shared registration must name the origin")
         # The control plane registers before an owner's workspace request, and passes this on.
-        with supervised(SandboxError, ValueError, safe_detail=workspace_error_detail):
-            descriptors = await self._context.endpoint_calls.run(
-                owner.register_manifest,
+        descriptors = await self._context.supervisor_call(
+            lambda owner: owner.register_manifest(
                 shared_spec(body),
                 shared_manifest(body.members),
                 expected_container_id=body.expected_container_id,
-            )
+            ),
+            SandboxError,
+            ValueError,
+            safe_detail=workspace_error_detail,
+        )
         return {
             "ok": True,
             "sandbox_id": body.sandbox_id,
@@ -137,16 +138,18 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedResidentLaunchRequest
     ) -> dict[str, Any]:
         """Open or reuse one member's resident process."""
-        owner = self._context.require_shared_supervisor()
-        with supervised(DriverError, SandboxError, ValueError):
-            descriptor = await self._context.endpoint_calls.run(
-                owner.ensure_resident,
+        descriptor = await self._context.supervisor_call(
+            lambda owner: owner.ensure_resident(
                 thread_id,
                 body.token,
                 resident_launch(thread_id, body.launch),
                 profiling=body.profiling,
                 borrow_only=body.borrow_only,
-            )
+            ),
+            DriverError,
+            SandboxError,
+            ValueError,
+        )
         return asdict(descriptor)
 
     @route("POST", "/shared-sandboxes/{thread_id}/interrupt")
@@ -154,9 +157,9 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedLeaseRequest
     ) -> dict[str, Any]:
         """Interrupt one exact member turn."""
-        owner = self._context.require_shared_supervisor()
-        with supervised(SandboxError):
-            await self._context.endpoint_calls.run(owner.interrupt, thread_id, body.token)
+        await self._context.supervisor_call(
+            lambda owner: owner.interrupt(thread_id, body.token), SandboxError
+        )
         return {"ok": True}
 
     @route("POST", "/shared-sandboxes/{thread_id}/stop-turn")
@@ -166,11 +169,11 @@ class SharedSessionRoutes:
         The runner hears of a Stop only with its next upload or heartbeat. ``interrupted`` is
         False when that attempt runs no turn here.
         """
-        supervisor = self._context.require_shared_supervisor()
-        with supervised(DriverError, SandboxError):
-            interrupted = await self._context.endpoint_calls.run(
-                supervisor.stop_turn, thread_id, owner=body.owner
-            )
+        interrupted = await self._context.supervisor_call(
+            lambda supervisor: supervisor.stop_turn(thread_id, owner=body.owner),
+            DriverError,
+            SandboxError,
+        )
         return {"interrupted": interrupted}
 
     @route("POST", "/shared-sandboxes/{thread_id}/input")
@@ -179,15 +182,12 @@ class SharedSessionRoutes:
 
         A refusal is an answer: the message stays waiting and goes when the turn ends.
         """
-        supervisor = self._context.require_shared_supervisor()
-        with supervised(SandboxError):
-            outcome = await self._context.endpoint_calls.run(
-                supervisor.inject_input,
-                thread_id,
-                owner=body.owner,
-                message_id=body.message_id,
-                text=body.text,
-            )
+        outcome = await self._context.supervisor_call(
+            lambda supervisor: supervisor.inject_input(
+                thread_id, owner=body.owner, message_id=body.message_id, text=body.text
+            ),
+            SandboxError,
+        )
         return {"accepted": outcome.accepted, "reason": outcome.reason}
 
     @route("GET", "/shared-sandboxes/{thread_id}/questions")
@@ -197,11 +197,11 @@ class SharedSessionRoutes:
         owner: str = Query(..., min_length=1, max_length=128),
     ) -> dict[str, Any]:
         """List native questions raised by the named running attempt."""
-        supervisor = self._context.require_shared_supervisor()
-        with supervised(SandboxError, DriverError):
-            questions = await self._context.endpoint_calls.run(
-                supervisor.pending_questions, thread_id, owner=owner
-            )
+        questions = await self._context.supervisor_call(
+            lambda supervisor: supervisor.pending_questions(thread_id, owner=owner),
+            SandboxError,
+            DriverError,
+        )
         return {"questions": questions}
 
     @route("POST", "/shared-sandboxes/{thread_id}/questions")
@@ -209,16 +209,17 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedQuestionAnswerRequest
     ) -> dict[str, Any]:
         """Deliver a response only to the native request that raised it."""
-        supervisor = self._context.require_shared_supervisor()
-        with supervised(SandboxError, DriverError):
-            outcome = await self._context.endpoint_calls.run(
-                supervisor.answer_question,
+        outcome = await self._context.supervisor_call(
+            lambda supervisor: supervisor.answer_question(
                 thread_id,
                 owner=body.owner,
                 request_id=body.request_id,
                 answers=body.answers,
                 reject=body.reject,
-            )
+            ),
+            SandboxError,
+            DriverError,
+        )
         return {"accepted": outcome.accepted, "reason": outcome.reason}
 
     @route("POST", "/shared-sandboxes/{thread_id}/residency-lost")
@@ -226,13 +227,10 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedResidencyLostRequest
     ) -> dict[str, Any]:
         """Close the exact member process whose renewable grant was rejected."""
-        owner = self._context.require_shared_supervisor()
-        with supervised(SandboxError):
-            descriptor = await self._context.endpoint_calls.run(
-                owner.residency_lost,
-                thread_id,
-                generation=body.generation,
-            )
+        descriptor = await self._context.supervisor_call(
+            lambda owner: owner.residency_lost(thread_id, generation=body.generation),
+            SandboxError,
+        )
         return asdict(descriptor)
 
     @route("POST", "/shared-sandboxes/{thread_id}/settle")
@@ -240,15 +238,13 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedSettleRequest
     ) -> dict[str, Any]:
         """Release a successful member activation while keeping its process."""
-        owner = self._context.require_shared_supervisor()
-        with supervised(SandboxError, ValueError):
-            descriptor = await self._context.endpoint_calls.run(
-                owner.settle,
-                thread_id,
-                body.token,
-                job_id=body.job_id,
-                context_status=body.context_status,
-            )
+        descriptor = await self._context.supervisor_call(
+            lambda owner: owner.settle(
+                thread_id, body.token, job_id=body.job_id, context_status=body.context_status
+            ),
+            SandboxError,
+            ValueError,
+        )
         return asdict(descriptor)
 
     @route("POST", "/shared-sandboxes/{thread_id}/kept-login")
@@ -259,11 +255,11 @@ class SharedSessionRoutes:
 
         The answer carries the owner's credential, for the turn that holds the lease.
         """
-        owner = self._context.require_shared_supervisor()
-        with supervised(SandboxError, ValueError):
-            copy = await self._context.endpoint_calls.run(
-                owner.kept_login, thread_id, body.token, mark=body.mark
-            )
+        copy = await self._context.supervisor_call(
+            lambda owner: owner.kept_login(thread_id, body.token, mark=body.mark),
+            SandboxError,
+            ValueError,
+        )
         if copy is None:
             return {"changed": False}
         return {
@@ -281,15 +277,17 @@ class SharedSessionRoutes:
 
         The answer carries the owner's credential, for the control plane alone.
         """
-        owner = self._context.require_shared_supervisor()
-        with supervised(SandboxError, ValueError, safe_detail=terminal_error_detail):
-            copy = await self._context.endpoint_calls.run(
-                owner.new_sign_in,
+        copy = await self._context.supervisor_call(
+            lambda owner: owner.new_sign_in(
                 thread_id,
                 runtime_id=body.runtime_id,
                 slot_id=body.slot_id,
                 give_back=body.give_back,
-            )
+            ),
+            SandboxError,
+            ValueError,
+            safe_detail=terminal_error_detail,
+        )
         if copy is None:
             return {"changed": False}
         return {"changed": True, "content": encode_login(copy.data), "digest": copy.digest}
@@ -299,11 +297,9 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedNativeMemoriesRequest
     ) -> dict[str, Any]:
         """Read the notes a leased member's CLI keeps in the sandbox, as the member."""
-        owner = self._context.require_shared_supervisor()
-        with supervised(SandboxError, ValueError):
-            notes = await self._context.endpoint_calls.run(
-                owner.native_memories, thread_id, body.token
-            )
+        notes = await self._context.supervisor_call(
+            lambda owner: owner.native_memories(thread_id, body.token), SandboxError, ValueError
+        )
         return {"notes": [note.model_dump() for note in notes]}
 
     @route("POST", "/shared-sandboxes/{thread_id}/abandon")
@@ -311,22 +307,17 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedAbandonRequest
     ) -> dict[str, Any]:
         """Release one failed member without stopping healthy siblings."""
-        owner = self._context.require_shared_supervisor()
-        with supervised(SandboxError):
-            descriptor = await self._context.endpoint_calls.run(
-                owner.abandon,
-                thread_id,
-                body.token,
-                lost=body.lost,
-            )
+        descriptor = await self._context.supervisor_call(
+            lambda owner: owner.abandon(thread_id, body.token, lost=body.lost), SandboxError
+        )
         return asdict(descriptor)
 
     @route("GET", "/shared-sandboxes/{thread_id}")
     async def shared_chat_sandbox_status(self, thread_id: str) -> dict[str, Any]:
         """Describe one member and its group."""
-        owner = self._context.require_shared_supervisor()
-        with supervised(SandboxError):
-            descriptor = await self._context.endpoint_calls.run(owner.status, thread_id)
+        descriptor = await self._context.supervisor_call(
+            lambda owner: owner.status(thread_id), SandboxError
+        )
         return asdict(descriptor)
 
     @route("POST", "/shared-sandboxes/{thread_id}/stop-idle")
@@ -334,16 +325,18 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedIdleStopRequest
     ) -> dict[str, Any]:
         """Apply a group- and activation-fenced stop."""
-        owner = self._context.require_shared_supervisor()
-        with supervised(SandboxError, ValueError):
-            descriptor = await self._context.endpoint_calls.run(
-                owner.stop_if_idle,
+        descriptor = await self._context.supervisor_call(
+            lambda owner: owner.stop_if_idle(
                 thread_id,
                 generation=body.generation,
                 activation_generation=body.activation_generation,
                 reason=body.reason,
                 member_activation_generations=body.member_activation_generations,
-            )
+            ),
+            SandboxError,
+            ValueError,
+            executor=self._context.stop_pool,
+        )
         return asdict(descriptor)
 
     @route("POST", "/shared-sandboxes/{thread_id}/fork")
@@ -351,23 +344,28 @@ class SharedSessionRoutes:
         self, thread_id: str, body: SharedForkRequest
     ) -> dict[str, Any]:
         """Fork one member's native session into a new member of the same group."""
-        owner = self._context.require_shared_supervisor()
-        calls = self._context.endpoint_calls
-        with supervised(DriverError, SandboxError, ValueError):
-            # Fork itself installs the target's native identity: registering its placeholder
-            # first would occupy it with None, or overwrite a child recovered after a lost
-            # receipt.
-            source_members = [
-                member for member in body.members if member.thread_id != body.target_thread_id
-            ]
-            await calls.run(
-                owner.register_manifest,
+
+        def hidden_detail(exc: Exception) -> str | None:
+            secrets = merged_secrets(body.source_launch.secrets(), body.target_launch.secrets())
+            return fork_error_detail(exc, secrets_by_name=secrets)
+
+        # Fork itself installs the target's native identity: registering its placeholder first
+        # would occupy it with None, or overwrite a child recovered after a lost receipt.
+        source_members = [
+            member for member in body.members if member.thread_id != body.target_thread_id
+        ]
+        translated = (DriverError, SandboxError, ValueError)
+        await self._context.supervisor_call(
+            lambda owner: owner.register_manifest(
                 shared_spec(body),
                 shared_manifest(source_members),
                 expected_container_id=body.expected_container_id,
-            )
-            result = await calls.run(
-                owner.fork_native,
+            ),
+            *translated,
+            safe_detail=hidden_detail,
+        )
+        result = await self._context.supervisor_call(
+            lambda owner: owner.fork_native(
                 thread_id,
                 start_seq=body.start_seq,
                 operation_id=body.operation_id,
@@ -377,8 +375,21 @@ class SharedSessionRoutes:
                 target_slot_id=body.target_slot_id,
                 source_launch=resident_launch(thread_id, body.source_launch),
                 target_launch=resident_launch(body.target_thread_id, body.target_launch),
-            )
+            ),
+            *translated,
+            safe_detail=hidden_detail,
+        )
         return asdict(result)
+
+    @route("POST", "/shared-sandboxes/{thread_id}/fork/end")
+    async def end_shared_chat_fork(
+        self, thread_id: str, body: SharedForkEndRequest
+    ) -> dict[str, Any]:
+        """End one failed Fork of this member, unless a request of it still runs."""
+        ended = await self._context.supervisor_call(
+            lambda owner: owner.end_fork(body.operation_id, target_thread_id=body.target_thread_id)
+        )
+        return {"ended": ended}
 
     @route("GET", "/sandboxes")
     async def list_chat_sandboxes(
@@ -389,13 +400,14 @@ class SharedSessionRoutes:
 
         A member query inspects only its known group, without host reconciliation.
         """
-        with supervised(SandboxError):
-            owner = self._context.require_shared_supervisor()
-            shared_descriptors = (
-                await self._context.endpoint_calls.run(owner.list, background_recovery=True)
+        shared_descriptors = await self._context.supervisor_call(
+            lambda owner: (
+                owner.list(background_recovery=True)
                 if thread_id is None
-                else await self._context.endpoint_calls.run(owner.list_for_thread, thread_id)
-            )
+                else owner.list_for_thread(thread_id)
+            ),
+            SandboxError,
+        )
         rows: list[dict[str, Any]] = []
         shared_groups: dict[str, list[dict[str, Any]]] = {}
         for descriptor in shared_descriptors:
@@ -411,12 +423,12 @@ class SharedSessionRoutes:
             origin["terminal_count"] = sum(row["terminal_count"] for row in members)
             origin["members"] = member_manifest(members)
             rows.append(origin)
-        resource_collector = self._state.sandbox_resource_collector
+        resource_collector = self._context.resource_collector
         if resource_collector is not None and thread_id is None:
             # Performs no Docker stats I/O; a partial listing must not evict other targets.
             resource_collector.sync_targets(rows)
         self._context.incidents.annotate(rows, shared_groups, complete=thread_id is None)
-        checkpoints: SandboxCheckpointStore | None = self._state.sandbox_checkpoint_store
+        checkpoints = self._context.checkpoint_store
         for row in rows:
             row["resource_usage"] = (
                 None

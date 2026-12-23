@@ -54,15 +54,16 @@ class EditsMixin(EnvironmentRepositoryBase, EnvironmentConfigurationRepository):
             json.dumps({"name": row.get("name"), "repo": row.get("repo"), **details}),
         )
 
-    @staticmethod
     async def _default_first_save(
-        conn: Any, user_id: str, repo: str, environment_id: str, *, created: bool
+        self, conn: Any, user_id: str, repo: str, environment_id: str, *, created: bool
     ) -> None:
         """Make a personal environment's first save its repository's default, if it has none.
 
         An edit only fills a repository that has no default row at all. A cleared default keeps
         its row, holding NULL and the revision a change of default is compared against.
         """
+        if created:
+            await self._repository_default(conn, user_id, repo)
         await conn.execute(
             "INSERT INTO agent_repository_environment_defaults AS d"
             "(user_id,repo,environment_id) VALUES($1,$2,$3) "

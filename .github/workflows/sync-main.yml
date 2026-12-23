@@ -25,6 +25,7 @@ jobs:
     # jobs as root: one could read this `contents: write` token or plant a git
     # hook.
     runs-on: [ubuntu-24.04]
+    timeout-minutes: 10
     steps:
       # Only the push needs the token; persisted, every git command would read
       # it.

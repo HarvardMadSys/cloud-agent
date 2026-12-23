@@ -22,12 +22,13 @@ from cloud_agent_host.turn import source_preparation
 from cloud_agent_host.turn.source_preparation import (
     SANDBOX_GIT_ENV,
     GitSourcePrefetch,
+    RepositoryNotFetched,
     SourceRequest,
     WorktreeError,
     _assert_no_credential_on_disk,
     _auth_env,
-    _import_retained_base,
     checkout_output_branch,
+    import_retained_base,
     pin_base_branch,
     prepare_worktree,
     repo_clone_base_url,
@@ -296,8 +297,70 @@ def test_a_missing_pinned_commit_stops_initialization(tmp_path: Path, remote):
     base, repo, _first, _head = remote
     workdir = tmp_path / "job"
     workdir.mkdir()
-    with pytest.raises(WorktreeError, match="could not fetch"):
+    with pytest.raises(RepositoryNotFetched) as missing:
         prepare_worktree(workdir=str(workdir), repo=repo, base_sha="0" * 40, remote_base=base)
+    assert str(missing.value) == (
+        f"could not fetch {repo}@{'0' * 40}: the repository does not have this commit"
+    )
+    assert "0" * 40 in str(missing.value.__cause__)
+
+
+@pytest.mark.parametrize(
+    ("said", "told"),
+    [
+        (
+            "remote: Repository not found.\nfatal: repository 'https://git.internal/o/n.git/' not found",
+            ": the repository does not exist, or this chat may not read it",
+        ),
+        (
+            "fatal: could not read Username for 'https://git.internal': terminal prompts disabled",
+            ": the repository does not exist, or this chat may not read it",
+        ),
+        (
+            "fatal: unable to access 'https://git.internal/o/n.git/': Could not resolve host: "
+            "git.internal",
+            "",
+        ),
+        ("", ""),
+    ],
+)
+def test_a_failed_fetch_never_quotes_git_to_the_owner(tmp_path: Path, monkeypatch, said, told):
+    def run(args, **_kwargs):
+        failed = args[0] == "fetch"
+        return subprocess.CompletedProcess(args, int(failed), "", said if failed else "")
+
+    monkeypatch.setattr(source_preparation, "_run_git", run)
+
+    with pytest.raises(RepositoryNotFetched) as raised:
+        prepare_worktree(workdir=str(tmp_path), repo="o/n", base_sha="", remote_base="https://x")
+
+    assert str(raised.value) == f"could not fetch o/n@HEAD{told}"
+    assert str(raised.value.__cause__) == (said or "no output")
+
+
+def test_a_failed_fetchs_cause_holds_no_clone_credential(tmp_path: Path, monkeypatch):
+    token = "ghs_0123456789abcdef"
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+
+    def run(args, **_kwargs):
+        failed = args[0] == "fetch"
+        said = f"fatal: https://x-access-token:{token}@git.internal, header {basic}"
+        return subprocess.CompletedProcess(args, int(failed), "", said if failed else "")
+
+    monkeypatch.setattr(source_preparation, "_run_git", run)
+
+    with pytest.raises(RepositoryNotFetched) as raised:
+        prepare_worktree(
+            workdir=str(tmp_path),
+            repo="o/n",
+            base_sha="",
+            clone_token=token,
+            remote_base="https://git.internal",
+        )
+
+    cause = str(raised.value.__cause__)
+    assert cause.startswith("fatal: https://x-access-token:[secret:clone_token]@git.internal")
+    assert token not in cause and basic not in cause
 
 
 def _origin_holding(tmp_path: Path, name: str, content: bytes) -> tuple[str, str]:
@@ -456,9 +519,9 @@ def test_a_missing_follow_up_base_ships_only_what_it_adds_to_a_held_parent(
 
     monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_: base)
     monkeypatch.setattr(source_preparation, "_sandbox_has_commit", has_commit)
-    job = SimpleNamespace(repo=repo, base_sha=head, clone_token=None)
+    request = SourceRequest(repo=repo, base_sha=head, thread_id="thread")
 
-    resolved = _import_retained_base(job=job, manager=Manager(), spec=None, backend=None)
+    resolved = import_retained_base(request=request, manager=Manager(), spec=None, backend=None)
 
     assert resolved == imported["commit"] == head
     assert probed == [first]
@@ -565,9 +628,7 @@ class _ProbeEnds:
         pytest.param("exec sleep 30", id="time-limit"),
         pytest.param("head -c 100000 /dev/zero", id="size-limit"),
         pytest.param("echo 'Error response from daemon' >&2; exit 1", id="docker-refused"),
-        pytest.param("exit 126", id="docker-could-not-run-it"),
         pytest.param("exit 127", id="no-git"),
-        pytest.param("exit 137", id="killed-in-the-container"),
         pytest.param("kill -9 $$", id="client-killed"),
     ],
 )

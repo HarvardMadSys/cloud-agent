@@ -58,6 +58,7 @@ from cloud_agent.mcp.net_policy import (
     protected_policy,
     validate_endpoint,
 )
+from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import pinned_transport
 from cloud_agent_shared.model_connections import (
     ANTHROPIC_MESSAGES,
@@ -196,8 +197,10 @@ async def guard_base_url(
     policy = protected_policy()
     try:
         endpoint = validate_endpoint(base_url, policy)
-    except EndpointRejected:
-        raise CheckStop("blocked_address") from None
+    except EndpointRejected as exc:
+        # A host that is no valid name is a mistyped address, not a refused one.
+        category = "unreachable" if exc.kind == "unreachable" else "blocked_address"
+        raise CheckStop(category) from None
     try:
         addresses = list(await (resolve or _system_resolve)(endpoint.host, endpoint.port))
     except (OSError, TimeoutError):
@@ -221,7 +224,7 @@ def _client(
     transport: httpx.AsyncBaseTransport | None, *, secret: bool = True
 ) -> httpx.AsyncClient:
     return httpx.AsyncClient(
-        transport=transport or pinned_transport(),
+        transport=transport or pinned_transport(verify=shared_tls_context()),
         follow_redirects=False,
         trust_env=False,
         timeout=httpx.Timeout(_READ_TIMEOUT_S, connect=_CONNECT_TIMEOUT_S),
@@ -302,8 +305,8 @@ class _Pace:
     A rate limit any check meets slows them all, so the others do not each run into it.
     """
 
-    def __init__(self, models_at_once: int = VERIFY_CONCURRENCY) -> None:
-        self.models_at_once = models_at_once
+    def __init__(self) -> None:
+        self.models_at_once = VERIFY_CONCURRENCY
         self._running = 0
         self._turn = asyncio.Condition()
         #: When the save may send again, on ``_now``'s clock; past is now.
@@ -721,8 +724,6 @@ async def verify_model(
     base_url: str,
     api_key: str,
     model: str,
-    resolve: Callable[[str, int], Awaitable[Iterable[str]]] | None = None,
-    transport: httpx.AsyncBaseTransport | None = None,
     pace: _Pace | None = None,
 ) -> dict[str, Any]:
     """Which native APIs ``model`` streams a tool round trip on, as stored per model."""
@@ -734,8 +735,6 @@ async def verify_model(
                 api_key=api_key,
                 protocol=protocol,
                 model=model,
-                resolve=resolve,
-                transport=transport,
                 pace=pace,
             )
             for protocol in PROTOCOLS

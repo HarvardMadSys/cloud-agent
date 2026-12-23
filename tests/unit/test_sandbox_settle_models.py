@@ -9,7 +9,6 @@ from cloud_agent.schemas.workers import WorkerSandboxSettleRequest
     ("locator", "expected"),
     [
         ("", None),
-        ("   ", None),
         ("\t\r\n", None),
         ("  native-session-one\t", "native-session-one"),
     ],

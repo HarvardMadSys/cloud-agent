@@ -155,6 +155,13 @@ def _separator(command: str, index: int) -> tuple[str, int] | None:
     return char, index + 1
 
 
+def _starts_comment(command: str, index: int) -> bool:
+    """Whether the ``#`` at ``index`` starts a word; a first line's ``#!`` names a program."""
+    if index == 0:
+        return not command.startswith("#!")
+    return command[index - 1] in " \t\r\n&|;()"
+
+
 def _tokenize(command: str) -> list[_Token]:
     """Split a command into words and separators; a quoted word keeps its literal text."""
     tokens: list[_Token] = []
@@ -179,6 +186,10 @@ def _tokenize(command: str) -> list[_Token]:
                 continue
             word.append(command[index + 1])
             index += 2
+            continue
+        if char == "#" and not word and _starts_comment(command, index):
+            end = command.find("\n", index)
+            index = length if end < 0 else end
             continue
         if char in {" ", "\t", "\r"}:
             flush()

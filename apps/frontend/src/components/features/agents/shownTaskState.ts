@@ -8,6 +8,7 @@ import type {
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { ShownTask } from '@/lib/api/shownTasks';
 import { overlayPushed } from './agentPush';
+import { isActiveJobState } from './conversationJob';
 import type { HeldThreadLog } from './conversation/threadHistory';
 import { isForbidden, isMissing } from './readFailures';
 import type { LoadedTurn } from './useAgentJob';
@@ -70,7 +71,12 @@ function startFrom(shown: ShownTask | undefined, jobId: string, reads: AgentRead
     // The log is whole, so every turn is drawn from its events and none from its stored previews.
     loaded: { jobId: job.id, reads, cursor: own.at(-1)?.id ?? 0, ended },
     prompts: new Map(prompts),
-    git: gitMetadata && { jobId: job.id, threadId: job.thread_id, value: gitMetadata },
+    git: gitMetadata && {
+      jobId: job.id,
+      threadId: job.thread_id,
+      value: gitMetadata,
+      live: isActiveJobState(job.state),
+    },
     standing: 'kept',
   };
 }
@@ -133,14 +139,19 @@ interface TaskOnScreen {
 
 /** With `keep`, keeps the task on screen in the owner's scope when the page leaves it. */
 export function useKeepShownTask(keep: boolean, loaded: LoadedTask, shown: TaskOnScreen): void {
-  const latest = useRef<{ reads: AgentReadScope; task: ShownTask | null } | null>(null);
+  const latest = useRef<{
+    reads: AgentReadScope;
+    task: ShownTask | null;
+    unread: boolean;
+  } | null>(null);
   useEffect(() => {
-    latest.current = keep ? { reads: loaded.reads, task: keepable(loaded, shown) } : null;
+    const unread = shown.standing === 'kept';
+    latest.current = keep ? { reads: loaded.reads, task: keepable(loaded, shown), unread } : null;
   });
   useEffect(
     () => () => {
       const left = latest.current;
-      if (left?.task) left.reads.shownTasks.keep(left.task);
+      if (left?.task) left.reads.shownTasks.keep(left.task, { unread: left.unread });
     },
     [],
   );

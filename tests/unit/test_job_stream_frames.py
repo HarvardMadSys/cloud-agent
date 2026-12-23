@@ -113,8 +113,8 @@ class _Pages:
     def __init__(self, *pages: tuple[list[dict[str, Any]], JobStreamState]) -> None:
         self.pages = list(pages)
 
-    async def get_job(self, job_id: str) -> dict[str, Any]:
-        return {"id": job_id, "user_id": OWNER, "deleted_at": None}
+    async def owns_job(self, *, job_id: str, user_id: str) -> bool:
+        return user_id == OWNER
 
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int

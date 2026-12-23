@@ -1,7 +1,8 @@
 r"""Parameters and bodies Postgres cannot take, refused with a 422 before any route runs.
 
-Postgres refuses NUL in ``text`` and asyncpg an integer beyond ``bigint`` or half a
-surrogate pair, which would otherwise be a 500 from whichever query met it first.
+Postgres refuses NUL in ``text`` and a number that is not finite in ``jsonb``, and asyncpg an
+integer beyond ``bigint`` or half a surrogate pair, which would otherwise be a 500 from whichever
+query met it first. JSON as Python reads it holds such numbers: ``NaN``, and ``1e999`` as infinity.
 
 A JSON body is checked only when a person wrote it, and held to
 ``MAX_PERSON_BODY_ENTRIES`` keys and items, since everything after this check takes time
@@ -12,6 +13,7 @@ loses it: its models replace those characters (``cloud_agent_shared.storable_tex
 from __future__ import annotations
 
 import email.message
+import math
 import re
 from functools import cache
 from typing import TYPE_CHECKING, Annotated, Any, get_args
@@ -120,6 +122,15 @@ def _holds_surrogate(loc: tuple[str | int, ...], value: str) -> dict[str, Any]:
     }
 
 
+def _not_finite(loc: tuple[str | int, ...]) -> dict[str, Any]:
+    # Without the number, which a JSON answer cannot hold either.
+    return {
+        "type": "finite_number",
+        "loc": loc,
+        "msg": "Input should be a finite number",
+    }
+
+
 def _too_many_entries() -> dict[str, Any]:
     return {
         "type": "too_long",
@@ -159,13 +170,13 @@ class _TooManyEntries(Exception):
     """A JSON value holding more than ``MAX_PERSON_BODY_ENTRIES`` keys and list items."""
 
 
-def _strings(value: Any) -> Iterator[tuple[str, _Link]]:
-    """Every string in a JSON value, keys included, in the order it is written."""
+def _scalars(value: Any) -> Iterator[tuple[str | float, _Link]]:
+    """Every string, keys included, and float in a JSON value, in the order it is written."""
     pending: list[tuple[Any, _Link]] = [(value, None)]
     entries = 0
     while pending:
         item, at = pending.pop()
-        if isinstance(item, str):
+        if isinstance(item, (str, float)):
             yield item, at
         elif isinstance(item, dict):
             entries += len(item)
@@ -215,12 +226,15 @@ async def _body_refusal(request: Request, route: object) -> dict[str, Any] | Non
         # Not JSON after all, or nested too deep to read: left to FastAPI.
         return None
     try:
-        for text, at in _strings(body):
-            if "\x00" in text:
-                return _holds_nul(("body", *_location(at)), text)
+        for item, at in _scalars(body):
+            if isinstance(item, float):
+                if not math.isfinite(item):
+                    return _not_finite(("body", *_location(at)))
+            elif "\x00" in item:
+                return _holds_nul(("body", *_location(at)), item)
             # ``isascii`` is known without reading the string.
-            if not text.isascii() and _SURROGATE.search(text):
-                return _holds_surrogate(("body", *_location(at)), text)
+            elif not item.isascii() and _SURROGATE.search(item):
+                return _holds_surrogate(("body", *_location(at)), item)
     except _TooManyEntries:
         return _too_many_entries()
     return None

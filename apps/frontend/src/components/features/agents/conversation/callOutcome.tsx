@@ -1,13 +1,22 @@
 'use client';
 
-// How a recorded call ended, in words and as a mark. A received result is only received, so it is
-// never said to have succeeded.
+// How a recorded call ended, in words. A received result is only received, so it is never said to
+// have succeeded.
 
-import { useT } from '@/components/providers';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import type { ToolUseEvent } from '../types';
-import { OutcomeMark, type CallOutcome } from './activityIcons';
+
+/** How a call ended, as its record says; never derived from its name or output. */
+type CallOutcome =
+  | 'received'
+  | 'failed'
+  | 'skipped'
+  | 'waiting'
+  | 'stopped'
+  | 'cancelled'
+  | 'not_recorded'
+  | 'unknown';
 
 function callOutcome(event: ToolUseEvent): CallOutcome {
   const state = event.resultState;
@@ -39,26 +48,6 @@ export function toolResultLabel(event: ToolUseEvent, t: Translator): string {
 
 export function callFailed(event: ToolUseEvent): boolean {
   return callOutcome(event) === 'failed';
-}
-
-const SAID_OUTCOMES: ReadonlySet<CallOutcome> = new Set([
-  'failed',
-  'skipped',
-  'stopped',
-  'cancelled',
-  'unknown',
-]);
-
-export function CallOutcomeMark({ event }: { event: ToolUseEvent }) {
-  const t = useT();
-  const outcome = callOutcome(event);
-  return (
-    <OutcomeMark
-      outcome={outcome}
-      label={t(OUTCOME_LABELS[outcome])}
-      showLabel={SAID_OUTCOMES.has(outcome)}
-    />
-  );
 }
 
 /** A call's recorded duration, when it is a second or more. */

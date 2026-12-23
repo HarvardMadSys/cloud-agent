@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from cloud_agent.logging_utils import get_logger
 
 if TYPE_CHECKING:
     from cloud_agent.domain.execution import JobRow
+    from cloud_agent.domain.sandbox_group import ThreadSandboxRow
 
 logger = get_logger(__name__)
 
@@ -24,13 +25,12 @@ def load_json(value: Any) -> Any:
     return value
 
 
-def sandbox_row_to_dict(row: Any) -> dict[str, Any]:
-    """Decode the JSON members embedded in the shared sandbox read shape."""
+def sandbox_row_to_dict(row: Any) -> ThreadSandboxRow:
+    """Decode a ``THREAD_SANDBOX_SOURCE`` row's JSON columns: its peers and its checkpoint."""
     result = dict(row)
-    result["group_members"] = load_json(result.get("group_members")) or []
-    if "restore" in result:
-        result["restore"] = load_json(result["restore"])
-    return result
+    result["group_members"] = load_json(result["group_members"]) or []
+    result["restore"] = load_json(result["restore"])
+    return cast("ThreadSandboxRow", result)
 
 
 def thread_goal(row: Any) -> dict[str, Any] | None:
@@ -38,16 +38,19 @@ def thread_goal(row: Any) -> dict[str, Any] | None:
 
     Its own key, so the conversation's current objective is never confused with
     the snapshot a turn ran against. ``JOB_SELECT`` aliases the thread's
-    revision because the job has one of the same name; a goal-only read selects
-    the plain name.
+    goal id and revision because the job has its own; a goal-only read selects
+    the plain names.
     """
     if row.get("goal_objective") is None:
         return None
+    goal_id = row.get("thread_goal_id")
+    if goal_id is None:
+        goal_id = row.get("goal_id")
     revision = row.get("thread_goal_revision")
     if revision is None:
         revision = row.get("goal_revision")
     return {
-        "goal_id": row.get("goal_id"),
+        "goal_id": goal_id,
         "objective": row["goal_objective"],
         "state": row["goal_state"],
         "pause_reason": row.get("goal_pause_reason"),

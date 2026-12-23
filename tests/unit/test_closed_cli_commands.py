@@ -245,3 +245,33 @@ def test_the_factory_ends_them_in_the_members_own_slot(tmp_path, monkeypatch):
     factory.open(_spec(), _launch("athr_source", native_session_id=None, slot=2)).close()
 
     assert sent == [{"slot_id": 2, "user_uid": MEMBER_UID_BASE + 2, "user_gid": 10001}]
+
+
+def test_a_second_close_waits_until_the_commands_have_ended() -> None:
+    """The stop of a group archives the files once its own close returns, so nothing may write."""
+    ending, go_on = threading.Event(), threading.Event()
+    ended: list[str] = []
+
+    def end_left_commands() -> None:
+        ending.set()
+        assert go_on.wait(timeout=10)
+        ended.append("commands")
+
+    session = SimpleNamespace(leaves_commands=True, closed=False, close=lambda: None)
+    transport = ResidentTransport(
+        launch=_launch("athr_source", native_session_id="native-source", slot=_SLOT),
+        session=session,  # type: ignore[arg-type]
+        end_left_commands=end_left_commands,
+    )
+    first = threading.Thread(target=transport.close)
+    second = threading.Thread(target=lambda: (transport.close(), ended.append("second")))
+    first.start()
+    assert ending.wait(timeout=10)
+    second.start()
+    second.join(timeout=0.3)
+    assert second.is_alive()
+
+    go_on.set()
+    first.join(timeout=10)
+    second.join(timeout=10)
+    assert ended == ["commands", "second"]

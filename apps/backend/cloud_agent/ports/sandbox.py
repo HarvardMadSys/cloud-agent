@@ -24,6 +24,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import datetime
 
+    from cloud_agent.domain.sandbox_group import ThreadSandboxRow
+
 
 @dataclass(frozen=True, slots=True)
 class DeletionFailureDecision:
@@ -99,15 +101,23 @@ class SandboxRepository(Protocol):
         deletes it at once without any host; until then it answers
         ``host_present``, and ``claimed`` when a host is claiming one of its
         turns to restore it. Its ``container_id`` may be ``None``; any other
-        deletion without one answers ``no_container``. Other results:
+        deletion without one answers ``no_container``.
+
+        ``discard`` also takes over a pending request whose archive is not stored yet, and
+        answers ``archiving`` while a worker has that request. A request for an archive answers
+        ``discarding`` while a discard is under way. Other results:
         ``accepted``, ``not_found``, ``stale``, ``busy`` and ``not_stopped``.
         """
         ...
 
     async def claim_due_admin_sandbox_deletion(
-        self, *, ttl_seconds: float
+        self, *, ttl_seconds: float, packing: bool | None = None
     ) -> dict[str, Any] | None:
-        """Lease one pending or archive-verified deletion, within its persisted retry budget."""
+        """Lease one pending or archive-verified deletion, within its persisted retry budget.
+
+        ``packing`` leases only one whose sandbox its host has yet to pack and send, which may take
+        hours, or only one that needs neither.
+        """
         ...
 
     async def update_admin_sandbox_deletion_attempt_stage(
@@ -125,14 +135,12 @@ class SandboxRepository(Protocol):
         self,
         *,
         correlation_id: str,
-        outcome: str,
-        failure_code: str | None = None,
-        sandbox_manager_status: int | None = None,
-        retry_class: str | None = None,
-        retry_scheduled: bool | None = None,
-        cleanup_outcome: str = "not_required",
+        failure_code: str,
+        sandbox_manager_status: int | None,
+        retry_class: str,
+        cleanup_outcome: str,
     ) -> bool:
-        """Persist one attempt's sanitized result after its business decision."""
+        """Settle an attempt whose claim was lost as ``lease_expired``, with sanitized details."""
         ...
 
     async def record_admin_sandbox_archive(
@@ -147,8 +155,12 @@ class SandboxRepository(Protocol):
         sha256: str,
         size_bytes: int,
         archive_version_id: str | None = None,
+        composite_sha256: str | None = None,
     ) -> bool:
-        """Checkpoint an independently verified S3 receipt under the live worker lease."""
+        """Checkpoint an independently verified S3 receipt under the live worker lease.
+
+        ``composite_sha256`` is S3's checksum of an archive stored in parts.
+        """
         ...
 
     async def complete_admin_sandbox_deletion(
@@ -386,7 +398,7 @@ class SandboxRepository(Protocol):
         disk_limit_mib: int = DEFAULT_SANDBOX_DISK_MIB,
         stop_timeout_seconds: int = DEFAULT_SANDBOX_STOP_TIMEOUT_S,
         fork_helper_version: str | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Reserve/start one thread's durable sandbox under its attempt fence.
 
         Unlike HOT residency this mapping is never taken over by another host:
@@ -414,7 +426,7 @@ class SandboxRepository(Protocol):
         activation_generation: int,
         container_id: str,
         context_status: str,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Confirm Docker start under both attempt and sandbox generations."""
         ...
 
@@ -485,7 +497,7 @@ class SandboxRepository(Protocol):
         native_session_id: str | None,
         idle_timeout_seconds: float,
         base_sha: str | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Close one turn boundary and arm deactivation without deleting state."""
         ...
 
@@ -615,10 +627,10 @@ class SandboxRepository(Protocol):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Release a failed shared-member activation without replaying it."""
         ...
 
-    async def thread_sandbox(self, *, thread_id: str) -> dict[str, Any] | None:
+    async def thread_sandbox(self, *, thread_id: str) -> ThreadSandboxRow | None:
         """Return the durable local sandbox mapping, including STOPPED/LOST."""
         ...

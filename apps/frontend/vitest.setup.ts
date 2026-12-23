@@ -15,12 +15,22 @@ vi.mock('@/lib/api/accountLookup', () => ({
   lookupAccounts: vi.fn(async () => ({ accounts: [] })),
 }));
 // Tests see host ids, not names, and turns that start, unless they say otherwise.
-vi.mock('@/lib/api/serverNames', () => ({
-  getServerNames: vi.fn(async () => new Map()),
+vi.mock('@/lib/api/compute', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./src/lib/api/compute')>()),
+  getComputeServers: vi.fn(async () => ({
+    allocations: [],
+    hosts: [],
+    active_host: null,
+    observed_at: '',
+  })),
 }));
 
 vi.mock('@/lib/api/queueStatus', () => ({
-  getQueueStatus: vi.fn(async () => ({ stalled: null, at_running_turn_cap: false })),
+  getQueueStatus: vi.fn(async () => ({
+    stalled: null,
+    at_running_turn_cap: false,
+    waits_for_disk_space: false,
+  })),
   getAdminQueueStatus: vi.fn(async () => ({ alarm: '', queue: {}, checked_at: '' })),
 }));
 

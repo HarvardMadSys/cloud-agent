@@ -2,7 +2,6 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import {
-  getDatabaseTables,
   queryDatabase,
   type DatabaseFilter,
   type DatabaseFilterOperator,
@@ -17,7 +16,10 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
+import { useAdminView } from '../adminKept';
+import { databaseTables } from '../reads/database';
 import { FINE_PRINT, PAGE_STACK } from '../console';
+import { useAdminRead } from '../measurements/useAdminRead';
 import { Below, Outlined } from '../outlines';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
@@ -127,11 +129,10 @@ export function DatabaseExplorer({
   /** What the page shows under the explorer, drawn once the explorer has its height. */
   children?: ReactNode;
 }) {
-  const [tables, setTables] = useState<DatabaseTable[]>([]);
-  const [tableName, setTableName] = useState('');
-  const [loadingTables, setLoadingTables] = useState(true);
-  const [tablesError, setTablesError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const read = useAdminRead(useAdminView(databaseTables), reload, onDenied);
+  const tables = read.data?.tables ?? [];
+  const [chosen, setChosen] = useState('');
   const [filters, setFilters] = useState<DatabaseFilter[]>([]);
   const [orderBy, setOrderBy] = useState('');
   const [direction, setDirection] = useState<'asc' | 'desc'>('asc');
@@ -142,28 +143,8 @@ export function DatabaseExplorer({
   const [appliedQuery, setAppliedQuery] = useState<DatabaseQuery | null>(null);
   const request = useRef<AbortController | null>(null);
   const lastQuery = useRef<DatabaseQuery | null>(null);
-  const table = tables.find((candidate) => candidate.name === tableName);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoadingTables(true);
-    setTablesError(null);
-    void getDatabaseTables(controller.signal)
-      .then((next) => {
-        if (controller.signal.aborted) return;
-        setTables(next.tables);
-        setTableName(next.tables[0]?.name ?? '');
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        if (accessDenied(cause)) onDenied();
-        else setTablesError(getErrorMessage(cause));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoadingTables(false);
-      });
-    return () => controller.abort();
-  }, [onDenied, reload]);
+  const table: DatabaseTable | undefined =
+    tables.find((candidate) => candidate.name === chosen) ?? tables[0];
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -238,8 +219,9 @@ export function DatabaseExplorer({
 
   return (
     <Explorer
-      loading={loadingTables}
-      error={tablesError}
+      loading={read.loading && !read.data}
+      error={read.error}
+      stale={read.stale}
       none={tables.length === 0}
       onRetry={() => setReload((n) => n + 1)}
       below={children}
@@ -258,10 +240,10 @@ export function DatabaseExplorer({
                 <span className={ROW_NAME}>Table</span>
                 <Select
                   className={`${INPUT} font-mono`}
-                  value={tableName}
+                  value={table.name}
                   onValueChange={(next) => {
                     clearResult();
-                    setTableName(next);
+                    setChosen(next);
                     setFilters([]);
                     setOrderBy('');
                     setDirection('asc');
@@ -417,6 +399,7 @@ export function DatabaseExplorer({
 function Explorer({
   loading,
   error,
+  stale,
   none,
   onRetry,
   below,
@@ -424,6 +407,8 @@ function Explorer({
 }: {
   loading: boolean;
   error: string | null;
+  /** Whether the tables are ones from before the read that failed. */
+  stale: boolean;
   none: boolean;
   onRetry: () => void;
   below: ReactNode;
@@ -442,7 +427,7 @@ function Explorer({
         {error && (
           <RetryNotice
             className="text-sm"
-            message={error}
+            message={stale ? `${error} The tables below are from the previous read.` : error}
             label="Retry loading tables"
             onRetry={onRetry}
           />

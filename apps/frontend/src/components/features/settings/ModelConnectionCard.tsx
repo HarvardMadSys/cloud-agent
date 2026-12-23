@@ -1,6 +1,7 @@
 'use client';
 
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { DisclosingSlot } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useState, type Ref } from 'react';
 import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
@@ -446,15 +447,17 @@ export function ModelConnectionCard({
         isNew={isNew}
       />
       <AddError failure={addError} />
-      {confirm ? (
-        <Confirmation
-          kind={confirm}
-          name={connection.name}
-          busy={busy}
-          onConfirm={() => void run(confirmAction)}
-          onCancel={cancel}
-        />
-      ) : null}
+      <DisclosingSlot>
+        {confirm ? (
+          <Confirmation
+            kind={confirm}
+            name={connection.name}
+            busy={busy}
+            onConfirm={() => void run(confirmAction)}
+            onCancel={cancel}
+          />
+        ) : null}
+      </DisclosingSlot>
       <CardSays status={refreshing ? 'connections.refreshingEfforts' : said} error={error} />
     </article>
   );

@@ -141,7 +141,6 @@ export function offers(modelRuntimes: Record<string, string[]>) {
 
 export function agentConfig(fields: Record<string, unknown>) {
   return {
-    environment_limits: {},
     skill_limits: {
       max_selected: 16,
       max_selection_bytes: 128 * 1024,

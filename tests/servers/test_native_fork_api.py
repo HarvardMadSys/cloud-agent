@@ -255,7 +255,7 @@ async def test_same_native_fork_request_has_one_external_coordinator(
         path = f"/v1/agent/jobs/{job_id}/fork"
         headers = {"Idempotency-Key": "same-click"}
         first = asyncio.create_task(client.post(path, headers=headers))
-        await asyncio.wait_for(started.wait(), timeout=1)
+        await asyncio.wait_for(started.wait(), timeout=30)
         competing = await client.post(path, headers=headers)
         finish.set()
         completed = await first

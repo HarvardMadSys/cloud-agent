@@ -148,7 +148,6 @@ class GuestProcess:
     started_guest_mono_ns: int
     exited_guest_mono_ns: int | None
     started_host_mono: float
-    exited_host_mono: float | None
     exit_code: int | None
     observed_fork: bool
     observed_exec: bool
@@ -701,9 +700,6 @@ def _finish_process(item: _MutableProcess, cursor: GuestObserverCursor) -> Guest
         started_guest_mono_ns=item.started_ns,
         exited_guest_mono_ns=item.exited_ns,
         started_host_mono=(item.started_ns + offset) / 1_000_000_000,
-        exited_host_mono=(
-            None if item.exited_ns is None else (item.exited_ns + offset) / 1_000_000_000
-        ),
         exit_code=item.exit_code,
         observed_fork=item.observed_fork,
         observed_exec=item.observed_exec,

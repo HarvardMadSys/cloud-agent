@@ -779,9 +779,14 @@ def test_the_managers_shutdown_closes_every_census_channel_after_the_supervisor(
 
     monkeypatch.setattr(manager, "close_census_channels", closed_channels)
     context = SimpleNamespace(
+        deletion_backup=SimpleNamespace(
+            end_transfers=lambda: events.append("deletion_backup.end_transfers")
+        ),
         endpoint_calls=SimpleNamespace(seal_and_wait=sealed),
         command_pool=SimpleNamespace(shutdown=lambda wait: None),
         archive_pool=SimpleNamespace(shutdown=lambda wait: None),
+        preparation_pool=SimpleNamespace(shutdown=lambda wait: None),
+        stop_pool=SimpleNamespace(shutdown=lambda wait: None),
         incidents=SimpleNamespace(close=lambda: None),
         supervisor_start=SimpleNamespace(ready=True),
         supervisor=SimpleNamespace(
@@ -793,7 +798,6 @@ def test_the_managers_shutdown_closes_every_census_channel_after_the_supervisor(
 
     asyncio.run(
         sandbox_manager._shut_down(
-            SimpleNamespace(state=SimpleNamespace()),  # type: ignore[arg-type]
             context,  # type: ignore[arg-type]
             archive_started=False,
             terminals_started=False,
@@ -801,7 +805,13 @@ def test_the_managers_shutdown_closes_every_census_channel_after_the_supervisor(
         )
     )
 
-    assert events == ["endpoint_calls.seal", "supervisor.close", "census_channels.close"]
+    # A deletion's export or upload may take hours, and would hold the calls open for as long.
+    assert events == [
+        "deletion_backup.end_transfers",
+        "endpoint_calls.seal",
+        "supervisor.close",
+        "census_channels.close",
+    ]
     assert len(starts.processes) == 2
     assert all(process.returncode is not None for process in starts.processes)
     with pytest.raises(SandboxError, match="no member window"):

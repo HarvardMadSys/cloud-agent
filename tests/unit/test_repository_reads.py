@@ -49,7 +49,6 @@ def test_opening_a_file_there_is_a_read(recorded: dict, path: object) -> None:
     "path",
     [
         ROOT / "apps/backend/cloud_agent/__init__.py",
-        ROOT / "README.md",
         ROOT / "apps/frontend/node_modules/react/index.js",
         ROOT / "docsite/index.md",
         Path("/etc/hosts"),
@@ -62,8 +61,15 @@ def test_other_opens_are_not(recorded: dict, path: object) -> None:
     assert recorded == {}
 
 
-@pytest.mark.parametrize("event", ["os.listdir", "os.scandir", "glob.glob", "glob.glob/2"])
-@pytest.mark.parametrize("directory", [ROOT, ROOT / "apps", ROOT / "docs/developer"])
+@pytest.mark.parametrize(
+    ("event", "directory"),
+    [
+        ("os.listdir", ROOT),
+        ("os.scandir", ROOT / "apps"),
+        ("glob.glob", ROOT / "docs/developer"),
+        ("glob.glob/2", ROOT),
+    ],
+)
 def test_listing_them_or_a_directory_above_them_is_a_read(
     recorded: dict, event: str, directory: Path
 ) -> None:

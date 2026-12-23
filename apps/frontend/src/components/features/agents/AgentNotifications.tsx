@@ -9,6 +9,7 @@ import {
   type AgentNotificationJobApi,
   type AgentNotificationStateApi,
 } from '@/lib/api/agents';
+import { promptTitle } from '@/lib/cutText';
 import { useQuestionReads } from './AgentReadProvider';
 import {
   type AccountLink,
@@ -56,11 +57,7 @@ const receiptStorageKey = (userId: string) =>
 type WatchedJob = AgentJobApi | AgentNotificationJobApi;
 
 function fallbackTitle(job: WatchedJob): string {
-  return (
-    job.title ||
-    job.repo ||
-    ('task_prompt' in job ? job.task_prompt.split('\n')[0].slice(0, 80) : '')
-  );
+  return job.title || job.repo || ('task_prompt' in job ? promptTitle(job.task_prompt) : '');
 }
 
 /** A turn that can be waiting on its owner's answer. */

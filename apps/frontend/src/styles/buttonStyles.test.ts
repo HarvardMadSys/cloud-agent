@@ -26,7 +26,7 @@ const NOT_BUTTONS: Record<string, string[]> = {
     "'bg-gray-900 dark:bg-gray-100 font-medium text-white dark:text-gray-900'",
   ],
   // Tooltips.
-  'components/features/settings/ContextActivityHeatmap.tsx': ['pointer-events-none fixed'],
+  'components/features/usage/ContextActivityHeatmap.tsx': ['pointer-events-none fixed'],
   'components/ui/Tooltip.tsx': ['fixed left-0 top-0'],
 };
 
