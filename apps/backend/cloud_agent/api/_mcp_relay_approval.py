@@ -204,6 +204,7 @@ async def wait_for_approval(  # noqa: PLR0912 complexity baseline, #771
                         store,
                         attempt_id=attempt_id,
                         lease_generation=int(fence["lease_generation"] or 0),
+                        load_snapshot=False,
                     )
                 except HTTPException:
                     break

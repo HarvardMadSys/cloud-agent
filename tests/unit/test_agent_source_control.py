@@ -373,6 +373,41 @@ async def test_gitlab_pkce_exchange_identity_projects_refresh_and_revoke() -> No
 
 
 @pytest.mark.asyncio
+async def test_gitlab_project_pages_share_one_client_that_returns_no_cookie(monkeypatch) -> None:
+    pages: list[tuple[str, str | None]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        page = request.url.params["page"]
+        pages.append((page, request.headers.get("cookie")))
+        count = 100 if page != "3" else 1
+        return httpx.Response(
+            200,
+            headers={"set-cookie": "_gitlab_session=someone; Path=/"},
+            json=[
+                {"id": int(page) * 1000 + n, "path_with_namespace": f"o/{n}"} for n in range(count)
+            ],
+        )
+
+    client = GitLabOAuthClient(
+        GitLabOAuthConfig("client", "secret", "https://example.com/callback"),
+        cipher=SourceControlCipher("server-secret"),
+        transport=httpx.MockTransport(answer),
+    )
+    built: list[httpx.AsyncClient] = []
+    build = client._client
+
+    def counted(**options: float | None) -> httpx.AsyncClient:
+        built.append(build(**options))
+        return built[-1]
+
+    monkeypatch.setattr(client, "_client", counted)
+
+    assert len(await client.list_projects("token")) == 201
+    assert pages == [("1", None), ("2", None), ("3", None)]
+    assert len(built) == 1 and built[0].is_closed
+
+
+@pytest.mark.asyncio
 async def test_gitlab_network_failures_are_safe_integration_errors() -> None:
     """A provider outage must not escape as an unhandled HTTP client exception."""
 

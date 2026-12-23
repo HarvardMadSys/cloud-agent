@@ -36,9 +36,7 @@ class _Store(AllCapabilities):
     async def sweep_queued_follow_ups(self) -> None:
         return None
 
-    async def claim_wakeups(
-        self, *, thread_id: str | None = None, max_queued_turns_per_user: int = 0
-    ) -> list[object]:
+    async def claim_wakeups(self, **_options: object) -> list[object]:
         return []
 
     async def sweep_goal_scheduling(

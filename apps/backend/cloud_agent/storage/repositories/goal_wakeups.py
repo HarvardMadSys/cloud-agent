@@ -15,6 +15,7 @@ from cloud_agent.ports.goal_wakeups import GoalWakeupRepository
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+    from datetime import datetime
 
     import asyncpg
 
@@ -25,9 +26,6 @@ _WAKEUP_COLUMNS = (
     "not_before, created_at, updated_at"
 )
 
-
-#: How many wakeups one claim takes.
-_CLAIM_BATCH = 8
 
 _CLAIM_SQL = f"""
 UPDATE agent_goal_wakeups
@@ -40,6 +38,7 @@ WHERE id IN (
       AND not_before <= NOW()
       AND (lease_expires_at IS NULL OR lease_expires_at < clock_timestamp())
       AND ($4::text IS NULL OR thread_id = $4)
+      AND ($5::timestamptz IS NULL OR updated_at <= $5)
     ORDER BY created_at
     LIMIT $3
     FOR UPDATE SKIP LOCKED
@@ -61,6 +60,7 @@ WITH due AS (
       AND w.waiting_job_id IS NULL
       AND w.not_before <= NOW()
       AND (w.lease_expires_at IS NULL OR w.lease_expires_at < clock_timestamp())
+      AND ($5::timestamptz IS NULL OR w.updated_at <= $5)
 ), queued AS (
     SELECT user_id, count(*) AS turns FROM agent_jobs WHERE state = 'queued' GROUP BY user_id
 ), taken AS MATERIALIZED (
@@ -73,6 +73,7 @@ WITH due AS (
       AND w.waiting_job_id IS NULL
       AND w.not_before <= NOW()
       AND (w.lease_expires_at IS NULL OR w.lease_expires_at < clock_timestamp())
+      AND ($5::timestamptz IS NULL OR w.updated_at <= $5)
     ORDER BY w.not_before, w.created_at
     LIMIT $3
     FOR UPDATE OF w SKIP LOCKED
@@ -132,13 +133,17 @@ class PostgresGoalWakeupRepository(GoalWakeupRepository):
         *,
         thread_id: str | None = None,
         max_queued_turns_per_user: int = 0,
+        limit: int = 8,
+        unchanged_since: datetime | None = None,
     ) -> list[dict[str, Any]]:
-        lease = (uuid.uuid4().hex, 120.0, _CLAIM_BATCH)
+        lease = (uuid.uuid4().hex, 120.0, limit)
         async with self._pool.acquire() as conn:
             if max_queued_turns_per_user > 0 and thread_id is None:
-                rows = await conn.fetch(_CLAIM_WITHIN_LIMIT_SQL, *lease, max_queued_turns_per_user)
+                rows = await conn.fetch(
+                    _CLAIM_WITHIN_LIMIT_SQL, *lease, max_queued_turns_per_user, unchanged_since
+                )
             else:
-                rows = await conn.fetch(_CLAIM_SQL, *lease, thread_id)
+                rows = await conn.fetch(_CLAIM_SQL, *lease, thread_id, unchanged_since)
         return [dict(row) for row in rows]
 
     @override

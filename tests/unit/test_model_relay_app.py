@@ -72,6 +72,14 @@ async def test_the_relay_holds_every_running_turn_s_answer_open_at_once():
         assert await provider.open_connections(at_most=20) == 20
 
 
+async def test_a_request_reuses_its_connection_beside_many_held_answers():
+    """More answers streaming than idle connections kept: each request dialled again."""
+    check_addresses("provider.test", ["127.0.0.1"], EgressPolicy(allow_private=True))
+    async with HeldUpstream() as provider, model_relay.relay_client() as client:
+        url = f"http://provider.test:{provider.port}/v1/chat/completions"
+        assert await provider.dialled_while_holding(client, url, held=25, calls=10) == 1
+
+
 async def test_the_listener_contains_only_the_relay(monkeypatch):
     @contextlib.asynccontextmanager
     async def nothing(app, **kwargs):

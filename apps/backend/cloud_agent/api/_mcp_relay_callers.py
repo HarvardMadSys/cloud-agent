@@ -162,8 +162,12 @@ async def resolve_binding(
     store: McpRelayStorage,
     *,
     refresh_credentials: bool = True,
+    load_snapshot: bool = True,
 ) -> Authorized:
-    """Resolve one binding alias into the server this job may reach."""
+    """Resolve one binding alias into the server this job may reach.
+
+    ``load_snapshot`` reads what the server offers; without it ``snapshot`` is ``None``.
+    """
     job_id = identity["job_id"]
     matching = [item for item in identity.get("mcp_bindings") or [] if item.get("alias") == alias]
     if len(matching) > 1:
@@ -244,7 +248,7 @@ async def resolve_binding(
             f"The {alias!r} MCP connection needs to be reconnected.",
         ) from exc
 
-    resolved = await resolve_connection(store.mcp, row=connection_row)
+    resolved = await resolve_connection(store.mcp, row=connection_row, load_snapshot=load_snapshot)
     if not resolved.usable:
         # Every method, not just ``tools/call``: ``initialize`` and ``tools/list``
         # must not be forwarded to a server its owner disconnected either.
@@ -282,8 +286,12 @@ async def resolve_live_binding(
     *,
     attempt_id: int | None,
     lease_generation: int,
+    load_snapshot: bool = True,
 ) -> Authorized:
-    """Refresh only the selected connection, then recheck its live authority."""
+    """Refresh only the selected connection, then recheck its live authority.
+
+    ``load_snapshot`` is about the connection returned: the one it is compared with needs none.
+    """
     if attempt_id is None:
         raise typed_error(401, "permission_error", "This MCP session is no longer authorized.")
     captured = {
@@ -291,9 +299,17 @@ async def resolve_live_binding(
         "attempt_id": attempt_id,
         "lease_generation": lease_generation,
     }
-    previous = await resolve_binding(await recheck_fence(captured, store), alias, store)
+    previous = await resolve_binding(
+        await recheck_fence(captured, store), alias, store, load_snapshot=False
+    )
     current_identity = await recheck_fence(captured, store)
-    current = await resolve_binding(current_identity, alias, store, refresh_credentials=False)
+    current = await resolve_binding(
+        current_identity,
+        alias,
+        store,
+        refresh_credentials=False,
+        load_snapshot=load_snapshot,
+    )
     _require_same_authority(previous, current)
     return current
 

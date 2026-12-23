@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.observe.parallel_window_census import take_censuses
@@ -21,9 +22,20 @@ if TYPE_CHECKING:
     from cloud_agent_host.observe.parallel_window_census import DueCensus
     from cloud_agent_host.supervisor.shared_session_state import (
         SharedSessionState,
+        _Group,
+        _Member,
     )
 
 logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
+
+#: How many windows build a checkpoint at once: each may read its guest's journal with an exec.
+MAX_PARALLEL_CHECKPOINTS = 8
+
+
+def _checkpoint_pool() -> ThreadPoolExecutor:
+    return ThreadPoolExecutor(
+        max_workers=MAX_PARALLEL_CHECKPOINTS, thread_name_prefix="shared-member-window-checkpoint"
+    )
 
 
 class WindowSampler:
@@ -32,6 +44,12 @@ class WindowSampler:
     def __init__(self, state: SharedSessionState) -> None:
         self._state = state
         self._manager = state.manager
+        self._checkpoints = _checkpoint_pool()
+
+    def quiesce(self) -> None:
+        """Finish the checkpoints under way; the thread that samples must have ended."""
+        pool, self._checkpoints = self._checkpoints, _checkpoint_pool()
+        pool.shutdown()
 
     def sample_open_windows(self) -> int:
         """Take one census for every member window that is due, then report due checkpoints.
@@ -39,7 +57,8 @@ class WindowSampler:
         The clock is the sampler thread's, not the turn's event stream: a turn
         silent in one long tool call must still be measured and reported. A
         failed census is not retried, since a late one no longer describes its
-        moment. Returns how many windows were sampled.
+        moment. The checkpoints are built on threads of their own: a guest that does not
+        answer must not delay another's census. Returns how many windows were sampled.
         """
         now = time.monotonic()
         due: dict[str, builtins.list[DueCensus]] = {}
@@ -79,23 +98,38 @@ class WindowSampler:
             return pending
 
     def _report_due_checkpoints(self) -> None:
-        """Park a checkpoint on every window whose interval has elapsed."""
+        """Start a checkpoint of every window whose interval has elapsed and that builds none."""
         with self._state.lock:
-            due = [
-                (member, window, group.spec, member.observer_cursor, report_seq)
+            members = [
+                (group, member)
                 for group in self._state.groups.values()
                 for member in group.members.values()
-                if (window := member.window) is not None
-                and member.lease_token is not None
-                and (report_seq := window.checkpoint_seq()) is not None
             ]
-        for member, window, spec, cursor, report_seq in due:
+        for group, member in members:
             with self._state.lock:
-                if member.window is not window:
-                    continue  # Its turn ended, and the final report reads the journal.
-            self._report_checkpoint(window, spec, cursor, report_seq)
+                window = member.window
+                if window is None or window.checkpoint_running or member.lease_token is None:
+                    continue
+                if (report_seq := window.checkpoint_seq()) is None:
+                    continue
+                window.checkpoint_running = True
+            self._checkpoints.submit(self._report_checkpoint, group, member, window, report_seq)
 
     def _report_checkpoint(
+        self, group: _Group, member: _Member, window: MemberWindow, report_seq: int
+    ) -> None:
+        """Build one checkpoint of ``window`` unless its turn ended, then let the next one start."""
+        try:
+            with self._state.lock:
+                if member.window is not window:
+                    return  # The final report reads the journal.
+                spec, cursor = group.spec, member.observer_cursor
+            self._park_checkpoint(window, spec, cursor, report_seq)
+        finally:
+            with self._state.lock:
+                window.checkpoint_running = False
+
+    def _park_checkpoint(
         self,
         window: MemberWindow,
         spec: ChatSandboxSpec,

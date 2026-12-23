@@ -723,6 +723,26 @@ async def test_reservations_are_atomic_all_or_nothing_and_need_no_connection(job
     assert counts == {OWNER_ID: 3, OTHER_OWNER_ID: 4}
 
 
+async def test_a_reservation_drops_the_owners_checks_that_left_the_window(job_pool, job_store):
+    """Nothing counts them again, so a reservation, granted or refused, leaves none behind."""
+    await job_pool.executemany(
+        "INSERT INTO agent_model_connection_checks (user_id, created_at) "
+        "VALUES ($1, NOW() - make_interval(secs => $2))",
+        [(OWNER_ID, 7200), (OWNER_ID, 3601), (OWNER_ID, 1800), (OTHER_OWNER_ID, 7200)],
+    )
+
+    async def kept(owner: str) -> int:
+        return await job_pool.fetchval(
+            "SELECT count(*) FROM agent_model_connection_checks WHERE user_id = $1", owner
+        )
+
+    reserve = job_store.model_connections.reserve_model_connection_checks
+    assert not await reserve(user_id=OWNER_ID, count=3, limit=3, seconds=3600)
+    assert (await kept(OWNER_ID), await kept(OTHER_OWNER_ID)) == (1, 1)
+    assert await reserve(user_id=OWNER_ID, count=2, limit=3, seconds=3600)
+    assert await kept(OWNER_ID) == 3
+
+
 @pytest.mark.parametrize("meanwhile", ["moved", "disabled", "remodelled", "deleted"])
 async def test_a_verified_edit_lands_only_on_the_row_its_verification_read(job_store, meanwhile):
     row = await _connection(job_store, models=("gpt-4.1", "o4-mini"))
