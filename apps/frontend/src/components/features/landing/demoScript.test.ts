@@ -85,7 +85,7 @@ describe('the home page demo script', () => {
     const example = EXAMPLES[0];
     expect(isLive(frameAfter(example, 0, 'kilo'))).toBe(false);
     let frame = frameAfter(example, 0, 'kilo');
-    const working = [];
+    const working: boolean[] = [];
     for (const stage of [1, 2] as const) {
       for (const beat of stageBeats(example, stage)) {
         frame = { ...frame, ...beat.patch };
