@@ -1,10 +1,12 @@
 import { type Page } from '@playwright/test';
+import { configure, emit } from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
 // A task that is pinned travels to the pinned rows, and the rows it leaves
 // close the gap (`lib/useFlipRows.ts`). The fixture has no pin of its own, so
-// the request is answered here; the row moves on that answer.
+// the request is answered here; the row moves on that answer. A row that moves
+// under a press still opens (`sidebar/useRowPress.ts`).
 
 interface Slide {
   key: string;
@@ -137,4 +139,74 @@ test('with reduced motion a pinned task is simply in its new place', async ({ pa
   ).toBeVisible();
   expect(await page.evaluate(() => window.slides)).toEqual([]);
   await expect(page.locator('[data-exit-ghost]')).toHaveCount(0);
+});
+
+test('a pressed row opens although the list moved before the release', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/source');
+  const sidebar = page.locator('#agents-sidebar');
+  const row = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
+  await expect(row).toBeVisible();
+  await settled(sidebar);
+  const { x, y, width, height } = (await row.boundingBox())!;
+  const at = { x: x + width / 2, y: y + height / 2 };
+  const under = () =>
+    page.evaluate(
+      ({ x, y }) => document.elementFromPoint(x, y)?.closest('a')?.getAttribute('aria-label'),
+      at,
+    );
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+
+  // A task that started meanwhile joins at the top and pushes the others down.
+  const title = 'Started meanwhile';
+  await configure(request, { jobs: { newest: { title, updated_at: new Date().toISOString() } } });
+  const change = { id: 'newest', thread_id: 'thread-newest', revision: 1, state: 'queued' };
+  await emit(request, { job: 'newest', changes: [{ event: 'job', data: change }] });
+  await expect(sidebar.getByRole('link', { name: title, exact: true })).toBeVisible();
+  await settled(sidebar);
+  expect(await under()).toBe('Source conversation');
+  await page.mouse.up();
+  await expect(page).toHaveURL(/\/other$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Other conversation' })).toBeVisible();
+});
+
+test('a click on a row that the open task’s row slides over opens the row under it', async ({
+  page,
+  request,
+}) => {
+  await configure(request, { jobs: { last: { title: 'Last conversation' } } });
+  // The open task's row stands alone until the list is read, then slides to its end. It stops on
+  // the way here.
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (this: Element, frames, options) {
+      const animation = animate.call(this, frames, options);
+      const slides = Array.isArray(frames) && 'transform' in frames[0];
+      if (slides && this.querySelector(':scope > [aria-current="page"]')) {
+        animation.pause();
+        Object.assign(window, { slide: animation });
+      }
+      return animation;
+    };
+  });
+  await page.goto('/last');
+  const sidebar = page.locator('#agents-sidebar');
+  const covered = sidebar.getByRole('link', { name: 'Other conversation', exact: true });
+  await expect(covered).toBeVisible();
+  const { x, y, width, height } = (await covered.boundingBox())!;
+  const at = { x: x + width / 2, y: y + height / 2 };
+  const onTop = await page.evaluate(({ x, y }) => {
+    const top = () => document.elementFromPoint(x, y)?.closest('a')?.getAttribute('aria-label');
+    const { slide } = window as unknown as { slide: Animation };
+    for (let time = 0; time < 1000 && top() !== 'Last conversation'; time += 5)
+      slide.currentTime = time;
+    return top();
+  }, at);
+  expect(onTop).toBe('Last conversation');
+  await page.mouse.click(at.x, at.y);
+  await expect(page).toHaveURL(/\/other$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Other conversation' })).toBeVisible();
 });
