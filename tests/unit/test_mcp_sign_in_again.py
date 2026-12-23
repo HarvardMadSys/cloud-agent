@@ -352,6 +352,26 @@ def test_an_unfinished_sign_in_keeps_the_client_to_the_issuer_it_was_supplied_fo
     assert _sent_to_new_issuer(issuer) == ""
 
 
+def test_a_client_supplied_before_any_issuer_was_found_stays_with_the_first_one(
+    issuer, store
+) -> None:
+    connection_id = _connection(store)
+    with _client(store) as client:
+        issuer.url = ""
+        refused = client.post(
+            f"/v1/agent/mcp/connections/{connection_id}/authorize",
+            json={"client_id": "the-owners", "client_secret": "the-secret"},
+        )
+        assert refused.status_code == 400
+        issuer.url = _ISSUER
+        assert _start(client, connection_id)["client_id"] == "the-owners"
+        assert store.connections[connection_id]["issuer"] == _ISSUER
+        issuer.url = _NEW_ISSUER
+        asked = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize").json()
+    assert asked["needs_client_id"] is True
+    assert _sent_to_new_issuer(issuer) == ""
+
+
 def test_an_address_edited_during_discovery_does_not_start_the_old_ones_sign_in(
     issuer, store, monkeypatch: pytest.MonkeyPatch
 ) -> None:

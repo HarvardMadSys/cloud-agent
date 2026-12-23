@@ -301,6 +301,20 @@ def test_parallel_calls_without_their_own_index_stay_apart(client, index):
 
 
 @pytest.mark.parametrize("client", CLIENTS)
+def test_calls_that_share_an_index_and_come_in_turns_stay_apart(client):
+    pieces = [
+        _piece(0, "a", "tool", '{"p":'),
+        _piece(0, "b", "tool", '{"q":'),
+        _piece(0, "a", arguments="1}"),
+        _piece(0, "b", arguments="2}"),
+    ]
+    assert _streamed_calls(client, pieces) == [
+        ("a", "tool", '{"p":1}'),
+        ("b", "tool", '{"q":2}'),
+    ]
+
+
+@pytest.mark.parametrize("client", CLIENTS)
 @pytest.mark.parametrize(
     "later",
     [

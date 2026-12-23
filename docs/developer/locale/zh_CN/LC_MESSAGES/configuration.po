@@ -2402,10 +2402,9 @@ msgstr "1 至 16,384 MiB"
 
 #: ../developer/configuration.md:1
 msgid ""
-"Largest workspace one archive download may hold, before compression; a "
-"larger one is refused. Its Git data counts too, though the download "
-"leaves it out. Applies to new requests."
-msgstr "一次归档下载可以包含的最大工作区（压缩前）；更大的会被拒绝。其中的 Git 数据也计算在内，尽管下载内容不包含它。适用于新请求。"
+"Largest workspace one download may hold, before compression. Its Git data"
+" counts too, though it is left out. Applies to new requests."
+msgstr "一次下载可以包含的最大工作区（压缩前）。其中的 Git 数据也计算在内，尽管下载内容不包含它。适用于新请求。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TERMINAL_BUFFER_MAX_MIB`"

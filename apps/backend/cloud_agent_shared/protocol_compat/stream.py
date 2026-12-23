@@ -132,9 +132,14 @@ class _ToolCallIndexes:
         else:
             number = self._by_index.get(index)
             known = self._ids.get(number, "") if number is not None else ""
-            # An id alone may change from piece to piece of one call; a new call names its tool.
-            if known and call_id and call_id != known and (call.get("function") or {}).get("name"):
-                number = None
+            if known and call_id and call_id != known:
+                if call_id in self._by_id:
+                    # Pieces of calls that share an index may come in turns.
+                    number = self._by_index[index] = self._by_id[call_id]
+                elif (call.get("function") or {}).get("name"):
+                    # An id alone may change from piece to piece of one call; a new call names
+                    # its tool.
+                    number = None
         if number is None:
             number = self._count
             self._count += 1

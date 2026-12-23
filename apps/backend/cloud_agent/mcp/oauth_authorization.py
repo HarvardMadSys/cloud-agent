@@ -132,6 +132,14 @@ def _without_client(row: Mapping[str, Any]) -> Mapping[str, Any]:
     return {**row, "auth_config": settings, "client_secret_ciphertext": None}
 
 
+def _unplaced_client(row: Mapping[str, Any]) -> str | None:
+    """The client an owner supplied while no issuer could be found; the first one found keeps it."""
+    configured = _configured(row)
+    if row.get("issuer") or row.get("registration") != "preregistered":
+        return None
+    return None if configured.get("managed_github_oauth") else configured.get("client_id")
+
+
 def _moved(row: Mapping[str, Any], issuer: str) -> bool:
     """Whether the row's client was made at another issuer than the one to sign in at now."""
     return bool(row.get("issuer")) and not oauth.same_issuer(issuer, str(row["issuer"]))
@@ -512,9 +520,13 @@ async def start_authorization(
             )
         raise
     moved = _moved(row, metadata.issuer)
-    if client_id:
+    if supplied := client_id or _unplaced_client(row):
         row = await _with_supplied_client(
-            store, row, issuer=metadata.issuer, client_id=client_id, client_secret=client_secret
+            store,
+            row,
+            issuer=metadata.issuer,
+            client_id=supplied,
+            client_secret=client_secret if client_id else None,
         )
     if moved:
         # What the former issuer granted is not what to ask of this one.

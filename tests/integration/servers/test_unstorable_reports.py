@@ -309,7 +309,7 @@ async def test_a_saved_command_that_printed_a_nul_reports_its_result(api: Api, m
         }
     )
     monkeypatch.setattr(
-        environments, "_action_context", AsyncMock(return_value=(job, sandbox_manager, None))
+        environments, "_action_context", AsyncMock(return_value=(job, sandbox_manager))
     )
 
     looked = await api.client.get(f"/v1/agent/environment-action-runs/{run['id']}")
