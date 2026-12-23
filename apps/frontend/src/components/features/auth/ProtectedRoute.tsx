@@ -10,6 +10,7 @@ import { useAuth } from '@/components/providers';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { safeReturnTo } from '@/lib/auth/signin';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { ScreenMessage } from '@/components/ui/ScreenMessage';
 
 /**
  * Set by the control plane when it cannot sign anyone in. Without it a misconfigured deployment
@@ -33,22 +34,35 @@ function SessionProblem({
   const { t } = useLocale();
   const text = SESSION_ERRORS[error];
   return (
-    <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center">
-      <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">{t(text.title)}</h1>
-      <p className="text-sm text-secondary" role="alert">
-        {t(text.body)}
-      </p>
-      {error === 'configuration' && (
-        <Link href="/setup" className="text-sm underline">
-          {t('sessionGate.setup')}
-        </Link>
-      )}
-      {error === 'unavailable' && (
-        <button type="button" onClick={() => void retry()} className="ui-button ui-button-primary">
-          {t('sessionGate.tryAgain')}
-        </button>
-      )}
-    </div>
+    <ScreenMessage
+      fill="window"
+      title={t(text.title)}
+      alert
+      actions={
+        error === 'configuration' ? (
+          <SetupLink />
+        ) : error === 'unavailable' ? (
+          <button
+            type="button"
+            onClick={() => void retry()}
+            className="ui-button ui-button-primary"
+          >
+            {t('sessionGate.tryAgain')}
+          </button>
+        ) : null
+      }
+    >
+      {t(text.body)}
+    </ScreenMessage>
+  );
+}
+
+function SetupLink() {
+  const { t } = useLocale();
+  return (
+    <Link href="/setup" className="ui-button ui-button-secondary">
+      {t('sessionGate.setup')}
+    </Link>
   );
 }
 
@@ -115,17 +129,14 @@ export function ProtectedRoute({
 
   if (signInRefused) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-2">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          {t('sessionGate.signInUnavailableTitle')}
-        </h1>
-        <p className="text-sm text-secondary" role="alert">
-          {t('sessionGate.signInUnavailable')}
-        </p>
-        <Link href="/setup" className="text-sm underline">
-          {t('sessionGate.setup')}
-        </Link>
-      </div>
+      <ScreenMessage
+        fill="window"
+        title={t('sessionGate.signInUnavailableTitle')}
+        alert
+        actions={<SetupLink />}
+      >
+        {t('sessionGate.signInUnavailable')}
+      </ScreenMessage>
     );
   }
 

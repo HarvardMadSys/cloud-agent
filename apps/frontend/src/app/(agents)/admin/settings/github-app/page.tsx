@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 
@@ -17,11 +16,15 @@ import {
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { Section } from '@/components/ui/Section';
+import { BackLink } from '@/components/ui/BackLink';
+import { ScreenMessage } from '@/components/ui/ScreenMessage';
 
 import { readAdminSettings, settingsChanged } from '../../adminReads';
-import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
-import { DETAIL_COLUMN, PAGE_STACK, Section } from '../../console';
-import { BUTTON } from '../../shared';
+import { ADMIN_PAGE } from '../../adminPage';
+import { DETAIL_COLUMN, PAGE_STACK } from '../../console';
 import { FieldRow, SETTING_HELP, SETTING_LABEL, SETTING_ROW } from '../settingRows';
 import { INTEGRATIONS_SETTINGS } from '../githubAppLinks';
 
@@ -38,14 +41,6 @@ interface Current {
 const LEAD = 'text-sm leading-6 text-secondary';
 /** A section's buttons, under a hairline. */
 const ACTIONS = 'mt-2 flex flex-wrap gap-3 border-t border-border/60 pt-4';
-
-function BackLink() {
-  return (
-    <Link href={INTEGRATIONS_SETTINGS} className={`${BUTTON} px-5`}>
-      Back to Integrations settings
-    </Link>
-  );
-}
 
 function defaultAppName(siteName: string): string {
   return `${siteName.trim() || 'Cloud'} Agents`.slice(0, MAX_NAME);
@@ -115,9 +110,7 @@ function CreateForm() {
         {error}
       </ErrorText>
     ) : (
-      <p role="status" className="text-sm text-muted">
-        Loading settings…
-      </p>
+      <LoadingLine>Loading settings…</LoadingLine>
     );
   }
 
@@ -232,7 +225,6 @@ function CreateForm() {
           >
             {busy ? 'Opening GitHub…' : 'Continue on GitHub'}
           </button>
-          <BackLink />
         </div>
       </Section>
     </form>
@@ -272,18 +264,11 @@ function Finish({ code, state }: { code: string; state: string }) {
         <p role="alert" className="text-sm leading-6 text-foreground">
           {error}
         </p>
-        <div className={ACTIONS}>
-          <BackLink />
-        </div>
       </Section>
     );
   }
   if (!created) {
-    return (
-      <p role="status" className="text-sm text-muted">
-        Saving the GitHub App…
-      </p>
-    );
+    return <LoadingLine>Saving the GitHub App…</LoadingLine>;
   }
   return (
     <Section id="github-app-result-heading" title={`${created.name} is set up`}>
@@ -304,7 +289,6 @@ function Finish({ code, state }: { code: string; state: string }) {
         >
           Install the App
         </a>
-        <BackLink />
       </div>
     </Section>
   );
@@ -323,19 +307,19 @@ export default function GitHubAppSetupPage() {
   useDocumentTitle({ key: 'pageTitle.admin.githubApp' });
   if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
     return (
-      <section lang="en" className={ADMIN_PAGE}>
-        <p role="alert" className="mt-6 text-sm text-secondary">
-          Only administrators can set up the GitHub App.
-        </p>
-      </section>
+      <ScreenMessage lang="en" title="Admin access required" alert>
+        Only administrators can set up the GitHub App.
+      </ScreenMessage>
     );
   }
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <AdminPageHeader
-          section="GitHub App"
+        <PageHeader
+          oneLine
+          title="GitHub App"
           description="Let users connect GitHub and agents work on their repositories."
+          back={<BackLink href={INTEGRATIONS_SETTINGS}>Back to Integrations settings</BackLink>}
         />
         <div className={`${DETAIL_COLUMN} max-w-[720px]`}>
           <Suspense fallback={null}>

@@ -11,6 +11,8 @@ import {
 } from '@/lib/api/mcp';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { Callout } from '@/components/ui/Callout';
 
 const FIELD =
   'w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-2.5 py-2 text-sm text-gray-900 dark:text-gray-100';
@@ -231,9 +233,7 @@ export function McpImportStep({
         Supports JSON and TOML configurations. Adding servers keeps your existing connections.
       </p>
       {checking ? (
-        <p role="status" className="mt-3 text-xs text-secondary">
-          Checking configuration…
-        </p>
+        <LoadingLine className="mt-3 text-xs">Checking configuration…</LoadingLine>
       ) : null}
       {error ? (
         <ErrorText role="alert" className="mt-3 text-sm">
@@ -283,10 +283,7 @@ export function McpImportStep({
             </label>
           ))}
           {preview.rejected.length ? (
-            <div
-              role="alert"
-              className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
-            >
+            <Callout role="alert" className="mt-3 text-xs">
               <p className="font-medium">These entries will not be added</p>
               {/* Trimmed names may repeat. */}
               {preview.rejected.map((entry, index) => (
@@ -294,7 +291,7 @@ export function McpImportStep({
                   {shownName(entry.name)}: {entry.reason}
                 </p>
               ))}
-            </div>
+            </Callout>
           ) : null}
           <button
             type="button"

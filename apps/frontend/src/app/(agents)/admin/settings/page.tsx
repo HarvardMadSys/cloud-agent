@@ -17,6 +17,9 @@ import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import AgentVersions, { agentName } from './AgentVersions';
 import {
@@ -57,8 +60,7 @@ import {
   SETTINGS_CONTENT,
 } from './settingRows';
 import { AdminNavigation } from '../AdminNavigation';
-import { PAGE_HEAD } from '../console';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { ADMIN_PAGE } from '../adminPage';
 import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
 import { Below, GroupOutline, Outlined } from '../outlines';
@@ -151,11 +153,7 @@ function hostsApplicationSettings(settings: ApplicationSettingsState, tab: strin
 /** Where a tab's own cards go, while they are read. */
 function CardsLoading({ when }: { when: boolean }) {
   if (!when) return null;
-  return (
-    <p role="status" className={NOTICE_MUTED}>
-      Loading settings…
-    </p>
-  );
+  return <LoadingLine className={NOTICE}>Loading settings…</LoadingLine>;
 }
 
 /** The application settings a tab shows beside its own cards. */
@@ -466,21 +464,20 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     // bar stick to that.
     <div ref={content} lang="en" className="min-w-0 flex-1 overflow-x-clip">
       <section className={ADMIN_PAGE}>
-        <div className={PAGE_HEAD}>
-          <div className="min-w-0 flex-[1_1_20rem]">
-            <AdminPageHeader
-              section="Settings"
-              description="Configure the workspace, its integrations, and the servers its agents run on."
-              details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models, and the GitHub App are saved when you add or change them."
+        <PageHeader
+          oneLine
+          title="Settings"
+          description="Configure the workspace, its integrations, and the servers its agents run on."
+          details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models, and the GitHub App are saved when you add or change them."
+          actions={
+            <SettingsSearch
+              items={searchItems}
+              loading={loading || applicationSettings.loading}
+              onInteract={() => setSearchTarget(null)}
+              onSelect={selectSearchResult}
             />
-          </div>
-          <SettingsSearch
-            items={searchItems}
-            loading={loading || applicationSettings.loading}
-            onInteract={() => setSearchTarget(null)}
-            onSelect={selectSearchResult}
-          />
-        </div>
+          }
+        />
         <AdminNavigation current="settings" />
         <div className={`mt-6 ${SETTINGS_COLUMNS}`}>
           <div className="lg:sticky lg:top-5 lg:w-40 lg:shrink-0">
@@ -568,7 +565,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                   );
                 })}
                 {applicationSettings.snapshot && applicationCategories.length === 0 && (
-                  <p className={NOTICE_MUTED}>No application settings are available.</p>
+                  <EmptyState className={NOTICE}>No application settings are available.</EmptyState>
                 )}
               </Outlined>
             </div>
@@ -655,7 +652,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
                       }
                     />
                   ) : (
-                    <p className={NOTICE_MUTED}>No sandbox settings are available.</p>
+                    <EmptyState className={NOTICE}>No sandbox settings are available.</EmptyState>
                   ))}
                 {archiveSettings && (
                   <SandboxArchiveSettingsCard

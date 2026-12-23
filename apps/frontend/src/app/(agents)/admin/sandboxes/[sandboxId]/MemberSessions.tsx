@@ -2,17 +2,13 @@ import Link from 'next/link';
 
 import { conversationHref } from '@/lib/api/adminConversations';
 import type { AdminSandboxMember } from '@/lib/api/adminSandboxes';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Section } from '@/components/ui/Section';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AccountName } from '../../accountNames';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  EMPTY_VALUE,
-  Section,
-  TABLE_SCROLL,
-} from '../../console';
+import { EMPTY_VALUE } from '../../console';
 import { countOf } from '../../hosts/format';
 
 /** A member's state in one of its three columns; "unknown" where none is recorded. */
@@ -44,12 +40,7 @@ export function MemberSessions({
         </p>
       )}
       {members.length ? (
-        <div
-          role="region"
-          aria-label="Sandbox member sessions"
-          tabIndex={0}
-          className={`ui-focus-ring rounded-sm ${TABLE_SCROLL}`}
-        >
+        <TableScroll label="Sandbox member sessions">
           <table className={`${DATA_TABLE} min-w-[640px]`}>
             <thead>
               <tr>
@@ -91,9 +82,9 @@ export function MemberSessions({
               ))}
             </tbody>
           </table>
-        </div>
+        </TableScroll>
       ) : (
-        <p className="text-sm text-secondary">No member sessions are currently attached.</p>
+        <EmptyState>No member sessions are currently attached.</EmptyState>
       )}
     </Section>
   );

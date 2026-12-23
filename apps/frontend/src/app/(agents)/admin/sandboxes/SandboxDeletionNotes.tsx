@@ -1,6 +1,7 @@
 import type { AdminSandbox, AdminSandboxDetail } from '@/lib/api/adminSandboxes';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { Notice, SECTION_HEADING } from '../console';
+import { Notice } from '../console';
 import { number, Time } from '../shared';
 
 /**

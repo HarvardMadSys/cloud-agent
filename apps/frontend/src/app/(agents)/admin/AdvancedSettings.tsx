@@ -3,26 +3,6 @@
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 
-export function SettingsSection({
-  title,
-  description,
-  children,
-  className = 'mt-4',
-}: {
-  title: string;
-  description?: string;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <div className={className}>
-      <h3 className="text-sm font-semibold leading-6 text-foreground">{title}</h3>
-      {description && <p className="text-xs leading-5 text-secondary">{description}</p>}
-      <div className="mt-2">{children}</div>
-    </div>
-  );
-}
-
 export type ReportPending = (id: string, pending: boolean) => void;
 
 /**

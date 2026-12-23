@@ -11,8 +11,9 @@ import type {
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Select } from '@/components/ui/Select';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { BackLink } from '@/components/ui/BackLink';
 
-import { BackArrow, FINE_PRINT, SECTION_HEADING, Status, type StatusTone } from '../console';
+import { Status, type StatusTone } from '../console';
 import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
 import { Time } from '../shared';
 
@@ -51,41 +52,6 @@ export const CHECK_ROW = `${FORM_ROW} flex items-start gap-3 text-sm leading-6 t
 export const TEXT_LINK =
   'ui-focus-ring rounded text-accent underline underline-offset-2 hover:text-accent-hover';
 
-/**
- * One section of a panel or a form: a heading with its actions at the far
- * end, a hairline, then its content. Drawn as the admin detail pages' sections
- * are, with the heading one level down because a panel's title is the `h2`.
- */
-export function PanelSection({
-  title,
-  label = title,
-  note,
-  actions,
-  className = '',
-  children,
-}: {
-  title: string;
-  /** The section's accessible name, when it is not its heading. */
-  label?: string;
-  note?: ReactNode;
-  actions?: ReactNode;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <section aria-label={label} className={`min-w-0 ${className}`}>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border pb-2">
-        <div className="min-w-0 flex-1">
-          <h3 className={SECTION_HEADING}>{title}</h3>
-          {note ? <p className={FINE_PRINT}>{note}</p> : null}
-        </div>
-        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
-      </div>
-      <div className="pt-1">{children}</div>
-    </section>
-  );
-}
-
 /** A server's or an operation's own dialog. What it holds is not lost to a press outside it. */
 export function Panel({
   title,
@@ -110,10 +76,9 @@ export function Panel({
       description={status && <div className="text-foreground">{status}</div>}
       back={
         onBack && (
-          <button type="button" className="ui-button ui-button-ghost mb-2 -ml-3" onClick={onBack}>
-            <BackArrow />
-            Back
-          </button>
+          <div className="mb-2 flex">
+            <BackLink onClick={onBack}>Back</BackLink>
+          </div>
         )
       }
       headerEnd={actions}

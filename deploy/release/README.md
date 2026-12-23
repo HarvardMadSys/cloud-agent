@@ -65,7 +65,9 @@ labels on each platform image.
 [The publication workflow](../../.github/workflows/publish.yml) runs on pushes
 to `dev`, on successful CI, and by manual dispatch for a `dev` commit with
 successful CI. A push builds alongside CI, but publishes only after the newest
-push CI run on that commit succeeds. The workflow:
+push CI run on that commit succeeds. It starts building when that run gets its
+turn. A run still waiting for the one ahead of it is cancelled by the next
+push, and nothing is built for that commit. The workflow:
 
 1. Checks that the commit is on `dev`, and leaves an existing release
    unchanged.
@@ -77,9 +79,12 @@ push CI run on that commit succeeds. The workflow:
 5. Creates a draft release tagged `agent-<full-sha>`, uploads both files and
    makes it visible; a failed upload deletes the draft.
 
-Failed or cancelled CI leaves built images in the registry without a
-manifest. The workflow has no pull-request trigger, and it publishes
-artifacts without deploying any environment.
+CI that fails, or is cancelled after it started, leaves built images in the
+registry without a manifest. A commit whose CI never started has no images,
+so a source deployment of it builds its sandbox image, and a Host set up to
+pull that image cannot deploy it: deploy a commit that has a release. The
+workflow has no pull-request trigger, and it publishes artifacts without
+deploying any environment.
 
 To generate by hand from the repository root, put the five cell JSON files in
 `cells/`, and set `SOURCE_COMMIT` to their full 40-character SHA and

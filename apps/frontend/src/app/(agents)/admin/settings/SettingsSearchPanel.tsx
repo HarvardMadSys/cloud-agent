@@ -31,7 +31,7 @@ export function SettingsSearch({
   };
 
   return (
-    <div className="relative w-full sm:w-80 sm:flex-none">
+    <div className="relative w-80 max-[480px]:w-full">
       <label htmlFor="admin-settings-search" className="sr-only">
         Search settings
       </label>

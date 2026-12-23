@@ -14,6 +14,7 @@ import { connectGitHub, connectGitLab } from '@/lib/api/agents';
 import type { AgentIntegrationProvider } from '@/lib/api/agents';
 import { describeProviderAuthorizationFailure } from '@/lib/authorizationOutcome';
 import { failure, say, type Message } from '@/lib/i18n/translate';
+import { ScreenMessage } from '@/components/ui/ScreenMessage';
 
 function ConnectedInner() {
   const t = useT();
@@ -88,15 +89,16 @@ function ConnectedInner() {
     : error && say(t, error);
   if (reason) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          {t('integrations.return.failedTitle', { name: providerName })}
-        </h1>
-        <p className="max-w-md text-center text-sm text-secondary">{reason}</p>
-        <Link href="/settings/integrations" className="text-sm font-medium ui-link">
-          {t('integrations.return.back')}
-        </Link>
-      </div>
+      <ScreenMessage
+        title={t('integrations.return.failedTitle', { name: providerName })}
+        actions={
+          <Link href="/settings/integrations" className="ui-button ui-button-secondary">
+            {t('integrations.return.back')}
+          </Link>
+        }
+      >
+        {reason}
+      </ScreenMessage>
     );
   }
 
@@ -104,40 +106,39 @@ function ConnectedInner() {
     // A member of an organization that installed the App has its repositories already; their own
     // need an installation of their own.
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3">
-        <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-50">
-          {t(
-            install.alreadyReaches
-              ? 'integrations.return.ownRepos'
-              : 'integrations.return.installTitle',
-          )}
-        </h1>
-        <p className="max-w-md text-center text-sm text-secondary">
-          {t(
-            install.alreadyReaches
-              ? 'integrations.return.ownReposBody'
-              : 'integrations.return.installBody',
-          )}
-        </p>
-        <div className="flex items-center gap-3">
-          <a href={install.url} className="ui-button ui-button-primary">
-            {t(
-              install.alreadyReaches
-                ? 'integrations.return.installOwn'
-                : 'integrations.return.install',
-            )}
-          </a>
-          <button
-            type="button"
-            onClick={() =>
-              router.replace(takeReturnPath() ?? '/settings/integrations?connected=github')
-            }
-            className="ui-button ui-button-ghost"
-          >
-            {t('integrations.return.notNow')}
-          </button>
-        </div>
-      </div>
+      <ScreenMessage
+        title={t(
+          install.alreadyReaches
+            ? 'integrations.return.ownRepos'
+            : 'integrations.return.installTitle',
+        )}
+        actions={
+          <>
+            <a href={install.url} className="ui-button ui-button-primary">
+              {t(
+                install.alreadyReaches
+                  ? 'integrations.return.installOwn'
+                  : 'integrations.return.install',
+              )}
+            </a>
+            <button
+              type="button"
+              onClick={() =>
+                router.replace(takeReturnPath() ?? '/settings/integrations?connected=github')
+              }
+              className="ui-button ui-button-ghost"
+            >
+              {t('integrations.return.notNow')}
+            </button>
+          </>
+        }
+      >
+        {t(
+          install.alreadyReaches
+            ? 'integrations.return.ownReposBody'
+            : 'integrations.return.installBody',
+        )}
+      </ScreenMessage>
     );
   }
 

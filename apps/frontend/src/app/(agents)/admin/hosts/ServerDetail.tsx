@@ -13,13 +13,14 @@ import type {
   ComputeConnection,
   ComputeOperation,
 } from '@/lib/api/compute';
+import { Section } from '@/components/ui/Section';
+import { BackLink } from '@/components/ui/BackLink';
 
-import { BackArrow } from '../console';
 import ComputeResourcePanel from './ComputeResourcePanel';
 import RemoveComputeServer from './RemoveComputeServer';
 import ServerAccess from './ServerAccess';
 import { ServerActivity, SetupNeedsAttention } from './ServerOperations';
-import { buttonClass, dangerClass, PanelSection } from './compute-ui';
+import { buttonClass, dangerClass } from './compute-ui';
 
 export type ServerTab = 'overview' | 'lease' | 'activity' | 'access' | 'retire' | 'remove';
 
@@ -53,7 +54,7 @@ export function RemovalSection({
   onRemove: () => void;
 }) {
   return (
-    <PanelSection title="Remove from inventory">
+    <Section level={3} title="Remove from inventory">
       <p className="py-2 text-sm leading-6 text-secondary">{hint}</p>
       <div className="flex flex-wrap gap-2">
         {release && (
@@ -65,21 +66,16 @@ export function RemovalSection({
           Remove server
         </button>
       </div>
-    </PanelSection>
+    </Section>
   );
 }
 
 /** The way back from a view opened from the overview. */
 function BackToOverview({ onBack }: { onBack: () => void }) {
   return (
-    <button
-      type="button"
-      className="ui-focus-ring mb-4 inline-flex items-center gap-1 rounded text-sm text-secondary hover:text-foreground hover:underline"
-      onClick={onBack}
-    >
-      <BackArrow />
-      Overview
-    </button>
+    <div className="mb-4 flex">
+      <BackLink onClick={onBack}>Overview</BackLink>
+    </div>
   );
 }
 
@@ -164,15 +160,16 @@ export default function ServerDetail({
             onOperation={onOperation}
           />
           {(placement || hasHosts) && (
-            <PanelSection title="Hosts">
+            <Section level={3} title="Hosts">
               {placement ? (
                 <div className="flex flex-wrap items-center gap-2 py-2 text-sm">{placement}</div>
               ) : null}
               {hasHosts && hostControls}
-            </PanelSection>
+            </Section>
           )}
           {catalog && (
-            <PanelSection
+            <Section
+              level={3}
               title="Access"
               actions={
                 <button type="button" className={buttonClass} onClick={() => onTab('access')}>
@@ -183,7 +180,7 @@ export default function ServerDetail({
               <p className="py-2 text-sm leading-6 text-secondary">
                 The account and SSH key this server uses.
               </p>
-            </PanelSection>
+            </Section>
           )}
           <RemovalSection
             hint={removalHint(allocation, release)}

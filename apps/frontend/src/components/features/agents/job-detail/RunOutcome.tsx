@@ -4,6 +4,7 @@ import type { ComponentProps, ReactNode } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
+import { Callout } from '@/components/ui/Callout';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { siteMisconfiguredReason } from '../adapt/jobState';
 import { ChangesIcon, OpenPageIcon } from '../conversation/messageIcons';
@@ -256,19 +257,14 @@ function FirstRunOutcome() {
 function SiteMisconfiguredAlert({ note }: { note: string | undefined }) {
   const t = useT();
   return (
-    <div
-      role="alert"
-      className="mt-6 rounded-xl border border-amber-200 dark:border-amber-500/25 bg-amber-50 dark:bg-amber-500/10 px-4 py-3"
-    >
-      <p className="text-sm font-medium text-amber-900 dark:text-amber-200">
-        {t('outcome.siteMisconfigured')}
-      </p>
+    <Callout role="alert" className="mt-6 text-sm">
+      <p className="font-medium">{t('outcome.siteMisconfigured')}</p>
       {note ? (
-        <p className="mt-0.5 text-xs text-amber-800 dark:text-amber-300 [overflow-wrap:anywhere]">
+        <p className="mt-0.5 text-xs text-secondary [overflow-wrap:anywhere]">
           {siteMisconfiguredReason(note)}
         </p>
       ) : null}
-    </div>
+    </Callout>
   );
 }
 
