@@ -25,8 +25,11 @@ const NOT_FIELDS: Record<string, string[]> = {
 };
 
 /** Not a text field, or a search field, which has a look of its own. */
-const OTHER_TYPES = /type="(?:checkbox|radio|file|search)"/;
-const BOX = /(?<![\w:-])border(?![\w-]*-(?:0|transparent)(?![\w-]))(?![\w])/;
+const OTHER_TYPES = /type="(?:checkbox|radio|range|color|file|search)"/;
+/** A border class, but for those that take one away. */
+const BOX = /(?<![\w:-])border(?![\w-]*-(?:0|none|hidden|transparent)(?![\w-]))(?![\w])/;
+/** A tick, a switch or a slider: its label sits beside it, in its own type. */
+const TICK_TYPE = /type=(?:"(?:checkbox|radio|range|color|search)"|\{)/;
 const LABEL_TYPE = /(?<![\w:-])(?:font-medium|text-secondary|text-gray-\d+)(?![\w-])/;
 
 function sources(folder: string): string[] {
@@ -74,12 +77,23 @@ function handMadeInputs(source: string, allowed: string[] = []): number[] {
   );
 }
 
+/** The control that a label holds or names is not a text field. */
+function labelsOther(tag: string, inside: string, source: string): boolean {
+  const target = /htmlFor=("[^"]*"|\{[^}]*\})/.exec(tag)?.[1];
+  const controls = [
+    ...openingTags(inside, 'input|Switch'),
+    ...openingTags(source, 'input|Switch|button').filter((one) =>
+      target ? one.tag.split(/\s+(?=id=)/).some((part) => part.startsWith(`id=${target}`)) : false,
+    ),
+  ];
+  return controls.some(({ tag: one }) => /^<(?:Switch|button)/.test(one) || TICK_TYPE.test(one));
+}
+
 /** The lines of labels that set their own type over a text field. */
 function handMadeLabels(source: string, allowed: string[] = []): number[] {
   return openingTags(source, 'label').flatMap(({ at, tag }) => {
     const inside = source.slice(at, source.indexOf('</label>', at));
-    const other = /type=(?:"(?:checkbox|radio|search)"|\{)/.test(inside);
-    const byHand = !other && LABEL_TYPE.test(classesOf(tag, source));
+    const byHand = !labelsOther(tag, inside, source) && LABEL_TYPE.test(classesOf(tag, source));
     return byHand && !allowed.some((part) => inside.includes(part)) ? [lineAt(source, at)] : [];
   });
 }
@@ -105,17 +119,37 @@ describe('text fields', () => {
     expect(found(handMadeLabels, NOT_FIELDS)).toEqual([]);
   });
 
+  it('keep the error colour on their border while focused', () => {
+    const rules = readFileSync(join(__dirname, 'globals.css'), 'utf8');
+    const focus = rules.indexOf('\n  .ui-input:focus-visible {');
+    expect(focus).toBeGreaterThan(0);
+    // The two selectors weigh the same, so the later one wins.
+    expect(rules.indexOf("\n  .ui-input[aria-invalid='true'] {")).toBeGreaterThan(focus);
+  });
+
   it('finds a field built by hand', () => {
     expect(handMadeInputs('<input className="w-full rounded-lg border px-3" />')).toEqual([1]);
     expect(
       handMadeInputs("const FIELD =\n  'rounded-lg border';\n<textarea className={FIELD} />"),
     ).toEqual([3]);
     expect(handMadeInputs('<input className="ui-input border-transparent" />')).toEqual([]);
+    for (const none of ['border-none', 'border-0', 'border-transparent']) {
+      expect(handMadeInputs(`<textarea className="${none} bg-transparent" />`), none).toEqual([]);
+    }
+    expect(handMadeInputs('<input className="border-none border-b" />')).toEqual([1]);
     expect(handMadeInputs('<input type="checkbox" className="border" />')).toEqual([]);
+    expect(handMadeInputs('<input type="range" className="border" />')).toEqual([]);
     expect(handMadeLabels('<label className="text-sm font-medium">Name</label>')).toEqual([1]);
     expect(handMadeLabels('<label className="sr-only">Name</label>')).toEqual([]);
     expect(
       handMadeLabels('<label className="text-secondary"><input type="checkbox" />On</label>'),
     ).toEqual([]);
+    const label = (body: string) => `<label className="text-sm font-medium">${body}</label>`;
+    expect(handMadeLabels(label('Mail <Switch checked={on} />'))).toEqual([]);
+    expect(handMadeLabels(label('Zoom <input type="range" />'))).toEqual([]);
+    expect(handMadeLabels(label('Name <input value={name} />'))).toEqual([1]);
+    const beside = '<label htmlFor={id} className="font-medium">Zoom</label>';
+    expect(handMadeLabels(`${beside}\n<input id={id} type="range" />`)).toEqual([]);
+    expect(handMadeLabels(`${beside}\n<input id={id} type="text" />`)).toEqual([1]);
   });
 });

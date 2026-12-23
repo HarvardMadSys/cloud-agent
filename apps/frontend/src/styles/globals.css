@@ -466,11 +466,6 @@
     border-color: rgb(var(--ui-border-strong) / 0.75);
   }
 
-  /* Before the focus rule, which outranks it. */
-  .ui-input[aria-invalid='true'] {
-    border-color: rgb(var(--ui-status-error));
-  }
-
   textarea.ui-input {
     @apply block resize-y py-1.5;
   }
@@ -487,6 +482,11 @@
     box-shadow:
       0 0 0 1px rgb(var(--ui-focus)),
       var(--ui-shadow-xs);
+  }
+
+  /* After the focus rule, so the border stays in the error colour inside the focus ring. */
+  .ui-input[aria-invalid='true'] {
+    border-color: rgb(var(--ui-status-error));
   }
 
   .account-form .ui-input {

@@ -1,7 +1,7 @@
 'use client';
 
 import { Disclosure } from '@/components/ui/Disclosure';
-import { FormField } from '@/components/ui/FormField';
+import { FIELD_HINT, FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { suggestEnvironmentScript } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
@@ -39,7 +39,6 @@ export function ScriptsTab({
         <section key={key}>
           <FormField
             label={t(label)}
-            hint={t(help)}
             action={
               key === 'setup_script' ? (
                 <button
@@ -60,6 +59,10 @@ export function ScriptsTab({
           >
             {(control) => (
               <>
+                {/* Over the box, by its label: the box is tall, and grows. */}
+                <p id={`${control.id}-help`} className={FIELD_HINT}>
+                  {t(help)}
+                </p>
                 {key === 'setup_script' && suggestions ? (
                   suggestions.length ? (
                     <ul className="divide-y divide-border rounded-md border border-border text-sm">
@@ -86,6 +89,7 @@ export function ScriptsTab({
                 ) : null}
                 <textarea
                   {...control}
+                  aria-describedby={`${control.id}-help`}
                   className="ui-input min-h-24 w-full font-mono text-xs"
                   value={value[key] ?? ''}
                   maxLength={8000}

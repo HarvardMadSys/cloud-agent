@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from 'react';
+import { cloneElement, useId, type ComponentProps, type ReactElement, type ReactNode } from 'react';
 
 import { FIELD_HINT, FIELD_LABEL, FIELD_LAYOUT, FormField } from '@/components/ui/FormField';
 
@@ -42,27 +42,45 @@ export function WasValue({ was }: { was: ReactNode }) {
   ) : null;
 }
 
-/** A setting that says it is changed and what it was, until it is saved. */
+/**
+ * A setting that says it is changed and what it was, until it is saved. All its words are labels,
+ * so a press on any of them focuses the field; the field names itself with `aria-label`, which
+ * keeps the hint and the old value out of its name.
+ */
 export function FieldRow({
+  label,
   hint,
   was,
+  children,
   ...field
-}: Pick<
-  ComponentProps<typeof FormField>,
-  'label' | 'hint' | 'error' | 'announceError' | 'children'
-> & { was?: ReactNode }) {
+}: {
+  label: string;
+  was?: ReactNode;
+  children: ReactElement<{ id?: string; 'aria-label'?: string }>;
+} & Pick<ComponentProps<typeof FormField>, 'hint' | 'error' | 'announceError'>) {
+  const generated = useId();
+  const { id = generated, 'aria-label': name = label } = children.props;
   return (
     <FormField
       {...field}
       layout="setting"
-      mark={<ChangedMark changed={!!was} />}
-      hint={
-        hint || was ? (
-          <>
-            {hint} <WasValue was={was} />
-          </>
+      label={label}
+      mark={
+        was ? (
+          <label htmlFor={id}>
+            <ChangedMark changed />
+          </label>
         ) : undefined
       }
-    />
+      hint={
+        hint || was ? (
+          <label htmlFor={id} className="block">
+            {hint} <WasValue was={was} />
+          </label>
+        ) : undefined
+      }
+    >
+      {cloneElement(children, { id, 'aria-label': name })}
+    </FormField>
   );
 }
