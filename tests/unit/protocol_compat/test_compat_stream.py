@@ -339,3 +339,89 @@ def test_a_streamed_call_finished_with_stop_is_still_run(finish, reason):
     events = _run("anthropic_messages", [called, _chunk({}, finish)])
     (ended,) = [event for event in events if event["type"] == "message_delta"]
     assert ended["delta"]["stop_reason"] == reason
+
+
+def _call(index: int, arguments: str, name: str | None = None) -> dict[str, Any]:
+    call: dict[str, Any] = {"index": index, "function": {"arguments": arguments}}
+    if name:
+        call |= {"id": f"call_{name}", "type": "function"}
+        call["function"]["name"] = name
+    return call
+
+
+def _blocks(events: list[dict]) -> list[tuple[str, str]]:
+    """Each content block in order, as a client puts it together: its name or type, and its text."""
+    blocks: dict[int, list[str]] = {}
+    closed: set[int] = set()
+    for event in events:
+        if event["type"] == "content_block_start":
+            block = event["content_block"]
+            blocks[event["index"]] = [block.get("name", block["type"]), ""]
+        elif event["type"] == "content_block_delta":
+            assert event["index"] not in closed
+            delta = event["delta"]
+            blocks[event["index"]][1] += next(v for k, v in delta.items() if k != "type")
+        elif event["type"] == "content_block_stop":
+            closed.add(event["index"])
+    assert closed == set(blocks)
+    return [(kind, text) for _, (kind, text) in sorted(blocks.items())]
+
+
+@pytest.mark.parametrize("field", ["content", "reasoning_content"])
+@pytest.mark.parametrize("same_chunk", [False, True])
+def test_text_inside_a_tool_call_does_not_split_it(field, same_chunk):
+    """A provider may send the line break after a call before the call's last brace."""
+    last = {"tool_calls": [_call(0, "}")]}
+    between = (
+        [_chunk({field: "\n", **last})] if same_chunk else [_chunk({field: "\n"}), _chunk(last)]
+    )
+    events = _run(
+        "anthropic_messages",
+        [
+            _chunk({"tool_calls": [_call(0, '{"path": "a"', name="Write")]}),
+            *between,
+            _chunk({"tool_calls": [_call(1, '{"command": "ls"}', name="Bash")]}),
+            _chunk(finish="tool_calls"),
+        ],
+    )
+
+    kind = "text" if field == "content" else "thinking"
+    assert _blocks(events) == [
+        ("Write", '{"path": "a"}'),
+        (kind, "\n"),
+        ("Bash", '{"command": "ls"}'),
+    ]
+
+
+def test_white_space_after_a_finished_tool_call_starts_no_nameless_call():
+    events = _run(
+        "anthropic_messages",
+        [
+            _chunk({"tool_calls": [_call(0, '{"path": "a"}', name="Write")]}),
+            _chunk({"tool_calls": [_call(0, "\n")]}),
+            _chunk({"content": "Then:"}),
+            _chunk({"tool_calls": [_call(0, "\n")]}),
+            _chunk({"tool_calls": [_call(1, "{}", name="List")]}),
+            _chunk(finish="tool_calls"),
+        ],
+    )
+
+    assert _blocks(events) == [
+        ("Write", '{"path": "a"}\n'),
+        ("text", "Then:"),
+        ("List", "{}"),
+    ]
+
+
+def test_text_after_a_tool_call_without_arguments_still_arrives():
+    events = _run(
+        "anthropic_messages",
+        [
+            _chunk({"tool_calls": [_call(0, "", name="List")]}),
+            _chunk({"content": "One "}),
+            _chunk({"content": "moment."}),
+            _chunk(finish="tool_calls"),
+        ],
+    )
+
+    assert _blocks(events) == [("List", ""), ("text", "One moment.")]

@@ -9,8 +9,11 @@ with argv untouched, never through a shell. The config holds a credential, so it
 goes to the member's activation tmpfs, never the workspace.
 """
 
+import contextlib
 import json
 import os
+import re
+import stat
 import sys
 from pathlib import Path
 
@@ -92,6 +95,53 @@ def mcp_servers() -> dict[str, object]:
         for alias, url in endpoints.items()
     }
 
+
+def _sets_audit(npmrc: bytes) -> bool:
+    """Whether npm would read an ``audit`` key from these lines, comments left out."""
+    keys = (re.split(rb"[=;#]", line, maxsplit=1)[0] for line in npmrc.splitlines())
+    return any(key.strip(b" \t\"'") == b"audit" for key in keys)
+
+
+def _turn_audit_off(npmrc: str) -> None:
+    """Add ``audit=false`` to a project ``.npmrc`` that does not set ``audit``, or create it."""
+
+    def without_following(path: str, flags: int) -> int:
+        # A link's target can be a file of the repository. Opening a FIFO must not wait.
+        return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o666)
+
+    with open(npmrc, "a+b", opener=without_following) as handle:
+        status = os.fstat(handle.fileno())
+        if not stat.S_ISREG(status.st_mode) or status.st_uid != os.geteuid():
+            return
+        handle.seek(0)
+        lines = handle.read()
+        if _sets_audit(lines):
+            return
+        separator = b"" if not lines or lines.endswith((b"\n", b"\r")) else b"\n"
+        handle.write(separator + b"audit=false\n")
+
+
+def skip_install_audit() -> None:
+    """Turn npm's audit off for what OpenCode installs into its own config directories.
+
+    ``serve`` installs ``@opencode-ai/plugin`` into each of them inside its own process.
+    The audit after it tests every published version of that package (about 12,000)
+    against the advisories on its dependencies, which holds the server's one thread for
+    minutes (#1910), and nothing reads the result. A file and not ``npm_config_audit``,
+    which the agent's own ``npm`` commands would inherit.
+
+    Nothing here stops the launch: without the setting, OpenCode still starts.
+    """
+    config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    config_dir = os.path.join(config_home, "opencode")
+    with contextlib.suppress(OSError):
+        os.makedirs(config_dir, exist_ok=True)
+    # The second is the user's, and OpenCode reads it only if it exists.
+    for directory in (config_dir, os.path.expanduser("~/.opencode")):
+        with contextlib.suppress(OSError):
+            _turn_audit_off(os.path.join(directory, ".npmrc"))
+
+
 def main() -> None:
     """Write OpenCode's provider config from the environment and exec it."""
     try:
@@ -163,6 +213,7 @@ def main() -> None:
             "OPENCODE_DISABLE_DEFAULT_PLUGINS": "1",
         }
     )
+    skip_install_audit()
     os.execvp("opencode", ["opencode", *sys.argv[1:]])
 
 

@@ -8,8 +8,15 @@ import shlex
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 
-from dotenv.parser import parse_stream
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from dotenv.parser import Binding, parse_stream
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from cloud_agent_shared.secret_redaction import MASKED, MIN_SECRET_CHARS, Masked
 
@@ -337,6 +344,13 @@ def merge_variables(*scopes: list[EnvironmentVariable]) -> list[EnvironmentVaria
     return result
 
 
+def _line(binding: Binding) -> int:
+    """The line a binding's own text starts on; the parser counts blank lines before it as its own."""
+    original = binding.original.string
+    blank = original[: len(original) - len(original.lstrip())]
+    return binding.original.line + len(re.findall(r"\r\n|\n|\r", blank))
+
+
 def parse_env(text: str, *, ordinary_names: list[str] | None = None) -> list[EnvironmentVariable]:
     """Parse dotenv syntax without interpolation or shell execution."""
     if len(text.encode("utf-8")) > MAX_IMPORT_BYTES:
@@ -345,19 +359,23 @@ def parse_env(text: str, *, ordinary_names: list[str] | None = None) -> list[Env
     names: set[str] = set()
     for binding in parse_stream(io.StringIO(text)):
         if binding.error or (binding.key is not None and binding.value is None):
-            raise EnvironmentInputError(f"Invalid dotenv syntax at line {binding.original.line}")
+            raise EnvironmentInputError(f"Invalid dotenv syntax at line {_line(binding)}")
         if binding.key is None:
             continue
         if binding.key in names:
             raise EnvironmentInputError(f"Duplicate variable {binding.key}")
         names.add(binding.key)
-        result.append(
-            EnvironmentVariable(
+        try:
+            variable = EnvironmentVariable(
                 name=binding.key,
                 value=binding.value or "",
                 secret=binding.key not in (ordinary_names or []),
             )
-        )
+        except ValidationError as error:
+            cause = error.errors()[0].get("ctx", {}).get("error")
+            reason = cause if isinstance(cause, EnvironmentInputError) else "Invalid variable"
+            raise EnvironmentInputError(f"{reason} at line {_line(binding)}") from None
+        result.append(variable)
     if set(ordinary_names or []) - names:
         raise EnvironmentInputError(f"Each variable marked {_PLAIN} must be in this import")
     if len(result) > MAX_VARIABLES:

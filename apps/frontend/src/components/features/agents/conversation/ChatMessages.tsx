@@ -17,13 +17,20 @@ import { ForkActionButton } from '../fork/ForkActionButton';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { LifecycleRow, ModelRetryRow, OverlaidAnchors, SandboxSetupRow } from './StatusRows';
 import { filesSentWith } from './SentAttachments';
-import { chatBlocks, chatRows, standardRows } from './steps/chatRows';
-import { backgroundCaller, drawsLiveCall, liveSpeaker } from './steps/liveSpeaker';
-import { useRowDisclosure } from './steps/rowDisclosure';
+import { chatBlocks, chatRows, groupedRows, rowsBeforeFold, standardRows } from './steps/chatRows';
+import { backgroundCaller, callingGroup, drawsLiveCall, liveSpeaker } from './steps/liveSpeaker';
+import { useKeptRows, useRowDisclosure } from './steps/rowDisclosure';
 import { ReasoningLine } from './steps/ReasoningLine';
+import { hasGround, StepGroup } from './steps/StepGroup';
 import { StepRow } from './steps/StepRow';
 import { SubagentStep } from './steps/SubagentStep';
-import type { ChatRow, EventChatRow, InspectEvent, WorkStretchBlock } from './steps/types';
+import type {
+  ChatBlock,
+  ChatRow,
+  EventChatRow,
+  InspectEvent,
+  WorkStretchBlock,
+} from './steps/types';
 import { WorkStretch, stretchAnchors, type LostFocus } from './steps/WorkStretch';
 import { TurnActionRow } from './TurnActionRow';
 import { TurnSection, type TurnParts } from './TurnSection';
@@ -138,9 +145,16 @@ export function EventList({
   const status = live && running ? liveStatusOf(running.job, running.run) : now;
   const background = backgroundCaller(blocks, status?.tool);
   const { open } = useRowDisclosure(background?.key ?? '', presentation === 'detailed');
-  const speaker = live
-    ? liveSpeaker(blocks, status?.tool, open ? undefined : background)
-    : undefined;
+  const calling = callingGroup(blocks, status?.tool);
+  const { open: unfolded } = useRowDisclosure(calling?.key ?? '', false);
+  const folds = presentation === 'standard';
+  const kept = useKeptRows();
+  const silent = [
+    ...(background && !open ? [background] : []),
+    ...(calling && folds && !unfolded ? calling.rows.slice(rowsBeforeFold(calling, kept)) : []),
+  ];
+  const speaker = live ? liveSpeaker(blocks, status?.tool, silent) : undefined;
+  const last = blocks.at(-1);
   const lostFocus = useRef<string | null>(null);
   // After the lines, which take the focus of what folds into them in this same draw or not at all.
   useLayoutEffect(() => {
@@ -181,26 +195,36 @@ export function EventList({
       <StepRow key={row.key} row={row} {...step} />
     );
   };
-  const drawStretch = (stretch: WorkStretchBlock) => {
+  const drawBlock = (block: ChatBlock): ReactNode => {
+    if (block.kind === 'row') return drawRow(block.row);
+    if (block.kind === 'stretch') return drawStretch(block);
+    return (
+      <StepGroup key={block.key} group={block} folds={folds}>
+        {drawRow}
+      </StepGroup>
+    );
+  };
+  const drawStretch = (stretch: WorkStretchBlock): ReactNode => {
     const said = stretch === speaker ? status : null;
     if (!said && !stretch.steps && !stretch.notes) {
       return <WordlessStretch key={stretch.key} stretch={stretch} />;
     }
     return (
       <WorkStretch key={stretch.key} {...{ stretch, completed, lostFocus }} status={said}>
-        {() => standardRows(stretch.rows).map(drawRow)}
+        {() => groupedRows(standardRows(stretch.rows)).map(drawBlock)}
       </WorkStretch>
     );
   };
   return (
     <>
-      {blocks.map((block) => (block.kind === 'row' ? drawRow(block.row) : drawStretch(block)))}
+      {blocks.map(drawBlock)}
       {live && running ? (
         <LiveAgentStatus
           {...running}
           inline
           hidden={speaker?.kind === 'row' && speaker.row.kind === 'event'}
           elsewhere={speaker !== undefined}
+          grounded={last?.kind === 'group' && hasGround(last)}
         />
       ) : null}
     </>

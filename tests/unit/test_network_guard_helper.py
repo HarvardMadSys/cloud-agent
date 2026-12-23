@@ -332,8 +332,8 @@ guard = subprocess.run([sys.executable, "-c", sys.argv[1]], capture_output=True,
 orphans = []
 for entry in filter(str.isdigit, os.listdir("/proc")):
     try:
-        with open("/proc/%s/stat" % entry) as stat:
-            if int(stat.read().rsplit(")", 1)[1].split()[1]) == os.getpid():
+        with open("/proc/%s/stat" % entry, "rb") as stat:
+            if int(stat.read().rsplit(b")", 1)[1].split()[1]) == os.getpid():
                 orphans.append(entry)
     except OSError:
         pass

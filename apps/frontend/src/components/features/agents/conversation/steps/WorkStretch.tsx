@@ -12,6 +12,7 @@ import { LiveMark } from '../LiveMark';
 import { OverlaidAnchors } from '../StatusRows';
 import { useChanged } from '../useArrivals';
 import { useRowDisclosure, type RowDisclosure } from './rowDisclosure';
+import { rowAnchors } from './StepGroup';
 import { readStep } from './stepReading';
 import type { ChatRow, WorkStretchBlock } from './types';
 
@@ -62,10 +63,7 @@ function runningCalls(rows: readonly ChatRow[]): number {
 
 /** Every reading anchor of its rows, those of a subagent's own calls too. */
 export function stretchAnchors({ rows }: WorkStretchBlock): string[] {
-  return rows.flatMap((row) => [
-    ...row.anchors,
-    ...(row.kind === 'subagent' ? row.steps.flatMap((step) => step.anchors) : []),
-  ]);
+  return rows.flatMap(rowAnchors);
 }
 
 /**

@@ -2,6 +2,10 @@
 
 import { useLocale } from '@/components/providers';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import type { TranslationKey } from '@/lib/i18n/translate';
+import { isActiveJobState } from '../conversationJob';
+import type { AgentJob } from '../types';
+import { knownChangeCount } from './workspaceGitMetadata';
 
 const ROUNDED_FROM = 1000;
 
@@ -20,6 +24,25 @@ export function changeCountLabel(count: number, lang: string): string {
     maximumFractionDigits: 1,
   }).format(rounded);
   return rounded < count ? `${label}+` : label;
+}
+
+/** The changed files as the page counts them, or what it says while it has no count. */
+export type ShownChangeCount = number | TranslationKey;
+
+/**
+ * The count that the header and the Git panel show. The status is read as a turn starts, and a
+ * conversation's first turn has no workspace then: while it is live, that does not say 0 files.
+ */
+export function shownChangeCount(
+  job: Parameters<typeof knownChangeCount>[0] & Pick<AgentJob, 'state' | 'workspaceGitAvailable'>,
+): ShownChangeCount {
+  if (job.workspaceGitAvailable === false && isActiveJobState(job.state)) {
+    return 'jobPage.changesNotCounted';
+  }
+  const uncounted = job.workspaceGitMetadataFailed
+    ? 'jobPage.changesUncounted'
+    : 'jobPage.countingChanges';
+  return knownChangeCount(job) ?? uncounted;
 }
 
 /** The Changes badge's text, and its tooltip with the exact count in words. */

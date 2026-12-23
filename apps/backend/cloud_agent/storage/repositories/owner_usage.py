@@ -1,4 +1,4 @@
-"""Postgres reads for the Usage settings page: one owner's containers and their use."""
+"""Postgres reads for the Usage page: one owner's containers and their use."""
 
 from __future__ import annotations
 

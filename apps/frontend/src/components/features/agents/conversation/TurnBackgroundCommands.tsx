@@ -1,7 +1,7 @@
 'use client';
 
-// The commands a settled turn started in the background with no end recorded. It never says a
-// command still runs: the platform does not watch the process.
+// The commands a settled turn started in the background with no end recorded. The turn's end
+// stopped them: the host reaps every process a member's turn leaves behind.
 
 import { useMemo } from 'react';
 import { useT } from '@/components/providers';

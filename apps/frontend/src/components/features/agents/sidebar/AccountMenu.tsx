@@ -18,6 +18,7 @@ import type { AccountIdentity } from '@/lib/api/accounts';
 import type { UserProfile } from '@/lib/api/userProfile';
 import {
   BookIcon,
+  ChartIcon,
   ContrastIcon,
   ExternalIcon,
   GearIcon,
@@ -33,7 +34,12 @@ import {
   ShieldIcon,
   SunIcon,
 } from '@/components/features/settings/icons';
-import { isSettingsPath, SETTINGS_PATHS } from '@/components/features/settings/navigation';
+import {
+  isSettingsPath,
+  SETTINGS_PATHS,
+  USAGE_PATH,
+} from '@/components/features/settings/navigation';
+import { usePreloadedUsage } from '@/components/features/settings/usePreloadedUsage';
 import {
   MENU_ACTIONS,
   MENU_DIVIDER,
@@ -92,23 +98,66 @@ function ItemText({
 /** What an ordinary item takes from the menu: see `plain` there. */
 type ItemProps = { onChoose: () => void; tabIndex: -1; onPointerEnter: () => void };
 
-/** Admin, for an administrator only. The guard that counts is the page's own. */
-function AdminItem({ pathname, onChoose, ...plain }: ItemProps & { pathname: string }) {
-  const { t } = useLocale();
-  const { state } = useAuth();
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return null;
-  const current = pathname === '/admin' || pathname.startsWith('/admin/');
+/** One of the app's own pages. `current`: the page itself, or one of those under it. */
+function PageItem({
+  href,
+  icon,
+  label,
+  current,
+  onChoose,
+  ...plain
+}: ItemProps & {
+  href: string;
+  icon: typeof SunIcon;
+  label: string;
+  current: 'page' | 'true' | undefined;
+}) {
   return (
     <SectionLink
       role="menuitem"
-      href="/admin"
-      aria-current={current ? (pathname === '/admin' ? 'page' : 'true') : undefined}
+      href={href}
+      aria-current={current}
       className={`${MENU_ROW} ${current ? 'font-medium' : ''}`}
       onClick={onChoose}
       {...plain}
     >
-      <ItemText icon={ShieldIcon}>{t('nav.admin')}</ItemText>
+      <ItemText icon={icon}>{label}</ItemText>
     </SectionLink>
+  );
+}
+
+/** The account's own usage, for an account that may use agents. */
+function UsageItem({ pathname, ...item }: ItemProps & { pathname: string }) {
+  const { t } = useLocale();
+  const { state } = useAuth();
+  const mayUse = hasAgentPermission(state.user?.agent_access, 'agent.use');
+  usePreloadedUsage(mayUse ? state.user?.id : undefined);
+  if (!mayUse) return null;
+  return (
+    <PageItem
+      href={USAGE_PATH}
+      icon={ChartIcon}
+      label={t('settings.usage.title')}
+      current={pathname === USAGE_PATH ? 'page' : undefined}
+      {...item}
+    />
+  );
+}
+
+/** Admin, for an administrator only. The guard that counts is the page's own. */
+function AdminItem({ pathname, ...item }: ItemProps & { pathname: string }) {
+  const { t } = useLocale();
+  const { state } = useAuth();
+  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return null;
+  const under = pathname.startsWith('/admin/') ? 'true' : undefined;
+  return (
+    <PageItem
+      href="/admin"
+      icon={ShieldIcon}
+      label={t('nav.admin')}
+      current={pathname === '/admin' ? 'page' : under}
+      {...item}
+    />
   );
 }
 
@@ -212,8 +261,8 @@ export function AccountMenuOutline({ variant }: { variant: 'sidebar' | 'header' 
 
 /**
  * The signed-in account and everything about it: preferences, help, About, signing out, and the way
- * to My settings and Admin. `sidebar` is the full row at the bottom of the task list; `header` is
- * the avatar alone, for when that list is hidden.
+ * to My settings, Usage and Admin. `sidebar` is the full row at the bottom of the task list;
+ * `header` is the avatar alone, for when that list is hidden.
  */
 export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   const { t, locale, setLocale } = useLocale();
@@ -254,7 +303,6 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
       ? t('nav.docsNamed', { name: branding.orgName || branding.appName })
       : t('nav.docs');
   const hasHelp = Boolean(branding.docsUrl || branding.contactUrl);
-  const onSettings = isSettingsPath(shownPath);
 
   const dismiss = useCallback(() => {
     setOpen(false);
@@ -509,16 +557,15 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                   {signedInAs}
                 </div>
               ) : null}
-              <SectionLink
-                role="menuitem"
+              <PageItem
                 href={SETTINGS_PATHS.profile}
-                aria-current={onSettings ? 'page' : undefined}
-                className={`${MENU_ROW} ${onSettings ? 'font-medium' : ''}`}
-                onClick={() => close(false)}
+                icon={GearIcon}
+                label={t('settings.title')}
+                current={isSettingsPath(shownPath) ? 'page' : undefined}
+                onChoose={() => close(false)}
                 {...plain}
-              >
-                <ItemText icon={GearIcon}>{t('settings.title')}</ItemText>
-              </SectionLink>
+              />
+              <UsageItem pathname={shownPath} onChoose={() => close(false)} {...plain} />
               <AdminItem pathname={shownPath} onChoose={() => close(false)} {...plain} />
               <div role="separator" className={MENU_DIVIDER} />
               {parentItem(

@@ -1,4 +1,4 @@
-"""The Usage settings page: an owner's containers, their past use, and model usage.
+"""The Usage page: an owner's containers, their past use, and model usage.
 
 Model usage is the admin Usage aggregation selected for this owner's runs.
 """

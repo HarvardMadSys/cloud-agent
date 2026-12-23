@@ -101,6 +101,31 @@ describe('what the running agent does, read out', () => {
   );
 });
 
+describe('the line at the end', () => {
+  const ground = () => regions()[0].closest('[data-ground-end]');
+
+  it('ends the ground of the steps above it, where the next step will stand', () => {
+    const { rerender } = render(view([said(1, 'Now the tests.')], thinking(), 'standard'));
+    expect(ground()).toBeNull();
+
+    const steps = [said(1, 'Now the tests.'), call(2)];
+    rerender(view(steps, thinking(), 'standard'));
+    expect(ground()?.previousElementSibling).toHaveAttribute('data-step-group');
+
+    // The row of the running call says it, so the ground ends with that row.
+    rerender(view([...steps, waiting(3)], calling(waiting(3)), 'standard'));
+    expect(ground()).toBeNull();
+
+    rerender(view([...steps, said(3, 'They pass.')], thinking(), 'standard'));
+    expect(ground()).toBeNull();
+  });
+
+  it('has no ground to end under reasoning alone', () => {
+    render(view([thought(1)], thinking(), 'detailed'));
+    expect(ground()).toBeNull();
+  });
+});
+
 describe('a call a running subagent makes', () => {
   const launch = (change: Partial<ToolUseEvent> = {}) =>
     waiting(1, {

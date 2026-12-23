@@ -354,33 +354,6 @@ class TestConfigImport:
         assert draft.launch is not None
         assert draft.launch.env["API_KEY"] == "secret://API_KEY"
 
-    @pytest.mark.parametrize(
-        ("pasted", "kept", "unsent"),
-        [
-            (
-                {"X-Api-Key": "k", "X-Region": "eu", "authorization": "Bearer tok"},
-                "authorization",
-                "X-Api-Key, X-Region",
-            ),
-            ({"X-Trace": "${env:TRACE}", "X-Api-Key": "k"}, "X-Api-Key", "X-Trace"),
-            ({"X-Region": "eu", "X-Org": "${env:ORG}"}, "X-Org", "X-Region"),
-            ({"X-Region": "eu"}, None, "X-Region"),
-        ],
-        ids=["authorization", "secret-name", "reference", "no-credential"],
-    )
-    def test_one_header_is_kept_and_the_others_are_named(
-        self, pasted: dict[str, str], kept: str | None, unsent: str
-    ) -> None:
-        """A connection sends one header, so the preview shows that one and says so."""
-        entry = {"url": "https://x.example/mcp", "headers": pasted}
-        result = config_import.parse_import(json.dumps({"mcpServers": {"docs": entry}}))
-        shown = result.drafts[0].summary()
-        assert [secret["name"] for secret in shown["secrets"]] == ([kept] if kept else [])
-        assert set(shown["headers"]) <= {kept}
-        [warning] = [text for text in shown["warnings"] if "will not be sent" in text]
-        assert warning.endswith(f": {unsent}")
-        assert not any("TRACE" in text for text in shown["warnings"])
-
     def test_a_reference_in_an_argument_is_filled_or_left_to_the_host(self) -> None:
         """The host fills only ``${NAME}``, from the chat's environment."""
         document = {
@@ -436,6 +409,55 @@ class TestConfigImport:
         [(name, reason)] = result.rejected
         assert name == "old"
         assert "HTTP+SSE" in reason and "Streamable HTTP" in reason
+
+    @pytest.mark.parametrize(
+        ("headers", "lost"),
+        [
+            ({"DD-API-KEY": "${env:A}", "DD-APPLICATION-KEY": "${env:B}"}, "DD-APPLICATION-KEY"),
+            ({"X-Project": "abc", "Authorization": "Bearer t0ken"}, "X-Project"),
+            ({"X-Project": "abc", "X-Region": "eu"}, "X-Project, X-Region"),
+        ],
+        ids=["second-key", "beside-a-key", "no-key"],
+    )
+    def test_an_entry_with_a_header_a_server_cannot_keep_is_rejected(
+        self, headers: dict[str, str], lost: str
+    ) -> None:
+        """A connection carries one header, so the others would be lost without a word."""
+        servers = {
+            "good": {"url": "https://x.example/mcp"},
+            "bad": {"url": "https://y.example/mcp", "headers": headers},
+        }
+        result = config_import.parse_import(json.dumps({"mcpServers": servers}))
+        assert [draft.label for draft in result.drafts] == ["good"]
+        assert result.rejected == (
+            (
+                "bad",
+                "an imported server keeps only one header, the one that carries its key or token; "
+                f"this entry would lose {lost}",
+            ),
+        )
+
+    @pytest.mark.parametrize(
+        ("headers", "secrets"),
+        [
+            ({"X-Api-Key": "${env:KEY}"}, ["X-Api-Key"]),
+            (
+                {"Content-Type": "application/json", "accept": "*/*", "X-Api-Key": "k3y"},
+                ["X-Api-Key"],
+            ),
+            ({}, []),
+        ],
+        ids=["one-to-give", "sent-with-every-request", "none"],
+    )
+    def test_an_entry_that_loses_no_header_is_read_without_a_note_about_headers(
+        self, headers: dict[str, str], secrets: list[str]
+    ) -> None:
+        entry = {"url": "https://x.example/mcp", "headers": headers}
+        result = config_import.parse_import(json.dumps({"mcpServers": {"docs": entry}}))
+        assert result.rejected == ()
+        [draft] = result.drafts
+        assert [secret.name for secret in draft.secrets] == secrets
+        assert not [warning for warning in draft.warnings if "headers" in warning]
 
     def test_refuses_something_that_is_not_a_configuration(self) -> None:
         """A paste with no server map is an error worth naming."""

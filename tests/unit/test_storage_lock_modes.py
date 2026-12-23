@@ -5,8 +5,8 @@ transaction has its keys checked again after it is locked, against the storage l
 rule is in :mod:`cloud_agent.storage`. A statement that breaks it can deadlock with a heartbeat or
 a Fork, which shows only when the two meet.
 
-The scan reads every string of the storage package, with module constants filled in and strings
-added to each other put together, and finds the tables that each ``FOR UPDATE`` locks.
+The scan reads every string of the storage package, with module constants and enum members filled
+in and strings added to each other put together, and finds the tables each ``FOR UPDATE`` locks.
 """
 
 from __future__ import annotations
@@ -15,7 +15,8 @@ import ast
 import importlib
 import itertools
 import re
-from collections import Counter
+from collections import defaultdict
+from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
@@ -42,12 +43,14 @@ _ALLOWED = {
 
 _LOCK = re.compile(r"\bFOR UPDATE\b(?: OF (\w+(?: ?, ?\w+)*))?", re.IGNORECASE)
 _SOURCE = re.compile(
-    r"(?:(?<!DISTINCT )\b(?:FROM|JOIN|LATERAL)\b[ (]*(?:ONLY )?(agent_\w+|\?)|, ?(agent_\w+))"
-    r"(?![\w.])"
+    r"(?:(?<!DISTINCT )\b(?:FROM|JOIN|LATERAL)\b[ (]*(?:ONLY )?(?!SELECT\b|WITH\b)([^ (),]+)"
+    r"|, ?((?:public\.)?agent_\w+)(?![\w.]))"
     r"(?: (?:AS )?(?!(?:WHERE|ON|USING|JOIN|LEFT|RIGHT|FULL|INNER|CROSS|NATURAL|ORDER|GROUP"
     r"|HAVING|LIMIT|OFFSET|FOR)\b)(\w+))?",
     re.IGNORECASE,
 )
+#: A name with a part that is filled in when the code runs, by an f-string, ``%`` or ``format``.
+_FILLED_IN = re.compile(r"[?%{]")
 _SELECTS_FROM = re.compile(r"\b(?:FROM|JOIN|LATERAL) ?$", re.IGNORECASE)
 
 
@@ -69,11 +72,11 @@ def _sources(query: str) -> dict[str, str]:
             levels[-1] = (f"{outer}({text})" if is_source else f"{outer}()", outer_is_source)
         else:
             levels[-1] = (text + character, is_source)
-    return {
-        alias or table: table
-        for joined, listed, alias in _SOURCE.findall(levels[-1][0])
-        for table in [(joined or listed).lower()]
-    }
+    found = {}
+    for joined, listed, alias in _SOURCE.findall(levels[-1][0]):
+        name = (joined or listed).lower().replace('"', "").removeprefix("public.")
+        found[alias or name] = _UNKNOWN if _FILLED_IN.search(name) else name
+    return found
 
 
 def _locked_for_update(statement: str) -> set[str]:
@@ -89,21 +92,37 @@ def _locked_for_update(statement: str) -> set[str]:
     return locked
 
 
-def _texts(node: ast.AST, names: dict[str, Any]) -> list[str]:
-    """Every text a string expression may have."""
+def _value(node: ast.AST, names: dict[str, Any]) -> Any:
+    """What a name of the module, or an attribute of one, stands for."""
+    match node:
+        case ast.Name(id=name):
+            return names.get(name)
+        case ast.Attribute(value=owner, attr=attribute):
+            return getattr(_value(owner, names), attribute, None)
+    return None
+
+
+def _texts(node: ast.AST, names: dict[str, Any], unread: list[ast.AST]) -> list[str]:
+    """Every text a string expression may have; what it cannot tell is added to ``unread``."""
     match node:
         case ast.Constant(value=str(text)):
             return [text]
         case ast.JoinedStr(values=values):
-            return ["".join(p) for p in itertools.product(*(_texts(v, names) for v in values))]
+            parts = [_texts(value, names, unread) for value in values]
+            return ["".join(chosen) for chosen in itertools.product(*parts)]
         case ast.FormattedValue(value=value):
-            return _texts(value, names)
+            return _texts(value, names, unread)
         case ast.BinOp(left=left, op=ast.Add(), right=right):
-            return [a + b for a in _texts(left, names) for b in _texts(right, names)]
+            ends = _texts(right, names, unread)
+            return [start + end for start in _texts(left, names, unread) for end in ends]
+        case ast.BinOp(left=left, op=ast.Mod(), right=right):
+            unread.append(right)
+            return _texts(left, names, unread)
         case ast.IfExp(body=body, orelse=orelse):
-            return _texts(body, names) + _texts(orelse, names)
-        case ast.Name(id=name) if isinstance(names.get(name), str):
-            return [names[name]]
+            return _texts(body, names, unread) + _texts(orelse, names, unread)
+    if isinstance(value := _value(node, names), str):
+        return [str(value)]
+    unread.extend(ast.iter_child_nodes(node))
     return [_UNKNOWN]
 
 
@@ -116,7 +135,7 @@ def _statements(source: str, names: dict[str, Any]) -> set[str]:
         if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
             continue
         if isinstance(node, ast.Constant | ast.JoinedStr | ast.BinOp):
-            found.update(_texts(node, names))
+            found.update(_texts(node, names, waiting))
         else:
             waiting.extend(ast.iter_child_nodes(node))
     return found
@@ -138,6 +157,17 @@ def _statements(source: str, names: dict[str, Any]) -> set[str]:
         ('"SELECT 1 FROM (SELECT id FROM agent_jobs) x FOR UPDATE"', "jobs"),
         ('"SELECT 1 FROM (agent_hosts h JOIN agent_jobs j ON TRUE) FOR UPDATE OF j"', "jobs"),
         ('"WITH a AS (SELECT 1 FROM agent_jobs FOR UPDATE) SELECT 1 FROM agent_hosts"', "jobs"),
+        ('f"SELECT 1 FROM agent_jobs {Mode.UPDATE}"', "jobs"),
+        ('f"SELECT 1 FROM agent_jobs {Mode.UPDATE.value}"', "jobs"),
+        ('"SELECT 1 FROM agent_jobs WHERE id = %s FOR UPDATE" % job_id', "jobs"),
+        ('"SELECT 1 FROM agent_hosts h JOIN %s j ON TRUE FOR UPDATE" % table', "hosts ?"),
+        ('"SELECT 1 FROM agent_hosts %s" % "FOR UPDATE"', "?"),
+        ('"SELECT 1 FROM agent_hosts " + locked("FOR UPDATE")', "?"),
+        (
+            '"SELECT 1 FROM agent_hosts h JOIN public.agent_jobs j ON TRUE FOR UPDATE"',
+            "hosts jobs",
+        ),
+        ('"SELECT 1 FROM agent_hosts, public.agent_jobs FOR UPDATE"', "hosts jobs"),
         ('" FOR UPDATE"', "?"),
         ('f"SELECT 1 FROM {table} FOR UPDATE"', "?"),
         ('"SELECT 1 FROM agent_hosts h FOR UPDATE OF j"', "?"),
@@ -150,7 +180,10 @@ def _statements(source: str, names: dict[str, Any]) -> set[str]:
     ],
 )
 def test_the_scan_reads_the_tables_a_lock_is_on(source: str, locked: str) -> None:
-    names = {"TURNS": "SELECT j.id FROM agent_jobs j"}
+    names = {
+        "TURNS": "SELECT j.id FROM agent_jobs j",
+        "Mode": StrEnum("Mode", {"UPDATE": "FOR UPDATE"}),
+    }
     found = {
         table.removeprefix("agent_")
         for statement in _statements(f"query = {source}", names)
@@ -160,12 +193,27 @@ def test_the_scan_reads_the_tables_a_lock_is_on(source: str, locked: str) -> Non
 
 
 def test_a_conversation_a_turn_and_a_fork_are_locked_without_their_key() -> None:
-    found: Counter[tuple[str, str]] = Counter()
+    found: defaultdict[tuple[str, str], list[str]] = defaultdict(list)
     for path in sorted(_STORAGE.rglob("*.py")):
         module = path.relative_to(_STORAGE)
         dotted = ".".join(module.with_suffix("").parts).removesuffix("__init__").rstrip(".")
         names = vars(importlib.import_module(f"cloud_agent.storage.{dotted}".rstrip(".")))
-        for statement in _statements(path.read_text(), names):
+        for statement in sorted(_statements(path.read_text(), names)):
             for table in _locked_for_update(statement) & (_NAMED | {_UNKNOWN}):
-                found[module.as_posix(), table] += 1
-    assert found == _ALLOWED
+                found[module.as_posix(), table].append(" ".join(statement.split())[-160:])
+    wrong = [
+        f"{module}, {table}: {len(found[module, table])} found, "
+        f"{_ALLOWED.get((module, table), 0)} allowed\n"
+        + "".join(f"    ...{end}\n" for end in found[module, table])
+        for module, table in sorted(found.keys() | _ALLOWED.keys())
+        if len(found[module, table]) != _ALLOWED.get((module, table), 0)
+    ]
+    assert not wrong, (
+        "Lock a conversation, a turn or a Fork operation FOR NO KEY UPDATE. A foreign-key check "
+        "waits for FOR UPDATE, which can deadlock (see the lock order in "
+        "cloud_agent/storage/__init__.py).\n"
+        "'?' is a table the scan cannot tell: write its name, or the lock, in the statement or in "
+        "a module constant.\n"
+        "_ALLOWED is for a statement that deletes the row, or that locks one no membership or "
+        "group can name yet. Lower its number when such a statement goes.\n" + "".join(wrong)
+    )
