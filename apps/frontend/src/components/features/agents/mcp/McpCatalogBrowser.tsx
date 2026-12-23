@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
 import { McpImportStep } from './McpImportStep';
 import { McpServerIcon } from './McpServerIcon';
@@ -15,6 +16,38 @@ const FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm dark:border-white/10';
 
 const BUTTON = 'ui-button ui-button-secondary text-[13px]';
+
+type DirectoryView = 'recommended' | 'all';
+
+const VIEWS: { value: DirectoryView; label: string }[] = [
+  { value: 'recommended', label: 'Recommended' },
+  { value: 'all', label: 'All servers' },
+];
+
+function DirectoryViews({
+  view,
+  searching,
+  disabled,
+  onChange,
+}: {
+  view: DirectoryView;
+  searching: boolean;
+  disabled: boolean;
+  onChange: (view: DirectoryView) => void;
+}) {
+  return (
+    <div className="mb-3">
+      <SegmentedControl
+        kind="pressed"
+        label="Directory view"
+        items={VIEWS.map((item) => ({ ...item, disabled }))}
+        // A search reads the whole directory, so neither view is on.
+        value={searching ? '' : view}
+        onChange={onChange}
+      />
+    </div>
+  );
+}
 
 /** Search synced public metadata, then review a configuration before adding it. */
 export function McpCatalogBrowser({
@@ -38,7 +71,7 @@ export function McpCatalogBrowser({
   const [option, setOption] = useState(0);
   const [busy, setBusy] = useState(false);
   const [useToken, setUseToken] = useState(false);
-  const [view, setView] = useState<'recommended' | 'all'>('recommended');
+  const [view, setView] = useState<DirectoryView>('recommended');
   const recommended = !query.trim() && view === 'recommended';
 
   useEffect(() => {
@@ -204,29 +237,16 @@ export function McpCatalogBrowser({
           Official MCP Registry ↗
         </a>
       </div>
-      <nav aria-label="Directory view" className="mb-3 flex gap-2">
-        {(
-          [
-            ['recommended', 'Recommended'],
-            ['all', 'All servers'],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            disabled={blocked}
-            aria-pressed={!query.trim() && view === value}
-            className={`ui-button text-[13px] ${!query.trim() && view === value ? 'ui-button-secondary' : 'ui-button-ghost'}`}
-            onClick={() => {
-              setView(value);
-              setQuery('');
-              setOffset(0);
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
+      <DirectoryViews
+        view={view}
+        searching={Boolean(query.trim())}
+        disabled={blocked}
+        onChange={(next) => {
+          setView(next);
+          setQuery('');
+          setOffset(0);
+        }}
+      />
       {data?.stale && available ? (
         <p role="status" className="mb-3 text-xs text-amber-700 dark:text-amber-300">
           Showing saved directory results while the next sync completes.

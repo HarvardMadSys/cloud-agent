@@ -4,7 +4,7 @@ import { Switch } from '@/components/ui/Switch';
 import { Disclosure } from '@/components/ui/Disclosure';
 import Link from 'next/link';
 import { McpNoToolsYet, McpProgramTools } from './McpProgramTools';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   decideMcpInvocation,
   getMcpThreadBindings,
@@ -26,6 +26,7 @@ import { McpInvocationCard } from './McpInvocationCard';
 
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 
 /** Agents run without tool approvals. */
 const POLICIES: Array<{ value: McpPolicy; label: string }> = [
@@ -207,24 +208,16 @@ function PolicyControl({
   onChange: (policy: McpPolicy) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label={`Policy for ${name}`} className="flex shrink-0 gap-1">
-      {POLICIES.map((policy) => (
-        <button
-          key={policy.value}
-          type="button"
-          role="radio"
-          aria-checked={value === policy.value}
-          onClick={() => onChange(policy.value)}
-          className={`rounded-md px-2 py-1 text-xs ${
-            value === policy.value
-              ? 'bg-gray-900 dark:bg-gray-100 font-medium text-white dark:text-gray-900'
-              : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/15'
-          }`}
-        >
-          {policy.label}
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      kind="radio"
+      size="sm"
+      name={useId()}
+      label={`Policy for ${name}`}
+      items={POLICIES}
+      value={value}
+      onChange={onChange}
+      className="shrink-0"
+    />
   );
 }
 

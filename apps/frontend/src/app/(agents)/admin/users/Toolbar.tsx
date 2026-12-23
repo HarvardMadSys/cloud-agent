@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { FILTER_ROW, QUICK_VIEW } from '../console';
@@ -103,19 +104,14 @@ function DensityToggle({
       <span aria-hidden className="hidden text-xs text-secondary sm:inline">
         {t('adminAccounts.density')}
       </span>
-      <div role="group" aria-label={t('adminAccounts.density')} className="inline-flex gap-0.5">
-        {DENSITIES.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={density === option.value}
-            onClick={() => onDensity(option.value)}
-            className={`ui-focus-ring ${QUICK_VIEW}`}
-          >
-            {t(option.label)}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        kind="pressed"
+        size="sm"
+        label={t('adminAccounts.density')}
+        items={translated(DENSITIES, t)}
+        value={density}
+        onChange={onDensity}
+      />
     </div>
   );
 }
@@ -225,8 +221,9 @@ export function Toolbar({
           </button>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+          {/* It keeps the place of four digits, so the row does not wrap as the number arrives. */}
           <span
-            className={`text-xs tabular-nums text-muted ${total === undefined ? 'invisible' : ''}`}
+            className={`min-w-[11ch] text-right text-xs tabular-nums text-muted ${total === undefined ? 'invisible' : ''}`}
           >
             {t(total === 1 ? 'adminAccounts.totalOne' : 'adminAccounts.total', {
               count: total ?? 0,

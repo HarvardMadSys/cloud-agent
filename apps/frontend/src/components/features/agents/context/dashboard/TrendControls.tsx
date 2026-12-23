@@ -6,8 +6,8 @@
 
 import { useLocale } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { TERM_CLASS } from '@/components/ui/Term';
-import { Toggle } from './DashCard';
 import type { Granularity, Mode } from './trendModel';
 import { DNA_MAX_COLUMNS } from './useDnaBands';
 
@@ -75,11 +75,14 @@ export function TrendControls({
   const inUse = advancedInUse(state, { overview, dnaAllowed, hasDuration });
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <Toggle
+      <SegmentedControl
+        kind="pressed"
+        size="sm"
+        className="-my-1"
         label={t('dashboard.trend.granularity')}
         value={state.granularity}
         onChange={(granularity) => update({ granularity })}
-        options={[
+        items={[
           { value: 'step', label: t('dashboard.trend.step') },
           { value: 'turn', label: t('dashboard.trend.turn') },
         ]}
@@ -138,37 +141,57 @@ export function AdvancedControls({
       id={id}
       hidden={!open}
       // A display class would override `hidden`, so the closed group has none.
-      className={open ? 'mb-2 flex flex-wrap items-center gap-x-6 gap-y-1.5' : undefined}
+      className={open ? 'mb-2 flex flex-wrap items-center gap-x-6 gap-y-2.5' : undefined}
     >
-      <Toggle
+      <SegmentedControl
+        kind="pressed"
+        size="sm"
+        className="-my-1"
         label={t('dashboard.trend.mode')}
         value={state.mode}
         onChange={(mode) => update({ mode })}
-        options={[
+        items={[
           { value: 'total', label: t('dashboard.trend.total') },
-          { value: 'delta', label: t('dashboard.trend.delta'), tip: t('dashboard.trend.deltaTip') },
+          {
+            value: 'delta',
+            label: t('dashboard.trend.delta'),
+            term: true,
+            title: t('dashboard.trend.deltaTip'),
+          },
         ]}
       />
-      <Toggle
+      <SegmentedControl
+        kind="pressed"
+        size="sm"
+        className="-my-1"
         label={t('dashboard.trend.view')}
         value={state.view}
         onChange={(view) => update({ view })}
-        options={[
-          { value: 'areas', label: t('dashboard.trend.areas'), tip: t('dashboard.trend.areasTip') },
-          { value: 'dna', label: 'DNA', disabled: !dnaAllowed, tip: dnaTip },
+        items={[
+          {
+            value: 'areas',
+            label: t('dashboard.trend.areas'),
+            term: true,
+            title: t('dashboard.trend.areasTip'),
+          },
+          { value: 'dna', label: 'DNA', disabled: !dnaAllowed, term: true, title: dnaTip },
         ]}
       />
-      <Toggle
+      <SegmentedControl
+        kind="pressed"
+        size="sm"
+        className="-my-1"
         label={t('dashboard.trend.extras')}
         value={state.overlay}
         onChange={(overlay) => update({ overlay })}
-        options={[
+        items={[
           { value: 'none', label: t('dashboard.trend.noOverlay') },
           {
             value: 'duration',
             label: t('dashboard.trend.duration'),
             disabled: !hasDuration,
-            tip: t('dashboard.trend.durationTip'),
+            term: true,
+            title: t('dashboard.trend.durationTip'),
           },
         ]}
       />

@@ -3,6 +3,7 @@
 import { Fragment } from 'react';
 
 import { useT } from '@/components/providers';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { formatDuration } from '@/lib/metricFormat';
 import type { Translator } from '@/lib/i18n/translate';
 import type { AxisTick } from './trajectoryAxis';
@@ -30,27 +31,23 @@ export function OverviewControls({
   const t = useT();
   return (
     <div className="flex items-center gap-2">
-      <div className="flex items-center gap-1" role="group" aria-label={t('trajectory.mode')}>
-        <button
-          type="button"
-          aria-pressed={mode === 'steps'}
-          title={t('trajectory.byOrderTitle')}
-          onClick={() => onModeChange('steps')}
-          className={CONTROL}
-        >
-          {t('trajectory.byOrder')}
-        </button>
-        <button
-          type="button"
-          aria-pressed={mode === 'time'}
-          disabled={!timed}
-          title={t(timed ? 'trajectory.byTimeTitle' : 'trajectory.noTiming')}
-          onClick={() => onModeChange('time')}
-          className={CONTROL}
-        >
-          {t('trajectory.byTime')}
-        </button>
-      </div>
+      <SegmentedControl
+        kind="pressed"
+        size="sm"
+        className="-my-2"
+        label={t('trajectory.mode')}
+        items={[
+          { value: 'steps', label: t('trajectory.byOrder'), title: t('trajectory.byOrderTitle') },
+          {
+            value: 'time',
+            label: t('trajectory.byTime'),
+            title: t(timed ? 'trajectory.byTimeTitle' : 'trajectory.noTiming'),
+            disabled: !timed,
+          },
+        ]}
+        value={mode}
+        onChange={onModeChange}
+      />
       {mode === 'time' && timed ? (
         <button
           type="button"

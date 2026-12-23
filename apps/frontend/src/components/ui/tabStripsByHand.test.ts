@@ -27,6 +27,33 @@ const ALLOWED = [
   'components/ui/useSlidingIndicator.ts',
 ];
 
+/** Buttons of which one is pressed, and radio buttons drawn as anything else. */
+const CHOICE_BY_HAND = /aria-pressed=\{([^}]*===|(active|selected|current|chosen)\})|role="radio"/;
+
+const OTHER_CHOICES = [
+  // Filters of a list, as chips that wrap.
+  'app/(agents)/admin/audit/AuditFilterForm.tsx',
+  // Kinds of machine as cards, none of them chosen at first.
+  'app/(agents)/admin/hosts/CloudLabExperimentSettings.tsx',
+  // Buttons that each start a review.
+  'app/(agents)/admin/sandboxes/BatchSandboxManagement.tsx',
+  // Filters of a list, as chips that wrap.
+  'app/(agents)/admin/users/Toolbar.tsx',
+  'components/features/agents/context/FilterChip.tsx',
+  'components/features/agents/context/commands/CommandExecutions.tsx',
+  // The programs a run called, of which one can narrow the list.
+  'components/features/agents/context/commands/CommandExecutionsRail.tsx',
+  // A run's executions, as many as there are, each with its status.
+  'components/features/agents/job-detail/JobTranscript.tsx',
+  // Servers as cards, none of them chosen at first.
+  'components/features/agents/mcp/McpAddDialog.tsx',
+  // The home page and its picture of the app, with their own styles.
+  'components/features/landing/LandingDemo.tsx',
+  'components/features/landing/ProductWindow.tsx',
+  // Days of a calendar, of which one can be picked.
+  'components/features/settings/ContextActivityHeatmap.tsx',
+];
+
 function sources(folder: string): string[] {
   return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
     const path = join(folder, entry.name);
@@ -35,14 +62,21 @@ function sources(folder: string): string[] {
   });
 }
 
+function filesWith(pattern: RegExp): string[] {
+  const files = sources(SOURCE);
+  expect(files.length).toBeGreaterThan(100);
+  return files
+    .filter((path) => pattern.test(readFileSync(path, 'utf8')))
+    .map((path) => relative(SOURCE, path))
+    .sort();
+}
+
 describe('tabs and choices', () => {
   it('use the shared components', () => {
-    const files = sources(SOURCE);
-    expect(files.length).toBeGreaterThan(100);
-    const found = files
-      .filter((path) => BY_HAND.test(readFileSync(path, 'utf8')))
-      .map((path) => relative(SOURCE, path))
-      .sort();
-    expect(found).toEqual(ALLOWED);
+    expect(filesWith(BY_HAND)).toEqual(ALLOWED);
+  });
+
+  it('are not buttons that mark the one chosen by hand', () => {
+    expect(filesWith(CHOICE_BY_HAND)).toEqual(OTHER_CHOICES);
   });
 });
