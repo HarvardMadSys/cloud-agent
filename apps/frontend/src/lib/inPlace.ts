@@ -16,7 +16,7 @@ import {
  * Something in the flow of a page that opens and closes: the rows of a project
  * in the task list, the search panel over it. What opens fades in and settles
  * into place (`arriveInPlace`). What closes is gone from the page at once, and
- * a copy that takes no input fades out where it was (`leaveInPlace`), out of
+ * a copy that takes no input fades out where it was (`leaveAsCopy`), out of
  * the flow, so what is below it can close the gap meanwhile.
  *
  * Opened again before the copy has gone, it starts from what is drawn of the
@@ -101,7 +101,7 @@ export function arriveInPlace(element: HTMLElement, host: Element, key: string, 
  * `shift` px down (negative: up) as it goes. `element` may already be out of
  * the page.
  */
-export function leaveInPlace(
+export function leaveAsCopy(
   element: HTMLElement,
   host: Element,
   key: string,

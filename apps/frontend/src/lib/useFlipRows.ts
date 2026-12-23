@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, type RefObject } from 'react';
 import { isInertCopy } from '@/lib/exitGhost';
-import { arriveInPlace, leaveInPlace, placeIn, type PlaceIn } from '@/lib/inPlace';
+import { arriveInPlace, leaveAsCopy, placeIn, type PlaceIn } from '@/lib/inPlace';
 import {
   fadeAllowed,
   motionAllowed,
@@ -294,7 +294,7 @@ export function useFlipRows(list: RefObject<HTMLElement | null>, enabled = true)
 
     /** Draws what left the list where it was, fading out over the rows closing in. */
     const leave = (key: string, element: HTMLElement, place: Place, pulled: number) => {
-      const copy = leaveInPlace(element, root, key, {
+      const copy = leaveAsCopy(element, root, key, {
         place: { ...place, top: place.top - pulled },
       });
       if (!copy) return;

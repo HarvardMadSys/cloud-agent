@@ -6,7 +6,7 @@
 // The page is laid out once, with the result. A pane that opened then slides
 // in from the right edge and fades in; the conversation, its composer with it,
 // slides from where it was to where it now is; and a pane that closed fades
-// out where it stood, over the conversation coming back (`leaveInPlace`). Full
+// out where it stood, over the conversation coming back (`leaveItself`). Full
 // screen fades the pane in at its new size. Everything starts from what is
 // drawn at that moment, so opening and closing in quick succession turns round
 // rather than starting over. Only transforms and opacity are animated, so a
@@ -16,7 +16,7 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { AroundChange } from '@/lib/aroundChange';
-import { drawnNow, leaveInPlace, type Drawn, type Leaving } from '@/lib/leaveInPlace';
+import { drawnNow, leaveItself, type Drawn, type Leaving } from '@/lib/leaveItself';
 import {
   fadeAllowed,
   motionAllowed,
@@ -235,7 +235,7 @@ class PaneMotionController {
   private leave(name: string, was: SeenPane) {
     this.cancelEntrance(was.element);
     const beside = was.place === 'beside';
-    const leaving = leaveInPlace(was, {
+    const leaving = leaveItself(was, {
       position: 'fixed',
       // A pane as large as the window would bare the page along its edge.
       shift: was.place !== 'full' ? UI_SHIFT_LG_PX - was.x : 0,

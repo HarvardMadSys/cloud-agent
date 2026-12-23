@@ -37,7 +37,7 @@ import type {
   ViewportMetrics,
 } from './conversationScrollTypes';
 import {
-  glideDisclosure,
+  glideToggle,
   heldScrollTop,
   holdDisclosure,
   holdsDisclosure,
@@ -666,7 +666,7 @@ export function useConversationScroll({
         modeRef.current === 'jumping'
           ? null
           : holdDisclosure(event.target, container, generationRef.current);
-      if (heldRef.current !== null) glideDisclosure(heldRef.current.toggle);
+      if (heldRef.current !== null) glideToggle(heldRef.current.toggle);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       // The composer's arrow keys, Home/End and input-method keys belong to the field.

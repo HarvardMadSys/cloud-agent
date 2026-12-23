@@ -46,7 +46,7 @@ function arrive(bodies: HTMLElement[]) {
  * Notes how `holder` is drawn just before its section opens or closes, and moves from there. For a
  * change that is not React's, such as the browser's own toggle of a `<details>`.
  */
-export function glideDisclosure(holder: HTMLElement) {
+export function glideHolder(holder: HTMLElement) {
   if (typeof ResizeObserver === 'undefined') return;
   const closing = openBodies(holder);
   glideAround(holder, { closing });
@@ -71,7 +71,7 @@ export function glideDisclosure(holder: HTMLElement) {
 class Watch extends Component<{ open: boolean; holder: RefObject<HTMLElement> }> {
   getSnapshotBeforeUpdate(previous: { open: boolean }): null {
     const holder = this.props.holder.current;
-    if (previous.open !== this.props.open && holder) glideDisclosure(holder);
+    if (previous.open !== this.props.open && holder) glideHolder(holder);
     return null;
   }
 

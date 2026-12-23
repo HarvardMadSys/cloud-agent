@@ -114,7 +114,7 @@ function correctPlace({ element, left, top }: Drawn) {
  * then the browser has not dropped the element's boxes, and its scroll
  * positions and animations carry on.
  */
-export function leaveInPlace(seen: Drawn, options: LeaveOptions): Leaving {
+export function leaveItself(seen: Drawn, options: LeaveOptions): Leaving {
   const { element } = seen;
   const removed = !element.isConnected;
   const emptied = removed ? [] : seen.content.filter((node) => !node.isConnected);

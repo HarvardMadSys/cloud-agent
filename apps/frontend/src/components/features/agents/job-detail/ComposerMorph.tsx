@@ -15,7 +15,7 @@
 
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { AroundChange } from '@/lib/aroundChange';
-import { drawnNow, leaveInPlace, type Drawn, type Leaving } from '@/lib/leaveInPlace';
+import { drawnNow, leaveItself, type Drawn, type Leaving } from '@/lib/leaveItself';
 import {
   fadeAllowed,
   motionAllowed,
@@ -125,7 +125,7 @@ class ComposerMorphController {
   }
 
   private leave(part: HTMLElement, drawn: Drawn) {
-    const leaving = leaveInPlace(drawn, {
+    const leaving = leaveItself(drawn, {
       position: 'absolute',
       onEnd: () => {
         if (this.leaving.get(part) === leaving) this.leaving.delete(part);
