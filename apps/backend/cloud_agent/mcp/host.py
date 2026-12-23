@@ -26,6 +26,7 @@ from cloud_agent.mcp.models import (
 )
 from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url, protected_policy
 from cloud_agent.mcp.transports import (
+    SESSION_CLOSE_TIMEOUT_S,
     RemoteTransportConfig,
     TransportError,
     connect_streamable,
@@ -38,7 +39,6 @@ logger = get_logger(__name__)
 #: goes into a model's context.
 MAX_CONTENT_BYTES = 512 * 1024
 MAX_CONTENT_BLOCKS = 64
-SESSION_CLOSE_TIMEOUT_S = 2.0
 SESSION_CHECK_TIMEOUT_S = 5.0
 SESSION_REAP_DEADLINE_S = 5.0
 #: The longest one discovery may take, connecting included. It is many requests, each bounded by the
