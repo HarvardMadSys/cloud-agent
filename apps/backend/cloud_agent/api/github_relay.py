@@ -39,6 +39,7 @@ from cloud_agent.api._github_relay_limits import (
     RelayLimits,
     RelaySlot,
 )
+from cloud_agent.api._relay_pool import limit_idle_connections
 from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
@@ -106,8 +107,9 @@ _BODY_HEADERS = frozenset(
 #: A push of a large repository can take minutes either way.
 _UPSTREAM_TIMEOUT = httpx.Timeout(connect=15.0, read=600.0, write=600.0, pool=15.0)
 #: Connections to GitHub, as many as requests admitted (``api._github_relay_limits``), so none
-#: waits for one. Few idle ones are kept: httpcore 1.0's pool walks every connection per idle
-#: one, and keeping 150 made the next 150 requests take four seconds to dispatch.
+#: waits for one. Few idle ones are kept (``_relay_pool``): httpcore 1.0's pool walks every
+#: connection per idle one, and keeping 150 made the next 150 requests take four seconds to
+#: dispatch.
 _UPSTREAM_LIMITS = httpx.Limits(
     max_connections=MAX_IN_FLIGHT, max_keepalive_connections=20, keepalive_expiry=5.0
 )
@@ -155,12 +157,13 @@ def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.Asy
     It forwards every owner's requests with their tokens: a kept cookie would be sent with
     another owner's next request. ``transport`` replaces the network in a test.
     """
-    return httpx.AsyncClient(
+    client = httpx.AsyncClient(
         transport=transport,
         limits=_UPSTREAM_LIMITS,
         timeout=_UPSTREAM_TIMEOUT,
         cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
     )
+    return client if transport is not None else limit_idle_connections(client)
 
 
 def _refusal(host: str, status: int, message: str) -> Response:
