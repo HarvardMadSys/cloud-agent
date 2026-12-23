@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 
 /** Where focus starts in a submenu: its search field, else its first switch, else Back. */
 function startOf(menu: HTMLElement): HTMLElement | null {
@@ -61,4 +62,22 @@ export function useSubmenuFocus(
     start?.focus();
     waiting.current = loading && start?.matches('button:not([role="switch"])') ? start : null;
   });
+}
+
+/**
+ * The way back from a submenu, which takes the menu's place: Escape calls `back`, and focus returns
+ * to the row that opened it once the menu shows that row again.
+ */
+export function useSubmenuReturn<Key extends string>(
+  submenu: Key | null,
+  rows: Record<Key, RefObject<HTMLElement | null>>,
+  back: () => void,
+) {
+  const left = useRef(submenu);
+  const none = useRef<HTMLElement>(null);
+  useTopLayerEscape(submenu !== null, back, submenu ? rows[submenu] : none);
+  useEffect(() => {
+    if (left.current && !submenu) rows[left.current].current?.focus();
+    left.current = submenu;
+  }, [submenu, rows]);
 }

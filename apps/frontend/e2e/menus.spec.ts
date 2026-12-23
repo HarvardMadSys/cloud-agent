@@ -493,8 +493,8 @@ for (const theme of ['light', 'dark']) {
     const account = page.getByRole('button', { name: /^Account menu/ }).first();
     const menu = page.getByRole('menu', { name: 'Account menu', exact: true });
     const settings = menu.getByRole('menuitem', { name: 'My settings', exact: true });
-    const background = () =>
-      settings.evaluate((element) => getComputedStyle(element).backgroundColor);
+    const background = (row = settings) =>
+      row.evaluate((element) => getComputedStyle(element).backgroundColor);
 
     await account.click();
     await page.mouse.move(0, 0);
@@ -511,10 +511,17 @@ for (const theme of ['light', 'dark']) {
     await page.keyboard.press('Escape');
     await expect(account).toBeFocused();
 
-    for (const key of ['Enter', 'Space', 'ArrowDown', 'ArrowUp']) {
+    // Up opens a menu on its last row, as on every menu button.
+    const logOut = menu.getByRole('menuitem', { name: 'Log out', exact: true });
+    for (const [key, row] of [
+      ['Enter', settings],
+      ['Space', settings],
+      ['ArrowDown', settings],
+      ['ArrowUp', logOut],
+    ] as const) {
       await account.press(key);
-      await expect(settings).toBeFocused();
-      await expect.poll(background).not.toBe('rgba(0, 0, 0, 0)');
+      await expect(row).toBeFocused();
+      await expect.poll(() => background(row)).not.toBe('rgba(0, 0, 0, 0)');
       await page.keyboard.press('Escape');
       await expect(menu).toHaveCount(0);
       await expect(account).toBeFocused();
