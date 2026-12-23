@@ -15,7 +15,7 @@ from cloud_agent_host.container.chat_sandbox import RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.drivers import DriverError
-from cloud_agent_host.manager_api.context import TERMINAL_UNAVAILABLE
+from cloud_agent_host.manager_api.context import TERMINAL_UNAVAILABLE, WORKSPACE_UNAVAILABLE
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
@@ -54,7 +54,7 @@ class Failure(NamedTuple):
     status: int
     detail: str
     headers: Mapping[str, str] = MappingProxyType({})
-    #: Whether its text may quote Docker or the host, which no terminal route repeats.
+    #: Whether its text may quote Docker or the host, which no route an owner reads repeats.
     raw: bool = False
 
 
@@ -104,8 +104,8 @@ class Route(NamedTuple):
     translates: frozenset[str]
     #: Whether a workspace refusal keeps the status it carries.
     keeps_workspace_status: bool = False
-    #: Whether the owner reads the answer, so that text which may quote Docker is replaced.
-    hides_raw_text: bool = False
+    #: What replaces text that may quote Docker, on a route whose answer reaches an owner.
+    hidden_as: str | None = None
     #: Whether the failing call is the admin deletion's service, not the supervisor's.
     deletion_service: bool = False
 
@@ -145,7 +145,14 @@ ROUTES = (
         "acquire",
         _SANDBOX_VALUE,
     ),
-    Route("POST", f"{_MEMBER}/register", _identity(), "register_manifest", _SANDBOX_VALUE),
+    Route(
+        "POST",
+        f"{_MEMBER}/register",
+        _identity(),
+        "register_manifest",
+        _SANDBOX_VALUE,
+        hidden_as=WORKSPACE_UNAVAILABLE,
+    ),
     Route(
         "POST",
         f"{_MEMBER}/resident",
@@ -187,6 +194,7 @@ ROUTES = (
         {"runtime_id": "claude-code", "slot_id": 0},
         "new_sign_in",
         _SANDBOX_VALUE,
+        hidden_as=TERMINAL_UNAVAILABLE,
     ),
     Route("POST", f"{_MEMBER}/native-memories", _LEASE, "native_memories", _SANDBOX_VALUE),
     Route("POST", f"{_MEMBER}/abandon", _LEASE, "abandon", _ONLY_SANDBOX),
@@ -264,15 +272,23 @@ ROUTES = (
         "operation_opened",
         _SANDBOX_VALUE,
         keeps_workspace_status=True,
+        hidden_as=WORKSPACE_UNAVAILABLE,
     ),
-    Route("GET", f"{_WORKSPACE}/terminals", None, "status", _ONLY_SANDBOX, hides_raw_text=True),
+    Route(
+        "GET",
+        f"{_WORKSPACE}/terminals",
+        None,
+        "status",
+        _ONLY_SANDBOX,
+        hidden_as=TERMINAL_UNAVAILABLE,
+    ),
     Route(
         "POST",
         f"{_WORKSPACE}/terminals/term_1/input",
         {"data": "YQ=="},
         "backend",
         _ONLY_SANDBOX,
-        hides_raw_text=True,
+        hidden_as=TERMINAL_UNAVAILABLE,
     ),
     Route(
         "POST",
@@ -280,7 +296,7 @@ ROUTES = (
         {},
         "terminal_opened",
         _SANDBOX_VALUE,
-        hides_raw_text=True,
+        hidden_as=TERMINAL_UNAVAILABLE,
     ),
     Route(
         "PUT",
@@ -347,8 +363,8 @@ def _assert_unexpected(response: Any, route: Route, error: str) -> None:
 def _assert_translated(response: Any, route: Route, failure: Failure) -> None:
     named = (CONFLICT_HEADER, CONTAINER_ACTION_HEADER, LISTED_MODELS_HEADER)
     assert response.status_code == failure.status
-    hidden = failure.raw and route.hides_raw_text
-    assert response.json() == {"detail": TERMINAL_UNAVAILABLE if hidden else failure.detail}
+    hidden_as = route.hidden_as if failure.raw else None
+    assert response.json() == {"detail": hidden_as or failure.detail}
     assert {name: response.headers[name] for name in named if name in response.headers} == (
         failure.headers
     )
