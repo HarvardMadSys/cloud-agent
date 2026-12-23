@@ -15,6 +15,7 @@ from cloud_agent.api.deps import get_owner_directory, get_storage
 from cloud_agent.app import install_admin_no_store
 from cloud_agent.memory.agent_memory import (
     AgentMemoryConflict,
+    AgentMemoryExists,
     AgentMemoryFull,
     AgentMemoryNotFound,
 )
@@ -204,6 +205,7 @@ async def test_invalid_memory_text_is_refused_with_its_typed_reason(app, content
     [
         (AgentMemoryNotFound("secret text"), 404, "memory_not_found"),
         (AgentMemoryConflict("secret text"), 409, "memory_changed"),
+        (AgentMemoryExists("secret text"), 409, "memory_exists"),
         (AgentMemoryFull("secret text"), 409, "memory_scope_full"),
     ],
 )
