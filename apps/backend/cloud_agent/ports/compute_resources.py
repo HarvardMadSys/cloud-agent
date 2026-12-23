@@ -537,7 +537,11 @@ class ComputeResourceRepository(Protocol):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> bool:
-        """Open an exact ready binding without clearing other restrictions."""
+        """Open an exact ready binding without clearing other restrictions.
+
+        Also ends every enrollment token issued for the Host so far, spent or not:
+        one left over from its setup could replace a Host that works.
+        """
         ...
 
     async def apply_cloudlab_autoscaling_slot_target(
