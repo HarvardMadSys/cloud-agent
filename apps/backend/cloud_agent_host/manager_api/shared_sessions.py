@@ -12,6 +12,7 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.context import (
+    fork_error_detail,
     shared_manifest,
     shared_spec,
     supervised,
@@ -46,6 +47,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
+from cloud_agent_shared.secret_redaction import merged_secrets
 
 if TYPE_CHECKING:
     from starlette.datastructures import State
@@ -353,7 +355,12 @@ class SharedSessionRoutes:
         """Fork one member's native session into a new member of the same group."""
         owner = self._context.require_shared_supervisor()
         calls = self._context.endpoint_calls
-        with supervised(DriverError, SandboxError, ValueError):
+
+        def hidden_detail(exc: Exception) -> str | None:
+            secrets = merged_secrets(body.source_launch.secrets(), body.target_launch.secrets())
+            return fork_error_detail(exc, secrets_by_name=secrets)
+
+        with supervised(DriverError, SandboxError, ValueError, safe_detail=hidden_detail):
             # Fork itself installs the target's native identity: registering its placeholder
             # first would occupy it with None, or overwrite a child recovered after a lost
             # receipt.
