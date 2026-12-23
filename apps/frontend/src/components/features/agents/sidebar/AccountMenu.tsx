@@ -309,9 +309,13 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
       : t('nav.docs');
   const hasHelp = Boolean(branding.docsUrl || branding.contactUrl);
 
+  const closeSubmenu = () => {
+    setSubmenu(null);
+    setSubmenuPosition(null);
+  };
   const close = (returnFocus = true) => {
     setOpen(false);
-    setSubmenu(null);
+    closeSubmenu();
     if (returnFocus) trigger.current?.focus();
   };
   const popup = usePopupMenu({
@@ -325,36 +329,41 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     // never visited.
     initialFocus: open === 'pointer' ? 'menu' : 'first',
   });
-  useTopLayerEscape(submenu !== null, () => setSubmenu(null), submenuParent);
+  useTopLayerEscape(submenu !== null, closeSubmenu, submenuParent);
 
-  // Beside its parent item: to the right when it fits, else to the left, else over the menu.
+  // Beside its parent item: to the right when it fits, else to the left, else over the menu. Placed
+  // again with the menu, and with a window whose edge moved while the menu stayed where it was.
   useLayoutEffect(() => {
-    const parent = submenuParent.current;
-    if (!submenu || !parent || !menu.current || !submenuPanel.current) return;
-    const item = parent.getBoundingClientRect();
-    const panel = menu.current.getBoundingClientRect();
-    const height = submenuPanel.current.offsetHeight;
-    const width = submenuPanel.current.offsetWidth;
-    let left = panel.right + 4;
-    if (left + width > window.innerWidth - EDGE) left = panel.left - width - 4;
-    if (left < EDGE) left = Math.max(EDGE, window.innerWidth - width - EDGE);
-    const top = Math.max(EDGE, Math.min(item.top - 6, window.innerHeight - height - EDGE));
-    // It grows from its parent row (`ui-pop`): from the edge beside the menu,
-    // at the row's middle, or from the row itself where it covers the menu.
-    const originX = Math.max(
-      0,
-      Math.min((left > panel.left ? panel.right : panel.left) - left, width),
-    );
-    const originY = Math.max(0, Math.min(item.top + item.height / 2 - top, height));
-    setSubmenuPosition({
-      left: Math.round(left),
-      top: Math.round(top),
-      transformOrigin: `${originX}px ${originY}px`,
-    });
+    if (!submenu) return;
+    const place = () => {
+      const item = submenuParent.current?.getBoundingClientRect();
+      const panel = menu.current?.getBoundingClientRect();
+      if (!item || !panel || !submenuPanel.current) return;
+      const { offsetHeight: height, offsetWidth: width } = submenuPanel.current;
+      let left = panel.right + 4;
+      if (left + width > window.innerWidth - EDGE) left = panel.left - width - 4;
+      if (left < EDGE) left = Math.max(EDGE, window.innerWidth - width - EDGE);
+      const top = Math.max(EDGE, Math.min(item.top - 6, window.innerHeight - height - EDGE));
+      // It grows from its parent row (`ui-pop`): from the edge beside the menu,
+      // at the row's middle, or from the row itself where it covers the menu.
+      const originX = Math.max(
+        0,
+        Math.min((left > panel.left ? panel.right : panel.left) - left, width),
+      );
+      const originY = Math.max(0, Math.min(item.top + item.height / 2 - top, height));
+      setSubmenuPosition({
+        left: Math.round(left),
+        top: Math.round(top),
+        transformOrigin: `${originX}px ${originY}px`,
+      });
+    };
+    place();
     if (focusSubmenu.current) {
       focusSubmenu.current = false;
       focusIntoSubmenu();
     }
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
   }, [submenu, popup.style]);
 
   function focusIntoSubmenu() {
@@ -366,7 +375,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   /** Closes the submenu for the pointer, which has gone to another row. */
   const leaveSubmenu = () => {
     if (submenuPanel.current?.contains(document.activeElement)) menu.current?.focus();
-    setSubmenu(null);
+    closeSubmenu();
   };
 
   const openSubmenu = (key: Submenu, parent: HTMLButtonElement, withFocus: boolean) => {
@@ -466,7 +475,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
               onScroll={leaveSubmenu}
               onKeyDown={(event) => {
                 popup.onKeyDown(event);
-                if (event.defaultPrevented) setSubmenu(null);
+                if (event.defaultPrevented) closeSubmenu();
               }}
             >
               {signedInAs ? (
@@ -558,7 +567,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                 onKeyDown={(event) => {
                   if (event.key === 'ArrowLeft') {
                     event.preventDefault();
-                    setSubmenu(null);
+                    closeSubmenu();
                     submenuParent.current?.focus();
                   } else if (event.key === 'Tab') {
                     close();

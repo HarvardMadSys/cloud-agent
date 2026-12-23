@@ -337,6 +337,36 @@ describe('account menu', () => {
     ).toBeInTheDocument();
   });
 
+  it('places a submenu again in a window narrowed beside it, and measures it off screen each time it opens', async () => {
+    vi.stubGlobal('innerWidth', 1200);
+    vi.stubGlobal('innerHeight', 800);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(216);
+    renderMenu();
+    const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
+    trigger.getBoundingClientRect = () => new DOMRect(0, 740, 288, 40);
+    const menu = await openMenu();
+    menu.getBoundingClientRect = () =>
+      new DOMRect(parseFloat(menu.style.left), parseFloat(menu.style.top), 248, 300);
+    expect(submenu('Appearance')).toHaveStyle({ left: '272px' });
+
+    vi.stubGlobal('innerWidth', 400);
+    fireEvent(window, new Event('resize'));
+    expect(menu).toHaveStyle({ left: '20px' });
+    // 400 - 216 - 8: it covers part of the menu, and ends at the margin.
+    expect(screen.getByRole('menu', { name: 'Appearance' })).toHaveStyle({ left: '176px' });
+
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    const measuredAt: string[] = [];
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      if (this.getAttribute('aria-label') === 'Language') measuredAt.push(this.style.left);
+      return 216;
+    });
+    expect(submenu('Language')).toHaveStyle({ left: '176px' });
+    expect(measuredAt[0]).toBe('-9999px');
+  });
+
   it('opens on whole pixels from a trigger on a fraction of one', async () => {
     vi.stubGlobal('innerWidth', 1200);
     vi.stubGlobal('innerHeight', 800);
