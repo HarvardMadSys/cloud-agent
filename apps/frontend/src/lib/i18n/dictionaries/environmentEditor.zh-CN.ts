@@ -87,6 +87,7 @@ export const environmentEditorZhCN: Record<keyof typeof environmentEditorEn, str
     '安装完成后、以及容器重启后运行。用来启动数据库等后台服务，等服务就绪后退出。最长 2 分钟。',
   'environment.verifyScript': '验证命令',
   'environment.verifyHelp': '只在测试环境时运行，用来确认环境可用，例如 npm test。最长 5 分钟。',
+  'environment.scriptTooLong': '{script}：{count} 个字符，最多 {max} 个。',
   'environment.suggestScript': '根据锁文件建议',
   'environment.useSuggestion': '使用',
   'environment.noSuggestion': '仓库根目录没有可识别的锁文件，请手动填写安装命令。',
