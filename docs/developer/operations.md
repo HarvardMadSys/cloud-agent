@@ -2227,7 +2227,9 @@ workspace over either limit is not archived, and its chat continues:
 
 The sandbox gets an `archive_too_large` [incident](#sandbox-incidents), and the
 host's log says in `detail` what was over its limit. Raising the maximum archive
-size raises the limit on uncompressed bytes with it.
+size raises the limit on uncompressed bytes with it. The limit applies when an
+archive, checkpoint or environment snapshot is made: lowering it leaves the ones
+already stored restorable.
 
 **Disk space and time for an archive.** A host builds archives on the disk that
 holds its containers. One build takes up to five times the maximum archive size
