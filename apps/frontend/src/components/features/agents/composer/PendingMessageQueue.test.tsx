@@ -159,7 +159,7 @@ describe('PendingMessageQueue', () => {
       'apmsg_c',
     ]);
     expect(within(region).getByRole('button', { name: '3 pending' })).toBeInTheDocument();
-    expect(within(cards[0]).queryByText(/Not sent|Editing|Sending/)).toBeNull();
+    expect(within(cards[0]).queryByText(/Not sent|On hold|Sending/)).toBeNull();
     expect(
       within(cards[2]).getByText(/^Not sent · Model 'gone' is not available/),
     ).toBeInTheDocument();
@@ -324,6 +324,60 @@ describe('PendingMessageQueue', () => {
         state: 'queued',
       }),
     );
+  });
+
+  it('keeps an unsaved edit while the reader is on another page', async () => {
+    vi.mocked(editPendingMessage).mockImplementation(serverEdit);
+    const page = render(<Harness />);
+    const card = (await screen.findAllByRole('listitem'))[0];
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit queued message' }));
+    const editor = await within(card).findByRole('textbox', { name: 'Edit queued message' });
+    fireEvent.change(editor, { target: { value: 'A: half written' } });
+    page.unmount();
+
+    render(<Harness />);
+    const returned = await screen.findByRole('textbox', { name: 'Edit queued message' });
+    expect(returned).toHaveValue('A: half written');
+    // The page just opened, so the message box keeps its focus.
+    expect(returned).not.toHaveFocus();
+    expect(screen.getByText(/^Held while you edit; nothing behind it is sent/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(server.pending_messages[0]).toMatchObject({
+        prompt: 'A: half written',
+        state: 'queued',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+
+    cleanup();
+    render(<Harness />);
+    expect(await screen.findByText('A: half written')).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('says that a message is on hold with no editor here, and lets it go on', async () => {
+    vi.mocked(editPendingMessage).mockImplementation(serverEdit);
+    queueWith([message({ state: 'held', revision: 2 })]);
+    render(<Harness />);
+    const card = (await screen.findAllByRole('listitem'))[0];
+    expect(within(card).getByText(/^On hold/)).toBeVisible();
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Put this message back in line' }));
+    await waitFor(() =>
+      expect(editPendingMessage).toHaveBeenCalledWith('athr_1', 'apmsg_a', 2, { state: 'queued' }),
+    );
+    await waitFor(() => expect(within(card).queryByText(/^On hold/)).toBeNull());
+  });
+
+  it('offers no way past the hold of a message that was refused', async () => {
+    queueWith([message({ state: 'held', last_error: 'Model gone.' })]);
+    render(<Harness />);
+    const card = (await screen.findAllByRole('listitem'))[0];
+    expect(within(card).queryByText(/^On hold/)).toBeNull();
+    expect(
+      within(card).queryByRole('button', { name: 'Put this message back in line' }),
+    ).toBeNull();
   });
 
   it('saves at the revision the draft was written against, not the one read since', async () => {

@@ -6,7 +6,9 @@ export const messageQueueEn = english({
   'queue.countMany': '{count} pending',
   'queue.afterThisTurn': 'sent after this run',
   'queue.steerHint': '{keys} to add to this run',
-  'queue.state.editing': 'Editing',
+  'queue.onHold':
+    'On hold: an edit is open in another tab, or was left unfinished. Nothing behind it is sent.',
+  'queue.letGoLabel': 'Put this message back in line',
   'queue.state.refused': 'Not sent',
   'queue.state.sending': 'Adding',
   'queue.state.sendingTitle':
