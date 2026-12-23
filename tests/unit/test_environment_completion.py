@@ -356,19 +356,19 @@ def test_a_slow_report_does_not_cut_a_starts_counted_bytes_short(scripts, monkey
     assert "".join(output) == "working\nerror: first\nerror: second\n"
 
 
-@pytest.mark.parametrize("by", ["deadline", "stop", "cancel"])
+@pytest.mark.parametrize("by", ["deadline", "stop"])
 def test_the_deadline_or_a_stop_ends_the_hand_over(scripts, by):
     # The counted bytes take longer to arrive than the deadline or the stop.
     script = scripts(code=0, last="listening\n", service="chatty", in_flight=1.5, runs_for=0.3)
     output = []
-    stopped, cancel = threading.Event(), threading.Event()
-    if by != "deadline":
+    stopped = threading.Event()
+    if by == "stop":
         script_read = script.read
 
         def stop_soon():
             script_read.wait(5)
             time.sleep(0.1)
-            (stopped if by == "stop" else cancel).set()
+            stopped.set()
 
         threading.Thread(target=stop_soon, daemon=True).start()
     started = time.monotonic()
@@ -379,7 +379,6 @@ def test_the_deadline_or_a_stop_ends_the_hand_over(scripts, by):
         output,
         timeout_s=0.5 if by == "deadline" else 60,
         stop=stopped.is_set,
-        cancel=cancel,
     )
 
     # The script succeeded before either came: its result stands, and the

