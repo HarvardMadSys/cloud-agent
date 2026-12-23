@@ -1,8 +1,9 @@
 """Deleting an account's sign-in events takes those recorded before the account was looked up.
 
 An attempt a rate limit refuses, or a first sign-in while sign-up is closed, is
-recorded under the identifier alone. Every sign-in route is used over HTTP and
-real Postgres, so each writes the identifier in its own form.
+recorded under the identifier alone. So is a phone number typed into the
+password box, which names no account there. Every sign-in route is used over
+HTTP and real Postgres, so each writes the identifier in its own form.
 """
 
 from __future__ import annotations
@@ -124,3 +125,59 @@ async def test_events_recorded_under_an_identifier_alone_go_with_the_account(
         left = await conn.fetch("SELECT identifier FROM agent_local_login_events")
     # The other account's two attempts: one names it, one was refused before the look-up.
     assert [row["identifier"] for row in left] == [_STRANGER, _STRANGER]
+
+
+_TYPED = ("+8613800138000", "+86 138-0013-8000", "13800138000", "(138) 0013 8000")
+
+
+@pytest.mark.parametrize(
+    ("country", "left"),
+    [
+        ("86", set()),
+        # Without a default country code a number typed without one is nobody's in particular.
+        ("", {"raw:13800138000", "raw:(138) 0013 8000"}),
+    ],
+)
+async def test_a_phone_number_typed_into_the_password_box_goes_with_the_account(
+    env, pool, country, left
+):
+    _configure(**{"accounts.sms_default_country_code": country})
+    storage = env.state.storage
+    account = await make_account(storage, _EMAIL)
+    await _link(pool, account)
+    async with _browser(env) as http:
+        for typed in (*_TYPED, "+8613800138001", "+1 380 013 8000"):
+            refused = await http.post(
+                "/v1/auth/login", json={"identifier": typed, "password": "Wrong1Horse"}
+            )
+            assert refused.status_code == 401, refused.text
+    assert len(await _unnamed(pool)) == 6
+    assert await storage.local_accounts.purge_login_events(account_id=account) == 4 - len(left)
+    assert await _unnamed(pool) == {"raw:+8613800138001", "raw:+1 380 013 8000"} | left
+
+
+async def test_a_login_name_that_reads_as_the_accounts_phone_number_keeps_its_events(env, pool):
+    _configure(**{"accounts.sms_default_country_code": "86"})
+    storage = env.state.storage
+    account = await make_account(storage, _EMAIL)
+    await _link(pool, account)
+    namesake = await make_account(storage, _STRANGER)
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "INSERT INTO agent_local_login_identities "
+            "(account_id, kind, value, value_normalized, verified_at, verified_by) "
+            "VALUES ($1, 'login_name', '13800138000', '13800138000', NOW(), 'operator')",
+            namesake,
+        )
+    for typed in ("raw:13800138000", "raw:138 0013 8000"):
+        await storage.local_accounts.record_login_event(
+            account_id=None,
+            method="password",
+            identifier=typed,
+            outcome="failure",
+            failure_reason="rate_limited",
+            ip="203.0.113.7",
+            user_agent=None,
+        )
+    assert await storage.local_accounts.purge_login_events(account_id=account) == 1
+    assert await _unnamed(pool) == {"raw:13800138000"}
