@@ -257,7 +257,9 @@ def write_shared(path: str, data: str) -> None:
     try:
         try:
             os.fchmod(fd, 0o640)
-            os.write(fd, data.encode())
+            left = memoryview(data.encode())
+            while left:  # a nearly full disk takes only part of a write
+                left = left[os.write(fd, left) :]
         finally:
             os.close(fd)
         os.replace(tmp, path)

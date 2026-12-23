@@ -272,6 +272,13 @@ def test_endpoint_files_are_written_atomically_for_the_group_to_read(tmp_path):
     assert [entry.name for entry in tmp_path.iterdir()] == ["endpoint"]
 
 
+def test_an_endpoint_file_is_whole_when_a_write_is_short(tmp_path, monkeypatch):
+    write = os.write
+    monkeypatch.setattr(os, "write", lambda fd, data: write(fd, data[:3]))
+    browser.write_shared(str(tmp_path / "endpoint"), "ws://127.0.0.1:1/token\n")
+    assert (tmp_path / "endpoint").read_text() == "ws://127.0.0.1:1/token\n"
+
+
 def test_a_member_trusts_only_what_the_service_user_alone_could_write(tmp_path):
     paths = browser.resolve_paths({"CLOUD_AGENT_BROWSER_STATE_DIR": str(tmp_path / "run")})
     assert browser.service_owner(paths) is None  # no service directory yet

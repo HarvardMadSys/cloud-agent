@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import hashlib
 import importlib.util
 import json
 import os
 import shutil
+import signal
 import socket
 import struct
 import sys
@@ -170,6 +172,25 @@ def test_only_the_digest_is_kept_and_it_selects_the_slot(paths):
     assert admissions.for_token(OTHER).slot == 1
     assert admissions.for_token("nobody") is None
     assert admissions.for_token("") is None
+
+
+def test_a_file_is_written_whole_or_leaves_nothing_in_the_next_writes_way(tmp_path, monkeypatch):
+    """A failed write's temporary file made every later write fail: FileExistsError."""
+    path = tmp_path / "0.json"
+    write = os.write
+
+    def full(fd, data):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    monkeypatch.setattr(os, "write", full)
+    with pytest.raises(OSError, match=os.strerror(errno.ENOSPC)):
+        gateway.write_file(str(path), "{}")
+    assert os.listdir(tmp_path) == []
+
+    # The kernel may take only part of a write.
+    monkeypatch.setattr(os, "write", lambda fd, data: write(fd, data[:3]))
+    gateway.write_file(str(path), '{"servers": []}')
+    assert path.read_text() == '{"servers": []}'
 
 
 def test_an_admission_is_written_only_as_its_owner(paths, monkeypatch):
@@ -389,6 +410,12 @@ for line in sys.stdin:
         name = message["params"]["name"]
         if name == "die":
             sys.exit(4)  # exits on its own, mid-call
+        if name in ("mute", "flood"):  # runs on, with its output closed or a line too long
+            sys.stdout.write("x" * 200_000 + "\n" if name == "flood" else "")
+            sys.stdout.flush()
+            if name == "mute":
+                os.close(1)
+            time.sleep(60)
         if name == "slow":
             time.sleep(float(message["params"]["arguments"].get("s", 1)))
         text = json.dumps({"args": sys.argv[1:], "arguments": message["params"]["arguments"],
@@ -534,6 +561,33 @@ def test_a_server_that_cannot_start_reports_an_error_not_a_hang(served):
     asyncio.run(asyncio.wait_for(scenario(), 30))
     # A server that could not start is journalled for the host, as a start.
     assert [entry["phase"] for entry in _incidents(served)] == ["start"] * 2
+
+
+@pytest.mark.parametrize("how", ["mute", "flood"])
+def test_a_server_whose_output_ended_is_stopped_and_started_again(served, monkeypatch, how):
+    """It still ran, so it counted as alive and every later call waited 25 minutes."""
+    monkeypatch.setattr(gateway, "MAX_MESSAGE_BYTES", 64 * 1024)
+    _admit(served, 0, _server("files"))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        try:
+            await runner.list_tools()
+            [backend] = runner.backends.values()
+            process = backend.process
+            with pytest.raises(gateway.GatewayError, match="the server exited"):
+                await backend.call_tool(how, {})
+            # Sent before the runner gave up waiting for its exit: also answered.
+            with pytest.raises(gateway.GatewayError, match="the server exited"):
+                await backend.call_tool("echo", {})
+            assert await process.wait() == -signal.SIGTERM
+            assert _text(await runner.call_tool("files__echo", {}))["tool"] == "echo"
+            assert backend.process is not process
+        finally:
+            _stop_all(runner)
+
+    asyncio.run(asyncio.wait_for(scenario(), 30))
+    assert [entry["phase"] for entry in _incidents(served)] == ["crashed"]
 
 
 def _incidents(paths, slot=0):
