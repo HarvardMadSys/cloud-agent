@@ -96,7 +96,6 @@ class ArchiveUpload:
     upload_url: str
     key: str
     headers: dict[str, str]
-    expires_in_seconds: int = UPLOAD_EXPIRES_SECONDS
 
 
 @dataclass(frozen=True)
