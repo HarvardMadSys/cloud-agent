@@ -174,11 +174,11 @@ msgstr "`LOCAL_CHAT_NETWORK_POOL`，不能与第一套环境的地址池重叠�
 
 #: ../../deploy/local/README.md:61
 msgid ""
-"`LOCAL_EDGE_PORT`, `AGENT_CONTROL_PLANE_PORT`, `AGENT_MCP_RELAY_PORT` and"
-" `AGENT_WEB_PORT`."
+"`LOCAL_EDGE_PORT`, `AGENT_CONTROL_PLANE_PORT`, `AGENT_MCP_RELAY_PORT`, "
+"`AGENT_MODEL_RELAY_PORT` and `AGENT_WEB_PORT`."
 msgstr ""
-"`LOCAL_EDGE_PORT`、`AGENT_CONTROL_PLANE_PORT`、`AGENT_MCP_RELAY_PORT` 和 "
-"`AGENT_WEB_PORT`。"
+"`LOCAL_EDGE_PORT`、`AGENT_CONTROL_PLANE_PORT`、`AGENT_MCP_RELAY_PORT`、`AGENT_MODEL_RELAY_PORT`"
+" 和 `AGENT_WEB_PORT`。"
 
 #: ../../deploy/local/README.md:64
 msgid ""
@@ -268,10 +268,12 @@ msgid ""
 "model connection for a public provider in the browser and start a task. "
 "The runner takes two concurrent turns by default (`LOCAL_HOST_SLOTS`, at "
 "least 2 for concurrent forks; the Servers page can change it live). The "
-"local idle timeout is 15 seconds instead of production's 1800, and it "
-"never stops an active turn."
+"local idle timeout is 60 seconds instead of production's 1800, and it "
+"never stops an active turn. `LOCAL_CHAT_IDLE_TIMEOUT_S` is read only when"
+" the host first enrolls; change it later on the Servers page."
 msgstr ""
 "它不运行任何轮次：这套环境没有模型。要试用 CLI，请在浏览器中为一个公开服务商添加模型连接并启动任务。runner "
 "默认同时运行两个轮次（`LOCAL_HOST_SLOTS`，并发 fork 至少需要 2；Servers 页面可以在运行时修改）。本地空闲超时为 "
-"15 秒，而生产环境为 1800 秒，并且它从不停止正在运行的轮次。"
+"60 秒，而生产环境为 1800 秒，并且它从不停止正在运行的轮次。`LOCAL_CHAT_IDLE_TIMEOUT_S` "
+"只在主机首次注册时读取；之后请在 Servers 页面修改。"
 

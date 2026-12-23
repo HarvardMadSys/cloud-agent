@@ -154,6 +154,38 @@ async def arm_goal_wakeup(
     )
 
 
+async def insert_goal_wakeup(
+    conn: Any,
+    *,
+    thread_id: str,
+    goal_id: str | None,
+    revision: int,
+    trigger: str,
+    trigger_ref: str,
+) -> str | None:
+    """Insert one scheduling obligation, or nothing when it is already pending.
+
+    The unique index covers ``pending`` rows only, so a processed one does not
+    block a new event of the same name.
+    """
+    return await conn.fetchval(
+        """
+        INSERT INTO agent_goal_wakeups
+            (id, thread_id, goal_id, revision, trigger, trigger_ref)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        ON CONFLICT (thread_id, trigger, trigger_ref) WHERE state = 'pending'
+        DO NOTHING
+        RETURNING id
+        """,
+        uuid.uuid4().hex,
+        thread_id,
+        goal_id,
+        revision,
+        trigger,
+        trigger_ref,
+    )
+
+
 async def void_goal_wakeups(conn: Any, thread_id: str, detail: str) -> None:
     """Close the pending wakeups, so none can resurrect a goal that moved on."""
     await conn.execute(
@@ -198,19 +230,13 @@ async def arm_finish_wakeup(conn: Any, turn: Any, *, job_id: str) -> None:
     )
     if turn["turn_source"] != "goal" or turn["goal_id"] is None:
         return
-    await conn.execute(
-        """
-        INSERT INTO agent_goal_wakeups
-            (id, thread_id, goal_id, revision, trigger, trigger_ref)
-        VALUES ($1, $2, $3, $4, 'finish', $5)
-        ON CONFLICT (thread_id, trigger, trigger_ref) WHERE state = 'pending'
-        DO NOTHING
-        """,
-        uuid.uuid4().hex,
-        thread_id,
-        turn["goal_id"],
-        int(turn["goal_revision"] or 0),
-        f"job:{job_id}",
+    await insert_goal_wakeup(
+        conn,
+        thread_id=thread_id,
+        goal_id=turn["goal_id"],
+        revision=int(turn["goal_revision"] or 0),
+        trigger="finish",
+        trigger_ref=f"job:{job_id}",
     )
 
 

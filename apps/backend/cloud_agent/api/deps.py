@@ -41,7 +41,6 @@ if TYPE_CHECKING:
     from cloud_agent.ports.accounts import BrowserState, SessionOwner
     from cloud_agent.storage.assembly import Storage
     from cloud_agent.workers.job_event_signal import JobEventSignal
-    from cloud_agent.workers.mcp_decision_signal import McpDecisionSignal
     from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
     from cloud_agent.workers.work_signal import WorkSignal
 
@@ -115,11 +114,6 @@ async def get_owner_change_signal(request: Request) -> OwnerChangeSignal | None:
     return getattr(request.app.state, "owner_change_signal", None)
 
 
-def get_mcp_decision_signal(request: Request) -> McpDecisionSignal | None:
-    """The wake-ups for held MCP tool calls; ``None`` where nothing listens for decisions."""
-    return getattr(request.app.state, "mcp_decision_signal", None)
-
-
 async def get_source_control(request: Request) -> SourceControlRuntime | None:
     """The process's source-control runtime; ``None`` in the MCP relay."""
     return getattr(request.app.state, "source_control", None)
@@ -186,7 +180,7 @@ def get_gitlab_load_status(
     source_control: SourceControlRuntime | None = Depends(get_source_control),
     gitlab_oauth: Any | None = Depends(get_agent_gitlab_oauth),
 ) -> LoadStatus:
-    """GitLab's load status, which cannot change after startup."""
+    """GitLab's load status; saved settings that change GitLab's configuration load it again."""
     if source_control is not None:
         return source_control.gitlab.load_status
     return "ready" if gitlab_oauth is not None else "unconfigured"

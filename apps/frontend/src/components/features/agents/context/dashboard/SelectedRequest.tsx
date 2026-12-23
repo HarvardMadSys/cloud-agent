@@ -7,6 +7,7 @@ import type { ContextPointApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { signedTokens } from '../contextPresent';
+import { requestSize } from '../requestSize';
 
 const BUTTON = 'ui-button min-h-8 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11';
 
@@ -42,7 +43,7 @@ export function SelectedRequest({
             {t('context.point', {
               index: point.index + 1,
               turn: point.turn_no,
-              tokens: formatTokens(point.prompt_tokens),
+              tokens: requestSize(point.prompt_tokens, t),
             })}
           </span>
           {point.delta_tokens !== null ? (

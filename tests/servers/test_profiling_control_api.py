@@ -131,7 +131,6 @@ class _FakeControl:
             kind=CONTROL_OUTCOME_APPLIED,
             revision=revision,
             run_id=str(run["run_id"]),
-            expires_at=run["expires_at"],
         )
 
     async def stop_run(

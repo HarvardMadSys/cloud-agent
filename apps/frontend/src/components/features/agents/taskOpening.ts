@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
+import { promptTitle } from '@/lib/cutText';
 
 /**
  * A task being opened: what is known about it before its page has read it. Until then the page
@@ -23,8 +24,16 @@ export interface TaskOpening {
   seq: number;
 }
 
+/** A move this soon after the last is one of a reader looking for a task, not at one. */
+export const QUICK_MOVE_MS = 700;
+/** How long such a reader stays on a task before its page reads what it can show later. */
+export const QUICK_MOVE_REST_MS = 300;
+
 let current: TaskOpening | null = null;
 let seq = 0;
+let movedAt = -Infinity;
+/** When the task opened last may read what it can show later. */
+let restedAt = -Infinity;
 const listeners = new Set<() => void>();
 
 function publish(next: TaskOpening | null): void {
@@ -39,13 +48,37 @@ function subscribe(listener: () => void): () => void {
 
 /** Say that the page is about to move to the task `opening` names. */
 export function openTask(opening: Omit<TaskOpening, 'seq'>): void {
+  const now = Date.now();
+  restedAt = now - movedAt < QUICK_MOVE_MS ? now + QUICK_MOVE_REST_MS : now;
+  movedAt = now;
   seq += 1;
   publish({ ...opening, seq });
 }
 
+/** How much longer `onceRested` waits. */
+export function restLeft(): number {
+  return Math.max(0, restedAt - Date.now());
+}
+
+/**
+ * Runs `read` at once, or, on a task opened right after another, once the reader has stayed on it:
+ * for what its page shows beside the conversation, or already has a copy of. A page left before
+ * then cancels it with the function returned, so clicking through the list reads little of the
+ * tasks clicked past.
+ */
+export function onceRested(read: () => void): () => void {
+  const left = restLeft();
+  if (left === 0) {
+    read();
+    return () => {};
+  }
+  const timer = setTimeout(read, left);
+  return () => clearTimeout(timer);
+}
+
 /** What a task just created from the text `sent` is called until it has a title. */
 export function untilNamed(job: AgentJobApi, sent: string): string {
-  return job.title ?? sent.split('\n')[0].slice(0, 80);
+  return job.title ?? promptTitle(sent);
 }
 
 /** The opening of a task just created from the text `sent`, which `firstMessage` also draws. */
@@ -94,6 +127,8 @@ export function useTaskOpening(): TaskOpening | null {
 /** For tests: forget every opening. */
 export function resetTaskOpenings(): void {
   seq = 0;
+  movedAt = -Infinity;
+  restedAt = -Infinity;
   publish(null);
 }
 

@@ -77,8 +77,7 @@ class FakeGoalWakeups:
     (``tests/unit/test_goal_controller.py``).
     """
 
-    def __init__(self, store: FakeStorage) -> None:
-        self._store = store
+    def __init__(self) -> None:
         self.rows: list[dict[str, Any]] = []
 
     async def arm(
@@ -121,6 +120,8 @@ class FakeGoalWakeups:
         *,
         thread_id: str | None = None,
         max_queued_turns_per_user: int = 0,
+        limit: int = 8,
+        unchanged_since: datetime | None = None,
     ) -> list[dict[str, Any]]:
         """Nothing is consumed here; the decision's own tests own that path."""
         return []
@@ -345,7 +346,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         #: ``agent_threads.user_input_seq``: messages a person sent. Every turn
         #: is stamped with it; only a person's turn moves it.
         self.thread_input_seqs: dict[str, int] = {}
-        self.goal_wakeups = FakeGoalWakeups(self)
+        self.goal_wakeups = FakeGoalWakeups()
         self.goals = FakeGoals(self)
         self.model_preferences = newest_turn_preferences(self.jobs)
         self.turn_telemetry: dict[str, dict[str, Any]] = {}
@@ -1826,7 +1827,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         phase = (payload or {}).get("phase") if event_type == "lifecycle" else None
         if phase == "workspace_ready":
             self.terminal_readiness[attempt_id] = True
-        elif phase in {"workspace_preparing", "workspace_finalizing"}:
+        elif phase == "workspace_preparing":
             self.terminal_readiness[attempt_id] = False
         if event_type == "message" and isinstance((payload or {}).get("text"), str):
             self.messages.append(

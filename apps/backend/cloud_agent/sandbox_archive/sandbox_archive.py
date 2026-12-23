@@ -89,6 +89,31 @@ class SandboxArchiveConfiguration:
         )
 
 
+def regional_s3_client(source: SandboxArchivePolicy | SandboxArchiveConfiguration) -> Any:
+    """The SDK client archives are signed with: the saved key, or the standard chain.
+
+    It signs for the bucket's regional endpoint. S3 answers the SDK's default, the global one,
+    with a redirect that hosts do not follow, or refuses it in a region opened since 2019.
+    """
+    credentials = (
+        {
+            "aws_access_key_id": source.aws_access_key_id,
+            "aws_secret_access_key": source.aws_secret_access_key,
+        }
+        if source.aws_access_key_id
+        else {}
+    )
+    config = Config(
+        signature_version="s3v4",
+        s3={"addressing_style": "virtual", "us_east_1_regional_endpoint": "regional"},
+        connect_timeout=5,
+        read_timeout=30,
+        retries={"mode": "standard", "total_max_attempts": 2},
+        ignore_configured_endpoint_urls=True,
+    )
+    return boto3.client("s3", region_name=source.region or None, config=config, **credentials)
+
+
 @dataclass(frozen=True)
 class ArchiveUpload:
     """One PUT capability; its required headers must be sent unchanged."""
@@ -96,22 +121,17 @@ class ArchiveUpload:
     upload_url: str
     key: str
     headers: dict[str, str]
-    expires_in_seconds: int = UPLOAD_EXPIRES_SECONDS
 
 
 @dataclass(frozen=True)
 class ArchiveReceipt:
-    """Verified S3 identity and content digest safe to persist as an audit receipt."""
+    """Verified S3 location, safe to persist as an audit receipt."""
 
     archive_uri: str
-    bucket: str
-    key: str
-    sha256: str
-    size_bytes: int
     version_id: str | None = None
 
 
-def _archive_digest(sha256: str, size_bytes: int) -> tuple[str, str]:
+def _archive_checksum(sha256: str, size_bytes: int) -> str:
     if not isinstance(sha256, str) or not _SHA256.fullmatch(sha256):
         raise SandboxArchiveError("A complete SHA-256 digest is required for the archive")
     if (
@@ -121,7 +141,7 @@ def _archive_digest(sha256: str, size_bytes: int) -> tuple[str, str]:
         or size_bytes > MAX_ARCHIVE_BYTES
     ):
         raise SandboxArchiveError("The archive must be between 1 byte and 5 GiB")
-    return sha256.lower(), base64.b64encode(bytes.fromhex(sha256)).decode("ascii")
+    return base64.b64encode(bytes.fromhex(sha256)).decode("ascii")
 
 
 def _identifier(value: str) -> str:
@@ -168,29 +188,7 @@ class S3SandboxArchiveStore:
 
     def _get_client(self) -> _S3Client:
         if self._client is None:
-            configuration = self.configuration
-            credentials = (
-                {
-                    "aws_access_key_id": configuration.aws_access_key_id,
-                    "aws_secret_access_key": configuration.aws_secret_access_key,
-                }
-                if configuration.aws_access_key_id
-                else {}
-            )
-            self._client = cast(
-                "_S3Client",
-                boto3.client(
-                    "s3",
-                    region_name=configuration.region or None,
-                    config=Config(
-                        signature_version="s3v4",
-                        connect_timeout=5,
-                        read_timeout=30,
-                        retries={"max_attempts": 2, "mode": "standard"},
-                    ),
-                    **credentials,
-                ),
-            )
+            self._client = cast("_S3Client", regional_s3_client(self.configuration))
         return self._client
 
     def key_for(self, sandbox_id: str, request_id: str) -> str:
@@ -216,7 +214,7 @@ class S3SandboxArchiveStore:
     ) -> ArchiveUpload:
         """Sign one immutable, size-bound, checksum-bound single PUT archive."""
         self._require_available()
-        _, checksum = _archive_digest(sha256, size_bytes)
+        checksum = _archive_checksum(sha256, size_bytes)
         key = self.key_for(sandbox_id, request_id)
         headers = {
             "Content-Type": ARCHIVE_CONTENT_TYPE,
@@ -253,7 +251,7 @@ class S3SandboxArchiveStore:
 
         control-plane deletion record, never from a browser or host-selected location.
         """
-        digest, checksum = _archive_digest(sha256, size_bytes)
+        checksum = _archive_checksum(sha256, size_bytes)
         bucket = self.configuration.bucket
         persisted_uri = key.startswith("s3://")
         if persisted_uri:
@@ -312,9 +310,5 @@ class S3SandboxArchiveStore:
         version = remote.get("VersionId")
         return ArchiveReceipt(
             archive_uri=f"s3://{bucket}/{key}",
-            bucket=bucket,
-            key=key,
-            sha256=digest,
-            size_bytes=size_bytes,
             version_id=version if isinstance(version, str) else None,
         )

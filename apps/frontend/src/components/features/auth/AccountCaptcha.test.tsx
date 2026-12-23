@@ -103,6 +103,16 @@ describe('phone codes with Turnstile on', () => {
     );
   });
 
+  it('takes a code pasted with a space in it', async () => {
+    render(<LocalLogin signupEnabled />);
+    fireEvent.click(await screen.findByRole('tab', { name: 'Phone code' }));
+    fill('Verification code', '123 4567');
+    const code = screen.getByLabelText('Verification code');
+    expect(code).toHaveValue('123456');
+    // jsdom does not cut a value at maxLength, as a browser does before the space is dropped.
+    expect(code).not.toHaveAttribute('maxlength');
+  });
+
   it('proves a phone-only owner with a token, and binds a number with one', async () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue(PHONE_ONLY);
     render(<AccountSecurity />);

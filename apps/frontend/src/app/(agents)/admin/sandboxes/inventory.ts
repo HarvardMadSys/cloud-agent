@@ -75,15 +75,21 @@ const sortValues: Record<SandboxSortKey, (sandbox: AdminSandbox) => string | num
   created: (sandbox) => dateValue(sandbox.created_at),
 };
 
-/** Sort the complete inventory by raw values; unavailable readings always come last. */
+function compare(a: string | number, b: string | number): number {
+  return typeof a === 'number' && typeof b === 'number'
+    ? a - b
+    : String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' });
+}
+
+/** Sort the complete inventory by what each column shows; unavailable readings always come last. */
 export function selectSandboxes(
   observations: SandboxObservation[],
   filters: { search: string; host: string; activity: SandboxActivityFilter },
   sort: SandboxSort,
-  /** The names the table shows for a host and an owner, so a search finds them too. */
+  /** The names the table shows for a host and an owner (the first is what it sorts by). */
   names: {
     host?: (host: string) => string | null | undefined;
-    owner?: (id: string) => string | null | undefined;
+    owner?: (id: string) => string[];
   } = {},
 ): SandboxObservation[] {
   const terms = filters.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -103,7 +109,7 @@ export function selectSandboxes(
       sandbox.title,
       sandbox.repo,
       sandbox.user_id,
-      names.owner?.(sandbox.user_id),
+      ...(names.owner?.(sandbox.user_id) ?? []),
       sandbox.host,
       names.host?.(sandbox.host),
       sandbox.container_id,
@@ -117,20 +123,21 @@ export function selectSandboxes(
       .toLocaleLowerCase();
     return terms.every((term) => searchable.includes(term));
   });
+  const direction = sort.direction === 'asc' ? 1 : -1;
+  const shownName = (sandbox: AdminSandbox) => {
+    if (sort.key === 'owner') return names.owner?.(sandbox.user_id)[0];
+    return sort.key === 'host' ? names.host?.(sandbox.host) : null;
+  };
   return filtered.sort((left, right) => {
     const a = sortValues[sort.key](left.sandbox);
     const b = sortValues[sort.key](right.sandbox);
     if (a === null && b !== null) return 1;
     if (b === null && a !== null) return -1;
+    // Two owners or hosts of one name stay apart by their ids.
     const comparison =
       a === null || b === null
         ? 0
-        : typeof a === 'number' && typeof b === 'number'
-          ? a - b
-          : String(a).localeCompare(String(b), 'en', { numeric: true, sensitivity: 'base' });
-    return (
-      comparison * (sort.direction === 'asc' ? 1 : -1) ||
-      left.sandbox.id.localeCompare(right.sandbox.id)
-    );
+        : compare(shownName(left.sandbox) ?? a, shownName(right.sandbox) ?? b) || compare(a, b);
+    return comparison * direction || left.sandbox.id.localeCompare(right.sandbox.id);
   });
 }

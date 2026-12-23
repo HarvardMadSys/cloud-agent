@@ -9,7 +9,6 @@ from cloud_agent.domain.thread_stats import summarize_thread_rollups
 from cloud_agent.ports.execution_queries import ExecutionQueries
 from cloud_agent.storage._sql.attempt_rollups import (
     STALE_STATE_SQL,
-    THREAD_STATS_EVENT_PAGE_SIZE,
     partition_attempt_rollups,
     refresh_attempt_rollups,
     store_attempt_rollups,
@@ -21,9 +20,6 @@ if TYPE_CHECKING:
     from typing import Any
 
     import asyncpg
-
-
-__all__ = ["THREAD_STATS_EVENT_PAGE_SIZE", "PostgresExecutionQueries"]
 
 
 class PostgresExecutionQueries(ExecutionQueries):

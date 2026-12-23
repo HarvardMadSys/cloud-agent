@@ -18,11 +18,11 @@ from urllib.parse import SplitResult, quote, urljoin, urlsplit, urlunsplit
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, EmailStr, Field, SecretStr, field_validator
-from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
-from starlette.responses import JSONResponse, RedirectResponse, StreamingResponse
+from starlette.responses import JSONResponse, RedirectResponse
 
 from cloud_agent import settings
+from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import (
     get_client_ip,
     get_storage,
@@ -381,6 +381,32 @@ def _isolation(config: PgAdminConfig) -> list[tuple[bytes, bytes]]:
     ]
 
 
+def _answer_headers(
+    upstream: httpx.Response, config: PgAdminConfig, requested: str
+) -> list[tuple[bytes, bytes]]:
+    """The headers of pgAdmin's answer to the page at ``requested``, and the proxy's own."""
+    excluded = _HOP_HEADERS | {
+        value.strip().lower() for value in upstream.headers.get("connection", "").split(",")
+    }
+    headers = []
+    for name, value in upstream.headers.multi_items():
+        # pgAdmin's own Content-Security-Policy is kept and enforced beside ours.
+        if name in excluded or name in _REPLACED_HEADERS:
+            continue
+        if name == "set-cookie":
+            headers.extend(_cookie(value, config))
+        else:
+            if name == "location":
+                value = _location(value, config, requested)
+            headers.append((name.encode("latin-1"), value.encode("latin-1")))
+    return [
+        *headers,
+        (b"cache-control", b"no-store"),
+        *_SECURITY_HEADERS,
+        *_isolation(config),
+    ]
+
+
 def _refusal(status_code: int, detail: str) -> JSONResponse:
     """Answer for pgAdmin without becoming a page that could borrow the session.
 
@@ -566,40 +592,25 @@ async def pgadmin_proxy(
         finally:
             await client.aclose()
 
-    response = StreamingResponse(
-        upstream.aiter_raw(), status_code=upstream.status_code, background=BackgroundTask(close)
+    response = RelayedAnswer(
+        upstream.aiter_raw(), status_code=upstream.status_code, headers={}, on_end=close
     )
-    excluded = _HOP_HEADERS | {
-        value.strip().lower() for value in upstream.headers.get("connection", "").split(",")
-    }
-    requested = f"{config.public_url}/{quote(path)}?{request.url.query}"
-    headers = []
-    for name, value in upstream.headers.multi_items():
-        # pgAdmin's own Content-Security-Policy is kept and enforced beside ours.
-        if name in excluded or name in _REPLACED_HEADERS:
-            continue
-        if name == "set-cookie":
-            headers.extend(_cookie(value, config))
-        else:
-            if name == "location":
-                value = _location(value, config, requested)
-            headers.append((name.encode("latin-1"), value.encode("latin-1")))
-    response.raw_headers = [
-        *headers,
-        (b"cache-control", b"no-store"),
-        *_SECURITY_HEADERS,
-        *_isolation(config),
-    ]
-    # A request with no pgAdmin session cookie starts a new session wherever it lands, so it is
-    # recorded as well as opening the root.
-    new_session = _SESSION_COOKIE not in request.cookies
-    if new_session or (not path and request.method == "GET"):
-        await log_admin_action(
-            store,
-            get_client_ip(request),
-            "agent.database.pgadmin.open",
-            details={"pgadmin_session": "new" if new_session else "existing"},
-            actor_id=admin,
-            success=upstream.status_code < 400,
-        )
+    try:
+        requested = f"{config.public_url}/{quote(path)}?{request.url.query}"
+        response.raw_headers = _answer_headers(upstream, config, requested)
+        # A request with no pgAdmin session cookie starts a new session wherever it lands, so it
+        # is recorded as well as opening the root.
+        new_session = _SESSION_COOKIE not in request.cookies
+        if new_session or (not path and request.method == "GET"):
+            await log_admin_action(
+                store,
+                get_client_ip(request),
+                "agent.database.pgadmin.open",
+                details={"pgadmin_session": "new" if new_session else "existing"},
+                actor_id=admin,
+                success=upstream.status_code < 400,
+            )
+    except BaseException:
+        await response.close()
+        raise
     return response

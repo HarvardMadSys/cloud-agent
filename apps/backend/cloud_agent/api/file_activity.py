@@ -12,11 +12,9 @@ from cloud_agent.api.errors import typed_error
 from cloud_agent.file_activity.models import (
     DEFAULT_FILE_PAGE,
     DEFAULT_OPERATION_PAGE,
-    FILTERS,
     MAX_FILE_PAGE,
     MAX_OPERATION_PAGE,
     MAX_SEARCH_CHARS,
-    SORTS,
     FileActivityView,
     FileOperationsPage,
     FilterKey,
@@ -69,8 +67,6 @@ async def read_file_activity(
     store: _FileActivityStorage | None = Depends(get_storage),
 ) -> FileActivityView:
     """One page of the caller's conversation's File Activity."""
-    if sort not in SORTS or filter not in FILTERS:
-        raise _invalid("Unknown sort or filter.")
     file_store: _FileActivityStorage = require_store(store)
     try:
         view = await file_store.file_activity_queries.file_activity(

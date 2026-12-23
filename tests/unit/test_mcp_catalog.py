@@ -89,15 +89,21 @@ def read(snapshot):
 
 
 def held(catalog):
-    """What the catalog holds, in the shape the repository stores it."""
+    """What the catalog holds, in the shape of :func:`loaded`."""
     snapshot = catalog.snapshot
     return {
         "entries": [snapshot.entry(position) for position in range(snapshot.size)],
         "synced_at": snapshot.synced_at,
         "registry_url": snapshot.registry_url,
-        "settings_revision": snapshot.settings_revision,
         "generation": snapshot.generation,
     }
+
+
+def loaded(snapshot):
+    """What a catalog holds once it has read ``snapshot``: no process keeps the revision."""
+    fields = stored(snapshot)
+    del fields["settings_revision"]
+    return fields
 
 
 def fresh(entries):
@@ -417,7 +423,7 @@ async def test_failed_sync_keeps_durable_snapshot_and_does_not_publish_partial_r
         catalog = McpCatalog(repo, client)
         with pytest.raises((httpx.HTTPError, ValueError)):
             await catalog.refresh()
-        assert held(catalog) == stored(old)
+        assert held(catalog) == loaded(old)
         assert catalog.search()["stale"] is True
         repo.save_mcp_catalog.assert_not_called()
 
@@ -449,7 +455,7 @@ async def test_falsey_non_string_cursor_keeps_snapshot_and_restarts_scan(cursor)
             await catalog.refresh()
 
     assert requests == [None, None]
-    assert held(catalog) == stored(old)
+    assert held(catalog) == loaded(old)
     repo.save_mcp_catalog.assert_not_called()
 
 
@@ -637,7 +643,7 @@ async def test_transient_page_failure_resumes_without_publishing_partial_results
         catalog = McpCatalog(repo, client)
         with pytest.raises(httpx.ReadTimeout):
             await catalog.refresh()
-        assert held(catalog) == stored(old)
+        assert held(catalog) == loaded(old)
         repo.save_mcp_catalog.assert_not_called()
 
         await catalog.refresh()
@@ -758,7 +764,7 @@ async def test_completed_fetch_retries_storage_commit_without_refetching():
         catalog = McpCatalog(repo, client)
         with pytest.raises(TimeoutError, match="database timeout"):
             await catalog.refresh()
-        assert held(catalog) == stored(old)
+        assert held(catalog) == loaded(old)
 
         await catalog.refresh()
 
@@ -909,7 +915,7 @@ async def test_rejected_older_write_exposes_the_durable_winner_not_the_local_sca
         catalog = McpCatalog(repo, client)
         await catalog.refresh()
 
-    assert held(catalog) == winner
+    assert held(catalog) == loaded(winner)
     assert catalog.search()["entries"][0]["name"] == "com.example/winner"
     assert repo.read_mcp_catalog.call_count == 2
     repo.save_mcp_catalog.assert_awaited_once()
@@ -958,7 +964,7 @@ async def test_rejected_scan_does_not_adopt_an_intermediate_registry_winner():
         catalog = McpCatalog(repo, client)
         with pytest.raises(RuntimeError, match="source fence changed"):
             await catalog.refresh()
-        assert held(catalog) == stored(old)
+        assert held(catalog) == loaded(old)
         await catalog.refresh()
 
     assert requests == ["registry-a.example", "registry-c.example"]
@@ -979,7 +985,7 @@ async def test_invalid_registry_setting_keeps_the_durable_snapshot(fresh):
 
     with pytest.raises(ValueError, match="public HTTPS"):
         await catalog.refresh()
-    assert held(catalog) == stored(cached)
+    assert held(catalog) == loaded(cached)
     assert catalog.search()["entries"][0]["name"] == "com.example/cached"
     repo.save_mcp_catalog.assert_not_called()
     client.stream.assert_not_called()
@@ -1225,6 +1231,18 @@ def test_catalog_route_serves_byte_for_byte_what_decoded_entries_served(source):
     assert listed > 300  # the queries page through real matches, not empty results
 
 
+@pytest.fixture
+def frozen_heap():
+    """Leave what earlier tests made out of the counts and collections of this one.
+
+    In a whole run that is millions of objects, and each full walk takes a second.
+    """
+    gc.freeze()
+    yield
+    gc.unfreeze()
+
+
+@pytest.mark.usefixtures("frozen_heap")
 @pytest.mark.parametrize("source", ["stored"])
 async def test_a_published_snapshot_leaves_the_collector_almost_nothing_to_walk(source):
     remotes = [{"type": "streamable-http", "url": "https://docs.example.com/mcp"}]
@@ -1246,6 +1264,7 @@ async def test_a_published_snapshot_leaves_the_collector_almost_nothing_to_walk(
     assert added < 100
 
 
+@pytest.mark.usefixtures("frozen_heap")
 async def test_a_scan_in_progress_leaves_the_collector_almost_nothing_to_walk():
     """Pages are encoded as they are checkpointed, so a scan holds no object per entry."""
     from cloud_agent.mcp import catalog as catalog_module

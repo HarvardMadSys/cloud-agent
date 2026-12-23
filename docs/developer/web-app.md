@@ -137,11 +137,28 @@ reads ahead
 ([`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-tabs.spec.ts)).
 
 Usage keeps its answers in the same way
-([`usageReads.ts`](../../apps/frontend/src/components/features/settings/usageReads.ts)).
+([`usageReads.ts`](../../apps/frontend/src/components/features/usage/usageReads.ts)).
 Opening the account menu reads what the page opens with, where nothing is kept
-yet ([`usePreloadedUsage.ts`](../../apps/frontend/src/components/features/settings/usePreloadedUsage.ts)).
+yet ([`usePreloadedUsage.ts`](../../apps/frontend/src/components/features/usage/usePreloadedUsage.ts)).
 Context insights is not read ahead, because it is the heaviest read
-([`usage-settings.spec.ts`](../../apps/frontend/e2e/usage-settings.spec.ts)).
+([`usage.spec.ts`](../../apps/frontend/e2e/usage.spec.ts)).
+
+Admin's pages work the same way. Their reads are in
+[`admin/reads/`](../../apps/frontend/src/app/(agents)/admin/reads), a file for
+each section so that a page does not download the code of the others, and
+[`adminKept`](../../apps/frontend/src/app/(agents)/admin/adminKept.ts) keeps
+them. One change can show on several pages, so each one sent from Admin makes
+every kept answer outdated. A page opened while a change is being sent reads
+once it has been answered, or after five seconds; in that case it reads again
+when the change ends. A request refused with 401 or 403 empties the kept
+answers, and so does losing administrator access. The other pages' first
+reads are sent ahead too
+([`adminPreload.ts`](../../apps/frontend/src/app/(agents)/admin/adminPreload.ts)),
+except those that add up many records or ask another service: the Overview's
+most active users, Usage, the timings of a measurement run, pgAdmin's state and
+the agents' updates. A list keeps its rows while it is read again, and **Show
+more** waits for that read
+([`admin-tabs.spec.ts`](../../apps/frontend/e2e/admin-tabs.spec.ts)).
 
 ### Forks in the list
 
@@ -323,8 +340,8 @@ starts in the top third, with its controls and **Run** above the fold, and a
 414px phone shows the whole box on its first screen. Above the box are only
 the heading, with the avatar beside it, and what must be dealt with before a
 task can run: the model set-up notice and GitHub's unavailable or
-no-repository steps. The keys hint, the Getting started checklist and the
-suggestions are below it.
+no-repository steps. The Getting started checklist and the suggestions are below
+it.
 
 A signed-in reader's page arrives with the app's frame in its HTML: the
 sidebar with its links, the heading and the task box (`OpeningShell.tsx`). The
@@ -334,13 +351,13 @@ where it was, and keeps the text and the caret. Enter runs nothing until the
 choices have loaded. What a first visit adds around the box comes with them,
 at once, and leaves the box where it is (`NewTaskHeading.tsx`).
 
-The keys hint shows until the account has started three tasks from the box in
-this browser (`keysHint.ts`); the box is still described by it. Each suggestion
-is a chip with its title. Its reason and advice describe the chip, and show in a
-line under the chips for the chip last pointed at, focused or pressed, so a
-touch screen shows them too. Pressing a chip adds opening words for that part of
-the request to the box, on a line of their own after the draft, such as
-*Expected behavior:*, and puts the caret after them, with a long draft scrolled
+The keys that run the task describe the box to a screen reader and are not
+drawn: **Run**'s mark and title show them. Each suggestion is a chip with its
+title. Its reason and advice describe the chip, and show in a line under the
+chips for the chip last pointed at, focused or pressed, so a touch screen shows
+them too. Pressing a chip adds opening words for that part of the request to the
+box, on a line of their own after the draft, such as *Expected behavior:*, and
+puts the caret after them, with a long draft scrolled
 to its end. A draft that already ends with those words is left as it is
 ([`UserHomeInsights.tsx`](../../apps/frontend/src/components/features/agents/composer/UserHomeInsights.tsx),
 [`suggestionStarter.ts`](../../apps/frontend/src/components/features/agents/composer/suggestionStarter.ts)).
@@ -466,8 +483,9 @@ transcript, and a composer that takes no text, so nothing typed goes to the
 task being left. After **Run** the outline starts with the message just sent,
 and the conversation's first message then takes its place. The page draws the
 same outline while the task's first read is under way, without a title when the
-address was opened directly (`taskOpening.ts`, `TaskOpeningView.tsx`). Until
-the address reaches the opened task or goes somewhere else, the sidebar marks
+address was opened directly (`taskOpening.ts`, `TaskOpeningView.tsx`). The
+transcript's outline is drawn only after 300 ms, so a task that is read sooner
+goes from its title straight to its conversation. Until the address reaches the opened task or goes somewhere else, the sidebar marks
 the row being opened rather than the one the reader left. After a second click,
 the first click's page arriving late keeps the second row marked
 (`useActiveRowKey.ts`).
@@ -480,10 +498,36 @@ conversation: if another turn has started meanwhile, the page shows the copy
 and goes on to that turn in one step, as after a follow-up. A running turn's
 stream opens after that read, from the last event it returned. The copies
 belong to the account's read scope and go with it on sign-out or a change of
-account. There are at most eight, the conversations shown last, with at most 24
-million characters in all. One is dropped when its conversation is deleted,
-archived or restored, and when the server answers 404 or 403 for it
-(`shownTasks.ts`, `shownTaskState.ts`).
+account. There are at most 20, with at most 24 million characters in all: the
+conversations shown last, and those read ahead. One is dropped when its
+conversation is deleted, archived or restored, and when the server answers 404
+or 403 for it (`shownTasks.ts`, `shownTaskState.ts`).
+
+A first click finds such a copy too. While the task list is shown and the
+browser is idle, it reads the 12 conversations with the newest activity, two at
+a time with a pause after each, and keeps them as if the reader had left them.
+A conversation whose turn has ended since, or that has a new turn, is read
+again from where its copy stops. These are plain reads of the turn's row, the
+conversation and its events: none marks a conversation read, wakes its sandbox
+or opens its stream. The ones read ahead are the first to be dropped, so they
+take no room from the tasks the reader left. A log of more than 4,000 events is
+left to its page. Nothing is read ahead while the tab is hidden or the list is
+collapsed, or for a reader whose browser asks for little data
+(`tasksAhead.ts`, `useTasksAhead.ts`).
+
+A reader who clicks quickly through the list passes most tasks. On a task
+opened within 700 ms of the one before, the page shows its copy at once and
+waits 300 ms before it reads the task again, or reads what stands beside the
+conversation: usage, timings, connections, waiting messages and the workspace's
+changes. A page left before then sends none of these (`onceRested` in
+`taskOpening.ts`). A read that a page makes only for something beside its
+conversation belongs in `onceRested` too.
+
+A long conversation opens at its end, so the turns that surely lie above the
+view are drawn after the others, one by one and the nearest first. Until then
+each is as tall as the browser takes a skipped turn to be, so nothing in view
+moves. One that comes near the view before its time is drawn at once
+(`laterTurns.ts`).
 
 The click starts the task's reads: its turn and the conversation page it opens
 on, and after the turn's row the first page of its events. A mouse resting on a
@@ -639,11 +683,19 @@ triangle in place of **High** and a filled octagon in place of **Nearly
 full**, and the rest is in its name. Below 22rem, as on a 320px phone, the
 header has no meter, so the title stays readable.
 
+Some endpoints report no input size, or count it as 0. No request has an empty
+input, so the size is then unknown: the meter says **Not reported**, beside the
+window where one is known, and the Context tab and the insights in Settings say
+the same. An endpoint translated from chat completions counts the input only as
+an answer ends. Until then the meter keeps the size of the request before it. It
+also keeps that size after a record that is no request: Codex's own estimate of
+the context after compacting, or an error message that Claude Code wrote itself.
+
 Where the header is one row, the meter shows what fits in the room the controls
 leave beside a title of 10rem, so it never sends the header to two rows. With
 42.5rem of that room it shows everything. From 36rem it shows the size, the
-share and the mark, and from 32.5rem the share and the mark alone, or the size
-when no window was reported. A header that takes one row leaves at least that.
+share and the mark, and from 32.5rem the share and the mark alone, the size
+when no window was reported, or a dash when the size was not. A header that takes one row leaves at least that.
 Below 32.5rem, as in one that keeps its one row while it is narrowed to 72rem,
 there is no meter.
 
@@ -1335,8 +1387,9 @@ and [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-de
 After a turn settles, the transcript shows up to six of the latest raster
 images written under the workspace artifacts directory between `startedAt`
 minus 2 seconds and `finishedAt` plus 5 seconds. The listing is cached per
-conversation for 20 seconds, and a cold or deleted sandbox shows nothing. A
-`lifecycle` event with phase `sandbox_incident` (`out_of_memory`,
+conversation for 20 seconds, but one read less than 5 seconds after a turn's
+`finishedAt` is read again for that turn. A cold or deleted sandbox shows
+nothing. A `lifecycle` event with phase `sandbox_incident` (`out_of_memory`,
 `container_exited`, `mcp_server_failed`) shows as a one-line notice without
 limits or exit codes.
 
@@ -1626,8 +1679,9 @@ apply to the plot, as **Advanced (1 on)**; DNA kept on while the trend shows
 runs is not counted.
 
 The trend's axis is in tokens. A dashed line marks the context window over the
-requests whose agent reported one, and the legend gives each window's size. A
-window over ten times the largest request is left above the scale, as the legend
+requests whose agent reported one, and the legend gives each window's size. The
+reported line has a gap at a request whose size was not reported, and the legend
+counts them. A window over ten times the largest request is left above the scale, as the legend
 then says. The hatched area up
 to the reported line is input that no area itemizes. It includes the system
 prompt and tool schemas, which the areas never show.
@@ -2113,7 +2167,7 @@ The **Usage** page draws each section once the lists above it are read, in the
 same way. A link to a section that is not drawn yet, such as the one `/context`
 gives to Context insights, reaches it when it is, unless the reader has scrolled
 or moved the focus since
-([`BelowRead.tsx`](../../apps/frontend/src/components/features/settings/BelowRead.tsx)).
+([`BelowRead.tsx`](../../apps/frontend/src/components/ui/BelowRead.tsx)).
 
 [`new-models.spec.ts`](../../apps/frontend/e2e/new-models.spec.ts) checks the
 chip's dot, the new models' layout and keyboard use in the panel at 884 x 685
@@ -2220,7 +2274,9 @@ A scope holds up to 30 active memories of at most 240 characters. When it is
 full, an imported memory is archived first, the least recently used, and then
 the least recently used one an agent saved; owner-written or edited ones never
 are, so a scope full of them refuses a new one. Archived memories can be
-restored for 90 days.
+restored for 90 days. A scope never takes the same rule twice, letter case
+and final punctuation aside: adding it again returns the one saved, and an edit,
+restore or approval that would repeat one is refused with `memory_exists` (409).
 
 Claude Code also keeps notes of its own in a chat's sandbox, its auto memory.
 A repository takes them until its owner turns off its **Import Claude Code

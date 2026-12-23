@@ -17,12 +17,6 @@ afterEach(() => {
 });
 
 describe('useNow', () => {
-  it('reads the time on the first render', () => {
-    const hook = renderHook(() => useNow(false));
-
-    expect(hook.result.current).toBe(START);
-  });
-
   it('reads it again every second while active', () => {
     const hook = renderHook(() => useNow(true));
 

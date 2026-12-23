@@ -111,7 +111,7 @@ SHARED_SANDBOX_RUNTIME_PINS = {
 FORK_HELPER = "claude-session-fork"
 SHARED_SANDBOX_HELPER_PINS = {
     "claude-agent-sdk": "0.2.148",
-    FORK_HELPER: "2",
+    FORK_HELPER: "3",
     "http-agent-live-bridge": "5",
     "guest-observer": "2",
     "member-window": "2",

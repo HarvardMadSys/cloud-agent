@@ -53,14 +53,16 @@ class ContextPoint(BaseModel):
     seq: int
     event_id: int | None = None
     at: datetime | None = None
-    prompt_tokens: int = Field(ge=0)
+    #: The request's whole input; None when the endpoint reported no size.
+    prompt_tokens: int | None = Field(default=None, ge=0)
     cache_read_tokens: int | None = None
     cache_write_tokens: int | None = None
     uncached_input_tokens: int | None = None
     output_tokens: int | None = None
     context_window: int | None = None
     model: str | None = None
-    #: Change from the previous request of the conversation; None for the first.
+    #: Change from the previous request of the conversation; None for the first, and where
+    #: either size was not reported.
     delta_tokens: int | None = None
     #: A reported compaction lies between the previous request and this one.
     after_compaction: bool = False
@@ -112,7 +114,7 @@ class ContextCompaction(BaseModel):
     post_tokens: int | None = None
     #: None when the stored record cannot say whether it finished.
     completed: bool | None = None
-    #: Observed request sizes just before and after it: context, not proof.
+    #: Observed request sizes just before and after it, where reported: context, not proof.
     observed_before: int | None = None
     observed_after: int | None = None
 
@@ -169,7 +171,7 @@ class RequestPoints:
     def __init__(self) -> None:
         self.rows: list[Sequence[Any]] = []
         self.owners: list[_Owner] = []
-        self.prompts: list[int] = []
+        self.prompts: list[int | None] = []
         #: Requests with a reported compaction right before them.
         self.after_compaction: set[int] = set()
         self.attempt_ends: dict[int, int] = {}
@@ -184,8 +186,9 @@ class RequestPoints:
 
     @property
     def peak(self) -> int | None:
-        """The first request of the largest size."""
-        return self.prompts.index(max(self.prompts)) if self.prompts else None
+        """The first request of the largest reported size."""
+        largest = max((size for size in self.prompts if size is not None), default=None)
+        return self.prompts.index(largest) if largest is not None else None
 
     def points(self, start: int, stop: int) -> list[ContextPoint]:
         """Requests ``start`` to ``stop - 1`` as points, with their step times."""
@@ -213,12 +216,13 @@ class RequestPoints:
         stored = dict(zip(POINT_FIELDS, self.rows[index], strict=False))
         stored["categories"] = CategoryCarry.point(owner.base, stored)
         stored.pop("compacted_in_attempt", None)
+        size, before = self.prompts[index], self.prompts[index - 1] if index else None
         return ContextPoint(
             index=index,
             job_id=owner.job_id,
             turn_no=owner.turn_no,
             attempt_id=owner.attempt_id,
-            delta_tokens=stored["prompt_tokens"] - self.prompts[index - 1] if index else None,
+            delta_tokens=size - before if size is not None and before is not None else None,
             after_compaction=index in self.after_compaction,
             **stored,
         )
@@ -227,8 +231,7 @@ class RequestPoints:
 class _Assembly:
     """The conversation's attempts, walked once in turn and sequence order."""
 
-    def __init__(self, jobs: Sequence[Mapping[str, Any]]) -> None:
-        self.jobs = jobs
+    def __init__(self) -> None:
         self.points = RequestPoints()
         self.compactions: list[ContextCompaction] = []
         self.turns: list[ContextTurn] = []
@@ -342,7 +345,7 @@ def _by_job(attempts: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str
 def _walk(
     jobs: Sequence[Mapping[str, Any]], by_job: Mapping[str, Sequence[Mapping[str, Any]]]
 ) -> _Assembly:
-    assembly = _Assembly(jobs)
+    assembly = _Assembly()
     for job in jobs:
         assembly.add_job(job, by_job.get(str(job["job_id"]), []))
     return assembly

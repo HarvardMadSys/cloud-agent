@@ -113,15 +113,17 @@ describe('runFacts', () => {
     }
   });
 
-  it.each([
-    ['queued', 'queued'],
-    ['running', 'running'],
-    ['done', 'succeeded'],
-    ['needs_review', 'succeeded'],
-    ['failed', 'failed'],
-    ['cancelled', 'cancelled'],
-  ] as const)('gives a loaded %s turn the row state %s', (loaded, row) => {
-    expect(runFacts(null, loadedTurn({ state: loaded }), t).state).toBe(row);
+  it('gives a loaded turn its row state', () => {
+    for (const [loaded, row] of [
+      ['queued', 'queued'],
+      ['running', 'running'],
+      ['done', 'succeeded'],
+      ['needs_review', 'succeeded'],
+      ['failed', 'failed'],
+      ['cancelled', 'cancelled'],
+    ] as const) {
+      expect.soft(runFacts(null, loadedTurn({ state: loaded }), t).state, loaded).toBe(row);
+    }
   });
 
   it('takes a time missing from the row as not recorded, even when the loaded turn has one', () => {

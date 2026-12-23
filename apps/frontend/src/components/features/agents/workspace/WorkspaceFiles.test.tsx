@@ -11,6 +11,7 @@ import {
   type AgentJobFilesApi,
 } from '@/lib/api/agents';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { APIError } from '@/lib/utils/errors';
 import { toDiffFileDetails } from '../adapt/diff';
@@ -300,6 +301,13 @@ describe('workspace navigation and copying', () => {
     expect(screen.getByRole('button', { name: 'Workspace root' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Workspace root' }));
     expect(screen.getByRole('button', { name: 'src' })).toBeVisible();
+  });
+
+  it('writes a size just under a megabyte in megabytes', async () => {
+    respondWith(textFile('x', { size: 1024 * 1024 - 1 }));
+    render(<WorkspaceFiles job={JOB} active />);
+    openPath('notes.txt');
+    expect(await screen.findByText('1.0 MB')).toBeInTheDocument();
   });
 
   it('keeps a refused path editable and retries just that file', async () => {
@@ -934,6 +942,8 @@ describe('Markdown files', () => {
       line === 3999 ? 'last shown line' : line === 4000 ? 'first hidden line' : `line ${line}`,
     );
     respondWithText((path) => (path === 'long.md' ? lines.join('\n') : '# not a heading'));
+    // The count is in the app's language, whatever the browser's.
+    setBrowserNumberLocale('de-DE');
     render(<WorkspaceFiles job={JOB} active requestedPath="long.md" />);
     const pane = screen.getByLabelText('Workspace files');
 

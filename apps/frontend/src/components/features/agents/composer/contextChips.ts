@@ -38,7 +38,7 @@ export function mcpChips(
       kind: 'MCP',
       value: connection.label,
       title: toolCount
-        ? `${connection.label} · ${t('attach.mcpTools', { count: toolCount })}`
+        ? `${connection.label} · ${t(toolCount === 1 ? 'attach.mcpToolsOne' : 'attach.mcpTools', { count: toolCount })}`
         : connection.label,
       onRemove: () => void mcp.toggle(connection, false),
       busy,

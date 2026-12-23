@@ -46,17 +46,14 @@ class _UntouchablePool:
         raise AssertionError(f"the database was touched ({name}) before configuration was checked")
 
 
-@pytest.mark.parametrize(
-    "module",
-    [
+async def test_no_gateway_module_remains():
+    for module in (
         "cloud_agent.gateway",
         "cloud_agent.identity",
         "cloud_agent.grants",
         "cloud_agent_host.inference",
-    ],
-)
-async def test_no_gateway_module_remains(module):
-    assert importlib.util.find_spec(module) is None
+    ):
+        assert importlib.util.find_spec(module) is None, module
 
 
 async def test_the_app_serves_no_gateway_route():

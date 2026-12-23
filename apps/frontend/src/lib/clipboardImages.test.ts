@@ -90,6 +90,31 @@ describe('imagesFromClipboard', () => {
     expect(getData).not.toHaveBeenCalled();
   });
 
+  // A spreadsheet or a slide puts its text on the clipboard and a picture of it beside.
+  it('leaves an image that comes with text of its own to the text', () => {
+    const cells = {
+      ...clipboard([fileItem(new File(['pixels'], 'image.png', { type: 'image/png' }))]),
+      getData: (type: string) => (type === 'text/plain' ? 'Region\tSales\nNorth\t12\n' : ''),
+    } as DataTransfer;
+
+    expect(imagesFromClipboard(cells)).toEqual([]);
+  });
+
+  it.each([
+    ['nothing', ' \n'],
+    ['the name of the copied file', 'Screenshot 1.png'],
+    ['the paths of the copied files', '/home/me/Screenshot 1.png\n/home/me/photo.jpg'],
+    ['the address of the copied image', 'https://example.test/images/7?size=large'],
+  ])('keeps an image whose text is only %s', (_what, text) => {
+    const files = [
+      new File(['pixels'], 'Screenshot 1.png', { type: 'image/png' }),
+      new File(['photo'], 'photo.jpg', { type: 'image/jpeg' }),
+    ];
+    const copied = { ...clipboard(files.map(fileItem), files), getData: () => text };
+
+    expect(imagesFromClipboard(copied as unknown as DataTransfer)).toHaveLength(2);
+  });
+
   it('gives repeated pastes distinct safe upload paths across invocations', () => {
     const source = new File(['pixels'], '../image.png', { type: 'image/png' });
     const transfer = clipboard([fileItem(source)], [source]);

@@ -6,25 +6,15 @@ import Link from 'next/link';
 import { McpNoToolsYet, McpProgramTools } from './McpProgramTools';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
-  decideMcpInvocation,
   getMcpThreadBindings,
-  listMcpInvocations,
   updateMcpThreadBinding,
   type McpBindingApi,
   type McpBindingRequest,
   type McpCapabilityApi,
   type McpCapabilityKind,
-  type McpInvocationApi,
-  type McpInvocationStatus,
-  type McpInvocationsApi,
   type McpPolicy,
 } from '@/lib/api/mcp';
 import { failureText } from '@/lib/utils/errors';
-import { pollWhileVisible } from '@/lib/visiblePolling';
-
-import { McpInvocationCard } from './McpInvocationCard';
-
-import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -124,82 +114,6 @@ function uniqueBindingAliases(bindings: McpBindingApi[]): McpBindingApi[] {
   });
 }
 
-const INVOCATION_PROGRESS: Record<McpInvocationStatus, number> = {
-  pending: 0,
-  approved: 1,
-  dispatching: 2,
-  denied: 3,
-  expired: 3,
-  completed: 3,
-  failed: 3,
-  outcome_unknown: 3,
-};
-
-/** A poll started before a decision must not put its approval button back. */
-function mergeInvocations(
-  current: McpInvocationApi[],
-  incoming: McpInvocationApi[],
-  snapshot: boolean,
-  historyLimit: number,
-) {
-  const calls = new Map(
-    current.filter((call) => !snapshot || call.status !== 'pending').map((call) => [call.id, call]),
-  );
-  for (const call of incoming) {
-    const previous = calls.get(call.id);
-    if (!previous || INVOCATION_PROGRESS[call.status] >= INVOCATION_PROGRESS[previous.status]) {
-      calls.set(call.id, call);
-    }
-  }
-  const sorted = [...calls.values()].sort((a, b) => b.id - a.id);
-  return [
-    ...sorted.filter((call) => call.status === 'pending'),
-    ...sorted.filter((call) => call.status !== 'pending').slice(0, historyLimit),
-  ];
-}
-
-async function readInvocationPages(
-  jobId: string,
-  pendingOnly: boolean,
-  pages = Infinity,
-  signal?: AbortSignal,
-): Promise<McpInvocationsApi> {
-  const invocations: McpInvocationApi[] = [];
-  let beforeId: number | undefined;
-  let response: McpInvocationsApi = { invocations: [], has_more: false, next_before_id: null };
-  for (let page = 0; page < pages; page += 1) {
-    response = await listMcpInvocations({
-      jobId,
-      ...(pendingOnly ? { pendingOnly: true } : {}),
-      ...(beforeId === undefined ? {} : { beforeId }),
-      ...(signal ? { signal } : {}),
-    });
-    invocations.push(...response.invocations);
-    const cursor = response.next_before_id;
-    if (!response.has_more || cursor == null || (beforeId !== undefined && cursor >= beforeId)) {
-      break;
-    }
-    beforeId = cursor;
-  }
-  return { ...response, invocations };
-}
-
-async function readInvocations(jobId: string, historyPages = 1, signal?: AbortSignal) {
-  // Pending calls have their own complete scan: recent history must never hide an old request that
-  // still blocks the agent.
-  const [recent, pending] = await Promise.all([
-    readInvocationPages(jobId, false, historyPages, signal),
-    readInvocationPages(jobId, true, Infinity, signal),
-  ]);
-  return {
-    invocations: [
-      ...recent.invocations.filter((call) => call.status !== 'pending'),
-      ...pending.invocations,
-    ],
-    hasMore: Boolean(recent.has_more && recent.next_before_id != null),
-  };
-}
-
 function PolicyControl({
   name,
   value,
@@ -272,98 +186,30 @@ function CapabilityList({
 
 /** Connected servers are available automatically; this panel manages overrides. */
 interface McpSessionPanelProps {
-  jobId: string;
   threadId: string;
 }
 
 export function McpSessionPanel(props: McpSessionPanelProps) {
-  // Reset drafts and in-flight decision state before another job renders.
-  return <McpSessionPanelContent key={`${props.threadId}:${props.jobId}`} {...props} />;
+  // Reset drafts before another conversation renders.
+  return <McpSessionPanelContent key={props.threadId} {...props} />;
 }
 
-function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
+function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
   const [bindings, setBindings] = useState<McpBindingApi[]>([]);
   const [selections, setSelections] = useState<Record<number, Selection>>({});
-  const [invocations, setInvocations] = useState<McpInvocationApi[]>([]);
-  const historyPages = useRef(1);
-  const historyReadVersion = useRef(0);
-  const historyAppliedVersion = useRef(0);
-  const [historyHasMore, setHistoryHasMore] = useState(false);
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const historyOperation = useRef(false);
-  const pending = invocations.filter((call) => call.status === 'pending');
-  const decided = invocations
-    .filter((call) => call.status !== 'pending')
-    .slice(0, historyPages.current * 50);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [decidingIds, setDecidingIds] = useState(new Set<number>());
-  const decisionOperations = useRef(new Set<number>());
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const selectionOperation = useRef(false);
-  const synchronizedAllowIds = useRef(new Set<number>());
-
-  useEffect(() => {
-    const applied = invocations.filter(
-      (call) =>
-        call.always_allow_status === 'applied' && !synchronizedAllowIds.current.has(call.id),
-    );
-    if (!applied.length) return;
-    let disposed = false;
-    void getMcpThreadBindings(threadId)
-      .then(({ bindings: current }) => {
-        if (disposed) return;
-        setBindings(current);
-        setSelections((drafts) => {
-          const next = { ...drafts };
-          for (const call of applied) {
-            const binding = current.find((item) => item.connection_id === call.connection_id);
-            const draft = next[call.connection_id];
-            if (!binding || !draft) continue;
-            const key = selectionKey(call.capability_kind);
-            const value = binding[key][call.capability_name];
-            // A later manual revocation wins, and unsaved edits to other capabilities stay.
-            next[call.connection_id] = {
-              ...draft,
-              [key]: { ...draft[key], [call.capability_name]: shownPolicy(value) ?? 'allow' },
-            };
-          }
-          return next;
-        });
-        for (const call of applied) synchronizedAllowIds.current.add(call.id);
-      })
-      .catch(() => {
-        // A later poll or manual refresh will retry the permission read.
-      });
-    return () => {
-      disposed = true;
-    };
-  }, [invocations, threadId]);
-  const applyInvocationSnapshot = useCallback(
-    (response: { invocations: McpInvocationApi[]; hasMore: boolean }, version: number) => {
-      if (version < historyAppliedVersion.current) return;
-      historyAppliedVersion.current = version;
-      setInvocations((current) =>
-        mergeInvocations(current, response.invocations, true, historyPages.current * 50),
-      );
-      setHistoryHasMore(response.hasMore);
-    },
-    [],
-  );
-
   const load = useCallback(async () => {
     if (selectionOperation.current) return;
     selectionOperation.current = true;
     setLoading(true);
     setError(null);
-    const historyVersion = ++historyReadVersion.current;
     try {
-      const [bindingResponse, invocationResponse] = await Promise.all([
-        getMcpThreadBindings(threadId),
-        readInvocations(jobId, historyPages.current),
-      ]);
+      const bindingResponse = await getMcpThreadBindings(threadId);
       const uniqueBindings = uniqueBindingAliases(bindingResponse.bindings);
       setBindings(uniqueBindings);
       setSelections(draftSelections(uniqueBindings));
@@ -376,7 +222,6 @@ function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
           'Duplicate connection aliases were adjusted. Save permissions to apply these names.',
         );
       }
-      applyInvocationSnapshot(invocationResponse, historyVersion);
       setLoaded(true);
     } catch (cause: unknown) {
       setError(failureText(cause, 'Could not load MCP settings.'));
@@ -384,52 +229,11 @@ function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
       selectionOperation.current = false;
       setLoading(false);
     }
-  }, [jobId, threadId, applyInvocationSnapshot]);
+  }, [threadId]);
 
   useEffect(() => {
     void load();
   }, [load]);
-
-  // The agent is blocked on a held call with a deadline, so the queue refreshes by itself. While
-  // the owner's change stream flows, the clock is only the backstop.
-  const pushLive = useAgentPushLive();
-  useEffect(() => {
-    const interval = pushLive ? PUSH_FALLBACK_POLL_MS : 3000;
-    const poll = pollWhileVisible(async (signal) => {
-      try {
-        const historyVersion = ++historyReadVersion.current;
-        const response = await readInvocations(jobId, historyPages.current, signal);
-        if (!signal.aborted) applyInvocationSnapshot(response, historyVersion);
-      } catch {}
-      return interval;
-    }, interval);
-    const unsubscribe = onAgentRecordsChanged((change) => {
-      if (change.resync || change.mcp.includes(jobId)) poll.now();
-    });
-    return () => {
-      poll();
-      unsubscribe();
-    };
-  }, [jobId, pushLive, applyInvocationSnapshot]);
-
-  async function loadOlderRequests() {
-    if (!historyHasMore || historyOperation.current) return;
-    historyOperation.current = true;
-    setLoadingHistory(true);
-    setError(null);
-    const pages = historyPages.current + 1;
-    historyPages.current = pages;
-    const historyVersion = ++historyReadVersion.current;
-    try {
-      const response = await readInvocations(jobId, pages);
-      applyInvocationSnapshot(response, historyVersion);
-    } catch (cause) {
-      setError(failureText(cause, 'Could not load older tool requests.'));
-    } finally {
-      historyOperation.current = false;
-      setLoadingHistory(false);
-    }
-  }
 
   function setPolicy(
     connectionId: number,
@@ -516,81 +320,8 @@ function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
     );
   }
 
-  async function decide(invocation: McpInvocationApi, approve: boolean, always = false) {
-    if (decisionOperations.current.has(invocation.id)) return;
-    decisionOperations.current.add(invocation.id);
-    setDecidingIds(new Set(decisionOperations.current));
-    setError(null);
-    setNotice(null);
-    try {
-      const result = await decideMcpInvocation(invocation.id, approve, always);
-      setInvocations((current) =>
-        mergeInvocations(current, [result], false, historyPages.current * 50),
-      );
-    } catch (cause: unknown) {
-      // A lost race (the call expired, or another tab decided it) is reported here, and the next
-      // refresh shows what happened.
-      setError(failureText(cause, 'Could not record the decision.'));
-    } finally {
-      decisionOperations.current.delete(invocation.id);
-      setDecidingIds(new Set(decisionOperations.current));
-    }
-  }
-
   return (
     <div>
-      {pending.length || decided.length || historyHasMore ? (
-        <section aria-labelledby="mcp-approvals">
-          <h3
-            id="mcp-approvals"
-            className="text-[12px] font-semibold uppercase tracking-[0.08em] text-secondary"
-          >
-            Tool requests
-          </h3>
-          {pending.map((invocation) => (
-            <McpInvocationCard
-              key={invocation.id}
-              invocation={invocation}
-              busy={decidingIds.has(invocation.id)}
-              onDecision={(approve) => void decide(invocation, approve)}
-              onAlwaysAllow={() => void decide(invocation, true, true)}
-            />
-          ))}
-          {decided.map((invocation) => (
-            <div
-              key={invocation.id}
-              className="mt-3 rounded-xl border border-gray-200 dark:border-white/10 p-3"
-            >
-              <p className="text-sm text-gray-800 dark:text-gray-200">
-                {invocation.capability_name} · {invocation.status}
-              </p>
-              {invocation.always_allow_status ? (
-                <p className="mt-1 text-xs text-secondary">
-                  {invocation.always_allow_status === 'pending'
-                    ? 'Always allow was recorded. The permission will save after waiting calls advance; you can leave this page.'
-                    : invocation.always_allow_status === 'applied'
-                      ? 'Always allow was saved for this task.'
-                      : 'Always allow was not applied because the connection or permissions changed. Review the current permissions.'}
-                </p>
-              ) : null}
-              {invocation.guidance ? (
-                <p className="mt-1 text-xs text-secondary">{invocation.guidance}</p>
-              ) : null}
-            </div>
-          ))}
-          {historyHasMore ? (
-            <button
-              type="button"
-              onClick={() => void loadOlderRequests()}
-              disabled={loadingHistory}
-              className="mt-3 text-sm text-gray-600 hover:underline disabled:opacity-60 dark:text-gray-400"
-            >
-              {loadingHistory ? 'Loading older requests…' : 'Load older requests'}
-            </button>
-          ) : null}
-        </section>
-      ) : null}
-
       <fieldset
         aria-labelledby="mcp-selection"
         className="mt-6 min-w-0"

@@ -15,36 +15,26 @@ const DELEGATION: Extract<AgentEvent, { kind: 'tool_use' }> = {
   input: { description: 'Review', prompt: 'Check the tests.' },
 };
 
-function renderSwitch(compact = false) {
+function renderSwitch() {
   const open = vi.fn();
   render(
     <SubagentLinks.Provider
       value={() => ({ activity: { description: 'Review', title: 'Delegate task' }, open })}
     >
-      <SubagentSwitch event={DELEGATION} jobId="job" compact={compact} />
+      <SubagentSwitch event={DELEGATION} jobId="job" />
     </SubagentLinks.Provider>,
   );
   return open;
 }
 
 describe('SubagentSwitch', () => {
-  // WCAG 2.5.3: a voice-control user says what they see.
-  it('says the words it shows in its name', () => {
+  it('names the subagent it switches to', () => {
     const open = renderSwitch();
     const button = screen.getByRole('button', { name: 'Switch to subagent: Review' });
-    expect(button).toHaveTextContent('Switch to subagent');
-    expect(button.getAttribute('aria-label')).toContain(button.textContent);
+    expect(button).toHaveAttribute('title', 'Switch to this subagent');
 
     fireEvent.click(button);
     expect(open).toHaveBeenCalledTimes(1);
-  });
-
-  it('names the subagent it switches to beside a compact call', () => {
-    renderSwitch(true);
-    expect(screen.getByRole('button', { name: 'Switch to subagent: Review' })).toHaveAttribute(
-      'title',
-      'Switch to this subagent',
-    );
   });
 
   it('offers nothing where the page cannot show the subagent', () => {

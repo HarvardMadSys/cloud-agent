@@ -148,6 +148,40 @@ async def test_a_goal_write_after_the_stop_continues_the_goal(
     assert await _goal(api, thread_id) == ("active", None)
 
 
+@pytest.mark.parametrize("stopped", [True, False])
+async def test_a_round_of_a_replaced_goal_never_completes_the_new_one(api: Api, stopped: bool):
+    """Its report is about the objective it worked on, which the new goal is not."""
+    thread_id, turn = await _running_round(api)
+    report = '{"version":1,"outcome":"complete","reason":"the export works"}'
+    said = await api.client.post(
+        f"/v1/agent/worker/jobs/{turn['job_id']}/events:batch",
+        json={
+            "events": [
+                {
+                    "event_type": "message",
+                    "payload": {"text": f"```cloud-agent-goal-report\n{report}\n```"},
+                    "event_seq": 1,
+                }
+            ]
+        },
+        headers={"Authorization": f"Bearer {turn['worker_token']}"},
+    )
+    assert said.status_code == 201, said.text
+    await _write_goal(api, thread_id, "new_objective")
+    if stopped:
+        await _stop(api, turn["job_id"])
+
+    await api.finish(turn, "succeeded")
+
+    turns = [("human", "succeeded"), ("goal", "succeeded")]
+    if stopped:
+        assert await _after_a_pass(api, thread_id) == turns
+        assert await _goal(api, thread_id) == ("paused", "cancelled")
+    else:
+        assert await _after_a_pass(api, thread_id) == [*turns, ("goal", "queued")]
+        assert await _goal(api, thread_id) == ("active", None)
+
+
 async def test_a_goal_resumed_after_the_stop_outlives_a_lost_runner(api: Api):
     thread_id, turn = await _running_round(api)
     await _stop(api, turn["job_id"])

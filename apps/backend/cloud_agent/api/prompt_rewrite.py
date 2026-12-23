@@ -16,7 +16,7 @@ from fastapi.exceptions import RequestValidationError
 
 from cloud_agent.api._model_relay_charges import Charge, report, write_charge
 from cloud_agent.api._owner_auth import require_agent_owner
-from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_json_response
+from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_422
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import error_detail, typed_error
 from cloud_agent.application.prompt_rewrite import (
@@ -47,7 +47,7 @@ class _RewriteRoute(SensitiveRoute):
     def validation_response(self, exc: Exception) -> JSONResponse:
         errors = exc.errors() if isinstance(exc, RequestValidationError) else []
         fields = [".".join(str(part) for part in error.get("loc", ())[1:]) for error in errors[:10]]
-        return encodable_json_response(
+        return encodable_422(
             {
                 "detail": error_detail(
                     "invalid_rewrite_request",
@@ -55,7 +55,6 @@ class _RewriteRoute(SensitiveRoute):
                     fields=fields,
                 )
             },
-            status_code=422,
         )
 
 

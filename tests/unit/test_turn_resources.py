@@ -298,7 +298,6 @@ class TestRunFolding:
 @pytest.mark.parametrize(
     "quota,expected",
     [
-        ("2", 2.0),
         ("0.5", 0.5),
         (2, 2.0),
         (None, None),

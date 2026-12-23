@@ -303,7 +303,6 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             )
             await cancel_enroll_tokens(conn, [host])
             return "moving_out" if moving else "draining"
-        return "ok"
 
     @override
     async def finish_host_removals(self) -> list[str]:
@@ -317,6 +316,9 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             for candidate in candidates:
                 host = candidate["host"]
                 async with conn.transaction():
+                    # Before any row: a registration that already checked its token finishes
+                    # first, and a later one finds it deleted.
+                    await lock_compute_entry(conn, exclusive=True)
                     await conn.execute(
                         "SELECT id FROM agent_attempts WHERE host_id = $1 AND status = 'running' "
                         "ORDER BY id FOR UPDATE",
@@ -456,9 +458,7 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
                 "DELETE FROM agent_runner_hosts WHERE host = $1 RETURNING host", host
             )
             if deleted is not None:
-                await conn.execute(
-                    "DELETE FROM agent_host_enroll_tokens WHERE host=$1 OR consumed_host=$1", host
-                )
+                await cancel_enroll_tokens(conn, [host])
             if deleted is not None and local_cleanup_allocation is not None:
                 # This is inventory deregistration for an attached machine,
                 # never a provider release, shutdown, or filesystem action.

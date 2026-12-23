@@ -7,20 +7,22 @@ const admin = { allowed: true, permissions: ['agent.use', 'agent.admin'] } as Pa
 const member = { allowed: true, permissions: ['agent.use'] } as typeof admin;
 
 describe('showsAdminSections', () => {
-  it.each(['/admin', '/admin/users', '/admin/runs/job-1'])(
-    'shows them to an administrator at %s',
-    (pathname) => expect(showsAdminSections(pathname, admin)).toBe(true),
-  );
+  it('shows them to an administrator on the admin pages', () => {
+    for (const pathname of ['/admin', '/admin/users', '/admin/runs/job-1']) {
+      expect.soft(showsAdminSections(pathname, admin), pathname).toBe(true);
+    }
+  });
 
   it('keeps the task list for an account without agent.admin at an admin address', () => {
     expect(showsAdminSections('/admin/users', member)).toBe(false);
     expect(showsAdminSections('/admin/users', undefined)).toBe(false);
   });
 
-  it.each(['/', '/job-1', '/settings/my-settings', '/administrator'])(
-    'keeps the task list off the admin pages, at %s',
-    (pathname) => expect(showsAdminSections(pathname, admin)).toBe(false),
-  );
+  it('keeps them off every other page', () => {
+    for (const pathname of ['/', '/job-1', '/settings/my-settings', '/administrator']) {
+      expect.soft(showsAdminSections(pathname, admin), pathname).toBe(false);
+    }
+  });
 });
 
 describe('sidebarNavigation', () => {

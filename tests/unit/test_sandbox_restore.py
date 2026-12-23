@@ -30,6 +30,8 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveS3Uploader,
     archive_destination,
 )
+from cloud_agent_host.archive.sandbox_archives import SandboxArchiveService
+from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate, CaptureWaiter
 from cloud_agent_host.archive.sandbox_checkpoints import (
     CheckpointRestore,
     SandboxCheckpointCapture,
@@ -54,6 +56,11 @@ from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+from cloud_agent_shared.environment_snapshots import (
+    EnvironmentSnapshotRef,
+    owner_hash,
+    snapshot_object_key,
+)
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
@@ -210,15 +217,18 @@ class _S3:
         return {"Body": io.BytesIO(self.body), "ContentLength": self.length}
 
 
-def _uploader(client: _S3) -> SandboxArchiveS3Uploader:
-    policy = SandboxArchivePolicy(
+def _policy() -> SandboxArchivePolicy:
+    return SandboxArchivePolicy(
         enabled=True,
         region="us-east-1",
         aws_access_key_id="A" * 20,
         aws_secret_access_key="s" * 40,
         revision=1,
     )
-    config = archive_destination(policy)
+
+
+def _uploader(client: _S3, policy: SandboxArchivePolicy | None = None) -> SandboxArchiveS3Uploader:
+    config = archive_destination(policy or _policy())
     return SandboxArchiveS3Uploader(config, client=client)  # type: ignore[arg-type]
 
 
@@ -311,7 +321,8 @@ class _Docker:
             assert "--input" not in argv
             self.loaded.append(_kwargs["stdin"].read())
             if self.load_ok:
-                self.present.add(_REFERENCE)
+                manifest = json.loads(_entries(self.loaded[-1])["manifest.json"])
+                self.present.update(manifest[0]["RepoTags"])
             return subprocess.CompletedProcess(argv, 0 if self.load_ok else 1, "", "")
         raise AssertionError(argv)
 
@@ -372,6 +383,55 @@ def test_a_restore_pulls_the_base_by_digest_and_loads_only_the_checked_archive(t
     assert len(docker.loaded) == 1
     assert json.loads(_entries(docker.loaded[0])["manifest.json"])[0]["RepoTags"] == [_REFERENCE]
     assert not list((tmp_path / "spool").iterdir())
+
+
+class _RecordingGate(CaptureGate):
+    def __init__(self) -> None:
+        super().__init__(1)
+        self.spool_bytes: list[int] = []
+
+    def acquire(self, *, spool_bytes: int = 0, **kwargs: Any) -> CaptureWaiter | None:
+        self.spool_bytes.append(spool_bytes)
+        return super().acquire(spool_bytes=spool_bytes, **kwargs)
+
+
+@pytest.mark.parametrize("stored", ["checkpoint", "environment snapshot"])
+def test_an_object_stored_before_the_size_limit_was_lowered_still_loads(tmp_path, stored: str):
+    docker = _Docker(present={_BASE_IMAGE})
+    archive = _checkpoint_archive()
+    policy = replace(_policy(), max_archive_bytes=1024, multipart_threshold_bytes=1024)
+    assert len(archive) > policy.max_archive_bytes
+    gate = _RecordingGate()
+    service = SandboxArchiveService(
+        _Manager(),  # type: ignore[arg-type]
+        namespace="host-a",
+        uploader=_uploader(_S3(archive), policy),
+        capture_slots=gate,
+        checkpoint_capture=_capture(tmp_path, docker),
+    )
+    service.start()
+
+    if stored == "checkpoint":
+        service.restore_checkpoint("asbx_shared", _restore())
+    else:
+        owner, snapshot_id = owner_hash("alice"), "5" * 32
+        service.load_environment_snapshot(
+            EnvironmentSnapshotRef(
+                snapshot_id=snapshot_id,
+                owner=owner,
+                object_key=snapshot_object_key(owner, snapshot_id),
+                sha256=hashlib.sha256(archive).hexdigest(),
+                size_bytes=len(archive),
+                base_image=_BASE_IMAGE,
+                source_sha="c" * 40,
+                lockfiles={},
+                built_at="2026-10-15T00:00:00Z",
+            )
+        )
+
+    assert len(docker.loaded) == 1
+    # The object as downloaded and as checked, not what the policy lets a capture write.
+    assert gate.spool_bytes == [2 * len(archive)]
 
 
 def test_a_restore_spools_nothing_a_killed_sandbox_manager_could_leave_behind(tmp_path):

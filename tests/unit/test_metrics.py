@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import os
 import re
@@ -133,10 +134,25 @@ async def _no_lifespan(app, **kwargs):
     yield
 
 
+@pytest.fixture(scope="module")
+def built_app():
+    """The API as ``factory`` builds it, without its lifespan, and built once for the module.
+
+    Building it and its schema takes seconds, and no test here changes it.
+    """
+
+    @functools.cache
+    def build(factory: str) -> FastAPI:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(app_module, "lifespan", _no_lifespan)
+            return getattr(app_module, factory)()
+
+    return build
+
+
 @pytest.mark.parametrize("factory", ["create_app", "create_control_plane_app"])
-async def test_the_api_has_no_metrics_route(factory, monkeypatch) -> None:
-    monkeypatch.setattr(app_module, "lifespan", _no_lifespan)
-    app = getattr(app_module, factory)()
+async def test_the_api_has_no_metrics_route(factory, built_app) -> None:
+    app = built_app(factory)
     assert not [path for path in app.openapi()["paths"] if "metrics" in path]
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://api"
@@ -172,9 +188,9 @@ def _application(source: _Source, port: int) -> FastAPI:
     async def lifespan(app):
         app.state.storage = SimpleNamespace(metrics=source)
         app.state.background_loops = _loops(
-            LoopState("reaper_task", alive=True, started_at=NOW, restarts=0),
-            LoopState("settings_task", alive=False, started_at=NOW, restarts=1),
-            LoopState("capacity_task", alive=True, started_at=NOW, restarts=7, crash_looping=True),
+            LoopState("reaper_task", alive=True, restarts=0),
+            LoopState("settings_task", alive=False, restarts=1),
+            LoopState("capacity_task", alive=True, restarts=7, crash_looping=True),
         )
         yield {"kept": True}
 
@@ -518,10 +534,11 @@ def _served_templates(routes, prefix: str = "") -> Iterator[tuple[str, str]]:
             yield method, prefix + route.path
 
 
-async def test_every_route_of_the_api_is_labelled_with_its_full_template(monkeypatch) -> None:
+async def test_every_route_of_the_api_is_labelled_with_its_full_template(
+    monkeypatch, built_app
+) -> None:
     """A router included by another adds its prefix; the label has it, as openapi.json does."""
-    monkeypatch.setattr(app_module, "lifespan", _no_lifespan)
-    app = app_module.create_app()
+    app = built_app("create_app")
     published = {
         (method.upper(), path)
         for path, methods in app.openapi()["paths"].items()
@@ -597,28 +614,17 @@ async def test_an_upload_its_client_abandons_is_not_counted_as_a_server_error() 
 
 
 @pytest.mark.parametrize("started", [False, True])
-@pytest.mark.parametrize("left", [False, True])
-async def test_a_cancelled_request_is_counted_once_and_only_if_answered_or_abandoned(
-    started, left
-) -> None:
-    """Every message passes through as it is, one read for one read, and so does the cancellation."""
-    message = {"type": "http.disconnect" if left else "http.request"}
+async def test_a_cancelled_request_is_counted_only_if_it_was_answered(started) -> None:
+    """The answer passes through as it is, and so does the cancellation."""
     start = {"type": "http.response.start", "status": 200}
-    reads: list[dict] = []
     sent: list[dict] = []
-
-    async def receive():
-        reads.append(message)
-        return message
 
     async def send(outgoing):
         sent.append(outgoing)
 
     async def cancelled(scope, receive, send):
-        assert reads == []
         if started:
             await send(start)
-        assert await receive() is message
         raise asyncio.CancelledError
 
     def counts() -> dict[str, float]:
@@ -627,12 +633,10 @@ async def test_a_cancelled_request_is_counted_once_and_only_if_answered_or_aband
 
     before = counts()
     with pytest.raises(asyncio.CancelledError):
-        await HttpMetrics(cancelled)({"type": "http", "method": "GET"}, receive, send)
-    assert reads == [message]
+        await HttpMetrics(cancelled)({"type": "http", "method": "GET"}, None, send)
     assert sent == ([start] if started else [])
     added = {kind: after - before[kind] for kind, after in counts().items() if after > before[kind]}
-    expected = {"2xx": 1} if started else {"client_disconnect": 1} if left else {}
-    assert added == expected
+    assert added == ({"2xx": 1} if started else {})
 
 
 async def test_an_unhandled_error_is_recorded_as_5xx_and_raised() -> None:

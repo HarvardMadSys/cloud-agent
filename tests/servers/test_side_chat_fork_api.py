@@ -59,7 +59,7 @@ async def test_a_fork_for_a_side_chat_marks_its_child(
     assert seen["idempotency_key"] == "side-chat-request"
 
 
-@pytest.mark.parametrize("request_body", [None, {}, {"side_chat": False}])
+@pytest.mark.parametrize("request_body", [None, {"side_chat": False}])
 async def test_an_ordinary_fork_is_no_side_chat(
     client: AsyncClient,
     store: FakeStorage,

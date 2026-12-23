@@ -696,7 +696,6 @@ class CatalogSnapshot:
     recommended: tuple[int, ...]
     synced_at: datetime
     registry_url: str | None
-    settings_revision: int | None
     generation: int
 
     @property
@@ -783,7 +782,6 @@ class CatalogEntries:
         *,
         synced_at: datetime,
         registry_url: str | None,
-        settings_revision: int | None,
         generation: int,
     ) -> CatalogSnapshot:
         """Publish the entries, in place, with their source fence."""
@@ -794,7 +792,6 @@ class CatalogEntries:
             recommended=tuple(self._recommended),
             synced_at=synced_at,
             registry_url=registry_url,
-            settings_revision=settings_revision,
             generation=generation,
         )
 
@@ -825,7 +822,6 @@ async def load_catalog(
     return entries.snapshot(
         synced_at=stored.synced_at,
         registry_url=stored.registry_url,
-        settings_revision=stored.settings_revision,
         generation=stored.generation,
     )
 
@@ -851,7 +847,6 @@ class McpCatalog:
                         held,
                         synced_at=stored.synced_at,
                         registry_url=stored.registry_url,
-                        settings_revision=stored.settings_revision,
                     )
                 else:
                     loaded = None if stored is None else await load_catalog(stored, deadline)
@@ -907,7 +902,6 @@ class McpCatalog:
             self.snapshot = entries.snapshot(
                 synced_at=save.saved_at,
                 registry_url=checkpoint.sync.registry_url,
-                settings_revision=checkpoint.sync.settings_revision,
                 generation=checkpoint.sync.generation,
             )
         elif winner is not None:

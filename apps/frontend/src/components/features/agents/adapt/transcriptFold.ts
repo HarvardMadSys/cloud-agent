@@ -8,7 +8,7 @@ import {
   replyPreviewPiece,
 } from '../trajectory/trajectoryProtocol';
 import { CompletedAnswers } from '../trajectory/streamedAnswer';
-import { BACKGROUND_TASK_ENDED, backgroundTaskId } from './backgroundCommands';
+import { BACKGROUND_TASK_ENDED, startedTaskId } from './backgroundCommands';
 import {
   EMPTY_TOOL_OUTPUT,
   firstText,
@@ -188,7 +188,7 @@ export class TranscriptFold {
   private readonly completedAnswers = new CompletedAnswers<true>();
   // How each ended background task ended, by attempt and task id: a task id is unique only within
   // its attempt's process.
-  private readonly endedTasks = new Map<string, string>();
+  private readonly endedTasks = new Map<string, { status: string; at?: string | null }>();
   private readonly attemptsUnderGoal = new Set<number>();
 
   constructor(private readonly job?: AgentJobApi) {}
@@ -377,20 +377,26 @@ export class TranscriptFold {
     const status = firstText(payload, 'status');
     if (!taskId || !status) return true;
     const attemptNo = this.attemptNos.get(event.attempt_id);
-    this.endedTasks.set(`${attemptNo}:${taskId}`, status);
+    this.endedTasks.set(`${attemptNo}:${taskId}`, { status, at: event.created_at });
     const index = this.rows.findLastIndex(
-      (candidate) => candidate.attemptNo === attemptNo && backgroundTaskId(candidate) === taskId,
+      (candidate) => candidate.attemptNo === attemptNo && startedTaskId(candidate) === taskId,
     );
     const row = this.rows[index];
-    if (row?.kind === 'tool_use') this.replace(index, { ...row, backgroundEnd: status });
+    if (row?.kind === 'tool_use') this.replace(index, this.withTaskEnd(row));
     return true;
   }
 
   private withTaskEnd(row: ToolUseEvent): ToolUseEvent {
-    const taskId = backgroundTaskId(row);
-    const status =
+    const taskId = startedTaskId(row);
+    const end =
       taskId === undefined ? undefined : this.endedTasks.get(`${row.attemptNo}:${taskId}`);
-    return status ? { ...row, backgroundEnd: status } : row;
+    if (!end) return row;
+    const { durationMs: backgroundMs } = durationBetween(row.at, end.at);
+    return {
+      ...row,
+      backgroundEnd: end.status,
+      ...(backgroundMs === undefined ? {} : { backgroundMs }),
+    };
   }
 
   /**

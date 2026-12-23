@@ -60,6 +60,27 @@ describe('shared modal ownership', () => {
     expect(screen.getByRole('button', { name: 'Close Saving' })).toHaveFocus();
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    'leaves Escape and Tab to an input method choosing a word (%o)',
+    (composing) => {
+      const close = vi.fn();
+      render(
+        <Modal title="Name" onClose={close}>
+          <input aria-label="Name" />
+        </Modal>,
+      );
+      const field = screen.getByRole('textbox', { name: 'Name' });
+      field.focus();
+      expect(fireEvent.keyDown(field, { key: 'Escape', ...composing })).toBe(true);
+      expect(fireEvent.keyDown(field, { key: 'Tab', ...composing })).toBe(true);
+      expect(close).not.toHaveBeenCalled();
+      expect(field).toHaveFocus();
+
+      fireEvent.keyDown(field, { key: 'Escape' });
+      expect(close).toHaveBeenCalledOnce();
+    },
+  );
+
   it('restores nested isolation, focus, and the original inert and overflow values', () => {
     function Nested() {
       const [parent, setParent] = useState(false);

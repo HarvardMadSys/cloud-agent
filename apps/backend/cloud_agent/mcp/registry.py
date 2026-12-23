@@ -48,8 +48,6 @@ logger = get_logger(__name__)
 #: another.
 MCP_CREDENTIAL_DOMAIN = b"hybridinference/mcp-connection/v1"
 
-MCP_INVOCATION_DOMAIN = b"hybridinference/mcp-invocation/v1"
-
 MCP_OAUTH_DOMAIN = b"hybridinference/mcp-oauth/v1"
 
 
@@ -65,11 +63,6 @@ def _credential_cipher(secret: str | None, *, domain: bytes) -> CredentialCipher
 def mcp_cipher(secret: str | None = None) -> CredentialCipher:
     """The cipher MCP connection credentials are stored under; it raises without a deployed key."""
     return _credential_cipher(secret, domain=MCP_CREDENTIAL_DOMAIN)
-
-
-def invocation_cipher(secret: str | None = None) -> CredentialCipher:
-    """The cipher a held call's argument body is protected with."""
-    return _credential_cipher(secret, domain=MCP_INVOCATION_DOMAIN)
 
 
 def oauth_cipher(secret: str | None = None) -> CredentialCipher:
@@ -180,7 +173,6 @@ def binding_from_row(row: Mapping[str, Any]) -> ThreadBinding:
                 rules[str(name)] = ToolRule(
                     name=str(name),
                     policy=ToolPolicy(str(value.get("policy") or ToolPolicy.DENY)),
-                    fingerprint=str(value.get("fingerprint") or ""),
                 )
     return ThreadBinding(
         thread_id=str(row["thread_id"]),
@@ -336,9 +328,12 @@ async def resolve_for_thread(
     store: McpConnectionRepository,
     *,
     thread_id: str,
-    cipher: CredentialCipher | None = None,
+    load_snapshot: bool = True,
 ) -> list[tuple[ResolvedConnection, ThreadBinding]]:
-    """Every connection one conversation is bound to, with its state, in the bindings' order."""
+    """Every connection one conversation is bound to, with its state, in the bindings' order.
+
+    ``load_snapshot`` reads what each server offers; without it ``snapshot`` is ``None``.
+    """
     binding_rows = await store.list_mcp_bindings(thread_id=thread_id)
     resolved: list[tuple[ResolvedConnection, ThreadBinding]] = []
     for binding_row in binding_rows:
@@ -349,7 +344,7 @@ async def resolve_for_thread(
             continue
         resolved.append(
             (
-                await resolve_connection(store, row=connection_row, cipher=cipher),
+                await resolve_connection(store, row=connection_row, load_snapshot=load_snapshot),
                 binding_from_row(binding_row),
             )
         )

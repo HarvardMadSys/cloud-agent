@@ -37,6 +37,15 @@ Members cannot read each other's credentials, but code one of them writes into
 the workspace runs as whichever member executes it next
 ([AGENTS.md §7](../../AGENTS.md#credentials-in-the-sandbox)).
 
+A Fork that fails on the host gives the source chat back once the host has
+ended the Fork: its next message runs, and it can be forked again. The host
+refuses to end a Fork while a request of it still runs, and one with an older
+sandbox manager cannot end any. If the host's answer was lost, or a repeated
+request fails before it reaches the Fork, the host may have made the new chat or
+still be making it, so the source chat waits. The same request sent again then
+returns the chat it made; without one, the Fork is given up after 15 minutes or
+more.
+
 The container's writable layer holds the workspace and the members' native
 sessions; nothing is mounted from the host. When an idle group stops and how
 it wakes are in [the idle clock](operations.md#the-idle-clock-and-safety-watchdogs),
@@ -75,7 +84,7 @@ out before its lease ends.
 
 ## Failed turns
 
-All five CLIs keep the native session after a failed turn, so a follow-up can
+Every CLI keeps the native session after a failed turn, so a follow-up can
 continue it, but only when the native turn verifiably ended, activation
 cleanup completed, and the transport and native locator are still usable. A
 command rejection, dead transport or timeout is not settlement. A turn the
@@ -89,6 +98,7 @@ the native session. A stopped turn without that evidence loses its context.
 | Codex | `turn/completed` for the active native turn ID |
 | Pi | `agent_end`; the last assistant's `stopReason` determines failure |
 | OpenCode / Kilo | Bridge `settled` for the active turn at native idle |
+| Grok Build / Muse Code / Antigravity | The result that answers the turn's `session/prompt`; its `stopReason` determines failure. An error answer is not evidence |
 
 Pi reports terminal API errors as failures, not as empty successful turns.
 OpenCode and Kilo collect only assistant-owned text, by message role, so user

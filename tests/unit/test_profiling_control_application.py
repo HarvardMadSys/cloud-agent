@@ -18,7 +18,6 @@ from cloud_agent.domain.profiling_control import (
     CONTROL_REFUSED_ALREADY_FINISHED,
     CONTROL_REFUSED_CONFLICTING_REQUEST,
     CONTROL_REFUSED_STALE_REVISION,
-    LIFECYCLE_ACTIVE,
     LIFECYCLE_EXPIRED,
     LIFECYCLE_PENDING,
     LIFECYCLE_STOPPED,
@@ -139,7 +138,6 @@ class _FakeControl:
             kind=CONTROL_OUTCOME_APPLIED,
             revision=revision,
             run_id=str(run["run_id"]),
-            expires_at=run["expires_at"],
         )
 
     async def stop_run(
@@ -393,7 +391,7 @@ def test_a_passed_deadline_is_off_even_without_a_sweep() -> None:
     """The deadline is the authority; a sweep that has not run cannot extend it."""
     service = _service(_FakeControl())
     row = {"revision": 4, "current_run_id": "admin-1"}
-    run = {"expires_at": NOW - timedelta(seconds=1), "lifecycle": LIFECYCLE_ACTIVE}
+    run = {"expires_at": NOW - timedelta(seconds=1), "lifecycle": LIFECYCLE_PENDING}
     assert service.effective_status(control=row, run=run, now=NOW) == control.STATUS_OFF
 
 

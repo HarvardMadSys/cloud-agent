@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { StrictMode, type ReactNode } from 'react';
+import { StrictMode, type ClipboardEvent, type ReactNode } from 'react';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -145,6 +145,24 @@ describe('useAttachments reservation ownership', () => {
     expect(held(result.current).count).toBe(1);
     await act(async () => upload.resolve(saved(3)));
     expect(result.current.ids).toEqual([3]);
+  });
+
+  it('refuses a second file at a path until the first is gone', async () => {
+    vi.mocked(uploadAttachment).mockResolvedValueOnce(saved(1)).mockResolvedValueOnce(saved(2));
+    const { result } = renderHook(() => useAttachments(t, { ...limits, max_files: 10 }), {
+      wrapper,
+    });
+
+    await act(async () => result.current.add([file('report.csv'), file('report.csv')]));
+    expect(uploadAttachment).toHaveBeenCalledOnce();
+    expect(result.current.entries).toMatchObject([
+      { path: 'report.csv', status: 'ready' },
+      { path: 'report.csv', status: 'rejected', error: 'attach.errorDuplicate' },
+    ]);
+
+    act(() => result.current.entries.forEach(({ key }) => result.current.remove(key)));
+    await act(async () => result.current.add([file('report.csv')]));
+    expect(result.current.ids).toEqual([2]);
   });
 
   it('asks for a shorter name without sending a file the sandbox cannot write', () => {
@@ -303,6 +321,23 @@ describe('uploads a composer leaves behind', () => {
 
     act(() => result.current.remove(result.current.entries[0]!.key));
     expect(revoked).toHaveBeenCalledExactlyOnceWith('blob:1');
+  });
+
+  it('leaves copied spreadsheet cells to the box, though a picture of them comes along', () => {
+    const { result } = renderHook(() => useAttachments(t, limits), { wrapper });
+    const preventDefault = vi.fn();
+    const clipboardData = { files: [image()], getData: () => 'Region\tSales' };
+
+    act(() =>
+      result.current.onPaste({
+        clipboardData,
+        preventDefault,
+      } as unknown as ClipboardEvent<HTMLTextAreaElement>),
+    );
+
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(result.current.entries).toEqual([]);
+    expect(uploadAttachment).not.toHaveBeenCalled();
   });
 
   it('revokes every live preview on reset, and leaves plain files without one', async () => {

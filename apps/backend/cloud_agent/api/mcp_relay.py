@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING, Any, Protocol, cast
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
-from cloud_agent.api._mcp_relay_approval import decide_call, finish_dispatches
 from cloud_agent.api._mcp_relay_callers import (
     authorize_fence,
     host_catalogue,
@@ -41,6 +40,7 @@ from cloud_agent.api.deps import app_http_client, get_storage
 from cloud_agent.domain.agent_memory import MemoryTask
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp import protocol, sandbox_tools
+from cloud_agent.mcp.authorization import decide
 from cloud_agent.mcp.host import HostError, SessionKey
 from cloud_agent.mcp.jsonrpc import (
     INTERNAL_ERROR,
@@ -193,7 +193,7 @@ def _binding_error(request_id: Any, exc: HTTPException) -> dict[str, Any]:
 # one name before the job starts.
 
 
-async def _host_session(authorized: Authorized, authorization: str | None) -> Any:
+async def _host_session(authorized: Authorized) -> Any:
     """Open or reuse the host session for one connection, fenced to this attempt.
 
     The owner lease generation is part of the session key, so a takeover gets a new session
@@ -213,7 +213,6 @@ async def _send_upstream[T](
     *,
     identity: dict[str, Any],
     store: McpRelayStorage,
-    authorization: str | None,
 ) -> T:
     """Send one authorized request to its server, and once more if it refused an aged token.
 
@@ -222,7 +221,7 @@ async def _send_upstream[T](
     """
 
     async def sent(caller: Authorized) -> T:
-        session = await _host_session(caller, authorization)
+        session = await _host_session(caller)
         await recheck_authorized(caller, store)
         return await send(session)
 
@@ -240,7 +239,6 @@ async def _host_post(
     identity: dict[str, Any],
     store: McpRelayStorage,
     request: Request,
-    authorization: str | None,
     slot: RelaySlot,
 ) -> Any:
     """Dispatch one JSON-RPC message addressed to the merged surface.
@@ -258,7 +256,7 @@ async def _host_post(
     except _BodyRefused as exc:
         return exc.response
 
-    # The native HTTP stack can give up on a silent request before the approval window ends, so
+    # The native HTTP stack can give up on a silent request before a slow tool answers, so
     # stream a response at once and keep its socket alive.
     if (
         isinstance(document, dict)
@@ -277,7 +275,6 @@ async def _host_post(
                 identity=identity,
                 store=store,
                 request=request,
-                authorization=authorization,
             ),
             status_code=200,
             headers=_SSE_HEADERS,
@@ -288,7 +285,6 @@ async def _host_post(
         identity=identity,
         store=store,
         request=request,
-        authorization=authorization,
     )
 
 
@@ -317,7 +313,6 @@ async def _host_call_stream(
     identity: dict[str, Any],
     store: McpRelayStorage,
     request: Request,
-    authorization: str | None,
 ) -> AsyncIterator[bytes]:
     """Keep one request alive without dispatching it again or retaining it after disconnect."""
     task = asyncio.create_task(
@@ -326,7 +321,6 @@ async def _host_call_stream(
             identity=identity,
             store=store,
             request=request,
-            authorization=authorization,
         )
     )
     try:
@@ -354,8 +348,7 @@ async def _host_call_stream(
     finally:
         if not task.done():
             task.cancel()
-        # Cancelling the dispatcher expires a pending approval, or marks an already-dispatched
-        # write's outcome unknown; it must finish before this request disappears.
+        # A cancelled call must finish releasing what it holds before this request disappears.
         await asyncio.gather(task, return_exceptions=True)
 
 
@@ -365,7 +358,6 @@ async def _host_document(
     identity: dict[str, Any],
     store: McpRelayStorage,
     request: Request,
-    authorization: str | None,
 ) -> Any:
     """Handle the already-bounded document for either JSON or SSE replies."""
     payloads = document if isinstance(document, list) else [document]
@@ -419,7 +411,6 @@ async def _host_document(
                     request_id=request_id,
                     identity=identity,
                     store=store,
-                    authorization=authorization,
                     stateless=stateless,
                     request=request,
                 )
@@ -448,9 +439,7 @@ async def _host_document(
                     request_id=request_id,
                     identity=identity,
                     store=store,
-                    authorization=authorization,
                     stateless=stateless,
-                    request=request,
                 )
             )
             continue
@@ -508,6 +497,33 @@ async def _host_listing(
     )
 
 
+def _refusal(
+    authorized: Authorized, capability: Any, kind: CapabilityKind, request_id: Any
+) -> dict[str, Any] | None:
+    """The reply to a call its owner's selection refuses, or ``None`` when it may be dispatched."""
+    decision = decide(
+        connection=authorized.connection,
+        binding=authorized.binding,
+        capability=capability,
+        kind=kind,
+        name=capability.name,
+        user_id=authorized.user_id,
+    )
+    if decision.allowed:
+        return None
+    logger.warning(
+        "agent_mcp_tool_refused",
+        extra={
+            "event": "agent_mcp_tool_refused",
+            "job_id": authorized.job_id,
+            "alias": authorized.alias,
+            "tool": capability.name,
+            "code": decision.code,
+        },
+    )
+    return error_reply(request_id, decision.message or "this tool is not enabled")
+
+
 async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
     payload: dict[str, Any],
     *,
@@ -515,9 +531,7 @@ async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
     request_id: Any,
     identity: dict[str, Any],
     store: McpRelayStorage,
-    authorization: str | None,
     stateless: bool,
-    request: Request | None = None,
 ) -> dict[str, Any]:
     """Read one resource or fetch one prompt, under its own scope, decided as a tool call is."""
     params = payload.get("params")
@@ -579,22 +593,9 @@ async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
             )
         except HTTPException as exc:
             return _binding_error(request_id, exc)
-    held = await decide_call(
-        authorized,
-        store,
-        name=capability.name,
-        arguments=settings.get("arguments")
-        if not reading
-        else {"uri": original_uri, "method": method},
-        capability=capability,
-        attempt_id=identity["attempt_id"],
-        lease_generation=identity["lease_generation"],
-        request_id=request_id,
-        request=request,
-        kind=kind,
-    )
-    if held is not None:
-        return held
+    refused = _refusal(authorized, capability, kind, request_id)
+    if refused is not None:
+        return refused
 
     prompt_arguments = settings.get("arguments")
     fetch: Callable[[Any], Awaitable[dict[str, Any]]] = (
@@ -607,17 +608,10 @@ async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
         )
     )
     try:
-        result = await _send_upstream(
-            authorized, fetch, identity=identity, store=store, authorization=authorization
-        )
+        result = await _send_upstream(authorized, fetch, identity=identity, store=store)
     except HTTPException as exc:
-        await finish_dispatches(authorized, store, status="failed")
         return _binding_error(request_id, exc)
-    except asyncio.CancelledError:
-        await asyncio.shield(finish_dispatches(authorized, store, status="outcome_unknown"))
-        raise
     except HostError as exc:
-        await finish_dispatches(authorized, store, status="outcome_unknown")
         logger.warning(
             "agent_mcp_host_read_failed",
             extra={
@@ -630,7 +624,6 @@ async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
             },
         )
         return error_reply(request_id, str(exc), INTERNAL_ERROR)
-    await finish_dispatches(authorized, store, status="completed")
     return result_reply(
         request_id, scope_resource_result(result, authorized.connection_id), stateless=stateless
     )
@@ -789,7 +782,6 @@ async def _host_call(
     request_id: Any,
     identity: dict[str, Any],
     store: McpRelayStorage,
-    authorization: str | None,
     stateless: bool,
     request: Request | None = None,
 ) -> dict[str, Any]:
@@ -843,19 +835,9 @@ async def _host_call(
         )
     except HTTPException as exc:
         return _binding_error(request_id, exc)
-    held = await decide_call(
-        authorized,
-        store,
-        name=capability.name,
-        arguments=arguments,
-        capability=capability,
-        attempt_id=identity["attempt_id"],
-        lease_generation=identity["lease_generation"],
-        request_id=request_id,
-        request=request,
-    )
-    if held is not None:
-        return held
+    refused = _refusal(authorized, capability, CapabilityKind.TOOL, request_id)
+    if refused is not None:
+        return refused
 
     schema = getattr(capability, "input_schema", None)
     call = partial(
@@ -865,17 +847,10 @@ async def _host_call(
         input_schema=schema if isinstance(schema, dict) else None,
     )
     try:
-        outcome = await _send_upstream(
-            authorized, call, identity=identity, store=store, authorization=authorization
-        )
+        outcome = await _send_upstream(authorized, call, identity=identity, store=store)
     except HTTPException as exc:
-        await finish_dispatches(authorized, store, status="failed")
         return _binding_error(request_id, exc)
-    except asyncio.CancelledError:
-        await asyncio.shield(finish_dispatches(authorized, store, status="outcome_unknown"))
-        raise
     except HostError as exc:
-        await finish_dispatches(authorized, store, status="outcome_unknown")
         logger.warning(
             "agent_mcp_host_call_failed",
             extra={
@@ -887,7 +862,6 @@ async def _host_call(
             },
         )
         return error_reply(request_id, str(exc), INTERNAL_ERROR)
-    await finish_dispatches(authorized, store, status="failed" if outcome.is_error else "completed")
     return result_reply(
         request_id,
         scope_resource_result(outcome.as_dict(), authorized.connection_id),
@@ -909,9 +883,7 @@ async def mcp_host_post(
     except RelayBusy as busy:
         return _busy(busy).response
     try:
-        response = await _host_post(
-            identity=identity, store=store, request=request, authorization=authorization, slot=slot
-        )
+        response = await _host_post(identity=identity, store=store, request=request, slot=slot)
     except BaseException:
         slot.release()
         raise

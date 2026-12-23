@@ -1049,7 +1049,6 @@ async def test_a_disable_does_not_truncate_an_in_flight_request(
                 mode=operation_profiling.MODE_ADMIN,
                 config_version=2,
                 run=None,
-                stop_reason="stopped",
             )
         )
         return await original(*args, **kwargs)

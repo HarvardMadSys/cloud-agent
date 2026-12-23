@@ -6,6 +6,7 @@ import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers/LocaleProvider';
 import { formatBytes } from '@/lib/attachmentLimits';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 import type { PendingMessageApi } from '@/lib/api/pendingMessages';
 
 import { useAddedFade } from '../conversation/useArrivals';
@@ -13,35 +14,16 @@ import { isComposerSubmit } from './composerKeys';
 import { sameChoice, turnChoice } from './modelSource';
 import { QueueTrayMotion } from './queueTrayMotion';
 import type { PendingQueue } from './usePendingMessages';
+import { forgetEditor, useQueueEditors } from './useQueueEditors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { PencilIcon, TrashIcon } from '@/components/ui/icons';
 
 type Translate = ReturnType<typeof useT>;
 
-interface EditorState {
-  draft: string;
-  /** The text the draft started from, to tell when another tab changed it. */
-  original: string;
-  /**
-   * The revision the draft was written against, not the card's latest: that would quietly include
-   * another tab's change and let this draft overwrite it.
-   */
-  revision: number;
-  saving: boolean;
-  /** Why the last save or cancel did not go through; the draft stays. */
-  note: string | null;
-}
-
-function QueueIcon({
-  name,
-  className = 'h-3 w-3',
-}: {
-  name: 'attachment' | 'send';
-  className?: string;
-}) {
+function QueueIcon({ name }: { name: 'attachment' | 'send' }) {
   return (
     <svg
-      className={className}
+      className="h-3 w-3"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -201,6 +183,26 @@ function ActionButton({
     </button>
   );
 }
+
+/** A held message with no editor here: another tab has it open, or closed without letting it go. */
+function OnHold({ disabled, onContinue }: { disabled: boolean; onContinue: () => void }) {
+  const t = useT();
+  return (
+    <p className="flex flex-wrap items-center gap-x-2 pb-0.5 text-[12px] leading-4 text-amber-700 dark:text-amber-400">
+      {t('queue.onHold')}
+      <button
+        type="button"
+        aria-label={t('queue.letGoLabel')}
+        disabled={disabled}
+        onClick={onContinue}
+        className="underline disabled:opacity-40"
+      >
+        {t('queue.resume')}
+      </button>
+    </p>
+  );
+}
+
 /**
  * The messages waiting behind the running turn. Opening the editor holds a message (the queue will
  * not send past it); saving or cancelling lets it go again. A change another tab made first is
@@ -226,7 +228,7 @@ export function PendingMessageQueue({
   const t = useT();
   const listId = useId();
   const fold = useFold(compact);
-  const [editors, setEditors] = useState<Record<string, EditorState>>({});
+  const [editors, setEditors] = useQueueEditors(queue.messages);
   const [notice, setNotice] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const known = new Set(queue.messages.map((message) => message.id));
@@ -257,7 +259,7 @@ export function PendingMessageQueue({
         },
       }));
     },
-    [queue, t],
+    [queue, setEditors, t],
   );
 
   const settle = useCallback(
@@ -276,6 +278,7 @@ export function PendingMessageQueue({
       const result =
         prompt === null ? await queue.release(written) : await queue.save(written, prompt.trim());
       if (result.ok) {
+        forgetEditor(message.id);
         setEditors((current) => without(current, message.id));
         return;
       }
@@ -295,7 +298,7 @@ export function PendingMessageQueue({
         },
       }));
     },
-    [editors, queue, t],
+    [editors, queue, setEditors, t],
   );
 
   const remove = useCallback(
@@ -308,6 +311,16 @@ export function PendingMessageQueue({
       }
       setEditors((current) => without(current, message.id));
       toast.success(t('queue.removed'));
+    },
+    [queue, setEditors, t],
+  );
+
+  const letGo = useCallback(
+    async (message: PendingMessageApi) => {
+      setNotice(null);
+      const result = await queue.release(message);
+      if (!result.ok)
+        setNotice(result.code === 'revision_conflict' ? t('queue.conflict') : result.error);
     },
     [queue, t],
   );
@@ -443,7 +456,7 @@ export function PendingMessageQueue({
                     </ErrorText>
                   ) : null}
                   <textarea
-                    autoFocus
+                    autoFocus={!editor.returned}
                     rows={Math.min(6, Math.max(2, editor.draft.split('\n').length))}
                     value={editor.draft}
                     disabled={editor.saving}
@@ -456,7 +469,7 @@ export function PendingMessageQueue({
                       }));
                     }}
                     onKeyDown={(event) => {
-                      if (event.key === 'Escape') {
+                      if (event.key === 'Escape' && !isComposingText(event.nativeEvent)) {
                         event.preventDefault();
                         void settle(message, null);
                         return;
@@ -498,13 +511,7 @@ export function PendingMessageQueue({
                 </li>
               );
             }
-            // Held without a refusal is another tab's edit.
-            const tag =
-              message.state === 'sending'
-                ? 'sending'
-                : message.state === 'held' && !refused
-                  ? 'editing'
-                  : null;
+            const sending = message.state === 'sending';
             return (
               <li
                 key={message.id}
@@ -522,6 +529,9 @@ export function PendingMessageQueue({
                     <ErrorText className="pb-0.5 text-[12px] leading-4">
                       {t('queue.state.refused')} · {message.last_error}
                     </ErrorText>
+                  ) : null}
+                  {message.state === 'held' && !refused ? (
+                    <OnHold disabled={disabled || busy} onContinue={() => void letGo(message)} />
                   ) : null}
                   {notes[message.id] ? (
                     <p
@@ -541,12 +551,12 @@ export function PendingMessageQueue({
                     {message.attachments?.length}
                   </span>
                 ) : null}
-                {tag ? (
+                {sending ? (
                   <span
-                    title={tag === 'sending' ? t('queue.state.sendingTitle') : undefined}
-                    className={`flex h-6 shrink-0 items-center text-[12px] ${tag === 'sending' ? 'text-sky-600 dark:text-sky-400' : 'text-amber-600 dark:text-amber-400'}`}
+                    title={t('queue.state.sendingTitle')}
+                    className="flex h-6 shrink-0 items-center text-[12px] text-sky-600 dark:text-sky-400"
                   >
-                    {t(`queue.state.${tag}`)}
+                    {t('queue.state.sending')}
                   </span>
                 ) : null}
                 <div className="flex h-6 shrink-0 items-center gap-0.5">

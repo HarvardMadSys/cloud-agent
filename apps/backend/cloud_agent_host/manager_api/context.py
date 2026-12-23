@@ -38,11 +38,14 @@ if TYPE_CHECKING:
     from concurrent.futures import ThreadPoolExecutor
 
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
+    from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointStore
+    from cloud_agent_host.archive.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.manager_api.calls import _CommandSlots, _EndpointLifecycleCalls
     from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
     from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
+    from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
     from cloud_agent_host.sandbox_incidents import SandboxIncidents
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
@@ -288,9 +291,22 @@ class ManagerContext:
     #: Archive and restore calls. Each can wait minutes for the host's one capture slot; on the
     #: loop's default executor they would hold up turn starts and interrupts.
     archive_pool: ThreadPoolExecutor
+    #: Environment preparations. One can run its scripts for half an hour, and its cancel, turn
+    #: starts and interrupts use the loop's default executor.
+    preparation_pool: ThreadPoolExecutor
+    #: Requested group stops. One can wait for the capture slot behind every restore; on
+    #: ``archive_pool`` waiting stops would keep the restores someone waits for from asking for it.
+    stop_pool: ThreadPoolExecutor
     environment_preparation: EnvironmentPreparation
     settings: ManagerSettings
     incidents: SandboxIncidents
+    #: The latest checkpoint receipt of each sandbox, None without the app's own archive.
+    checkpoint_store: SandboxCheckpointStore | None
+    deletion_backup: SandboxDeletionBackupService
+    #: Set while the lifespan runs.
+    resource_collector: SandboxResourceCollector | None = None
+    #: The Docker data root the lifespan verified, when the host names one.
+    retained_docker_data_root: str | None = None
 
     def require_shared_supervisor(self) -> SharedChatSessionSupervisor:
         """The supervisor, once a dynamic archive policy has let it start."""

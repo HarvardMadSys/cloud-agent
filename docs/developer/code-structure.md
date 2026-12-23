@@ -65,13 +65,14 @@ listener, the GitHub relay and the model relay) and installs the shared
 response and exception policies. On the API and MCP listeners,
 `api/_parameters.py` refuses with a 422, before any route runs, what Postgres
 cannot store: NUL or an integer beyond `bigint` in a path or query parameter,
-and NUL or a lone surrogate in a JSON body a person sends: an owner, an
+and NUL, a lone surrogate or a number that is not finite (`NaN`, or `1e999`,
+which reads as infinity) in a JSON body a person sends: an owner, an
 administrator, or anyone on an account route such as sign-up or sign-in.
-Host and sandbox reports replace those characters instead. The same check also
-refuses a person's JSON body holding more than 10,000 keys and list items in
-all, before FastAPI validates it.
-`bootstrap/lifespan.py` builds the resources and starts and stops background
-work; route modules own no startup or shutdown.
+Host and sandbox reports have NUL and surrogates replaced instead. The same
+check also refuses a person's JSON body holding more than 10,000 keys and list
+items in all, before FastAPI validates it. `bootstrap/lifespan.py` builds the
+resources and starts and stops background work; route modules own no startup or
+shutdown.
 
 | Directory or module | Owns | Put a change here when |
 |---|---|---|
@@ -87,7 +88,35 @@ work; route modules own no startup or shutdown.
 | `metrics/` | The private Prometheus listener and what it measures | An operator needs another metric |
 | `mcp/` | MCP hosting, transport, policy, and process-local runtime | Protocol or upstream session behavior changes |
 | `goals/` | Goal orchestration and retry policy | Goal scheduling or progress policy changes |
-| `providers/` | External provider implementations | A provider's integration behavior changes |
+| `providers/` | External provider implementations, compute adapters in `compute/` | A provider's integration behavior changes |
+
+The other packages each own one feature or concern, which the flows and routes
+call:
+
+| Package | Owns |
+|---|---|
+| `accounts/` | Sign-up, sign-in, sessions, the waiting list, admission and account mail |
+| `attachments/` | A task's uploaded files: their bounds, paths and prompt |
+| `context/` | A conversation's context: its profile, timing, events, insights and views |
+| `crypto/` | Domain-separated encryption for stored credentials |
+| `deployment/` | Deployment commands and setup: keys, readiness, the host drain fence, pgAdmin, alerts and site content |
+| `environments/` | Owner environments: their domain failures and repository facts |
+| `file_activity/` | A conversation's recorded file operations, grouped per file |
+| `insights/` | Work insights for the home page, from the owner's own requests |
+| `measurement/` | The operation measurements: taking in hosts' reports, finding each one's root operation, and storing them with the control plane's own |
+| `memory/` | Durable memories, the memory tools, and memories made from an agent's own notes |
+| `profile/` | An owner's display name, picture, avatar and model preference |
+| `profiling/` | Which deployment's operation-profiling settings this process controls |
+| `sandbox_archive/` | Sandbox deletion archives in S3, the encrypted access key, and signing hosts' archive requests |
+| `sandbox_manager/` | The client for hosts' Sandbox Managers, its routing and its pools |
+| `skills/` | User-owned, versioned instructions for conversations |
+| `source_control/` | GitHub App and user credentials, repository access, and the GitHub relay's policy |
+| `usage/` | What agents reported about their model calls, and its sums |
+
+The modules at the top level are `app.py`, `settings.py` and
+`setting_definition.py` (the saved admin settings and their rules), `tokens.py`
+(the capability tokens this control plane signs), `task_titles.py` and
+`logging_utils.py`.
 
 Storage and errors follow four rules:
 
@@ -120,7 +149,12 @@ Import each model from the module that owns it, such as
 |---|---|
 | `jobs`, `conversations`, `messages`, `goals` | Tasks, sessions, queues, questions, and goals |
 | `events`, `resources`, `workspace` | Event streams, measurements, files, terminals, and Git views |
-| `workers`, `hosts`, `admin_hosts` | Worker requests, enrollment, heartbeats, and admin host controls |
+| `workers`, `hosts`, `admin_hosts`, `capacity_protocol` | Worker requests, enrollment, heartbeats, admin host controls, and the capacity a host reports |
+| `accounts`, `user_profile`, `model_preferences`, `notification_state` | Accounts, the waiting list and their administration; an owner's display profile, last-used model, and notification cursors |
+| `admin_overview`, `admin_security_checks`, `admin_observability`, `admin_conversations`, `admin_database`, `admin_tokens` | The admin Overview and its security checklist, stored observations, conversation metadata, the database browser, and named admin tokens |
+| `admin_sandboxes`, `admin_sandbox_inventory` | Admin sandbox inventory and controls, and the inventory's synchronization |
+| `compute`, `operator_models` | Servers and provider accounts, and the models a deployment provides |
+| `prompt_rewrite` | Draft rewriting |
 | `archive_settings`, `archive_requests`, `audit`, `config` | Archive settings, the archive requests the control plane signs for hosts, admin audit, and advertised configuration |
 | `runtime_upgrades` | Agent CLI updates started from the admin Settings page |
 | `integrations`, `mcp`, `session` | Source control, MCP selection, identity, and user preferences |
@@ -153,7 +187,22 @@ The top level keeps the process entry points (`runner.py`,
 `host_capacity` and `storage_attestation` commands that deployment runs inside
 a runner) and the modules several packages share, such as `claimed_job.py`,
 `control_plane_client.py`, `drivers.py`, `resident_transport.py` and
-`session_lifecycle.py`.
+`session_lifecycle.py`:
+
+| Top-level modules | Own |
+|---|---|
+| `drivers`, `driver_errors`, `harness_event`, `line_guard`, `native_process_input` | The Driver, Session and Turn contract, its errors and stream items, and a CLI's stdin |
+| `resident_transport`, `resident_launch_config`, `resident_probe`, `session_lifecycle` | Live CLI processes in retained containers, and how each is launched and reused |
+| `claimed_job`, `control_plane_client`, `event_sender`, `question_change_signals` | A turn's claim, its worker HTTP calls and its event uploads |
+| `sandbox_manager_client`, `sandbox_manager_profiling_policy`, `operation_call`, `measurement_delivery` | The runner's client for the Sandbox Manager, the manager's copy of the profiling policy, and call measurements and their delivery |
+| `runtime_downloads`, `runtime_images`, `runtime_probe`, `runtime_probe_model`, `runtime_qualification` | Agent CLI versions downloaded on demand and their checks, and the Kata proof |
+| `model_passthrough`, `protocol_translator`, `request_prefixes` | The loopback services beside a member's CLI: the request meter and the protocol translator |
+| `subscription_sign_in`, `kept_logins`, `github_relay_env`, `github_relay_trust`, `ssh_access` | A member's vendor sign-in, its way to the GitHub relay, and its SSH servers |
+| `environment_preparation`, `environment_process`, `environment_tests`, `setup`, `action_receipts` | Repository environments: preparation, script processes, tests, the setup script and manual commands |
+| `retained_workspace`, `workspace_git`, `workspace_download`, `upload_import`, `terminal_session` | Workspace files, Git views, downloads, attachments and terminals |
+| `sandbox_browser`, `sandbox_mcp`, `native_memories`, `platform_instructions` | The sandbox's browser and MCP servers, the notes a CLI keeps, and what the platform tells an agent |
+| `sandbox_incidents`, `sandbox_incident_routes`, `storage_admission` | Sandbox incidents, and refusing new sandboxes when storage is short |
+| `stream_deltas`, `stream_redaction`, `bounded_output`, `guest_json`, `atomic_file`, `logging_utils` | Merging and masking streamed text, bounded reads of what a sandbox writes, durable files and logging |
 
 `sandbox_manager.py` builds the Sandbox Manager's app: it starts and stops the
 app's dependencies in order, and binds the route classes in `manager_api/` to
@@ -220,7 +269,8 @@ run now.
 
 ### Agent CLI adapters
 
-The adapters live in `cloud_agent_host/runtimes/`, one package per CLI:
+The adapters live in `cloud_agent_host/runtimes/`, one package per CLI
+or shared protocol:
 
 | Module | Responsibility |
 |---|---|
@@ -232,6 +282,7 @@ The adapters live in `cloud_agent_host/runtimes/`, one package per CLI:
 | `codex/` | Codex: its app-server launch (`adapter`), notification readings (`app_server`), live session (`session`), MCP relay policy (`mcp`), plugins (`plugins`), and member home, launch steps and Fork recovery (`member`) |
 | `pi/` | pi: its launch and event parsing (`adapter`), live session with its native Fork (`session`), and launch steps (`member`) |
 | `http_bridge/` | OpenCode and Kilo: the launch they share and each CLI's name, wrapper binary and catalog entry (`adapter`), the bridge's records and live session (`parts`, `session`), Kilo's MCP runtime (`kilo_mcp`), and member home, launch steps and server locks (`member`) |
+| `acp/` | Grok Build, Muse Code and Antigravity, over the Agent Client Protocol: their launch (`adapter`), live session (`session`), and launch steps (`member`) |
 | `registry.py` | Adapter lookup and construction |
 | `live.py` | Each CLI's live session class, the driver that opens it, and its launch steps |
 
@@ -251,6 +302,24 @@ efforts) live in `cloud_agent_shared/runtime_catalog.py`, so the control plane
 advertises them without loading host adapters. Version pins are in
 `cloud_agent_shared/shared_protocol.py` and the image files.
 
+## Shared contracts
+
+`cloud_agent_shared/` holds what both images must agree on:
+
+| Modules | Own |
+|---|---|
+| `shared_protocol`, `runtime_catalog`, `runtime_downloads` | Protocol versions and pins, the runtimes and what each supports, and CLIs downloaded on demand |
+| `egress`, `ssh_access` | The sandbox network's rules, and the SSH servers a group may reach |
+| `host_settings`, `host_capacity`, `sandbox_manager_wire` | Host settings and capacity, and a group's identity as the Sandbox Manager's callers send it |
+| `environment`, `environment_snapshots`, `plugins`, `sandbox_mcp` | User environments and their snapshots, plugin selections, and MCP servers run in the sandbox |
+| `model_connections`, `subscriptions`, `subscription_models`, `kept_logins` | Model connections, and an owner's own subscription: its vendors, models and kept sign-in |
+| `protocol_compat/`, `request_prefix` | Responses and Anthropic Messages clients on a Chat Completions upstream, and the size a model request sends ahead of the conversation |
+| `sandbox_archive_keys`, `sandbox_archive_settings`, `s3_bucket_name`, `sandbox_restore` | Archive object keys and policy, bucket names, and moving a stopped group to another host |
+| `sandbox_incidents`, `sandbox_resources`, `turn_resources`, `operation_profiling`, `profiling/` | Incidents, resource readings and operation profiling |
+| `event_payloads`, `secret_redaction`, `storable_text`, `storable_fields`, `text_tokens`, `native_memories`, `workspace_browser` | Bounded event previews, masking, storable text, token estimates, a CLI's own notes, and safe workspace paths |
+| `git/` | Branch names, the source-archive builders, and a temporary workspace's first commit |
+| `errors`, `logging_utils` | The error both sides raise, and the log formats |
+
 ## Shared operation profiling
 
 Producers import `cloud_agent_shared.operation_profiling`, a facade over
@@ -263,7 +332,9 @@ deterministic and the default-off path intact.
 
 Next.js routes live under `apps/frontend/src/app/`. Shared feature UI is under
 `components/features/` (`agents` for tasks and conversations, `settings`,
-`teams`, `profile` and `auth`), reusable presentation components under
+`teams`, `profile`, `auth`, `admin` for the admin navigation, `landing` for the
+public home page, and `team` for the page about the people behind a deployment),
+reusable presentation components under
 `components/`, and browser utilities and API clients under `lib/`. Server-only
 integrations belong in the existing server modules; a browser component must
 not pull server credentials into its import graph.
@@ -318,6 +389,10 @@ behind `onDemand` ([`onDemand.tsx`](../../apps/frontend/src/lib/onDemand.tsx)),
 and load its code when the control that opens it appears.
 `e2e/first-load.spec.ts` fails when the scripts of New task or of a task page
 grow past their limit.
+
+The shell's modules are in one file, which every page under `(agents)` loads.
+`sendShellOnce` in `next.config.js` puts them there. Without it, Next.js sends a
+module that the shell shares with a page in the files of both.
 
 The English strings are in `lib/i18n/dictionaries/`. `shell.ts` lists the
 dictionaries that every page needs. Each of the others wraps its strings in

@@ -49,7 +49,7 @@ vi.mock('@/lib/api/adminSandboxes', () => ({
 }));
 
 import AdminSandboxesPage from './page';
-import { getServerNames } from '@/lib/api/serverNames';
+import { getComputeServers } from '@/lib/api/compute';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { answerConfirmations } from '@/test/dialogs';
@@ -149,9 +149,10 @@ afterEach(() => {
 
 describe('running sandbox inventory', () => {
   it('names each host by its server and links to that server (#1719 follow-up)', async () => {
-    vi.mocked(getServerNames).mockResolvedValue(
-      new Map([['host-one', { name: 'pot', allocationId: 'alloc-pot' }]]),
-    );
+    vi.mocked(getComputeServers).mockResolvedValue({
+      allocations: [{ id: 'alloc-pot', name: 'pot' }],
+      hosts: [{ host: 'host-one', allocation_id: 'alloc-pot' }],
+    } as never);
     render(<AdminSandboxesPage />);
     const link = await screen.findByRole('link', { name: 'pot' });
     expect(link).toHaveAttribute('href', '/admin/hosts?server=alloc-pot');
@@ -371,6 +372,36 @@ describe('running sandbox inventory', () => {
       { limit: 200, state: 'all', sync: true },
       expect.any(AbortSignal),
     );
+  });
+
+  it('keeps the row and what came of the stop while the list of all states is read', async () => {
+    const idle = sandbox({
+      generation: 4,
+      active_attempt_count: 0,
+      active_operation_count: 0,
+      terminal_count: 0,
+      terminal_count_observed_at: observedAt,
+    });
+    const stopping = { ...idle, state: 'stopping' as const, stop_requested_at: observedAt };
+    const all = deferred<InventoryPage>();
+    vi.mocked(getAdminSandboxes)
+      .mockResolvedValueOnce(page([idle]))
+      .mockReturnValueOnce(all.promise);
+    vi.mocked(getAdminSandbox).mockResolvedValue(detail(idle));
+    vi.mocked(stopAdminSandbox).mockResolvedValue(detail(stopping));
+    answerConfirmations();
+    render(<AdminSandboxesPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandbox' }));
+    await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByText(/Stop requested\. Waiting for the host/)).toBeInTheDocument();
+    await act(async () => all.resolve(page([stopping])));
+    expect(screen.getByText(/Stop requested\. Waiting for the host/)).toBeInTheDocument();
   });
 
   it('aborts a fleet read begun before a stop and ignores its late running state', async () => {
@@ -675,7 +706,7 @@ describe('running sandbox inventory', () => {
     expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
   });
 
-  it('aborts an old user’s read and ignores its late result after a user switch', async () => {
+  it('ignores the late result of an old user’s read after a user switch', async () => {
     const oldRead = deferred<InventoryPage>();
     const newRead = deferred<InventoryPage>();
     vi.mocked(getAdminSandboxes)
@@ -683,11 +714,9 @@ describe('running sandbox inventory', () => {
       .mockReturnValueOnce(newRead.promise);
     const view = render(<AdminSandboxesPage />);
     await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(1));
-    const oldSignal = vi.mocked(getAdminSandboxes).mock.calls[0][1];
     auth.id = 'admin-two';
     view.rerender(<AdminSandboxesPage />);
     await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
-    expect(oldSignal?.aborted).toBe(true);
     await act(async () => newRead.resolve(page([sandbox({ id: 'new-user-sandbox' })])));
     await screen.findByText('new-user-sandbox');
     await act(async () => oldRead.resolve(page()));
@@ -999,23 +1028,21 @@ describe('sandbox inventory controls', () => {
     expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
   });
 
-  it.each<[AdminSandbox['state'], string]>([
-    ['provisioning', 'Provisioning'],
-    ['lost', 'Lost'],
-  ])('loads the selected %s lifecycle state from the server', async (state, label) => {
+  it('loads the selected lifecycle state from the server', async () => {
+    const state = 'provisioning';
     render(<AdminSandboxesPage />);
     await screen.findByText('sandbox-one');
     vi.mocked(getAdminSandboxes).mockResolvedValueOnce(
       page([sandbox({ id: 'filtered-sandbox', state })]),
     );
-    chooseOption(screen.getByRole('combobox', { name: 'Sandbox state' }), label);
+    chooseOption(screen.getByRole('combobox', { name: 'Sandbox state' }), 'Provisioning');
     await screen.findByText('filtered-sandbox');
     expect(getAdminSandboxes).toHaveBeenLastCalledWith(
       { limit: 200, state, sync: true },
       expect.any(AbortSignal),
     );
     expect(screen.getByRole('combobox', { name: 'Sandbox state' })).toHaveTextContent(
-      new RegExp(`^${label}$`),
+      /^Provisioning$/,
     );
   });
 

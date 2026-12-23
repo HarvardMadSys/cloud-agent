@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 #: The first Claude Code that takes ``--system-prompt-snapshot``; an earlier one exits on it.
 PROMPT_SNAPSHOT_SINCE = (2, 1, 267)
 
-#: The most a request, a tool result and the MCP relay's owner approval may take, in ms.
+#: The most an MCP request and a tool's result may take, in ms.
 _MCP_TIMEOUT_MS = 1_560_000
 
 #: How Claude Code answers a call it stopped rather than ran to an end: an error result on
@@ -84,6 +84,24 @@ def version_at_least(version: str | None, minimum: tuple[int, ...]) -> bool:
     except ValueError:
         return False
     return parts >= minimum
+
+
+#: The model Claude Code names on a message it wrote itself (2.1.337).
+_CLI_MODEL = "<synthetic>"
+#: What a call's usage says of its input, which is the sum of the three.
+_INPUT_COUNTS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+
+
+def _input_size(source: Any) -> dict[str, int]:
+    """The input counts in ``source``'s usage; empty when they come to nothing.
+
+    No request has an empty input, so a zero is a size the endpoint did not report.
+    """
+    usage = source.get("usage") if isinstance(source, dict) else None
+    if not isinstance(usage, dict):
+        return {}
+    counts = {key: usage[key] for key in _INPUT_COUNTS if type(usage.get(key)) is int}
+    return counts if sum(counts.values()) > 0 else {}
 
 
 class ClaudeCodeRuntime(AgentRuntime):
@@ -136,8 +154,10 @@ class ClaudeCodeRuntime(AgentRuntime):
         self._summary_anchor: str | None = None
         #: When the main agent's current content block started streaming.
         self._block_started: float | None = None
-        #: The output the main agent's current model call has reported so far.
+        #: The output the main agent's current model call has reported so far, and whether
+        #: it has reported the size of its input.
         self._call_output = 0
+        self._call_sized = False
 
     def prepare_live(
         self,
@@ -227,8 +247,7 @@ class ClaudeCodeRuntime(AgentRuntime):
             # Sent as ``x-api-key``, which the connection's check authenticates with too.
             "ANTHROPIC_API_KEY": TOKEN_PLACEHOLDER if translated else credential,
             "MCP_TOOL_TIMEOUT": str(_MCP_TIMEOUT_MS),
-            # A five-minute idle timer of its own would abandon a call still waiting for the
-            # owner's approval.
+            # A five-minute idle timer of its own would abandon a slow tool that is still running.
             "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT": str(_MCP_TIMEOUT_MS),
             MCP_TOKEN_ENV: mcp_config.credential,
             "ANTHROPIC_MODEL": model,
@@ -426,6 +445,7 @@ class ClaudeCodeRuntime(AgentRuntime):
             self._message_id = str(message_id) if message_id else None
             self._text_block = None
             self._call_output = 0
+            self._call_sized = bool(_input_size(message))
             return None
         if kind == "message_delta":
             return self._call_usage(stream)
@@ -458,15 +478,26 @@ class ClaudeCodeRuntime(AgentRuntime):
         output yet; the cumulative count arrives in the call's ``message_delta`` lines.
         Under the blocks' ``usage_id`` it raises the call's output in the running stats
         before the turn's ``result``. A gateway's delta may also restate the input, which
-        is left out. A subagent's stream is not forwarded.
+        is left out unless the call began without one: an endpoint translated from chat
+        completions counts the input only as the answer ends. A subagent's stream is not
+        forwarded.
         """
+        if self._message_id is None:
+            return None
+        size = {} if self._call_sized else _input_size(stream)
         usage = stream.get("usage")
         output = usage.get("output_tokens") if isinstance(usage, dict) else None
-        if self._message_id is None or type(output) is not int or output <= self._call_output:
+        if type(output) is int and output > self._call_output:
+            self._call_output = output
+        elif not size:
             return None
-        self._call_output = output
+        self._call_sized = self._call_sized or bool(size)
         return NormalizedEvent(
-            USAGE, {"usage": {"output_tokens": output}, "usage_id": self._message_id}
+            USAGE,
+            {
+                "usage": {**size, "output_tokens": self._call_output},
+                "usage_id": self._message_id,
+            },
         )
 
     def _from_assistant(self, line: str, event: dict[str, Any]) -> NormalizedEvent:
@@ -475,10 +506,13 @@ class ClaudeCodeRuntime(AgentRuntime):
         blocks = (message.get("content") or []) if isinstance(message, dict) else None
         if not isinstance(blocks, list):
             return self._raw(line, "assistant message without content blocks")
-        usage = message.get("usage") or {}
+        # A message the CLI wrote itself, such as an API error, is no model call: its counts
+        # are all 0.
+        written_by_cli = message.get("model") == _CLI_MODEL
+        usage = None if written_by_cli else message.get("usage") or None
         # Parallel tools are separate lines of one response, each repeating its usage: the
         # identity counts it once.
-        usage_fields = {"usage": usage or None, "usage_id": message.get("id")}
+        usage_fields = {"usage": usage, "usage_id": message.get("id")}
         parent_tool_use_id = event.get("parent_tool_use_id")
         if isinstance(parent_tool_use_id, str) and parent_tool_use_id:
             # The enclosing Task/Agent call owns these blocks.

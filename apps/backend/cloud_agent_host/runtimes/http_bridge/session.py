@@ -72,6 +72,8 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         #: the result the same update carries.
         self.unopened_call: HarnessEvent | None = None
         self.context = ContextRecords()
+        #: The commands this turn sent, whose refusals are its own.
+        self.sent_commands: set[str] = set()
         #: Why the bridge is failing this turn, which it then settles as failed.
         self.bridge_failure: str | None = None
 
@@ -98,6 +100,14 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
     def _count_entry(self, known: dict[str, Any], native_id: str) -> None:
         if native_id not in known:
             self._held.hold(native_id)
+
+    def sent(self, command_id: Any) -> bool:
+        """Whether a refused command may be this turn's; an earlier turn's can arrive late."""
+        return (
+            not command_id
+            or command_id == self.protocol_turn_id
+            or command_id in self.sent_commands
+        )
 
     @property
     def stopped(self) -> bool:
@@ -363,6 +373,8 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             return HarnessEvent(LIFECYCLE, {"phase": "result"}, raw_line=line)
         if bridge == "context":
             return HarnessEvent(LIFECYCLE, bridge_report(value, runtime=self.runtime.name))
+        if bridge == "command_error" and not turn.sent(value.get("id")):
+            return _raw_row(line)
         if one_of(bridge, {"fatal", "command_error"}):
             prefix = SERVER_FAILED_PREFIX if _ends_turn(value, turn) else ""
             return _bridge_failure_event(f"{prefix}{value.get('detail') or ''}", line, turn)
@@ -418,6 +430,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             answers: list[list[str]] | None,
             admission: Callable[[], bool] | None = None,
         ) -> None:
+            turn.sent_commands.add(command_id)
             self._write_json(
                 {
                     "id": command_id,

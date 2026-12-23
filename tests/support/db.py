@@ -30,6 +30,10 @@ if TYPE_CHECKING:
 LEFTOVER_SESSION_AGE = timedelta(seconds=60)
 
 
+#: A table this small is emptied by deleting its rows; a larger one is truncated.
+_DELETE_UP_TO_BYTES = 256 * 1024
+
+
 class LeftoverSessionWarning(UserWarning):
     """The reset terminated a database session that outlived its test."""
 
@@ -144,47 +148,56 @@ async def end_leftover_sessions(
 async def reset_agent_tables(
     conn: Any, *, leftover_after: timedelta = LEFTOVER_SESSION_AGE
 ) -> None:
-    """Empty every ``agent_*`` table and re-seed the policy singleton.
+    """Empty every ``agent_*`` table and re-seed the policy singletons.
 
-    One ``TRUNCATE ... CASCADE``, because the schema has circular references.
-    Sessions busy for longer than ``leftover_after`` are ended first.
+    Sessions busy for longer than ``leftover_after`` are ended first. Every table is locked
+    as ``TRUNCATE`` would lock it, so a writer an earlier test left behind is waited for.
     """
     await end_leftover_sessions(conn, older_than=leftover_after)
-    rows = await conn.fetch(
-        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'agent\\_%'"
-    )
-    names = ", ".join(sorted(row["tablename"] for row in rows))
-    if names:
-        protects_sandbox_events = await conn.fetchval(
-            """
-            SELECT EXISTS (
-                SELECT 1
-                FROM pg_trigger AS trigger
-                JOIN pg_class AS relation ON relation.oid = trigger.tgrelid
-                JOIN pg_namespace AS namespace ON namespace.oid = relation.relnamespace
-                WHERE namespace.nspname = 'public'
-                  AND relation.relname = 'agent_sandbox_events'
-                  AND trigger.tgname = 'trg_agent_sandbox_events_no_truncate'
-                  AND NOT trigger.tgisinternal
-            )
-            """
+    async with conn.transaction():
+        await _empty_agent_tables(conn)
+    await _seed_policies(conn)
+
+
+async def _empty_agent_tables(conn: Any) -> None:
+    """Empty the tables that hold rows, by the cheapest way that leaves no trace.
+
+    ``TRUNCATE`` gives each of some 120 tables and 650 indexes a new file, most of a second,
+    for a test that wrote a few rows. Deleting them takes a millisecond, but keeps the file
+    and the planner's row count. So a table that grew or was analysed (never: -1) is truncated, and no
+    test's plans depend on the one before.
+    """
+    names = [
+        row["tablename"]
+        for row in await conn.fetch(
+            "SELECT tablename FROM pg_tables "
+            "WHERE schemaname = 'public' AND tablename LIKE 'agent\\_%' ORDER BY tablename"
         )
-        if protects_sandbox_events:
-            # Production has no bypass for the append-only trigger, so disable
-            # only this guard inside one transaction.
-            async with conn.transaction():
-                await conn.execute(
-                    "ALTER TABLE agent_sandbox_events "
-                    "DISABLE TRIGGER trg_agent_sandbox_events_no_truncate"
-                )
-                await conn.execute(f"TRUNCATE TABLE {names} CASCADE")
-                await conn.execute(
-                    "ALTER TABLE agent_sandbox_events "
-                    "ENABLE TRIGGER trg_agent_sandbox_events_no_truncate"
-                )
-        else:
-            await conn.execute(f"TRUNCATE TABLE {names} CASCADE")
-    # Every claim reads this seeded row.
+    ]
+    if not names:
+        return
+    await conn.execute(f"LOCK TABLE {', '.join(names)} IN ACCESS EXCLUSIVE MODE")
+    to_truncate = await conn.fetchval(
+        "SELECT EXISTS (SELECT 1 FROM pg_class WHERE oid = ANY($1::text[]::regclass[]) "
+        "AND (reltuples >= 0 OR pg_relation_size(oid) > $2))",
+        names,
+        _DELETE_UP_TO_BYTES,
+    )
+    # Production has no bypass for the append-only and activity triggers. Neither do
+    # foreign keys order these deletes: every table ends up empty.
+    await conn.execute("SET LOCAL session_replication_role = replica")
+    if to_truncate:
+        await conn.execute(f"TRUNCATE TABLE {', '.join(names)} CASCADE")
+        return
+    probes = " UNION ALL ".join(
+        f"SELECT '{name}' AS name WHERE EXISTS (SELECT 1 FROM {name})" for name in names
+    )
+    for row in await conn.fetch(probes):
+        await conn.execute(f"DELETE FROM {row['name']}")
+
+
+async def _seed_policies(conn: Any) -> None:
+    """Insert the rows a migrated database starts with and every claim reads."""
     await conn.execute(
         "INSERT INTO agent_runner_policy (id, active_host, runtime_versions) "
         "VALUES (TRUE, NULL, NULL) ON CONFLICT (id) DO UPDATE "

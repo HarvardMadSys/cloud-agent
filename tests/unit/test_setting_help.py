@@ -5,8 +5,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
-
 from cloud_agent import settings
 from cloud_agent.domain import subscriptions
 from cloud_agent.schemas.admin_hosts import host_setting_definitions
@@ -24,10 +22,6 @@ _INCLUDE = re.compile(r"^```\{include\} (\S+)$")
 _HEADING = re.compile(r"^#{1,4} (.+)$")
 
 EVERY_SETTING = [*settings.SETTINGS, *HOST_SETTINGS]
-
-
-def _ids(setting) -> str:
-    return setting.key
 
 
 def _lines(page: Path) -> list[str]:
@@ -66,28 +60,39 @@ def _summary(setting) -> str:
     return description.strip()
 
 
-@pytest.mark.parametrize("setting", [s for s in EVERY_SETTING if s.guide], ids=_ids)
-def test_a_guide_names_a_section_the_published_guides_have(setting) -> None:
-    shape = GUIDE.fullmatch(setting.guide)
-    assert shape, f"{setting.key}: use page.md#section, not {setting.guide!r}"
-    page, anchor = shape.groups()
-    path = GUIDES / f"{page}.md"
-    assert path.is_file(), f"{setting.key}: docs/developer has no {page}.md"
-    # Once: a second heading of the same name gets another anchor.
-    assert _anchors(path).count(anchor) == 1, f"{setting.key}: {page}.md has no #{anchor}"
+def test_a_guide_names_a_section_the_published_guides_have() -> None:
+    wrong = []
+    for setting in EVERY_SETTING:
+        if not setting.guide:
+            continue
+        shape = GUIDE.fullmatch(setting.guide)
+        if not shape:
+            wrong.append(f"{setting.key}: use page.md#section, not {setting.guide!r}")
+            continue
+        page, anchor = shape.groups()
+        path = GUIDES / f"{page}.md"
+        if not path.is_file():
+            wrong.append(f"{setting.key}: docs/developer has no {page}.md")
+        # Once: a second heading of the same name gets another anchor.
+        elif _anchors(path).count(anchor) != 1:
+            wrong.append(f"{setting.key}: {page}.md has no #{anchor}")
+    assert not wrong, "\n".join(wrong)
 
 
-@pytest.mark.parametrize("setting", EVERY_SETTING, ids=_ids)
-def test_a_summary_fits_beside_its_field(setting) -> None:
-    assert len(_summary(setting)) <= SUMMARY_CHARACTERS, setting.description
+def test_a_summary_fits_beside_its_field() -> None:
+    long = {s.key: s.description for s in EVERY_SETTING if len(_summary(s)) > SUMMARY_CHARACTERS}
+    assert not long
 
 
-@pytest.mark.parametrize("setting", EVERY_SETTING, ids=_ids)
-def test_what_an_administrator_reads_names_no_variable_or_other_service(setting) -> None:
-    for field in ("label", "description", "hint", "apply_description"):
-        text = getattr(setting, field, "")
-        assert not ENVIRONMENT_NAME.search(text), (setting.key, field, text)
-        assert "hybridinference" not in text.lower(), (setting.key, field, text)
+def test_what_an_administrator_reads_names_no_variable_or_other_service() -> None:
+    named = [
+        (setting.key, field, text)
+        for setting in EVERY_SETTING
+        for field in ("label", "description", "hint")
+        if ENVIRONMENT_NAME.search(text := getattr(setting, field, ""))
+        or "hybridinference" in text.lower()
+    ]
+    assert not named
 
 
 def test_the_settings_pages_receive_each_guide() -> None:

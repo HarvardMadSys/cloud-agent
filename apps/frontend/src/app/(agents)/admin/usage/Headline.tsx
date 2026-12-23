@@ -4,7 +4,7 @@
 // before its own, not from the previous window.
 
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
-import { formatShare } from '@/components/features/settings/usagePresent';
+import { cachedShare, formatShare } from '@/components/features/usage/usagePresent';
 import type {
   AdminUsageAggregate,
   AdminUsageFilters,
@@ -14,7 +14,6 @@ import { formatUsd } from '@/lib/money';
 
 import { number } from '../shared';
 import {
-  cachedShare,
   changeReading,
   dayRange,
   metricDisplay,

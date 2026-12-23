@@ -18,8 +18,8 @@ interface MeasuredTools {
 }
 
 export interface LatestRequest {
-  /** The request's whole input, cache reads and writes included. */
-  tokens: number;
+  /** The request's whole input, cache reads and writes included; null when not reported. */
+  tokens: number | null;
   window: number | null;
   /** The window was reported by an earlier run on the same agent and model. */
   windowFromEarlierRun: boolean;
@@ -30,7 +30,8 @@ export interface LatestRequest {
 }
 
 interface Request {
-  tokens: number;
+  /** Null when the endpoint reported no size: it is never 0, since no input is empty. */
+  tokens: number | null;
   window: number | null;
 }
 
@@ -44,7 +45,8 @@ function count(value: unknown): number | null {
 function splitInput(input: unknown, read: unknown, write: unknown): Request | null {
   const uncached = count(input);
   if (uncached === null) return null;
-  return { tokens: uncached + (count(read) ?? 0) + (count(write) ?? 0), window: null };
+  const tokens = uncached + (count(read) ?? 0) + (count(write) ?? 0);
+  return { tokens: tokens || null, window: null };
 }
 
 /** The records Claude Code puts a response's usage on. */
@@ -60,10 +62,43 @@ function claudeRequest(payload: Payload): Request | null {
   );
 }
 
+/**
+ * Whether Codex sent its own estimate of the context, as it does after compacting, and no request
+ * (`codex_usage_is_estimate` on the server). A request without counts has no total either.
+ */
+function isEstimate(usage: Payload): boolean {
+  return [usage.last, usage.total].map(asRecord).some((counts) => {
+    const { inputTokens, outputTokens, totalTokens } = counts;
+    return inputTokens === 0 && outputTokens === 0 && Boolean(count(totalTokens));
+  });
+}
+
+/** Codex's input, which already holds its cache reads and writes. */
+function codexInput(input: unknown, window: unknown): Request | null {
+  const tokens = count(input);
+  return tokens === null ? null : { tokens: tokens || null, window: count(window) || null };
+}
+
 function codexRequest(params: Payload): Request | null {
   const usage = asRecord(params.tokenUsage);
-  const tokens = count(asRecord(usage.last).inputTokens);
-  return tokens === null ? null : { tokens, window: count(usage.modelContextWindow) || null };
+  if (isEstimate(usage)) return null;
+  return codexInput(asRecord(usage.last).inputTokens, usage.modelContextWindow);
+}
+
+/**
+ * What names a Codex call: its thread and the thread's running total, which a call without counts
+ * leaves as it was. It is the `usage_id` of a call the host counted.
+ */
+function codexCall(event: StoredEvent): string | null {
+  if (event.event_type === 'usage') {
+    const id = String(asRecord(event.payload).usage_id);
+    return id.startsWith('codex:') ? id : null;
+  }
+  const notification = rawNotification(event);
+  if (notification?.method !== 'thread/tokenUsage/updated') return null;
+  const { threadId, tokenUsage } = asRecord(notification.params);
+  const total = count(asRecord(asRecord(tokenUsage).total).totalTokens);
+  return total === null ? null : `codex:${threadId}:${total}`;
 }
 
 /** The event an OpenCode or Kilo raw line holds, when its text has one of `markers`. */
@@ -91,51 +126,78 @@ function rawRequest(event: StoredEvent, payload: Payload): Request | null {
   return splitInput(tokens.input, cache.read, cache.write);
 }
 
+function isDelegated(payload: Payload): boolean {
+  return Boolean(payload.parent_tool_use_id || payload.agent_thread_id);
+}
+
 function requestOf(event: StoredEvent): Request | null {
   const payload = asRecord(event.payload);
-  if (payload.parent_tool_use_id || payload.agent_thread_id) return null;
+  if (isDelegated(payload)) return null;
   if (CLAUDE_BLOCKS.has(event.event_type)) return claudeRequest(payload);
   if (event.event_type === 'usage') {
+    // Codex's input already holds its cache; pi's does not.
+    if (codexCall(event)) return codexInput(payload.input_tokens, payload.context_window);
     return splitInput(payload.input_tokens, payload.cache_read_tokens, payload.cache_write_tokens);
   }
   return event.event_type === 'raw' ? rawRequest(event, payload) : null;
 }
 
-/** What makes two of Codex's usage notifications the same one, or null for another event. */
-function codexUsageKey(event: StoredEvent): string | null {
-  if (event.event_type !== 'raw') return null;
-  const notification = rawNotification(event);
-  if (notification?.method !== 'thread/tokenUsage/updated') return null;
-  const usage = asRecord(asRecord(notification.params).tokenUsage);
-  if (!usage.last) return null;
+/**
+ * The size a Claude Code request reported only as its answer ended, for a request whose blocks are
+ * held without one (`_claude_size` on the server).
+ */
+function lateRequest(events: readonly StoredEvent[], index: number): Request | null {
+  const event = events[index];
   const payload = asRecord(event.payload);
-  const delegated = Boolean(payload.parent_tool_use_id || payload.agent_thread_id);
-  const sorted = (counts: unknown) => Object.entries(asRecord(counts)).sort(byName);
-  return JSON.stringify([delegated, sorted(usage.total), sorted(usage.last)]);
-}
-
-function byName([a]: [string, unknown], [b]: [string, unknown]): number {
-  return a < b ? -1 : Number(a > b);
+  if (event.event_type !== 'usage' || !payload.usage_id || isDelegated(payload)) return null;
+  const late = claudeRequest(payload);
+  if (!late?.tokens) return null;
+  const isUnsizedBlock = (held: StoredEvent) =>
+    CLAUDE_BLOCKS.has(held.event_type) &&
+    scopeOf(held) === scopeOf(event) &&
+    asRecord(held.payload).usage_id === payload.usage_id &&
+    requestOf(held)?.tokens === null;
+  return events.slice(0, index).some(isUnsizedBlock) ? late : null;
 }
 
 /**
- * Codex sends the same totals again without a new request, such as on a rate-limit update
- * (`_last_codex` on the server).
+ * Whether Codex reports an earlier call again: on a rate-limit update, and as it resumes the
+ * conversation. The host once stored Codex's estimate after compacting under the call's name too,
+ * with an input of 0 and before it kept the window (`_codex_call` on the server).
  */
 function isResent(events: readonly StoredEvent[], index: number): boolean {
-  const key = codexUsageKey(events[index]);
-  if (key === null) return false;
-  for (let before = index - 1; before >= 0; before -= 1) {
-    if (scopeOf(events[before]) !== scopeOf(events[index])) continue;
-    const previous = codexUsageKey(events[before]);
-    if (previous !== null) return previous === key;
-  }
-  return false;
+  const event = events[index];
+  const call = codexCall(event);
+  if (call === null) return false;
+  const tokens = requestOf(event)?.tokens;
+  const isOldEstimate =
+    !tokens && event.event_type === 'usage' && !asRecord(event.payload).context_window;
+  return events
+    .slice(0, index)
+    .some(
+      (held) => codexCall(held) === call && (isOldEstimate || requestOf(held)?.tokens === tokens),
+    );
+}
+
+/**
+ * Whether the Claude Code answer whose block is at `index` still streams: only its own blocks and
+ * raw records follow. Its size may come with its end (`_streaming` on the server).
+ */
+function isStreaming(events: readonly StoredEvent[], index: number): boolean {
+  const block = events[index];
+  if (!CLAUDE_BLOCKS.has(block.event_type)) return false;
+  const answer = asRecord(block.payload).usage_id;
+  return events.slice(index + 1).every((event) => {
+    const payload = asRecord(event.payload);
+    if (event.event_type === 'raw' || isDelegated(payload)) return true;
+    if (scopeOf(event) !== scopeOf(block)) return true;
+    return CLAUDE_BLOCKS.has(event.event_type) && payload.usage_id === answer;
+  });
 }
 
 function isCompaction(event: StoredEvent): boolean {
   const payload = asRecord(event.payload);
-  if (payload.parent_tool_use_id || payload.agent_thread_id) return false;
+  if (isDelegated(payload)) return false;
   if (event.event_type === 'lifecycle') {
     return payload.phase === 'compact_boundary' && payload.completed !== false;
   }
@@ -254,12 +316,13 @@ export function readLatestRequest(
   let compactedAfter = false;
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index];
-    const request = requestOf(event);
+    const request = requestOf(event) ?? lateRequest(events, index);
     if (!request) {
       compactedAfter ||= isCompaction(event);
       continue;
     }
     if (isResent(events, index)) continue;
+    if (request.tokens === null && isStreaming(events, index)) continue;
     const byAttempt = factEvents(events);
     const facts = attemptFacts(byAttempt.get(scopeOf(event)) ?? []);
     const own = request.window ?? facts.window;

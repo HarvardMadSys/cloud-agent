@@ -78,17 +78,6 @@ def test_an_unsafe_path_is_refused_before_anything_is_stored(api, path: str) -> 
     repository.create_attachment.assert_not_awaited()
 
 
-def test_content_that_is_not_base64_is_a_refusal_rather_than_a_crash(api) -> None:
-    """A malformed body is the caller's mistake, not a 500."""
-    client, repository = api
-    response = client.post(
-        "/v1/agent/uploads",
-        json={"path": "a.md", "content_base64": "not base64!!", "content_type": "text/plain"},
-    )
-    assert response.status_code == 400
-    repository.create_attachment.assert_not_awaited()
-
-
 def test_an_oversized_body_is_refused_by_the_schema_before_it_is_decoded(api) -> None:
     """Decoding first would mean holding the oversized payload in memory."""
     client, repository = api

@@ -28,6 +28,34 @@ const SECURITY_HEADERS = [
 // release image or a local `npm run build` keeps them.
 const skipBuildChecks = process.env.CLOUD_AGENT_BUILD_SKIP_CHECKS === '1';
 
+const SHELL = 'app/(agents)/layout';
+
+/**
+ * Sends what the shell around every page under `(agents)` is made of once, in a file of its own.
+ * Next.js stops splitting a layout that is in many files already, and then sends a module the
+ * layout shares with a page in both.
+ */
+function sendShellOnce(config) {
+  const { splitChunks } = config.optimization;
+  splitChunks.cacheGroups.shell = {
+    name: 'shell',
+    enforce: true,
+    // Below React and the large libraries, which Next.js gives files of their own.
+    priority: 20,
+    chunks: (chunk) => Boolean(chunk.name?.startsWith('app/(agents)/')),
+    test: (module, { chunkGraph }) => {
+      const names = Array.from(chunkGraph.getModuleChunksIterable(module), ({ name }) => name);
+      return names.includes(SHELL) && !names.includes('app/layout');
+    },
+  };
+}
+
+/** Has `next/dynamic` send preload links that the Content-Security-Policy allows. */
+const PRELOAD_NONCE_RULE = {
+  test: /[\\/]next[\\/]dist[\\/]shared[\\/]lib[\\/]lazy-dynamic[\\/]preload-chunks\.js$/,
+  loader: require.resolve('./scripts/preload-nonce-loader.js'),
+};
+
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
@@ -42,6 +70,12 @@ const nextConfig = {
   experimental: { staleTimes: { dynamic: 300 } },
   eslint: { ignoreDuringBuilds: skipBuildChecks },
   typescript: { ignoreBuildErrors: skipBuildChecks },
+  webpack(config, { dev, isServer }) {
+    if (!dev && !isServer) sendShellOnce(config);
+    // Only the server writes the links.
+    if (isServer) config.module.rules.push(PRELOAD_NONCE_RULE);
+    return config;
+  },
   async headers() {
     return [{ source: '/:path*', headers: SECURITY_HEADERS }];
   },

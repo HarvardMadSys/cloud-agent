@@ -22,6 +22,7 @@ from cloud_agent.mcp.models import (
     LaunchSpec,
     Transport,
 )
+from cloud_agent_shared.sandbox_mcp import ENV_NAME_PATTERN
 from cloud_agent_shared.storable_text import storable_text
 
 _SECRET_NAME = re.compile(
@@ -29,9 +30,13 @@ _SECRET_NAME = re.compile(
     r"|(?:^|[^A-Za-z0-9])pat(?:$|[^A-Za-z0-9])|cookie",
     re.I,
 )
+#: Without braces, only a word of its own is a reference: inside one, ``$`` is part of the value.
 _ENV_REFERENCE = re.compile(
-    r"\$\{(?:(?:env|input):)?([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)"
+    r"\$\{(?:input:([^{}]+)|(?:env:)?([A-Za-z_][A-Za-z0-9_]*))\}"
+    r"|(?<!\S)\$([A-Za-z_][A-Za-z0-9_]*)(?!\S)"
 )
+#: The references that a url, a command or an argument may hold; a bare ``$NAME`` is text there.
+_PLAIN_REFERENCE = re.compile(r"\$\{(?:(env|input):([^{}]+)|[A-Za-z_][A-Za-z0-9_]*)\}")
 _PATH_LIKE = re.compile(r"^(/|~[/\\]|[A-Za-z]:[\\/])")
 _PATH_FLAGS = frozenset({"--directory", "--cwd", "--root", "--workspace", "--path"})
 
@@ -351,6 +356,7 @@ def _draft(
     *,
     declared_inputs: Mapping[str, Any],
 ) -> ImportDraft:
+    entry = _with_codex_keys(entry)
     warnings: list[str] = []
     url = _first_string(entry, "url", "serverUrl", "endpoint", "httpUrl")
     command = _first_string(entry, "command")
@@ -364,6 +370,7 @@ def _draft(
             )
         if declared_type in ("stdio", "command"):
             raise ImportError_("the entry declares stdio but gives a URL")
+        url = _filled(url, "url", declared_inputs, warnings)
         headers, secrets, auth_kind, header_auth, header_warnings = _headers(
             name, entry, declared_inputs
         )
@@ -385,7 +392,11 @@ def _draft(
         if declared_type in ("http", "sse", "streamable-http"):
             # Guessing which half is right would run the wrong thing.
             raise ImportError_(f"the entry declares {declared_type!r} but gives no url to reach")
-        args = tuple(_string_list(entry.get("args"), "args"))
+        command = _filled(command, "command", declared_inputs, warnings)
+        args = tuple(
+            _filled(arg, "args", declared_inputs, warnings)
+            for arg in _string_list(entry.get("args"), "args")
+        )
         env, env_secrets, env_warnings = _env(entry, declared_inputs)
         warnings.extend(env_warnings)
         paths = _paths(args)
@@ -434,6 +445,41 @@ def _refuse_lost_headers(declared: Mapping[str, Any], *, kept: HeaderAuth | None
         )
 
 
+def _with_codex_keys(entry: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Say what Codex writes in keys of its own as ``headers`` and ``env``, as the others do.
+
+    A name of a variable on the user's computer becomes a ``${...}`` reference to it.
+    """
+    headers = dict(_codex_table(entry, "http_headers"))
+    for header, variable in _codex_table(entry, "env_http_headers").items():
+        headers[header] = f"${{{_text(variable, 'env_http_headers')}}}"
+    if token := _first_string(entry, "bearer_token_env_var"):
+        headers["Authorization"] = f"Bearer ${{{token}}}"
+
+    env: dict[str, str] = {}
+    forwarded = entry.get("env_vars")
+    for item in forwarded if isinstance(forwarded, list) else ():
+        variable = item.get("name") if isinstance(item, Mapping) else item
+        if isinstance(variable, str) and variable:
+            env[variable] = f"${{{variable}}}"
+
+    merged = dict(entry)
+    for key, extra in (("headers", headers), ("env", env)):
+        own = entry.get(key)
+        if extra and (own is None or isinstance(own, Mapping)):
+            merged[key] = {**extra, **(own or {})}
+    return merged
+
+
+def _codex_table(entry: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+    raw = entry.get(key)
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ImportError_(f"{key} must be an object")
+    return raw
+
+
 def _text(value: Any, where: str) -> str:
     """A pasted value as text; ``str()`` refuses an integer of more than 4,300 digits."""
     try:
@@ -477,7 +523,11 @@ def _headers(
     secrets: list[ImportSecret] = []
     if isinstance(raw, Mapping):
         for header_name, value in raw.items():
-            text = _resolve_value(_text(value, "headers"), declared_inputs, warnings)
+            pasted = _text(value, "headers")
+            prefix, _ = _split_scheme(str(header_name), pasted)
+            text = _resolve_value(
+                str(header_name), pasted, declared_inputs, warnings, kept_prefix=prefix
+            )
             if text is None:
                 secrets.append(ImportSecret(name=str(header_name), target="header", value=None))
                 continue
@@ -491,18 +541,13 @@ def _headers(
 
     header_name = secrets[0].name
     scheme = ""
-    if (
-        header_name.lower() == "authorization"
-        and secrets[0].value is None
-        and isinstance(raw, Mapping)
-    ):
-        prefix, _, remainder = _text(raw.get(header_name, ""), "headers").partition(" ")
-        if remainder and prefix.lower() in _AUTH_SCHEMES:
+    if secrets[0].value is None and isinstance(raw, Mapping):
+        prefix, remainder = _split_scheme(header_name, _text(raw.get(header_name, ""), "headers"))
+        if _ENV_REFERENCE.fullmatch(remainder.strip()):
             scheme = prefix
-    if header_name.lower() == "authorization" and secrets[0].value:
-        prefix, _, remainder = secrets[0].value.partition(" ")
-        if remainder and prefix.lower() in _AUTH_SCHEMES:
-            scheme = prefix
+    elif secrets[0].value:
+        scheme, remainder = _split_scheme(header_name, secrets[0].value)
+        if scheme:
             headers[header_name] = remainder
             secrets = [ImportSecret(name=header_name, target="header", value=remainder)]
     return (
@@ -528,7 +573,7 @@ def _env(
     if not isinstance(raw, Mapping):
         raise ImportError_("env must be an object")
     for key, value in raw.items():
-        text = _resolve_value(_text(value, "env"), declared_inputs, warnings)
+        text = _resolve_value(str(key), _text(value, "env"), declared_inputs, warnings)
         if text is None or _SECRET_NAME.search(str(key)):
             secrets.append(ImportSecret(name=str(key), target="env", value=text))
             # The spec carries a reference, so the literal is stored encrypted.
@@ -538,24 +583,85 @@ def _env(
     return env, tuple(secrets), warnings
 
 
+def _split_scheme(name: str, value: str) -> tuple[str, str]:
+    """An ``Authorization`` header's scheme and credential; any other header's value whole."""
+    prefix, _, remainder = value.partition(" ")
+    if name.lower() == "authorization" and remainder and prefix.lower() in _AUTH_SCHEMES:
+        return prefix, remainder
+    return "", value
+
+
 def _resolve_value(
+    name: str,
     raw: str,
     declared_inputs: Mapping[str, Any],
     warnings: list[str],
+    *,
+    kept_prefix: str = "",
 ) -> str | None:
-    """Resolve a ``${...}`` reference, or ``None`` when the user must supply it."""
-    match = _ENV_REFERENCE.search(raw)
-    if not match:
-        return raw
-    reference = match.group(1) or match.group(2)
-    if reference in declared_inputs:
-        declared = declared_inputs[reference]
-        if isinstance(declared.get("value"), str):
-            return raw.replace(match.group(0), str(declared["value"]))
-        warnings.append(f"{reference} is a value this configuration expected you to enter")
-        return None
-    warnings.append(f"{reference} is read from the environment; provide it here")
+    """Resolve every ``${...}`` reference, or ``None`` when the user must supply the value."""
+    missing: list[str] = []
+
+    def fill(match: re.Match[str]) -> str:
+        reference = match[1] or match[2] or match[3]
+        declared = declared_inputs.get(reference, {}).get("value")
+        if isinstance(declared, str):
+            return declared
+        missing.append(reference)
+        return match.group(0)
+
+    text = _ENV_REFERENCE.sub(fill, raw)
+    if not missing:
+        return text
+    if not _ENV_REFERENCE.fullmatch(raw.removeprefix(kept_prefix).strip()):
+        # What the user enters is stored as the whole value, after ``kept_prefix`` alone.
+        warnings.append(
+            f"{name} needs {', '.join(dict.fromkeys(missing))} from you; "
+            f"enter the whole value of {name}, not only that part"
+        )
+    elif missing[0] in declared_inputs:
+        warnings.append(f"{missing[0]} is a value this configuration expected you to enter")
+    else:
+        warnings.append(f"{missing[0]} is read from the environment; provide it here")
     return None
+
+
+def _filled(text: str, where: str, declared_inputs: Mapping[str, Any], warnings: list[str]) -> str:
+    """A url, command or argument with its references filled, or refused where nothing fills them.
+
+    All three are stored readable, so none may take a secret. Of the three the host fills only
+    arguments, where it reads ``${NAME}`` from the chat's environment, so ``${env:NAME}`` is
+    written that way there.
+    """
+
+    def value(match: re.Match[str]) -> str:
+        kind, name = match.groups()
+        shown = _shown_key(match[0])
+        if kind == "input":
+            declared = declared_inputs.get(name, {})
+            if declared.get("password") or _SECRET_NAME.search(name):
+                raise ImportError_(
+                    f"{where} takes the secret {shown}, but would store it unencrypted; "
+                    "pass it in a header or an environment variable"
+                )
+            if isinstance(declared.get("value"), str):
+                return str(declared["value"])
+            raise ImportError_(
+                f"{where} refers to {shown}, which has no value here; write the value in its place"
+            )
+        if where != "args" or (kind and not re.fullmatch(ENV_NAME_PATTERN, name)):
+            raise ImportError_(
+                f"{where} refers to {shown}, which cannot be filled in; "
+                "write the value in its place"
+            )
+        if kind is None:
+            return match[0]
+        warning = f"{name} is read from the chat's environment; set it there"
+        if warning not in warnings:
+            warnings.append(warning)
+        return f"${{{name}}}"
+
+    return _PLAIN_REFERENCE.sub(value, text)
 
 
 def _paths(args: Iterable[str]) -> tuple[str, ...]:

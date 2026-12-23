@@ -166,7 +166,7 @@ def test_the_walk_stops_at_the_object_that_passes_the_bound():
     tracemalloc.start()
     try:
         with pytest.raises(_parameters._TooManyEntries):
-            deque(_parameters._strings({"many": many}), maxlen=0)
+            deque(_parameters._scalars({"many": many}), maxlen=0)
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()

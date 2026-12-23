@@ -26,10 +26,22 @@ const SHOWN = 6;
 
 const listings = new Map<string, { at: number; promise: Promise<AgentWorkspaceImagesApi> }>();
 
-/** One listing per conversation, however many of its turns ask: it is one exec in the sandbox. */
-function conversationImages(scope: string, jobId: string): Promise<AgentWorkspaceImagesApi> {
+/**
+ * One listing per conversation, however many of its turns ask: it is one exec in the sandbox. One
+ * read before the asking turn's last image could be written is read again.
+ */
+function conversationImages(
+  scope: string,
+  jobId: string,
+  finishedAt: string,
+): Promise<AgentWorkspaceImagesApi> {
   const cached = listings.get(scope);
-  if (cached && Date.now() - cached.at < LISTING_TTL_MS) return cached.promise;
+  if (
+    cached &&
+    Date.now() - cached.at < LISTING_TTL_MS &&
+    cached.at > Date.parse(finishedAt) + AFTER_MS
+  )
+    return cached.promise;
   const promise = listAgentJobArtifactImages(jobId);
   listings.set(scope, { at: Date.now(), promise });
   promise.catch(() => {
@@ -76,7 +88,7 @@ export function TurnScreenshots({ job }: { job: ScreenshotTurn }) {
   useEffect(() => {
     if (key === null || !startedAt || !finishedAt) return;
     let cancelled = false;
-    conversationImages(job.threadId, job.id)
+    conversationImages(job.threadId, job.id, finishedAt)
       .then((listing) => {
         if (!cancelled)
           setFound({ key, images: turnImages(listing.images, startedAt, finishedAt) });

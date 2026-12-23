@@ -7,7 +7,6 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cancelAgentJob } from '@/lib/api/agents';
-import { listMcpInvocations } from '@/lib/api/mcp';
 import type { AgentAccessApi } from '@/lib/api/session';
 import { useJobRunActions } from '@/components/features/agents/job-detail/useJobRunActions';
 import { SkillDialog } from '@/components/features/agents/skills/SkillDialog';
@@ -33,9 +32,6 @@ beforeEach(() => {
   pathname = '/';
   sessionStorage.clear();
   window.history.replaceState(null, '', '/');
-  vi.mocked(listMcpInvocations)
-    .mockReset()
-    .mockResolvedValue({ invocations: [], has_more: false, next_before_id: null });
   vi.mocked(cancelAgentJob).mockReset();
   router.replace.mockReset();
   logout.mockReset();
@@ -47,11 +43,6 @@ let statusUrl = '/status';
 vi.mock('@/lib/api/agents', async (original) => ({
   ...(await original<typeof import('@/lib/api/agents')>()),
   cancelAgentJob: vi.fn(),
-}));
-
-vi.mock('@/lib/api/mcp', async (original) => ({
-  ...(await original<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => ({
@@ -1112,22 +1103,6 @@ describe('AgentsLayout permissions', () => {
       refused();
     },
   );
-});
-
-describe('AgentsLayout without tool approvals', () => {
-  afterEach(cleanup);
-  it('has no Approvals tab and never reads pending tool calls', async () => {
-    localStorage.clear();
-    userId = 'ada';
-    render(
-      <AgentsLayout>
-        <p>job</p>
-      </AgentsLayout>,
-    );
-    expect(await screen.findByTestId('sidebar-stub')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /Approvals/ })).not.toBeInTheDocument();
-    expect(listMcpInvocations).not.toHaveBeenCalled();
-  });
 });
 
 describe('AgentsLayout sign-out', () => {

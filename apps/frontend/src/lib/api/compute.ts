@@ -1,4 +1,5 @@
 import type { AdminAuditActor } from './admin';
+import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson, withQuery } from './request';
 
 const ROOT = '/admin/agent';
@@ -153,11 +154,18 @@ export interface ComputeAllocation {
   policy: RenewalPolicy;
   revision: number;
   management_mode?: 'observe' | 'manage';
+  /** `absent` once the server's release has begun. */
+  desired_state?: 'present' | 'absent';
   rotation?: ComputeRotation;
   allowed_actions: string[];
   blocked_reasons: BlockedReason[];
   nodes: ComputeNode[];
 }
+
+/** Why a move stopped with a replacement that may hold the last copy of its Host's files. */
+export type LastCopyReason = NonNullable<
+  ApiSchemas['CancelComputeOperation']['acknowledged_reason']
+>;
 
 export interface ComputeOperation {
   id: string;
@@ -170,6 +178,8 @@ export interface ComputeOperation {
   created_at: string;
   updated_at: string;
   allowed_actions: string[];
+  /** Set when a cancel deletes such a copy: the cancel is refused unless it names this reason. */
+  cancel_acknowledgement?: LastCopyReason | null;
   blocked_reasons: BlockedReason[];
   result?: Record<string, unknown> | null;
 }
@@ -238,7 +248,8 @@ async function write<T>(path: string, body: unknown, method = 'POST'): Promise<T
   return requestJson(`${ROOT}${path}`, jsonRequest(method, body));
 }
 
-export const getComputeProviders = () => get<ComputeCatalog>('/compute-providers');
+export const getComputeProviders = (signal?: AbortSignal) =>
+  get<ComputeCatalog>('/compute-providers', signal);
 export const getComputeConnections = (signal?: AbortSignal) =>
   get<{ connections: ComputeConnection[] }>('/compute-connections', signal);
 export const saveComputeDeploymentProfile = (body: DeploymentProfileRequest) =>
@@ -296,9 +307,10 @@ export const removeComputeServer = (
     { expected_revision: expectedRevision },
     'DELETE',
   );
-export const getComputeOperations = (requestId?: string) =>
+export const getComputeOperations = (requestId?: string, signal?: AbortSignal) =>
   get<{ operations: ComputeOperation[] }>(
     withQuery('/compute-operations', { request_id: requestId }),
+    signal,
   );
 export const getRetirementImpact = (id: string) =>
   get<RetirementImpact>(`/compute-allocations/${encodeURIComponent(id)}/retirement-impact`);
@@ -388,6 +400,11 @@ export const actOnComputeOperation = (id: string, action: 'retry' | 'cancel') =>
     `/compute-operations/${encodeURIComponent(id)}/${action}`,
     {},
   );
+/** Cancel a move and delete the copy its replacement holds, for the reason the page showed. */
+export const cancelMoveAndDeleteCopy = (id: string, reason: LastCopyReason) =>
+  write<{ operation: ComputeOperation }>(`/compute-operations/${encodeURIComponent(id)}/cancel`, {
+    acknowledged_reason: reason,
+  });
 
 /** Only the public half comes back. */
 export const generateComputeSshKey = (name: string) =>

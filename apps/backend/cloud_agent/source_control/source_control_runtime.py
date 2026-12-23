@@ -117,14 +117,12 @@ class GitHubAppProvider:
         self,
         env: Mapping[str, str] | None = None,
         *,
-        retry_interval_s: float | None = None,
         clock: Callable[[], float] = time.monotonic,
         credentials_factory: Callable[[AppConfig], GitHubAppCredentials] = GitHubAppCredentials,
     ) -> None:
         self._dynamic = env is None
         self._env = dict(env) if env is not None else settings_environment()
         self._configured = bool((self._env.get(ENV_GITHUB_APP_ID) or "").strip())
-        self._retry_interval_override = retry_interval_s
         self._clock = clock
         self._credentials_factory = credentials_factory
         self._credentials: GitHubAppCredentials | None = None
@@ -142,8 +140,6 @@ class GitHubAppProvider:
 
     @property
     def _retry_interval_s(self) -> float:
-        if self._retry_interval_override is not None:
-            return self._retry_interval_override
         return number_setting("github_reload_interval_s")
 
     @property

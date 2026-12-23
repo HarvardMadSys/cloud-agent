@@ -14,6 +14,16 @@ call's id, so a duplicated result row never makes two operations.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+from cloud_agent.file_activity.scan import Scan, scan_operations
+from cloud_agent.storage._sql.rows import load_json
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from cloud_agent.file_activity.models import FileActivityCoverage
+
 #: The recorded arguments object of a tool call, as one JSON value.
 _INPUT = "(CASE WHEN jsonb_typeof(e.payload->'input') = 'object' THEN e.payload->'input' END)"
 
@@ -310,3 +320,30 @@ FILE_ACTIVITY_COVERAGE_SQL = """
     LEFT JOIN agent_job_events e ON e.job_id = j.id
     WHERE j.thread_id = $1 AND j.user_id = $2
 """
+
+
+def _decoded(row: Any) -> dict[str, Any]:
+    payload = load_json(row["payload"])
+    return {**dict(row), "payload": payload if isinstance(payload, dict) else {}}
+
+
+class RecordedRows(NamedTuple):
+    """One bounded read's undecoded rows, in ledger order, and what it covered."""
+
+    #: Each attempt's cwd, read to resolve paths and not a scanned event.
+    cwds: Sequence[Mapping[str, Any]]
+    events: Sequence[Mapping[str, Any]]
+    coverage: FileActivityCoverage
+
+    def scan(self) -> Scan:
+        """Decode the rows and reduce them to operations: seconds of CPU, so off the loop."""
+        rows: list[dict[str, Any]] = [
+            {
+                "event_type": "lifecycle",
+                "attempt_id": int(row["attempt_id"]),
+                "payload": {"id": 0, "attempt_id": int(row["attempt_id"]), "cwd": row["cwd"]},
+            }
+            for row in self.cwds
+        ]
+        rows.extend(_decoded(row) for row in self.events)
+        return Scan(scan_operations(rows), self.coverage)

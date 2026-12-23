@@ -558,13 +558,10 @@ describe('account menu sign-out', () => {
 
     it.each([
       ['/', null, null, null],
-      ['/job-1', null, null, null],
       ['/admin', 'page', null, null],
       ['/admin/runs/job-1', 'true', null, null],
-      ['/admin/usage', 'true', null, null],
       ['/administrator', null, null, null],
       ['/settings/my-settings', null, 'page', null],
-      ['/settings/plugins', null, 'page', null],
       ['/usage', null, null, 'page'],
     ])(
       'marks the current area on %s: Admin %s, My settings %s, Usage %s',

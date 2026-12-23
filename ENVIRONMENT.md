@@ -220,7 +220,7 @@ saved connections persist in `agent-pgadmin`.
 | Variable | Value / who provisions |
 |---|---|
 | `AGENT_SETTINGS_ENCRYPTION_KEY` | The settings root key, at least 32 bytes, which encrypts the secrets saved in Admin. Every listener must use the same root; keep it with every database backup. Changing it requires re-encrypting the saved settings first. The `keys` service generates it on a new installation. |
-| `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | *Initial import*, generated into the first settings row when unset. Encrypts the credentials users store, each kind in its own domain: source-control credentials, MCP connections, environment variables and Secrets, SSH server keys and model connection keys. The control plane refuses to start without it. Use 32 random bytes, unique per environment: a shorter value is refused. Replacing it needs a separate re-encryption procedure. |
+| `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` | *Initial import*, generated into the first settings row when unset. Encrypts the credentials users store, each kind in its own domain: source-control credentials, MCP connections, environment variables and Secrets, SSH server keys, model connection keys and kept subscription sign-ins. The control plane refuses to start without it. Use 32 random bytes, unique per environment: a shorter value is refused. Replacing it needs a separate re-encryption procedure. |
 | `AGENT_CONTROL_TOKEN_SECRET` | *Initial import*, generated into the first settings row when unset. Signs host and worker control tokens. Use 32 random bytes, unique per environment: a shorter value is refused. Replacing it invalidates host and worker credentials: running turns end at their next heartbeat, and hosts must re-enroll. While it is empty no turn can start, and the queue monitor reports [`execution_unconfigured`](docs/developer/deployment-reliability.md#an-empty-signing-key). |
 | `AGENT_DEFAULT_EXECUTION_PROFILE` | *Initial import.* Isolation policy for new conversations. Application default `trusted-v1`; the production Compose file sets `untrusted-kata-v1` and the local one `trusted-v1`. The untrusted profile needs the host's current enrolled credential and the claiming replica's attestation of `io.containerd.kata.v2` with a guest kernel different from the host's. The trusted profile allows runc, for trusted internal or development repositories. Follow-ups and Fork keep the stored policy; callers cannot choose it. |
 | `AGENT_ALERT_WEBHOOK_URL` | *Initial import.* An operator-owned JSON webhook for queue incidents and recoveries ([queue monitoring](docs/developer/deployment-reliability.md#detection-after-deployment)) and compute replacement events. Unset, events go only to the structured logs. Payloads carry the event, deployment SHA and aggregate counts; compute events add the Host identity and reason codes, `admin_token_shared_use` (a use of `ADMIN_TOKEN`) the caller's address, method and route, and an alert about a crashed background loop the loop's name. Delivery times out after five seconds. Every address the URL's host resolves to must be public: a loopback, private, link-local or cloud metadata address, or one in `AGENT_EGRESS_PROTECTED_CIDRS`, is refused when the URL is saved in Admin Settings and before each delivery, which connects only to the addresses just checked and follows no redirect. The URL never reaches runners or sandboxes. |
@@ -438,7 +438,7 @@ the registry, run `uv run python scripts/render_environment_settings.py`;
 | `AGENT_WORKSPACE_FILE_PREVIEW_MAX_KIB` | File preview size limit | 512 KiB | 1 to 512 KiB | Largest file preview returned by the workspace browser. Applies to new requests. |
 | `AGENT_WORKSPACE_COMMAND_OUTPUT_MAX_MIB` | Command output size limit | 2 MiB | 1 to 2 MiB | Maximum output from a workspace command or Git inspection. Larger command output stops the command. |
 | `AGENT_WORKSPACE_DIRECTORY_MAX_ENTRIES` | Directory listing limit | 5,000 | 1 to 5,000 | Maximum entries returned for one directory in the workspace browser. Applies to new requests. |
-| `AGENT_WORKSPACE_DOWNLOAD_MAX_MIB` | Workspace download size limit | 1,024 MiB | 1 to 16,384 MiB | Largest workspace one archive download may hold, before compression; a larger one is refused. Applies to new requests. |
+| `AGENT_WORKSPACE_DOWNLOAD_MAX_MIB` | Workspace download size limit | 1,024 MiB | 1 to 16,384 MiB | Largest workspace one download may hold, before compression. Its Git data counts too, though it is left out. Applies to new requests. |
 | `AGENT_TERMINAL_BUFFER_MAX_MIB` | Terminal output buffer size | 2 MiB | 1 to 2 MiB | Output history retained for reconnecting terminal viewers. Applies to open terminals too. |
 | `AGENT_TERMINAL_BUFFER_MAX_EVENTS` | Terminal output buffer events | 4,096 | 2 to 4,096 | Maximum events retained in a terminal's output history. Applies to open terminals too. |
 | `AGENT_TERMINAL_OUTPUT_MAX_MIB` | Terminal total output limit | 32 MiB | 1 to 32 MiB | Total output allowed during one terminal's lifetime. An open terminal exceeding a lower limit stops on its next output. |
@@ -653,7 +653,7 @@ but keeps its native context. See
 
 ### Agent CLI version pins (image build)
 
-The five default versions are pinned in both
+The six default versions are pinned in both
 `deploy/sandbox/Dockerfile.agent-sandbox` and
 `apps/backend/cloud_agent_shared/shared_protocol.py`. The image installs and
 labels them, and runners and the control plane use the matching constants to
@@ -680,8 +680,8 @@ Kilo runs only its pin, a source build carrying a reviewed isolation patch.
 
 Changing a pin claims that the new version's event stream still fits its adapter
 in `cloud_agent_host/runtimes/`. `tests/external/test_runtime_stream_conformance.py`
-tests that claim for `claude-code` only; the other four runtimes have contract
-fixtures and adapter unit tests, so their pin changes need careful review. The
+tests that claim for `claude-code` only; the other runtimes have contract
+fixtures or adapter unit tests alone, so their pin changes need careful review. The
 suite reads the candidate from the Dockerfile's `ARG` line and runs that exact
 version with `npx` against a fake model provider, so **put the version on the
 `ARG` line** first:
@@ -719,8 +719,6 @@ absolute URL is accepted for cross-origin routing.
 | Variable | Compose build argument | Notes |
 |---|---|---|
 | `NEXT_PUBLIC_AGENT_API_URL` | Set to `/api` | Browser API base, fixed at `/api` on the same origin. A build that needs a cross-origin control plane passes an absolute URL, which needs control-plane CORS with credentials because authentication uses a session cookie. |
-| `NEXT_PUBLIC_BUILD_SHA` | `BUILD_SHA` | Optional build identity, baked in by the deploy script. |
-| `NEXT_PUBLIC_BUILD_TIMESTAMP` | `BUILD_TIMESTAMP` | Optional build identity. |
 
 ### Runtime: the deployment's identity
 

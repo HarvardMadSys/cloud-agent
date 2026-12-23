@@ -10,8 +10,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
-
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 #: Each final-stage source label is checked once per Dockerfile.
@@ -34,7 +32,6 @@ def final_stage(dockerfile: str) -> str:
     return stages[-1]
 
 
-@pytest.mark.parametrize("dockerfile", sorted(DOCKERFILES))
-def test_the_final_stage_names_its_source_repository(dockerfile: str) -> None:
-    stage = final_stage(dockerfile)
-    assert f'org.opencontainers.image.source="{SOURCE_URL}"' in stage
+def test_the_final_stage_names_its_source_repository() -> None:
+    label = f'org.opencontainers.image.source="{SOURCE_URL}"'
+    assert not [path for path in DOCKERFILES if label not in final_stage(path)]

@@ -449,6 +449,12 @@ def create_model_relay_app() -> FastAPI:
         return {"status": "ok"}
 
     app.include_router(model_relay.router)
+    # A model's answer cut short must not look complete, so no stream is ended cleanly.
+    app.add_middleware(
+        DatabaseUnavailableGuard,
+        answer=model_relay.database_unavailable_response,
+        resumable_streams=False,
+    )
     return app
 
 

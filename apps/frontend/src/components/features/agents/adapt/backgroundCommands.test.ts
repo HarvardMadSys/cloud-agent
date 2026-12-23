@@ -309,3 +309,42 @@ describe('commands a turn left in the background', () => {
     ).toEqual([]);
   });
 });
+
+describe('subagents started in the background', () => {
+  const at = (event: AgentJobEventApi, seconds: number): AgentJobEventApi => ({
+    ...event,
+    created_at: new Date(Date.UTC(2026, 11, 23, 9, 0, 0) + seconds * 1000).toISOString(),
+  });
+  const input = { description: 'Count', prompt: 'Count slowly.', run_in_background: true };
+  const launch = () => at(stored('tool_use', { name: 'Agent', id: 'toolu_agent', input }), 0);
+  const launched = () =>
+    at(
+      stored('tool_result', {
+        tool_use_id: 'toolu_agent',
+        is_error: false,
+        content: 'Async agent launched successfully.',
+        structured_output: { isAsync: true, status: 'async_launched', agentId: 'a0bc416394' },
+      }),
+      0.237,
+    );
+  const end = () => at(ended('a0bc416394', 'toolu_agent'), 76);
+
+  it('marks the call that started one with its end and the time from start to end', () => {
+    const fold = new TranscriptFold();
+    fold.append([launch(), launched()]);
+    expect(fold.rows[0]).toMatchObject({ durationMs: 237 });
+    expect(fold.rows[0]).not.toHaveProperty('backgroundMs');
+    fold.append([end()]);
+    expect(fold.rows[0]).toMatchObject({
+      tool: 'Agent',
+      durationMs: 237,
+      backgroundEnd: 'completed',
+      backgroundMs: 76_000,
+    });
+  });
+
+  it('marks it the same when its end was recorded before the launch’s result', () => {
+    const [row] = displayEvents([launch(), end(), launched()]);
+    expect(row).toMatchObject({ backgroundEnd: 'completed', backgroundMs: 76_000 });
+  });
+});

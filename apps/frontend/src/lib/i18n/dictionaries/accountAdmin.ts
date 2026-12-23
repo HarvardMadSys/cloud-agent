@@ -36,6 +36,7 @@ export const accountAdminEn = english({
   'adminAccounts.missing': 'There is no account with this id.',
   'adminAccounts.previous': 'Previous',
   'adminAccounts.next': 'Next',
+  'adminAccounts.previousRead': 'What follows is from the previous read.',
   'adminAccounts.page': '{from}–{to} of {total}',
   'adminAccounts.review': 'Review',
   'adminAccounts.waited': '{count} days',

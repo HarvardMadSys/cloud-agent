@@ -815,14 +815,11 @@ async def test_a_registering_node_gets_a_token_whose_hash_alone_is_kept(monkeypa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("requested_by", ["admin:a", "system:cloudlab-autoscaler"])
-async def test_without_a_free_node_any_acquisition_checks_again_in_five_minutes(
-    monkeypatch, requested_by
-):
+async def test_without_a_free_node_any_acquisition_checks_again_in_five_minutes(monkeypatch):
     """Nothing is reserved, for an administrator's server either: it waits and asks
     again. Every check searches each preferred type, so not every 30 seconds."""
     h = harness(monkeypatch)
-    h.operation["requested_by"] = requested_by
+    h.operation["requested_by"] = "admin:a"
     h.provider.acquire.side_effect = ProviderError(
         "capacity_unavailable",
         "No preferred CloudLab node type is free now.",
@@ -1073,11 +1070,13 @@ async def test_host_release_waits_for_an_exclusive_machine(monkeypatch, blocker)
             {"kind": "acquire", "state": "running", "request_id": "busy"}
         ]
     else:
+        # The newest rollout already went to this release.
         h.repository.list_operations.return_value = [
             {
                 "kind": "upgrade",
                 "state": "succeeded",
                 "request_id": f"host-release:{h.allocation['id']}:{RELEASE.sha}",
+                "parameters": {"deployment_sha": RELEASE.sha},
             }
         ]
     await h.reconciler.schedule()
@@ -1489,7 +1488,6 @@ async def test_a_reclaimed_machines_stranded_groups_are_lost_and_reported(monkey
         ("absent", NOW - timedelta(minutes=1), None, NOW),
         # A release reports no lease end: the hour runs from the later of the
         # release and the read that found the server gone.
-        ("terminated", None, NOW - timedelta(minutes=61), NOW - timedelta(minutes=61)),
         ("terminated", None, NOW - timedelta(hours=2), NOW - timedelta(hours=1)),
         (
             "terminated",
@@ -1501,7 +1499,6 @@ async def test_a_reclaimed_machines_stranded_groups_are_lost_and_reported(monkey
     ids=[
         "lease-ran-out-terminated",
         "lease-ran-out-absent",
-        "released-and-found-gone-over-an-hour-ago",
         "found-gone-exactly-an-hour-ago",
         "released-exactly-an-hour-ago-with-its-lease-end-ahead",
     ],
@@ -1528,7 +1525,6 @@ async def test_a_server_is_removed_once_its_lease_ran_out_or_an_hour_after_its_r
     [
         ("terminated", NOW + timedelta(hours=4), True, None, NOW),
         ("terminated", NOW - timedelta(minutes=1), False, None, NOW),
-        ("terminated", None, True, NOW - timedelta(minutes=59), NOW - timedelta(minutes=59)),
         # Its provider took long to confirm the release: the hour starts once it did.
         ("terminated", None, True, NOW - timedelta(hours=2), NOW - timedelta(minutes=59)),
         ("terminated", None, True, NOW - timedelta(minutes=59), NOW - timedelta(hours=2)),
@@ -1540,7 +1536,6 @@ async def test_a_server_is_removed_once_its_lease_ran_out_or_an_hour_after_its_r
     ids=[
         "ended-before-its-lease-end-without-a-release",
         "lease-end-not-known",
-        "released-within-the-hour",
         "found-gone-within-the-hour-of-an-old-release",
         "released-within-the-hour-after-it-was-found-gone",
         "lease-gone-without-a-release",

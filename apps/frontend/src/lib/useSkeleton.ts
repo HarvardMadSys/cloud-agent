@@ -5,6 +5,11 @@ import { fadeAllowed, UI_DURATION_EXIT_MS } from '@/lib/motion';
 
 /** A load answered within this shows no outline at all. */
 export const SKELETON_DELAY_MS = 150;
+/**
+ * A task shows none for this long: its title and the place to type are drawn at once, and its
+ * conversation takes two reads.
+ */
+export const TASK_SKELETON_DELAY_MS = 300;
 /** An outline once shown stays at least this long, so it never flashes. */
 export const SKELETON_HOLD_MS = 300;
 
@@ -42,8 +47,12 @@ function fades(): boolean {
 }
 
 /** The step a phase takes by itself, and how long after it began. */
-function next(run: Run, loading: boolean): { phase: SkeletonPhase; after: number } | null {
-  if (run.phase === 'waiting') return { phase: 'shown', after: SKELETON_DELAY_MS };
+function next(
+  run: Run,
+  loading: boolean,
+  delay: number,
+): { phase: SkeletonPhase; after: number } | null {
+  if (run.phase === 'waiting') return { phase: 'shown', after: delay };
   if (run.phase === 'shown' && !loading)
     return fades() ? { phase: 'leaving', after: SKELETON_HOLD_MS } : { phase: 'gone', after: 0 };
   if (run.phase === 'leaving') return { phase: 'gone', after: UI_DURATION_EXIT_MS };
@@ -72,6 +81,7 @@ function changed(run: Run, loading: boolean, key: string): Run {
 export function useSkeleton(
   loading: boolean,
   key: string,
+  delay = SKELETON_DELAY_MS,
 ): { phase: SkeletonPhase; carried: boolean } {
   const [stored, setRun] = useState<Run>(() => {
     if (!loading) return gone(key);
@@ -100,14 +110,14 @@ export function useSkeleton(
   }, []);
 
   useEffect(() => {
-    const step = next(run, loading);
+    const step = next(run, loading, delay);
     if (!step) return undefined;
     const timer = setTimeout(
       () => setRun({ ...run, phase: step.phase, since: Date.now() }),
       Math.max(0, step.after - (Date.now() - run.since)),
     );
     return () => clearTimeout(timer);
-  }, [run, loading]);
+  }, [run, loading, delay]);
 
   return { phase: run.phase, carried: run.carried };
 }

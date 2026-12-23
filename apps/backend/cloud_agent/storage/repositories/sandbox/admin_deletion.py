@@ -270,19 +270,11 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 or group["state"] == GroupState.COLD
             ):
                 return "stale"
-            resumable_failed = (
-                group["deletion_state"] == "failed"
-                and group["deletion_request_id"] is not None
-                and group["deletion_archive_key"] is not None
-            )
-            if group["deletion_state"] in {"pending", "archived"} or resumable_failed:
-                if not resumable_failed and group["deletion_retry_exhausted_at"] is None:
+            if group["deletion_state"] in {"pending", "archived"}:
+                if group["deletion_retry_exhausted_at"] is None:
                     return "accepted"
                 state = str(group["deletion_state"])
                 request_id = str(group["deletion_request_id"])
-                resumed_state = (
-                    "archived" if group["deletion_archive_key"] is not None else "pending"
-                )
                 await self._record_trajectory_event(
                     conn,
                     group=group,
@@ -290,14 +282,10 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                     source=source,
                     actor_id=actor_id,
                     from_state=state,
-                    to_state=resumed_state,
+                    to_state=state,
                     details={"request_id": request_id},
                 )
-                await conn.execute(
-                    RESUME_ADMIN_DELETION_SQL,
-                    sandbox_id,
-                    resumed_state,
-                )
+                await conn.execute(RESUME_ADMIN_DELETION_SQL, sandbox_id)
                 await self._audit_admin_deletion(
                     conn,
                     group=group,
@@ -614,20 +602,14 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         self,
         *,
         correlation_id: str,
-        outcome: str,
-        failure_code: str | None = None,
-        sandbox_manager_status: int | None = None,
-        retry_class: str | None = None,
-        retry_scheduled: bool | None = None,
-        cleanup_outcome: str = "not_required",
+        failure_code: str,
+        sandbox_manager_status: int | None,
+        retry_class: str,
+        cleanup_outcome: str,
     ) -> bool:
-        if outcome not in {"retrying", "succeeded", "failed", "lease_expired"}:
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", failure_code):
             return False
-        if failure_code is not None and not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", failure_code):
-            return False
-        if retry_class not in {None, "transient", "permanent", "operator_action"}:
-            return False
-        if (failure_code is None) != (retry_class is None):
+        if retry_class not in {"transient", "permanent", "operator_action"}:
             return False
         if sandbox_manager_status is not None and not 100 <= sandbox_manager_status <= 599:
             sandbox_manager_status = None
@@ -638,11 +620,10 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 return await _write_attempt_result(
                     conn,
                     correlation_id=correlation_id,
-                    outcome=outcome,
+                    outcome="lease_expired",
                     failure_code=failure_code,
                     sandbox_manager_status=sandbox_manager_status,
                     retry_class=retry_class,
-                    retry_scheduled=retry_scheduled,
                     cleanup_outcome=cleanup_outcome,
                 )
         except Exception:

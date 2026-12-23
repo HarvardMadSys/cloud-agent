@@ -17,7 +17,7 @@ import {
   type ThreadContextApi,
 } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { relativeTime } from '@/components/features/settings/usagePresent';
+import { relativeTime } from '@/components/features/usage/usagePresent';
 import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint } from './ContextSections';
 import {

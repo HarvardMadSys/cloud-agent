@@ -59,12 +59,11 @@ describe('highlightCode', () => {
     expect(kinds(line, 'comment')).toEqual(['# base image']);
   });
 
-  it.each(['constructor', 'src/__proto__', 'lib/x.constructor', 'x.__proto__'])(
-    'leaves %s plain rather than reading its name off Object.prototype',
-    (path) => {
-      expect(highlightCode('a', path)).toEqual([[{ text: 'a', kind: 'plain' }]]);
-    },
-  );
+  it('reads no file name off Object.prototype', () => {
+    for (const path of ['constructor', 'src/__proto__', 'lib/x.constructor', 'x.__proto__']) {
+      expect.soft(highlightCode('a', path), path).toEqual([[{ text: 'a', kind: 'plain' }]]);
+    }
+  });
 });
 
 describe('highlightFence', () => {
@@ -83,13 +82,11 @@ describe('highlightFence', () => {
     ]);
   });
 
-  it.each(['constructor', 'Constructor', '__proto__'])(
-    'leaves a fence labelled %s plain',
-    (language) => {
-      expect(highlightFence('a\nb', language)).toEqual([
-        [{ text: 'a', kind: 'plain' }],
-        [{ text: 'b', kind: 'plain' }],
-      ]);
-    },
-  );
+  it('reads no fence label off Object.prototype', () => {
+    for (const language of ['constructor', 'Constructor', '__proto__']) {
+      expect
+        .soft(highlightFence('a\nb', language), language)
+        .toEqual([[{ text: 'a', kind: 'plain' }], [{ text: 'b', kind: 'plain' }]]);
+    }
+  });
 });

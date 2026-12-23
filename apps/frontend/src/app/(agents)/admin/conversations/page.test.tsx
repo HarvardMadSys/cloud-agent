@@ -406,14 +406,13 @@ describe('session navigation', () => {
     expect(screen.queryByText('Fix login')).not.toBeInTheDocument();
   });
 
-  it('reloads a new query and aborts the old request', async () => {
+  it('reloads a new query and ignores the old request', async () => {
     const pending = deferred<AdminConversationsPage>();
     vi.mocked(getAdminConversations).mockReturnValueOnce(pending.promise);
     const view = render(<List />);
     context.query = new URLSearchParams({ since, until, model: 'new-model' }).toString();
     view.rerender(<List />);
     await screen.findByRole('link', { name: 'Fix login' });
-    expect(vi.mocked(getAdminConversations).mock.calls[0][1]?.aborted).toBe(true);
     expect(vi.mocked(getAdminConversations).mock.lastCall![0].model).toBe('new-model');
     await act(async () => pending.resolve(page([conversation({ title: 'Stale' })])));
     expect(screen.queryByText('Stale')).not.toBeInTheDocument();

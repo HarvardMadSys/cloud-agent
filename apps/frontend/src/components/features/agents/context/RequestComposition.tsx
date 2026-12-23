@@ -31,6 +31,7 @@ import {
   withPage,
   type BarSegment,
 } from './requestPresent';
+import { requestSize } from './requestSize';
 
 export function Note({ children }: { children: React.ReactNode }) {
   return <p className="mt-2 text-xs text-secondary">{children}</p>;
@@ -62,7 +63,7 @@ export function ProviderInput({ request }: { request: ContextPointApi }) {
   return (
     <div className="mt-2 rounded-lg border border-border px-3 py-2 text-xs">
       <p className="font-medium text-foreground">
-        {t('contextRequest.provider')}: {formatTokens(request.prompt_tokens)}
+        {t('contextRequest.provider')}: {requestSize(request.prompt_tokens, t)}
       </p>
       <p className="tabular-nums text-foreground">
         {t('contextRequest.providerDetail', {

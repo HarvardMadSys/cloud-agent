@@ -102,8 +102,7 @@ def validate_sandbox_manager_url(url: str | None) -> str | None:
 
     allowlist admits when one is configured, the only check on what a *name* resolves to.
 
-    || Raises:
-
+    Raises:
         SandboxManagerUrlRefused: Rather than dropping the address, which would look enrolled
 
             and silently never serve a workspace.

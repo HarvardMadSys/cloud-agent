@@ -614,14 +614,6 @@ describe('overview visibility', () => {
 
     expect(overview).toEqual({ subagents: [] });
   });
-
-  it('becomes nonempty when structured output identifies a subagent', () => {
-    const overview = buildActivityOverview([
-      tool('spawn_agent', {}, result({ agent_id: 'reviewer' })),
-    ]);
-
-    expect(overview.subagents).toHaveLength(1);
-  });
 });
 
 describe('startsSubagent', () => {

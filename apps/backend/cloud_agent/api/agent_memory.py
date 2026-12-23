@@ -16,6 +16,7 @@ from cloud_agent.api.errors import error_detail, typed_error
 from cloud_agent.memory.agent_memory import (
     MEMORY_CONTENT_LIMIT,
     AgentMemoryConflict,
+    AgentMemoryExists,
     AgentMemoryFull,
     AgentMemoryNotFound,
     AgentMemoryScopeView,
@@ -94,6 +95,8 @@ def _failure(exc: ValueError) -> HTTPException:
         return typed_error(404, "memory_not_found", "Memory not found.")
     if isinstance(exc, AgentMemoryConflict):
         return typed_error(409, "memory_changed", "Memory changed. Refresh and try again.")
+    if isinstance(exc, AgentMemoryExists):
+        return typed_error(409, "memory_exists", "This rule is already saved here.")
     if isinstance(exc, AgentMemoryFull):
         return typed_error(
             409,

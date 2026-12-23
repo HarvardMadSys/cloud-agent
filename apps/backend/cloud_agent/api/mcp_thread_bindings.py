@@ -52,8 +52,7 @@ class BindingResponse(BaseModel):
 
     connection_id: int
     connection_label: str
-    #: Calls of a ``sandbox`` program are not held for approval, so no per-tool policy is
-    #: offered.
+    #: Calls of a ``sandbox`` program do not pass the relay, so no per-tool policy is offered.
     location: str = "remote"
     alias: str
     enabled: bool
@@ -126,7 +125,7 @@ async def update_thread_binding(
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _McpConnectionsStorage | None = Depends(get_storage),
 ) -> BindingsResponse:
-    """Change one server without reapproving or overwriting another server's rules."""
+    """Change one server without overwriting another server's rules."""
     if body.connection_id != connection_id:
         raise _bad_request("the connection id does not match the requested server")
     return await _save_thread_bindings(
@@ -172,7 +171,6 @@ async def _save_thread_bindings(
             rules=rules,
             resources={name: _parse_policy(value) for name, value in item.resources.items()},
             prompts={name: _parse_policy(value) for name, value in item.prompts.items()},
-            capabilities=tuple(capabilities),
         )
         prepared.append(
             binding_row(

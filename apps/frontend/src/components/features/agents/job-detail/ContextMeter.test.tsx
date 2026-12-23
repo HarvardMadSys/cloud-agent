@@ -61,6 +61,23 @@ it('shows the latest request on its reported window, and opens Context', () => {
   expect(onOpen).toHaveBeenCalledOnce();
 });
 
+it('shows a Codex call the host counted at its own size, its cache counted once', () => {
+  const payload = {
+    input_tokens: 38_800,
+    cache_read_tokens: 36_000,
+    cache_write_tokens: 0,
+    output_tokens: 5,
+    context_window: 200_000,
+    usage_id: 'codex:main:38805',
+  };
+  render(meter([{ ...request(1, 0), event_type: 'usage', payload }]));
+  expect(
+    screen.getByRole('button', {
+      name: 'Latest request: 38.8K of a 200K token window, 19%',
+    }),
+  ).toBeInTheDocument();
+});
+
 it('shows the size alone when no window was reported', () => {
   render(meter([request(1, 38_800, null)]));
   const button = screen.getByRole('button', { name: 'Latest request: 38.8K tokens' });
@@ -97,6 +114,19 @@ it('stops warning once the agent compacted the conversation, and says that it di
   const button = screen.getByRole('button', { name: /95%$/ });
   expect(button).toHaveClass('text-muted');
   expect(button).toHaveAccessibleDescription(/has compacted the conversation since/);
+});
+
+it('says when the size was not reported, with the window that was', () => {
+  const { rerender } = render(meter([request(1, 190_000), request(2, 0)]));
+  const button = screen.getByRole('button', {
+    name: 'Latest request: size not reported, in a 200K token window',
+  });
+  expect(button).toHaveTextContent('Not reported—/ 200K');
+  expect(button).not.toHaveTextContent(/\b0\b|%/);
+  expect(button).toHaveClass('text-muted');
+  expect(button).toHaveAccessibleDescription(/did not report how large the input/);
+  rerender(meter([request(1, 0, null)]));
+  expect(screen.getByRole('button', { name: 'Latest request: size not reported' })).toBeVisible();
 });
 
 it('shows nothing while nothing is recorded', () => {

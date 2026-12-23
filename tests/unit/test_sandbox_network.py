@@ -135,25 +135,26 @@ def test_ordinary_public_hosts_are_not_protected(address: str) -> None:
     assert not any(ipaddress.IPv4Address(address) in block for block in network.protected)
 
 
-@pytest.mark.parametrize(
-    "address",
-    [
-        "10.0.0.1",
-        "169.254.169.254",
-        "100.64.0.1",
-        "172.17.0.1",
-        "192.168.1.1",
-        "224.0.0.1",
-        "255.255.255.255",
-        "0.0.0.0",
-        "127.0.0.1",
-        "168.63.129.16",
-        "100.100.100.200",
-    ],
-)
-def test_the_usual_internal_targets_are_protected(address: str) -> None:
-    network = _network()
-    assert any(ipaddress.IPv4Address(address) in block for block in network.protected)
+def test_the_usual_internal_targets_are_protected() -> None:
+    protected = _network().protected
+    reachable = [
+        address
+        for address in (
+            "10.0.0.1",
+            "169.254.169.254",
+            "100.64.0.1",
+            "172.17.0.1",
+            "192.168.1.1",
+            "224.0.0.1",
+            "255.255.255.255",
+            "0.0.0.0",
+            "127.0.0.1",
+            "168.63.129.16",
+            "100.100.100.200",
+        )
+        if not any(ipaddress.IPv4Address(address) in block for block in protected)
+    ]
+    assert not reachable
 
 
 def test_the_installed_table_refuses_azures_platform_address() -> None:

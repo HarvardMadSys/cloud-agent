@@ -82,7 +82,7 @@ async def _group(pool: Any, sandbox_id: str) -> dict:
 async def test_the_route_answers_as_the_reads_it_replaced_through_a_turn(
     job_pool, job_store: Storage
 ):
-    """Readiness closes while a turn prepares and captures, as the thread-wide fence does."""
+    """Readiness closes while a turn prepares, as the thread-wide fence does."""
     job, claim, sandbox = await _reserve_retained_chat(job_store)
     await job_store.host_pool.record_host_heartbeat(
         host="runner-a", sandbox_manager_url=_MANAGER_URL
@@ -108,7 +108,7 @@ async def test_the_route_answers_as_the_reads_it_replaced_through_a_turn(
     preparing = await _answers_as_the_reads_it_replaced(job_store, job)
     assert (preparing.group_state, preparing.workspace_ready) == ("running", False)
 
-    for phase, ready in (("workspace_ready", True), ("workspace_finalizing", False)):
+    for phase, ready in (("workspace_ready", True), ("workspace_preparing", False)):
         assert await job_store.attempt_commands.append_event(
             attempt_id=claim["attempt_id"],
             lease_generation=claim["lease_generation"],

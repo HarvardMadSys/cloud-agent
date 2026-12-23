@@ -60,7 +60,6 @@ export const conversationActivityZhCN: Record<keyof typeof conversationActivityE
   'subagent.instructions': '主 Agent 的指示',
   'subagent.fromMain': '来自主 Agent',
   'subagent.activity': '子 Agent 活动',
-  'subagent.switch': '切换到子 Agent',
   'subagent.empty': '此子 Agent 还没有记录任何活动。',
   'subagent.calls.one': '1 次调用',
   'subagent.calls.other': '{count} 次调用',

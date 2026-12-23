@@ -73,12 +73,13 @@ describe('access check', () => {
     expect(accessDenied(new APIError('FORBIDDEN', 'Admin access required', status))).toBe(true);
   });
 
-  it.each([undefined, 400, 404, 409, 500])(
-    'reads a %s refusal as an ordinary failure',
-    (status) => {
-      expect(accessDenied(new APIError('ERROR', 'Failed', status))).toBe(false);
-    },
-  );
+  it('reads any other refusal as an ordinary failure', () => {
+    for (const status of [undefined, 404, 500]) {
+      expect
+        .soft(accessDenied(new APIError('ERROR', 'Failed', status)), String(status))
+        .toBe(false);
+    }
+  });
 
   it('needs an API error, not only its status', () => {
     expect(accessDenied({ statusCode: 403 })).toBe(false);

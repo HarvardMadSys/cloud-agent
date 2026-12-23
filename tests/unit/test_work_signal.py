@@ -354,6 +354,7 @@ def test_a_wake_up_is_kept_as_long_as_a_claim_in_flight_may_take() -> None:
             host_credential="aht.host",
             worker_id="w",
             lease_ttl=120.0,
+            attestation={},
             client=client,
         )
     assert claimed is None

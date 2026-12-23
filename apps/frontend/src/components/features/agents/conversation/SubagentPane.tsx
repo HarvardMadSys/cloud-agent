@@ -15,6 +15,7 @@ import type { ResizablePane } from '../useResizablePane';
 import type { AgentEvent, AgentJob } from '../types';
 import { Chevron, ToolIcon } from './activityIcons';
 import {
+  subagentDurationMs,
   subagentFinalMessage,
   subagentReturn,
   subagentStatus,
@@ -85,7 +86,7 @@ function SubagentBox({
   const { activity } = agent;
   const title = activity.description ?? activityTitle(t, activity.title);
   const status = subagentStatus(agent);
-  const duration = formatDuration(agent.sourceEvent.durationMs);
+  const duration = formatDuration(subagentDurationMs(agent));
   // As in the subagent's own conversation, the reply is shown only when the transcript did not
   // record one.
   const answered = events.some((event) => event.kind === 'message');

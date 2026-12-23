@@ -51,6 +51,21 @@ describe('a readable trajectory row', () => {
     expect(row('TodoWrite')).toHaveTextContent('Wrote 2 to-dos · 1 done');
   });
 
+  it('shows an MCP tool named like a task call with the arguments it was given', () => {
+    render(
+      <Harness
+        events={call(
+          1,
+          'mcp__board__TaskCreate',
+          { subject: 'Deploy card' },
+          { content: 'Task #1 created successfully: Deploy card' },
+        )}
+      />,
+    );
+    expect(screen.getByText('{"subject":"Deploy card"}')).toBeInTheDocument();
+    expect(screen.queryByText(/Added to-do/)).not.toBeInTheDocument();
+  });
+
   it('draws code in a message and a to-do without its backticks, and finds it as shown', () => {
     const cut = `Check \`${'long/'.repeat(40)}name.py\``;
     render(

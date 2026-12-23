@@ -1,5 +1,5 @@
-import { UsageSettingsView } from '@/components/features/settings/UsageSettingsView';
+import { UsageView } from '@/components/features/usage/UsageView';
 
 export default function UsagePage() {
-  return <UsageSettingsView />;
+  return <UsageView />;
 }

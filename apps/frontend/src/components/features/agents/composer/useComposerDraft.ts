@@ -111,6 +111,15 @@ function readDraft(storageKey: string | null): {
   }
 }
 
+/** Whether a draft that was saved is no longer stored. */
+function draftCleared(storageKey: string): boolean {
+  try {
+    return localStorage.getItem(storageKey) === null;
+  } catch {
+    return false;
+  }
+}
+
 function persist(entry: DraftEntry): void {
   if (!entry.storageKey) return;
   try {
@@ -166,13 +175,6 @@ interface ComposerDraftOptions {
   onSentElsewhere?: () => void;
 }
 
-export function useComposerDraft(options: ComposerDraftOptions) {
-  const draft = useComposerDraftStore(options);
-  const value = useComposerDraftValue(draft);
-  const { setValue, capture, acknowledge } = draft;
-  return { value, setValue, capture, acknowledge };
-}
-
 /**
  * The draft's current text, for the component that draws it. Nothing that component runs after a
  * keystroke may set state again unless something changed: React refuses an update after 50 nested
@@ -213,7 +215,7 @@ export function useDraftTextBox(
   );
 }
 
-/** `useComposerDraft` without the text: its owner is not drawn again on every keystroke. */
+/** A chat's draft, whose owner is not drawn again on every keystroke. */
 export function useComposerDraftStore({
   userId,
   threadId,
@@ -287,6 +289,7 @@ export function useComposerDraftStore({
         if (!entry.storageKey?.startsWith(prefix)) continue;
         const { scope, revision } = entry.snapshot;
         entry.snapshot = { scope, value: '', revision: revision + 1 };
+        entry.held = null;
         if (scope === activeScope.current) shown = true;
       }
       if (!shown) return;
@@ -372,6 +375,8 @@ export function useComposerDraftStore({
       const current = entries.current.get(sent.scope);
       if (current?.held !== sent) return;
       current.held = null;
+      // Signed out since, by a page this composer was no longer on to hear it.
+      if (current.persisted && current.storageKey && draftCleared(current.storageKey)) return;
       const typed = current.snapshot.value;
       current.snapshot = {
         scope: sent.scope,

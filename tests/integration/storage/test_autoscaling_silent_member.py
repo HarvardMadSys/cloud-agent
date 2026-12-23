@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from tests.support.compute_resources import autoscaling_slot_member
+from tests.support.compute_resources import autoscaling_slot_member, fence, operation
 
 from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 
@@ -103,3 +103,40 @@ async def test_a_server_whose_release_update_runs_is_not_replaced(
     assert await _grown(host_pool_store, allocation_id) == []
     (status,) = (await repo.get_cloudlab_autoscaling())["runtime"]["slot_status"]
     assert status["readiness"] == "settling"
+
+
+@pytest.mark.parametrize(
+    ("kind", "state", "blocker", "action"),
+    [
+        ("retire", "blocked", "retire_blocked", "blocked"),
+        ("retire", "waiting", None, "retire_in_progress"),
+        ("discard", "blocked", "retire_blocked", "blocked"),
+    ],
+)
+async def test_a_later_inspection_does_not_hide_an_unfinished_release(
+    host_pool_db, host_pool_store, hosts, kind, state, blocker, action
+):
+    """The pool adds no server until the release ends or an administrator resolves it."""
+    allocation_id = await _pool_with_a_dead_host(host_pool_db, host_pool_store, hosts)
+    repo = host_pool_store.compute_resources
+    release = await operation(repo, allocation_id, kind)
+    assert await repo.finish_operation(
+        **fence(release), state=state, step="draining", message="", retry_after_seconds=600
+    )
+    async with host_pool_db.acquire() as conn:
+        await conn.execute("UPDATE agent_cloudlab_autoscaling_members SET state='retiring'")
+        await conn.execute("UPDATE agent_compute_allocations SET desired_state='absent'")
+    inspection = await operation(repo, allocation_id, "inspect")
+    assert inspection["kind"] == "inspect"
+    assert await repo.finish_operation(**fence(inspection), state="succeeded", step="observed")
+
+    await CloudLabAutoscaler(
+        repository=repo, host_pool=host_pool_store.host_pool, expected_deployment_sha=""
+    ).reconcile()
+
+    assert await _grown(host_pool_store, allocation_id) == []
+    state_now = await repo.get_cloudlab_autoscaling()
+    assert state_now["runtime"]["blocker_code"] == blocker
+    assert state_now["runtime"]["last_decision"]["action"] == action
+    # Administrators still see the newest operation.
+    assert state_now["members"][0]["latest_operation_kind"] == "inspect"

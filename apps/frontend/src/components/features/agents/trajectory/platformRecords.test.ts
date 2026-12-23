@@ -203,7 +203,7 @@ describe('what the agent reports of itself', () => {
 
   it('leaves other bookkeeping out of the list', () => {
     const usage = record(11, 'usage', { input_tokens: 3 });
-    expect(rows([ANSWER, usage, phase(12, 'workspace_finalizing')])).toEqual([
+    expect(rows([ANSWER, usage, phase(12, 'shared_workspace_settled')])).toEqual([
       '1 Assistant message',
     ]);
   });

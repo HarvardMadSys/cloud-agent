@@ -6,11 +6,14 @@ import json
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from cloud_agent.domain.sandbox_group import DeletionState
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql import environment_runs
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
-from cloud_agent.storage._sql.hosts import lock_hosts_for_revocation, revoke_host_credentials
+from cloud_agent.storage._sql.hosts import (
+    RETAINED_GROUP_SQL,
+    lock_hosts_for_revocation,
+    revoke_host_credentials,
+)
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
@@ -171,7 +174,7 @@ class ComputeRepositoryBase:
                     f"""SELECT h.host,h.status,h.compute_node_id,
                 (h.slots_used+{environment_runs.env_runs_holding_slots("h.host")}) AS slots_used,h.last_heartbeat_at,h.broker_url AS sandbox_manager_url,h.drain_fence_active,
                 (SELECT count(*) FROM agent_sandboxes g
-                 WHERE g.host=h.host AND g.deletion_state<>{DeletionState.DELETED.sql}) AS retained_groups
+                 WHERE g.host=h.host AND {RETAINED_GROUP_SQL}) AS retained_groups
                 FROM agent_runner_hosts h JOIN agent_compute_nodes n ON n.id=h.compute_node_id
                 WHERE n.allocation_id=$1 ORDER BY h.host""",
                     allocation_id,

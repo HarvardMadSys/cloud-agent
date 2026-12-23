@@ -514,6 +514,29 @@ def test_removing_the_repository_runs_nothing_its_setup_configured(monkeypatch, 
     assert not (workspace / ".git").exists()
 
 
+def test_an_uninitialised_submodule_goes_with_the_repository_and_an_initialised_one_refuses(
+    monkeypatch, tmp_path
+):
+    workspace = tmp_path / "workspace"
+    _set_up_checkout(workspace)
+    commit = "c" * 40
+    _git_here(workspace, "update-index", "--add", "--cacheinfo", f"160000,{commit},vendor/lib")
+    _git_here(workspace, "commit", "-q", "-m", "submodule")
+    submodule = workspace / "vendor" / "lib"
+    submodule.mkdir(parents=True)
+    initialised = tmp_path / "initialised"
+    shutil.copytree(workspace, initialised)
+    (initialised / "vendor" / "lib" / "built.o").write_text("built by setup\n")
+
+    _save_snapshot_of(_SnapshotContainer(workspace), monkeypatch)
+
+    assert not submodule.exists()
+    assert _files(workspace) == ["node_modules/pkg/index.js"]
+    with pytest.raises(RuntimeError, match="submodule the install script initialised"):
+        _save_snapshot_of(_SnapshotContainer(initialised), monkeypatch)
+    assert (initialised / "vendor" / "lib" / "built.o").exists()
+
+
 @pytest.fixture
 def imported_checkout():
     """A set-up checkout owned as in the container, and the sandbox user's home beside it."""

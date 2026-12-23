@@ -6,7 +6,7 @@ from cloud_agent.mcp.authorization import binding_row
 from cloud_agent.mcp.models import ThreadBinding, ToolPolicy, ToolRule
 
 
-def test_a_binding_is_stored_with_its_revisions_rules_and_fingerprints() -> None:
+def test_a_binding_is_stored_with_its_revisions_and_rules() -> None:
     binding = ThreadBinding(
         thread_id="t",
         connection_id="7",
@@ -16,7 +16,7 @@ def test_a_binding_is_stored_with_its_revisions_rules_and_fingerprints() -> None
         capability_revision=4,
         enabled=False,
         selection_pending=True,
-        rules={"search": ToolRule(name="search", policy=ToolPolicy.ALLOW, fingerprint="f")},
+        rules={"search": ToolRule(name="search", policy=ToolPolicy.ALLOW)},
         resource_rules={"file:///a": ToolPolicy.CONFIRM},
         prompt_rules={"intro": ToolPolicy.DENY},
     )
@@ -29,7 +29,7 @@ def test_a_binding_is_stored_with_its_revisions_rules_and_fingerprints() -> None
         "authorization_epoch": 3,
         "capability_revision": 4,
         "policy_revision": 1,
-        "rules": {"search": {"policy": "allow", "fingerprint": "f"}},
+        "rules": {"search": {"policy": "allow"}},
         "resource_rules": {"file:///a": "confirm"},
         "prompt_rules": {"intro": "deny"},
     }

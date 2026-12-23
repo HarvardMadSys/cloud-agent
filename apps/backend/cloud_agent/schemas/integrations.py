@@ -7,9 +7,6 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from cloud_agent.domain.source_control import REPO_PATTERN
-from cloud_agent.schemas.mcp import (
-    McpIntegrationResponse,  # noqa: TC001 — Pydantic resolves annotations at runtime.
-)
 from cloud_agent.source_control.source_control_runtime import (
     LoadStatus,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
@@ -80,7 +77,6 @@ class SourceControlIntegrationsResponse(BaseModel):
     """Everything the Integrations page shows the current user."""
 
     providers: list[SourceControlProviderResponse]
-    mcp: list[McpIntegrationResponse] = Field(default_factory=list)
 
 
 class OAuthConnectRequest(BaseModel):

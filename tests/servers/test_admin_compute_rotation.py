@@ -140,6 +140,47 @@ async def test_a_second_move_is_refused_while_one_runs(compute_api, monkeypatch)
     assert response.json()["detail"]["code"] == "rotation_in_progress"
 
 
+@pytest.mark.parametrize(
+    ("action", "refusal", "told"),
+    [
+        # The release of a stuck move's old server has reached the node.
+        (
+            "retry",
+            ConflictCode.RESOURCE_RETIRING,
+            "cannot be cancelled: wait until it has finished",
+        ),
+        ("cancel", ConflictCode.ROTATION_SWITCHING, "wait until it has finished, then cancel"),
+        # A move whose replacement may exist cannot be cancelled at once either.
+        ("release", ConflictCode.ROTATION_IN_PROGRESS, "resolve that acquisition before"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_refusal_between_a_move_and_a_release_names_the_next_step(
+    compute_api, monkeypatch, action, refusal, told
+):
+    client, repo, _ = compute_api
+    row = await movable(client, repo)
+    body = {"request_id": "move", "expected_revision": row["revision"]}
+    server = f"/admin/agent/compute-allocations/{row['id']}"
+    queued = await client.post(f"{server}/rotate", headers=ADMIN, json=body)
+    move = queued.json()["operation"]["id"]
+    repo.operations[move]["state"] = "blocked"
+
+    async def refuse(*_args, **_kwargs):
+        raise StorageConflict(refusal)
+
+    for method in ("retry_operation", "cancel_operation", "create_operation"):
+        monkeypatch.setattr(repo, method, refuse, raising=False)
+    path, body = f"{server}/retire", {**body, "request_id": "release"}
+    if action != "release":
+        path, body = f"/admin/agent/compute-operations/{move}/{action}", {}
+    response = await client.post(path, headers=ADMIN, json=body)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == refusal.value
+    assert told in response.json()["detail"]["message"]
+
+
 @pytest.mark.asyncio
 async def test_rotation_policy_needs_nodes_that_register_their_keys(compute_api):
     client, repo, _ = compute_api
@@ -213,3 +254,50 @@ async def test_servers_show_when_a_node_is_next_renewed_or_replaced(compute_api)
     [view] = [item for item in servers["allocations"] if item["id"] == row["id"]]
     assert "rotate" not in view["allowed_actions"]
     assert view["rotation"]["last"]["step"] == "draining"
+
+
+@pytest.mark.asyncio
+async def test_cancelling_a_move_that_kept_the_last_copy_names_the_reason_shown(
+    compute_api, monkeypatch
+):
+    """The view says what a cancel deletes, and the store compares the answer with it."""
+    client, repo, _ = compute_api
+    _, operation = await allocation(client)
+    reason = {"code": "source_ended_copy_kept", "message": "The old server ended."}
+    repo.operations[operation["id"]].update(
+        kind="rotate",
+        state="blocked",
+        result={
+            "blocked_reasons": [reason],
+            "last_copy": {"candidate": "replacement-a", "reason": reason["code"]},
+        },
+    )
+    path = f"/admin/agent/compute-operations/{operation['id']}"
+    shown = (await client.get(path, headers=ADMIN)).json()["operation"]
+    assert "cancel" in shown["allowed_actions"]
+    assert shown["cancel_acknowledgement"] == reason["code"]
+    cancel = repo.cancel_operation
+
+    async def compare(operation_id, *, acknowledged_reason=None):
+        if acknowledged_reason != reason["code"]:
+            raise StorageConflict(ConflictCode.ROTATION_COPY_UNACKNOWLEDGED)
+        return await cancel(operation_id)
+
+    monkeypatch.setattr(repo, "cancel_operation", compare)
+    unread = await client.post(f"{path}/cancel", headers=ADMIN, json={})
+    assert unread.status_code == 409
+    assert unread.json()["detail"]["code"] == "rotation_copy_unacknowledged"
+    assert "deletes that copy" in unread.json()["detail"]["message"]
+    unknown = await client.post(
+        f"{path}/cancel", headers=ADMIN, json={"acknowledged_reason": "yes"}
+    )
+    assert unknown.status_code == 422
+    assert repo.operations[operation["id"]]["state"] == "blocked"
+
+    cancelled = await client.post(
+        f"{path}/cancel",
+        headers=ADMIN,
+        json={"acknowledged_reason": shown["cancel_acknowledgement"]},
+    )
+    assert cancelled.status_code == 202
+    assert cancelled.json()["operation"]["state"] == "cancelled"

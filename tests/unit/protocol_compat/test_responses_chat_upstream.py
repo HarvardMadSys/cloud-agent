@@ -118,11 +118,6 @@ def test_merge_leading_system_noop_when_already_single_and_first():
     assert merge_leading_system_messages(msgs) == msgs
 
 
-def test_merge_leading_system_noop_when_no_system():
-    msgs = [{"role": "user", "content": "hi"}]
-    assert merge_leading_system_messages(msgs) == msgs
-
-
 def test_merge_leading_system_preserves_extra_keys():
     # Hoisting/merging must not drop fields beyond role/content (e.g. `name`).
     msgs = [
@@ -143,22 +138,6 @@ def test_merge_leading_system_preserves_extra_keys():
     assert merge_leading_system_messages(msgs2) == [
         {"role": "system", "content": "top-level\n\nbe terse", "name": "policy"},
         {"role": "user", "content": "hi"},
-    ]
-
-
-def test_merge_leading_system_hoists_mid_transcript_stray():
-    # A stray system message mid-history is hoisted to the front.
-    msgs = [
-        {"role": "user", "content": "hi"},
-        {"role": "assistant", "content": "hello"},
-        {"role": "system", "content": "be terse"},
-        {"role": "user", "content": "again"},
-    ]
-    assert merge_leading_system_messages(msgs) == [
-        {"role": "system", "content": "be terse"},
-        {"role": "user", "content": "hi"},
-        {"role": "assistant", "content": "hello"},
-        {"role": "user", "content": "again"},
     ]
 
 

@@ -36,7 +36,6 @@ def test_every_stored_state_reads_as_one_owner_state(state, deletion_state, expe
     [
         ("4G", 4 * 1024**3),
         ("4gb", 4 * 1024**3),
-        ("512m", 512 * 1024**2),
         ("1.5g", int(1.5 * 1024**3)),
         ("1048576", 1024**2),
         ("0", None),

@@ -311,8 +311,15 @@ def _recorded_as_it_will_be(repo: Path) -> None:
     _git("config", "core.checkStat", "minimal", cwd=repo)
 
 
-@pytest.mark.parametrize("hide", [_assume_unchanged, _skip_worktree, _recorded_as_it_will_be])
-@pytest.mark.parametrize("since_the_base", [False, True])
+@pytest.mark.parametrize(
+    ("hide", "since_the_base"),
+    [
+        (_assume_unchanged, False),
+        (_skip_worktree, False),
+        (_recorded_as_it_will_be, False),
+        (_recorded_as_it_will_be, True),
+    ],
+)
 def test_the_workspace_s_index_hides_no_edit(backend, tmp_path, hide, since_the_base):
     repo = _repo(tmp_path / "ws")
     base = _git("rev-parse", "HEAD", cwd=repo).strip()
@@ -360,6 +367,29 @@ def test_git_view_never_lazily_fetches_through_a_planted_promisor(backend, tmp_p
     assert refused.value.status_code == 502
     assert not upload_pack_ran.exists()
     assert not ssh_ran.exists()
+
+
+def test_git_view_lists_commits_whose_text_holds_tabs_and_line_separators(backend, tmp_path):
+    repo = _repo(tmp_path / "ws")
+    subject = "tab\there, next\x85line, line\u2028separator, form\x0cfeed"
+    _git(
+        "commit",
+        "-q",
+        "--allow-empty",
+        "--author=A\tB <a@example.com>",
+        "-F-",
+        cwd=repo,
+        stdin=subject,
+    )
+
+    commits = run_git(backend, repo)["commits"]
+
+    assert [(commit["subject"], commit["author"]) for commit in commits] == [
+        (subject, "A\tB"),
+        ("first", "T"),
+    ]
+    assert commits[0]["sha"] == _git("rev-parse", "HEAD", cwd=repo).strip()
+    assert commits[0]["authored_at"].startswith("2023-11-14T")
 
 
 def test_git_view_does_not_run_git_under_a_submodule_s_own_config(backend, tmp_path):

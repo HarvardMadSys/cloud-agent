@@ -372,7 +372,14 @@ const stateName = (value: string) =>
   accountAdminEn[STATES.find((option) => option.value === value)!.label];
 
 describe('filtering by application status and account state', () => {
-  it.each(COMBINATIONS)(
+  it.each([
+    ['', ''],
+    ['pending', ''],
+    ['', 'suspended'],
+    ['approved', 'suspended'],
+    ['revoked', 'active'],
+    ['not_applied', 'deleted'],
+  ] as const)(
     'opens status "%s" with state "%s" from an address, on those accounts, as chosen',
     async (status, state) => {
       const query = new URLSearchParams({

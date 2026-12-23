@@ -259,6 +259,7 @@ def test_no_table_stands_after_the_chain_without_a_reader_or_a_reason() -> None:
     retired_in_chain = {
         "agent_identity_namespace",  # the baseline -> dropped by 0142
         "agent_local_identity_namespace",  # the baseline -> dropped by 0142
+        "agent_mcp_invocations",  # the baseline -> dropped by 0173
         "agent_mcp_transport_sessions",  # the baseline -> dropped by 0170
     }
     assert retired_in_chain <= set(re.findall(r"CREATE TABLE (\w+)", _baseline_text()))

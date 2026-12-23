@@ -1,15 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { loadDictionary } from '@/lib/i18n/translate';
 import { SshSubmenu } from './SshSubmenu';
 import type { SshChoice } from './useComposerSsh';
-
-beforeAll(async () => {
-  await loadDictionary('zh-CN');
-});
 
 const CHOICES: SshChoice[] = [
   {
@@ -41,10 +36,7 @@ function renderMenu() {
 }
 
 describe('SshSubmenu', () => {
-  afterEach(() => {
-    cleanup();
-    localStorage.clear();
-  });
+  afterEach(cleanup);
 
   it('says a server whose check failed is not merely unchecked', () => {
     const row = renderMenu();
@@ -56,13 +48,5 @@ describe('SshSubmenu', () => {
     expect(row('db').queryByText('Not checked')).not.toBeInTheDocument();
     expect(row('lab').queryByRole('switch')).not.toBeInTheDocument();
     expect(row('db').queryByRole('switch')).not.toBeInTheDocument();
-  });
-
-  it('says so in Chinese too', async () => {
-    localStorage.setItem('agents.locale', 'zh-CN');
-    const row = renderMenu();
-
-    expect(await row('lab').findByText('待检测')).toBeInTheDocument();
-    expect(row('db').getByText('检测失败')).toBeInTheDocument();
   });
 });

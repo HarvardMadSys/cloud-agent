@@ -115,9 +115,12 @@ export function TestBadge({
 
 /**
  * Whether new tasks of an environment skip its installation. The title says when it was built, or
- * why the build failed.
+ * why the build failed. `lang` is the app's language, which writes the date.
  */
-export function snapshotStatus(snapshot?: EnvironmentSnapshotSummary | null): {
+export function snapshotStatus(
+  snapshot: EnvironmentSnapshotSummary | null | undefined,
+  lang: string,
+): {
   key: TranslationKey;
   tone: StatusTone;
   title?: string;
@@ -127,7 +130,7 @@ export function snapshotStatus(snapshot?: EnvironmentSnapshotSummary | null): {
     return {
       key: 'environment.snapshot.ready',
       tone: 'success',
-      title: snapshot.ready_at ? new Date(snapshot.ready_at).toLocaleString() : undefined,
+      title: snapshot.ready_at ? new Date(snapshot.ready_at).toLocaleString(lang) : undefined,
     };
   if (snapshot.state === 'failed')
     return {
@@ -138,10 +141,14 @@ export function snapshotStatus(snapshot?: EnvironmentSnapshotSummary | null): {
   return { key: 'environment.snapshot.building', tone: 'info' };
 }
 
-/** A step satisfied without running: installed from a snapshot, or before a restore. */
+/**
+ * A step that ended well without running: its script is empty, or the installation came from a
+ * snapshot or was there before a restore. The host gives a reason only for an installation it kept.
+ */
 function satisfiedLabel(step: EnvironmentStep): TranslationKey | null {
-  if (step.state !== 'succeeded' || step.ran !== false || step.phase !== 'setup') return null;
-  return step.snapshot_id ? 'environment.fromSnapshot' : 'environment.keptAfterRestore';
+  if (step.state !== 'succeeded' || step.ran !== false) return null;
+  if (step.snapshot_id) return 'environment.fromSnapshot';
+  return step.detail ? 'environment.keptAfterRestore' : 'environment.nothingToRun';
 }
 
 /** Install, start and verify steps, with a failed step's output already open. */

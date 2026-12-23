@@ -25,11 +25,10 @@ from tests.support.fake_storage import (
     FakeStorage,
 )
 from tests.support.jobs import (  # noqa: F401 - shared pytest fixtures
-    _TEST_MODELS,
     _api_key_secret,
     _build_app,
+    _claim_body,
     _create_job,
-    _FakeOwners,
     _next_turn,
     _send,
     client,
@@ -173,10 +172,7 @@ async def test_omitting_bindings_means_no_connections(client: AsyncClient, store
     assert created.json()["mcp_bindings"] == []
 
 
-async def test_a_selection_is_stamped_against_the_snapshot_it_was_chosen_from(
-    client: AsyncClient, store: FakeStorage
-):
-    """An approval is an approval *of something*."""
+async def test_a_selection_is_stored_with_the_new_job(client: AsyncClient, store: FakeStorage):
     row = store.connect_mcp(user_id=_OWNER, tools=("get_issue",))
     created = await client.post(
         "/v1/agent/jobs", json=_job_body(mcp_bindings=[_binding(row["id"])])
@@ -185,9 +181,7 @@ async def test_a_selection_is_stamped_against_the_snapshot_it_was_chosen_from(
     assert "mcp.example.com" not in created.text
 
     (binding,) = store.mcp_bindings[created.json()["thread_id"]]
-    rule = binding["rules"]["get_issue"]
-    assert rule["policy"] == "allow"
-    assert len(rule["fingerprint"]) == 64
+    assert binding["rules"] == {"get_issue": {"policy": "allow"}}
 
 
 @pytest.mark.parametrize("explicit", [False, True])
@@ -356,26 +350,6 @@ async def test_a_follow_up_runs_when_an_account_connection_was_disconnected(
     assert follow_up["state"] == "queued"
 
 
-async def test_the_integrations_page_sees_every_connection_and_its_reason(
-    client: AsyncClient, store: FakeStorage
-):
-    """One request for one page, and an unusable connection is reported not hidden."""
-    working = store.connect_mcp(user_id=_OWNER, label="GitHub")
-    store.connect_mcp(user_id=_OTHER, label="Someone else's", template="sentry")
-    broken = store.connect_mcp(user_id=_OWNER, label="Broken", template="wiki")
-
-    response = await client.get("/v1/agent/integrations")
-
-    assert response.status_code == 200
-    rows = {entry["name"]: entry for entry in response.json()["mcp"]}
-    assert set(rows) == {"GitHub", "Broken"}
-    assert rows["GitHub"]["connected"] is True
-    assert rows["GitHub"]["configured"] is True
-    assert rows["GitHub"]["error"] is None
-    assert rows["Broken"]["connected"] is True
-    del working, broken
-
-
 async def test_the_claim_hands_the_runner_the_job_s_bindings(
     client: AsyncClient, store: FakeStorage
 ):
@@ -404,7 +378,7 @@ async def test_the_claim_hands_the_runner_the_job_s_bindings(
     async with AsyncClient(transport=transport, base_url="http://test") as runner:
         claimed = await runner.post(
             "/v1/agent/worker/claim",
-            json={"worker_id": "w-1", "lease_ttl_seconds": 60},
+            json=_claim_body("w-1", lease_ttl_seconds=60),
         )
     assert claimed.status_code == 200
     body = claimed.json()
@@ -424,7 +398,7 @@ async def test_the_claim_hands_over_no_mcp_credential_and_names_no_relay_address
     monkeypatch.setenv("AGENT_SANDBOX_MCP_URL", "http://agent-mcp:8000")
     await _create_job(client)
 
-    body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
+    body = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
 
     assert "mcp_token" not in body
     worker_tokens = [
@@ -435,43 +409,28 @@ async def test_the_claim_hands_over_no_mcp_credential_and_names_no_relay_address
     assert "agent-mcp" not in json.dumps(body)
 
 
-@pytest.mark.parametrize("runtime", ["claude-code"])
-@pytest.mark.parametrize(
-    ("selection", "serper_key", "brave_key", "parallel_key"),
-    [
-        ("serper", "serper-claim-secret", "", ""),
-        ("auto", "serper-all-secret", "brave-all-secret", "parallel-all-secret"),
-    ],
-)
 async def test_web_search_provider_enables_mcp_without_exposing_keys(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: str,
-    selection: str,
-    serper_key: str,
-    brave_key: str,
-    parallel_key: str,
 ) -> None:
-    values = {
-        web_search.PROVIDER_SETTING: selection,
-        web_search.SERPER_API_KEY_SETTING: serper_key,
-        web_search.BRAVE_API_KEY_SETTING: brave_key,
-        web_search.PARALLEL_API_KEY_SETTING: parallel_key,
+    keys = {
+        web_search.SERPER_API_KEY_SETTING: "serper-all-secret",
+        web_search.BRAVE_API_KEY_SETTING: "brave-all-secret",
+        web_search.PARALLEL_API_KEY_SETTING: "parallel-all-secret",
     }
+    values = {web_search.PROVIDER_SETTING: "auto", **keys}
     monkeypatch.setattr(
         web_search,
         "text_setting",
         lambda key: values[key],
     )
-    created = await client.post("/v1/agent/jobs", json=_job_body(runtime=runtime))
+    created = await client.post("/v1/agent/jobs", json=_job_body(runtime="claude-code"))
     assert created.status_code == 201, created.text
 
-    body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
+    body = (await client.post("/v1/agent/worker/claim", json=_claim_body())).json()
 
     assert body["mcp_bindings"] == [
         web_search.RUNTIME_SERVER_ID,
         memory_tool.RUNTIME_SERVER_ID,
     ]
-    assert all(
-        secret not in json.dumps(body) for secret in (serper_key, brave_key, parallel_key) if secret
-    )
+    assert all(secret not in json.dumps(body) for secret in keys.values())

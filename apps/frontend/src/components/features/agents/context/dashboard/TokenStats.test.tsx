@@ -256,13 +256,4 @@ describe('TokenStats in Chinese', () => {
       'true',
     );
   });
-
-  it('says in Chinese that the totals could not be read', async () => {
-    window.localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    const card = show(null, TOKENS, 'failed');
-
-    expect(
-      await within(card).findByText('无法加载报告的总计，稍后会自动重试。'),
-    ).toBeInTheDocument();
-  });
 });

@@ -447,6 +447,43 @@ async def test_two_tabs_editing_one_message_one_wins_and_the_other_sees_it(api: 
     ]
 
 
+async def test_an_edit_is_checked_with_the_model_the_message_keeps(api: Api):
+    """What the edit leaves out is the waiting message's own choice, not the newest turn's."""
+    job = await api.create()
+    thread_id = job["thread_id"]
+    await api.start(job)
+    second = await verified_connection(api.store, _OWNER, name="second", models=("other-model",))
+    sent = await api.send(
+        thread_id, "on the other one", model="other-model", model_connection_id=second["id"]
+    )
+    assert sent.status_code == 201, sent.text
+
+    async def serve(connection: dict[str, Any], enabled: bool) -> None:
+        await api.pool.execute(
+            "UPDATE agent_model_connections SET enabled = $2 WHERE id = $1",
+            connection["id"],
+            enabled,
+        )
+
+    await serve(api.connection, False)
+    edited = await api.edit(thread_id, sent.json()["pending"], skill_ids=[])
+    assert edited.status_code == 200, edited.text
+    message = edited.json()["pending"]
+    assert (message["model"], message["model_connection_id"]) == ("other-model", second["id"])
+
+    await serve(api.connection, True)
+    await serve(second, False)
+    refused = await api.edit(thread_id, message, skill_ids=[])
+    assert refused.status_code >= 400, refused.text
+    # Asking for the conversation's own model again still inherits it.
+    inherits = await api.edit(thread_id, message, model=None)
+    assert inherits.status_code == 200, inherits.text
+    assert inherits.json()["pending"]["model"] is None
+
+    gone = await api.edit(thread_id, {**message, "id": "apm_missing"}, skill_ids=[])
+    assert gone.status_code == 404, gone.text
+
+
 async def test_two_replicas_settling_at_once_create_one_turn(api: Api):
     job = await api.create()
     thread_id = job["thread_id"]
@@ -1665,6 +1702,37 @@ async def test_a_round_the_goal_withdraws_lets_the_owners_waiting_message_go_nex
     assert [row["waiting_job_id"] for row in parked] == (
         [turns[2]["id"]] if write == "edit" else []
     )
+
+
+async def test_a_stale_round_the_sweep_withdraws_lets_the_owners_waiting_message_go_next(
+    api: Api,
+):
+    """An edit leaves a claimed round alone; its lost runner queues it again, now stale."""
+    job = await api.create(prompt="ship the export", goal={"objective": "the export works"})
+    thread_id = job["thread_id"]
+    await api.run(job)
+    claim = await api.claim((await api.turns(thread_id))[-1]["id"])
+    waiting = await api.send(thread_id, "use CSV, not JSON")
+    assert waiting.json()["pending"] is not None
+    edited = await api.client.put(
+        f"/v1/agent/threads/{thread_id}/goal",
+        json={"goal": {"objective": "the export works", "max_rounds": 9}},
+    )
+    assert edited.status_code == 200, edited.text
+    await api.pool.execute(
+        "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 second' WHERE id = $1",
+        claim["attempt_id"],
+    )
+    await api.store.attempt_commands.reap_expired()
+
+    await api.store.goals.sweep_goal_scheduling(arm_after_seconds=60, stalled_after_seconds=3600)
+    await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+
+    assert [
+        (turn["turn_source"], turn["state"], turn["task_prompt"])
+        for turn in (await api.turns(thread_id))[2:]
+    ] == [("human", "queued", "use CSV, not JSON")]
+    assert (await api.queue(thread_id))["queue_paused_reason"] is None
 
 
 async def test_an_idle_send_on_a_paused_queue_continues_it_oldest_first(api: Api):

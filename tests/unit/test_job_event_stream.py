@@ -75,6 +75,9 @@ class Queries:
         self.full_job_reads += 1
         return dict(self.job) if job_id == JOB else None
 
+    async def owns_job(self, *, job_id: str, user_id: str) -> bool:
+        return job_id == JOB and self.job["user_id"] == user_id
+
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int
     ) -> tuple[list[Any], JobStreamState] | None:
@@ -223,7 +226,7 @@ async def test_live_wakeups_reload_only_the_minimal_state_and_finish_with_the_cu
         "published_pr_url": "https://example.test/pr/42",
         "last_event_id": 3,
     }
-    assert queries.full_job_reads == 1, "the full job is read only for stream admission"
+    assert queries.full_job_reads == 0, "neither admission nor a wakeup reads the full job"
     assert queries.state_reads > 1, "live wakeups still read current state"
     await stream.aclose()
 

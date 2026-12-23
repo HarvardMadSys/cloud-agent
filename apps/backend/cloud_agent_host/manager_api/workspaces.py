@@ -175,8 +175,8 @@ class WorkspaceRoutes:
                 raise HTTPException(
                     status_code=413,
                     detail=(
-                        f"The workspace is larger than this server's {limits.download_mib} MiB "
-                        "download limit."
+                        "The workspace, including its Git data, is larger than this server's "
+                        f"{limits.download_mib} MiB download limit."
                     ),
                 ) from exc
             return {}
@@ -235,7 +235,8 @@ class WorkspaceRoutes:
         owner = await context.endpoint_calls.run(context.retained_owner, workspace_id)
         # Only a script's own failure is told; any other keeps its message in this process.
         with supervised(EnvironmentScriptFailed):
-            return await context.endpoint_calls.run(
+            return await context.endpoint_calls.run_on(
+                context.preparation_pool,
                 owner.prepare_environment,
                 workspace_id,
                 body.environment,

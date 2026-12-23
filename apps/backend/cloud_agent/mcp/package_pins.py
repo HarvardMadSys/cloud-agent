@@ -24,6 +24,7 @@ from cloud_agent.mcp.launch import (
     package_index,
     split_package_reference,
 )
+from cloud_agent.mcp.tls import shared_tls_context
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -146,6 +147,7 @@ class Releases:
         async with httpx.AsyncClient(
             timeout=timeout,
             transport=self._transport,
+            verify=shared_tls_context(),
             headers={"accept": "application/json"},
         ) as client:
             response = await client.get(url)

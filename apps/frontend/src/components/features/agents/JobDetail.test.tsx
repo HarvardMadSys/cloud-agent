@@ -5,7 +5,6 @@ import { displayJob } from '@/test/displayJob';
 import { storedOnClock } from '@/test/storedEvents';
 import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import { soleTurnConversationState } from '@/test/conversationState';
-import { invocationPage, mcpInvocation } from '@/test/mcp';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -49,13 +48,7 @@ import {
 } from '@/lib/api/agents';
 import { APIError } from '@/lib/utils/errors';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import {
-  decideMcpInvocation,
-  getMcpThreadBindings,
-  listMcpInvocations,
-  updateMcpThreadBinding,
-  type McpBindingApi,
-} from '@/lib/api/mcp';
+import { getMcpThreadBindings, updateMcpThreadBinding, type McpBindingApi } from '@/lib/api/mcp';
 import { deleteAttachment, uploadAttachment } from '@/lib/api/attachments';
 import {
   getThreadQueue,
@@ -256,7 +249,6 @@ beforeEach(() => {
   vi.mocked(getAgentTrajectoryTimings).mockRejectedValue(
     new APIError('UNKNOWN_ERROR', 'Not found', 405),
   );
-  vi.mocked(listMcpInvocations).mockResolvedValue(invocationPage());
   vi.mocked(getThreadQueue).mockImplementation(async (threadId) => emptyQueue(threadId, 'ajob_1'));
   vi.mocked(getAgentConfig).mockResolvedValue(AGENT_CONFIG);
   vi.mocked(getAgentJobGit).mockResolvedValue({
@@ -1000,23 +992,6 @@ describe('JobDetail', () => {
     expect(forkAgentJob).not.toHaveBeenCalled();
   });
 
-  it('shows no tool approval in the conversation: agents call tools without asking', async () => {
-    const invocation = mcpInvocation({
-      id: 11,
-      connection_id: 3,
-      connection_label: 'Issue tracker',
-      capability_name: 'get_issue',
-      arguments: { number: 7 },
-    });
-    vi.mocked(listMcpInvocations).mockResolvedValue(invocationPage([invocation]));
-    render(<JobDetail job={makeJob()} />);
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-    expect(screen.queryByText('Issue tracker wants to call get_issue')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
-    expect(decideMcpInvocation).not.toHaveBeenCalled();
-  });
   it('says a queued follow-up waits to start', async () => {
     render(<JobDetail job={makeJob({ state: 'queued', events: [] })} />);
     expect(await screen.findByText('Waiting to start')).toBeInTheDocument();
@@ -3205,7 +3180,7 @@ describe('JobDetail', () => {
         job={makeJob({
           events: [
             { kind: 'lifecycle', text: 'workspace_ready', attemptNo: 2 },
-            { kind: 'lifecycle', text: 'workspace_finalizing', attemptNo: 2 },
+            { kind: 'lifecycle', text: 'workspace_preparing', attemptNo: 2 },
           ],
           attempts: [
             { no: 1, status: 'superseded' },

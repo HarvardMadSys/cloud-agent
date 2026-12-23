@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react';
 import { useT } from '@/components/providers';
 import { LoadingLine } from '@/components/ui/LoadingLine';
-import { BelowRead } from './BelowRead';
+import { BelowRead } from '@/components/ui/BelowRead';
 import { KeptSignInsCard } from './KeptSignInsCard';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
 import { ProvidedModelsCard, useProvidedSources } from './ProvidedModelsCard';

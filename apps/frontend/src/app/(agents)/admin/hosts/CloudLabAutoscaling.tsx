@@ -17,6 +17,7 @@ import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
 import { FINE_PRINT } from '../console';
+import { awaitsRead, startRead } from '../pollRead';
 import { ReviewChangesDialog, type ReviewOutcome } from '../settings/ReviewChangesDialog';
 import { SETTINGS_VIEW } from '../settings/settingRows';
 import { EditButton, EditingBadge, useReview } from '../settings/ReviewedEditing';
@@ -107,6 +108,8 @@ export default function CloudLabAutoscaling({
   const editButton = useRef<HTMLButtonElement>(null);
   const review = useReview<AutoscalingRequest>();
   const loadGeneration = useRef(0);
+  /** The load in flight. */
+  const reading = useRef<AbortController | null>(null);
   const savingRef = useRef(false);
 
   const updateDraft = useCallback((change: (current: Draft) => Draft) => {
@@ -135,10 +138,13 @@ export default function CloudLabAutoscaling({
   );
 
   const load = useCallback(
-    async (replaceDraft: boolean, signal?: AbortSignal) => {
+    async (replaceDraft: boolean) => {
       const generation = ++loadGeneration.current;
+      reading.current?.abort();
+      const controller = startRead();
+      reading.current = controller;
       try {
-        const next = await getCloudLabAutoscaling(signal);
+        const next = await getCloudLabAutoscaling(controller.signal);
         if (!mounted.current || generation !== loadGeneration.current) return;
         acceptSnapshot(next, replaceDraft);
         setError(null);
@@ -151,6 +157,7 @@ export default function CloudLabAutoscaling({
           return;
         setError(getErrorMessage(nextError));
       } finally {
+        if (reading.current === controller) reading.current = null;
         if (mounted.current && generation === loadGeneration.current) setLoading(false);
       }
     },
@@ -159,14 +166,13 @@ export default function CloudLabAutoscaling({
 
   useEffect(() => {
     mounted.current = true;
-    const controller = new AbortController();
-    void load(false, controller.signal);
+    void load(false);
     const timer = setInterval(() => {
-      if (!savingRef.current && !document.hidden) void load(false);
+      if (!savingRef.current && !document.hidden && !awaitsRead(reading.current)) void load(false);
     }, 10_000);
     return () => {
       mounted.current = false;
-      controller.abort();
+      reading.current?.abort();
       clearInterval(timer);
     };
   }, [load]);
@@ -325,6 +331,7 @@ export default function CloudLabAutoscaling({
     if (savingRef.current) return { saved: false };
     savingRef.current = true;
     loadGeneration.current += 1;
+    reading.current?.abort();
     setSaving(true);
     setError(null);
     try {

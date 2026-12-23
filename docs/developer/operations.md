@@ -5,9 +5,10 @@ It covers provisioning hosts, deploying Cloud Agent, protecting retained
 workspaces, and diagnosing job and network failures.
 
 The control plane owns the job API, the database, accounts and admission, the
-MCP, GitHub and model relays, and the admin settings. Every turn runs on a
-model connection: either one its owner added with their own provider key, or
-one the deployment provides through the model relay.
+MCP, GitHub and model relays, and the admin settings. A turn runs on a
+model connection, either one its owner added with their own provider key or one
+the deployment provides through the model relay, or, where an administrator
+allows it, on its owner's own subscription.
 
 Start with the task you need:
 
@@ -235,7 +236,7 @@ encryption keys and sandbox manager credential, and logs a one-time setup code
    administrator.
 2. Confirm the site address the page offers; account emails link to it.
 3. In **Admin → Settings → Compute**, configure **Server setup**, which adds
-   the SSH key every server signs in with, and add the cloud account the first
+   the SSH key new servers sign in with, and add the cloud account the first
    cloud server uses. Then, on **Admin →
    Servers**, add the server with **Add server**, which writes the host's
    configuration ([Compute resources](operations-compute.md)).
@@ -576,7 +577,8 @@ one answers `503`, like any job.
 `GET /v1/agent/jobs/{job_id}/workspace/archive` downloads any retained chat's
 `/workspace` as a gzipped tar. The host compresses it to disk first, so a
 workspace over `workspace_download_max_mib` (default 1024 MiB, before
-compression) is refused with `413` instead of arriving truncated.
+compression) is refused with `413` instead of arriving truncated. Its Git data
+counts toward the limit, though the download leaves it out.
 
 ### Conversation titles
 
@@ -795,9 +797,8 @@ the same reversible visibility control for stopped sandboxes.
 ### Batch operations
 
 Select rows, or **Select all visible sandboxes** (only what the current filters
-show), choose an action, then **Review selected sandboxes**. The action menu
-starts on _Choose an action…_, and review stays disabled until you pick one. The
-review reads each sandbox's current details and lists blockers. The button below
+show), then press an action. Pressing it reads each sandbox's current details
+and lists blockers; nothing is applied yet. The button below
 the list names the action, the number of eligible sandboxes and their owner,
 such as _Archive and delete 2 sandboxes owned by ada@example.edu_, and is red for
 the two deletions. **Delete without archive** also asks you to type
@@ -1051,6 +1052,12 @@ in People, before erasing it
 ([Closing and erasing](local-accounts.md#closing-and-erasing)); a team whose
 owner is suspended or lost access cannot yet be moved.
 
+An account creates teams only while it owns fewer than 20. A team has at most 50
+active members, its owner included, and 20 unclaimed invitations at once
+(`domain/teams.py`). Membership shares the team's
+[environments](#team-environments) and nothing else: it grants no repository
+access and no model connection.
+
 ## MCP servers
 
 MCP calls pass through the control plane. The sandbox holds only a scoped relay
@@ -1068,8 +1075,8 @@ released, it authorizes nothing. A follow-up whose MCP servers did not change
 keeps the live process; adding or removing a connection restarts it, because a
 CLI reads its servers once, at start. A request keeps the attempt and residency
 it was authenticated with, and the relay checks both again after waiting for
-OAuth, an approval or an upstream session. Memory writes, Web Search admission
-and approval claims also check the residency inside their transactions.
+OAuth or an upstream session. Memory writes and Web Search admission also check
+the residency inside their transactions.
 
 What a sandbox can make the relay hold at once is bounded (`_LIMITS` in
 `api/mcp_relay.py`). Once its credential is accepted, and before any of its body
@@ -1089,8 +1096,8 @@ group bridge.
 
 **Keep the tool relay off the public main API.** The public edge forwards
 `/api/*` to port 8000, where no tool route is mounted, so a leaked MCP credential
-cannot be replayed there. Connection management, OAuth callbacks and approvals
-also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
+cannot be replayed there. Connection management, OAuth callbacks and a
+conversation's server selection also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
 whole prefix at the edge. Point the sandbox MCP tunnel at 8001.
 
 Users add connections through `/v1/agent/mcp`: a remote URL, an imported
@@ -1107,9 +1114,9 @@ server offers elicitation, sampling, resource subscriptions, tasks or MCP Apps,
 the connection's diagnostics mark them unsupported.
 
 Discovery runs when a connection is tested
-(`POST /v1/agent/mcp/connections/{connection_id}/test`, which the Integrations
-page calls), and it is bounded, because the relay reloads the stored snapshot
-with every message it routes to that server. The whole discovery, connecting
+(`POST /v1/agent/mcp/connections/{connection_id}/test`, which the
+**Plugins & MCPs** page calls), and it is bounded, because the relay reloads the
+stored snapshot with every message it routes to that server. The whole discovery, connecting
 included, has 240 seconds. It keeps at most 2,000 entries per surface (tools,
 resources, resource templates, prompts) and 4,000 in all, at most 4 MiB of
 them, and reads at most 16 MiB across all pages. An entry without a name, URI
@@ -1132,13 +1139,13 @@ the connection is marked failed, and its earlier snapshot is not replaced.
   or schema changed, and a connection edited since the conversation chose it.
 - **Credentials fail closed.** A missing encryption key, unreadable ciphertext,
   an expired connection with no refresh, or a disconnected connection removes
-  that server from the owner's reachable set, and the Integrations page says
-  why.
+  that server from the owner's reachable set, and the **Plugins & MCPs**
+  page says why.
 - **Bindings are read on every call**, so narrowing a session takes effect on
   its next call.
 - **One endpoint.** `/v1/agent/mcp` merges the job's connections into one
-  catalogue, which all five adapters receive as one entry named `session`. It
-  answers requests only.
+  catalogue, which the five adapters with MCP support receive as one entry named
+  `session`. It answers requests only.
 - **Streamable HTTP only.** A remote server is reached over Streamable HTTP. A
   server that offers only the HTTP+SSE transport of MCP 2024-11-05 is refused
   with an error that asks for its Streamable HTTP address.
@@ -1151,8 +1158,8 @@ logged and skipped, so the others stay usable.
 
 The merged endpoint also serves the platform's own tools: `web_search` when a
 search provider is configured, and `memory_save`, `memory_update` and
-`memory_delete` for every task (named in the claim by the markers
-`:platform:web-search` and `:platform:memory`). A memory tool writes only for
+`memory_delete` for every task on an agent with MCP support (named in the
+claim by the markers `:platform:web-search` and `:platform:memory`). A memory tool writes only for
 the owner and task its fenced token names, and only to that task's repository or
 the owner's user scope.
 
@@ -1177,7 +1184,8 @@ any other location.
 ### Deployment and rollback
 
 Apply migrations through head before replacing the API, then deploy the runner
-and sandbox artifacts from the same release; MCP is on for every runtime.
+and sandbox artifacts from the same release; MCP is on for Claude Code,
+Codex, pi, OpenCode and Kilo.
 
 Before launching members, the runner upgrades retained containers' adapter files
 and the patched Kilo 7.4.17 (built from the revision and patch recorded beside
@@ -1427,8 +1435,9 @@ Besides the enrollment credential, it holds `COMPOSE_PROJECT`,
 `AGENT_SANDBOX_IMAGE`, `AGENT_EGRESS_CHAT_NETWORK_POOL` and
 `AGENT_EGRESS_DNS_SERVER` (each interpolated with `:?` in
 `docker-compose.sandbox.yml`, so an unset one stops the render),
-`AGENT_SANDBOX_MANAGER_TOKEN`, the two tunnel destinations with their own keys
-and known-hosts files, and the three sandbox manager reverse-forward settings.
+`AGENT_SANDBOX_MANAGER_TOKEN`, the three tunnel destinations (MCP, control and
+model) with their own keys and known-hosts files, and the three sandbox manager
+reverse-forward settings.
 
 ### 2. Credentials
 
@@ -2091,6 +2100,11 @@ allocated at the provider, and Cloud Agent keeps no record of it: check there
 and delete it yourself. On Chameleon such an IP carries the description
 `cloud-agent allocation <server ID>`.
 
+When the provider's answer to a server's creation was lost, no machine is on
+record, but one may be running and billed. **Force removal** neither looks for
+it nor deletes it: find it at the provider and delete it there, with its
+address and its lease.
+
 Force removal changes nothing while one of the server's hosts reported in the
 last 10 minutes, an operation is running, the server is moving to a replacement
 node, or the default placement pin, a running attempt or a deployment drain
@@ -2242,7 +2256,9 @@ workspace over either limit is not archived, and its chat continues:
 
 The sandbox gets an `archive_too_large` [incident](#sandbox-incidents), and the
 host's log says in `detail` what was over its limit. Raising the maximum archive
-size raises the limit on uncompressed bytes with it.
+size raises the limit on uncompressed bytes with it. The limit applies when an
+archive, checkpoint or environment snapshot is made: lowering it leaves the ones
+already stored restorable.
 
 **Disk space and time for an archive.** A host builds archives on the disk that
 holds its containers. One build takes up to five times the maximum archive size
@@ -2493,7 +2509,9 @@ stored like a checkpoint.
   is queued when a new task had none, its lockfiles changed, the owner asked
   (**Prebuild again**, which first deletes the current snapshots), or an
   environment test passed, and only one per installation is queued or running
-  at a time. Prebuilds use environment-run slots. After a failed build, tasks
+  at a time. Prebuilds use environment-run slots. A build whose install script
+  initialises a submodule fails, since a snapshot keeps none of the repository
+  and so not that submodule. After a failed build, tasks
   queue none for that installation for 6 hours, and a prebuild no host started
   within a day is failed.
 - **Use.** A new group uses a snapshot only on a host whose sandbox image is the
@@ -2659,7 +2677,7 @@ These guards add no idle states and do not stop a healthy group:
 
 | Setting | Default | What it bounds |
 | --- | --- | --- |
-| `AGENT_TIMEOUT_S` | 3600 s | One hung agent turn, which is cancelled and fenced |
+| `AGENT_TIMEOUT_S` | 7200 s | One hung agent turn, which is cancelled and fenced |
 | `AGENT_TERMINAL_IDLE_TTL_SECONDS` | 30 min | A terminal whose client and process have gone quiet; in a retained chat, the earlier of this and the chat clock applies |
 | `AGENT_TERMINAL_HARD_TTL_SECONDS` | 8 h | Any one terminal, however busy |
 | `AGENT_RESIDENCY_TTL_S` | 1800 s | A member's ownership of its live process; losing it restarts the member and ends an unfinished activation as LOST |
@@ -2670,10 +2688,11 @@ separately. See [sandbox settings](configuration.md#sandbox-settings-from-the-ad
 
 #### Resume, Fork, and pull requests
 
-All five agents are claimable only after image, runtime and helper attestation.
+Every agent is claimable only after image, runtime and helper attestation.
 A follow-up sends only the new prompt to the resident process, and recovery
-resumes the pinned native session in a new process. Fork is immediate inside the
-same container, from any settled turn with a persisted native ordinal, and Edit &
+resumes the pinned native session in a new process. Fork, which
+Grok Build, Muse Code and Antigravity do not have, is immediate inside the same
+container, from any settled turn with a persisted native ordinal, and Edit &
 rewind forks from the nearest earlier such boundary with the replacement text in
 the composer. The UI shows context as `NEW`, `LIVE`, `RESTORED` or `LOST`.
 
@@ -2815,14 +2834,30 @@ the [upgrade notes](upgrade-notes.md) say a migration needs stopped writers,
 apply it as follows.
 
 The runner holds no database connection (its heartbeats are HTTP calls to the
-control plane), so stopping the control plane, the MCP relay and the web tier
-leaves the database with no writer. The `psql` commands below run in the bundled
-Postgres container against its `POSTGRES_DB`, the database `AGENT_POSTGRES_DB`
-names, which must be the one `AGENT_DATABASE_URL` uses
+control plane), so stopping the control plane, the MCP, model and GitHub relays
+and the web tier leaves the database with no writer. The `psql` commands below run
+in the bundled Postgres container against its `POSTGRES_DB`, the database
+`AGENT_POSTGRES_DB` names, which must be the one `AGENT_DATABASE_URL` uses
 ([database settings](../../ENVIRONMENT.md#database)).
 
-1. Drain the hosts, keep the generated `cloudagent-undrain-*.sql`, and wait for
-   both counts to reach zero; neither can settle once the writers stop:
+1. Drain each online host with
+   [`host_fence`](deployment-reliability.md#reaching-the-fence-without-a-credential):
+
+   ```bash
+   docker exec cloudagent-control-plane-1 \
+     python -m cloud_agent.deployment.host_fence snapshot
+   docker exec -i cloudagent-control-plane-1 \
+     python -m cloud_agent.deployment.host_fence drain <host> < acquire.json
+   ```
+
+   `acquire.json` holds the host's `drain_fence_token` (or `null`) and
+   `drain_fence_epoch` from the snapshot as `expected_fence_token` and
+   `expected_fence_epoch`, and a new UUID as `fence_token`. Keep each host's
+   `fence_token` for step 4. The command is refused for a host an operator already
+   drained: leave it as it is, and leave it out of step 4.
+
+   Then wait for both counts to reach zero; neither can settle once the writers
+   stop:
 
    ```bash
    docker exec -i cloudagent-postgres-1 sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
@@ -2838,8 +2873,11 @@ names, which must be the one `AGENT_DATABASE_URL` uses
 2. Stop the writers:
 
    ```bash
-   docker stop cloudagent-control-plane-1 cloudagent-mcp-relay-1 cloudagent-web-1
+   docker stop cloudagent-control-plane-1 cloudagent-mcp-relay-1 \
+     cloudagent-model-relay-1 cloudagent-web-1
    ```
+
+   With the `github-relay` profile, stop `cloudagent-github-relay-1` too.
 
 3. From the deploy root, with the target commit checked out, build and run the
    target's `migrate` image while nothing writes:
@@ -2852,12 +2890,16 @@ names, which must be the one `AGENT_DATABASE_URL` uses
      run --rm --no-deps migrate
    ```
 
-4. Undrain the hosts recorded in step 1, then deploy the target commit as usual.
-   Its migration is now a no-op, and readiness can see a host that may claim:
+4. Undrain each host drained in step 1, then deploy the target commit as usual.
+   `release.json` holds that host's `fence_token` alone. The control plane is
+   stopped, so the command runs in a one-off container of the image step 3 built.
+   The deployment's migration is now a no-op, and readiness can see a host that
+   may claim:
 
    ```bash
-   docker exec -i cloudagent-postgres-1 sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' \
-     < cloudagent-undrain-$(date +%F).sql
+   docker compose -p cloudagent --env-file .env -f deploy/control-plane/docker-compose.yml \
+     run --rm --no-deps -T control-plane \
+     python -m cloud_agent.deployment.host_fence undrain <host> < release.json
    deploy/control-plane/deploy.sh "${AGENT_DEPLOYMENT_SHA}"
    ```
 
@@ -3019,7 +3061,7 @@ placement is enforced when a runner claims a job:
   The admin page warns when the selected host has not polled recently, but the
   signals that count are its heartbeat and its sandbox manager probe.
 
-A second machine needs more than this switch: it needs the two tunnels described
+A second machine needs more than this switch: it needs the tunnels described
 next and everything in
 [§0 above](#0-the-sandbox-network-needs-its-host-rules-a-resolver-and-its-relay).
 Preflight refuses on that machine at startup, rather than failing jobs at their
@@ -3060,8 +3102,9 @@ deploy/host/sandbox_host.sh down
 ```
 
 `deploy/host/docker-compose.sandbox.yml` holds the runner, the sandbox manager
-and its archive relay ([Archive requests](#archive-requests)), the two tunnels
-and two networks: the stack's own network and the route-less relay network.
+and its archive relay ([Archive requests](#archive-requests)), the tunnels
+(MCP, control plane, model, and GitHub with the `github-relay` profile) and two
+networks: the stack's own network and the route-less relay network.
 
 | Variable | Notes |
 | --- | --- |
@@ -3809,7 +3852,7 @@ model with the connection's saved key, as saving the connection does. It uses
 one of the owner's hourly checks, and the provider may bill the few requests.
 Nothing is added, and no model runs, until the owner clicks. In the new-task
 composer, a dot on the run settings chip says that some of these models are
-new, and its panel lists them above the models, each with an **Add** and the
+new, and its panel lists them under the models, each with an **Add** and the
 same note on what adding costs, with a link to **Settings → Models**, where
 they are marked **New** until the owner has seen them in the panel.
 
@@ -4469,8 +4512,7 @@ own or administer. Every active member sees them there and in the new-task
 picker, marked with the team's name, and can view, test, copy and choose them.
 Only the owner and admins can edit, restore, remove, rebuild or delete snapshots
 (anyone else gets 403), and creating, editing and removing a team environment is
-recorded in the team's audit log. See
-[Teams](../agents/specs/2026-10-15-team-shared-workspace-design.zh-CN.md) §6.
+recorded in the team's audit log.
 
 - **Each member's own container.** A team environment is shared configuration,
   not a shared workspace. A member's task runs in that member's own container,
@@ -4493,6 +4535,7 @@ recorded in the team's audit log. See
   member can still close a terminal they had open, and its shell keeps what it
   already read until then. Rejoining does not revive old conversations, and a repository default
   naming a team environment the member can no longer use is cleared at their
-  next task.
+  next task, or when they create an environment of their own there, which then
+  becomes the default.
 - **Removal.** Removing a team environment clears every member's default that
   names it; conversations already bound keep their fixed configuration.

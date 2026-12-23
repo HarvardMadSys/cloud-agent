@@ -2,7 +2,7 @@ import { type Page, type Route } from '@playwright/test';
 import { chatOnly, connectionList, connectionView, refusedStatus } from './modelConnectionFixtures';
 import { playbackRate, settled } from './motion';
 import { expect, test } from './network-change';
-import { taskHeader } from './fixture';
+import { readNothingAhead, taskHeader } from './fixture';
 
 // How the pages around a task answer: Copy's check, where toasts stand and
 // how long they stay, what a load that is slow or fast draws meanwhile, and
@@ -184,6 +184,7 @@ test('a task that is slow to open shows its outline after a moment, then fades i
   page,
 }) => {
   let answer = () => {};
+  await readNothingAhead(page);
   await slowTask(page, new Promise<void>((resolve) => (answer = resolve)));
   await page.clock.install();
   await openMessage(page);
@@ -193,7 +194,7 @@ test('a task that is slow to open shows its outline after a moment, then fades i
   await page.locator('#agents-sidebar').getByRole('link', { name: 'Other conversation' }).click();
   // Its place is kept unseen, then it is drawn.
   await expect.poll(outline).toMatchObject({ seen: false, over: false });
-  await page.clock.runFor(140);
+  await page.clock.runFor(290);
   expect(await outline()).toMatchObject({ seen: false, over: false });
   await page.clock.runFor(20);
   await expect.poll(outline).toMatchObject({ seen: true, over: false });
@@ -218,12 +219,13 @@ test('a task that is slow to open shows its outline after a moment, then fades i
 });
 
 test('leaving a task as it opens takes its outline along', async ({ page }) => {
+  await readNothingAhead(page);
   await openMessage(page);
   await slowTask(page, 2000);
   const sidebar = page.locator('#agents-sidebar');
   await sidebar.getByRole('link', { name: 'Other conversation' }).click();
   await expect(page.locator('[data-task-opening]')).toBeVisible();
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(400);
   await page.getByRole('link', { name: 'New task' }).first().click();
   await expect(page.locator('#new-task-prompt')).toBeVisible();
   await expect(page.locator('#agents-workspace section[data-exit-ghost]')).toHaveCount(0);

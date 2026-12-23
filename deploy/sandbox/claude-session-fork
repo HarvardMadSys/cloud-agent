@@ -94,6 +94,18 @@ def _is_main_entry(entry: dict[str, Any]) -> bool:
     return not entry.get("isSidechain") and not entry.get("isMeta") and not entry.get("teamName")
 
 
+def _is_task_notification(entry: dict[str, Any], content: object) -> bool:
+    """Whether Claude wrote this user record to say that a background task ended.
+
+    Claude 2.1.300 and later mark it with an ``origin``. Earlier versions leave only the text,
+    which Claude writes as a bare string and the platform's own prompts as a list of blocks.
+    """
+    origin = entry.get("origin")
+    if isinstance(origin, dict):
+        return origin.get("kind") == "task-notification"
+    return isinstance(content, str) and content.lstrip().startswith("<task-notification>")
+
+
 def _is_platform_user(entry: dict[str, Any]) -> bool:
     if entry.get("type") != "user" or not _is_main_entry(entry):
         return False
@@ -103,6 +115,8 @@ def _is_platform_user(entry: dict[str, Any]) -> bool:
     if not isinstance(message, dict) or message.get("role") != "user":
         return False
     content = message.get("content")
+    if _is_task_notification(entry, content):
+        return False
     # Claude writes tool results as user-role records. They are continuations of
     # the same platform prompt, not a second native turn.
     if isinstance(content, list) and any(

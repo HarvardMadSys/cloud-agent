@@ -10,7 +10,7 @@ import type { ReactNode, RefObject } from 'react';
 import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
 import type { ContextPointApi, LatestContextApi } from '@/lib/api/agents';
-import { relativeTime } from '@/components/features/settings/usagePresent';
+import { relativeTime } from '@/components/features/usage/usagePresent';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import { useLoadWhen } from '@/lib/onDemand';
@@ -31,21 +31,24 @@ interface Coverage {
   exceeds: boolean;
 }
 
-/** The bar's geometry: the ledger's parts on the observed size, or on a larger estimate. */
+/**
+ * The bar's geometry: the ledger's parts on the observed size, or on their own estimate when that
+ * is larger or no size was reported.
+ */
 export function coverageOf(
   parts: { key: string; tokens: number }[],
-  observed: number,
+  observed: number | null,
 ): Coverage | null {
   const estimate = parts.reduce((sum, part) => sum + Math.max(0, part.tokens), 0);
   if (estimate <= 0) return null;
-  const scale = Math.max(estimate, observed);
+  const scale = Math.max(estimate, observed ?? 0);
   return {
     parts: parts
       .filter((part) => part.tokens > 0)
       .map((part) => ({ ...part, widthPct: (part.tokens / scale) * 100 })),
     estimate,
-    uncoveredPct: estimate < observed ? ((observed - estimate) / observed) * 100 : 0,
-    exceeds: estimate > observed,
+    uncoveredPct: ((scale - estimate) / scale) * 100,
+    exceeds: observed !== null && estimate > observed,
   };
 }
 
@@ -73,7 +76,7 @@ function readingOf(
 ): Reading {
   const own = latest?.point.index === point.index ? latest : null;
   const window = point.context_window && point.context_window > 0 ? point.context_window : null;
-  const share = window && own && !own.compacted_after ? point.prompt_tokens / window : 0;
+  const share = window && own && !own.compacted_after ? (point.prompt_tokens ?? 0) / window : 0;
   // Null when the request has no stored event to read it at.
   const read = point.event_id === null ? null : composition.value;
   const ledger = read ? requestLedger(read) : null;
@@ -90,16 +93,17 @@ function readingOf(
 }
 
 function windowNotes(reading: Reading, t: Translator): CardNote[] {
-  const { latest, window, nearFull, ledger, coverage, partsOf } = reading;
+  const { point, latest, window, nearFull, ledger, coverage, partsOf } = reading;
   const notes: CardNote[] = [
     { text: t('dashboard.window.observedNote') },
     { text: t('context.liveDetail') },
   ];
-  if (!window) notes.push({ text: t('dashboard.window.noWindow') });
+  if (point.prompt_tokens === null) notes.push({ text: t('dashboard.window.noSize') });
+  else if (!window) notes.push({ text: t('dashboard.window.noWindow') });
   if (coverage) {
     notes.push({
       term: t('dashboard.window.parts'),
-      text: t(coverage.exceeds ? 'dashboard.window.exceeds' : 'dashboard.window.estimate', {
+      text: t(partsKey(coverage, partsOf), {
         estimate: formatTokens(coverage.estimate),
         observed: formatTokens(partsOf.prompt_tokens),
       }),
@@ -117,6 +121,11 @@ function windowNotes(reading: Reading, t: Translator): CardNote[] {
     notes.push({ term: t('dashboard.window.nextLead'), text: t('dashboard.window.next') });
   }
   return notes;
+}
+
+function partsKey(coverage: Coverage, partsOf: ContextPointApi): TranslationKey {
+  if (partsOf.prompt_tokens === null) return 'dashboard.window.estimateAlone';
+  return coverage.exceeds ? 'dashboard.window.exceeds' : 'dashboard.window.estimate';
 }
 
 function uncoveredKey(ledger: RequestLedger | null): TranslationKey {
@@ -195,9 +204,23 @@ export function WindowCard({
   );
 }
 
-function Observed({ observed, window }: { observed: number; window: number | null }) {
+function Observed({ observed, window }: { observed: number | null; window: number | null }) {
   const { t } = useLocale();
   const unit = t('dashboard.window.tokens');
+  if (observed === null) {
+    return (
+      <p className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <span className="text-base font-semibold leading-10 text-foreground">
+          {t('context.sizeNotReported')}
+        </span>
+        <span className="text-[12px] tabular-nums text-muted">
+          {window
+            ? t('context.reportedWindow', { window: formatTokens(window) })
+            : t('contextInsights.windowNotReported')}
+        </span>
+      </p>
+    );
+  }
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3">
       <p className="tabular-nums text-foreground" title={t('dashboard.window.observedNote')}>

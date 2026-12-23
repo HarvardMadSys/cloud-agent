@@ -60,9 +60,9 @@ def _bound(*variables: EnvironmentVariable) -> BoundEnvironment:
     return BoundEnvironment(binding_id="binding", variables=list(variables))
 
 
-@pytest.mark.parametrize("name", sorted(INFERENCE_NAMES))
-def test_an_owner_may_set_an_inference_credential(name):
-    assert validate_name(name) == name
+def test_an_owner_may_set_an_inference_credential():
+    for name in INFERENCE_NAMES:
+        assert validate_name(name) == name
 
 
 @pytest.mark.parametrize("name", ["ANTHROPIC_MODEL", "CODEX_API_KEY"])

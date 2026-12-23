@@ -196,7 +196,12 @@ class FakeCloud:
 
 
 class FakeNodes:
-    """SSH effects: deployment enrolls the Host the way a real runner would."""
+    """SSH effects: deployment enrolls the Host the way a real runner would.
+
+    As on a real node, a stop ends Docker itself: until a deployment, a wipe or
+    :meth:`start_docker` starts it again, nothing there can be stopped or listed. A test that adds
+    a node to ``holding`` puts stopped sandboxes on it, which every copy takes along.
+    """
 
     def __init__(self, hosts) -> None:
         self.hosts = hosts
@@ -204,6 +209,13 @@ class FakeNodes:
         self.fail_final_copy = False
         self.fail_start_on: set[str] = set()
         self.stopped: set[str] = set()
+        #: Nodes whose Docker does not run, and nodes that hold stopped sandboxes.
+        self.docker_stopped: set[str] = set()
+        self.holding: set[str] = set()
+
+    def start_docker(self, name: str) -> None:
+        """An administrator starts Docker, which starts none of the containers it was stopped with."""
+        self.docker_stopped.discard(name)
 
     async def deploy(self, node, profile, intent, token, *, prerequisites=None, reenroll=False):
         self.calls.append(("deploy-reenroll" if reenroll else "deploy", node.display_name))
@@ -222,6 +234,7 @@ class FakeNodes:
         )
         await self.hosts.record_host_heartbeat(host=intent.host)
         self.stopped.discard(node.display_name)
+        self.docker_stopped.discard(node.display_name)
         return BootstrapResult(ready=True, host=intent.host, deployment_sha=profile.deployment_sha)
 
     async def readiness(self, node, profile, intent):
@@ -233,10 +246,19 @@ class FakeNodes:
 
     async def inventory(self, node, profile, intent, recorded=None):
         self.calls.append(("inventory", node.display_name))
+        assert node.display_name not in self.docker_stopped
+        if node.display_name in self.holding:
+            return HostInventory(
+                complete=True,
+                retained_containers=1,
+                blocked_reasons=("retained_containers_present",),
+            )
         return HostInventory(complete=True)
 
     async def quiesce(self, node, profile, intent):
         self.calls.append(("quiesce", node.display_name))
+        if node.display_name in self.docker_stopped:
+            raise ProviderError("host_quiesce_failed", "Docker does not answer", retryable=True)
         return 0
 
     async def stage(self, node, profile, intent):
@@ -247,6 +269,7 @@ class FakeNodes:
     async def stop(self, node, profile, intent):
         self.calls.append(("stop", node.display_name))
         self.stopped.add(node.display_name)
+        self.docker_stopped.add(node.display_name)
 
     async def transfer(self, source, target, profile, intent, *, final, first=False):
         kind = "final" if final else ("first" if first else "again")
@@ -254,13 +277,20 @@ class FakeNodes:
         if final and self.fail_final_copy:
             self.fail_final_copy = False
             raise ProviderError("transfer_failed", "copy broke", retryable=True)
+        # The target's Docker is stopped for the copy, and a deployment starts it.
+        self.docker_stopped.add(target.display_name)
+        if source.display_name in self.holding:
+            self.holding.add(target.display_name)
         return TransferResult(bytes_transferred=1024, seconds=1.5, streams=6)
 
     async def revoke_transfer(self, source, target):
-        self.calls.append(("revoke", f"{source.display_name}->{target.display_name}"))
+        origin, end = (node.display_name if node else "gone" for node in (source, target))
+        self.calls.append(("revoke", f"{origin}->{end}"))
 
     async def wipe(self, node, profile, intent):
         self.calls.append(("wipe", node.display_name))
+        self.holding.discard(node.display_name)
+        self.docker_stopped.discard(node.display_name)
 
 
 async def rig(store, hosts, monkeypatch):

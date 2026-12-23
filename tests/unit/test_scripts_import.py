@@ -13,11 +13,14 @@ from __future__ import annotations
 import importlib
 from pathlib import Path
 
-import pytest
-
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
 
 
-@pytest.mark.parametrize("name", sorted(path.stem for path in SCRIPTS.glob("*.py")))
-def test_the_script_imports(name: str) -> None:
-    importlib.import_module(f"scripts.{name}")
+def test_every_script_imports() -> None:
+    broken = {}
+    for path in sorted(SCRIPTS.glob("*.py")):
+        try:
+            importlib.import_module(f"scripts.{path.stem}")
+        except Exception as error:  # name every broken script, not the first
+            broken[path.name] = repr(error)
+    assert not broken

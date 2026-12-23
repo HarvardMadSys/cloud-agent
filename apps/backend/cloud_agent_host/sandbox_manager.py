@@ -80,7 +80,7 @@ logger = get_logger(__name__)
 
 _DEFAULT_SETTINGS = default_values(SANDBOX_MANAGER_SETTING_KEYS)
 #: Clocks whose local value may be any positive number of seconds, also one an admin could not
-#: set: a local stack idles its sandboxes after seconds.
+#: set. It applies only until the runner pushes the host's saved settings.
 _LOCAL_CLOCKS = frozenset({"terminal_idle_ttl_s", "terminal_hard_ttl_s", "chat_idle_timeout_s"})
 #: A local value of these that is out of bounds stops the sandbox manager instead of falling back.
 _CHECKED_LOCAL_COUNTS = frozenset({"terminal_max_sessions"})
@@ -88,6 +88,11 @@ _CHECKED_LOCAL_COUNTS = frozenset({"terminal_max_sessions"})
 #: lifecycle calls. One past either limit is refused: queued, it would outlast its caller.
 MAX_WORKSPACE_COMMANDS = 16
 MAX_WORKSPACE_COMMANDS_PER_WORKSPACE = 4
+#: Environment preparations at once. Their threads only wait for execs, so this is well above the
+#: turns a host runs; one past it queues.
+MAX_ENVIRONMENT_PREPARATIONS = 64
+#: Requested group stops at once. The host has one capture slot for the final archives they store.
+MAX_REQUESTED_STOPS = 8
 
 
 def _local_value(definition: HostSetting, raw: str) -> float | None:
@@ -193,13 +198,13 @@ def _lifespan(
     """Start the app's dependencies in order, and stop them in reverse."""
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         sandbox.preflight()
         expected_docker_root = (os.environ.get("AGENT_RETAINED_DOCKER_DATA_ROOT") or "").strip()
         if expected_docker_root:
             if context.retained_manager is None:
                 raise ValueError("retained DockerRootDir validation requires a container backend")
-            app.state.retained_docker_data_root = context.retained_manager.require_docker_data_root(
+            context.retained_docker_data_root = context.retained_manager.require_docker_data_root(
                 expected_docker_root
             )
         archive_controller = context.archive_controller
@@ -223,11 +228,10 @@ def _lifespan(
             )
             resource_collector.start()
             context.incidents.start()
-            app.state.sandbox_resource_collector = resource_collector
+            context.resource_collector = resource_collector
             yield
         finally:
             await _shut_down(
-                app,
                 context,
                 archive_started=archive_started,
                 terminals_started=terminals_started,
@@ -238,7 +242,6 @@ def _lifespan(
 
 
 async def _shut_down(
-    app: FastAPI,
     context: ManagerContext,
     *,
     archive_started: bool,
@@ -269,7 +272,9 @@ async def _shut_down(
     await context.endpoint_calls.seal_and_wait()
     cleanup("command_pool", lambda: context.command_pool.shutdown(wait=False))
     cleanup("archive_pool", lambda: context.archive_pool.shutdown(wait=False))
-    app.state.sandbox_resource_collector = None
+    cleanup("preparation_pool", lambda: context.preparation_pool.shutdown(wait=False))
+    cleanup("stop_pool", lambda: context.stop_pool.shutdown(wait=False))
+    context.resource_collector = None
     if resource_collector is not None:
         cleanup("resource_collector", resource_collector.close)
     cleanup("incidents", context.incidents.close)
@@ -348,9 +353,18 @@ def create_app(
         ),
         # Sized as the loop's default executor is.
         archive_pool=ThreadPoolExecutor(thread_name_prefix="sandbox-archive"),
+        preparation_pool=ThreadPoolExecutor(
+            max_workers=MAX_ENVIRONMENT_PREPARATIONS,
+            thread_name_prefix="environment-preparation",
+        ),
+        stop_pool=ThreadPoolExecutor(
+            max_workers=MAX_REQUESTED_STOPS, thread_name_prefix="sandbox-stop"
+        ),
         environment_preparation=EnvironmentPreparation(),
         settings=ManagerSettings(local_settings),
         incidents=incidents,
+        checkpoint_store=checkpoint_store,
+        deletion_backup=SandboxDeletionBackupService(shared_supervisor),
     )
     # Every route checks the token first, so one added later fails closed. Schema and docs
     # routes would be served outside that dependency.
@@ -363,10 +377,8 @@ def create_app(
         dependencies=[Depends(authenticator(expected_token))],
     )
     install_error_handlers(app)
-    app.state.terminal_manager = terminals
-    app.state.sandbox_checkpoint_store = checkpoint_store
-    app.state.sandbox_deletion_archive_service = SandboxDeletionBackupService(shared_supervisor)
-    app.state.sandbox_resource_collector = None
+    # The routers' one registry, here for tests and diagnostics to reach.
+    app.state.context = context
     applied_settings = context.settings.applied
     terminals.configure(
         idle_ttl_s=idle_ttl_s,
@@ -382,10 +394,10 @@ def create_app(
         )
     for routes in (
         IncidentRoutes(context),
-        SettingsRoutes(context, app.state),
-        SharedSessionRoutes(context, app.state),
+        SettingsRoutes(context),
+        SharedSessionRoutes(context),
         SnapshotRoutes(context),
-        ArchiveRoutes(context, app.state),
+        ArchiveRoutes(context),
         TurnRoutes(context),
         WorkspaceRoutes(context),
         TerminalRoutes(context),

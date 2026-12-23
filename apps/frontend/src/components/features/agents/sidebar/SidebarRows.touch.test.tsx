@@ -220,16 +220,6 @@ describe('row actions on a touch screen and in the narrow drawer', () => {
 describe('row actions with a mouse on a wide screen', () => {
   beforeEach(() => compactScreen(false));
 
-  it('put Pin and Archive in More’s menu too, before permanent deletion', () => {
-    const props = actions();
-    render(<TaskRow row={ROW} {...props} />);
-    fireEvent.click(more());
-    expect(items()).toEqual(['Pin task', 'Archive task', 'Permanently delete…']);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Archive task' }));
-    expect(props.onArchive).toHaveBeenCalledWith(ROW.key, JOB.id, JOB.title);
-    expect(more()).toHaveFocus();
-  });
-
   it('leave a held or right-clicked mouse to the browser', () => {
     vi.useFakeTimers();
     render(<TaskRow row={ROW} {...actions()} />);

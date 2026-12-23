@@ -32,7 +32,16 @@ export interface ShownTasks {
   get: (jobId: string) => ShownTask | undefined;
   /** `jobId` is a turn of `threadId`: it may have started since the conversation was left. */
   addTurn: (threadId: string, jobId: string) => void;
-  keep: (task: ShownTask) => void;
+  /**
+   * Keeps the task of a page being left. `unread`: the page had not read the task again, so a copy
+   * kept since it opened stays, unless `task` shows the end of a turn that runs there.
+   */
+  keep: (task: ShownTask, options?: { unread?: boolean }) => void;
+  /**
+   * Keeps a task read before it was opened: in place of the conversation's earlier copy, or as the
+   * first to go, so that it takes no room from the tasks the reader left.
+   */
+  keepAhead: (task: ShownTask) => void;
   /** The turns last shown, newest first. */
   recent: (limit: number) => string[];
   /** The conversation changed: a deleted one is not kept again. */
@@ -44,7 +53,8 @@ export interface ShownTasks {
   clear: () => void;
 }
 
-export const SHOWN_TASKS_MAX = 8;
+/** Those read ahead (`TASKS_AHEAD_MAX`), and a few the reader went back to from further down. */
+export const SHOWN_TASKS_MAX = 20;
 /** What the kept tasks may hold together, in characters of their JSON values. */
 export const SHOWN_TASKS_MAX_SIZE = 24_000_000;
 
@@ -56,6 +66,10 @@ function sizeOf(value: unknown): number {
   for (const key in value) size += sizeOf((value as Record<string, unknown>)[key]);
   return size;
 }
+
+/** Whether `task` shows the end of a turn that `earlier` has still running. */
+const endedSince = (earlier: ShownTask, task: ShownTask) =>
+  task.ended && !earlier.ended && task.job.id === earlier.job.id;
 
 interface Kept {
   task: ShownTask;
@@ -87,6 +101,19 @@ export function createShownTasks(): ShownTasks {
     }
   }
 
+  /** What to keep of `task`, or null when its conversation is gone, moved or too long to keep. */
+  function entryOf(task: ShownTask): Kept | null {
+    const { job, thread, events, prompts, gitMetadata } = task;
+    const turns = new Set([job.id, ...thread.jobs.map((turn) => turn.id)]);
+    if (deleted.has(job.thread_id) || [...deleted].some((jobId) => turns.has(jobId))) return null;
+    // It was read before the conversation was archived, or restored.
+    const moved = archived.get(job.thread_id) ?? Boolean(job.archived_at);
+    if (moved !== Boolean(job.archived_at)) return null;
+    const size = sizeOf([job, thread, events, ...prompts, gitMetadata]);
+    // One transcript too long to keep does not push out the others.
+    return size > SHOWN_TASKS_MAX_SIZE ? null : { task, size, turns };
+  }
+
   function forget(jobId: string): void {
     for (const [threadId, { turns }] of kept) if (turns.has(jobId)) kept.delete(threadId);
   }
@@ -96,20 +123,24 @@ export function createShownTasks(): ShownTasks {
     addTurn: (threadId, jobId) => {
       kept.get(threadId)?.turns.add(jobId);
     },
-    keep: (task) => {
+    keep: (task, { unread = false } = {}) => {
       const { thread_id: threadId } = task.job;
+      const earlier = kept.get(threadId);
       kept.delete(threadId);
-      const { job, thread, events, prompts, gitMetadata } = task;
-      const turns = new Set([job.id, ...thread.jobs.map((turn) => turn.id)]);
-      if (deleted.has(threadId) || [...deleted].some((jobId) => turns.has(jobId))) return;
-      // The page was left before it had read that the conversation was archived, or restored.
-      const moved = archived.get(threadId) ?? Boolean(job.archived_at);
+      const entry = unread && earlier && !endedSince(earlier.task, task) ? earlier : entryOf(task);
       archived.delete(threadId);
-      if (moved !== Boolean(job.archived_at)) return;
-      const size = sizeOf([job, thread, events, ...prompts, gitMetadata]);
-      // One transcript too long to keep does not push out the others.
-      if (size > SHOWN_TASKS_MAX_SIZE) return;
-      kept.set(threadId, { task, size, turns });
+      if (!entry) return;
+      kept.set(threadId, entry);
+      fit();
+    },
+    keepAhead: (task) => {
+      const { thread_id: threadId } = task.job;
+      const entry = entryOf(task);
+      const others = [...kept].filter(([held]) => held !== threadId);
+      const at = Math.max(0, [...kept.keys()].indexOf(threadId));
+      if (entry) others.splice(at, 0, [threadId, entry]);
+      kept.clear();
+      for (const [held, value] of others) kept.set(held, value);
       fit();
     },
     recent: (limit) =>

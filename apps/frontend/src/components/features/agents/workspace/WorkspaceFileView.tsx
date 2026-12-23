@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { useT } from '@/components/providers';
+import { useLocale, useT } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentJobFileApi, AgentJobFileStatus } from '@/lib/api/agents';
 import { highlightCode, TOKEN_CLASS, type CodeToken } from '@/lib/codeHighlight';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 
 import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
 import { WorkspaceMarkdown } from './WorkspaceMarkdown';
@@ -23,7 +24,9 @@ export function statusClass(status?: AgentJobFileStatus | null): string {
 function formatFileSize(size?: number | null): string {
   if (size === undefined || size === null) return '';
   if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  const kilobytes = (size / 1024).toFixed(1);
+  // By the rounded value, or a size just under a megabyte reads "1024.0 KB".
+  if (Number(kilobytes) < 1024) return `${kilobytes} KB`;
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
@@ -47,10 +50,12 @@ function firstLines(text: string, limit: number): { text: string; cut: boolean }
 }
 
 function PreviewLimit() {
-  const t = useT();
+  const { locale, t } = useLocale();
   return (
     <p className="px-4 py-3 text-[12px] text-secondary">
-      {t('workspaceFiles.previewLimited', { count: MAX_PREVIEW_LINES.toLocaleString() })}
+      {t('workspaceFiles.previewLimited', {
+        count: MAX_PREVIEW_LINES.toLocaleString(LOCALE_HTML_LANG[locale]),
+      })}
     </p>
   );
 }

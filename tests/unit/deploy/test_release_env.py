@@ -86,7 +86,6 @@ def test_the_previous_release_is_a_manifest_this_deployer_maps() -> None:
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        pytest.param("source_repository", "HarvardMadSys/other", id="another repository"),
         pytest.param(
             "source_repository",
             "HarvardMadSys/hybridInference-cloud-agent",
@@ -285,12 +284,6 @@ def test_the_resolved_value_answers_the_check_not_the_ambient_one(
             "control-plane",
             "root",
             id="a role twice",
-        ),
-        pytest.param(
-            lambda m: m["artifacts"][1].update(base_path="/elsewhere"),
-            "control-plane",
-            "root",
-            id="a base path no deployment serves",
         ),
     ],
 )

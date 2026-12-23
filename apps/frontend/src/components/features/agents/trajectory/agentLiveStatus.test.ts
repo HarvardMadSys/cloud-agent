@@ -82,7 +82,7 @@ describe('live agent status', () => {
       ]);
     });
 
-    it.each(['codex', 'pi', 'opencode', 'kilo', 'grok', 'muse', 'antigravity'])(
+    it.each(['codex', 'opencode'])(
       'starts %s until the handover, which its handshake precedes',
       (runtime) => {
         expect(
@@ -285,7 +285,7 @@ describe('live agent status', () => {
     ).toBeUndefined();
   });
 
-  it.each(['result', 'workspace_finalizing', 'shared_workspace_settled'])(
+  it.each(['result', 'shared_workspace_settled'])(
     'clears pending activity at %s before the job row catches up',
     (phase) => {
       expect(
@@ -334,7 +334,30 @@ describe('live agent status', () => {
         }),
       ]),
     ).toEqual(['agent']);
-    expect(stages([event(1, 'lifecycle', { phase: 'workspace_finalizing' })])).toEqual(['settled']);
+    expect(stages([event(1, 'lifecycle', { phase: 'shared_workspace_settled' })])).toEqual([
+      'settled',
+    ]);
+  });
+
+  it('stays at work past a result that did not end the turn', () => {
+    const reader = liveStatusReader(job)!;
+    const read = (record: AgentJobEventApi) => {
+      reader.read(record);
+      return [reader.stage(), reader.status()?.note];
+    };
+    read(event(1, 'message', { text: 'started' }));
+    // Claude Code answered while a subagent of its own still runs in the background.
+    expect(read(event(2, 'lifecycle', { phase: 'result', settles_turn: false }))).toEqual([
+      'agent',
+      'Waiting for LLM response',
+    ]);
+    const subagentCall = { id: 'a', parent_tool_use_id: 'toolu_agent' };
+    expect(read(event(3, 'tool_use', subagentCall))).toEqual(['agent', 'Running tool call']);
+    // A Codex subagent's own turn ended.
+    expect(
+      read(event(4, 'lifecycle', { phase: 'result', agent_thread_id: 'thread_child' })),
+    ).toEqual(['agent', 'Running tool call']);
+    expect(read(event(5, 'lifecycle', { phase: 'result' }))).toEqual(['settled', undefined]);
   });
 
   it('wires the live stage through the API adapter, and leaves it out once the turn ends', () => {

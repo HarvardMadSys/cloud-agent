@@ -6,25 +6,20 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Protocol
 
-from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.host import McpHost, SessionKey
 from cloud_agent.mcp.net_policy import policy_from_environment
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from cloud_agent.ports import CredentialQueries, McpConnectionRepository
+    from cloud_agent.ports import CredentialQueries
     from cloud_agent.ports.credential_queries import AttemptFence
-
-# The relay's own logger.
-logger = get_logger("cloud_agent.api.mcp_relay")
 
 
 class McpRuntimeStorage(Protocol):
-    """Capabilities needed to expire approvals and fence upstream sessions."""
+    """The capability needed to fence upstream sessions."""
 
     credential_queries: CredentialQueries
-    mcp: McpConnectionRepository
 
 
 def get_host() -> McpHost:
@@ -93,21 +88,10 @@ def _attempts(keys: Iterable[SessionKey]) -> set[AttemptFence]:
     return attempts
 
 
-async def maintain_host_sessions(store: McpRuntimeStorage, *, background: bool) -> None:
-    """Maintain this listener's upstream sessions, and with ``background`` every chat's approvals."""
+async def maintain_host_sessions(store: McpRuntimeStorage) -> None:
+    """Keep reaping this listener's upstream sessions."""
     while True:
         await asyncio.sleep(_HOST_MAINTENANCE_INTERVAL_S)
-        if background:
-            try:
-                async with asyncio.timeout(5.0):
-                    await store.mcp.expire_mcp_invocations()
-            except Exception:
-                logger.warning("agent_mcp_invocation_expiry_failed", exc_info=True)
-            try:
-                async with asyncio.timeout(5.0):
-                    await store.mcp.apply_pending_mcp_allow_rules()
-            except Exception:
-                logger.warning("agent_mcp_remembered_approval_failed", exc_info=True)
         await reap_host_sessions(store)
 
 

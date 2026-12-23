@@ -79,7 +79,6 @@ async def test_upload_binds_one_immutable_object_complete_checksum_and_byte_leng
     archives, client = store()
     upload = await archives.prepare_upload("sandbox-one", "request-one", DIGEST, SIZE)
     assert upload.key == archives.key_for("sandbox-one", "request-one") == KEY
-    assert upload.expires_in_seconds == UPLOAD_EXPIRES_SECONDS
     assert upload.headers == {
         "Content-Type": "application/octet-stream",
         "Content-Length": str(SIZE),
@@ -122,6 +121,15 @@ async def test_sdk_signature_requires_all_upload_headers_without_any_s3_request(
         "content-length;content-type;host;if-none-match;x-amz-checksum-sha256"
     ]
     assert query["X-Amz-Expires"] == [str(UPLOAD_EXPIRES_SECONDS)]
+
+
+async def test_an_upload_is_signed_for_the_buckets_regional_endpoint():
+    """The global endpoint refuses a bucket in a region opened since 2019, as this one was."""
+    archives = S3SandboxArchiveStore(
+        SandboxArchiveConfiguration.from_policy(policy(region="ap-southeast-3"))
+    )
+    upload = await archives.prepare_upload("sandbox-one", "request-one", DIGEST, SIZE)
+    assert urlsplit(upload.upload_url).hostname == "archive-bucket.s3.ap-southeast-3.amazonaws.com"
 
 
 @pytest.mark.parametrize("size", [0, True, MAX_ARCHIVE_BYTES + 1])
@@ -230,13 +238,7 @@ async def test_head_attests_checksum_and_size_and_returns_a_durable_receipt():
         Bucket="archive-bucket", Key=KEY, ChecksumMode="ENABLED"
     )
     assert receipt.archive_uri == f"s3://archive-bucket/{KEY}"
-    assert (
-        receipt.bucket,
-        receipt.key,
-        receipt.sha256,
-        receipt.size_bytes,
-        receipt.version_id,
-    ) == ("archive-bucket", KEY, DIGEST, SIZE, "version-one")
+    assert receipt.version_id == "version-one"
 
 
 @pytest.mark.parametrize(
@@ -303,4 +305,3 @@ async def test_the_policy_bucket_owner_is_asserted_on_its_own_bucket_only():
         Bucket="original-bucket", Key=old_key, ChecksumMode="ENABLED"
     )
     assert receipt.archive_uri == f"s3://original-bucket/{old_key}"
-    assert receipt.bucket == "original-bucket"

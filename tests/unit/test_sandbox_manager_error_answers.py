@@ -318,6 +318,20 @@ ROUTES = (
 )
 
 
+#: One route for each set of failures ``supervised`` translates, for what it does alike on
+#: every route, and each route that handles some of its failures in code of its own.
+_ROUTES_OF_EACH_KIND = (
+    *{route.translates: route for route in ROUTES if not route.keeps_workspace_status}.values(),
+    *(
+        route
+        for route in ROUTES
+        if route.keeps_workspace_status
+        or route.fails == "acquire"
+        or (route.method, route.path) == ("GET", f"{_WORKSPACE}/terminals")
+    ),
+)
+
+
 def _route_id(route: Route) -> str:
     return f"{route.method} {route.path} {route.fails}"
 
@@ -334,7 +348,7 @@ async def _answer(monkeypatch: pytest.MonkeyPatch, route: Route, error: Exceptio
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
         sandbox_archive_controller=archive,  # type: ignore[arg-type]
     )
-    failing = app.state.sandbox_deletion_archive_service if route.deletion_service else supervisor
+    failing = app.state.context.deletion_backup if route.deletion_service else supervisor
     path = route.path.format(thread_id="athr_source", workspace_id="athr_source")
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False),
@@ -391,7 +405,7 @@ async def test_only_the_routes_that_say_so_translate_a_refused_value_or_a_driver
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("route", ROUTES, ids=_route_id)
+@pytest.mark.parametrize("route", _ROUTES_OF_EACH_KIND, ids=_route_id)
 async def test_a_workspace_refusal_keeps_its_status_only_where_the_route_says_so(
     monkeypatch, route
 ):
@@ -402,7 +416,7 @@ async def test_a_workspace_refusal_keeps_its_status_only_where_the_route_says_so
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("route", ROUTES, ids=_route_id)
+@pytest.mark.parametrize("route", _ROUTES_OF_EACH_KIND, ids=_route_id)
 async def test_no_route_translates_an_answer_a_runtime_refusal_or_an_unknown_failure(
     monkeypatch, route
 ):

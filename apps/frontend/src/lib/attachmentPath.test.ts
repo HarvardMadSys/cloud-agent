@@ -6,39 +6,45 @@ import { formatBytes } from './attachmentLimits';
 const MAX = 512;
 
 describe('isSafeUploadPath', () => {
-  it.each(['a.txt', 'specs/api.md', 'a/b/c/d.png', '空格 和中文.md', 'dot.in.name.tar.gz'])(
-    'accepts the ordinary relative path %s',
-    (path) => {
-      expect(isSafeUploadPath(path, MAX)).toBe(true);
-    },
-  );
-
-  it.each([
-    '../escape.txt',
-    'a/../../escape.txt',
-    '/absolute.txt',
-    'C:/windows.txt',
-    'C:\\windows.txt',
-    '.git/config',
-    'a/.GIT/config',
-    'a//b.txt',
-    './relative.txt',
-    'back\\slash.txt',
-    '',
-    'a\nb.txt',
-    'a\rb.txt',
-    'tab\tname.txt',
-    '   ',
-  ])('refuses %s', (path) => {
-    expect(isSafeUploadPath(path, MAX)).toBe(false);
+  it('accepts ordinary relative paths', () => {
+    for (const path of [
+      'a.txt',
+      'specs/api.md',
+      'a/b/c/d.png',
+      '空格 和中文.md',
+      'dot.in.name.tar.gz',
+    ]) {
+      expect.soft(isSafeUploadPath(path, MAX), path).toBe(true);
+    }
   });
 
-  it.each([' report.csv ', 'notes.txt ', ' specs/api.md '])(
-    'accepts %s with its surrounding whitespace intact',
-    (path) => {
-      expect(isSafeUploadPath(path, MAX)).toBe(true);
-    },
-  );
+  it('refuses a path that is absolute, leaves its folder, names .git, or holds an odd character', () => {
+    for (const path of [
+      '../escape.txt',
+      'a/../../escape.txt',
+      '/absolute.txt',
+      'C:/windows.txt',
+      'C:\\windows.txt',
+      '.git/config',
+      'a/.GIT/config',
+      'a//b.txt',
+      './relative.txt',
+      'back\\slash.txt',
+      '',
+      'a\nb.txt',
+      'a\rb.txt',
+      'tab\tname.txt',
+      '   ',
+    ]) {
+      expect.soft(isSafeUploadPath(path, MAX), JSON.stringify(path)).toBe(false);
+    }
+  });
+
+  it('accepts surrounding whitespace, and leaves it', () => {
+    for (const path of [' report.csv ', 'notes.txt ', ' specs/api.md ']) {
+      expect.soft(isSafeUploadPath(path, MAX), path).toBe(true);
+    }
+  });
 
   it('refuses a path longer than the server will accept', () => {
     const longest = `${'a/'.repeat(MAX / 2 - 1)}bc`;
@@ -47,22 +53,24 @@ describe('isSafeUploadPath', () => {
     expect(isSafeUploadPath(`${longest}d`, MAX)).toBe(false);
   });
 
-  it.each(['a'.repeat(255), '文'.repeat(85), `docs/${'文'.repeat(85)}/${'b'.repeat(255)}`])(
-    'accepts names as long as the sandbox can write (%#)',
-    (path) => {
-      expect(isUploadNameTooLong(path)).toBe(false);
-      expect(isSafeUploadPath(path, MAX)).toBe(true);
-    },
-  );
+  it('accepts names as long as the sandbox can write', () => {
+    for (const path of [
+      'a'.repeat(255),
+      '文'.repeat(85),
+      `docs/${'文'.repeat(85)}/${'b'.repeat(255)}`,
+    ]) {
+      expect.soft(isUploadNameTooLong(path), path).toBe(false);
+      expect.soft(isSafeUploadPath(path, MAX), path).toBe(true);
+    }
+  });
 
   // Counted in bytes: macOS and Windows store the second and third, the sandbox does not.
-  it.each(['a'.repeat(256), `${'文'.repeat(86)}.pdf`, `${'文'.repeat(86)}/notes.md`])(
-    'refuses a file or folder name the sandbox cannot write (%#)',
-    (path) => {
-      expect(isUploadNameTooLong(path)).toBe(true);
-      expect(isSafeUploadPath(path, MAX)).toBe(false);
-    },
-  );
+  it('refuses a file or folder name the sandbox cannot write', () => {
+    for (const path of ['a'.repeat(256), `${'文'.repeat(86)}.pdf`, `${'文'.repeat(86)}/notes.md`]) {
+      expect.soft(isUploadNameTooLong(path), path).toBe(true);
+      expect.soft(isSafeUploadPath(path, MAX), path).toBe(false);
+    }
+  });
 });
 
 describe('uploadPathFor', () => {

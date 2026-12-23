@@ -44,6 +44,7 @@ export const environmentEn = {
   'environment.phase.update': 'Update',
   'environment.fromSnapshot': 'From saved installation',
   'environment.keptAfterRestore': 'Kept after restore',
+  'environment.nothingToRun': 'Nothing to run',
   'environment.snapshot.none': 'Not prebuilt',
   'environment.snapshot.ready': 'Prebuilt',
   'environment.snapshot.building': 'Prebuilding',

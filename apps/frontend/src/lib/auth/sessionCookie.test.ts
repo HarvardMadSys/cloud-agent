@@ -40,8 +40,15 @@ describe('sessionCookieHeader', () => {
     expect(sessionCookieHeader(values({ theme: 'dark' }), '/api')).toBeNull();
   });
 
-  it.each(['', 'a;b=c', 'a\nb', 'a b', 'é'])('presents nothing for a value like %j', (value) => {
-    expect(sessionCookieHeader(values({ [SESSION_COOKIE_NAMES[0]]: value }), '/api')).toBeNull();
+  it('presents nothing for a value no cookie can hold', () => {
+    for (const value of ['', 'a;b=c', 'a\nb', 'a b', 'é']) {
+      expect
+        .soft(
+          sessionCookieHeader(values({ [SESSION_COOKIE_NAMES[0]]: value }), '/api'),
+          JSON.stringify(value),
+        )
+        .toBeNull();
+    }
   });
 
   it('presents nothing where the browser API is on another origin', () => {

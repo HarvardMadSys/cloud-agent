@@ -76,7 +76,11 @@ class ComputeResourceRepository(Protocol):
         request_id: str,
         request_fingerprint: str,
     ) -> None:
-        """Atomically admit provisioned slots while keeping release inputs immutable."""
+        """Atomically admit provisioned slots while keeping release inputs immutable.
+
+        The saved setup request is marked completed in the same transaction, when it is
+        the one these slots belong to.
+        """
         ...
 
     async def sign_in_key(self) -> str | None:
@@ -484,6 +488,10 @@ class ComputeResourceRepository(Protocol):
         the old resource's deadline, and no local provider call is still running.
         Other mutations, especially retirement, still wait for confirmation.
 
+        Once an allocation's release is committed, only that release, its reads,
+        a discard and the cleanup of a move whose Host already runs on the
+        replacement are claimed.
+
         ``kinds`` limits what this worker claims, not what holds an operation
         back: an allocation's unsettled operation of any kind still does. Such a
         worker may take an operation before an older queued one of its allocation.
@@ -710,7 +718,8 @@ class ComputeResourceRepository(Protocol):
         executing or its outcome is unknown and it cannot be stopped safely.
         Naming ``refused_acquisition_id`` stops it only while that acquisition,
         locked and read in the same transaction, still shows a capacity refusal
-        that created nothing.
+        that created nothing. The move's ``last_copy``, if it names this node, is
+        dropped with it.
         """
         ...
 
@@ -739,6 +748,7 @@ class ComputeResourceRepository(Protocol):
         """Pause, or with no scope resume, claims on a Host while it changes machine.
 
         Keyed by the Host name: the hold moves with the Host between allocations.
+        Resuming also ends every enrollment token issued for the Host so far.
         """
         ...
 
@@ -783,14 +793,21 @@ class ComputeResourceRepository(Protocol):
         """Commit release after atomic dependency checks, or settle one already gone upstream."""
         ...
 
-    async def cancel_operation(self, operation_id: str) -> dict[str, Any]:
+    async def cancel_operation(
+        self, operation_id: str, *, acknowledged_reason: str | None = None
+    ) -> dict[str, Any]:
         """Cancel a safe pre-submit acquisition, retirement or rotation intent.
 
         A retirement can be cancelled until it stops its runners, and only its own
         restriction is removed. A rotation can be cancelled until the old node
         stops: its claim pause is lifted and its replacement node, if any, is
-        queued for release. A cancelled acquisition also queues a discard,
-        to free what the provider set aside for it.
+        queued for release. Once the old server has ended, a rotation can be
+        cancelled only after it stopped to say what its replacement holds. When
+        it stopped because that may be the last copy of the Host's files,
+        ``acknowledged_reason`` must be the code of that reason. Once the old
+        server is released as well, its replacement stays as a server of its
+        own. A cancelled acquisition also queues a discard, to free what the
+        provider set aside for it.
         """
         ...
 

@@ -8,8 +8,6 @@ from typing import Any
 import pytest
 from tests.servers.test_agent_jobs_api import (  # noqa: F401 -- autouse fixtures
     _api_key_secret,
-    _build_app,
-    _FakeOwners,
 )
 from tests.servers.test_model_connections_api import (  # noqa: F401 -- autouse fixtures
     _KEY,
@@ -300,9 +298,8 @@ def test_only_an_unfinished_check_keeps_the_earlier_outcome():
     assert rechecked_entry({}, fresh)["protocols"] == fresh["protocols"]
 
 
-@pytest.mark.parametrize(
-    "category",
-    [
+def test_a_check_that_could_not_finish_never_undoes_a_supported_api():
+    for category in (
         "rate_limited",
         "unreachable",
         "upstream_error",
@@ -310,26 +307,24 @@ def test_only_an_unfinished_check_keeps_the_earlier_outcome():
         "stream_error",
         "incomplete_stream",
         "too_large",
-    ],
-)
-def test_a_check_that_could_not_finish_never_undoes_a_supported_api(category):
-    previous = _found("supported", "endpoint_missing", "supported", at="before")
-    fresh = _found(category, category, category, at="now")
+    ):
+        previous = _found("supported", "endpoint_missing", "supported", at="before")
+        fresh = _found(category, category, category, at="now")
 
-    merged = rechecked_entry(previous, fresh)
+        merged = rechecked_entry(previous, fresh)
 
-    assert merged["protocols"] == previous["protocols"]
-    assert check.CheckResult("chat_completions", category).status == "failed"
+        assert merged["protocols"] == previous["protocols"], category
+        assert check.CheckResult("chat_completions", category).status == "failed", category
 
 
-@pytest.mark.parametrize("category", ["auth", "tls", "blocked_address", "redirected"])
-def test_a_failure_of_the_connection_itself_replaces_the_earlier_outcome(category):
-    previous = _found("supported", "supported", "supported", at="before")
-    fresh = _found(category, category, category, at="now")
+def test_a_failure_of_the_connection_itself_replaces_the_earlier_outcome():
+    for category in ("auth", "tls", "blocked_address", "redirected"):
+        previous = _found("supported", "supported", "supported", at="before")
+        fresh = _found(category, category, category, at="now")
 
-    merged = rechecked_entry(previous, fresh)
+        merged = rechecked_entry(previous, fresh)
 
-    assert merged["protocols"] == fresh["protocols"]
+        assert merged["protocols"] == fresh["protocols"], category
 
 
 def test_every_failed_category_is_either_inconclusive_or_a_verdict():

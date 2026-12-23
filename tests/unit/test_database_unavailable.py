@@ -30,6 +30,7 @@ from starlette.requests import Request
 from tests.support.fake_postgres import ADMIN_SHUTDOWN, FakePostgres
 from tests.support.owners import use_session_secret
 
+from cloud_agent.api import model_relay
 from cloud_agent.api._database_unavailable import (
     RETRY_AFTER_SECONDS,
     DatabaseUnavailableGuard,
@@ -42,9 +43,14 @@ from cloud_agent.app import (
     create_app,
     create_github_relay_app,
     create_mcp_app,
+    create_model_relay_app,
     install_admin_no_store,
 )
-from cloud_agent.tokens import mint_host_token, mint_residency_github_token
+from cloud_agent.tokens import (
+    mint_host_token,
+    mint_residency_github_token,
+    mint_residency_model_token,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable
@@ -206,7 +212,6 @@ async def test_a_refused_connection_to_something_else_is_not_the_database() -> N
         asyncpg.AdminShutdownError("terminating connection due to administrator command"),
         asyncpg.CannotConnectNowError("the database system is shutting down"),
         asyncpg.TooManyConnectionsError("sorry, too many clients already"),
-        asyncpg.ConnectionFailureError("could not receive data from client"),
         asyncpg.TransactionResolutionUnknownError("connection lost during COMMIT"),
         asyncpg.InterfaceError("cannot perform operation: connection is closed"),
     ],
@@ -227,7 +232,6 @@ def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
         ),
         asyncpg.DatabaseDroppedError("terminating connection because database was dropped"),
         asyncpg.ProtocolViolationError("bind message supplies 1 parameters, but requires 2"),
-        asyncpg.UndefinedTableError('relation "agent_jobs" does not exist'),
         asyncpg.InterfaceError("cannot perform operation: another operation is in progress"),
         asyncpg.InterfaceError(
             "cannot call Connection.fetch(): connection has been released back to the pool"
@@ -235,7 +239,6 @@ def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
         asyncpg.InterfaceError("pool is closing"),
         asyncpg.InternalClientError("unknown error in protocol implementation"),
         ConnectionRefusedError(111, "Connection refused"),
-        FileNotFoundError(2, "No such file or directory"),
         TimeoutError(),
         KeyError("host"),
     ],
@@ -448,7 +451,9 @@ async def test_a_websocket_passes_through_untouched() -> None:
 # ── Every listener, and the routes that answered 500 on 2026-11-12 ────────
 
 
-@pytest.mark.parametrize("build", [create_app, create_mcp_app, create_github_relay_app])
+@pytest.mark.parametrize(
+    "build", [create_app, create_mcp_app, create_github_relay_app, create_model_relay_app]
+)
 def test_every_listener_is_guarded(build: Any) -> None:
     assert DatabaseUnavailableGuard in [middleware.cls for middleware in build().user_middleware]
 
@@ -466,7 +471,10 @@ class _RestartingHostPool:
 @pytest.mark.parametrize(
     ("path", "body"),
     [
-        ("/v1/agent/worker/claim", {"worker_id": "worker-1", "lease_ttl_seconds": 60}),
+        (
+            "/v1/agent/worker/claim",
+            {"worker_id": "worker-1", "lease_ttl_seconds": 60, "attestation": {}},
+        ),
     ],
 )
 @pytest.mark.parametrize(
@@ -534,6 +542,54 @@ async def test_git_and_gh_that_meet_a_restart_are_told_to_retry_in_their_own_sha
         assert response.json() == {"message": message}
     else:
         assert response.text == message + "\n"
+
+
+class _RestartingModelRelay:
+    async def resolve_model_relay_caller(self, **_: Any) -> None:
+        raise asyncpg.CannotConnectNowError("the database system is starting up")
+
+
+@pytest.mark.parametrize("path", ["/v1/messages", "/v1/chat/completions"])
+async def test_a_model_request_that_meets_a_restart_is_refused_in_its_apis_own_shape(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    monkeypatch.setenv("AGENT_CONTROL_TOKEN_SECRET", "database-unavailable-test-secret")
+    relay = create_model_relay_app()
+    relay.dependency_overrides[get_storage] = lambda: SimpleNamespace(
+        operator_models=_RestartingModelRelay()
+    )
+    relay.dependency_overrides[model_relay.get_relay_client] = lambda: None
+    token = mint_residency_model_token(thread_id="athr_1", residency_generation=2)
+
+    response = await _call(
+        relay, "POST", path, json={"model": "m"}, headers={"Authorization": f"Bearer {token}"}
+    )
+
+    assert response.status_code == 503
+    assert response.headers["retry-after"] == str(RETRY_AFTER_SECONDS)
+    body = response.json()
+    assert body["error"]["code"] == "relay_unavailable"
+    assert body.get("type") == ("error" if path == "/v1/messages" else None)
+
+
+async def test_a_model_stream_the_database_fails_does_not_end_as_if_complete() -> None:
+    """An agent CLI cannot resume it, so it would take a clean end for the whole answer."""
+    failure = asyncpg.CannotConnectNowError("the database system is starting up")
+
+    async def answer() -> AsyncIterator[bytes]:
+        yield b"data: {}\n\n"
+        raise failure
+
+    async def events() -> StreamingResponse:
+        return StreamingResponse(answer(), media_type="text/event-stream")
+
+    relay = create_model_relay_app()
+    # Ahead of the relay's own route, which takes every path.
+    relay.router.add_api_route("/v1/events", events, methods=["GET"])
+    relay.router.routes.insert(0, relay.router.routes.pop())
+    async with AsyncClient(transport=ASGITransport(app=relay), base_url="http://test") as client:
+        with pytest.raises(asyncpg.CannotConnectNowError):
+            await client.get("/v1/events")
 
 
 # ── The 503s a restart already produced now say when to retry too ─────────

@@ -10,7 +10,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
@@ -58,20 +57,18 @@ _PATH_TAIL = r"/[A-Za-z0-9._/*-]*[A-Za-z0-9_/*-]"
 _OWN_PATH = re.compile(rf"(?<![A-Za-z0-9._/-])(?:{'|'.join(_OWN_DIRS)}){_PATH_TAIL}")
 
 
-@pytest.mark.parametrize(
-    "dockerfile",
-    sorted(p for p in DEPLOY_FILES if p.name.startswith("Dockerfile")),
-    ids=lambda p: p.name,
-)
-def test_every_dockerfile_copy_source_exists(dockerfile: Path) -> None:
+def test_every_dockerfile_copy_source_exists() -> None:
     """A COPY of a path that moved is a build failure on a runner host."""
+    dockerfiles = [p for p in DEPLOY_FILES if p.name.startswith("Dockerfile")]
+    assert dockerfiles
     missing = [
-        src
+        f"{dockerfile.name}: {src}"
+        for dockerfile in dockerfiles
         for src in _COPY.findall(dockerfile.read_text(encoding="utf-8"))
         # Build-stage copies (`--from=builder /app/...`) are absolute and not ours.
         if not src.startswith("/") and not (REPO / src).exists()
     ]
-    assert not missing, f"{dockerfile.name} copies paths that do not exist: {missing}"
+    assert not missing, f"copied paths that do not exist: {missing}"
 
 
 def test_the_runner_image_runs_the_host_package() -> None:
@@ -106,8 +103,7 @@ def _text_files() -> list[Path]:
     return [*DEPLOY_FILES, *sorted((REPO / ".github/workflows").glob("*.yml"))]
 
 
-@pytest.mark.parametrize("path", _text_files(), ids=lambda p: str(p.relative_to(REPO)))
-def test_every_own_path_reference_resolves(path: Path) -> None:
+def test_every_own_path_reference_resolves() -> None:
     """A path naming this repo's own tree must exist — including in prose.
 
     Error strings and comments are checked deliberately: an operator following
@@ -116,7 +112,8 @@ def test_every_own_path_reference_resolves(path: Path) -> None:
     """
     missing = sorted(
         {
-            candidate
+            f"{path.relative_to(REPO)}: {candidate}"
+            for path in _text_files()
             for candidate in _OWN_PATH.findall(path.read_text(encoding="utf-8"))
             # A glob is a runtime match, not a file we can stat.
             if "*" not in candidate
@@ -124,4 +121,4 @@ def test_every_own_path_reference_resolves(path: Path) -> None:
             and not (REPO / candidate).exists()
         }
     )
-    assert not missing, f"{path.relative_to(REPO)} names paths that do not exist: {missing}"
+    assert not missing, f"paths that do not exist: {missing}"

@@ -4,7 +4,7 @@ import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { FormField } from '@/components/ui/FormField';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useT } from '@/components/providers';
+import { useLocale, useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import {
   SettingsGroup,
@@ -29,7 +29,8 @@ import {
 import type { EnvironmentConfig, EnvironmentTeam, SavedEnvironment } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
 import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
-import { emptyEnvironment } from './emptyEnvironment';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import { emptyEnvironment, MAX_ENVIRONMENT_NAME } from './emptyEnvironment';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { OwnerSelect } from './OwnerSelect';
 import { ACTIVE_STATES, snapshotStatus, testStatus, variableCount } from './EnvironmentStatus';
@@ -70,6 +71,15 @@ function rowActions(t: Translator, item: SavedEnvironment, snapshotsEnabled: boo
   return menu;
 }
 
+/** The name the copy form suggests: "… copy", with the name cut to what the service accepts. */
+function suggestedCopyName(t: Translator, name: string): string {
+  const characters = [...name];
+  let suggested = t('environment.copyName', { name });
+  while (suggested.length > MAX_ENVIRONMENT_NAME && characters.pop())
+    suggested = t('environment.copyName', { name: characters.join('').trimEnd() });
+  return suggested;
+}
+
 /** Two tags can follow a name, and a row's own `badge` holds one. */
 function RowTitle({ environment }: { environment: SavedEnvironment }) {
   const t = useT();
@@ -97,9 +107,12 @@ function RowDescription({
   snapshots: boolean;
 }) {
   const t = useT();
+  const { locale } = useLocale();
   // An environment with nothing to install has nothing to prebuild.
   const snapshot =
-    snapshots && environment.setup_script ? snapshotStatus(environment.snapshot) : null;
+    snapshots && environment.setup_script
+      ? snapshotStatus(environment.snapshot, LOCALE_HTML_LANG[locale])
+      : null;
   return (
     <>
       {variableCount(t, environment.variables.length)} ·{' '}
@@ -355,6 +368,7 @@ export function EnvironmentManager() {
                               <input
                                 className="ui-input w-full"
                                 value={copyName}
+                                maxLength={MAX_ENVIRONMENT_NAME}
                                 onChange={(e) => setCopyName(e.target.value)}
                               />
                             </FormField>
@@ -455,7 +469,7 @@ export function EnvironmentManager() {
                           if (action === 'copy') {
                             copyRequest.current = null;
                             setCopying(item);
-                            setCopyName(t('environment.copyName', { name: item.name }));
+                            setCopyName(suggestedCopyName(t, item.name));
                             setCopyRepo(item.repo ?? '');
                             setCopyTeam('');
                           } else if (action === 'default') {

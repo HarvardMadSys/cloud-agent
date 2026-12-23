@@ -23,11 +23,9 @@ from tests.support.usage import job_usage_inputs
 
 from cloud_agent.domain.execution import JobStreamState
 from cloud_agent.domain.thread_stats import ATTEMPT_ROLLUP_VERSION
+from cloud_agent.storage._sql.attempt_rollups import THREAD_STATS_EVENT_PAGE_SIZE
 from cloud_agent.storage.assembly import Storage
-from cloud_agent.storage.repositories.execution_queries import (
-    THREAD_STATS_EVENT_PAGE_SIZE,
-    PostgresExecutionQueries,
-)
+from cloud_agent.storage.repositories.execution_queries import PostgresExecutionQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 

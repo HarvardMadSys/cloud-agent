@@ -3,8 +3,11 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi } from '@/lib/api/agents';
 import {
+  onceRested,
   openCreatedTask,
   openTask,
+  QUICK_MOVE_MS,
+  QUICK_MOVE_REST_MS,
   resetTaskOpenings,
   useShownTaskOpening,
   type TaskOpening,
@@ -103,5 +106,44 @@ describe('a task just created', () => {
   it('keeps a title the creation answered with, and draws no message unless asked', () => {
     openCreatedTask({ ...created, title: 'Flaky test' }, 'Fix the flaky test');
     expect(shown()).toMatchObject({ title: 'Flaky test', prompt: undefined });
+  });
+});
+
+describe('what a page reads beside its conversation', () => {
+  const open = (jobId: string) => openTask({ jobId, title: jobId });
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  it('is read at once on a task opened by itself', () => {
+    const read = vi.fn();
+    onceRested(read);
+    expect(read).toHaveBeenCalledTimes(1);
+    open('job-a');
+    onceRested(read);
+    expect(read).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(QUICK_MOVE_MS);
+    open('job-b');
+    onceRested(read);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('waits on a task opened right after another, and is not read once that is left', () => {
+    const [passed, stayed] = [vi.fn(), vi.fn()];
+    open('job-a');
+    vi.advanceTimersByTime(200);
+    open('job-b');
+    const leave = onceRested(passed);
+    vi.advanceTimersByTime(200);
+    leave();
+    open('job-c');
+    onceRested(stayed);
+    vi.advanceTimersByTime(QUICK_MOVE_REST_MS - 1);
+    expect(stayed).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(stayed).toHaveBeenCalledOnce();
+    // The page goes on reading as before.
+    onceRested(stayed);
+    expect(stayed).toHaveBeenCalledTimes(2);
+    expect(passed).not.toHaveBeenCalled();
   });
 });

@@ -71,7 +71,7 @@ export function CommandExecutions({
     );
     return () => window.clearTimeout(timer);
   }, [text, query.q]);
-  const { pages, error, loading, more, showMore } = useCommandPages(
+  const { pages, error, moreError, loading, more, showMore } = useCommandPages(
     jobId,
     conversationKey,
     query,
@@ -191,6 +191,7 @@ export function CommandExecutions({
               error={error}
               executions={executions}
               more={more}
+              moreError={moreError}
               loading={loading}
               jobId={jobId}
               onRetry={() => update({})}
@@ -239,6 +240,7 @@ function CommandList({
   error,
   executions,
   more,
+  moreError,
   loading,
   jobId,
   onRetry,
@@ -250,6 +252,7 @@ function CommandList({
   error: Message | null;
   executions: CommandExecutionApi[];
   more: string | null;
+  moreError: boolean;
   loading: boolean;
   jobId: string;
   onRetry: () => void;
@@ -303,14 +306,17 @@ function CommandList({
         />
       ))}
       {more ? (
-        <li className="px-1 py-1">
+        <li className="flex items-center gap-2 px-1 py-1">
+          {moreError ? (
+            <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
+          ) : null}
           <button
             type="button"
             onClick={onShowMore}
             disabled={loading}
-            className="ui-button ui-button-secondary ui-button-compact w-full"
+            className="ui-button ui-button-secondary ui-button-compact flex-1"
           >
-            {t('executions.page.showMore')}
+            {t(moreError ? 'common.retry' : 'executions.page.showMore')}
           </button>
         </li>
       ) : null}

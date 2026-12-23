@@ -45,6 +45,13 @@ it('offers search from six servers on', () => {
   expect(screen.getByRole('searchbox')).toHaveValue('nothing');
 });
 
+it('marks a server with the whole first character of its label', () => {
+  const [choice] = servers(1);
+  const connection = { ...choice.connection, label: '🚀 Deploys' };
+  render(submenu({ choices: [{ ...choice, connection }] }));
+  expect(screen.getByText('🚀')).toBeInTheDocument();
+});
+
 it('makes adding a server the main action while there is none', () => {
   const { rerender } = render(submenu());
   expect(screen.getByText('No MCP servers connected yet.')).toBeInTheDocument();

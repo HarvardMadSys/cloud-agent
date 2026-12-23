@@ -14,8 +14,8 @@ export interface TrendColumn {
   turnNo: number;
   /** Recorded categories (estimate); null when unknown. */
   cats: number[] | null;
-  /** Observed input (exact) or its change. */
-  observed: number;
+  /** Observed input (exact) or its change; null when the size was not reported. */
+  observed: number | null;
   window: number | null;
   afterCompaction: boolean;
   stepMs: number | null;
@@ -57,13 +57,17 @@ function sumKnown(a: number | null, b: number | null): number | null {
   return a === null || b === null ? null : a + b;
 }
 
+function difference(value: number | null, before: number | null): number | null {
+  return value === null || before === null ? null : value - before;
+}
+
 /** Each column's change from the column before; unknown when either side is. */
 export function deltaColumns(columns: TrendColumn[]): TrendColumn[] {
   return columns.map((column, i) => {
     const previous = i > 0 ? columns[i - 1] : null;
     return {
       ...column,
-      observed: previous ? column.observed - previous.observed : 0,
+      observed: previous ? difference(column.observed, previous.observed) : 0,
       cats:
         previous && column.cats && previous.cats
           ? column.cats.map((value, k) => value - (previous.cats as number[])[k])
@@ -84,8 +88,9 @@ export function maxima(columns: TrendColumn[], from = 0, to = columns.length - 1
   const m: Maxima = { total: 1, up: 0, down: 0, durationMs: 0 };
   for (let i = Math.max(0, from); i <= Math.min(to, columns.length - 1); i += 1) {
     const column = columns[i];
-    let up = Math.max(0, column.observed);
-    let down = Math.max(0, -column.observed);
+    const observed = column.observed ?? 0;
+    let up = Math.max(0, observed);
+    let down = Math.max(0, -observed);
     let stacked = 0;
     if (column.cats) {
       let cu = 0;
@@ -98,7 +103,7 @@ export function maxima(columns: TrendColumn[], from = 0, to = columns.length - 1
       down = Math.max(down, cd);
       stacked = cu;
     }
-    m.total = Math.max(m.total, column.observed, stacked);
+    m.total = Math.max(m.total, observed, stacked);
     m.up = Math.max(m.up, up);
     m.down = Math.max(m.down, down);
     m.durationMs = Math.max(m.durationMs, column.stepMs ?? 0);
@@ -317,7 +322,7 @@ export function gapRuns(
   };
   let previous: { cx: number; stacked: number; gap: number } | null = null;
   columns.forEach((column, i) => {
-    if (!column.cats) {
+    if (!column.cats || column.observed === null) {
       flush();
       previous = null;
       return;

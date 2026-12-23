@@ -190,11 +190,13 @@ export function sameNameAs(account: AccountEntry): SameName | null {
   };
 }
 
+const inEnglish: Translator = (key, vars) => translate('en', key, vars);
+
 /** The administrator's language on a page that follows it (People), else English. */
 export function useWords(localized: boolean): { t: Translator; lang: string } {
   const { locale, t } = useLocale();
   if (localized) return { t, lang: LOCALE_HTML_LANG[locale] };
-  return { t: (key, vars) => translate('en', key, vars), lang: 'en' };
+  return { t: inEnglish, lang: 'en' };
 }
 
 function describe(
@@ -214,6 +216,20 @@ function describe(
   if (name) return { primary: name, secondary: contact, idOnly: false };
   if (contact) return { primary: contact, secondary: null, idOnly: false };
   return { primary: t('adminAccounts.unnamed'), secondary: shortId(id), idOnly: true };
+}
+
+/** What `AccountName` shows for each account, its name first; empty until it is known. */
+export function useShownNames(values: (string | null | undefined)[]) {
+  const accountOf = useAccounts(values);
+  return useCallback(
+    (value: string): string[] => {
+      const account = accountOf(value);
+      if (!account) return [];
+      const { primary, secondary } = describe(account, accountIdOf(value), null, inEnglish);
+      return secondary ? [primary, secondary] : [primary];
+    },
+    [accountOf],
+  );
 }
 
 /** An erased account keeps the closed state, so erased is read first. */

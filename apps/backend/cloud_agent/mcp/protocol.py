@@ -221,7 +221,7 @@ class ProtocolTransport(Protocol):
         """Send a request and return its result, raising on a JSON-RPC error."""
         ...
 
-    async def notify(self, method: str, params: Mapping[str, Any] | None = None) -> None:
+    async def notify(self, method: str) -> None:
         """Send a notification, which expects no reply."""
         ...
 

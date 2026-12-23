@@ -22,9 +22,6 @@ from __future__ import annotations
 
 import inspect
 from types import SimpleNamespace
-from typing import Any
-
-import pytest
 
 from cloud_agent.api import deps
 
@@ -39,11 +36,11 @@ APP_STATE_PROVIDERS = (
 )
 
 
-@pytest.mark.parametrize("provider", APP_STATE_PROVIDERS, ids=lambda provider: provider.__name__)
-def test_an_app_state_provider_is_a_coroutine_function(provider: Any) -> None:
-    assert inspect.iscoroutinefunction(provider), (
-        f"{provider.__name__} is a plain def: FastAPI runs it on the threadpool, a thread "
-        "hop on every request that depends on it, only to read app.state. Keep it "
+def test_an_app_state_provider_is_a_coroutine_function() -> None:
+    plain = [p.__name__ for p in APP_STATE_PROVIDERS if not inspect.iscoroutinefunction(p)]
+    assert not plain, (
+        f"{plain} are plain defs: FastAPI runs them on the threadpool, a thread "
+        "hop on every request that depends on one, only to read app.state. Keep them "
         "async def; a caller outside Depends uses the plain def accessor beside it."
     )
 

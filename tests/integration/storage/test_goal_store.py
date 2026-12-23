@@ -25,8 +25,7 @@ from cloud_agent.domain.goals import GoalAction, GoalReportEnvelope
 from cloud_agent.goals.models import GoalConflict
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.settings import integer_setting, number_setting
-from cloud_agent.storage._sql.goals import arm_finish_wakeup
-from cloud_agent.storage.repositories.goals import _arm
+from cloud_agent.storage._sql.goals import arm_finish_wakeup, insert_goal_wakeup
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -695,13 +694,13 @@ async def test_arming_an_owner_event_twice_makes_one_obligation(job_store, job_p
         return {row["id"]: row["state"] for row in rows}
 
     async with job_pool.acquire() as conn:
-        first = await _arm(conn, **obligation)
+        first = await insert_goal_wakeup(conn, **obligation)
         assert first is not None
-        assert await _arm(conn, **obligation) is None
+        assert await insert_goal_wakeup(conn, **obligation) is None
         assert await states(conn) == {first: "pending"}
 
         await job_store.goal_wakeups.finish_wakeup(wakeup_id=first, detail="done", conn=conn)
-        again = await _arm(conn, **obligation)
+        again = await insert_goal_wakeup(conn, **obligation)
 
         assert again is not None and again != first
         assert await states(conn) == {first: "processed", again: "pending"}
@@ -773,6 +772,32 @@ async def test_a_claim_for_one_conversation_leaves_the_others_due(job_pool, job_
     assert (untouched["id"], untouched["attempts"], untouched["lease_owner"]) == (older, 0, None)
     # Named for no conversation, the claim takes the oldest due wherever it is.
     assert [row["id"] for row in await job_store.goal_wakeups.claim_wakeups()] == [older]
+
+
+@pytest.mark.parametrize("per_user", [0, 5])
+async def test_claims_of_one_pass_take_one_each_and_only_what_was_due_when_it_began(
+    job_pool, job_store, per_user
+):
+    """Neither a wakeup the pass put back nor one armed meanwhile joins the pass."""
+    wakeups = job_store.goal_wakeups
+    armed = []
+    for _ in range(2):
+        armed.append(await _arm_test_wakeup(job_pool, job=await _create_job(job_store)))
+    options = {"limit": 1, "max_queued_turns_per_user": per_user}
+
+    [first] = await wakeups.claim_wakeups(**options)
+    assert first["id"] == armed[0]
+    await wakeups.release_wakeup(wakeup_id=first["id"], lease_owner=first["lease_owner"])
+    later = await _arm_test_wakeup(job_pool, job=await _create_job(job_store))
+
+    began = first["updated_at"]
+    [second] = await wakeups.claim_wakeups(**options, unchanged_since=began)
+    assert second["id"] == armed[1]
+    assert await wakeups.claim_wakeups(**options, unchanged_since=began) == []
+    # The next pass takes them.
+    assert {
+        row["id"] for row in await wakeups.claim_wakeups(max_queued_turns_per_user=per_user)
+    } == {armed[0], later}
 
 
 async def test_waiting_behind_turns_leaves_the_retry_budget_for_a_real_failure(job_store, job_pool):

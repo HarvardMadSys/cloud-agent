@@ -32,11 +32,11 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('the SSH key every server signs in with', () => {
+describe('the SSH key new servers sign in with', () => {
   it('shows the key named now with the public half to install, and saves another after review', async () => {
     const saved = vi.fn();
     render(<SshKeySetting current="key-a" keys={keys} onSaved={saved} />);
-    const picker = screen.getByLabelText('SSH key every server signs in with');
+    const picker = screen.getByLabelText('SSH key new servers sign in with');
     expect(optionNames(picker)).toEqual(['Select a saved SSH key', 'Lab key', 'Spare key']);
     expect(picker).toHaveTextContent('Lab key');
     expect(screen.getByText('SHA256:labKey').parentElement).toHaveTextContent(
@@ -49,7 +49,7 @@ describe('the SSH key every server signs in with', () => {
     chooseOption(picker, 'Spare key');
     fireEvent.click(reviewButton);
     const dialog = screen.getByRole('dialog', { name: 'Review changes' });
-    expect(dialog).toHaveTextContent('SSH key every server signs in with');
+    expect(dialog).toHaveTextContent('SSH key new servers sign in with');
     expect(dialog).toHaveTextContent(/Current value\s*Lab key/);
     expect(dialog).toHaveTextContent(/New value\s*Spare key/);
     expect(dialog).toHaveTextContent('Servers already added keep the key they were added with.');
@@ -60,13 +60,13 @@ describe('the SSH key every server signs in with', () => {
     expect(saved).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'Every server now signs in with Spare key.',
+      'New servers now sign in with Spare key. Servers already added keep their key.',
     );
   });
 
   it('says where to add one when none is saved, and keeps a refused choice to retry', async () => {
     const { rerender } = render(<SshKeySetting current={null} keys={[]} onSaved={vi.fn()} />);
-    expect(screen.getByLabelText('SSH key every server signs in with')).toHaveTextContent(
+    expect(screen.getByLabelText('SSH key new servers sign in with')).toHaveTextContent(
       'No SSH key is saved yet',
     );
     expect(
@@ -78,7 +78,7 @@ describe('the SSH key every server signs in with', () => {
 
     vi.mocked(setComputeSshKey).mockRejectedValueOnce(new Error('Choose a saved SSH key.'));
     rerender(<SshKeySetting current={null} keys={keys} onSaved={vi.fn()} />);
-    chooseOption(screen.getByLabelText('SSH key every server signs in with'), 'Lab key');
+    chooseOption(screen.getByLabelText('SSH key new servers sign in with'), 'Lab key');
     fireEvent.click(screen.getByRole('button', { name: 'Review change' }));
     const dialog = screen.getByRole('dialog', { name: 'Review changes' });
     expect(dialog).toHaveTextContent(/Current value\s*None/);
@@ -87,15 +87,13 @@ describe('the SSH key every server signs in with', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Back to editing' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('Choose a saved SSH key.');
-    expect(screen.getByLabelText('SSH key every server signs in with')).toHaveTextContent(
-      'Lab key',
-    );
+    expect(screen.getByLabelText('SSH key new servers sign in with')).toHaveTextContent('Lab key');
   });
 
   it('follows a key named elsewhere, as Server setup names the key it adds', () => {
     const { rerender } = render(<SshKeySetting current={null} keys={keys} onSaved={vi.fn()} />);
     rerender(<SshKeySetting current="key-b" keys={keys} onSaved={vi.fn()} />);
-    expect(screen.getByLabelText('SSH key every server signs in with')).toHaveTextContent(
+    expect(screen.getByLabelText('SSH key new servers sign in with')).toHaveTextContent(
       'Spare key',
     );
   });

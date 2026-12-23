@@ -136,7 +136,9 @@ async def test_values_are_bound_and_order_is_stable_and_transaction_is_readonly(
     assert "task_prompt" not in sql and "metadata" not in sql and "SELECT *" not in sql
     assert 'LEFT("id",' in sql and "|| '…'" in sql
     assert conn.transactions == [{"isolation": "repeatable_read", "readonly": True}]
-    assert conn.calls[0][0] == "SET LOCAL statement_timeout = '5s'"
+    assert conn.calls[0][0] == (
+        "SET LOCAL statement_timeout = '5s'; SET LOCAL plan_cache_mode = 'force_custom_plan'"
+    )
     assert result.rows == [] and result.columns == ["id", "turn_no", "created_at"]
     assert result.limit == 1 and result.offset == 17 and not result.has_more
 

@@ -41,6 +41,7 @@ from cloud_agent_shared.sandbox_archive_keys import (
     parse_archive_key,
 )
 from cloud_agent_shared.sandbox_archive_settings import (
+    MAX_ARCHIVE_BYTES,
     MAX_MULTIPART_PARTS,
     SANDBOX_ARCHIVE_PREFIX,
     SandboxArchivePolicy,
@@ -277,7 +278,8 @@ class SandboxArchiveS3Uploader:
     ) -> None:
         """Stream one object version, refusing any size or digest its record does not give."""
         self._check_deadline(deadline)
-        _validate_upload_size(size, maximum=self.config.max_archive_bytes)
+        # Not the policy's limit, which may have been lowered since the object was stored.
+        _validate_upload_size(size, maximum=MAX_ARCHIVE_BYTES)
         _validate_sha256(sha256)
         arguments: dict[str, Any] = self._object_arguments(key)
         if version_id:

@@ -20,8 +20,6 @@ import re
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-import pytest
-
 REPO = Path(__file__).resolve().parents[2]
 SCANNED = ("apps/backend", "apps/frontend/src", "deploy", "scripts")
 CANDIDATE = re.compile(r"\bCOMPAT\b", re.IGNORECASE)
@@ -74,9 +72,8 @@ def test_every_marker_names_a_condition_and_no_code_outlives_its_date() -> None:
     assert not expired, "past its removal date:\n" + "\n".join(expired)
 
 
-@pytest.mark.parametrize(
-    ("line", "valid"),
-    [
+def test_any_spelling_of_the_marker_is_found_and_only_one_is_valid(tmp_path: Path) -> None:
+    lines = [
         ("# COMPAT(remove-after=2026-11-30): every host sends it.", True),
         ("// COMPAT(remove-after=2026-11-30): every host sends it.", True),
         ("# COMPAT(remove-after=2026-13-01): no such month.", False),
@@ -86,33 +83,28 @@ def test_every_marker_names_a_condition_and_no_code_outlives_its_date() -> None:
         ("# COMPAT: someday.", False),
         ("# compat(remove-after=2026-11-30): every host sends it.", False),
         ("# COMPAT (remove-after=2026-11-30): every host sends it.", False),
-    ],
-)
-def test_any_spelling_of_the_marker_is_found_and_only_one_is_valid(
-    tmp_path: Path, line: str, valid: bool
-) -> None:
+    ]
     (tmp_path / "deploy").mkdir()
-    (tmp_path / "deploy/shim.sh").write_text(f"#!/bin/sh\n{line}\n")
+    (tmp_path / "deploy/shim.sh").write_text("".join(f"{line}\n" for line, _valid in lines))
 
-    assert _marker_lines(tmp_path) == [("deploy/shim.sh:2", line)]
-    assert (_removal_date(line) is not None) is valid
+    assert _marker_lines(tmp_path) == [
+        (f"deploy/shim.sh:{number}", line) for number, (line, _valid) in enumerate(lines, 1)
+    ]
+    assert [(line, _removal_date(line) is not None) for line, _valid in lines] == lines
 
 
-@pytest.mark.parametrize(
-    "name",
-    [
+def test_every_text_file_is_read_whatever_its_name_and_no_binary_one(tmp_path: Path) -> None:
+    names = [
         "apps/backend/cloud_agent/shim.py",
         "deploy/sandbox/Dockerfile.agent-sandbox",
         "deploy/host/.env.example",
         "deploy/sandbox/member-process-reaper",
-    ],
-)
-def test_every_text_file_is_read_whatever_its_name_and_no_binary_one(
-    tmp_path: Path, name: str
-) -> None:
-    path = tmp_path / name
-    path.parent.mkdir(parents=True)
-    path.write_text("# COMPAT(remove-after=2026-11-30): every host sends it.\n")
-    (path.parent / "shim.cpython-312.pyc").write_bytes(b"\0\xffCOMPAT(remove-after=never)")
+    ]
+    for name in names:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# COMPAT(remove-after=2026-11-30): every host sends it.\n")
+        (path.parent / "shim.cpython-312.pyc").write_bytes(b"\0\xffCOMPAT(remove-after=never)")
 
-    assert [place for place, _line in _marker_lines(tmp_path)] == [f"{name}:1"]
+    found = sorted(place for place, _line in _marker_lines(tmp_path))
+    assert found == sorted(f"{name}:1" for name in names)

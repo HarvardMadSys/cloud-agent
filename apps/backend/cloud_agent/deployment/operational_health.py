@@ -21,6 +21,7 @@ import httpx
 
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.mcp.net_policy import protected_policy
+from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import TransportError, guard_target, pinned_transport
 from cloud_agent.sandbox_manager.sandbox_manager_routing import ENV_SANDBOX_MANAGER_TOKEN
 from cloud_agent.settings import integer_setting, number_setting, setting_env
@@ -210,7 +211,9 @@ async def _post(payload: dict[str, object]) -> None:
         return
     endpoint = await guard_webhook(url)
     async with httpx.AsyncClient(
-        timeout=WEBHOOK_TIMEOUT_S, follow_redirects=False, transport=pinned_transport()
+        timeout=WEBHOOK_TIMEOUT_S,
+        follow_redirects=False,
+        transport=pinned_transport(verify=shared_tls_context()),
     ) as client:
         response = await client.post(endpoint.url, json=payload)
         response.raise_for_status()

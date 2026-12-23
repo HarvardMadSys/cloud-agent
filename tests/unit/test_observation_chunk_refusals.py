@@ -61,6 +61,18 @@ OTHER_FAILURES = [
 _LOGGER = "cloud_agent.storage.repositories.sandbox"
 
 
+def _cases(errors: list[Any]) -> list[Any]:
+    """Every error with one batch, and every other batch with the first error."""
+    first, *others = sorted(BATCHES)
+    return [
+        pytest.param(batch, error, id=f"{type(error).__name__}-{batch}")
+        for batch, error in [
+            *((first, error) for error in errors),
+            *((batch, errors[0]) for batch in others),
+        ]
+    ]
+
+
 class _Connection:
     """Fails ``refused`` with ``error`` when it is sent for more than one group."""
 
@@ -119,8 +131,7 @@ async def _write(batch: str, conn: _Connection) -> None:
         )
 
 
-@pytest.mark.parametrize("batch", sorted(BATCHES))
-@pytest.mark.parametrize("error", ROW_REFUSALS, ids=lambda error: type(error).__name__)
+@pytest.mark.parametrize(("batch", "error"), _cases(ROW_REFUSALS))
 async def test_a_batch_refused_for_a_row_is_written_again_group_by_group(
     batch: str, error: BaseException, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -144,8 +155,7 @@ async def test_a_batch_refused_for_a_row_is_written_again_group_by_group(
     assert retried.exc_info[1] is error
 
 
-@pytest.mark.parametrize("batch", sorted(BATCHES))
-@pytest.mark.parametrize("error", OTHER_FAILURES, ids=lambda error: type(error).__name__)
+@pytest.mark.parametrize(("batch", "error"), _cases(OTHER_FAILURES))
 async def test_a_batch_that_fails_for_anything_else_fails_the_chunk(
     batch: str, error: BaseException, caplog: pytest.LogCaptureFixture
 ) -> None:

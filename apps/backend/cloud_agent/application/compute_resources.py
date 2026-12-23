@@ -42,6 +42,7 @@ from cloud_agent.domain.compute import (
     provisioned_storage_path,
     public_connection,
     public_operation,
+    rotation_outlived_source,
 )
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.logging_utils import get_logger
@@ -885,11 +886,6 @@ class ComputeCommands:
                 raise ComputeRefusal(
                     "rotation_in_progress", "This server is already moving to a replacement node."
                 ) from None
-            if exc.code is ConflictCode.RESOURCE_RETIRING:
-                raise ComputeRefusal(
-                    "resource_retiring",
-                    "This server is being released. Cancel the release before moving its Host.",
-                ) from None
             raise
 
     @staticmethod
@@ -1060,7 +1056,9 @@ class ComputeCommands:
             and row["kind"] not in {"retire", "inspect", "discard"}
         ):
             # The dispatcher claims no ordinary mutation after release.
-            result["allowed_actions"] = []
+            result["allowed_actions"] = (
+                ["cancel"] if rotation_outlived_source(row, allocation) else []
+            )
         return result
 
     async def resolve_operation(self, operation_id: str, external_id: str) -> dict[str, Any]:

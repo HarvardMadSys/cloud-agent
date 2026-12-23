@@ -81,6 +81,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("cloud_agent_host.chat_sandbox")
 
+_ARCHIVE_EXPORT_TIMEOUT_S = 600.0
+
 
 def _pinned_image_gone(spec: ChatSandboxSpec, stderr: str) -> bool:
     """Whether ``docker create`` failed because the group's pinned local image is gone.
@@ -299,7 +301,6 @@ class ChatSandboxManager(
         container_id: str,
         output: BinaryIO,
         max_bytes: int,
-        timeout_s: float = 600,
     ) -> dict[str, Any]:
         """Export the stopped container's filesystem to ``output``; return its policy metadata."""
         self.require_stopped_archive(spec, container_id=container_id)
@@ -322,7 +323,7 @@ class ChatSandboxManager(
                     stdout=output,
                     stderr=errors,
                 )
-                deadline = time.monotonic() + timeout_s
+                deadline = time.monotonic() + _ARCHIVE_EXPORT_TIMEOUT_S
                 while process.poll() is None:
                     if os.fstat(output.fileno()).st_size > max_bytes:
                         raise SandboxError("sandbox archive exceeds the S3 upload size limit")

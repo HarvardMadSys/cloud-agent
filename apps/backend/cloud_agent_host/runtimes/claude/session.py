@@ -220,6 +220,9 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 self._saw_api_retry = True
             if record.get("type") == "result":
                 self._note_result(failed=event.event_type == ERROR)
+                if self._result_boundary_settles is False:
+                    # The page would otherwise show the run as finishing while it goes on.
+                    event = replace(event, payload={**event.payload, "settles_turn": False})
         return event
 
     def _note_result(self, *, failed: bool) -> None:

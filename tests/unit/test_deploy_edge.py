@@ -316,8 +316,7 @@ def test_the_listed_streams_are_every_stream_the_main_api_serves() -> None:
     assert _main_api_streams() == STREAMS
 
 
-@pytest.mark.parametrize("route", sorted(STREAMS))
-def test_every_stream_is_neither_buffered_nor_compressed(api: list, route: str) -> None:
+def test_every_stream_is_neither_buffered_nor_compressed(api: list) -> None:
     """Buffered and gzipped, a stream waits for gzip's buffer to fill.
 
     Measured through the edge: buffered and gzipped, events sent 0.3 s apart all
@@ -325,16 +324,17 @@ def test_every_stream_is_neither_buffered_nor_compressed(api: list, route: str) 
     stream location turns both off and strips the `/api` prefix, as
     `proxy_pass http://cloud_agent_api/` does for the rest.
     """
-    pattern, location = _stream_location(api)
-    concrete = re.sub(r"\{[^}]+\}", "0f3c2a9e-1b7d-4e6a-9c58-2d4b7a1e6f90", route)
-    assert pattern.fullmatch("/api" + concrete), f"{route} would be buffered and compressed"
-    assert not pattern.fullmatch("/api" + concrete + "/x"), (
-        "the location should match only the stream"
-    )
-    assert _directive(location, "proxy_buffering") == ["off"]
-    assert _directive(location, "gzip") == ["off"]
-    assert _directive(location, "rewrite") == ["^/api(/.*)$", "$1", "break"]
-    assert _directive(location, "proxy_pass") == ["http://cloud_agent_api"]
+    for route in sorted(STREAMS):
+        pattern, location = _stream_location(api)
+        concrete = re.sub(r"\{[^}]+\}", "0f3c2a9e-1b7d-4e6a-9c58-2d4b7a1e6f90", route)
+        assert pattern.fullmatch("/api" + concrete), f"{route} would be buffered and compressed"
+        assert not pattern.fullmatch("/api" + concrete + "/x"), (
+            "the location should match only the stream"
+        )
+        assert _directive(location, "proxy_buffering") == ["off"]
+        assert _directive(location, "gzip") == ["off"]
+        assert _directive(location, "rewrite") == ["^/api(/.*)$", "$1", "break"]
+        assert _directive(location, "proxy_pass") == ["http://cloud_agent_api"]
 
 
 class _Connected:
@@ -353,8 +353,8 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
 
     owner = {"user_id": "edge-buffering-owner"}
 
-    async def get_job(job_id: str) -> dict:
-        return {"id": job_id, "user_id": owner["user_id"]}
+    async def owns_job(**_scope: str) -> bool:
+        return True
 
     job_stream = await threads.stream_agent_job_events(
         job_id="j1",
@@ -362,7 +362,7 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
         last_event_id=None,
         after=0,
         user=owner,
-        store=SimpleNamespace(conversation_queries=SimpleNamespace(get_job=get_job)),
+        store=SimpleNamespace(conversation_queries=SimpleNamespace(owns_job=owns_job)),
         signal=None,
     )
     change_stream = await changes.stream_owner_changes(

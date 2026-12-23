@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from cloud_agent.domain.sandbox_group import DeletionState
 from cloud_agent.storage._sql import environment_runs
 from cloud_agent.storage._sql.compute_admission import compute_admission
+from cloud_agent.storage._sql.hosts import RETAINED_GROUP_SQL
 
 RowDecoder = Callable[[Any], dict[str, Any]]
 
@@ -40,7 +40,7 @@ async def load_allocations(conn: Any, decode: RowDecoder) -> list[dict[str, Any]
                (h.slots_used+{environment_runs.env_runs_holding_slots("h.host")}) AS slots_used,
                h.last_heartbeat_at,h.broker_url AS sandbox_manager_url,h.drain_fence_active,
                (SELECT count(*) FROM agent_sandboxes g
-                WHERE g.host=h.host AND g.deletion_state<>{DeletionState.DELETED.sql}) AS retained_groups
+                WHERE g.host=h.host AND {RETAINED_GROUP_SQL}) AS retained_groups
         FROM agent_runner_hosts h JOIN agent_compute_nodes n ON n.id=h.compute_node_id
         WHERE n.allocation_id=ANY($1::text[]) ORDER BY h.host
     """,
@@ -79,7 +79,7 @@ async def load_hosts(conn: Any, allocations: list[dict[str, Any]]) -> list[dict[
                h.slots_total,h.slots_desired,h.last_heartbeat_at,
                h.labels->>'physical_host' AS physical_host,h.broker_url AS sandbox_manager_url,
                (SELECT count(*) FROM agent_sandboxes g
-                WHERE g.host=h.host AND g.deletion_state<>{DeletionState.DELETED.sql}) AS retained_groups,
+                WHERE g.host=h.host AND {RETAINED_GROUP_SQL}) AS retained_groups,
                clock_timestamp() AS database_now,
                EXISTS (SELECT 1 FROM agent_host_admission_holds x WHERE x.host=h.host) AS held,
                EXISTS (SELECT 1 FROM agent_host_admission_holds x
@@ -103,7 +103,7 @@ async def load_scheduling_operations(
     """Retain both recent-200 windows and all unresolved work per allocation.
 
     The windows are independent: an old rotation must not be lost behind recent
-    inspections.
+    inspections. Nor must the newest upgrade, which says whether a release was rolled out.
     """
     rows = await conn.fetch(
         """
@@ -112,14 +112,17 @@ async def load_scheduling_operations(
                    row_number() OVER (PARTITION BY allocation_id ORDER BY created_at DESC) AS recent,
                    row_number() OVER (PARTITION BY allocation_id,(kind IN ('extend','rotate'))
                                       ORDER BY created_at DESC) AS lifecycle_recent,
+                   (kind='upgrade' AND row_number() OVER (PARTITION BY allocation_id,kind
+                                                          ORDER BY created_at DESC)=1)
+                    AS newest_upgrade,
                    (state IN ('pending','running','waiting','unknown')
-                    OR (state IN ('failed','blocked') AND kind IN ('acquire','add','import')
+                    OR (state IN ('failed','blocked') AND kind IN ('acquire','import')
                         AND allocation_id IN (SELECT id FROM agent_compute_allocations
                                               WHERE observed_state NOT IN ('terminated','absent'))))
                     AS unresolved
             FROM agent_compute_operations o WHERE allocation_id=ANY($1::text[])
         )
-        SELECT * FROM ranked WHERE recent<=200 OR unresolved
+        SELECT * FROM ranked WHERE recent<=200 OR unresolved OR newest_upgrade
             OR (kind IN ('extend','rotate') AND lifecycle_recent<=200)
         ORDER BY created_at DESC
     """,
@@ -132,8 +135,9 @@ async def load_scheduling_operations(
         recent = operation.pop("recent")
         lifecycle_recent = operation.pop("lifecycle_recent")
         unresolved = operation.pop("unresolved")
+        newest_upgrade = operation.pop("newest_upgrade")
         allocation_id = operation["allocation_id"]
-        if recent <= 200 or unresolved:
+        if recent <= 200 or unresolved or newest_upgrade:
             operations.setdefault(allocation_id, []).append(operation)
         if operation["kind"] in {"extend", "rotate"} and (lifecycle_recent <= 200 or unresolved):
             lifecycle.setdefault(allocation_id, []).append(operation)

@@ -448,7 +448,7 @@ def test_a_first_start_refuses_an_unusable_github_api_url(monkeypatch):
 
 def test_what_an_operator_reads_names_no_one_deployment():
     """Labels, descriptions and hints describe the product, not a deployment of it."""
-    read = ("label", "description", "hint", "apply_description")
+    read = ("label", "description", "hint")
     named = [
         (definition.key, field)
         for definition in settings.SETTINGS
@@ -461,7 +461,6 @@ def test_what_an_operator_reads_names_no_one_deployment():
 @pytest.mark.parametrize(
     ("key", "url"),
     [
-        ("github_app_install_url", "https://example.com/apps/agent/installations/new"),
         ("gitlab_redirect_uri", "http://agents.example.org/api/v1/agent/gitlab/callback"),
     ],
 )

@@ -1,7 +1,7 @@
 # Restructuring the code: a plan
 
 - **Date**: 2026-11-28.
-- **Status**: proposed. Only step 0b has shipped: #1198 deleted `storage/_sql/attempts.py`. Nothing has moved yet.
+- **Status**: proposed. Steps 0b, 0c, 4a and 4b have shipped, the last two as A2, A3 and A8 of [the frontend plan](2026-12-20-frontend-refactor.md), and code structure now maps every package and schema module, the first part of step 0a.
 - **Builds on**: the November structural refactor, whose record was deleted in #1186 once its work shipped (`git show fd18c99^:docs/agents/specs/2026-11-05-structural-refactor.zh-CN.md`); [Code structure](../../developer/code-structure.md); [AGENTS.md](../../../AGENTS.md) §2 to §4.
 
 ## Decision

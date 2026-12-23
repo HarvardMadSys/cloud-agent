@@ -83,15 +83,17 @@ def test_adversarial_templates_and_uris_are_bounded():
 
 
 @pytest.mark.parametrize(
-    "value",
+    ("value", "operator"),
     [
-        "a/b",
-        "中",
-        ["a,b", "c"],
-        {"key": "a=b,c=d"},
+        *(({"key": "a=b,c=d"}, operator) for operator in ["", "+", "#", ".", "/", ";", "?", "&"]),
+        # One operator of each way to join and escape.
+        *(
+            (value, operator)
+            for value in ["a/b", "中", ["a,b", "c"]]
+            for operator in ["", "+", ".", "?"]
+        ),
     ],
 )
-@pytest.mark.parametrize("operator", ["", "+", "#", ".", "/", ";", "?", "&"])
 def test_repeated_variables_recreate_the_same_scalar_list_or_map(value, operator):
     template = "repo:" + "{" + operator + "x*}" + "/again/{x}"
     uri = URITemplate(template).expand({"x": value})

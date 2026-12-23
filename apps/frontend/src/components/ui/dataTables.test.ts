@@ -26,7 +26,7 @@ const OTHER_TABLES = [
   // What a chat or a file wrote.
   'components/features/agents/workspace/WorkspaceMarkdown.tsx',
   // A chart in words, for a screen reader.
-  'components/features/settings/UsageChart.tsx',
+  'components/features/usage/UsageChart.tsx',
   'components/ui/Markdown.tsx',
 ];
 

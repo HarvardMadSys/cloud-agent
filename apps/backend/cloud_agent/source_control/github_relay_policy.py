@@ -305,9 +305,8 @@ class PushRefused(Exception):
 
 @dataclass(frozen=True)
 class RefUpdate:
-    """One ``<old> <new> <ref>`` line of a push."""
+    """What one ``<old> <new> <ref>`` line of a push writes, and where."""
 
-    old: str
     new: str
     ref: str
 
@@ -344,7 +343,7 @@ def split_push_commands(data: bytes) -> tuple[list[RefUpdate], int] | None:
         parts = text.split(" ")
         if len(parts) != 3 or not _OID.match(parts[0]) or not _OID.match(parts[1]):
             raise PushRefused("the push names a ref update git does not send")
-        updates.append(RefUpdate(old=parts[0], new=parts[1], ref=parts[2]))
+        updates.append(RefUpdate(new=parts[1], ref=parts[2]))
 
 
 def check_push_commands(updates: list[RefUpdate]) -> None:

@@ -300,6 +300,24 @@ def test_an_http_question_can_be_rejected_by_its_reader(tmp_path):
     assert (command["request_id"], command["reject"], command["answers"]) == ("que-1", True, [])
 
 
+def test_a_refused_answer_is_an_error_of_the_turn_that_sent_it_only(tmp_path):
+    process, turn, _request = _http_turn(tmp_path)
+    (pending,) = turn.pending_questions()
+    assert answer_question(turn, pending["request_id"], {"0": ["B"]}).accepted
+    command = json.loads(process.sent[-1])
+    refusal = json.dumps({"bridge": "command_error", "id": command["id"], "detail": "gone"})
+    (own,) = turn.events_for_line(refusal)
+    process.feed = _turn_lines(
+        {"bridge": "settled", "turn_id": turn.protocol_turn_id, "status": "completed"}
+    )
+    turn.wait()
+
+    successor = turn._session.start_turn(TurnInput(prompt="next", model="m"))
+    (late,) = successor.events_for_line(refusal)
+
+    assert (own.event_type, late.event_type) == ("error", "raw")
+
+
 def test_late_question_command_error_cannot_replace_a_newer_restoration(tmp_path):
     process, turn, request = _http_turn(tmp_path)
     turn.events_for_line(json.dumps(request))
@@ -597,16 +615,3 @@ def test_claude_multiple_answers_are_keyed_by_original_question_text(tmp_path):
     assert answer_question(turn, pending["request_id"], {"0": ["A", "B"]}).accepted
     reply = json.loads(process.sent[-1])
     assert reply["response"]["response"]["updatedInput"]["answers"] == {"Which approach?": "A, B"}
-
-
-def test_http_malformed_native_question_is_rejected_instead_of_blocking(tmp_path):
-    process, turn, request = _http_turn(tmp_path)
-    request["event"]["properties"]["id"] = "que-invalid"
-    request["event"]["properties"]["questions"] = []
-    turn.events_for_line(json.dumps(request))
-    reply = json.loads(process.sent[-1])
-    assert reply["type"] == "question"
-    assert reply["request_id"] == "que-invalid"
-    assert reply["turn_id"] == turn.protocol_turn_id
-    assert reply["reject"] is True
-    assert len(turn.pending_questions()) == 1

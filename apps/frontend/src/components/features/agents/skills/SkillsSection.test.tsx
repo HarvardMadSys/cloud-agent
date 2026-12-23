@@ -7,6 +7,7 @@ import { getAgentConfig } from '@/lib/api/agents';
 import { SkillsSection } from './SkillsSection';
 import { SkillSelectionDialog } from './SkillPicker';
 import { SkillImportDialog } from './SkillImportDialog';
+import { setBrowserLocale } from '@/test/browserLocale';
 import { agentConfig } from '@/test/connectionConfig';
 
 vi.mock('@/lib/api/skills', () => ({
@@ -144,7 +145,6 @@ it('says why a SKILL.md could not be read when the reason is not its encoding', 
 });
 it.each([
   ['with a byte order mark', [0xef, 0xbb, 0xbf], '---\nname: Review\n---\nRead the diff.'],
-  ['in Chinese', [], '---\nname: 代码审查\n---\n阅读差异。'],
   ['with emoji', [], '---\nname: Review 🔍\n---\nRead the diff. ✅'],
 ])('sends a UTF-8 SKILL.md %s as its text', async (_kind, mark, text) => {
   vi.mocked(api.previewSkillImport).mockResolvedValue({
@@ -236,11 +236,16 @@ it('supports keyboard menu navigation, dismissal, and returning focus', async ()
 });
 
 it('shows when a skill was added and keeps its complete description in details', async () => {
+  // The page is in English, whatever the browser's language.
+  setBrowserLocale('de-DE');
   const added = new Date();
   added.setDate(added.getDate() - 3);
   vi.mocked(api.listSkills).mockResolvedValue([{ ...skill, created_at: added.toISOString() }]);
   render(<SkillsSection />);
-  expect((await screen.findAllByText('Added 3 days ago'))[0]).toBeInTheDocument();
+  expect((await screen.findAllByText('Added 3 days ago'))[0]).toHaveAttribute(
+    'title',
+    added.toLocaleString('en-US'),
+  );
   fireEvent.click(screen.getByRole('button', { name: 'View Code review' }));
   expect(within(screen.getByRole('dialog')).getByText(skill.description)).toBeInTheDocument();
   expect(await screen.findByText(skill.instructions)).toBeInTheDocument();

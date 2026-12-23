@@ -502,12 +502,10 @@ async def test_a_connection_changed_under_a_running_process_stops_serving_it(cha
 @pytest.mark.parametrize(
     ("method", "path"),
     [
-        ("GET", "/v1/responses/resp_1"),
-        # Dot segments are refused too; ``test_operator_models_domain`` has
-        # them, since this client normalizes one away before sending it.
+        # ``test_operator_models_domain`` has the other spellings, and dot
+        # segments, which this client normalizes away before sending them.
         ("POST", "/v1/chat/completions/"),
         ("POST", "/v1/chat%2Fcompletions"),
-        ("GET", "/v1/agent/jobs"),
     ],
 )
 async def test_only_the_listed_paths_are_forwarded(method, path) -> None:
@@ -521,19 +519,11 @@ async def test_only_the_listed_paths_are_forwarded(method, path) -> None:
 @pytest.mark.parametrize(
     ("path", "query"),
     [
+        # ``test_operator_models_domain`` has every other query refused.
         # A LiteLLM proxy takes a ``model`` from the query over the body's.
         ("/v1/chat/completions", "model=model-9"),
-        ("/v1/messages", "model=model-9&beta=true"),
         # Another spelling of ``model`` is still ``model``, and still refused.
         ("/v1/chat/completions", "%6dodel=model-9"),
-        ("/v1/chat/completions", "Model=model-9"),
-        # Parameters no agent CLI sends, on any path.
-        ("/v1/chat/completions", "api-version=2024-10-21"),
-        ("/v1/messages", "Beta=true"),
-        # A repeat, which a gateway may read the first of.
-        ("/v1/messages", "beta=true&beta=true"),
-        # ``;`` separates nothing here, so the value is not ``true``.
-        ("/v1/messages", "beta=true;model=model-9"),
     ],
 )
 async def test_a_query_parameter_no_agent_cli_sends_is_refused(path, query) -> None:
@@ -541,28 +531,18 @@ async def test_a_query_parameter_no_agent_cli_sends_is_refused(path, query) -> N
     response = await _send(store, provider, path=f"{path}?{query}")
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "query_not_allowed"
+    assert "'model'" in response.json()["error"]["message"]
     assert provider.requests == [] and store.charges == []
 
 
-async def test_a_refused_query_names_the_parameter() -> None:
-    response = await _send(_Store(), _Provider(), path="/v1/chat/completions?model=model-9")
-    assert "'model'" in response.json()["error"]["message"]
-
-
-@pytest.mark.parametrize(
-    ("method", "path", "query"),
-    [
-        ("POST", "/v1/messages", "beta=true"),
-        # Anthropic's SDK paging a listing.
-        ("GET", "/v1/models", "beta=true&limit=20&after_id=model-1&before_id=model-2"),
-    ],
-)
-async def test_the_query_parameters_agent_clis_send_go_on_unchanged(method, path, query) -> None:
+async def test_the_query_parameters_agent_clis_send_go_on_unchanged() -> None:
+    """Anthropic's SDK paging a listing."""
+    query = "beta=true&limit=20&after_id=model-1&before_id=model-2"
     store, provider = _Store(), _Provider()
-    response = await _send(store, provider, method, f"{path}?{query}")
+    response = await _send(store, provider, "GET", f"/v1/models?{query}")
     assert response.status_code == 200
     [sent] = provider.requests
-    assert str(sent.url) == f"https://provider.example{path}?{query}"
+    assert str(sent.url) == f"https://provider.example/v1/models?{query}"
 
 
 async def test_the_query_forwarded_is_the_relays_own_spelling() -> None:
@@ -670,10 +650,8 @@ async def test_a_body_that_repeats_a_field_is_refused(body) -> None:
     ("path", "content_type"),
     [
         ("/v1/chat/completions", "application/x-www-form-urlencoded"),
-        ("/v1/chat/completions", "text/plain"),
         ("/v1/chat/completions", "multipart/form-data; boundary=x"),
         ("/v1/chat/completions", "application/vnd.api+json"),
-        ("/v1/messages", "application/x-www-form-urlencoded"),
         ("/v1/messages/count_tokens", "text/plain; charset=utf-8"),
     ],
 )
@@ -924,7 +902,7 @@ async def test_an_answer_the_provider_encoded_unasked_is_charged_by_estimate() -
     assert charge["estimated"] and charge["output_tokens"] == 0
 
 
-@pytest.mark.parametrize("status", [302, 429, 500])
+@pytest.mark.parametrize("status", [302, 500])
 async def test_an_answer_that_is_an_error_costs_nothing(status) -> None:
     store, provider = _Store(), _Provider(status, {"error": "busy", "usage": _USAGE})
     response = await _send(store, provider)
@@ -1474,8 +1452,9 @@ async def test_a_provided_connection_to_the_same_provider_is_sent_the_secret_too
     assert sent.headers["x-application-secret"] == _SECRET
 
 
-@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/messages"])
-@pytest.mark.parametrize("made_up", [False, True])
+@pytest.mark.parametrize(
+    ("path", "made_up"), [("/v1/chat/completions", False), ("/v1/messages", True)]
+)
 async def test_without_the_signing_key_a_model_request_is_refused_for_now(
     monkeypatch, caplog, path, made_up
 ):

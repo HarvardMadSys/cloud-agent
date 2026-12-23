@@ -9,6 +9,7 @@ from urllib.parse import quote
 import httpx
 from fastapi import HTTPException
 
+from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.source_control.github_app import AppNotInstalled, GitHubAppError
 
 
@@ -17,9 +18,7 @@ async def read_repository_token(repo: str, credentials: Any) -> str | None:
     if credentials is None:
         return None
     try:
-        return await credentials.token_for(
-            repo, permissions={"contents": "read"}, repository_scoped=True
-        )
+        return await credentials.token_for(repo, permissions={"contents": "read"})
     except AppNotInstalled:
         return None
     except GitHubAppError:
@@ -42,7 +41,7 @@ async def _get(repo: str, suffix: str, credentials: Any) -> dict[str, Any]:
         headers["Authorization"] = f"Bearer {token}"
     try:
         async with (
-            httpx.AsyncClient(timeout=15) as client,
+            httpx.AsyncClient(timeout=15, verify=shared_tls_context()) as client,
             client.stream("GET", f"{api_base}/repos/{repo}{suffix}", headers=headers) as response,
         ):
             response.raise_for_status()

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 import { popupOpenIn } from './useTopLayerEscape';
 
 const FOCUSABLE =
@@ -129,13 +130,11 @@ function controls(panel: HTMLElement): HTMLElement[] {
 export function useModalDialog(
   panel: RefObject<HTMLElement>,
   {
-    open = true,
     busy = false,
     onClose,
     initialFocus,
     returnFocus,
   }: {
-    open?: boolean;
     busy?: boolean;
     onClose: () => void;
     initialFocus?: string;
@@ -148,7 +147,7 @@ export function useModalDialog(
 
   useEffect(() => {
     const node = panel.current;
-    if (!open || !node) return;
+    if (!node) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const previousTabIndex = node.getAttribute('tabindex');
     if (previousTabIndex === null) node.tabIndex = -1;
@@ -171,8 +170,9 @@ export function useModalDialog(
     const keyboard = (event: KeyboardEvent) => {
       if (!isTop() || (event.key !== 'Escape' && event.key !== 'Tab')) return;
       if (popupTakesEscape(event, node) || popupTakesTab(event, node)) return;
-      event.preventDefault();
       event.stopImmediatePropagation();
+      if (isComposingText(event)) return;
+      event.preventDefault();
       if (event.key === 'Escape') {
         if (!options.current.busy) options.current.onClose();
         return;
@@ -208,11 +208,11 @@ export function useModalDialog(
         target.focus();
       else if (remaining) (controls(remaining)[0] ?? remaining).focus();
     };
-  }, [open, panel]);
+  }, [panel]);
 
   useLayoutEffect(() => {
     const node = panel.current;
-    if (!open || !node || dialogs.at(-1) !== node) return;
+    if (!node || dialogs.at(-1) !== node) return;
     const active = document.activeElement;
     if (!node.contains(active) || (active instanceof HTMLElement && !visible(active)))
       (controls(node)[0] ?? node).focus();

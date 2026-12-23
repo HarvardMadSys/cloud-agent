@@ -2,12 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
-    from datetime import datetime
+from dataclasses import dataclass
 
 #: Why a Start or a Stop was refused.
 CONTROL_REFUSED_NOT_ADMIN_MODE = "not_admin_mode"
@@ -25,7 +20,6 @@ CONTROL_OUTCOME_REFUSED = "refused"
 
 #: Lifecycle values, in the order an experiment moves through them.
 LIFECYCLE_PENDING = "pending"
-LIFECYCLE_ACTIVE = "active"
 LIFECYCLE_STOPPED = "stopped"
 LIFECYCLE_EXPIRED = "expired"
 LIFECYCLE_FAILED = "failed"
@@ -46,10 +40,6 @@ class ControlCommandResult:
     run_id: str | None = None
     reason: str = ""
     detail: str = ""
-    #: The run's absolute expiry, for a Start that created one.
-    expires_at: datetime | None = None
-    #: The control row after this call, applied or refused.
-    state: Mapping[str, Any] = field(default_factory=dict)
 
     @property
     def applied(self) -> bool:

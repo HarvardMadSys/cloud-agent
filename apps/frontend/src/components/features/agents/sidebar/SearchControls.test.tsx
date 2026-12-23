@@ -12,7 +12,15 @@ vi.mock('@/components/providers', async () => {
 });
 import { SearchControls } from './SearchControls';
 afterEach(cleanup);
-function Controls({ activeRepo = 'owner/repo' }: { activeRepo?: string | null }) {
+function Controls({
+  activeRepo = 'owner/repo',
+  onClose = () => {},
+  onInputKeyDown = () => {},
+}: {
+  activeRepo?: string | null;
+  onClose?: () => void;
+  onInputKeyDown?: () => void;
+}) {
   const [query, setQuery] = useState('');
   const [scope, setScope] = useState<'all' | 'current'>('all');
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -27,8 +35,8 @@ function Controls({ activeRepo = 'owner/repo' }: { activeRepo?: string | null })
       activeRepo={activeRepo}
       includeArchived={includeArchived}
       onIncludeArchivedChange={setIncludeArchived}
-      onClose={() => {}}
-      onInputKeyDown={() => {}}
+      onClose={onClose}
+      onInputKeyDown={onInputKeyDown}
     />
   );
 }
@@ -56,6 +64,25 @@ describe('compact sidebar search controls', () => {
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'query' } });
     expect(screen.getByRole('textbox')).toHaveValue('query');
   });
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    'leaves the keys of an input method choosing a word to it (%o)',
+    (composing) => {
+      const close = vi.fn();
+      const keyDown = vi.fn();
+      render(<Controls onClose={close} onInputKeyDown={keyDown} />);
+      const box = screen.getByRole('textbox');
+      // Enter commits the word and Escape drops it: neither opens a task nor closes the search.
+      expect(fireEvent.keyDown(box, { key: 'Enter', ...composing })).toBe(true);
+      expect(fireEvent.keyDown(box, { key: 'Escape', ...composing })).toBe(true);
+      expect(keyDown).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(box, { key: 'Enter' });
+      expect(keyDown).toHaveBeenCalledOnce();
+      fireEvent.keyDown(box, { key: 'Escape' });
+      expect(close).toHaveBeenCalledOnce();
+    },
+  );
   it('stops a search at the length the API accepts', () => {
     // A longer query is refused with 422, which the list then shows as its error.
     render(<Controls />);

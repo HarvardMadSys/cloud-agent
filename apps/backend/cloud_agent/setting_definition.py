@@ -16,8 +16,6 @@ if TYPE_CHECKING:
 
 SettingValue = str | int | float | bool
 SettingKind = Literal["string", "boolean", "integer", "number"]
-#: When a saved value reaches the code that uses it; ``unverified`` makes no promise.
-ApplyMode = Literal["next_operation", "new_session", "restart", "host_reenroll", "unverified"]
 
 
 class InvalidSetting(ValueError):
@@ -74,9 +72,6 @@ class Setting:
     check: Callable[[str], bool] | None = None
     #: What a valid value looks like, added to the message that refuses one.
     hint: str = ""
-    apply_mode: ApplyMode = "unverified"
-    #: Which component must restart, or what else to know about when the value is used.
-    apply_description: str = ""
     #: Keep a saved value this registry now refuses instead of using the default: for a destination
     #: credentials are sent to, the default is another destination the administrator never chose.
     #: Its reader refuses the kept value, so nothing is sent until it is replaced.
@@ -180,9 +175,6 @@ class Setting:
             result["choices"] = list(self.choices)
         if self.minimum_bytes:
             result["minimum_bytes"] = self.minimum_bytes
-        result["apply_mode"] = self.apply_mode
-        if self.apply_description:
-            result["apply_description"] = self.apply_description
         if self.sent_to:
             result["sent_to"] = list(self.sent_to)
         return result

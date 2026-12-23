@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from cloud_agent.mcp import authorization, invocations
+from cloud_agent.mcp import authorization
 from cloud_agent.mcp.models import (
     Capability,
     CapabilityKind,
@@ -102,7 +102,6 @@ class TestRefusals:
         )
         assert decision.code == "allowed"
         assert decision.allowed
-        assert decision.allowed and not decision.refused
 
 
 class TestWhatIsVisible:
@@ -132,40 +131,9 @@ class TestWhatIsVisible:
         decision = _decide(connection, binding, capability=_capability("delete"))
         assert decision.allowed
 
-    async def test_a_capability_approved_against_another_schema_stays_visible(self) -> None:
-        """A rule saved against another description still offers the tool."""
-        connection = _connection()
-        changed = _capability("search", "Now also deletes things")
-        binding = _binding(
-            connection,
-            rules={
-                "search": ToolRule(
-                    name="search",
-                    policy=ToolPolicy.ALLOW,
-                    fingerprint=_capability("search").fingerprint(),
-                )
-            },
-        )
-        visible = authorization.visible_capabilities(binding, (changed,), CapabilityKind.TOOL)
-        assert [capability.name for capability in visible] == ["search"]
-
 
 class TestSelecting:
     """Turning a session's choices into a binding."""
-
-    async def test_fingerprints_are_stamped_from_the_snapshot_they_were_chosen_from(self) -> None:
-        """So a later schema change is detected rather than diffed by nobody."""
-        connection = _connection()
-        capability = _capability("search")
-        binding = authorization.binding_from_selection(
-            thread_id="t1",
-            connection=connection,
-            alias="docs",
-            rules={"search": ToolPolicy.ALLOW},
-            capabilities=(capability,),
-        )
-        assert binding.rules["search"].fingerprint == capability.fingerprint()
-        assert binding.enabled
 
     async def test_choosing_nothing_produces_a_disabled_binding(self) -> None:
         """ "I chose nothing" and "I chose everything, which is nothing" differ."""
@@ -193,55 +161,16 @@ class TestSelecting:
         assert binding.rules == {}
 
 
-class TestWhatTheOwnerIsTold:
-    """The sentence beside a call that is not waiting any more."""
-
-    @pytest.mark.parametrize(
-        ("status", "expected"),
-        [
-            (invocations.InvocationStatus.PENDING, ""),
-            (invocations.InvocationStatus.OUTCOME_UNKNOWN, invocations.RECOVERY_GUIDANCE),
-        ],
-    )
-    def test_a_call_with_nothing_to_explain_says_nothing(
-        self, status: invocations.InvocationStatus, expected: str
-    ) -> None:
-        """An empty string, not a sentence that means "fine"."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=1,
-            thread_id="t",
-            connection_id="7",
-            capability_name="search",
-            arguments_digest="d",
-            status=status,
-        )
-        assert invocations.recovery_note(invocation) == expected
-
-    def test_an_expired_approval_tells_the_owner_to_ask_again(self) -> None:
-        """The call is gone, so the action is to re-request it."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=1,
-            thread_id="t",
-            connection_id="7",
-            capability_name="search",
-            arguments_digest="d",
-            status=invocations.InvocationStatus.EXPIRED,
-        )
-        assert "expired" in invocations.recovery_note(invocation)
-
-
-@pytest.mark.parametrize("kind", list(CapabilityKind))
-@pytest.mark.parametrize("revision", ["config_revision"])
-@pytest.mark.parametrize("scope", ["denied", "unselected", "unknown"])
-def test_a_stale_binding_never_prompts_for_an_out_of_scope_capability(kind, revision, scope):
+@pytest.mark.parametrize(
+    ("kind", "scope"),
+    [
+        *((kind, scope) for kind in CapabilityKind for scope in ("denied", "unselected")),
+        (CapabilityKind.TOOL, "unknown"),
+    ],
+)
+def test_a_stale_binding_never_prompts_for_an_out_of_scope_capability(kind, scope):
     """Connection changes must not turn a refusal into a one-call approval."""
-    connection = _connection(**{revision: 2})
+    connection = _connection(config_revision=2)
     old = _connection()
     policy = ToolPolicy.DENY if scope == "denied" else ToolPolicy.ALLOW
     rules = {} if scope == "unselected" else {"search": policy}
@@ -257,7 +186,7 @@ def test_a_stale_binding_never_prompts_for_an_out_of_scope_capability(kind, revi
         kind=kind,
         capability=None if scope == "unknown" else Capability(kind=kind, name="search"),
     )
-    assert decision.refused
+    assert not decision.allowed
     assert decision.code == (
         "capability_unknown" if scope == "unknown" else "capability_not_enabled"
     )

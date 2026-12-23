@@ -56,9 +56,6 @@ MAX_DURATION_SECONDS = 30 * 60
 #: How many root operations *one process* selects in a timed run.
 DEFAULT_MAX_OPERATIONS = 100
 
-#: Reported ceiling on that number.
-MAX_MAX_OPERATIONS = 1000
-
 #: ``unavailable`` and ``unmanaged`` are distinct from ``off``: a deployment that cannot be
 #: controlled must not look like one that chose not to collect.
 STATUS_OFF = "off"
@@ -349,8 +346,6 @@ class ProfilingControlService:
             "bounds": {
                 "min_duration_seconds": MIN_DURATION_SECONDS,
                 "max_duration_seconds": MAX_DURATION_SECONDS,
-                "default_max_operations": DEFAULT_MAX_OPERATIONS,
-                "hard_max_operations": MAX_MAX_OPERATIONS,
             },
         }
 
@@ -413,10 +408,8 @@ class PolicySnapshots:
     def __init__(
         self,
         *,
-        max_age_s: float = POLICY_SNAPSHOT_MAX_AGE_S,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._max_age_s = max_age_s
         self._clock = clock
         self._read: _PolicyRead | None = None
 
@@ -430,7 +423,7 @@ class PolicySnapshots:
         if (
             current is None
             or current.deployment != service.deployment
-            or started - current.started >= self._max_age_s
+            or started - current.started >= POLICY_SNAPSHOT_MAX_AGE_S
             or current.failed()
         ):
             current = _PolicyRead(

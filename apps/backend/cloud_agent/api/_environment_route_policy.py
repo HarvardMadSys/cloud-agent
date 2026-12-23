@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from cloud_agent.api._sensitive_routes import (
     SensitiveRoute,
-    encodable_json_response,
+    encodable_422,
     input_free_errors,
 )
 from cloud_agent.api.workspace_errors import sandbox_manager_status
@@ -61,7 +61,7 @@ class EnvironmentSensitiveRoute(SensitiveRoute):
             "execution_profile is server-owned" in error.get("msg", "") for error in exc.errors()
         ):
             detail = "execution_profile is server-owned"
-        return encodable_json_response({"detail": detail}, status_code=422)
+        return encodable_422({"detail": detail})
 
     def http_exception_response(self, exc: HTTPException) -> JSONResponse:
         return JSONResponse(

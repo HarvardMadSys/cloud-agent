@@ -22,15 +22,7 @@ export type SubagentOfCall = (
  */
 export const SubagentLinks = createContext<SubagentOfCall | null>(null);
 
-export function SubagentSwitch({
-  event,
-  jobId,
-  compact = false,
-}: {
-  event: ToolUseEvent;
-  jobId?: string;
-  compact?: boolean;
-}) {
+export function SubagentSwitch({ event, jobId }: { event: ToolUseEvent; jobId?: string }) {
   const t = useT();
   const subagentOf = useContext(SubagentLinks);
   const subagent = jobId && subagentOf ? subagentOf(jobId, event) : undefined;
@@ -44,7 +36,6 @@ export function SubagentSwitch({
       title={t('activityWindow.switchTitle')}
       className="ui-focus-ring inline-flex shrink-0 items-center gap-0.5 rounded text-[12px] font-medium ui-link"
     >
-      {compact ? null : t('subagent.switch')}
       <Chevron />
     </button>
   );

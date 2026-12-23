@@ -26,10 +26,17 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
+from fastapi import HTTPException
 
+from cloud_agent.application import model_connection_check, model_sign_in
+from cloud_agent.application.model_sign_in import NoAnswer
+from cloud_agent.application.runtime_upgrades import RegistryClient
+from cloud_agent.deployment import operational_health
+from cloud_agent.environments import environment_source
 from cloud_agent.mcp import transports
 from cloud_agent.mcp.models import AuthKind, AuthProfile
 from cloud_agent.mcp.net_policy import EgressPolicy, normalize_url
+from cloud_agent.mcp.package_pins import Releases
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import (
     RemoteTransportConfig,
@@ -40,9 +47,15 @@ from cloud_agent.mcp.transports import (
 )
 from cloud_agent.sandbox_manager import sandbox_manager_client
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
+from cloud_agent.source_control.source_control import (
+    GitLabOAuthClient,
+    GitLabOAuthConfig,
+    SourceControlCipher,
+    SourceControlError,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterator
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
     from pathlib import Path
 
 _HOST = "pinned.test"
@@ -310,3 +323,79 @@ async def test_the_checked_name_is_dialled_at_its_pinned_address_and_verified_by
     assert served == ["GET /.well-known/oauth-authorization-server HTTP/1.1"]
     assert resolver == [_HOST], "the dial resolved the name again instead of using its pin"
     assert shared == [shared_tls_context()]
+
+
+async def _public_address(host: str, port: int) -> list[str]:
+    return ["93.184.216.34"]
+
+
+async def _checks_a_model_endpoint() -> None:
+    async with model_connection_check._client(None) as client:
+        await client.get("https://models.example.org/v1/models")
+
+
+async def _signs_in_at_a_provider() -> None:
+    await model_sign_in.bounded_request(
+        "POST", "https://provider.example.org/key", resolve=_public_address
+    )
+
+
+async def _posts_an_alert() -> None:
+    await operational_health._post({"text": "x"})
+
+
+async def _lists_gitlab_projects() -> None:
+    client = GitLabOAuthClient(
+        GitLabOAuthConfig("client", "secret", "https://example.org/callback"),
+        cipher=SourceControlCipher("server-secret"),
+    )
+    await client.list_projects("token")
+
+
+async def _asks_npm_for_a_runtime() -> None:
+    async with RegistryClient()._client("https://npm.example.org") as client:
+        await client.get("/agent/latest")
+
+
+async def _asks_npm_for_a_program() -> None:
+    await Releases()._lookup("npm", "program", "latest", 1.0)
+
+
+async def _reads_a_repository() -> None:
+    await environment_source._get("owner/name", "", None)
+
+
+@pytest.mark.parametrize(
+    ("call", "pinned"),
+    [
+        (_checks_a_model_endpoint, True),
+        (_signs_in_at_a_provider, True),
+        (_posts_an_alert, True),
+        (_lists_gitlab_projects, False),
+        (_asks_npm_for_a_runtime, False),
+        (_asks_npm_for_a_program, False),
+        (_reads_a_repository, False),
+    ],
+)
+async def test_the_clients_built_per_request_share_it_and_a_pinned_one_stays_pinned(
+    monkeypatch: pytest.MonkeyPatch, call: Callable[[], Awaitable[None]], pinned: bool
+) -> None:
+    async def checked(url: str) -> SimpleNamespace:
+        return SimpleNamespace(url=url)
+
+    async def unreachable(self: httpx.AsyncClient, request: httpx.Request, **_: Any) -> None:
+        assert self.follow_redirects is False
+        raise httpx.ConnectError("no network in this test", request=request)
+
+    monkeypatch.setenv(operational_health.ENV_ALERT_WEBHOOK, "https://alerts.example.org/hook")
+    monkeypatch.setattr(operational_health, "guard_webhook", checked)
+    monkeypatch.setattr(httpx.AsyncClient, "send", unreachable)
+    pools = _record_pools(monkeypatch)
+
+    with pytest.raises((httpx.ConnectError, NoAnswer, SourceControlError, HTTPException)):
+        await call()
+
+    assert pools
+    assert all(pool._ssl_context is shared_tls_context() for pool in pools)
+    assert all(pool._http2 is False for pool in pools)
+    assert all(isinstance(pool._network_backend, _PinnedNetworkBackend) is pinned for pool in pools)

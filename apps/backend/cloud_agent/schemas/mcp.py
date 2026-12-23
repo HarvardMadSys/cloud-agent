@@ -33,18 +33,3 @@ class McpBindingSummary(BaseModel):
     connection_id: int
     alias: str
     label: str = ""
-
-
-class McpIntegrationResponse(BaseModel):
-    """One catalogue MCP server, without credential or address, and the user's connection to it."""
-
-    name: str
-    label: str
-    description: str = ""
-    capabilities: list[str] = Field(default_factory=list)
-    configured: bool = False
-    connected: bool = False
-    account_label: str | None = None
-    connect_url: str | None = None
-    #: Why an existing connection does not work, and what its owner has to do about it.
-    error: str | None = None

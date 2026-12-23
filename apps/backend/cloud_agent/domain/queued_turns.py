@@ -23,4 +23,3 @@ class QueuedTurnLimitReached(Refused):
             f"You already have {limit} {turns} waiting to start, which is the limit. "
             "Try again after one starts, or stop one that is waiting.",
         )
-        self.limit = limit

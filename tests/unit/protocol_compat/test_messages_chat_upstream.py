@@ -525,8 +525,11 @@ def test_stream_text_only():
     assert any(e[0] == "content_block_delta" and e[1]["delta"]["text"] == "Hi" for e in events)
     assert any(e[0] == "content_block_delta" and e[1]["delta"]["text"] == " there" for e in events)
     assert names[-1] == "message_stop"
+    # The terminal message_delta carries input_tokens too, unknown at the start.
+    assert events[0][1]["message"]["usage"]["input_tokens"] == 0
     msg_delta = next(e for e in events if e[0] == "message_delta")
     assert msg_delta[1]["delta"]["stop_reason"] == "end_turn"
+    assert msg_delta[1]["usage"]["input_tokens"] == 5
     assert msg_delta[1]["usage"]["output_tokens"] == 2
 
 
@@ -876,27 +879,6 @@ def test_stream_interleaved_thinking_after_text_closes_text_block():
             open_blocks -= 1
     assert max_open == 1
     assert open_blocks == 0
-
-
-def test_stream_reports_input_usage_in_the_final_delta():
-    """The terminal message_delta carries input_tokens, not just output_tokens."""
-    t = OpenAIToAnthropicStreamTranslator(model="m")
-    out = b""
-    for c in (
-        _openai_chunk({"role": "assistant"}),
-        _openai_chunk({"content": "hi"}),
-        _openai_chunk(
-            {}, finish_reason="stop", usage={"prompt_tokens": 31, "completion_tokens": 2}
-        ),
-    ):
-        out += b"".join(t.feed(c))
-    out += b"".join(t.finalize())
-    events = _events([out])
-    msg_start = next(e for e in events if e[0] == "message_start")
-    assert msg_start[1]["message"]["usage"]["input_tokens"] == 0
-    msg_delta = next(e for e in events if e[0] == "message_delta")
-    assert msg_delta[1]["usage"]["input_tokens"] == 31
-    assert msg_delta[1]["usage"]["output_tokens"] == 2
 
 
 # ---------------------------------------------------------------------------

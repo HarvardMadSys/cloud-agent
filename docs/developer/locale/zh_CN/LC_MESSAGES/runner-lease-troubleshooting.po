@@ -97,8 +97,8 @@ msgid "Agent execution timeout"
 msgstr "Agent 执行超时"
 
 #: ../developer/runner-lease-troubleshooting.md
-msgid "3,600 seconds"
-msgstr "3,600 秒"
+msgid "7,200 seconds"
+msgstr "7,200 秒"
 
 #: ../developer/runner-lease-troubleshooting.md
 msgid "Limits the turn itself."
@@ -504,4 +504,3 @@ msgid ""
 msgstr ""
 "连续启动失败时，这台主机会停止认领并逐步拉长重试间隔。心跳会上报 `launch_error`，显示在 Admin → Servers "
 "里这台主机的旁边。"
-

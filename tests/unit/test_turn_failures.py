@@ -109,11 +109,10 @@ QUOTING_PREFIXES = {
 
 
 @pytest.mark.parametrize("prefix", QUOTING_PREFIXES)
-@pytest.mark.parametrize(("quoted", "_reason"), PLATFORM_MESSAGES)
-def test_no_platform_message_quoted_after_a_prefix_changes_its_reason(
-    prefix: str, quoted: str, _reason: str
-) -> None:
-    assert reason(prefix + quoted) == QUOTING_PREFIXES[prefix]
+def test_no_platform_message_quoted_after_a_prefix_changes_its_reason(prefix: str) -> None:
+    """What the agent, its provider, a script or the sandbox said never decides the reason."""
+    for quoted, _reason in PLATFORM_MESSAGES:
+        assert reason(prefix + quoted) == QUOTING_PREFIXES[prefix], quoted
 
 
 @pytest.mark.parametrize(

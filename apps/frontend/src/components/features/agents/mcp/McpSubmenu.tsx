@@ -30,7 +30,7 @@ function ServerMark({ label }: { label: string }) {
       aria-hidden="true"
       className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-surface-muted text-[12px] font-semibold uppercase text-muted"
     >
-      {label.trim().slice(0, 1) || '?'}
+      {Array.from(label.trim())[0] ?? '?'}
     </span>
   );
 }
