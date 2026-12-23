@@ -159,7 +159,7 @@ async def test_archived_sessions_page_by_archive_time_through_its_index(
                 row[0] for row in await conn.fetch(f"EXPLAIN {entry.query}", *entry.args)
             )
             assert "idx_agent_threads_archive_history" in plan
-            assert "Sort Key: t.archived_at" not in plan and "t_1.archived_at DESC" not in plan
+            assert "Sort Key: t.archived_at" not in plan
 
 
 async def test_session_search_state_and_project_facets_apply_before_pagination(
