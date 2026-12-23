@@ -57,6 +57,7 @@ export const conversationPageEn = {
   'fork.openParent': 'Open the original task',
   'conversationPage.stopFailed': 'Could not stop this run',
   'conversationPage.loadingTerminal': 'Loading terminal…',
+  'conversationPage.loadingEnvironment': 'Loading environment…',
   'conversationPage.loadingFiles': 'Loading files…',
   'conversationPage.loadingTrajectory': 'Loading trajectory…',
   'conversationPage.loadingDetails': 'Loading details…',

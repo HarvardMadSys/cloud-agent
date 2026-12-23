@@ -16,6 +16,7 @@ import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
 import { applyChanges, startEditing } from '@/test/reviewedSettings';
 
+import { STALLED_READ_MS } from '../pollRead';
 import CloudLabAutoscaling from './CloudLabAutoscaling';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
@@ -910,6 +911,45 @@ describe('CloudLab auto-scaling panel', () => {
     expect(screen.getByRole('button', { name: `Edit ${CARD}` })).toHaveFocus();
     startEditing(CARD);
     expect(project).toBeEnabled();
+  });
+
+  it('waits for a poll slower than its tick, and cancels it when it is closed', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+    const slow = deferred<CloudLabAutoscalingSnapshot>();
+    vi.mocked(api.getCloudLabAutoscaling)
+      .mockResolvedValueOnce(autoscaling())
+      .mockReturnValueOnce(slow.promise)
+      .mockReturnValueOnce(deferred<CloudLabAutoscalingSnapshot>().promise);
+    const { unmount } = render(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
+    await screen.findByText('Revision 3');
+    await act(async () => vi.advanceTimersByTimeAsync(STALLED_READ_MS));
+    expect(api.getCloudLabAutoscaling).toHaveBeenCalledTimes(2);
+    const { policy, ...rest } = autoscaling();
+    await act(async () => slow.resolve({ ...rest, policy: { ...policy, revision: 9 } }));
+    expect(screen.getByText('Revision 9')).toBeInTheDocument();
+
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    const signal = vi.mocked(api.getCloudLabAutoscaling).mock.calls[2][0];
+    expect(signal?.aborted).toBe(false);
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('replaces a poll that has not answered within the limit', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+    const { policy, ...rest } = autoscaling();
+    vi.mocked(api.getCloudLabAutoscaling)
+      .mockResolvedValueOnce(autoscaling())
+      .mockReturnValueOnce(deferred<CloudLabAutoscalingSnapshot>().promise)
+      .mockResolvedValueOnce({ ...rest, policy: { ...policy, revision: 9 } });
+    render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
+    await screen.findByText('Revision 3');
+    await act(async () => vi.advanceTimersByTimeAsync(10_000 + STALLED_READ_MS));
+    expect(api.getCloudLabAutoscaling).toHaveBeenCalledTimes(3);
+    expect(vi.mocked(api.getCloudLabAutoscaling).mock.calls[1][0]?.aborted).toBe(true);
+    expect(screen.getByText('Revision 9')).toBeInTheDocument();
   });
 
   it('ignores a poll started before a successful save', async () => {

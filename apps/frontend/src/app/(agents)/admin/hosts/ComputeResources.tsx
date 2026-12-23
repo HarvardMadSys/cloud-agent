@@ -24,7 +24,7 @@ import RemoveComputeServer from './RemoveComputeServer';
 import ServerDetail, { HostFeedback, RemovalSection, type ServerTab } from './ServerDetail';
 import ServersHead from './ServersHead';
 import { OperationList } from './ServerOperations';
-import ComputeServerList, { State, type ComputeServerGroup } from './ComputeServerList';
+import ComputeServerList, { LiveState, type ComputeServerGroup } from './ComputeServerList';
 import { addServerBlocked, NO_SECRET_STORE } from './InventoryActions';
 import { buttonClass, inputClass, OperationDetails, Panel } from './compute-ui';
 import { allocationHosts, serverStatus } from './serverStatus';
@@ -37,6 +37,7 @@ import {
 import { useAgainAfterChange } from '../adminKept';
 import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
 import { useDrawn } from '../outlines';
+import { awaitsRead, startRead } from '../pollRead';
 import { accessDenied, Time } from '../shared';
 import type { ServerLoad } from './serverLoad';
 
@@ -146,6 +147,8 @@ export default function ComputeResources({
   const [resolveExternalId, setResolveExternalId] = useState('');
   const [showAllOperations, setShowAllOperations] = useState(false);
   const generation = useRef(0);
+  /** The refresh in flight. */
+  const reading = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   const previousOperations = useRef(operations);
   const hostsChanged = useRef(onHostsChanged);
@@ -182,8 +185,10 @@ export default function ComputeResources({
     setOperations(next);
   }, []);
 
+  /** Reads everything again, in place of a refresh in flight: its answers may predate a change. */
   const refresh = useCallback(async () => {
     const current = ++generation.current;
+    reading.current = startRead();
     const superseded = () => !mounted.current || current !== generation.current;
     // Each read shows its answer as soon as it has one: the operations take far longer than the
     // servers, and a failed catalog must not conceal a continuing operation or the Host controls.
@@ -212,6 +217,7 @@ export default function ComputeResources({
       show(computeOperations.read(account), (answer) => showOperations(answer.operations)),
     ]);
     if (superseded()) return;
+    reading.current = null;
     const failed = failures.find((cause) => cause !== null);
     setError(failed === undefined ? null : getErrorMessage(failed));
     if (failed === undefined) setReadAt(new Date().toISOString());
@@ -220,7 +226,9 @@ export default function ComputeResources({
   useEffect(() => {
     mounted.current = true;
     void refresh();
-    const timer = setInterval(() => document.hidden || void refresh(), 10_000);
+    const timer = setInterval(() => {
+      if (!document.hidden && !awaitsRead(reading.current)) void refresh();
+    }, 10_000);
     return () => {
       mounted.current = false;
       generation.current += 1;
@@ -460,11 +468,10 @@ export default function ComputeResources({
         <Panel
           title={currentAllocation.name}
           status={
-            <State
-              label={serverStatus(
-                currentAllocation,
-                allocationHosts(currentAllocation, distribution),
-              )}
+            <LiveState
+              read={() =>
+                serverStatus(currentAllocation, allocationHosts(currentAllocation, distribution))
+              }
             />
           }
           onClose={closeServer}

@@ -19,6 +19,7 @@ import {
   type UsageRangePreset,
 } from '@/lib/api/ownerUsage';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 import { contextHref, contextBar } from '../agents/context/contextPresent';
 import { ContextActivityHeatmap, HeatmapFrame } from './ContextActivityHeatmap';
 import { Bar, ContextCompositionChart } from './ContextCompositionChart';
@@ -117,10 +118,11 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
   const incomplete = page !== null && !page.profiling.complete && !error;
   useEffect(() => {
     if (!incomplete || loadingMore) return undefined;
-    const timer = window.setTimeout(() => {
-      if (document.visibilityState === 'visible') setAttempt((value) => value + 1);
+    // Once per answer: a hidden tab asks when it is shown.
+    return pollWhileVisible(async () => {
+      setAttempt((value) => value + 1);
+      return null;
     }, PROFILING_RETRY_MS);
-    return () => window.clearTimeout(timer);
   }, [incomplete, loadingMore, page]);
 
   /** Reads the next page; once the last is read, returns its first row. */

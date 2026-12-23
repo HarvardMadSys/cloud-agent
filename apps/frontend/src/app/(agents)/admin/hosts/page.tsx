@@ -66,15 +66,11 @@ import { HostTableHead, StaleReadNote, TableSkeleton } from './HostTableHead';
 import PlacementControl from './PlacementControl';
 import UnavailableServers from './UnavailableServers';
 import hostStyles from './host-controls.module.css';
-import {
-  type HostGroupCapacity,
-  groupCapacityFacts,
-  liveAgeSeconds,
-  monotonicNow,
-} from './capacity';
-import { countOf, curveSource, curveSourceHosts, formatAge, serverInventory } from './format';
+import { type HostGroupCapacity, groupCapacityFacts, lastExpiryMs, monotonicNow } from './capacity';
+import { countOf, curveSource, curveSourceHosts, serverInventory } from './format';
 import { serverLoad } from './serverLoad';
 import { AdminNavigation } from '../AdminNavigation';
+import { useLiveClock } from '../liveClock';
 import { accessDenied, ADMIN_CONFIRM, AdminRequired } from '../shared';
 import { useAgainAfterChange } from '../adminKept';
 import { ADMIN_PAGE } from '../adminPage';
@@ -88,10 +84,6 @@ const QUIET_HOST_SECONDS = 300;
 // Well under the staleness threshold, so a host that stops heartbeating is
 // reported as stale within a poll or two of actually becoming so.
 const REFRESH_MS = 30_000;
-
-// Re-evaluate staleness once a second so a reading crosses the freshness
-// threshold promptly even when refreshes are failing.
-const AGE_TICK_MS = 1_000;
 
 const DEFAULT_EXECUTION_PROFILE = 'untrusted-kata-v1';
 
@@ -152,7 +144,6 @@ function HostsView() {
   const [denied, setDenied] = useState(false);
   /** A failed background poll: the last good numbers stay, flagged. */
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const [nowMs, setNowMs] = useState(monotonicNow);
 
   const [expanded, setExpanded] = useState<string | null>(null);
   /** Which enrollment's curve the open panel shows; null means the default. */
@@ -171,14 +162,6 @@ function HostsView() {
   const historyRequest = useRef<AbortController | null>(null);
   const historyTargetRef = useRef<HistoryTarget | null>(null);
 
-  // The local half of every age on the page. `performance.now()` cannot be
-  // moved by a clock adjustment, which is the property that matters: an
-  // operator watching a sick machine must not see its age go backwards.
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(monotonicNow()), AGE_TICK_MS);
-    return () => clearInterval(timer);
-  }, []);
-
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -194,6 +177,9 @@ function HostsView() {
     const nextEpochs = new Map(
       next.pool.hosts.map((host) => [host.host, host.capacity_epoch] as const),
     );
+    setLoading(false);
+    setError(null);
+    setRefreshFailed(false);
     setPool(snapshotOf(next));
     // A rotated epoch is a different machine behind the same name: whatever is
     // cached for the old one describes hardware that is no longer there.
@@ -223,8 +209,10 @@ function HostsView() {
 
   const load = useCallback(
     async (background = false) => {
-      if (!background) setLoading(true);
-      setError(null);
+      if (!background) {
+        setLoading(true);
+        setError(null);
+      }
       const seq = (pollSeq.current += 1);
       // A poll issued before an action must not land on top of its answer: the
       // action is a fresh read of the same pool and is always the newer fact.
@@ -234,7 +222,6 @@ function HostsView() {
         if (!mounted.current || seq !== pollSeq.current || applied !== appliedSeq.current) return;
         applyPool(next);
         appliedSeq.current += 1;
-        setRefreshFailed(false);
       } catch (e) {
         if (!mounted.current || seq !== pollSeq.current) return;
         if (accessDenied(e)) {
@@ -245,6 +232,7 @@ function HostsView() {
         // than replacing it with an error: the numbers going stale is a
         // smaller lie than the page claiming there is nothing there. The
         // indication matters, though — unlabelled stale numbers are the lie.
+        // With no pool yet there is nothing to leave there, only the error.
         if (background && shown.current) setRefreshFailed(true);
         else setError(getErrorMessage(e));
       } finally {
@@ -324,8 +312,7 @@ function HostsView() {
   const executionProfile = pool?.executionProfile ?? DEFAULT_EXECUTION_PROFILE;
   const hostSettings = pool?.hostSettings ?? {};
   const settingDefinitions = pool?.hostSettingDefinitions ?? [];
-  // Memoised so the inventory below is not rebuilt on every age tick: the
-  // pool object only changes when a response lands.
+  // Memoised so the inventory below is rebuilt only when a response lands.
   const hosts = useMemo(() => pool?.hosts ?? [], [pool]);
   const servers = useMemo(
     () => serverInventory(hosts, executionProfile),
@@ -352,7 +339,12 @@ function HostsView() {
         (executionProfile === 'trusted-v1' || host.sandbox_runtime === 'io.containerd.kata.v2'),
     ),
   );
-  const elapsedMs = pool === null ? 0 : Math.max(0, nowMs - pool.readAtMs);
+  // The local half of staleness. `performance.now()` cannot be moved by a clock
+  // adjustment, which is the property that matters: an operator watching a sick
+  // machine must not see its age go backwards. It ticks every second, but the
+  // page is drawn again only when a reading expires.
+  const readAtMs = pool?.readAtMs ?? 0;
+  const elapsedMs = useLiveClock((nowMs) => lastExpiryMs(hosts, nowMs - readAtMs));
 
   const openServer = expanded === null ? null : (servers.find((s) => s.name === expanded) ?? null);
   const openFacts = openServer === null ? null : groupCapacityFacts(openServer.members, elapsedMs);
@@ -431,7 +423,6 @@ function HostsView() {
         const answer = { pool: next, readAtMs: monotonicNow() };
         runnerPool.keep(account, answer);
         applyPool(answer);
-        setRefreshFailed(false);
         setNotice(typeof ok === 'function' ? ok(next) : ok);
       } catch (e) {
         if (!mounted.current) return;
@@ -728,7 +719,8 @@ function HostsView() {
                 quiet={
                   staleActive && {
                     host: staleActive.host,
-                    age: formatAge(liveAgeSeconds(staleActive.seconds_since_seen, elapsedMs)),
+                    secondsSinceSeen: staleActive.seconds_since_seen,
+                    readAtMs,
                   }
                 }
               />

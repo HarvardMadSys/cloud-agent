@@ -11,8 +11,8 @@ import {
   type ConversationContext,
 } from '@/lib/api/ownerUsage';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
-
 import { deferred } from '@/test/deferred';
+
 import { ContextInsights, PROFILING_RETRY_MS } from './ContextInsights';
 import { usageInsights } from './usageReads';
 
@@ -218,7 +218,7 @@ describe('ContextInsights', () => {
   });
 
   it('says the ranking is incomplete and asks again until it is', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], shouldAdvanceTime: true });
     vi.mocked(getContextInsights)
       .mockResolvedValueOnce(
         page({
@@ -245,6 +245,31 @@ describe('ContextInsights', () => {
     await waitFor(() =>
       expect(screen.queryByText(/Attempts still to read/)).not.toBeInTheDocument(),
     );
+  });
+
+  it('asks again as soon as a tab hidden meanwhile is shown', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+    vi.mocked(getContextInsights).mockImplementation(async () =>
+      page({ profiling: { pending_attempts: 9, pending_capped: false, complete: false } }),
+    );
+    show();
+    await pass(0);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    fireEvent(document, new Event('visibilitychange'));
+    await pass(PROFILING_RETRY_MS * 4);
+    expect(getContextInsights).toHaveBeenCalledTimes(1);
+
+    hidden.mockReturnValue(false);
+    state.mockReturnValue('visible');
+    fireEvent(document, new Event('visibilitychange'));
+    await pass(0);
+    expect(getContextInsights).toHaveBeenCalledTimes(2);
+    await pass(PROFILING_RETRY_MS);
+    expect(getContextInsights).toHaveBeenCalledTimes(3);
+    hidden.mockRestore();
+    state.mockRestore();
   });
 
   it('keeps the rows of Show more, also one being read, when it asks again', async () => {

@@ -40,6 +40,40 @@ function isCopy(titleSource: string | null | undefined, source: string | null | 
 function renamed(change: { title?: string; titleSource?: 'generated' }): boolean {
   return change.title !== undefined && change.titleSource !== 'generated';
 }
+interface RowPatch {
+  archived?: boolean;
+  forked?: boolean;
+  title?: string;
+  /** `null` unpins; left out, the pin stays. */
+  pinnedAt?: string | null;
+}
+/** The row with the patch in it, or the row itself when that changes nothing. */
+function patchedRow(row: SidebarConversation, patch: RowPatch): SidebarConversation {
+  const archived = patch.archived ?? row.archived;
+  const forked = patch.forked ?? row.forked;
+  const title = patch.title ?? row.job.title;
+  const pinnedAt = patch.pinnedAt === undefined ? row.job.pinnedAt : (patch.pinnedAt ?? undefined);
+  if (
+    archived === row.archived &&
+    forked === row.forked &&
+    title === row.job.title &&
+    pinnedAt === row.job.pinnedAt
+  )
+    return row;
+  return { ...row, archived, forked, job: { ...row.job, title, pinnedAt } };
+}
+/**
+ * The list with `patch` applied to each row, where `null` drops one. It is the same object when no
+ * row changed, so that nothing is drawn again.
+ */
+function patchedList<T extends { rows: SidebarConversation[] }>(
+  list: T,
+  patch: (row: SidebarConversation) => SidebarConversation | null,
+): T {
+  const rows = list.rows.flatMap((row) => patch(row) ?? []);
+  const same = rows.length === list.rows.length && rows.every((row, at) => row === list.rows[at]);
+  return same ? list : { ...list, rows };
+}
 const EMPTY_ROWS: SidebarConversation[] = [];
 const REORDER_PAGE = 50;
 
@@ -170,30 +204,20 @@ export function useConversationList({
   useEffect(
     () =>
       onAgentSessionsChanged((change) => {
-        setData((current) => ({
-          ...current,
-          rows: current.rows.flatMap((row) => {
-            if (!change.threadIds.includes(row.key)) return [row];
-            if (change.deleted || (change.archived && !includeArchived)) return [];
-            return [
-              {
-                ...row,
-                archived: change.archived ?? row.archived,
-                // An owner's own title replaces the copied one, which is all that marks a copy
-                // whose source is gone.
-                forked: renamed(change) ? isCopy(null, row.forkedFrom) : row.forked,
-                job: {
-                  ...row.job,
-                  title: change.title ?? row.job.title,
-                  pinnedAt:
-                    change.pinnedAt !== undefined
-                      ? (change.pinnedAt ?? undefined)
-                      : row.job.pinnedAt,
-                },
-              },
-            ];
+        setData((current) =>
+          patchedList(current, (row) => {
+            if (!change.threadIds.includes(row.key)) return row;
+            if (change.deleted || (change.archived && !includeArchived)) return null;
+            return patchedRow(row, {
+              archived: change.archived,
+              // An owner's own title replaces the copied one, which is all that marks a copy
+              // whose source is gone.
+              forked: renamed(change) ? isCopy(null, row.forkedFrom) : undefined,
+              title: change.title,
+              pinnedAt: change.pinnedAt,
+            });
           }),
-        }));
+        );
         if (!managedRefresh) reload();
       }),
     [includeArchived, managedRefresh, reload],
@@ -204,28 +228,20 @@ export function useConversationList({
       onAgentRecordsChanged((change) => {
         const threads = new Map(change.threads.map((thread) => [thread.id, thread]));
         if (threads.size === 0) return;
-        setData((current) => ({
-          ...current,
-          rows: current.rows.map((row) => {
+        setData((current) =>
+          patchedList(current, (row) => {
             const thread = threads.get(row.key);
             if (!thread || thread.deleted) return row;
-            return {
-              ...row,
+            return patchedRow(row, {
               forked:
                 thread.title_source !== undefined
                   ? isCopy(thread.title_source, row.forkedFrom)
-                  : row.forked,
-              job: {
-                ...row.job,
-                title: thread.title ?? row.job.title,
-                pinnedAt:
-                  thread.pinned_at !== undefined
-                    ? (thread.pinned_at ?? undefined)
-                    : row.job.pinnedAt,
-              },
-            };
+                  : undefined,
+              title: thread.title ?? undefined,
+              pinnedAt: thread.pinned_at,
+            });
           }),
-        }));
+        );
       }),
     [],
   );

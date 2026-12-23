@@ -588,6 +588,24 @@ function capacityIsStale(capacity: AgentHostCapacity | null, elapsedMs: number):
 }
 
 /**
+ * The time that decides which of `members`' readings have expired: 0 until the
+ * first one does, then just past the latest expiry.
+ *
+ * `groupCapacityFacts` answers the same for it as for `elapsedMs`, and it
+ * changes only when a reading expires, so a page that reads it from a clock is
+ * not drawn again on every tick.
+ */
+export function lastExpiryMs(members: AgentRunnerHost[], elapsedMs: number): number {
+  let latest = 0;
+  for (const { capacity } of members) {
+    if (capacity === null) continue;
+    const expiry = (CAPACITY_FRESH_SECONDS - capacity.sample_age_seconds) * 1000;
+    if (expiry >= 0 && expiry < elapsedMs) latest = Math.max(latest, expiry + 1);
+  }
+  return latest;
+}
+
+/**
  * A monotonic instant, in milliseconds.
  *
  * `performance.now()` is the source; the `Date.now()` fallback exists only for

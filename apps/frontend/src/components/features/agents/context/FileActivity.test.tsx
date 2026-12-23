@@ -486,6 +486,36 @@ describe('pagination and refresh', () => {
     await waitFor(() => expect(mockedActivity.mock.calls.length).toBeGreaterThan(before));
   });
 
+  it('keeps its rows beside a failed refresh, with a retry', async () => {
+    const section = (revision: string) => (
+      <LocaleProvider>
+        <FileActivity
+          jobId="job-2"
+          conversationKey="thread-1"
+          onOpenPoint={vi.fn()}
+          onOpenTurn={vi.fn()}
+          revision={revision}
+          active={false}
+        />
+      </LocaleProvider>
+    );
+    const { rerender } = render(section('1'));
+    fireEvent.click(await screen.findByLabelText('Show operations on app.ts'));
+    await screen.findByText(/recorded operations shown/);
+    mockedActivity.mockRejectedValueOnce(new Error('offline'));
+    mockedOperations.mockRejectedValueOnce(new Error('offline'));
+    rerender(section('2'));
+    const failed = 'File activity could not be read. The task is unchanged.';
+    // The list's own line, and the open file's.
+    await waitFor(() => expect(screen.getAllByText(failed)).toHaveLength(2));
+    expect(screen.getByText('app.ts')).toBeInTheDocument();
+    expect(screen.getByText(/recorded operations shown/)).toBeInTheDocument();
+
+    for (const retry of screen.getAllByRole('button', { name: 'Retry' })) fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByText(failed)).not.toBeInTheDocument());
+    expect(screen.getByText('app.ts')).toBeInTheDocument();
+  });
+
   it('reads again every page shown when it refreshes, keeping them until all are read', async () => {
     const file = (name: string, next_cursor: string | null) =>
       view({

@@ -285,6 +285,52 @@ describe('conversation navigation queries', () => {
     expect(result.current.rows[0].job.title).toBe('Mine now');
     expect(result.current.rows[0].forked).toBe(false);
   });
+  it('is not drawn again by a change that alters none of its rows', async () => {
+    api.list.mockResolvedValue({ conversations: [row('one'), row('two')], next_cursor: null });
+    let draws = 0;
+    const { result } = renderHook(() => {
+      draws += 1;
+      return useConversationList({ managedRefresh: true });
+    });
+    await waitFor(() => expect(result.current.rows).toHaveLength(2));
+    const { rows } = result.current;
+    // React may call a component once more to find that its state is the same.
+    const drawnBy = (change: () => void) => {
+      const before = draws;
+      for (let time = 0; time < 5; time += 1) act(change);
+      return draws - before;
+    };
+    vi.useFakeTimers();
+    try {
+      let revision = 1;
+      const push = (id: string, title: string) => () => {
+        receiveThreadChange({ id, revision: (revision += 1), title });
+        vi.runAllTimers();
+      };
+      expect(drawnBy(push('elsewhere', 'Another'))).toBeLessThanOrEqual(1);
+      expect(drawnBy(push('one', 'one'))).toBeLessThanOrEqual(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(
+      drawnBy(() => announceAgentSessionsChanged({ threadIds: ['elsewhere'], deleted: true })),
+    ).toBeLessThanOrEqual(1);
+    expect(result.current.rows).toBe(rows);
+
+    act(() => announceAgentSessionsChanged({ threadIds: ['one'], title: 'Renamed' }));
+    expect(result.current.rows[0].job.title).toBe('Renamed');
+    expect(result.current.rows[1]).toBe(rows[1]);
+  });
+  it('reads again after a change that alters none of its rows, unless its owner does', async () => {
+    api.list.mockResolvedValue({ conversations: [row('one')], next_cursor: null });
+    const { result } = renderHook(() => useConversationList({}));
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+    const reads = api.list.mock.calls.length;
+    await act(async () =>
+      announceAgentSessionsChanged({ threadIds: ['elsewhere'], archived: false }),
+    );
+    expect(api.list).toHaveBeenCalledTimes(reads + 1);
+  });
   it('ignores late responses after changing query, archive scope, and account', async () => {
     let resolveOld!: (value: unknown) => void;
     api.list.mockImplementationOnce(

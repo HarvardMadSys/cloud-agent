@@ -8,6 +8,8 @@ import { isActiveConversationState } from '../conversationJob';
 import type { SidebarConversation } from './useConversationList';
 
 const READ_RECEIPT_BATCH_SIZE = 200;
+/** Returning to the tab fires `visibilitychange` and `focus` together: that is one return. */
+const RETURN_DEDUPE_MS = 2_000;
 const COMPLETED_STATES = new Set(['done', 'needs_review', 'failed', 'cancelled']);
 interface Receipt {
   jobId: string;
@@ -50,6 +52,9 @@ function covers(read: Receipt | undefined, completion: Receipt): boolean {
   if (read.jobId !== completion.jobId) return false;
   // A cancellation before an attempt starts has no new execution result.
   return (read.attemptId ?? 0) >= (completion.attemptId ?? 0);
+}
+function advances(before: Receipts, after: Receipts): boolean {
+  return Object.entries(after).some(([key, receipt]) => !covers(before[key], receipt));
 }
 /** A stale tab or a late network response can only advance progress. */
 function mergeReceipts(local: Receipts, incoming: Receipts): Receipts {
@@ -116,8 +121,6 @@ function persistCache(userId: string | undefined, incoming: ReadCache): ReadCach
     receipts: mergeReceipts(stored.receipts, incoming.receipts),
     acknowledged: mergeReceipts(stored.acknowledged, incoming.acknowledged),
   };
-  const advances = (before: Receipts, after: Receipts) =>
-    Object.entries(after).some(([key, receipt]) => !covers(before[key], receipt));
   if (
     userId &&
     (advances(stored.receipts, merged.receipts) ||
@@ -200,14 +203,16 @@ export function useConversationReadState(userId?: string): {
         merged = saved.receipts;
         acknowledged = saved.acknowledged;
       }
+      if (!advances(current.current.receipts, merged)) return;
       current.current = { userId, receipts: merged };
       setState(current.current);
     };
     const applyCloud = (receipts: AgentReadReceiptApi[]) => {
       const cloud = fromApi(receipts);
       acknowledged = mergeReceipts(acknowledged, cloud);
+      const known = confirmedKeys.size;
       for (const key of Object.keys(cloud)) confirmedKeys.add(key);
-      setConfirmed({ userId, keys: new Set(confirmedKeys) });
+      if (confirmedKeys.size > known) setConfirmed({ userId, keys: new Set(confirmedKeys) });
       apply(cloud, true);
     };
     const sync = async (refresh: boolean) => {
@@ -306,12 +311,20 @@ export function useConversationReadState(userId?: string): {
     const refresh = () => {
       if (document.visibilityState !== 'hidden') void sync(true);
     };
+    let returned: { by: string; at: number } | null = null;
+    const onReturn = ({ type }: Event) => {
+      const paired =
+        returned !== null && returned.by !== type && Date.now() - returned.at < RETURN_DEDUPE_MS;
+      const hidden = document.visibilityState === 'hidden';
+      returned = paired || hidden ? null : { by: type, at: Date.now() };
+      if (!paired) refresh();
+    };
     window.addEventListener(CONVERSATION_READ_EVENT, onRead);
     window.addEventListener('storage', onStorage);
-    window.addEventListener('focus', refresh);
+    window.addEventListener('focus', onReturn);
     const reconnect = () => void sync(true);
     window.addEventListener('online', reconnect);
-    document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('visibilitychange', onReturn);
     const timer = window.setInterval(refresh, 30_000);
     void sync(true);
     return () => {
@@ -320,9 +333,9 @@ export function useConversationReadState(userId?: string): {
       window.clearInterval(timer);
       window.removeEventListener(CONVERSATION_READ_EVENT, onRead);
       window.removeEventListener('storage', onStorage);
-      window.removeEventListener('focus', refresh);
+      window.removeEventListener('focus', onReturn);
       window.removeEventListener('online', reconnect);
-      document.removeEventListener('visibilitychange', refresh);
+      document.removeEventListener('visibilitychange', onReturn);
     };
   }, [userId]);
 
