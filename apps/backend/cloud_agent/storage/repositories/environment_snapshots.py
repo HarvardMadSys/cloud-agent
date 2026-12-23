@@ -582,11 +582,12 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                     SELECT id FROM agent_environment_snapshots WHERE state='deleting'
                     AND (deletion_host IS NULL
                          OR updated_at < NOW() - make_interval(secs => $2))
-                    ORDER BY updated_at, id LIMIT 20 FOR UPDATE SKIP LOCKED)
+                    ORDER BY updated_at, id LIMIT $3 FOR UPDATE SKIP LOCKED)
                 RETURNING id, user_id, object_key, object_version_id
                 """,
                 host,
                 DELETION_LEASE_S,
+                DELETIONS_PER_READ,
             )
         return [
             {
