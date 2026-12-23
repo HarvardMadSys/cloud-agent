@@ -17,6 +17,7 @@ from cloud_agent_host.manager_api.context import (
     ProfilingContext,
     StartSeq,
     supervisor_error,
+    terminal_error_detail,
 )
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     TerminalCoordinationRequest,
@@ -136,7 +137,9 @@ class TerminalRoutes:
                 with contextlib.suppress(HTTPException, SandboxError):
                     await endpoint_calls.run(owner.terminal_closed, workspace_id, terminal_token)
             if isinstance(exc, (SandboxError, ValueError)):
-                raise supervisor_error(exc) from exc
+                secrets = None if body.environment is None else body.environment.secrets()
+                detail = terminal_error_detail(exc, secrets_by_name=secrets)
+                raise supervisor_error(exc, safe_detail=detail) from exc
             raise
 
     @route("GET", "/workspaces/{workspace_id}/terminals/{terminal_id}/output")

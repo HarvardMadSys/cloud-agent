@@ -507,6 +507,90 @@ async def test_an_error_after_a_rollback_is_not_taken_for_a_stopped_host(
     assert r.nodes.calls.count(("deploy", "first-node")) == 2
 
 
+@pytest.mark.parametrize("errors", [2, 3])
+async def test_an_error_outside_the_move_repeats_it_and_then_stops_it_for_attention(
+    host_pool_db, host_pool_store, hosts, monkeypatch, errors
+):
+    """The worker reads the server before the move takes over; its Host's claims are paused."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
+    alerts = []
+
+    async def deliver(event, details):
+        alerts.append((event, details["reason"]))
+
+    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    rotate = r.worker.reconciler.rotation.rotate
+    raised = 0
+
+    async def fail_while_paused(operation, allocation):
+        nonlocal raised
+        if operation["result"].get("hold_set") and raised < errors:
+            raised += 1
+            raise asyncpg.ConnectionDoesNotExistError("connection was closed")
+        await rotate(operation, allocation)
+
+    running = r.repo.running_attempts
+    counts = [0, 1]
+
+    async def one_turn_starts_before_the_pause(**kwargs):
+        return counts.pop(0) if counts else await running(**kwargs)
+
+    monkeypatch.setattr(r.repo, "running_attempts", one_turn_starts_before_the_pause)
+    monkeypatch.setattr(r.worker.reconciler.rotation, "rotate", fail_while_paused)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+
+    rotation = await rotation_of(r, r.allocation_id)
+    assert raised == errors
+    if errors == 2:
+        assert rotation["state"] == "succeeded", rotation
+        assert alerts == []
+        return
+    assert rotation["state"] == "blocked", rotation
+    assert alerts == [("compute_rotation_blocked", "internal_error")]
+    assert ("stop", "first-node") not in r.nodes.calls
+    async with host_pool_db.acquire() as conn:
+        assert await host_compute_admission(conn, host) == (True, True)
+    await r.repo.retry_operation(rotation["id"])
+    await run_all(r, host_pool_db)
+    assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
+
+
+async def test_a_retried_move_has_all_its_tries_again(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    """Whichever error stopped it, those from before the retry no longer count."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    rotation = r.worker.reconciler.rotation
+    rotate, resume = rotation.rotate, rotation._resume
+    fails = ["outside", "outside", "inside"]
+
+    async def fail_outside(operation, allocation):
+        if fails and fails[0] == "outside":
+            raise RuntimeError(fails.pop(0))
+        await rotate(operation, allocation)
+
+    async def fail_inside(operation, allocation):
+        if fails:
+            raise RuntimeError(fails.pop(0))
+        await resume(operation, allocation)
+
+    monkeypatch.setattr(rotation, "rotate", fail_outside)
+    monkeypatch.setattr(rotation, "_resume", fail_inside)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+    move = await rotation_of(r, r.allocation_id)
+    assert (fails, move["state"]) == ([], "blocked")
+
+    fails += ["outside", "outside"]
+    await r.repo.retry_operation(move["id"])
+    await run_all(r, host_pool_db)
+    assert fails == []
+    assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
+
+
 async def test_an_unexpected_failure_after_takeover_only_retries_cleanup(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):

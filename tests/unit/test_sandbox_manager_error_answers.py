@@ -15,6 +15,7 @@ from cloud_agent_host.container.chat_sandbox import RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.drivers import DriverError
+from cloud_agent_host.manager_api.context import TERMINAL_UNAVAILABLE
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
@@ -53,11 +54,13 @@ class Failure(NamedTuple):
     status: int
     detail: str
     headers: Mapping[str, str] = MappingProxyType({})
+    #: Whether its text may quote Docker or the host, which no terminal route repeats.
+    raw: bool = False
 
 
 SANDBOX_FAILURES = {
-    "sandbox": Failure(lambda: SandboxError(_LONG), 503, _LONG[:300]),
-    "restore_failed": Failure(lambda: SandboxRestoreFailed(_LONG), 424, _LONG[:300]),
+    "sandbox": Failure(lambda: SandboxError(_LONG), 503, _LONG[:300], raw=True),
+    "restore_failed": Failure(lambda: SandboxRestoreFailed(_LONG), 424, _LONG[:300], raw=True),
     "chat_lost": Failure(lambda: RetainedChatLost(_LONG), 410, _LONG),
     "busy": Failure(
         _busy_after_a_start,
@@ -78,7 +81,7 @@ SANDBOX_FAILURES = {
         {CONFLICT_HEADER: "lease_lost"},
     ),
 }
-VALUE_FAILURE = Failure(lambda: ValueError(_LONG), 422, _LONG)
+VALUE_FAILURE = Failure(lambda: ValueError(_LONG), 422, _LONG, raw=True)
 DRIVER_FAILURE = Failure(
     _driver_error_with_models,
     503,
@@ -101,6 +104,8 @@ class Route(NamedTuple):
     translates: frozenset[str]
     #: Whether a workspace refusal keeps the status it carries.
     keeps_workspace_status: bool = False
+    #: Whether the owner reads the answer, so that text which may quote Docker is replaced.
+    hides_raw_text: bool = False
     #: Whether the failing call is the admin deletion's service, not the supervisor's.
     deletion_service: bool = False
 
@@ -260,11 +265,23 @@ ROUTES = (
         _SANDBOX_VALUE,
         keeps_workspace_status=True,
     ),
-    Route("GET", f"{_WORKSPACE}/terminals", None, "status", _ONLY_SANDBOX),
+    Route("GET", f"{_WORKSPACE}/terminals", None, "status", _ONLY_SANDBOX, hides_raw_text=True),
     Route(
-        "POST", f"{_WORKSPACE}/terminals/term_1/input", {"data": "YQ=="}, "backend", _ONLY_SANDBOX
+        "POST",
+        f"{_WORKSPACE}/terminals/term_1/input",
+        {"data": "YQ=="},
+        "backend",
+        _ONLY_SANDBOX,
+        hides_raw_text=True,
     ),
-    Route("POST", f"{_WORKSPACE}/terminals", {}, "terminal_opened", _SANDBOX_VALUE),
+    Route(
+        "POST",
+        f"{_WORKSPACE}/terminals",
+        {},
+        "terminal_opened",
+        _SANDBOX_VALUE,
+        hides_raw_text=True,
+    ),
     Route(
         "PUT",
         f"{_WORKSPACE}/ssh-access",
@@ -327,10 +344,11 @@ def _assert_unexpected(response: Any, route: Route, error: str) -> None:
     }
 
 
-def _assert_translated(response: Any, failure: Failure) -> None:
+def _assert_translated(response: Any, route: Route, failure: Failure) -> None:
     named = (CONFLICT_HEADER, CONTAINER_ACTION_HEADER, LISTED_MODELS_HEADER)
     assert response.status_code == failure.status
-    assert response.json() == {"detail": failure.detail}
+    hidden = failure.raw and route.hides_raw_text
+    assert response.json() == {"detail": TERMINAL_UNAVAILABLE if hidden else failure.detail}
     assert {name: response.headers[name] for name in named if name in response.headers} == (
         failure.headers
     )
@@ -340,7 +358,7 @@ def _assert_translated(response: Any, failure: Failure) -> None:
 @pytest.mark.parametrize("route", ROUTES, ids=_route_id)
 async def test_every_route_answers_a_sandbox_failure_with_its_own_status(monkeypatch, route):
     for failure in SANDBOX_FAILURES.values():
-        _assert_translated(await _answer(monkeypatch, route, failure.error()), failure)
+        _assert_translated(await _answer(monkeypatch, route, failure.error()), route, failure)
 
 
 @pytest.mark.asyncio
@@ -356,7 +374,7 @@ async def test_only_the_routes_that_say_so_translate_a_refused_value_or_a_driver
     error = failure.error()
     response = await _answer(monkeypatch, route, error)
     if kind in route.translates:
-        _assert_translated(response, failure)
+        _assert_translated(response, route, failure)
     else:
         _assert_unexpected(response, route, type(error).__name__)
 

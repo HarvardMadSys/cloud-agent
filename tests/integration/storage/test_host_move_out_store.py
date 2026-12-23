@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
@@ -9,6 +10,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from tests.support.agent_jobs import create_job as _create_job
+from tests.support.db import settle_task as _settle, waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_restores import (
     ARCHIVE_HOST as _ARCHIVE_HOST,
@@ -25,6 +27,7 @@ from tests.support.sandbox_restores import (
 )
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
+from cloud_agent.domain.host_pool import SILENT_HOST_HANDOVER_SECONDS
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.settings import number_setting
 from cloud_agent.workers import sandbox_deletion
@@ -600,6 +603,48 @@ async def test_a_reclaimed_machines_covered_group_moves_instead_of_being_lost(
         == []
     )
     assert (await _state(job_pool))["state"] == "cold"
+
+
+async def test_a_claim_of_a_reclaimed_machines_group_wins_over_giving_it_up(
+    job_pool, job_store: Storage
+):
+    """The pass takes the group first, but the claim already holds the queued turn."""
+    job, group = await _covered(job_pool, job_store)
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    assert follow_up is not None
+    # The checkpoint came after the machine's end was observed: the group was not handed over.
+    await _on_machine(job_pool, "ended", observed_state="terminated")
+    await _silent(job_pool, minutes=SILENT_HOST_HANDOVER_SECONDS // 60 + 1)
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    giving_up = claim = None
+    async with job_pool.acquire() as blocker:
+        try:
+            async with blocker.transaction():
+                await blocker.execute(
+                    "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE", group["sandbox_id"]
+                )
+                giving_up = asyncio.create_task(
+                    job_store.compute_resources.lose_reclaimed_groups(
+                        allocation_id="ended", quiet_seconds=600
+                    )
+                )
+                waiting = await _waiting_on(
+                    job_pool, await blocker.fetchval("SELECT pg_backend_pid()")
+                )
+                # The claim holds the turn, and waits for the conversation and then the group.
+                claim = asyncio.create_task(_claim(job_store, "runner-c", _RESTORE_HOST))
+                await _waiting_on(job_pool, waiting)
+            assert await asyncio.wait_for(giving_up, timeout=10) == []
+            claimed = await asyncio.wait_for(claim, timeout=10)
+        finally:
+            await _settle(giving_up)
+            await _settle(claim)
+
+    assert claimed is not None and claimed["id"] == follow_up["id"]
+    current = await _state(job_pool)
+    assert (current["state"], current["host"]) == ("restoring", "runner-c")
 
 
 async def test_a_running_machine_or_a_turn_in_flight_keeps_its_group(job_pool, job_store: Storage):
