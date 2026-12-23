@@ -2,6 +2,7 @@
 // nothing is folded, deduplicated, or hidden, unknown types included.
 
 import { asText } from './payload';
+import { cutText } from '@/lib/cutText';
 import { asRecord } from '@/lib/record';
 import type { StoredEvent } from './trajectorySteps';
 
@@ -114,7 +115,7 @@ export function preview(value: unknown, limit = 160): string {
 export function boundedLine(value: unknown, limit = 160): { text: string; full: boolean } {
   const text = asText(value).replace(/\s+/g, ' ').trim();
   return text.length > limit
-    ? { text: `${text.slice(0, limit - 1)}…`, full: true }
+    ? { text: `${cutText(text, limit - 1)}…`, full: true }
     : { text, full: false };
 }
 

@@ -1,3 +1,4 @@
+import { cutText } from '@/lib/cutText';
 import type { ToolUseEvent } from '../types';
 import { parseToolActivity, toolKey } from './toolActivity';
 import { callKindOf } from './toolCallReading';
@@ -19,7 +20,7 @@ const WEB_SEARCH_TOOLS = ['websearch', 'web_search'];
 
 function compact(value: string): string {
   const line = value.replace(/\s+/g, ' ').trim();
-  return line.length > SUMMARY_LIMIT ? `${line.slice(0, SUMMARY_LIMIT - 1).trimEnd()}…` : line;
+  return line.length > SUMMARY_LIMIT ? `${cutText(line, SUMMARY_LIMIT - 1).trimEnd()}…` : line;
 }
 
 /**
