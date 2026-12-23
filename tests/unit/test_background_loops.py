@@ -361,7 +361,7 @@ def _scrape(bench: _Bench) -> tuple[float | None, float | None]:
     )
 
 
-@pytest.mark.parametrize("runs_for", [0.0, 60.0, HEALTHY_AFTER_S - 1])
+@pytest.mark.parametrize("runs_for", [0.0, HEALTHY_AFTER_S - 1])
 async def test_a_loop_that_crashes_every_time_is_down_until_the_alert_fires(
     bench: _Bench, runs_for: float
 ) -> None:

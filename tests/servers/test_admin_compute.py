@@ -284,7 +284,7 @@ class MemoryResources:
             "release_committed": bool(row.get("release_committed_at")),
         }
 
-    async def cancel_operation(self, operation_id):
+    async def cancel_operation(self, operation_id, *, acknowledged_reason=None):
         row = self.operations[operation_id]
         if self.allocations[row["allocation_id"]].get("release_committed_at"):
             raise StorageConflict(ConflictCode.RELEASE_COMMITTED)
@@ -1876,7 +1876,7 @@ async def test_unresolved_external_result_returns_safe_conflict(compute_api, mon
         kind="retire", state="blocked", step="awaiting_reconciliation"
     )
 
-    async def refuse_cancel(operation_id):
+    async def refuse_cancel(operation_id, *, acknowledged_reason=None):
         assert operation_id == operation["id"]
         raise StorageConflict(ConflictCode.EXTERNAL_OPERATION_UNRESOLVED)
 

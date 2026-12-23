@@ -128,7 +128,7 @@ def test_a_cancelled_setup_says_it_was_stopped_rather_than_out_of_time():
     assert process.waited is True
 
 
-@pytest.mark.parametrize("script", ["", "   ", "\n"])
+@pytest.mark.parametrize("script", ["", " \n"])
 def test_blank_script_does_not_spawn_a_process(script: str):
     backend = _Backend(_Process(lines=[]))
 

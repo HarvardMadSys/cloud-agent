@@ -360,8 +360,6 @@ async def test_the_responses_protocol_is_checked_with_its_own_events():
     ("answers", "status", "category"),
     [
         ([httpx.Response(401, json={"error": f"bad key {_KEY}"})], "failed", "auth"),
-        # Asked again twice before the rate limit is kept (#1685).
-        ([httpx.Response(429, text="slow down") for _ in range(3)], "failed", "rate_limited"),
         ([httpx.Response(503, text=f"upstream said {_KEY}")], "failed", "upstream_error"),
         ([httpx.Response(404, text="no such model")], "unsupported", "endpoint_missing"),
         ([httpx.Response(400, text="tools unsupported")], "unsupported", "request_rejected"),

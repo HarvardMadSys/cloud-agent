@@ -359,7 +359,7 @@ def test_a_published_readiness_marker_pulls_the_next_beat_forward(tmp_path, monk
             # The deployment passing its own checks, 200ms into the interval.
             threading.Timer(0.2, lambda: marker.write_text("target\n")).start()
         else:
-            beat._stop.set()
+            beat.stop()  # wakes it as well, so the loop ends without waiting out an interval
         return {**_ANSWERED, "status": "online", "heartbeat_interval_seconds": 5}
 
     monkeypatch.setattr(enrollment, "_post", record)

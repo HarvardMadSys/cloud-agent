@@ -11139,6 +11139,30 @@
         "title": "BrowserAccountsResponse",
         "type": "object"
       },
+      "CancelComputeOperation": {
+        "additionalProperties": false,
+        "description": "Cancel an operation, naming the loss the administrator was shown when there is one.",
+        "properties": {
+          "acknowledged_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "source_ended_copy_kept",
+                  "source_silent_copy_kept"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operation's cancel_acknowledgement. A cancel that may delete the last copy of a Host's files is refused without it.",
+            "title": "Acknowledged Reason"
+          }
+        },
+        "title": "CancelComputeOperation",
+        "type": "object"
+      },
       "CaptchaSecurityCheck": {
         "description": "Whether sign-up forms are checked by a captcha while sign-up is open.",
         "properties": {
@@ -32189,7 +32213,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ComputeOperationAction"
+                "$ref": "#/components/schemas/CancelComputeOperation"
               }
             }
           },

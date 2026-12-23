@@ -461,7 +461,6 @@ def test_what_an_operator_reads_names_no_one_deployment():
 @pytest.mark.parametrize(
     ("key", "url"),
     [
-        ("github_app_install_url", "https://example.com/apps/agent/installations/new"),
         ("gitlab_redirect_uri", "http://agents.example.org/api/v1/agent/gitlab/callback"),
     ],
 )

@@ -722,6 +722,124 @@ async def test_an_unexpected_failure_after_takeover_only_retries_cleanup(
     assert r.cloud.released == [source["external_id"]]
 
 
+@pytest.mark.parametrize("failing", ["create_operation", "get_allocation"])
+async def test_a_move_ends_when_its_old_server_is_released_before_it_recorded_that(
+    host_pool_db, host_pool_store, hosts, monkeypatch, failing
+):
+    """The release goes ahead while the move waits to try its cleanup again."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    create, read = r.repo.create_operation, r.repo.get_allocation
+    queued = failed = False
+
+    async def create_operation(**kwargs):
+        nonlocal queued, failed
+        operation = await create(**kwargs)
+        if kwargs["kind"] == "retire" and not queued:
+            queued = True
+            if failing == "create_operation":
+                failed = True
+                raise ConnectionResetError("the answer was lost")
+        return operation
+
+    async def get_allocation(allocation_id):
+        nonlocal failed
+        if queued and not failed:
+            failed = True
+            raise ConnectionResetError("the answer was lost")
+        return await read(allocation_id)
+
+    monkeypatch.setattr(r.repo, "create_operation", create_operation)
+    monkeypatch.setattr(r.repo, "get_allocation", get_allocation)
+    move = await queue_move(r, source)
+    for _ in range(80):
+        operation = await r.repo.claim_operation(worker_id="rotation-test")
+        if operation is not None:
+            await r.worker.execute_claimed(operation)
+        elif failed:
+            break
+        else:
+            async with host_pool_db.acquire() as conn:
+                await conn.execute(
+                    "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE state='waiting'"
+                )
+    old = await r.repo.get_allocation(r.allocation_id)
+    assert (old["observed_state"], bool(old["release_committed_at"])) == ("terminated", True)
+    rotation = await r.repo.get_operation(move["id"])
+    assert (rotation["state"], rotation["step"]) == ("waiting", "cleaning_up")
+
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE state='waiting'"
+        )
+    await run_all(r, host_pool_db)
+
+    rotation = await r.repo.get_operation(move["id"])
+    assert rotation["state"] == "succeeded", rotation
+    assert len(await r.repo.list_operations(kinds=["retire"])) == 1
+    assert r.cloud.released == [source["external_id"]]
+    # Neither the old server's records nor its setup wait for the move any more.
+    await r.repo.remove_allocation(allocation_id=old["id"], expected_revision=old["revision"])
+    assert await r.repo.get_allocation(old["id"]) is None
+
+
+async def test_a_finished_move_and_the_release_of_its_old_server_never_run_together(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    move = await queue_move(r, source)
+    release = await r.repo.create_operation(
+        request_id="release",
+        fingerprint="release",
+        kind="retire",
+        allocation_id=r.allocation_id,
+        parameters={},
+        requested_by="admin",
+    )
+
+    async def claimed() -> str | None:
+        operation = await r.repo.claim_operation(worker_id="worker")
+        return operation and operation["id"]
+
+    async def update(operation, change: str) -> None:
+        async with host_pool_db.acquire() as conn:
+            await conn.execute(
+                f"UPDATE agent_compute_operations SET {change} WHERE id=$1", operation["id"]
+            )
+
+    due = "state='waiting',next_attempt_at=NOW()-INTERVAL '1 minute'"
+    expired = "lease_expires_at=NOW()-INTERVAL '1 minute'"
+    await update(move, due + ",result='{\"verified\": true}'")
+
+    # The older one goes first, and holds the other back even when its worker is lost.
+    assert await claimed() == move["id"]
+    assert await claimed() is None
+    await update(move, expired)
+    assert await claimed() == move["id"]
+
+    await update(move, "state='waiting',next_attempt_at=NOW()+INTERVAL '1 hour'")
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_allocations SET release_committed_at=NOW() WHERE id=$1",
+            r.allocation_id,
+        )
+    assert await claimed() == release["id"]
+    await update(move, due)
+    assert await claimed() is None
+    await update(release, expired)
+    assert await claimed() == release["id"]
+    # Nor does the move run while the provider's answer to the release is awaited.
+    await update(
+        release,
+        "state='waiting',next_attempt_at=NOW()+INTERVAL '1 hour',"
+        "result='{\"external_pending\": true}'",
+    )
+    assert await claimed() is None
+    await update(release, "state='succeeded'")
+    assert await claimed() == move["id"]
+
+
 async def test_resuming_claims_is_durable_before_new_work_can_start(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):

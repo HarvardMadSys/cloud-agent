@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from tests.support.bridge_clock import pass_bridge_close_at_once
 from tests.support.owners import launch_connection
 from tests.support.runtime_lines import (
     ANSWER,
@@ -211,6 +212,7 @@ def test_a_line_of_unreadable_kind_fails_the_turn_at_once(
     monkeypatch, tmp_path, runtime_id, found, changed
 ):
     """It may have been the turn's end, so nothing tells whether the CLI still works: it is lost."""
+    pass_bridge_close_at_once(monkeypatch)
     host = _Host(runtime_id, str(tmp_path), _closing(runtime_id, found, changed))
 
     code, control, finish = _run_attempt(monkeypatch, runtime_id, host)

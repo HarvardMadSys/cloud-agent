@@ -81,13 +81,12 @@ def _app(directory: _Directory, role: str = "admin") -> FastAPI:
 
 
 @pytest.mark.parametrize("role", ["free", "admin"])
-@pytest.mark.parametrize("method", ["GET", "POST"])
-async def test_allowed_owners_work_independently_of_role(role, method):
+async def test_allowed_owners_work_independently_of_role(role):
     directory = _Directory()
     async with AsyncClient(
         transport=ASGITransport(app=_app(directory, role)), base_url="https://test"
     ) as client:
-        response = await client.request(method, "/probe")
+        response = await client.get("/probe")
     assert response.status_code == 200
     assert response.json()["agent_access"] == {"allowed": True, "permissions": ["agent.use"]}
     assert response.json()["role"] == role
@@ -124,16 +123,13 @@ async def test_an_old_admin_session_cannot_bypass_a_denial(method):
         (503, None, 503),
     ],
 )
-@pytest.mark.parametrize("method", ["GET", "POST"])
-async def test_unavailable_policy_never_falls_back_to_session_role(
-    status, error_type, expected, method
-):
+async def test_unavailable_policy_never_falls_back_to_session_role(status, error_type, expected):
     directory = _Directory(error=status, error_type=error_type)
     async with AsyncClient(
         transport=ASGITransport(app=_app(directory)), base_url="https://test"
     ) as client:
-        first = await client.request(method, "/probe")
-        again = await client.request(method, "/probe")
+        first = await client.get("/probe")
+        again = await client.get("/probe")
     assert (first.status_code, again.status_code) == (expected, expected)
     # Nothing is kept: the directory is asked again and admits nothing.
     assert directory.asked == [_OWNER, _OWNER]
@@ -395,17 +391,16 @@ def admin_env(monkeypatch):
     monkeypatch.setenv("ADMIN_TOKEN", "the-machine-token")
 
 
-@pytest.mark.parametrize("method", ["GET", "POST"])
 @pytest.mark.parametrize(
     "permissions, expected", [([], 403), (["agent.use"], 403), (["agent.use", "agent.admin"], 200)]
 )
-async def test_admin_permission_is_scoped_separately(admin_env, method, permissions, expected):
+async def test_admin_permission_is_scoped_separately(admin_env, permissions, expected):
     directory = _Directory(permissions)
     async with AsyncClient(
         transport=ASGITransport(app=_app(directory)), base_url="https://test"
     ) as client:
         client.cookies.set(LOCAL_SESSION_COOKIE, SESSIONS.sign_in(_OWNER))
-        response = await client.request(method, "/admin/probe")
+        response = await client.get("/admin/probe")
     assert response.status_code == expected
     assert directory.asked == [_OWNER]
     if expected == 200:

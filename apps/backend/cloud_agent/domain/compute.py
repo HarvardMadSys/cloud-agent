@@ -9,7 +9,7 @@ import json
 import re
 import unicodedata
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
@@ -143,6 +143,48 @@ def fingerprint(kind: str, parameters: dict[str, Any]) -> str:
         allow_nan=False,
     )
     return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+#: Why a move's replacement may hold the last copy of the Host's files: the old server has ended, or
+#: the Host there no longer answers. Cancelling the move deletes that copy.
+LastCopyReason = Literal["source_ended_copy_kept", "source_silent_copy_kept"]
+SOURCE_ENDED_COPY_KEPT: LastCopyReason = "source_ended_copy_kept"
+SOURCE_SILENT_COPY_KEPT: LastCopyReason = "source_silent_copy_kept"
+
+
+def last_copy_reason(result: dict[str, Any]) -> LastCopyReason | None:
+    """Why a move's replacement may hold the last copy: what a cancel has to acknowledge, if anything.
+
+    ``last_copy`` names that replacement and the reason. The reasons for which the move is blocked
+    change with each stop. This one stays until the replacement is given up or the old server's Host
+    answers again.
+    """
+    kept = (result.get("last_copy") or {}).get("reason")
+    for reason in (SOURCE_ENDED_COPY_KEPT, SOURCE_SILENT_COPY_KEPT):
+        if kept == reason:
+            return reason
+    return None
+
+
+def rotation_kept_last_copy(result: dict[str, Any]) -> bool:
+    """Whether a move stopped to say that its old server ended and what its replacement holds."""
+    return last_copy_reason(result) == SOURCE_ENDED_COPY_KEPT
+
+
+def rotation_outlived_source(operation: dict[str, Any], source: dict[str, Any] | None) -> bool:
+    """Whether a move's old server is released and proven gone, so that it may be cancelled.
+
+    After that release no worker takes the move further, unless only its cleanup was left, and a
+    retry is refused. While the release is still being carried out, the move waits like every other
+    operation of that server.
+    """
+    return bool(
+        source
+        and operation.get("kind") == "rotate"
+        and operation.get("state") in {"pending", "waiting", "blocked", "unknown"}
+        and source.get("release_committed_at")
+        and source.get("observed_state") in {"terminated", "absent"}
+    )
 
 
 def discard_request_id(allocation_id: str) -> str:
@@ -742,6 +784,8 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
         result["result"]["release_evidence"] = evidence
     result["blocked_reasons"] = internal.get("blocked_reasons", [])
     result["allowed_actions"] = []
+    # The reason a cancel must name, because it deletes what may be the last copy of a Host.
+    result["cancel_acknowledgement"] = None
     if record.get("state") in {"blocked", "failed", "unknown"}:
         result["allowed_actions"].append("retry")
     if (
@@ -753,13 +797,17 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
     if (
         record.get("kind") == "rotate"
         and record.get("state") in {"pending", "waiting", "blocked"}
-        # Once the old node stops, only the worker's rollback restores service.
-        and not internal.get("source_stopping")
-        and not internal.get("source_stopped")
+        # Once the old node stops, only the worker's rollback restores service. An old
+        # node that has ended cannot be rolled back to.
+        and (
+            rotation_kept_last_copy(internal)
+            or not (internal.get("source_stopping") or internal.get("source_stopped"))
+        )
         and not internal.get("rebound")
         and not release_committed
     ):
         result["allowed_actions"].append("cancel")
+        result["cancel_acknowledgement"] = last_copy_reason(internal)
     return result
 
 

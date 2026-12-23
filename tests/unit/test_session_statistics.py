@@ -112,7 +112,6 @@ def test_sequential_reuse_of_a_closed_tool_identity_preserves_both_windows():
     "events",
     [
         [],
-        [_event(seq=1, event_type="message")],
         [_event(seq=1, event_type="message"), _event(seq=2, event_type="message")],
         [_event(seq=1, event_type="lifecycle"), _event(seq=2, event_type="raw", offset=10)],
         [

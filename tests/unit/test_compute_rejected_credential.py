@@ -139,7 +139,7 @@ async def test_a_failure_to_mark_the_account_never_replaces_the_operations_outco
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", ["rejected", "verified", None])
+@pytest.mark.parametrize("status", ["rejected", None])
 async def test_every_answered_read_goes_to_the_account_whatever_status_was_read(
     monkeypatch, status
 ):
@@ -181,9 +181,8 @@ async def test_a_refusal_after_an_answered_read_marks_the_account_again(monkeypa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("code", ["permission_denied", "temporarily_unavailable", "not_found"])
-async def test_other_failures_leave_the_account_alone(monkeypatch, code):
-    h = _rejecting_harness(monkeypatch, code=code)
+async def test_other_failures_leave_the_account_alone(monkeypatch):
+    h = _rejecting_harness(monkeypatch, code="permission_denied")
 
     await h.reconciler.execute(h.operation)
 

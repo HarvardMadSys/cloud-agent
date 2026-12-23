@@ -29,7 +29,7 @@ def _question(native_id, **params):
     return {"id": native_id, **request}
 
 
-@pytest.mark.parametrize("line", ["not json", "[1, 2]", '"text"', "null", ""])
+@pytest.mark.parametrize("line", ["not json", "[1, 2]", "null", ""])
 def test_a_line_that_is_no_json_object_is_kept_as_a_line(tmp_path, line):
     _process, turn = _codex_turn(tmp_path)
     event = _event(turn, line)

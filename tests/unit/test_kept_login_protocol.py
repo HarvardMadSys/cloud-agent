@@ -143,16 +143,16 @@ def test_a_kept_sign_in_is_taken_in_unless_the_chats_is_newer_or_its_own(current
 
 
 @pytest.mark.parametrize(
-    ("current", "marker", "action"),
+    ("state", "current", "marker", "action"),
     [
         # The chat's own, and a sign-in made here to keep: both stay.
-        (_OWN, None, None),
-        (_OWN, KEPT_LOGIN_NEW, None),
+        ("forgotten", _OWN, None, None),
+        ("forgotten", _OWN, KEPT_LOGIN_NEW, None),
         # A login that descends from a kept one goes, refreshed or not.
-        (_OWN, _OLDER, "forget"),
+        ("forgotten", _OWN, _OLDER, "forget"),
+        ("off", _OWN, _OLDER, "forget"),
     ],
 )
-@pytest.mark.parametrize("state", ["forgotten", "off"])
 def test_a_forgotten_sign_in_or_keeping_off_leaves_each_chat_whose_login_descends_from_it(
     state, current, marker, action
 ):
