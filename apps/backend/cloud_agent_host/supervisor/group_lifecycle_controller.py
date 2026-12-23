@@ -244,6 +244,17 @@ class GroupLifecycleController:
             raise error
         return payload
 
+    def _prepare_final(
+        self,
+        group: _Group,
+        inspection: ChatSandboxInspection,
+        members: tuple[SharedMemberManifest, ...],
+    ) -> None:
+        """Bind the group's coming stop to the archive policy, with the run it ends."""
+        with self._state.lock:
+            start_seq = group.life.run.checkpoint_seq
+        self._archive.prepare_final(group.spec, inspection, members, start_seq=start_seq)
+
     def persist_stopped_archive(
         self,
         group: _Group,
@@ -259,7 +270,7 @@ class GroupLifecycleController:
                 group.life.settle_archive_locked()
                 return inspection
             group.life.owe_final_locked(members)
-            start_seq = None if group.life.run.unfenced else group.life.run.start_seq
+            start_seq = group.life.run.checkpoint_seq
         with logged_stopped_archive_failure("final_archive", group.spec, inspection.container_id):
             self._archive.stopped(group.spec, inspection, members, start_seq=start_seq)
         # The owned bridge is the durable marker that the final archive is not complete, so it
@@ -283,7 +294,7 @@ class GroupLifecycleController:
         inspection = self._state.require_current_inspection(group)
         if inspection.running:
             try:
-                self._archive.prepare_final(group.spec, inspection)
+                self._prepare_final(group, inspection, members)
             except Exception:
                 if not persist:
                     # A network fail-stop cannot leave a group running merely because its
@@ -885,7 +896,7 @@ class GroupLifecycleController:
             with self._state.lock:
                 group.life.owe_final_locked(members)
         try:
-            self._archive.prepare_final(group.spec, current)
+            self._prepare_final(group, current, members)
         except Exception:
             if not request.defer_archive:
                 raise
@@ -1071,6 +1082,7 @@ class GroupLifecycleController:
                 if original is not None or replacement is not None:
                     raise RetainedChatLost("archived sandbox identity changed during deletion")
             forget_deleted_container_uploads(spec.container_name)
+            self._archive.forget(spec.sandbox_id)
             with self._state.lock:
                 if check is not None:
                     self._state.require_lifecycle_check_locked(check)

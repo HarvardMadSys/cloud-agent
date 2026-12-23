@@ -143,6 +143,11 @@ class RunLabel:
     unfenced: bool = False
     sealed_seq: int | None = None
 
+    @property
+    def checkpoint_seq(self) -> int | None:
+        """The label of this run's checkpoint, or ``None`` when it covers nothing."""
+        return None if self.unfenced else self.start_seq
+
 
 #: The names the wire, the logs and the deletion diagnostics know the state by.
 FLAG_NAMES: Final = (
