@@ -101,12 +101,14 @@ up() {
           -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
           -c max_connections=500 -c shared_buffers=512MB >/dev/null 2>&1 && break
         ;;
-      created | restarting) ;;
+      restarting) ;;
+      # `created` too: a container whose port was taken stays in that state.
       *) docker start "${CONTAINER}" >/dev/null 2>&1 && break ;;
     esac
     sleep 0.5
   done
-  [ -n "$(docker container inspect --format '{{.Id}}' "${CONTAINER}" 2>/dev/null)" ] ||
+  state="$(docker container inspect --format '{{.State.Status}}' "${CONTAINER}" 2>/dev/null || true)"
+  [ "${state}" = running ] ||
     die "could not start ${CONTAINER} (is port ${PORT} free? set TEST_DB_LOCAL_PORT)"
   # Over TCP: the image first runs a temporary server on the socket only.
   local _

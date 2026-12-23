@@ -29,8 +29,14 @@ log = os.environ["FAKE_LOG"]
 args = sys.argv[1:]
 with open(log, "a") as out:
     out.write("docker " + " ".join(args) + "\n")
+started = log + ".started"
 if args[:2] == ["container", "inspect"]:
-    print("running" if "{{.State.Status}}" in args else "container-id")
+    state = "running" if os.path.exists(started) else os.environ.get("FAKE_STATE", "running")
+    print(state if "{{.State.Status}}" in args else "container-id")
+elif args[:1] == ["start"]:
+    if os.environ.get("FAKE_PORT_TAKEN"):
+        sys.exit("Bind for 127.0.0.1:54339 failed: port is already allocated")
+    open(started, "w").close()
 elif "pg_isready" in args:
     pass
 elif "psql" in args and "ON_ERROR_STOP=1" not in args:
@@ -162,6 +168,23 @@ def test_a_run_locks_then_recreates_this_checkouts_databases_then_runs_the_tier(
     # path cannot widen the run to the live external tests.
     assert args[-4:] == ["-m", "dbtest and not external", "tests/integration/storage", "-x"]
     assert "1 collected, 0 skipped" in result.stdout
+
+
+@pytest.mark.parametrize("port_taken", [False, True])
+def test_a_container_created_while_its_port_was_taken_is_started(
+    fake, tmp_path: Path, port_taken: bool
+) -> None:
+    # `docker run` leaves it in `created`, where no later run would start it.
+    no_wait = tmp_path / "bin" / "sleep"
+    no_wait.write_text("#!/bin/sh\n")
+    no_wait.chmod(0o755)
+    result, calls = fake("up", FAKE_STATE="created", FAKE_PORT_TAKEN="1" if port_taken else "")
+    assert "docker start cloud-agent-test-postgres" in calls
+    if port_taken:
+        assert result.returncode == 1
+        assert "is port 54339 free? set TEST_DB_LOCAL_PORT" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
 
 
 def test_a_run_that_skipped_a_database_test_fails(fake) -> None:
