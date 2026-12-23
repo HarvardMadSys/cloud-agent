@@ -156,6 +156,81 @@ def _managed_client(
     return managed
 
 
+async def _without_replaced_client(
+    row: Mapping[str, Any],
+    metadata: oauth.AuthorizationServerMetadata,
+    *,
+    policy: EgressPolicy,
+    redirect_uri: str,
+) -> Mapping[str, Any]:
+    """The row, less a stored client that this sign-in should replace by registering a new one.
+
+    An issuer may drop a client that was registered automatically, so one is registered for
+    each sign-in. A ``preregistered`` one is its owner's, or an automatic one that a second
+    sign-in once stored as that. Nothing tells the two apart, so a public one is replaced only
+    when the issuer says it does not know it, and is then of no use whoever it belongs to. A
+    client with a secret is always kept: the issuer may be refusing the secret.
+    """
+    settings = row.get("auth_config")
+    configured = settings if isinstance(settings, Mapping) else {}
+    client_id = str(configured.get("client_id") or "")
+    if (
+        not client_id
+        or not metadata.registration_endpoint
+        or not metadata.allows_public_clients()
+        or configured.get("managed_github_oauth")
+    ):
+        return row
+    if row.get("registration") != "dcr" and (
+        row.get("client_secret_ciphertext")
+        or not await _forgotten(metadata, client_id, policy=policy, redirect_uri=redirect_uri)
+    ):
+        return row
+    return {
+        **row,
+        "auth_config": {key: value for key, value in configured.items() if key != "client_id"},
+        "client_secret_ciphertext": None,
+    }
+
+
+async def _forgotten(
+    metadata: oauth.AuthorizationServerMetadata,
+    client_id: str,
+    *,
+    policy: EgressPolicy,
+    redirect_uri: str,
+) -> bool:
+    """Whether the issuer says that it does not know this public client.
+
+    Its token endpoint is asked to redeem a code it never issued: it refuses an unknown client
+    as ``invalid_client`` and the code of a known one as ``invalid_grant`` (RFC 6749 section
+    5.2). Any other answer, or none, says nothing about the client.
+    """
+    request = oauth.TokenRequest(
+        url=metadata.token_endpoint,
+        data={
+            "grant_type": "authorization_code",
+            "code": oauth.new_state(),
+            "redirect_uri": redirect_uri,
+            "client_id": client_id,
+            "code_verifier": oauth.PkcePair.generate().verifier,
+        },
+        client=oauth.ClientIdentity(client_id=client_id, registration="preregistered"),
+    )
+    try:
+        reply = await exchange(
+            await guard_target(request.url, policy),
+            "POST",
+            timeout=httpx.Timeout(5.0),
+            headers=request.headers(),
+            form=request.form(),
+        )
+        refusal = reply.document().get("error")
+    except (httpx.HTTPError, TransportError, ValueError):
+        return False
+    return 400 <= reply.status < 500 and refusal == "invalid_client"
+
+
 def _choose_client(
     row: Mapping[str, Any],
     connection: McpConnection,
@@ -338,6 +413,13 @@ async def start_authorization(
     )
     connection = _oauth_target(row, base_url=base_url)
     resource_metadata, metadata = await _discover(connection, policy=policy)
+    if not client_id:
+        row = await _without_replaced_client(
+            row,
+            metadata,
+            policy=policy,
+            redirect_uri=callback_url(base_url, connection_id),
+        )
     try:
         chosen = _choose_client(
             row,
