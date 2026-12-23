@@ -6,11 +6,11 @@ import { StatusText } from '@/components/ui/StatusText';
 import { Select } from '@/components/ui/Select';
 import { CloseIcon } from '@/components/ui/icons';
 import { listMeasurements, type MeasurementSummary } from '@/lib/api/adminMeasurements';
-import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
 import { useAdminView } from '../adminKept';
 import { samples } from '../reads/measurements';
@@ -249,9 +249,6 @@ function SampleRow({
   const toggle = () => update({ measurement: open ? null : row.measurement_id });
   const unlined = open ? 'border-b-0' : '';
   const cell = `${DATA_TD} whitespace-nowrap ${unlined}`;
-  // A breakdown the reader opens fades in; one the page's address opened is
-  // there with the page.
-  const opened = useOpenedAfterMount(open);
   return (
     <>
       <tr
@@ -285,26 +282,24 @@ function SampleRow({
           {dateTime(row.observed_at)}
         </td>
       </tr>
-      {open && (
-        <tr>
-          <td
-            colSpan={5}
-            className={`border-b border-border/60 bg-surface-muted/50 px-3 pb-5 pt-2 ${opened ? 'ui-enter' : ''}`}
-          >
-            {/* Zero intrinsic width: the breakdown fills the row without reflowing the columns
-                above it. */}
-            <div className="w-0 min-w-full">
-              <SampleBreakdown
-                measurementId={row.measurement_id}
-                runId={runId}
-                update={update}
-                onDenied={onDenied}
-                refreshKey={refreshKey}
-              />
-            </div>
-          </td>
-        </tr>
-      )}
+      <TableDetailRow
+        open={open}
+        columns={5}
+        className="border-b border-border/60 bg-surface-muted/50 px-3 pb-5 pt-2"
+      >
+        {() => (
+          // Zero intrinsic width: the breakdown fills the row without reflowing the columns above.
+          <div className="w-0 min-w-full">
+            <SampleBreakdown
+              measurementId={row.measurement_id}
+              runId={runId}
+              update={update}
+              onDenied={onDenied}
+              refreshKey={refreshKey}
+            />
+          </div>
+        )}
+      </TableDetailRow>
     </>
   );
 }

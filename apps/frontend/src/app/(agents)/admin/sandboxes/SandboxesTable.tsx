@@ -7,6 +7,7 @@ import { conversationHref } from '@/lib/api/adminConversations';
 import type { ServerName } from '@/lib/api/serverNames';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
 import { AccountName } from '../accountNames';
 import { TableOutline } from '../outlines';
@@ -326,29 +327,31 @@ function SandboxRowView({
           </div>
         </td>
       </tr>
-      {expanded && (
-        <tr>
-          <td colSpan={11} className="border-b border-border bg-surface-hover/50 px-4 py-4">
-            {/* As wide as the table's box, not the table, so nothing in it is scrolled away. */}
-            <div id={detailId} className="sticky left-4 max-w-[calc(100cqw-2rem)]">
-              <Link
-                href={conversationHref(sandbox.origin_thread_id)}
-                className={`${BUTTON} mb-4`}
-                aria-label={`View origin session for ${name}`}
-              >
-                View origin session
-              </Link>
-              <SandboxDetails id={`${detailId}-resources`} observation={observation} />
-              <LiveSandboxManagement
-                sandboxId={sandbox.id}
-                autoRefresh={autoRefresh}
-                onDenied={onDenied}
-                onChanged={onChanged}
-              />
-            </div>
-          </td>
-        </tr>
-      )}
+      <TableDetailRow
+        open={expanded}
+        columns={11}
+        className="border-b border-border bg-surface-hover/50 px-4 py-4"
+      >
+        {() => (
+          // As wide as the table's box, not the table, so nothing in it is scrolled away.
+          <div id={detailId} className="sticky left-4 max-w-[calc(100cqw-2rem)]">
+            <Link
+              href={conversationHref(sandbox.origin_thread_id)}
+              className={`${BUTTON} mb-4`}
+              aria-label={`View origin session for ${name}`}
+            >
+              View origin session
+            </Link>
+            <SandboxDetails id={`${detailId}-resources`} observation={observation} />
+            <LiveSandboxManagement
+              sandboxId={sandbox.id}
+              autoRefresh={autoRefresh}
+              onDenied={onDenied}
+              onChanged={onChanged}
+            />
+          </div>
+        )}
+      </TableDetailRow>
     </Fragment>
   );
 }

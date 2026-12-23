@@ -17,7 +17,6 @@ import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { WarningIcon } from '@/components/ui/icons';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
-import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { Fact, Facts } from '@/components/ui/Facts';
@@ -31,6 +30,7 @@ import {
   PINNED_GROUND,
 } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { TableDetailRow } from '@/components/ui/TableDetailRow';
 import { EMPTY_VALUE, FINE_PRINT, HEAD_STATE, HEAD_STATES } from '../console';
 import { dateTime, Time } from '../shared';
 import type { Density } from './density';
@@ -583,8 +583,6 @@ export function UserTable({
   detail: (account: AccountEntry) => ReactNode;
 }) {
   const t = useT();
-  // False for the row a link opened with the page, which is simply there.
-  const opened = useOpenedAfterMount(openId);
   return (
     // `container` lets an open row's detail size itself to the visible
     // width (100cqw) rather than the scrolled table's, so on a phone it can be
@@ -625,23 +623,16 @@ export function UserTable({
                   from={from}
                   onToggle={() => onToggle(account)}
                 />
-                {open && (
-                  <tr id={controls} className="[&:last-child>*]:border-b-0">
-                    <td
-                      colSpan={COLUMNS.length + 1}
-                      className="border-b border-border/60 bg-surface-muted p-0"
-                    >
-                      {/* An account the reader opens fades in. Opacity only:
-                          the detail is pinned to the scrolling table's left
-                          edge, and holds menus placed on the viewport. */}
-                      <div
-                        className={`sticky left-0 w-[100cqw] p-3 sm:p-4 ${opened ? 'ui-enter' : ''}`}
-                      >
-                        {detail(account)}
-                      </div>
-                    </td>
-                  </tr>
-                )}
+                <TableDetailRow
+                  open={open}
+                  id={controls}
+                  columns={COLUMNS.length + 1}
+                  className="border-b border-border/60 bg-surface-muted p-0"
+                >
+                  {() => (
+                    <div className="sticky left-0 w-[100cqw] p-3 sm:p-4">{detail(account)}</div>
+                  )}
+                </TableDetailRow>
               </Fragment>
             );
           })}
