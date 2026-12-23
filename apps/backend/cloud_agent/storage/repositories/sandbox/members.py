@@ -34,6 +34,11 @@ from cloud_agent.storage._sql.sandbox_transitions import (
 )
 from cloud_agent.storage.repositories.sandbox._common import SandboxRepositoryBase
 from cloud_agent_shared.host_settings import (
+    DEFAULT_RESIDENT_SLOTS,
+    DEFAULT_SANDBOX_CPU_LIMIT,
+    DEFAULT_SANDBOX_DISK_MIB,
+    DEFAULT_SANDBOX_MEMORY_LIMIT,
+    DEFAULT_SANDBOX_STOP_TIMEOUT_S,
     MAX_RESIDENT_SLOTS,
     MAX_SANDBOX_DISK_MIB,
     MIN_RESIDENT_SLOTS,
@@ -57,11 +62,11 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         runtime_version: str | None,
         sandbox_image_digest: str | None,
         execution_profile: str,
-        resident_slot_capacity: int = 8,
-        memory_limit: str = "4g",
-        cpu_limit: str = "2",
-        disk_limit_mib: int = 0,
-        stop_timeout_seconds: int = 10,
+        resident_slot_capacity: int = DEFAULT_RESIDENT_SLOTS,
+        memory_limit: str = DEFAULT_SANDBOX_MEMORY_LIMIT,
+        cpu_limit: str = DEFAULT_SANDBOX_CPU_LIMIT,
+        disk_limit_mib: int = DEFAULT_SANDBOX_DISK_MIB,
+        stop_timeout_seconds: int = DEFAULT_SANDBOX_STOP_TIMEOUT_S,
         fork_helper_version: str | None = None,
     ) -> dict[str, Any] | None:
         async with self._pool.acquire() as conn, conn.transaction():

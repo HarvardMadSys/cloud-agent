@@ -11,6 +11,11 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field
 
 from cloud_agent_shared.host_settings import (
+    DEFAULT_RESIDENT_SLOTS,
+    DEFAULT_SANDBOX_CPU_LIMIT,
+    DEFAULT_SANDBOX_DISK_MIB,
+    DEFAULT_SANDBOX_MEMORY_LIMIT,
+    DEFAULT_SANDBOX_STOP_TIMEOUT_S,
     MAX_RESIDENT_SLOTS,
     MAX_SANDBOX_DISK_MIB,
     MIN_RESIDENT_SLOTS,
@@ -75,11 +80,15 @@ class SharedGroupIdentity(BaseModel):
     runtime_version: str | None = Field(None, max_length=128)
     sandbox_image_digest: str | None = Field(None, max_length=512)
     expected_container_id: str | None = Field(None, min_length=1, max_length=256)
-    resident_slot_capacity: int = Field(8, ge=MIN_RESIDENT_SLOTS, le=MAX_RESIDENT_SLOTS)
-    memory_limit: str = Field("4g", min_length=1, max_length=32)
-    cpu_limit: str = Field("2", min_length=1, max_length=32)
-    disk_limit_mib: int = Field(0, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True)
-    stop_timeout_s: int = Field(10, ge=1, le=300)
+    resident_slot_capacity: int = Field(
+        DEFAULT_RESIDENT_SLOTS, ge=MIN_RESIDENT_SLOTS, le=MAX_RESIDENT_SLOTS
+    )
+    memory_limit: str = Field(DEFAULT_SANDBOX_MEMORY_LIMIT, min_length=1, max_length=32)
+    cpu_limit: str = Field(DEFAULT_SANDBOX_CPU_LIMIT, min_length=1, max_length=32)
+    disk_limit_mib: int = Field(
+        DEFAULT_SANDBOX_DISK_MIB, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True
+    )
+    stop_timeout_s: int = Field(DEFAULT_SANDBOX_STOP_TIMEOUT_S, ge=1, le=300)
     members: list[SharedMember] = Field(..., min_length=1, max_length=MAX_RESIDENT_SLOTS)
     #: See ``_Group.start_seq``.
     start_seq: int | None = Field(None, ge=0)
