@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from 'react';
 import { useT } from '@/components/providers';
+import { FilterChip } from '@/components/ui/FilterChip';
 import { CloseIcon, FolderIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
 import { CONVERSATION_SEARCH_MAX_CHARS } from '@/lib/api/agents/threads';
@@ -71,12 +72,6 @@ export function SearchControls({
   const panel = useRef<HTMLDivElement>(null);
   useSearchPanel(panel);
   const currentOnly = scope === 'current';
-  const chipClass = (selected: boolean) =>
-    `ui-focus-ring ui-press inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-2 py-1 text-xs disabled:cursor-default ${
-      selected
-        ? 'bg-crimson/[0.08] text-crimson-dark hover:bg-crimson/15 dark:bg-crimson/20 dark:text-rose-300 dark:hover:bg-crimson/30'
-        : 'text-muted hover:bg-surface-hover hover:text-foreground disabled:hover:bg-transparent disabled:hover:text-muted'
-    }`;
   return (
     <div
       ref={panel}
@@ -120,10 +115,9 @@ export function SearchControls({
         {viewMenu}
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
-        <button
-          type="button"
+        <FilterChip
           aria-label={t('sidebar.searchScope')}
-          aria-pressed={currentOnly}
+          pressed={currentOnly}
           disabled={!activeRepo}
           title={
             !activeRepo
@@ -133,20 +127,19 @@ export function SearchControls({
                 : t('sidebar.searchCurrentProject', { repo: projectTitle(activeRepo, t) })
           }
           onClick={() => onScopeChange(currentOnly ? 'all' : 'current')}
-          className={chipClass(currentOnly)}
+          className="min-w-0 max-w-full"
         >
           <FolderIcon size={14} />
           <span className="truncate">
             {t(currentOnly ? 'sidebar.currentProject' : 'sidebar.allProjects')}
           </span>
-        </button>
-        <button
-          type="button"
+        </FilterChip>
+        <FilterChip
           aria-label={t('sidebar.includeArchived')}
-          aria-pressed={includeArchived}
+          pressed={includeArchived}
           title={t('sidebar.includeArchived')}
           onClick={() => onIncludeArchivedChange(!includeArchived)}
-          className={chipClass(includeArchived)}
+          className="min-w-0 max-w-full"
         >
           <svg
             className="h-3.5 w-3.5 shrink-0"
@@ -163,7 +156,7 @@ export function SearchControls({
             />
           </svg>
           <span className="truncate">{t('sidebar.includeArchived')}</span>
-        </button>
+        </FilterChip>
       </div>
     </div>
   );

@@ -4,19 +4,11 @@
 // names, which apply the chip of their lane.
 
 import { useT } from '@/components/providers';
+import { FilterChip } from '@/components/ui/FilterChip';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { LANE_TONE } from './OverviewStrip';
 import type { TrajectoryLane } from './trajectory';
 import { STEP_FILTERS, filterName, type StepFilter } from './trajectoryNavigation';
-
-const CHIP = 'ui-focus-ring inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[12px]';
-
-function chipTone(filter: StepFilter, pressed: boolean, count: number): string {
-  // Errors is red while there is one to find.
-  const ink = filter === 'errors' && count > 0 ? 'text-status-error' : '';
-  if (pressed) return `bg-surface-hover font-medium ${ink || 'text-foreground'}`;
-  return `hover:bg-surface-hover ${ink || 'text-muted hover:text-foreground'}`;
-}
 
 /** One line of chips, which scrolls sideways where the column is too narrow for them. */
 export function StepFilterChips({
@@ -38,15 +30,17 @@ export function StepFilterChips({
     >
       {STEP_FILTERS.map((item) => {
         const pressed = filter === item;
+        // Errors is red while there is one to find.
+        const red = item === 'errors' && counts.errors > 0 ? 'text-status-error' : undefined;
         return (
-          <button
+          <FilterChip
             key={item}
-            type="button"
-            aria-pressed={pressed}
+            pressed={pressed}
+            count={<span className={red}>{counts[item]}</span>}
             data-step-filter={item}
             title={item === 'other' ? t('trajectory.filter.otherTitle') : undefined}
             onClick={() => onChange(pressed ? null : item)}
-            className={`${CHIP} ui-press-wide shrink-0 ${chipTone(item, pressed, counts[item])}`}
+            className="shrink-0"
           >
             {item === 'errors' ? null : (
               <span
@@ -55,9 +49,8 @@ export function StepFilterChips({
                 className={`h-1.5 w-1.5 shrink-0 rounded-full ${LANE_TONE[item]}`}
               />
             )}
-            {filterName(t, item)}{' '}
-            <span className="font-normal tabular-nums opacity-80">{counts[item]}</span>
-          </button>
+            <span className={red}>{filterName(t, item)}</span>
+          </FilterChip>
         );
       })}
     </div>
@@ -82,7 +75,7 @@ export function ShowKeysButton({
         aria-label={keysLabel}
         aria-keyshortcuts={singleKeys ? '?' : undefined}
         aria-haspopup="dialog"
-        className={`${CHIP} ui-press shrink-0 font-mono text-muted hover:bg-surface-hover hover:text-foreground`}
+        className="ui-focus-ring ui-press inline-flex h-6 shrink-0 items-center rounded-md px-2 font-mono text-[12px] text-muted hover:bg-surface-hover hover:text-foreground"
       >
         ?
       </button>

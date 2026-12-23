@@ -6,6 +6,7 @@
 // the trend.
 
 import { Disclosure } from '@/components/ui/Disclosure';
+import { FilterChip } from '@/components/ui/FilterChip';
 import { ShowMore } from '@/components/ui/ShowMore';
 import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -29,7 +30,6 @@ import {
   supportReasonKey,
 } from './contextEventsPresent';
 import { DashCard } from './dashboard/DashCard';
-import { FilterChip } from './FilterChip';
 import { PALETTE } from './dashboard/palette';
 
 /** Events drawn before "show all". */
@@ -95,13 +95,22 @@ export function ContextEvents({
   return (
     <DashCard title={t('context.events')} notes={[{ text: t('context.events.note') }]}>
       <div role="group" aria-label={t('context.events.filter')} className="flex flex-wrap gap-1">
-        <FilterChip active={kind === null} onClick={() => setKind(null)}>
-          {t('context.events.all')} {total.toLocaleString(locale)}
+        <FilterChip
+          pressed={kind === null}
+          count={total.toLocaleString(locale)}
+          onClick={() => setKind(null)}
+        >
+          {t('context.events.all')}
         </FilterChip>
         {CONTEXT_EVENT_KINDS.map((key) => (
-          <FilterChip key={key} active={kind === key} onClick={() => setKind(key)}>
+          <FilterChip
+            key={key}
+            pressed={kind === key}
+            count={counts[key].toLocaleString(locale)}
+            onClick={() => setKind(key)}
+          >
             <span aria-hidden="true" className={`h-2 w-2 rounded-full ${KIND_MARK[key]}`} />
-            {t(KIND_LABEL[key])} {counts[key].toLocaleString(locale)}
+            {t(KIND_LABEL[key])}
           </FilterChip>
         ))}
       </div>

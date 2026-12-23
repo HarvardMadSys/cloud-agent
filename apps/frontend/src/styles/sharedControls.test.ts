@@ -126,6 +126,28 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     },
   },
   {
+    name: 'a button that shows more or less of a list or a text',
+    use: 'components/ui/ShowMore',
+    pattern:
+      /<button\b(?:(?!<\/button>)[\s\S])*?(?:(?:\b[Ss]how|\b[Ll]oad)\s?(?:[Mm]ore|[Ll]ess|[Aa]ll|[Ff]ull|[Ff]ewer|[Ee]arlier|[Oo]lder)|\b(?:more|fewer|earlier)'\)|\b(?:More|Less)\b)/,
+    allowed: {
+      'app/(agents)/admin/AdminNoticePlace.tsx': 'in the line of a tinted notice',
+      'components/features/agents/context/dashboard/PartsTable.tsx':
+        'a row of the table, with the figures of what it folds',
+      [`${TRANSCRIPT}/steps/StepGroup.tsx`]: 'a line of the transcript, with the icon of its steps',
+      'components/features/usage/ContextActivityHeatmap.tsx': 'the pages of a calendar',
+    },
+  },
+  {
+    name: 'a filter that is removed',
+    use: 'AppliedFilter in components/ui/FilterChip',
+    pattern:
+      /<(IconButton|button)\b(?:(?!<\/\1>)[\s\S])*?[Ff]ilter(?!\()(?:(?!<\/\1>)[\s\S])*?<CloseIcon/,
+    allowed: {
+      'app/(agents)/admin/database/DatabaseExplorer.tsx': 'a condition of a query, with its fields',
+    },
+  },
+  {
     name: 'the touch size a control already has',
     use: 'the coarse pointer rule in globals.css',
     // Written out only where the control is made smaller than its own 32px for a mouse.

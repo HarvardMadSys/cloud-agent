@@ -7,6 +7,7 @@
 
 import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { FilterChip } from '@/components/ui/FilterChip';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
   FILE_ACTIVITY_FILTERS,
@@ -21,7 +22,6 @@ import { usePoll } from '@/lib/usePoll';
 import { useSearchText } from '@/lib/useSearchText';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { FileReadError, FileRow } from './FileActivityRows';
-import { FilterChip } from './FilterChip';
 import { DashCard } from './dashboard/DashCard';
 import { FILTER_LABEL, SORT_LABEL } from './fileActivityPresent';
 import { usePagedRead } from './usePagedRead';
@@ -101,10 +101,11 @@ export function FileActivity({
         {FILE_ACTIVITY_FILTERS.map((filter) => (
           <FilterChip
             key={filter}
-            active={query.filter === filter}
+            pressed={query.filter === filter}
+            count={count(filter).toLocaleString('en-US')}
             onClick={() => setQuery((q) => ({ ...q, filter }))}
           >
-            {t(FILTER_LABEL[filter])} {count(filter).toLocaleString('en-US')}
+            {t(FILTER_LABEL[filter])}
           </FilterChip>
         ))}
       </div>

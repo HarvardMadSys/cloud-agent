@@ -7,13 +7,14 @@
 
 import type { Dispatch, SetStateAction } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
+import { FilterChip } from '@/components/ui/FilterChip';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
 import { SearchField } from '@/components/ui/SearchField';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useSearchText } from '@/lib/useSearchText';
 import { RefreshButton } from '@/components/ui/RefreshButton';
-import { FILTER_ROW, QUICK_VIEW } from '../console';
+import { FILTER_ROW } from '../console';
 import type { Density } from './density';
 import { filtersFromQuery, queryFromFilters, type UserFilters } from './filters';
 import { COUNT_VIEWS, FILTERS, SORTS, STATES, translated } from './options';
@@ -23,7 +24,8 @@ const SELECT = 'ui-input h-9 min-w-[8.5rem] flex-1 text-sm sm:flex-none';
 /** The account state's select, as small as the view pills it sits beside. */
 const STATE_SELECT = 'ui-input h-9 rounded-lg px-3 py-0 text-sm';
 /** Beside the task list on a small laptop, tighter views leave the account state its place. */
-const VIEW_BUTTON = `ui-focus-ring ${QUICK_VIEW} [@container(min-width:44rem)_and_(max-width:50rem)]:gap-1 [@container(min-width:44rem)_and_(max-width:50rem)]:px-1.5`;
+const TIGHTER =
+  '[@container(min-width:44rem)_and_(max-width:50rem)]:gap-1 [@container(min-width:44rem)_and_(max-width:50rem)]:px-1.5';
 const DENSITIES: { value: Density; label: TranslationKey }[] = [
   { value: 'compact', label: 'adminAccounts.density.compact' },
   { value: 'comfortable', label: 'adminAccounts.density.comfortable' },
@@ -56,26 +58,28 @@ function Views({
           // Applications waiting are the one count that asks for something.
           const waiting = !active && view.key === 'admission:pending' && !!count;
           return (
-            <button
+            <FilterChip
               key={view.key}
-              type="button"
-              aria-pressed={active}
+              size="md"
+              pressed={active}
               onClick={() =>
                 onChange((current) => ({ ...current, status: view.status, state: view.state }))
               }
-              className={VIEW_BUTTON}
+              // Its place is kept before the count is read too: the row must not wrap, and push the
+              // list down, when the counts arrive.
+              count={
+                <span
+                  className={`inline-block text-left ${view.most ? 'min-w-[3ch]' : 'min-w-[2ch]'} ${
+                    waiting ? 'font-semibold text-status-info' : ''
+                  }`}
+                >
+                  {count}
+                </span>
+              }
+              className={TIGHTER}
             >
               {t(view.label)}
-              {/* Its place is kept before the count is read too: the row must not wrap, and
-                  push the list down, when the counts arrive. */}
-              <span
-                className={`${view.most ? 'min-w-[3ch]' : 'min-w-[2ch]'} text-left tabular-nums ${
-                  waiting ? 'font-semibold text-status-info' : 'font-normal text-muted'
-                }`}
-              >
-                {count}
-              </span>
-            </button>
+            </FilterChip>
           );
         })}
       </div>

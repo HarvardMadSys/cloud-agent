@@ -5,6 +5,7 @@
 
 import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { FilterChip } from '@/components/ui/FilterChip';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SearchField } from '@/components/ui/SearchField';
 import type {
@@ -20,7 +21,6 @@ import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { ShowMore } from '@/components/ui/ShowMore';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { DashCard } from '../dashboard/DashCard';
-import { FilterChip } from '../FilterChip';
 import { CommandRow } from './CommandRow';
 import { Attention, Coverage, Programs, SummaryRail } from './CommandExecutionsRail';
 import { COMMAND_FILTERS, COMMAND_SORTS, cutoffLabel } from './commandsPresent';
@@ -98,12 +98,12 @@ export function CommandExecutions({
           {COMMAND_FILTERS.map((filter) => (
             <FilterChip
               key={filter}
-              active={query.filter === filter}
+              pressed={query.filter === filter}
+              count={page?.counts[filter].toLocaleString(locale)}
               title={filter === 'slow' ? t('executions.filter.slowTip', { cutoff }) : undefined}
               onClick={() => update({ filter })}
             >
               {t(FILTER_LABEL[filter])}
-              {page ? <span>{page.counts[filter].toLocaleString(locale)}</span> : null}
             </FilterChip>
           ))}
         </div>

@@ -198,9 +198,9 @@ describe('the people table', () => {
     render(<AccountsPage />);
     const counts = await screen.findByRole('group', { name: 'Account counts' });
     const withdrawn = within(counts).getByRole('button', { name: /Withdrawn/ });
-    expect(withdrawn).toHaveTextContent(/^Withdrawn1$/);
+    expect(withdrawn).toHaveTextContent(/^Withdrawn 1$/);
     // A closed account (stored as `deleted`) is counted as Closed.
-    expect(within(counts).getByRole('button', { name: /Closed/ })).toHaveTextContent(/^Closed1$/);
+    expect(within(counts).getByRole('button', { name: /Closed/ })).toHaveTextContent(/^Closed 1$/);
     fireEvent.click(withdrawn);
     await waitFor(() => expect(window.location.search).toBe('?status=revoked&state=active'));
     expect(api.listAccounts).toHaveBeenLastCalledWith(
@@ -412,7 +412,7 @@ describe('filtering by application status and account state', () => {
       expect(
         within(counts)
           .queryAllByRole('button', { pressed: true })
-          .map((button) => button.textContent),
+          .map((button) => button.textContent?.trim()),
       ).toEqual(view ? [accountAdminEn[view.label as keyof typeof accountAdminEn]] : []);
     },
   );
