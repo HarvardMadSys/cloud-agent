@@ -87,6 +87,11 @@ _CHECKED_LOCAL_COUNTS = frozenset({"terminal_max_sessions"})
 #: lifecycle calls. One past either limit is refused: queued, it would outlast its caller.
 MAX_WORKSPACE_COMMANDS = 16
 MAX_WORKSPACE_COMMANDS_PER_WORKSPACE = 4
+#: Environment preparations at once. Their threads only wait for execs, so this is well above the
+#: turns a host runs; one past it queues.
+MAX_ENVIRONMENT_PREPARATIONS = 64
+#: Requested group stops at once. The host has one capture slot for the final archives they store.
+MAX_REQUESTED_STOPS = 8
 
 
 def _local_value(definition: HostSetting, raw: str) -> float | None:
@@ -267,6 +272,8 @@ async def _shut_down(
     await context.endpoint_calls.seal_and_wait()
     cleanup("command_pool", lambda: context.command_pool.shutdown(wait=False))
     cleanup("archive_pool", lambda: context.archive_pool.shutdown(wait=False))
+    cleanup("preparation_pool", lambda: context.preparation_pool.shutdown(wait=False))
+    cleanup("stop_pool", lambda: context.stop_pool.shutdown(wait=False))
     app.state.sandbox_resource_collector = None
     if resource_collector is not None:
         cleanup("resource_collector", resource_collector.close)
@@ -345,6 +352,13 @@ def create_app(
         ),
         # Sized as the loop's default executor is.
         archive_pool=ThreadPoolExecutor(thread_name_prefix="sandbox-archive"),
+        preparation_pool=ThreadPoolExecutor(
+            max_workers=MAX_ENVIRONMENT_PREPARATIONS,
+            thread_name_prefix="environment-preparation",
+        ),
+        stop_pool=ThreadPoolExecutor(
+            max_workers=MAX_REQUESTED_STOPS, thread_name_prefix="sandbox-stop"
+        ),
         environment_preparation=EnvironmentPreparation(),
         settings=ManagerSettings(local_settings),
         incidents=sandbox_incidents_for(lambda: shared_supervisor, retained_manager),

@@ -231,7 +231,8 @@ class WorkspaceRoutes:
         context = self._context
         # The supervisor's lock stays off the event loop.
         owner = await context.endpoint_calls.run(context.retained_owner, workspace_id)
-        return await context.endpoint_calls.run(
+        return await context.endpoint_calls.run_on(
+            context.preparation_pool,
             owner.prepare_environment,
             workspace_id,
             body.environment,
