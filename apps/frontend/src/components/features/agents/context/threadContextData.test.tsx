@@ -175,3 +175,32 @@ it('does not open with the failure of a read made ahead', async () => {
   await reads[1].fail();
   expect(screen.getByText('Failed')).toBeInTheDocument();
 });
+
+it('waits for a slow read instead of adding one at every refresh', async () => {
+  render(<Page state="running" open />);
+  pass(20_000);
+  expect(reads).toHaveLength(1);
+  expect(reads[0].signal.aborted).toBe(false);
+  await reads[0].answer('10:00');
+  expect(screen.getByText('10:00')).toBeInTheDocument();
+  pass(5_000);
+  expect(reads).toHaveLength(2);
+  pass(15_000);
+  expect(reads).toHaveLength(2);
+  // A failed read frees the next refresh too.
+  await reads[1].fail();
+  pass(5_000);
+  expect(reads).toHaveLength(3);
+});
+
+it('replaces the read under way when the run settles, whose older answer then changes nothing', async () => {
+  const { rerender } = render(<Page state="running" open />);
+  await reads[0].answer('10:00');
+  pass(5_000);
+  rerender(<Page open />);
+  expect(reads).toHaveLength(3);
+  expect(reads[1].signal.aborted).toBe(true);
+  await reads[2].answer('10:06');
+  await reads[1].answer('10:05');
+  expect(screen.getByText('10:06')).toBeInTheDocument();
+});
