@@ -436,19 +436,29 @@ class ComputeAcquisition:
             return await self.open_registration(operation, allocation)
 
         recorded = operation.get("result", {}).get("advance_unconfirmed_at")
+        sent = False
+
+        async def before_create() -> None:
+            # Saved before the request, so that no lost answer, error or crash can leave a
+            # create unrecorded: the next polls must find its result, not repeat it.
+            nonlocal sent
+            await self.steps.checkpoint(
+                operation, "advancing", {"advance_unconfirmed_at": datetime.now(UTC).isoformat()}
+            )
+            sent = True
+
         try:
             await provider.advance(
                 observation.ref,
                 registration=registration if registers_host_keys(allocation) else None,
                 unconfirmed_since=datetime.fromisoformat(recorded) if recorded else None,
+                before_create=before_create,
             )
         except ProviderError as exc:
-            if exc.code == "result_unknown":
-                # The request may still commit: the next polls must find it, not repeat it.
+            if sent and exc.code != "result_unknown":
+                # A definite refusal created nothing, so the next poll may ask again.
                 await self.steps.checkpoint(
-                    operation,
-                    "advancing",
-                    {"advance_unconfirmed_at": datetime.now(UTC).isoformat()},
+                    operation, "advancing", drop=("advance_unconfirmed_at",)
                 )
             raise
 
