@@ -2813,14 +2813,30 @@ the [upgrade notes](upgrade-notes.md) say a migration needs stopped writers,
 apply it as follows.
 
 The runner holds no database connection (its heartbeats are HTTP calls to the
-control plane), so stopping the control plane, the MCP relay and the web tier
-leaves the database with no writer. The `psql` commands below run in the bundled
-Postgres container against its `POSTGRES_DB`, the database `AGENT_POSTGRES_DB`
-names, which must be the one `AGENT_DATABASE_URL` uses
+control plane), so stopping the control plane, the MCP, model and GitHub relays
+and the web tier leaves the database with no writer. The `psql` commands below run
+in the bundled Postgres container against its `POSTGRES_DB`, the database
+`AGENT_POSTGRES_DB` names, which must be the one `AGENT_DATABASE_URL` uses
 ([database settings](../../ENVIRONMENT.md#database)).
 
-1. Drain the hosts, keep the generated `cloudagent-undrain-*.sql`, and wait for
-   both counts to reach zero; neither can settle once the writers stop:
+1. Drain each online host with
+   [`host_fence`](deployment-reliability.md#reaching-the-fence-without-a-credential):
+
+   ```bash
+   docker exec cloudagent-control-plane-1 \
+     python -m cloud_agent.deployment.host_fence snapshot
+   docker exec -i cloudagent-control-plane-1 \
+     python -m cloud_agent.deployment.host_fence drain <host> < acquire.json
+   ```
+
+   `acquire.json` holds the host's `drain_fence_token` (or `null`) and
+   `drain_fence_epoch` from the snapshot as `expected_fence_token` and
+   `expected_fence_epoch`, and a new UUID as `fence_token`. Keep each host's
+   `fence_token` for step 4. A host an operator already drained refuses the
+   command: leave it as it is, and leave it out of step 4.
+
+   Then wait for both counts to reach zero; neither can settle once the writers
+   stop:
 
    ```bash
    docker exec -i cloudagent-postgres-1 sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At' <<'SQL'
@@ -2836,8 +2852,11 @@ names, which must be the one `AGENT_DATABASE_URL` uses
 2. Stop the writers:
 
    ```bash
-   docker stop cloudagent-control-plane-1 cloudagent-mcp-relay-1 cloudagent-web-1
+   docker stop cloudagent-control-plane-1 cloudagent-mcp-relay-1 \
+     cloudagent-model-relay-1 cloudagent-web-1
    ```
+
+   With the `github-relay` profile, stop `cloudagent-github-relay-1` too.
 
 3. From the deploy root, with the target commit checked out, build and run the
    target's `migrate` image while nothing writes:
@@ -2850,12 +2869,16 @@ names, which must be the one `AGENT_DATABASE_URL` uses
      run --rm --no-deps migrate
    ```
 
-4. Undrain the hosts recorded in step 1, then deploy the target commit as usual.
-   Its migration is now a no-op, and readiness can see a host that may claim:
+4. Undrain each host drained in step 1, then deploy the target commit as usual.
+   `release.json` holds that host's `fence_token` alone. The control plane is
+   stopped, so the command runs in a one-off container of the image step 3 built.
+   The deployment's migration is now a no-op, and readiness can see a host that
+   may claim:
 
    ```bash
-   docker exec -i cloudagent-postgres-1 sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1' \
-     < cloudagent-undrain-$(date +%F).sql
+   docker compose -p cloudagent --env-file .env -f deploy/control-plane/docker-compose.yml \
+     run --rm --no-deps -T control-plane \
+     python -m cloud_agent.deployment.host_fence undrain <host> < release.json
    deploy/control-plane/deploy.sh "${AGENT_DEPLOYMENT_SHA}"
    ```
 
