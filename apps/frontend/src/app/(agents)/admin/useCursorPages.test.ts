@@ -180,6 +180,37 @@ describe('useCursorPages', () => {
     await waitFor(() => expect(result.current.page).toEqual(page(['1'], 'c1')));
   });
 
+  it('counts the pages of another selection from its own first page', async () => {
+    const { result, next, select } = await mountWithPage(page(['a'], 'c1'));
+    next.mockResolvedValueOnce(page(['b'], 'c2')).mockResolvedValueOnce(page(['c'], 'c3'));
+    await act(() => result.current.loadMore());
+    await act(() => result.current.loadMore());
+    next.mockClear();
+
+    const other = vi.fn<First>().mockRejectedValueOnce(new Error('Database unavailable'));
+    select(other.mockResolvedValue(page(['x'], 'd1')));
+    await waitFor(() => expect(result.current.error).toBe('Database unavailable'));
+    act(() => result.current.retry!());
+    await waitFor(() => expect(result.current.page).toEqual(page(['x'], 'd1')));
+    expect(result.current.error).toBeNull();
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it('lets a later page arrive before a retry reads the rows again', async () => {
+    const first = vi.fn<First>().mockRejectedValue(new Error('Database unavailable'));
+    const { result, next } = mount(first, undefined, page(['a'], 'c1'));
+    await waitFor(() => expect(result.current.stale).toBe(true));
+    const later = deferred<Page>();
+    next.mockReturnValueOnce(later.promise).mockResolvedValue(page(['B']));
+    act(() => void result.current.loadMore());
+    first.mockResolvedValue(page(['A'], 'C1'));
+    act(() => result.current.retry!());
+    expect(next.mock.calls[0][2].aborted).toBe(false);
+    await act(async () => later.resolve(page(['b'])));
+    await waitFor(() => expect(result.current.page).toEqual(page(['A', 'B'])));
+    expect(result.current.moreLoading).toBe(false);
+  });
+
   it('hands a refused first page to onDenied instead of an error', async () => {
     const { result, onDenied } = mount(
       vi.fn().mockRejectedValue(new APIError('FORBIDDEN', 'Denied', 403)),
