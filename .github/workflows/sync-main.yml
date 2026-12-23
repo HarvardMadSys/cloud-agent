@@ -26,6 +26,7 @@ jobs:
     # hook.
     # repository.
     runs-on: [ubuntu-24.04]
+    timeout-minutes: 10
     steps:
       # Only the push needs the token; persisted, every git command would read
       # it.
