@@ -57,7 +57,7 @@ test('each settings page opens with its content, before it has ever been visited
   page,
 }) => {
   const reads = await openSettings(page);
-  // Usage is not one of them; its reads go with the account menu (`usage-settings.spec.ts`).
+  // Usage is not one of them; its reads go with the account menu (`usage.spec.ts`).
   expect(reads.asked.filter((path) => path.startsWith('/agent/usage/'))).toEqual([]);
   reads.hold();
   for (const { name, answered } of SETTINGS_TABS) {

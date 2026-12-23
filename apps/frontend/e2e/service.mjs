@@ -16,7 +16,7 @@ const connection = {
  * Settings and Admin read what their other pages open with ahead of a click (`settingsPreload.ts`,
  * `adminPreload.ts`), as the account menu does for Usage (`usePreloadedUsage.ts`), and take no
  * answer for an answer. A spec that opens one of those pages routes its reads itself
- * (`settingsFixtures.ts`, `usageSettingsFixtures.ts`, `adminTabFixtures.ts`).
+ * (`settingsFixtures.ts`, `usageFixtures.ts`, `adminTabFixtures.ts`).
  */
 const READ_AHEAD = new Set([
   '/admin/agent/admin-tokens',

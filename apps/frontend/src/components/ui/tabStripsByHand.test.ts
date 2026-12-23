@@ -51,7 +51,7 @@ const OTHER_CHOICES = [
   'components/features/landing/LandingDemo.tsx',
   'components/features/landing/ProductWindow.tsx',
   // Days of a calendar, of which one can be picked.
-  'components/features/settings/ContextActivityHeatmap.tsx',
+  'components/features/usage/ContextActivityHeatmap.tsx',
 ];
 
 function sources(folder: string): string[] {

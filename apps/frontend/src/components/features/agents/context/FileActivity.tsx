@@ -16,7 +16,7 @@ import {
   type FileActivityFilter,
   type FileActivitySort,
 } from '@/lib/api/agents';
-import { compactCount } from '@/components/features/settings/usagePresent';
+import { compactCount } from '@/components/features/usage/usagePresent';
 import type { Translator } from '@/lib/i18n/translate';
 import { CardInfo } from './CardInfo';
 import type { OpenPoint, OpenTurn } from './ContextSections';

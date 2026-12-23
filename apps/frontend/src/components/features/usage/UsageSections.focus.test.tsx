@@ -8,7 +8,7 @@ import {
   type OwnerContainer,
   type OwnerContainerList,
 } from '@/lib/api/ownerUsage';
-import { UsageSettings } from './UsageSettings';
+import { UsageSections } from './UsageSections';
 import { expectWaiting, held, press } from '@/test/heldRequest';
 
 // A browser takes focus from a disabled button, and from one removed.
@@ -70,7 +70,7 @@ afterEach(() => {
 it('keeps focus on Show more while a page is read, and while there are more', async () => {
   render(
     <LocaleProvider>
-      <UsageSettings />
+      <UsageSections />
     </LocaleProvider>,
   );
   await screen.findByText('example-org/one');
@@ -89,7 +89,7 @@ it('keeps focus on Show more while a page is read, and while there are more', as
 it('moves focus to the first row of the last page once Show more is gone', async () => {
   render(
     <LocaleProvider>
-      <UsageSettings />
+      <UsageSections />
     </LocaleProvider>,
   );
   await screen.findByText('example-org/one');

@@ -137,11 +137,11 @@ reads ahead
 ([`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-tabs.spec.ts)).
 
 Usage keeps its answers in the same way
-([`usageReads.ts`](../../apps/frontend/src/components/features/settings/usageReads.ts)).
+([`usageReads.ts`](../../apps/frontend/src/components/features/usage/usageReads.ts)).
 Opening the account menu reads what the page opens with, where nothing is kept
-yet ([`usePreloadedUsage.ts`](../../apps/frontend/src/components/features/settings/usePreloadedUsage.ts)).
+yet ([`usePreloadedUsage.ts`](../../apps/frontend/src/components/features/usage/usePreloadedUsage.ts)).
 Context insights is not read ahead, because it is the heaviest read
-([`usage-settings.spec.ts`](../../apps/frontend/e2e/usage-settings.spec.ts)).
+([`usage.spec.ts`](../../apps/frontend/e2e/usage.spec.ts)).
 
 Admin's pages work the same way. Their reads are in
 [`admin/reads/`](../../apps/frontend/src/app/(agents)/admin/reads), a file for
@@ -2167,7 +2167,7 @@ The **Usage** page draws each section once the lists above it are read, in the
 same way. A link to a section that is not drawn yet, such as the one `/context`
 gives to Context insights, reaches it when it is, unless the reader has scrolled
 or moved the focus since
-([`BelowRead.tsx`](../../apps/frontend/src/components/features/settings/BelowRead.tsx)).
+([`BelowRead.tsx`](../../apps/frontend/src/components/ui/BelowRead.tsx)).
 
 [`new-models.spec.ts`](../../apps/frontend/e2e/new-models.spec.ts) checks the
 chip's dot, the new models' layout and keyboard use in the panel at 884 x 685

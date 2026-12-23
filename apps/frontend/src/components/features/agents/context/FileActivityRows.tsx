@@ -9,7 +9,7 @@ import {
   type FileOperationApi,
   type FileOperationsPageApi,
 } from '@/lib/api/agents';
-import { relativeTime } from '@/components/features/settings/usagePresent';
+import { relativeTime } from '@/components/features/usage/usagePresent';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import {
   BASIS_LABEL,
