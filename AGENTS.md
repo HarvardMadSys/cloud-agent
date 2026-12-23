@@ -585,15 +585,17 @@ a deployment may turn it on
 - The deployment never pays for subscription use and never shares one owner's
   login with another; a slot keeps only its current chat's login.
 - Kept sign-ins
-  ([design](docs/agents/specs/2026-12-09-kept-subscription-sign-in.md)): per
-  agent, off by default, an administrator may have Cloud Agent keep each
-  owner's sign-in across their chats, for Codex, Grok Build and Muse Code
-  only. Never for Claude Code or Antigravity, whose vendors forbid a platform
-  storing or using their sign-ins: they have no switch. Only the one login
-  file travels, encrypted under `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` in its
-  own domain, one row per owner and agent.
-  - At the end of a turn, under the turn's lease, the host reads that file as
-    the member and gives it to the control plane, which keeps it by
+  ([design](docs/agents/specs/2026-12-09-kept-subscription-sign-in.md)): for
+  Codex, Grok Build and Muse Code, Cloud Agent keeps each owner's sign-in
+  across their chats wherever an administrator offers that agent on owners'
+  subscriptions. Keeping has no switch of its own, so offering the agent
+  accepts it. Never for Claude Code or Antigravity, whose vendors forbid a
+  platform storing or using their sign-ins. Only the one login file travels,
+  encrypted under `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` in its own domain, one
+  row per owner and agent.
+  - Once a login in the chat's Terminal succeeds, or else at the end of the
+    chat's next turn under that turn's lease, the host reads that file as the
+    member and gives it to the control plane, which keeps it by
     compare-and-swap.
   - Before a later chat's CLI starts, the claim carries it back and the host
     writes it into that chat's tmpfs.
@@ -601,11 +603,13 @@ a deployment may turn it on
     made in a Terminal while the agent's sign-ins were kept, or a refresh of a
     kept one, is ever given. A login with no marker is the chat's own: it was
     signed in under "this service never receives it", and it never is.
-  - Forget (Settings → Models), and turning the switch off, leave a tombstone.
-    A chat holding the copy drops it at its CLI's next start.
+  - Forget (Settings → Models) deletes the copy and leaves a tombstone. Pausing
+    the agent's subscription deletes nothing, but no copy is handed out while
+    it is paused. Either way, a chat holding the copy drops it at its CLI's
+    next start.
 - Accepted: anything that runs as the member during a turn can read the
-  owner's login and send it out, as with an owner's own key. With keeping on,
-  it can also change the login that the owner's other chats start with. A
+  owner's login and send it out, as with an owner's own key. Where the
+  sign-in is kept, it can also change the login that the owner's other chats start with. A
   login that is not kept is lost when the sandbox stops, and the owner signs
   in again.
 
