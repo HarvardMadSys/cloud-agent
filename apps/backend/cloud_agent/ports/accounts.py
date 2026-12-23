@@ -239,13 +239,16 @@ class AccountTeams(Protocol):
         ...
 
     async def owned_teams(self, account_id: str) -> list[dict[str, Any]]:
-        """The active teams the account owns, each with its other active members."""
+        """The active teams the account owns, each with the members it can be handed to.
+
+        Those are its other active members whose account may use Agent; the rest are counted.
+        """
         ...
 
     async def transfer_owned_team(
         self, *, account_id: str, team_id: str, user_id: str, actor_id: str, admin_ip: str
     ) -> list[dict[str, Any]]:
-        """Hand a deleted account's team to one of its active members; the teams it still owns.
+        """Hand a deleted account's team to a member who may use Agent; the teams it still owns.
 
         The new owner takes the team as from the owner's own transfer: the
         team's pending links and requests are closed, its revision moves on,
@@ -256,7 +259,8 @@ class AccountTeams(Protocol):
             AccountTransitionRefused: ``invalid_transition`` for an account
                 that is not deleted (or already erased), ``team_not_owned``
                 for a team it does not own, ``not_a_member`` for someone not
-                an active member of it.
+                an active member of it, ``owner_not_admitted`` for a member
+                whose account may not use Agent now.
         """
         ...
 
