@@ -11,7 +11,11 @@ class AttachmentRepository(Protocol):
     async def create_attachment(
         self, *, user_id: str, path: str, content: bytes, content_type: str
     ) -> dict[str, Any]:
-        """Stage one upload before any job exists, enforcing the owner's quota."""
+        """Stage one upload before any job exists, enforcing the owner's quota.
+
+        The limits on staged files count neither a turn's files nor a waiting
+        message's. The limit on what the owner keeps altogether counts them all.
+        """
         ...
 
     async def select_attachments(
