@@ -88,7 +88,11 @@ class _Docker(_FinalMarkerManager):
 
     def start(self, spec: ChatSandboxSpec, **kwargs: Any):
         started = super().start(spec, **kwargs)
-        attached = replace(started, networks=(_BRIDGE,))
+        attached = replace(
+            started,
+            networks=(_BRIDGE,),
+            started_at=f"2026-12-01T00:00:{len(self.starts):02d}Z",
+        )
         self.items[spec.container_name] = attached
         return attached
 
@@ -216,10 +220,12 @@ class _Host:
         self.controller.close()
 
 
-def _host(tmp_path, docker: _Docker, bucket: _Bucket) -> _Host:
+def _host(
+    tmp_path, docker: _Docker, bucket: _Bucket, *, image_docker: _FakeDocker | None = None
+) -> _Host:
     """Wire one Sandbox Manager as ``create_app`` does for a dynamic archive policy."""
     store = SandboxCheckpointStore(tmp_path / "archives" / "checkpoints")
-    image_docker = _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
+    image_docker = image_docker or _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
     capture = SandboxCheckpointCapture(
         docker_binary="docker",
         spool_dir=tmp_path / "archives" / "checkpoint-spool",

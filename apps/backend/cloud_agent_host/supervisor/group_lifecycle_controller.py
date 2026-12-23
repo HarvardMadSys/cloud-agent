@@ -1071,6 +1071,7 @@ class GroupLifecycleController:
                 if original is not None or replacement is not None:
                     raise RetainedChatLost("archived sandbox identity changed during deletion")
             forget_deleted_container_uploads(spec.container_name)
+            self._archive.forget(spec.sandbox_id)
             with self._state.lock:
                 if check is not None:
                     self._state.require_lifecycle_check_locked(check)

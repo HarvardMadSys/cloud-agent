@@ -7,11 +7,13 @@ import json
 import threading
 import time
 from contextlib import contextmanager
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, deliver_archive_policy
+from tests.support.supervisor_stand_ins import StandInManager
 from tests.unit.test_agent_sandbox_manager import _ArchiveController, _identity
 from tests.unit.test_sandbox_archives import (
     _BASE_SHA,
@@ -31,7 +33,10 @@ from cloud_agent_host.archive import (
     sandbox_initial_uploads as uploads_mod,
 )
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
-from cloud_agent_host.archive.sandbox_archives import SandboxArchiveService
+from cloud_agent_host.archive.sandbox_archives import (
+    SandboxArchiveService,
+    SandboxInitialArchiveMarker,
+)
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.archive.sandbox_initial_uploads import (
     InitialUploadSpool,
@@ -42,10 +47,13 @@ from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
+from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
+from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.sandbox_restore import CheckpointRestore
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from cloud_agent_host.archive.sandbox_archive_s3 import SandboxArchiveS3Uploader
@@ -516,6 +524,133 @@ def test_a_restart_uploads_what_was_committed_once_a_policy_arrives(monkeypatch,
 
     [upload] = [call for each in uploaders for call in each.calls]
     assert upload["phase"] == "initial"
+
+
+class _Group(StandInManager):
+    """Docker, holding one group's stopped container until it is removed."""
+
+    def __init__(self, *, present: bool) -> None:
+        super().__init__()
+        if present:
+            self.items[_spec().container_name] = self._inspection(_spec(), running=False)
+
+    def require_stopped_archive(self, spec, *, container_id: str):
+        return self.require_existing(spec, container_id=container_id)
+
+    def remove_stopped_archived(self, spec, *, container_id: str) -> None:
+        assert self.items.pop(spec.container_name).container_id == container_id
+
+    def remove_superseded(self, spec, *, keep_checkpoint=None) -> bool:
+        return self.items.pop(spec.container_name, None) is not None
+
+    def create(self, spec, *, image=None, checkpoint_id=None, facts=None, observer=None):
+        return super().create(spec, facts=facts, observer=observer)
+
+
+def _hand_off(spool: InitialUploadSpool, sandbox_id: str, *, generation: int) -> None:
+    """Leave one committed bundle, as a capture whose upload has not succeeded does."""
+    namespace_sha256 = hashlib.sha256(_NAMESPACE.encode()).hexdigest()
+    bundle = b"the chat's workspace"
+    entry_id = spool.entry_id(
+        namespace_sha256=namespace_sha256, sandbox_id=sandbox_id, generation=generation
+    )
+    reservation = spool.reserve(entry_id, len(bundle))
+    assert reservation is not None
+    reservation.stream.write(bundle)
+    marker = SandboxInitialArchiveMarker(
+        namespace_sha256=namespace_sha256,
+        sandbox_id=sandbox_id,
+        generation=generation,
+        container_id=_CONTAINER_ID,
+        preparation_id=_PREPARATION_ID,
+        base_sha=_BASE_SHA,
+        policy=_config(),
+        bundle_size_bytes=len(bundle),
+        bundle_sha256=hashlib.sha256(bundle).hexdigest(),
+    )
+    spool.commit(spool.publish(reservation, marker=marker.encode(), size=len(bundle)))
+
+
+def _delete(supervisor: SharedChatSessionSupervisor) -> None:
+    supervisor.register_manifest(
+        _spec(),
+        [SharedMemberManifest(thread_id=_spec().thread_id, resident_slot_id=0)],
+        expected_container_id="container-shared",
+    )
+    supervisor.begin_archive(
+        _spec().thread_id,
+        request_id="delete-1",
+        generation=_spec().generation,
+        container_id="container-shared",
+    )
+    supervisor.commit_archive(_spec(), request_id="delete-1", container_id="container-shared")
+
+
+def _delete_absent(supervisor: SharedChatSessionSupervisor) -> None:
+    assert supervisor.admin_deletion_target_absent(
+        _spec().thread_id,
+        sandbox_id=_spec().sandbox_id,
+        container_id="container-shared",
+        on_absent=lambda _container_name: None,
+    )
+
+
+def _restore_newer(supervisor: SharedChatSessionSupervisor) -> None:
+    supervisor.register_manifest(
+        replace(_spec(), generation=_spec().generation + 1),
+        [SharedMemberManifest(thread_id=_spec().thread_id, resident_slot_id=0)],
+        restore=CheckpointRestore(
+            checkpoint_id="c" * 32,
+            object_key="cloud-agent/sandbox/v2/checkpoint.oci.tar",
+            sha256="d" * 64,
+            size_bytes=1,
+            base_image=f"registry.example.com/sandbox@sha256:{'e' * 64}",
+            format_version=1,
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("remove", "present"),
+    [
+        pytest.param(_delete, True, id="deleted"),
+        pytest.param(_delete_absent, False, id="deleted-once-absent"),
+        pytest.param(_restore_newer, True, id="replaced-by-a-restore"),
+    ],
+)
+def test_a_hand_off_goes_with_its_sandboxs_container(
+    monkeypatch, tmp_path, remove: Callable[[SharedChatSessionSupervisor], None], present: bool
+) -> None:
+    """The control plane signs no upload for a sandbox this host no longer holds."""
+    spool = _spool(tmp_path / hashlib.sha256(_NAMESPACE.encode()).hexdigest())
+    _hand_off(spool, _spec().sandbox_id, generation=_spec().generation)
+    _hand_off(spool, "asbx_other", generation=1)
+    manager = _Group(present=present)
+    # Without a policy the worker uploads nothing.
+    controller = _controller(cast("Any", manager), tmp_path)
+    monkeypatch.setattr(controller, "restore_checkpoint", lambda *_args: "checkpoint-image")
+    controller.start()
+    try:
+        remove(
+            SharedChatSessionSupervisor(
+                cast("ChatSandboxManager", manager),
+                archive_policy=ControllerArchivePolicy(controller),
+            )
+        )
+    finally:
+        controller.close()
+
+    assert [json.loads(entry.marker)["sandbox_id"] for entry in spool.entries()] == ["asbx_other"]
+
+
+def test_a_restored_sandbox_keeps_its_own_generations_hand_off(tmp_path) -> None:
+    spool = _spool(tmp_path / hashlib.sha256(_NAMESPACE.encode()).hexdigest())
+    for generation in (1, 2, 3):
+        _hand_off(spool, "asbx_moved", generation=generation)
+
+    _controller(_Manager(_spec(), running=True), tmp_path).forget_sandbox("asbx_moved", before=3)
+
+    assert [json.loads(entry.marker)["generation"] for entry in spool.entries()] == [3]
 
 
 def test_a_controller_without_a_hand_off_directory_stores_synchronously(monkeypatch) -> None:

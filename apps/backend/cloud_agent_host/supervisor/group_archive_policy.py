@@ -70,7 +70,11 @@ class GroupArchivePolicy(Protocol):
     def checkpoint_seq(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> int | None:
-        """The start fence of this host's last checkpoint of exactly this container."""
+        """The start fence of this exact container's last run that has or owes a checkpoint."""
+        ...
+
+    def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
+        """Drop what is kept for a sandbox whose container, older than ``before``, is gone."""
         ...
 
 
@@ -129,6 +133,9 @@ class NullArchivePolicy:
     ) -> int | None:
         """No checkpoint is kept here."""
         return None
+
+    def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
+        """Nothing is kept."""
 
 
 @dataclass(frozen=True)
@@ -191,5 +198,9 @@ class ControllerArchivePolicy:
     def checkpoint_seq(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> int | None:
-        """Read the controller's checkpoint receipts."""
+        """Read the controller's checkpoint receipts and what is still owed."""
         return self.controller.checkpoint_start_seq(spec, inspection)
+
+    def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
+        """Drop the controller's owed checkpoint and waiting initial archives."""
+        self.controller.forget_sandbox(sandbox_id, before=before)

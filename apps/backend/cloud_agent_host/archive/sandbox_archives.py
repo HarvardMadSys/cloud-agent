@@ -35,7 +35,7 @@ from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
     from cloud_agent_host.archive.sandbox_archive_bundle import ArchivePhase, SpooledSandboxArchive
     from cloud_agent_host.archive.sandbox_archive_runtime import _FinalArchiveMarker
@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
+    from cloud_agent_shared.sandbox_restore import SandboxCheckpointMember
 
 logger = logging.getLogger(__name__)
 
@@ -828,7 +829,7 @@ class SandboxArchiveService:
         self,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
-        members: tuple[SharedMemberManifest, ...],
+        members: Iterable[SharedMemberManifest | SandboxCheckpointMember],
         *,
         start_seq: int | None = None,
     ) -> SandboxCheckpointReceipt:
