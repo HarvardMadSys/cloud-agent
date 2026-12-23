@@ -822,6 +822,24 @@ request ID creates a new command. **Activity**, and each server's **Activity**
 tab, list the 200 most recent operations plus every one still pending, running,
 waiting or `unknown`, and any failed or blocked acquisition not confirmed gone.
 
+An unexpected internal error, such as a lost database connection, does not stop
+an operation at once. It runs again from its saved step after 30 seconds, then
+waits twice as long after each further error, up to 10 minutes. The server's
+other operations go on meanwhile, unless this one still has an unanswered
+request at the provider. At the sixth such error, each less than an hour after
+the one before, it ends as `blocked` for you to retry; a read goes on instead,
+because it holds nothing back. Two kinds end as `unknown` at the first such
+error: an acquisition whose create request is not settled, because its resource
+may exist, and a node replacement whose own recovery failed. An `unknown`
+operation holds back every other operation of its server, reads and renewals
+included, until you retry or resolve it.
+
+The alert `compute_operation_failing` is sent once when an operation ends in one
+of these ways, at a read's sixth error, and when the release of an abandoned
+replacement node stops for any reason. It names the Host or server and the kind
+of operation; the control plane's log has the type of an internal error under
+`compute_operation_failed`.
+
 | Result | Recovery |
 | --- | --- |
 | CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |

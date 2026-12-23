@@ -17,6 +17,7 @@ from __future__ import annotations
 from typing import Any
 
 from cloud_agent.domain.accounts import AccountNotFound, AccountRecord
+from cloud_agent.settings import text_setting
 from cloud_agent.storage._sql.admin_audit import insert_audit_row
 
 ACCOUNT_COLUMNS = """
@@ -162,18 +163,42 @@ async def delete_login_events(conn: Any, account_id: str) -> int:
 
     An attempt refused before the account was looked up is recorded under the identifier
     alone. Each kind is matched in the form its sign-in route records.
+
+    A phone number typed into the password box is recorded as it was typed. It is matched as
+    ``normalize_phone`` reads it: without spaces, brackets and hyphens, and with or without the
+    default country code. An event that is another account's login name stays.
     """
+    # The class is Python's ``\s``: PostgreSQL's leaves out the no-break spaces and some controls.
+    # The phone's forms are read once, not once for each event that names no account.
     status = await conn.execute(
-        """
-        DELETE FROM agent_local_login_events
-        WHERE account_id = $1 OR (account_id IS NULL AND identifier IN (
-            SELECT left(CASE kind WHEN 'email' THEN value_normalized
-                                  WHEN 'login_name' THEN 'raw:' || value_normalized
-                                  WHEN 'phone' THEN 'phone:' || value_normalized
-                                  WHEN 'provider' THEN 'provider:' || value END, 320)
-            FROM agent_local_login_identities WHERE account_id = $1))
+        r"""
+        WITH phone AS (
+            SELECT value_normalized AS number,
+                   CASE WHEN $2::text <> '' AND starts_with(value_normalized, '+' || $2)
+                        THEN substr(value_normalized, length($2) + 2) END AS national
+            FROM agent_local_login_identities WHERE account_id = $1 AND kind = 'phone'
+        )
+        DELETE FROM agent_local_login_events e
+        WHERE e.account_id = $1
+           OR (e.account_id IS NULL AND e.identifier IN (
+                SELECT left(CASE kind WHEN 'email' THEN value_normalized
+                                      WHEN 'login_name' THEN 'raw:' || value_normalized
+                                      WHEN 'phone' THEN 'phone:' || value_normalized
+                                      WHEN 'provider' THEN 'provider:' || value END, 320)
+                FROM agent_local_login_identities WHERE account_id = $1))
+           OR (e.account_id IS NULL
+               AND (SELECT count(*) FROM phone) > 0
+               AND regexp_replace(
+                    e.identifier, '[\s\u001c-\u001f\u0085\u00a0\u2007\u202f()-]', '', 'g'
+                   ) = ANY(ARRAY(SELECT 'raw:' || number FROM phone
+                                 UNION ALL SELECT 'raw:' || national FROM phone))
+               AND NOT EXISTS (
+                SELECT 1 FROM agent_local_login_identities other
+                WHERE other.kind = 'login_name' AND other.account_id <> $1
+                  AND e.identifier = 'raw:' || other.value_normalized))
         """,
         account_id,
+        text_setting("accounts.sms_default_country_code").strip(),
     )
     return int(status.split()[-1])
 

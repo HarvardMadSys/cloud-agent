@@ -922,6 +922,74 @@
     }
   }
 
+  /*
+   * The mark of reasoning (`ReasoningMark`) while the agent thinks, one loop of 3s. Three leaves turn
+   * close behind one another over a book drawn faintly, each paler than the one it follows, so they
+   * open as a fan. The book then fills, which is the mark at rest, and holds before the next loop.
+   * Without the animations only that is drawn.
+   *
+   * The eye is under the book, so a leaf lifts as it turns.
+   */
+  .ui-reasoning-thinking {
+    perspective: 3rem;
+    perspective-origin: 50% 150%;
+  }
+
+  .ui-reasoning-leaf {
+    opacity: 0;
+  }
+
+  .ui-reasoning-thinking .ui-reasoning-leaf {
+    --ui-leaf-ink: 1;
+    animation: ui-reasoning-leaf 3s cubic-bezier(0.4, 0.05, 0.2, 1) infinite backwards;
+  }
+
+  .ui-reasoning-thinking .ui-reasoning-leaf:nth-of-type(3) {
+    --ui-leaf-ink: 0.7;
+    animation: ui-reasoning-leaf 3s cubic-bezier(0.4, 0.05, 0.2, 1) 0.17s infinite backwards;
+  }
+
+  .ui-reasoning-thinking .ui-reasoning-leaf:nth-of-type(2) {
+    --ui-leaf-ink: 0.45;
+    animation: ui-reasoning-leaf 3s cubic-bezier(0.4, 0.05, 0.2, 1) 0.34s infinite backwards;
+  }
+
+  .ui-reasoning-thinking .ui-reasoning-book {
+    animation: ui-reasoning-book 3s ease-in-out infinite;
+  }
+
+  @keyframes ui-reasoning-leaf {
+    0% {
+      opacity: 0;
+      transform: rotateY(0);
+    }
+    4% {
+      opacity: var(--ui-leaf-ink);
+      transform: rotateY(-6deg);
+    }
+    40% {
+      opacity: var(--ui-leaf-ink);
+      transform: rotateY(-180deg);
+    }
+    54%,
+    100% {
+      opacity: 0;
+      transform: rotateY(-180deg);
+    }
+  }
+
+  @keyframes ui-reasoning-book {
+    0%,
+    38%,
+    100% {
+      opacity: 0.36;
+    }
+    52%,
+    82% {
+      opacity: 1;
+    }
+  }
+
   /* The update progress bar's dinosaur: two strides, one shown at a time. */
   .ui-dino-stride-a {
     animation: ui-dino-stride 240ms steps(1, end) infinite;
