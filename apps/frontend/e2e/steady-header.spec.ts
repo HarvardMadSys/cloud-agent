@@ -1,6 +1,6 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { conversationActivityEn } from '../src/lib/i18n/dictionaries/conversationActivity';
-import { conversationActivityZhCN } from '../src/lib/i18n/dictionaries/conversationActivity.zh-CN';
+import { conversationEn } from '../src/lib/i18n/dictionaries/conversation';
+import { conversationZhCN } from '../src/lib/i18n/dictionaries/conversation.zh-CN';
 import { subscriptionSignInEn } from '../src/lib/i18n/dictionaries/subscriptionSignIn';
 import { subscriptionSignInZhCN } from '../src/lib/i18n/dictionaries/subscriptionSignIn.zh-CN';
 import {
@@ -700,64 +700,91 @@ test.describe('with forced colours', () => {
   });
 });
 
-function stateNames(words: Record<string, string>) {
-  return Object.entries(words)
-    .filter(([key]) => key.startsWith('runState.') && key !== 'runState.region')
-    .map(([, name]) => name);
-}
-
+/** The most the pill takes of a one-row header, whose least width was measured with it. */
+const PILL_MOST_REM = 12;
 /**
  * The pill says this state in the sidebar's words, which in English with a time of hours are about
- * 9px wider than its fixed 12rem (`globals.css`).
+ * 6px wider than that. It comes only as a run ends.
  */
 const SIGN_IN_GROWTH = 16;
+/** From the time to the pill's end. */
+const PILL_END = 10;
+
+const status = (page: Page) => taskHeader(page).locator('.agent-conversation-status');
+
+/** The pill's place, and how far its last words are from its end. */
+function pillLayout(page: Page) {
+  return status(page).evaluate((element) => {
+    const { left, right } = element.getBoundingClientRect();
+    const words = [...element.children].at(-1)!.getBoundingClientRect();
+    return { left, right, end: right - words.right };
+  });
+}
 
 for (const [locale, words, signIn] of [
-  ['en', conversationActivityEn, subscriptionSignInEn['conversation.state.signIn']],
-  ['zh-CN', conversationActivityZhCN, subscriptionSignInZhCN['conversation.state.signIn']],
+  ['en', conversationEn, subscriptionSignInEn['conversation.state.signIn']],
+  ['zh-CN', conversationZhCN, subscriptionSignInZhCN['conversation.state.signIn']],
 ] as const) {
-  test(`in ${locale} the status pill holds every state's name with a long time`, async ({
+  const tool = words['runState.runningTool'];
+  const thinking = words['runState.thinking'];
+
+  test(`in ${locale} the status pill has no blank at its end, and one place while a run works`, async ({
     page,
+    request,
   }) => {
     await page.setViewportSize({ width: 1084, height: 685 });
     await page.addInitScript((value) => localStorage.setItem('agents.locale', value), locale);
+    await run(request, [], false);
     await page.goto('/source');
-    const status = page.locator('.agent-conversation-status');
-    await expect(status).toBeVisible();
-    const { fixed, widths } = await status.evaluate(
-      (element, names) => {
-        const measure = (name: string) => {
+    await expect(status(page)).toHaveText(new RegExp(`^${tool} 1m \\d\\ds$`));
+    await settled(status(page));
+    const running = await pillLayout(page);
+    expect(running.end).toBeCloseTo(PILL_END, 0);
+
+    await emitEvents(request, [event(5, 'tool_result', { tool_use_id: 'call_2', content: 'ok' })]);
+    await expect(status(page)).toHaveText(new RegExp(`^${thinking} 1m \\d\\ds$`));
+    expect(await pillLayout(page)).toEqual(running);
+
+    // A run that has ended keeps no room for the state's next words.
+    await finish(page, request);
+    await expect(status(page)).toHaveText(new RegExp(`^${words['runState.done']} `));
+    await settled(status(page));
+    const done = await pillLayout(page);
+    expect(done.end).toBeCloseTo(PILL_END, 0);
+    expect(done.right).toBe(running.right);
+    expect(done.left).toBeGreaterThan(running.left);
+  });
+
+  test(`in ${locale} the status pill fits a one-row header with every state and a long time`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width: 1084, height: 685 });
+    await page.addInitScript((value) => localStorage.setItem('agents.locale', value), locale);
+    await run(request, [], false);
+    await page.goto('/source');
+    await expect(status(page)).toHaveText(new RegExp(`^${tool} `));
+    const names = Object.entries(words).flatMap(([key, name]) =>
+      key.startsWith('runState.') ? [name] : [],
+    );
+    expect(names).toEqual(expect.arrayContaining([tool, thinking, words['runState.failed']]));
+    const widths = await status(page).evaluate(
+      (element, names) =>
+        names.map((name) => {
           const copy = element.cloneNode(true) as HTMLElement;
-          copy.style.minWidth = '0';
           copy.style.position = 'absolute';
-          const dot = copy.firstElementChild!;
-          copy.replaceChildren(dot);
-          for (const [text, className] of [
-            [name, ''],
-            ['·', 'text-muted'],
-            ['23h 59m', 'tabular-nums text-muted'],
-          ]) {
-            const part = document.createElement('span');
-            part.textContent = text;
-            part.className = className;
-            copy.append(part);
-          }
+          copy.querySelector('.agent-conversation-state')!.textContent = name;
+          copy.querySelector('.agent-conversation-clock')!.textContent = '23h 59m';
           element.parentElement!.append(copy);
-          const width = copy.getBoundingClientRect().width;
+          const { width } = copy.getBoundingClientRect();
           copy.remove();
           return [name, width] as const;
-        };
-        return {
-          fixed: parseFloat(getComputedStyle(element).minWidth),
-          widths: names.map(measure),
-        };
-      },
-      [...stateNames(words), signIn],
+        }),
+      [...names, signIn],
     );
-    expect(widths).toHaveLength(stateNames(words).length + 1);
-    for (const [name, width] of widths.slice(0, -1)) {
-      expect(width, name).toBeLessThanOrEqual(fixed);
+    for (const [name, width] of widths) {
+      const most = PILL_MOST_REM * 16 + (name === signIn ? SIGN_IN_GROWTH : 0);
+      expect(width, name).toBeLessThanOrEqual(most);
     }
-    expect(widths.at(-1)![1], signIn).toBeLessThanOrEqual(fixed + SIGN_IN_GROWTH);
   });
 }

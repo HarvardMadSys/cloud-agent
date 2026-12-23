@@ -34,7 +34,6 @@ import {
   type RecordedTurnOutputs,
 } from '../conversation/recordedTurnOutputs';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
-import { TurnBackgroundCommands } from '../conversation/TurnBackgroundCommands';
 import { filesSentWith } from '../conversation/SentAttachments';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
@@ -174,7 +173,7 @@ function useMeasurements(
 }
 
 /**
- * How the newest turn ends: its background commands, card and footer. While the shown attempt runs,
+ * How the newest turn ends: its card and footer, with what the shown attempt left. While that runs,
  * its measurements are a line of the footer (`status`); once it settles they sit above its results.
  */
 function CurrentTurnEnd({
@@ -185,17 +184,16 @@ function CurrentTurnEnd({
   ...outcome
 }: ComponentProps<typeof OutcomeCard> & {
   selectedAttemptIsCurrent: boolean;
-  /** The turn's events, for the commands it left in the background. */
+  /** The turn's events, for what it left: saved edits and commands in the background. */
   events: AgentEvent[];
   onOpenTerminal: () => void;
 }) {
   return (
-    <>
-      {selectedAttemptIsCurrent ? (
-        <TurnBackgroundCommands state={job.state} events={events} onOpenTerminal={onOpenTerminal} />
-      ) : null}
-      <OutcomeCard job={job} {...outcome} />
-    </>
+    <OutcomeCard
+      job={job}
+      left={selectedAttemptIsCurrent ? { events, onOpenTerminal } : undefined}
+      {...outcome}
+    />
   );
 }
 
