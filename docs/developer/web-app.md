@@ -1712,10 +1712,11 @@ its own time; a script that ran in an earlier run keeps both from then. **Raw**
 has the stored records of all stages.
 
 No stage records its own failure. The host records the environment's scripts
-only after all of them succeeded or were skipped, so no stored record names the
-script that failed. A setup that failed therefore says after which stage it
-did, with the reason in the attempt's own `error` record, or the run's recorded
-reason when the attempt has none. An attempt that a later one replaced is
+only after all of them succeeded or were skipped. A setup that failed therefore
+says after which stage it did, with the reason in the attempt's own `error`
+record, or the run's recorded reason when the attempt has none. For a script
+that failed, that reason names the script, its exit code and the end of its
+output ([operations](operations.md#reusable-cloud-environments)). An attempt that a later one replaced is
 **Failed** when it has such an `error` record, and **Errors** then keeps its
 row. Without one the row says that the attempt did not finish. When the record
 of its end (`attempt_superseded`) gives an expired lease as the cause, the

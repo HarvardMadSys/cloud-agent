@@ -13,6 +13,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { deleteAttachment } from '@/lib/api/attachments';
 import {
   deletePendingMessage,
   editPendingMessage,
@@ -46,6 +47,7 @@ vi.mock('@/lib/api/pendingMessages', async (importOriginal) => ({
   resumeThreadQueue: vi.fn(),
   sendPendingMessageNow: vi.fn(),
 }));
+vi.mock('@/lib/api/attachments', () => ({ deleteAttachment: vi.fn() }));
 vi.mock('react-hot-toast', () => ({ default: { success: vi.fn() } }));
 
 function message(overrides: Partial<PendingMessageApi> = {}): PendingMessageApi {
@@ -127,6 +129,7 @@ beforeEach(() => {
     message({ id: 'apmsg_b', position: 2, prompt: 'B: then update the changelog' }),
   ]);
   vi.mocked(getThreadQueue).mockImplementation(async () => structuredClone(server));
+  vi.mocked(deleteAttachment).mockResolvedValue(undefined);
 });
 afterEach(() => {
   cleanup();
@@ -474,7 +477,7 @@ describe('PendingMessageQueue', () => {
     queueWith(
       [
         message({
-          attachments: [{ path: 'uploads/notes.txt', size_bytes: 5 }],
+          attachments: [{ id: 41, path: 'uploads/notes.txt', size_bytes: 5 }],
         }),
       ],
       { mid_turn_input_supported: true },
@@ -791,6 +794,38 @@ describe('usePendingMessages', () => {
     });
 
     expect(onSent).not.toHaveBeenCalled();
+  });
+
+  it('deletes the files of a message once the message is deleted, and only then', async () => {
+    queueWith([
+      message({
+        attachments: [
+          { id: 41, path: 'a.pdf', size_bytes: 5 },
+          { id: 42, path: 'b.pdf', size_bytes: 5 },
+        ],
+      }),
+    ]);
+    const { result } = renderHook(() => usePendingMessages({ threadId: 'athr_1', active: true }));
+    await waitFor(() => expect(result.current.messages).toHaveLength(1));
+
+    // Refused: the message still waits, or is a turn by now, and its files go with it.
+    vi.mocked(deletePendingMessage).mockRejectedValueOnce(
+      new APIError('revision_conflict', 'changed', 409),
+    );
+    await act(async () => {
+      await result.current.remove(result.current.messages[0]);
+    });
+    expect(deleteAttachment).not.toHaveBeenCalled();
+
+    vi.mocked(deletePendingMessage).mockResolvedValue({ pending: null, job: null });
+    // A file that is already gone does not turn the deletion into a failure.
+    vi.mocked(deleteAttachment).mockRejectedValueOnce(
+      new APIError('upload_not_found', 'gone', 404),
+    );
+    await act(async () => {
+      expect(await result.current.remove(result.current.messages[0])).toMatchObject({ ok: true });
+    });
+    expect(vi.mocked(deleteAttachment).mock.calls.map(([id]) => id)).toEqual([41, 42]);
   });
 
   it('never lets an older read put back a queue a newer answer replaced', async () => {

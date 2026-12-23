@@ -13,10 +13,32 @@ import { type Locator, type Page } from '@playwright/test';
  */
 export async function settled(locator: Locator): Promise<void> {
   await locator.evaluate(async (element) => {
-    const running = element
-      .getAnimations({ subtree: true })
-      .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity);
-    await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
+    const moving = () =>
+      element
+        .getAnimations({ subtree: true })
+        .filter(
+          ({ playState, effect }) =>
+            playState !== 'finished' && effect?.getComputedTiming().iterations !== Infinity,
+        );
+    // A change is laid out a frame before what it displaces starts to slide, while the pressed
+    // button moves already: at rest is two looks in a row, a frame apart, that find nothing on its
+    // way. A new observer is told of its element once a frame is drawn, also where a test has
+    // stopped the page's clock or its animations: `requestAnimationFrame` and an animation's end
+    // would never come.
+    const frame = () =>
+      new Promise<void>((drawn) => {
+        const observer = new IntersectionObserver(() => {
+          observer.disconnect();
+          drawn();
+        });
+        observer.observe(document.documentElement);
+      });
+    for (let still = 0; still < 2; still += 1) {
+      const running = moving();
+      if (running.length > 0) still = -1;
+      await Promise.all(running.map((animation) => animation.finished.catch(() => undefined)));
+      await frame();
+    }
   });
 }
 

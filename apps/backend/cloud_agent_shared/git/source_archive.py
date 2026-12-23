@@ -44,6 +44,9 @@ DEFAULT_MAX_BASE_BUNDLE_BYTES = 1024 * 1024 * 1024
 #: The control plane admits uploads while the archive built from them fits this
 #: (:func:`upload_archive_size`); the host refuses a larger one again.
 DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES = 64 * 1024 * 1024
+#: The longest file or folder name Linux file systems hold, in UTF-8 bytes. macOS and Windows count
+#: characters instead, so a name of 86 Chinese characters is ordinary there and too long here.
+MAX_UPLOAD_NAME_BYTES = 255
 #: The archive's exact length depends on it.
 _UPLOAD_FORMAT: Final = tarfile.PAX_FORMAT
 _UPLOAD_ENCODING: Final = "utf-8"
@@ -359,6 +362,13 @@ def write_upload_archive(
         raise SandboxError(f"attached files could not be archived: {exc}") from exc
     if destination.tell() - start > max_bytes:
         raise SandboxError("attached files exceed the upload import size limit")
+
+
+def upload_name_too_long(path: str) -> bool:
+    """Whether a file or folder name in ``path`` is longer than the sandbox can write."""
+    return any(
+        len(name.encode(_UPLOAD_ENCODING)) > MAX_UPLOAD_NAME_BYTES for name in path.split("/")
+    )
 
 
 def _upload_member(name: str, *, size: int | None = None) -> tarfile.TarInfo:
