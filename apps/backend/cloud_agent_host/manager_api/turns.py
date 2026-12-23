@@ -55,7 +55,9 @@ def build_turn_resources(
         telemetry = SharedTurnTelemetry(
             observation=GuestObservation.unavailable("shared turn returned no process telemetry")
         )
-    marks = tool_windows.apply_marks(telemetry.tool_marks)
+    marks = tool_windows.apply_marks(
+        telemetry.tool_marks, clock_error_s=telemetry.observation.clock_error_ns / 1_000_000_000
+    )
     logger.info("tool marks thread=%s %s", thread_id, marks.describe())
     windows = tool_windows.windows()
     resources: dict[str, Any] = shared_member_resource_rollup()

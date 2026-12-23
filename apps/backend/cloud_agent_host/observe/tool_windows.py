@@ -15,6 +15,8 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from cloud_agent_host.harness_event import LINE, STARTING_CALL
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
@@ -34,8 +36,17 @@ MAX_TOOL_MARK_BYTES = 1024 * 1024
 #: guest-root observer instead and never trusts this agent-writable file.
 TOOL_MARK_SANDBOX_PATH = "/agent-state/tool-marks.log"
 
-#: The immutable image helper used by Claude's command hooks.
+#: The immutable image helper used by the CLIs' command hooks.
 TOOL_MARK_HELPER = "/usr/local/libexec/freeinference-tool-mark"
+
+#: The hook events that mark a call's boundaries, by the names both CLIs with such hooks use.
+HOOK_PHASES: tuple[tuple[str, Literal["pre", "post"]], ...] = (
+    ("PreToolUse", "pre"),
+    ("PostToolUse", "post"),
+)
+
+#: How long a CLI waits for one mark before it goes on without it.
+HOOK_TIMEOUT_S = 1
 
 #: Bounding the charset keeps a tool argument from writing a second line into the mark file.
 _MARK_ID = re.compile(r"^[A-Za-z0-9_-]{1,200}$")
@@ -153,6 +164,8 @@ class ToolWindowTracker:
         # In issuance order, which ``call_seq`` promises; open ids point into it.
         self._windows: list[ToolWindow | None] = []
         self._open: dict[str, int] = {}
+        # When a call not announced yet was about to run (``STARTING_CALL``).
+        self._starting: dict[str, float] = {}
         # Once two concurrent calls reuse one id, no result can say which call it closes: both rows
         # are dropped and the id stays invalid for the rest of the attempt.
         self._ambiguous_ids: set[str] = set()
@@ -161,7 +174,11 @@ class ToolWindowTracker:
     def observe(self, event_type: str, payload: dict[str, Any] | None, *, mono: float) -> None:
         """Note one driver event. Anything that is not a tool boundary is ignored."""
         fields = payload or {}
-        if event_type == "tool_use":
+        if event_type == LINE:
+            starting = _text(fields.get(STARTING_CALL))
+            if 0 < len(starting) <= MAX_TOOL_USE_ID and len(self._starting) < MAX_TOOL_CALLS:
+                self._starting[starting] = mono
+        elif event_type == "tool_use":
             tool_use_id = _text(fields.get("id"))
             if not tool_use_id or len(tool_use_id) > MAX_TOOL_USE_ID:
                 # Without an id no result can be paired, and the row would say "unfinished" for
@@ -185,7 +202,7 @@ class ToolWindowTracker:
                 ToolWindow(
                     tool_use_id=tool_use_id,
                     tool=(_text(fields.get("name")) or "tool")[:MAX_TOOL_NAME],
-                    opened_mono=mono,
+                    opened_mono=self._starting.pop(tool_use_id, mono),
                 )
             )
         elif event_type == "tool_result":
@@ -195,13 +212,13 @@ class ToolWindowTracker:
             if index is not None and window is not None:
                 self._windows[index] = dataclasses.replace(window, closed_mono=mono)
 
-    def apply_marks(self, marks: Iterable[ToolMark]) -> MarkReport:
+    def apply_marks(self, marks: Iterable[ToolMark], *, clock_error_s: float = 0.0) -> MarkReport:
         """Adopt the boundaries the sandbox's own hooks recorded, where they hold.
 
         A guest-journaled mark is already fenced: the observer accepted it from the immutable
         helper, under the member's UID, on a monotonic clock. Only the pairing is checked. The
         message window is no bound on it, since a short call can finish while the line announcing it
-        is still in the pipe.
+        is still in the pipe. ``clock_error_s`` bounds the error of its ``host_mono``.
 
         A file mark carries a converted wall clock from an agent-writable file, so both of a pair
         must land inside the message window. A window that never closed is left alone.
@@ -226,7 +243,7 @@ class ToolWindowTracker:
             call_seq += 1
             # The guest journal is the authority wherever it spoke.
             candidates = guest.get(window.tool_use_id) or filed.get(window.tool_use_id) or []
-            outcome, adopted = _adopt(window, call_seq, candidates)
+            outcome, adopted = _adopt(window, call_seq, candidates, clock_error_s=clock_error_s)
             outcomes.append(outcome)
             if adopted is not None:
                 self._windows[index] = adopted
@@ -248,10 +265,32 @@ def _milliseconds(seconds: float) -> int | None:
     return round(value) if math.isfinite(value) else None
 
 
+def _no_later_than_announced(post: ToolMark, window: ToolWindow, clock_error_s: float) -> ToolMark:
+    """``post``, moved back to when the call's result was announced if it was made after that.
+
+    Codex announces a command's end when its process exits, but runs its post hook only once the
+    model collects the output: minutes later for a command left in the background. A CLI that
+    announces the result after its hook, as Claude Code does, never has a later mark than the
+    clock error allows.
+    """
+    if post.guest_mono_ns is None or window.closed_mono is None:
+        return post
+    late_s = post.host_mono - (window.closed_mono + clock_error_s)
+    if late_s <= 0:
+        return post
+    return dataclasses.replace(
+        post,
+        host_mono=post.host_mono - late_s,
+        guest_mono_ns=post.guest_mono_ns - round(late_s * 1_000_000_000),
+    )
+
+
 def _adopt(
     window: ToolWindow,
     call_seq: int,
     candidates: list[ToolMark],
+    *,
+    clock_error_s: float,
 ) -> tuple[MarkOutcome, ToolWindow | None]:
     """Judge one call's marks; the window comes back narrowed only on ``applied``."""
 
@@ -279,6 +318,7 @@ def _adopt(
     close_lag_ms = (
         None if window.closed_mono is None else _milliseconds(window.closed_mono - post.host_mono)
     )
+    post = _no_later_than_announced(post, window, clock_error_s)
     guest_bounds: tuple[int, int] | None = None
     exact_ms: int | None
     if pre.guest_mono_ns is not None and post.guest_mono_ns is not None:
@@ -344,18 +384,19 @@ def tool_time_ms(windows: list[ToolWindow]) -> int | None:
     return max(0, round(total * 1000))
 
 
-def hook_settings() -> dict[str, Any]:
-    """The claude-code settings that make a turn's tool boundaries visible.
+def hook_command(phase: Literal["pre", "post"]) -> str:
+    """The shell command a CLI's tool hook runs to mark one boundary of the call.
 
     Passive by contract: the shell ``exec``s one immutable image helper, which timestamps before
     reading stdin and always exits zero.
     """
     helper = shlex.quote(TOOL_MARK_HELPER)
     marks = shlex.quote(TOOL_MARK_SANDBOX_PATH)
+    return f"if [ -x {helper} ]; then exec {helper} {phase} {marks}; fi; exit 0"
 
-    def command(phase: str) -> str:
-        return f"if [ -x {helper} ]; then exec {helper} {phase} {marks}; fi; exit 0"
 
+def hook_settings() -> dict[str, Any]:
+    """The claude-code settings that make a turn's tool boundaries visible."""
     return {
         "hooks": {
             event: [
@@ -364,13 +405,13 @@ def hook_settings() -> dict[str, Any]:
                     "hooks": [
                         {
                             "type": "command",
-                            "command": command(phase),
-                            "timeout": 1,
+                            "command": hook_command(phase),
+                            "timeout": HOOK_TIMEOUT_S,
                         }
                     ],
                 }
             ]
-            for event, phase in (("PreToolUse", "pre"), ("PostToolUse", "post"))
+            for event, phase in HOOK_PHASES
         }
     }
 

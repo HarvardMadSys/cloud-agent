@@ -18,7 +18,7 @@ from cloud_agent_host.drivers import (
     TurnInput,
     question_choices,
 )
-from cloud_agent_host.harness_event import LINE, HarnessEvent
+from cloud_agent_host.harness_event import LINE, STARTING_CALL, HarnessEvent
 from cloud_agent_host.runtimes import (
     DIFF,
     ERROR,
@@ -137,6 +137,23 @@ def _reply_delta_event(
     if piece is None:
         return HarnessEvent(LINE, raw_line=note.line)
     return HarnessEvent(RAW, piece, raw_line=note.line)
+
+
+def _hook_event(note: _Notification) -> HarnessEvent | None:
+    """A run of the platform's own tool hooks, which is never stored; another hook's stays raw.
+
+    The start of the first one says that its call is about to run. The run's id ends in the
+    call's, which may hold a colon itself.
+    """
+    run = _mapping(note.params.get("run"))
+    if run.get("source") != "sessionFlags":
+        return None
+    payload: dict[str, Any] = {}
+    prefix = f"pre-tool-use:{run.get('displayOrder')}:{run.get('sourcePath')}:"
+    run_id = run.get("id")
+    if note.method == "hook/started" and isinstance(run_id, str) and run_id.startswith(prefix):
+        payload[STARTING_CALL] = run_id.removeprefix(prefix)
+    return HarnessEvent(LINE, payload, raw_line=note.line)
 
 
 def _tool_use_event(
@@ -546,6 +563,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 return None
             case "item/agentMessage/delta":
                 return _reply_delta_event(note, turn)
+            case "hook/started" | "hook/completed":
+                return _hook_event(note)
             case "item/started" | "item/updated":
                 return _tool_use_event(note, turn)
             case "item/completed":
