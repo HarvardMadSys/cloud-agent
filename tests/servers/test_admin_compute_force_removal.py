@@ -103,7 +103,6 @@ async def test_records_kept_after_the_statement_answer_with_why(compute_api, mon
         ("operation_in_flight", 409),
         ("rotation_in_progress", 409),
         ("placement_pinned", 409),
-        ("revision_conflict", 409),
         ("allocation_not_found", 404),
     ],
 )

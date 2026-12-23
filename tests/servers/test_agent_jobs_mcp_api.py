@@ -435,35 +435,22 @@ async def test_the_claim_hands_over_no_mcp_credential_and_names_no_relay_address
     assert "agent-mcp" not in json.dumps(body)
 
 
-@pytest.mark.parametrize("runtime", ["claude-code"])
-@pytest.mark.parametrize(
-    ("selection", "serper_key", "brave_key", "parallel_key"),
-    [
-        ("serper", "serper-claim-secret", "", ""),
-        ("auto", "serper-all-secret", "brave-all-secret", "parallel-all-secret"),
-    ],
-)
 async def test_web_search_provider_enables_mcp_without_exposing_keys(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
-    runtime: str,
-    selection: str,
-    serper_key: str,
-    brave_key: str,
-    parallel_key: str,
 ) -> None:
-    values = {
-        web_search.PROVIDER_SETTING: selection,
-        web_search.SERPER_API_KEY_SETTING: serper_key,
-        web_search.BRAVE_API_KEY_SETTING: brave_key,
-        web_search.PARALLEL_API_KEY_SETTING: parallel_key,
+    keys = {
+        web_search.SERPER_API_KEY_SETTING: "serper-all-secret",
+        web_search.BRAVE_API_KEY_SETTING: "brave-all-secret",
+        web_search.PARALLEL_API_KEY_SETTING: "parallel-all-secret",
     }
+    values = {web_search.PROVIDER_SETTING: "auto", **keys}
     monkeypatch.setattr(
         web_search,
         "text_setting",
         lambda key: values[key],
     )
-    created = await client.post("/v1/agent/jobs", json=_job_body(runtime=runtime))
+    created = await client.post("/v1/agent/jobs", json=_job_body(runtime="claude-code"))
     assert created.status_code == 201, created.text
 
     body = (await client.post("/v1/agent/worker/claim", json={"worker_id": "w1"})).json()
@@ -472,6 +459,4 @@ async def test_web_search_provider_enables_mcp_without_exposing_keys(
         web_search.RUNTIME_SERVER_ID,
         memory_tool.RUNTIME_SERVER_ID,
     ]
-    assert all(
-        secret not in json.dumps(body) for secret in (serper_key, brave_key, parallel_key) if secret
-    )
+    assert all(secret not in json.dumps(body) for secret in keys.values())

@@ -6,6 +6,7 @@ import { reconnectDelay } from '@/lib/api/reconnect';
 import { pollWhileVisible } from '@/lib/visiblePolling';
 import { isActiveJobState } from '../conversationJob';
 import { mayPass } from '../readFailures';
+import { onceRested } from '../taskOpening';
 import { nextWorkspaceRead, onWorkspaceGitNews } from './workspaceGitNews';
 
 /**
@@ -175,9 +176,12 @@ export function useTurnGitMetadata({
     const take = (next: TurnGitRead) => setRead((earlier) => newest(earlier, next, state));
     const live = isActiveJobState(state);
     const since = nextWorkspaceRead();
-    const stopReading = readStatus(jobId, since, failures.current, (value, number) =>
-      take({ jobId, threadId, value, read: number, live }),
-    );
+    let stopReading = () => {};
+    const cancelRead = onceRested(() => {
+      stopReading = readStatus(jobId, since, failures.current, (value, number) =>
+        take({ jobId, threadId, value, read: number, live }),
+      );
+    });
     const stopListening = onWorkspaceGitNews((news) => {
       if (news.threadId !== threadId) return;
       if (!news.found) {
@@ -191,6 +195,7 @@ export function useTurnGitMetadata({
     });
     return () => {
       stopListening();
+      cancelRead();
       stopReading();
     };
   }, [active, jobId, state, threadId, tick, touches]);

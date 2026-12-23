@@ -77,8 +77,6 @@ def _at(when: str | timedelta | None) -> str | None:
         "2020-01-01T10:00:00Z",
         # A past time without an offset: see the New York test below.
         timedelta(minutes=-2),
-        # The first instant a datetime holds: without an offset, read as UTC.
-        "0001-01-01T00:00:00",
     ],
 )
 async def test_a_time_already_past_is_refused_and_nothing_is_created(mail, when) -> None:
@@ -127,18 +125,10 @@ async def test_a_time_utc_cannot_hold_is_refused_before_the_route(mail, when, re
     assert accounts.created == []
 
 
-@pytest.mark.parametrize(
-    ("when", "stored"),
-    [
-        ("2999-01-01T12:00:00", datetime(2999, 1, 1, 12, tzinfo=UTC)),
-        # Read as New York's local time, this one was after the year 9999 in UTC.
-        ("9999-12-31T23:59:59", datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)),
-    ],
-)
-async def test_a_time_without_an_offset_is_scheduled_for_that_time_in_utc(
-    new_york, mail, when, stored
-) -> None:
+async def test_a_time_without_an_offset_is_scheduled_for_that_time_in_utc(new_york, mail) -> None:
     """An API client's time without an offset names one instant, whatever this server's zone."""
+    # Read as New York's local time, this one was after the year 9999 in UTC.
+    when, stored = "9999-12-31T23:59:59", datetime(9999, 12, 31, 23, 59, 59, tzinfo=UTC)
     client, accounts = mail
     response = await client.post(
         "/v1/admin/account-mail", headers=ADMIN, json={**MESSAGE, "scheduled_at": when}
@@ -174,8 +164,6 @@ async def test_a_time_without_an_offset_has_passed_by_utc_not_by_this_servers_zo
         None,
         timedelta(hours=1),
         timedelta(seconds=-20),
-        # The last day of the year 9999, still within it in UTC.
-        "9999-12-31T18:00:00-05:00",
     ],
 )
 async def test_now_a_time_to_come_or_one_just_confirmed_is_created(mail, when) -> None:

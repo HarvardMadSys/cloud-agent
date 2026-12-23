@@ -9,20 +9,17 @@
 import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import {
-  getAdminTeam,
   listAdminTeamAudit,
   personLabel,
   personName,
-  type AdminTeamAuditEvent,
   type AdminTeamDetail,
   type AdminTeamMember,
   type AdminTeamPerson,
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
-import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -34,12 +31,15 @@ import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTabl
 import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AccountName } from '../../../accountNames';
+import { useAdminView } from '../../../adminKept';
 import { AdminNavigation } from '../../../AdminNavigation';
+import { team as teamRead, type TeamRead } from '../../../reads/teams';
 import { describeTeamEvent } from '../describe';
 import { cannotAct, OwnerNotice, OwnerStanding, StandingPill } from '../standing';
 import { ADMIN_PAGE } from '../../../adminPage';
 import { DETAIL_COLUMN, DETAIL_LINK, FINE_PRINT, PAGE_STACK, DetailLines } from '../../../console';
-import { accessDenied, AdminRequired, LoadMore, Time } from '../../../shared';
+import { AdminRequired, LoadMore, Time } from '../../../shared';
+import { useCursorPages } from '../../../useCursorPages';
 
 /** A cell of the members table that stays on one line; the table scrolls sideways instead. */
 const CELL = `${DATA_TD} whitespace-nowrap`;
@@ -170,59 +170,40 @@ function JoinRequests({ detail, waiting }: { detail: AdminTeamDetail; waiting: n
   );
 }
 
+function ReadFailure({
+  error,
+  stale,
+  onRetry,
+}: {
+  error: string | null;
+  stale: boolean;
+  onRetry: () => void;
+}) {
+  if (!error) return null;
+  return (
+    <RetryNotice
+      className="text-sm"
+      message={stale ? `${error} What follows is from the previous read.` : error}
+      label="Retry"
+      onRetry={onRetry}
+    />
+  );
+}
+
 export default function AdminTeamPage() {
   const { teamId } = useParams<{ teamId: string }>();
-  const [detail, setDetail] = useState<AdminTeamDetail | null>(null);
-  const [events, setEvents] = useState<AdminTeamAuditEvent[] | null>(null);
-  const [nextBefore, setNextBefore] = useState<number | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [missing, setMissing] = useState(false);
   const [denied, setDenied] = useState(false);
-  const request = useRef<AbortController | null>(null);
-
-  const fail = useCallback((cause: unknown) => {
-    if (accessDenied(cause)) setDenied(true);
-    else if ((cause as { statusCode?: number }).statusCode === 404) setMissing(true);
-    else setError(getErrorMessage(cause));
-  }, []);
-
-  const load = useCallback(async () => {
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    setError(null);
-    try {
-      const [team, audit] = await Promise.all([
-        getAdminTeam(teamId, controller.signal),
-        listAdminTeamAudit(teamId, null, controller.signal),
-      ]);
-      if (controller.signal.aborted) return;
-      setDetail(team);
-      setEvents(audit.events);
-      setNextBefore(audit.next_before);
-    } catch (cause) {
-      if (!controller.signal.aborted) fail(cause);
-    }
-  }, [teamId, fail]);
-
-  useEffect(() => {
-    void load();
-    return () => request.current?.abort();
-  }, [load]);
-
-  async function showOlder(before: number) {
-    setLoadingMore(true);
-    try {
-      const page = await listAdminTeamAudit(teamId, before);
-      setEvents((current) => [...(current ?? []), ...page.events]);
-      setNextBefore(page.next_before);
-    } catch (cause) {
-      fail(cause);
-    } finally {
-      setLoadingMore(false);
-    }
-  }
+  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages<TeamRead>({
+    first: useAdminView(teamRead, teamId),
+    next: async (before, last, signal) => {
+      const older = await listAdminTeamAudit(teamId, before, signal);
+      return { ...last, events: older.events, next_cursor: older.next_before };
+    },
+    merge: (previous, older) => ({ ...older, events: [...previous.events, ...older.events] }),
+    onDenied: useCallback(() => setDenied(true), []),
+  });
+  const detail = page?.detail ?? null;
+  const missing = page !== null && detail === null;
 
   if (denied) return <AdminRequired />;
 
@@ -251,18 +232,11 @@ export default function AdminTeamPage() {
         <AdminNavigation current="users" />
         <OwnerNotice detail={detail} />
 
-        {error && (
-          <RetryNotice
-            className="text-sm"
-            message={error}
-            label="Retry"
-            onRetry={() => void load()}
-          />
-        )}
+        <ReadFailure error={error} stale={stale} onRetry={reload} />
         {missing && <EmptyState>There is no team with this id.</EmptyState>}
-        {!detail && !missing && !error && <LoadingLine>Loading…</LoadingLine>}
+        {loading && <LoadingLine>Loading…</LoadingLine>}
 
-        {detail && team && (
+        {page && detail && team && (
           <div className={DETAIL_COLUMN}>
             <Section id="team-summary" title="Summary">
               <Facts look="columns">
@@ -291,9 +265,9 @@ export default function AdminTeamPage() {
             <JoinRequests detail={detail} waiting={team.pending_request_count} />
 
             <Section id="team-history" title="History">
-              {events && events.length > 0 ? (
+              {page.events.length > 0 ? (
                 <ul>
-                  {events.map((event) => (
+                  {page.events.map((event) => (
                     <li
                       key={event.id}
                       className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border/60 py-2.5 text-sm leading-5 last:border-b-0"
@@ -311,9 +285,9 @@ export default function AdminTeamPage() {
               ) : (
                 <EmptyState>Nothing recorded yet.</EmptyState>
               )}
-              {nextBefore !== null && (
+              {page.next_cursor !== null && (
                 <div className="pt-3">
-                  <LoadMore loading={loadingMore} onClick={() => void showOlder(nextBefore)}>
+                  <LoadMore loading={moreLoading} onClick={() => void loadMore()}>
                     Show older
                   </LoadMore>
                 </div>

@@ -124,6 +124,66 @@ describe('the tasks shown last', () => {
     expect(tasks.get('a')).toBeUndefined();
   });
 
+  it('gives a task read ahead no room that a task the reader left could use', () => {
+    const tasks = createShownTasks();
+    const left = Array.from({ length: SHOWN_TASKS_MAX - 1 }, (_, index) => `left-${index}`);
+    for (const name of left) tasks.keep(task(name));
+    tasks.keepAhead(task('ahead-1'));
+    tasks.keepAhead(task('ahead-2'));
+    expect(tasks.get('ahead-1')).toBeDefined();
+    expect(tasks.get('ahead-2')).toBeUndefined();
+    // The next one left takes the place of the one read ahead, not of the first one left.
+    tasks.keep(task('one-more'));
+    expect(tasks.get('ahead-1')).toBeUndefined();
+    expect(tasks.get(left[0])).toBeDefined();
+    expect(tasks.recent(1)).toEqual(['one-more']);
+  });
+
+  it('replaces the copy of a conversation read ahead again where it stands', () => {
+    const tasks = createShownTasks();
+    for (const name of ['a', 'b', 'c']) tasks.keep(task(name));
+    tasks.keepAhead(task('b', { job: 'b-2' }));
+    expect(tasks.recent(5)).toEqual(['c', 'b-2', 'a']);
+  });
+
+  it('does not take back by reading ahead a task that was deleted or archived meanwhile', () => {
+    const tasks = createShownTasks();
+    tasks.changed('thread-a', { deleted: true });
+    tasks.changed('thread-b', { archived: true });
+    for (const name of ['a', 'b', 'c']) tasks.keepAhead(task(name));
+    expect(tasks.recent(5)).toEqual(['c']);
+  });
+
+  it('keeps a newer copy over that of a page left before it had read the task again', () => {
+    const tasks = createShownTasks();
+    const opened = task('a', { text: 'as opened' });
+    tasks.keep(opened);
+    tasks.keep(task('b'));
+    const newer = task('a', { text: 'read since' });
+    tasks.keepAhead(newer);
+    tasks.keep(opened, { unread: true });
+    expect(tasks.get('a')).toBe(newer);
+    expect(tasks.recent(5)).toEqual(['a', 'b']);
+    // Without a copy, what the page has is all there is.
+    tasks.clear();
+    tasks.keep(opened, { unread: true });
+    expect(tasks.get('a')).toBe(opened);
+  });
+
+  it('keeps the end of a turn that a page had seen over a copy from while it ran', () => {
+    const tasks = createShownTasks();
+    const running = { ...task('a'), ended: false };
+    tasks.keepAhead(running);
+    const ended = task('a');
+    tasks.keep(ended, { unread: true });
+    expect(tasks.get('a')).toBe(ended);
+    // The copy of a later turn is newer, though that turn runs.
+    const next = { ...task('a', { job: 'turn-2' }), ended: false };
+    tasks.keepAhead(next);
+    tasks.keep(ended, { unread: true });
+    expect(tasks.get('turn-2')).toBe(next);
+  });
+
   it('holds nothing once cleared', () => {
     const tasks = createShownTasks();
     tasks.keep(task('a'));

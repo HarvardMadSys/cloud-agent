@@ -107,6 +107,28 @@ class SessionForkRepository(Protocol):
         """
         ...
 
+    async def fail_ended_session_fork(
+        self, *, operation_id: str, coordinator_token: str, error: str
+    ) -> bool:
+        """Fail a PREPARING Fork that its host has ended, and free its source chat.
+
+        For the coordinator that holds it, once the host has answered that nothing of the Fork
+        runs there or will. Both residencies are taken back, so the host's next heartbeat stops
+        a process that still holds one. Otherwise as `fail_unstarted_session_fork`. Returns
+        False, and changes nothing, when another coordinator has taken the Fork over.
+        """
+        ...
+
+    async def note_session_fork_failure(
+        self, *, operation_id: str, coordinator_token: str, error: str
+    ) -> None:
+        """Keep why a Fork failed that its host may have ended without the answer arriving.
+
+        The Fork stays PREPARING, and a replay reads ``error`` as its ``last_error``. Does
+        nothing when another coordinator has taken the Fork over.
+        """
+        ...
+
     async def record_session_fork_materialized(
         self, *, operation_id: str, coordinator_token: str, receipt: dict[str, Any]
     ) -> dict[str, Any] | None:

@@ -1,4 +1,4 @@
-import { CancelledError, type QueryKey } from '@tanstack/react-query';
+import { CancelledError, hashKey, type QueryKey } from '@tanstack/react-query';
 import { appQueryClient } from './appQueryClient';
 
 type Account = string | undefined;
@@ -25,6 +25,10 @@ export interface KeptRead<T, A extends readonly unknown[]> {
   reread: (account: Account, ...args: A) => Promise<T>;
   /** After a change whose view has gone: nothing from before it is shown again. */
   forget: (account: Account, ...args: A) => void;
+  /** `forget`, for every account and all arguments: after a change that any of them may show. */
+  forgetAll: () => void;
+  /** Once they may no longer be read: no answer is left. A read under way ends as it would. */
+  empty: () => void;
   /** Reads ahead of the view, where nothing is kept yet. A failure is left to the view. */
   preload: (account: Account, ...args: A) => Promise<T | null>;
 }
@@ -33,12 +37,21 @@ export interface KeptRead<T, A extends readonly unknown[]> {
  * A read whose last answer its view shows at once on the next visit, while it reads again. The
  * answers are in the app's query cache, under `name` and the account they were read for, and a
  * change of session empties it. Without an account nothing is kept, and each read asks the server.
+ *
+ * `most` is how many answers are kept, the latest ones, where the arguments can be anything, such
+ * as the words of a search. `key` is which of them tell two answers apart, where not all do: of a
+ * week that ends now, the exact ends do not.
  */
 export function keptRead<T, A extends readonly unknown[] = []>(
   name: string,
   load: (signal: AbortSignal, ...args: A) => Promise<T>,
+  {
+    most = Infinity,
+    key = (...args) => args,
+  }: { most?: number; key?: (...args: A) => readonly unknown[] } = {},
 ): KeptRead<T, A> {
-  const keyOf = (account: string, ...args: A): QueryKey => [name, account, ...args];
+  const keyOf = (account: string, ...args: A): QueryKey => [name, account, ...key(...args)];
+  const answers = appQueryClient.getQueryCache();
   // No view watches an answer between two visits, which may be hours apart.
   appQueryClient.setQueryDefaults([name], { gcTime: Infinity });
 
@@ -52,19 +65,28 @@ export function keptRead<T, A extends readonly unknown[] = []>(
   const last = (account: Account, ...args: A) => {
     if (!account) return null;
     const queryKey = keyOf(account, ...args);
-    if (outdated.has(JSON.stringify(queryKey))) return null;
+    if (outdated.has(hashKey(queryKey))) return null;
     return appQueryClient.getQueryData<T>(queryKey) ?? null;
   };
 
+  const letOldGo = () => {
+    if (most === Infinity) return;
+    answers
+      .findAll({ queryKey: [name], fetchStatus: 'idle' })
+      .sort((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
+      .slice(most)
+      .forEach((query) => answers.remove(query));
+  };
+
   const drop = (queryKey: QueryKey) => {
-    const id = JSON.stringify(queryKey);
+    const id = hashKey(queryKey);
     drops.set(id, (drops.get(id) ?? 0) + 1);
     void appQueryClient.cancelQueries({ queryKey, exact: true });
   };
 
   const send = async (account: string, args: A): Promise<T> => {
     const queryKey = keyOf(account, ...args);
-    const id = JSON.stringify(queryKey);
+    const id = hashKey(queryKey);
     const before = drops.get(id);
     try {
       const answer = await appQueryClient.query({
@@ -84,6 +106,7 @@ export function keptRead<T, A extends readonly unknown[] = []>(
         // Offline, a read fails at once and is not left waiting.
         networkMode: 'always',
       });
+      letOldGo();
       // A dropped read ends with the answer kept until then, where there is one.
       return drops.get(id) === before ? answer : await send(account, args);
     } catch (cause) {
@@ -98,7 +121,7 @@ export function keptRead<T, A extends readonly unknown[] = []>(
   const read = (account: Account, ...args: A) => {
     if (!account) return load(new AbortController().signal, ...args);
     const queryKey = keyOf(account, ...args);
-    const since = sent.get(JSON.stringify(queryKey));
+    const since = sent.get(hashKey(queryKey));
     if (since !== undefined && Date.now() - since > JOIN_READ_MS) drop(queryKey);
     return send(account, args);
   };
@@ -112,10 +135,11 @@ export function keptRead<T, A extends readonly unknown[] = []>(
     keep: (account, answer, ...args) => {
       if (!account) return;
       const queryKey = keyOf(account, ...args);
-      outdated.delete(JSON.stringify(queryKey));
+      outdated.delete(hashKey(queryKey));
       appQueryClient.setQueryData<T>(queryKey, answer);
       // Its readers get the answer just kept.
       void appQueryClient.cancelQueries({ queryKey, exact: true });
+      letOldGo();
     },
     read,
     reread: async (account, ...args) => {
@@ -123,15 +147,28 @@ export function keptRead<T, A extends readonly unknown[] = []>(
       try {
         return await read(account, ...args);
       } catch (cause) {
-        if (account) outdated.add(JSON.stringify(keyOf(account, ...args)));
+        if (account) outdated.add(hashKey(keyOf(account, ...args)));
         throw cause;
       }
     },
     forget: (account, ...args) => {
       if (!account) return;
       const queryKey = keyOf(account, ...args);
-      outdated.add(JSON.stringify(queryKey));
+      outdated.add(hashKey(queryKey));
       drop(queryKey);
+    },
+    forgetAll: () => {
+      for (const { queryKey } of answers.findAll({ queryKey: [name] })) {
+        outdated.add(hashKey(queryKey));
+        drop(queryKey);
+      }
+    },
+    empty: () => {
+      for (const query of answers.findAll({ queryKey: [name] })) {
+        // A read that is dropped goes back to the answer before it.
+        outdated.add(hashKey(query.queryKey));
+        query.setState({ data: undefined, dataUpdatedAt: 0 });
+      }
     },
     preload: async (account, ...args) => {
       const kept = last(account, ...args);

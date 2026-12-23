@@ -795,7 +795,6 @@ def test_the_managers_shutdown_closes_every_census_channel_after_the_supervisor(
 
     asyncio.run(
         sandbox_manager._shut_down(
-            SimpleNamespace(state=SimpleNamespace()),  # type: ignore[arg-type]
             context,  # type: ignore[arg-type]
             archive_started=False,
             terminals_started=False,

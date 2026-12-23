@@ -6,6 +6,7 @@ import { getAgentConfig } from '@/lib/api/agents';
 import { listKeptModels, listModelConnections } from '@/lib/api/modelConnections';
 import { listSkills } from '@/lib/api/skills';
 import { keptRead } from '@/lib/query/keptRead';
+import { readAhead, type Preload } from '@/lib/query/readAhead';
 import {
   authOptions,
   environments,
@@ -26,8 +27,6 @@ const agentConfig = keptRead('agent-config', () => getAgentConfig());
 const skills = keptRead('skills', () => listSkills());
 const modelConnections = keptRead('model-connections', () => listModelConnections());
 const keptModels = keptRead('kept-models', (signal) => listKeptModels(signal));
-
-type Preload = (account: string) => Promise<unknown>;
 
 /** In the order of the pages' links, the slow one last. */
 const PRELOADS: Preload[] = [
@@ -54,21 +53,5 @@ const PRELOADS: Preload[] = [
   (account) => integrations.preload(account),
 ];
 
-/** Half of what a browser opens to one server over HTTP/1.1, so a page's own reads never queue. */
-const AT_ONCE = 3;
-
-/**
- * Reads what the account's settings pages open with and is not kept yet. The function returned
- * sends no more; what is under way ends.
- */
-export function preloadSettings(account: string): () => void {
-  let stopped = false;
-  const waiting = [...PRELOADS];
-  const work = async () => {
-    while (!stopped && waiting.length) await waiting.shift()?.(account);
-  };
-  for (let line = 0; line < AT_ONCE; line += 1) void work();
-  return () => {
-    stopped = true;
-  };
-}
+/** Reads what the account's settings pages open with and is not kept yet, until it is stopped. */
+export const preloadSettings = (account: string) => readAhead(PRELOADS, account);

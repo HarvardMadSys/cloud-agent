@@ -1225,6 +1225,18 @@ def test_catalog_route_serves_byte_for_byte_what_decoded_entries_served(source):
     assert listed > 300  # the queries page through real matches, not empty results
 
 
+@pytest.fixture
+def frozen_heap():
+    """Leave what earlier tests made out of the counts and collections of this one.
+
+    In a whole run that is millions of objects, and each full walk takes a second.
+    """
+    gc.freeze()
+    yield
+    gc.unfreeze()
+
+
+@pytest.mark.usefixtures("frozen_heap")
 @pytest.mark.parametrize("source", ["stored"])
 async def test_a_published_snapshot_leaves_the_collector_almost_nothing_to_walk(source):
     remotes = [{"type": "streamable-http", "url": "https://docs.example.com/mcp"}]
@@ -1246,6 +1258,7 @@ async def test_a_published_snapshot_leaves_the_collector_almost_nothing_to_walk(
     assert added < 100
 
 
+@pytest.mark.usefixtures("frozen_heap")
 async def test_a_scan_in_progress_leaves_the_collector_almost_nothing_to_walk():
     """Pages are encoded as they are checkpointed, so a scan holds no object per entry."""
     from cloud_agent.mcp import catalog as catalog_module

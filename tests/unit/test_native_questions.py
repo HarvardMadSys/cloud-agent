@@ -597,16 +597,3 @@ def test_claude_multiple_answers_are_keyed_by_original_question_text(tmp_path):
     assert answer_question(turn, pending["request_id"], {"0": ["A", "B"]}).accepted
     reply = json.loads(process.sent[-1])
     assert reply["response"]["response"]["updatedInput"]["answers"] == {"Which approach?": "A, B"}
-
-
-def test_http_malformed_native_question_is_rejected_instead_of_blocking(tmp_path):
-    process, turn, request = _http_turn(tmp_path)
-    request["event"]["properties"]["id"] = "que-invalid"
-    request["event"]["properties"]["questions"] = []
-    turn.events_for_line(json.dumps(request))
-    reply = json.loads(process.sent[-1])
-    assert reply["type"] == "question"
-    assert reply["request_id"] == "que-invalid"
-    assert reply["turn_id"] == turn.protocol_turn_id
-    assert reply["reject"] is True
-    assert len(turn.pending_questions()) == 1

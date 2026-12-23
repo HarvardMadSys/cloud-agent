@@ -50,7 +50,7 @@ async def test_a_native_fork_the_host_fails_is_answered_like_any_sandbox_manager
     answered: int,
     answered_message: str,
 ):
-    """The host's own failure of the fork request keeps its bounded status and type."""
+    """The host's own failure keeps its bounded status and type while the host may still fork."""
 
     class SandboxManager:
         async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> dict[str, Any]:
@@ -58,6 +58,9 @@ async def test_a_native_fork_the_host_fails_is_answered_like_any_sandbox_manager
 
         async def fork_shared_session(self, source_thread_id: str, **kwargs: Any):
             raise SandboxManagerError(host_status, message)
+
+        async def end_shared_fork(self, source_thread_id: str, **kwargs: Any) -> bool:
+            return False
 
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: SandboxManager())
     app = _build_app(store)

@@ -13,7 +13,7 @@ import {
 } from '@/components/features/agents/sectionOpening';
 import { isTaskRoute } from '@/components/features/agents/taskAddress';
 import type { TaskOpening } from '@/components/features/agents/taskOpening';
-import { useSkeleton } from '@/lib/useSkeleton';
+import { TASK_SKELETON_DELAY_MS, useSkeleton } from '@/lib/useSkeleton';
 import { SectionOutline } from './SectionOutline';
 
 // It draws messages, whose code only a task's page needs otherwise.
@@ -27,7 +27,7 @@ const TaskOpeningView = dynamic(
 
 /** A task opened while a section was on its way, drawn as the task's own page draws it. */
 function TaskOutline({ task }: { task: TaskOpening }) {
-  const outline = useSkeleton(true, task.jobId);
+  const outline = useSkeleton(true, task.jobId, TASK_SKELETON_DELAY_MS);
   useDocumentTitle(task.title || { key: 'pageTitle.chat' });
   return <TaskOpeningView opening={task} {...outline} />;
 }

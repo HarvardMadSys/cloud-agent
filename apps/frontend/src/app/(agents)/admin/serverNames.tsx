@@ -1,22 +1,19 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { getServerNames, type ServerName } from '@/lib/api/serverNames';
+import { useMemo } from 'react';
+import { serverNames, type ServerName } from '@/lib/api/serverNames';
+import { useAdminView } from './adminKept';
+import { computeServers } from './reads/servers';
+import { useAdminRead } from './measurements/useAdminRead';
 
-/** The server behind each host id, read once per page; empty until read or if the read fails. */
+const UNREAD = new Map<string, ServerName>();
+/** The page's own reads say so. */
+const ignoreDenied = () => {};
+
+/** The server behind each host id; empty until it is read, or if it cannot be. */
 export function useServerNames(): Map<string, ServerName> {
-  const [names, setNames] = useState<Map<string, ServerName>>(() => new Map());
-  useEffect(() => {
-    const controller = new AbortController();
-    void (async () => {
-      try {
-        const next = await getServerNames(controller.signal);
-        if (next && !controller.signal.aborted) setNames(next);
-      } catch {}
-    })();
-    return () => controller.abort();
-  }, []);
-  return names;
+  const { data } = useAdminRead(useAdminView(computeServers), 0, ignoreDenied);
+  return useMemo(() => (data ? serverNames(data) : UNREAD), [data]);
 }
 
 export function serverHref(allocationId: string): string {

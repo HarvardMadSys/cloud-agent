@@ -265,8 +265,8 @@ def _host(
         shared_session_supervisor=supervisor,
         sandbox_archive_controller=controller,
     )
-    app.state.sandbox_checkpoint_store = store
-    app.state.sandbox_deletion_archive_service = SandboxDeletionBackupService(
+    app.state.context.checkpoint_store = store
+    app.state.context.deletion_backup = SandboxDeletionBackupService(
         supervisor, state_dir=tmp_path / "archives"
     )
     return _Host(supervisor, controller, store, app, now)

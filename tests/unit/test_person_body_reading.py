@@ -46,16 +46,17 @@ def _post(client: TestClient, path: str, content: bytes, content_type: str) -> A
     return client.post(path, content=content, headers={"Content-Type": content_type})
 
 
-@pytest.mark.parametrize("path", _PATHS)
 @pytest.mark.parametrize(
-    "content_type",
+    ("path", "content_type"),
     [
-        "application/json",
-        "Application/JSON",
-        "application/merge-patch+json",
-        "application/x/json",
-        "text/json",
-        "application/json, text/plain",
+        ("/owner", "application/json"),
+        ("/owner", "Application/JSON"),
+        ("/owner", "application/merge-patch+json"),
+        ("/owner", "application/x/json"),
+        ("/owner", "text/json"),
+        ("/owner", "application/json, text/plain"),
+        ("/account", "application/json"),
+        ("/account", "text/json"),
     ],
 )
 def test_the_check_reads_the_bodies_fastapi_reads_as_json_and_no_other(

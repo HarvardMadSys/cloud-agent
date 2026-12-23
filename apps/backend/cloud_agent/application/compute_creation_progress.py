@@ -9,7 +9,7 @@ ready, is waited for no longer than ``BOOT_LIMIT``.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Final
 
 from cloud_agent.application.compute_clock import moment
 from cloud_agent.domain.compute import TRANSIENT_OBSERVATION_ERRORS
@@ -19,7 +19,7 @@ CREATION_PATIENCE_SECONDS = 600
 #: which leaves room for loading a large disk image and running a profile's startup scripts.
 BOOT_LIMIT = timedelta(hours=2)
 #: An administrator's server still not ready after ``BOOT_LIMIT``; a retry waits as long again.
-BOOT_TIMEOUT = "boot_timeout"
+BOOT_TIMEOUT: Final = "boot_timeout"
 #: The most that the time between two looks at the provider counts toward ``BOOT_LIMIT``. A
 #: waiting acquisition looks every 30 seconds, and one whose requests fail every ten minutes.
 _LOOK_GAP = timedelta(minutes=10)

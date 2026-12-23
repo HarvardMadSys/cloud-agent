@@ -29,7 +29,11 @@ const QUESTION_PUSHES: QuestionPushes = {
 };
 
 /** Outside the provider there is no signed-in owner to hold anything for, so nothing is kept. */
-const NO_SHOWN_TASKS: ShownTasks = { ...createShownTasks(), keep: () => {} };
+const NO_SHOWN_TASKS: ShownTasks = {
+  ...createShownTasks(),
+  keep: () => {},
+  keepAhead: () => {},
+};
 
 const AgentReadContext = createContext<AgentReadScope>({
   getAgentJob: (jobId) => getAgentJob(jobId),

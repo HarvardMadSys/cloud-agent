@@ -1,6 +1,7 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { deferred } from '@/test/deferred';
+import { appQueryClient } from './appQueryClient';
 import { JOIN_READ_MS, keptRead } from './keptRead';
 
 const load = vi.fn<(signal: AbortSignal, part: string) => Promise<string>>();
@@ -148,4 +149,79 @@ it('reads ahead only what is not kept, and leaves a failure to the view', async 
   load.mockRejectedValueOnce(new Error('offline'));
   await expect(read.read('alice', 'a')).rejects.toThrow('offline');
   expect(read.last('alice', 'a')).toBe('answer');
+});
+
+describe('after a change that any answer may show', () => {
+  it('shows none of them, for any account, and gives a read under way the newer answer', async () => {
+    load.mockResolvedValue('before');
+    await read.read('alice', 'a');
+    await read.read('alice', 'b');
+    await read.read('bob', 'a');
+    const answers = heldAnswers();
+    const reader = read.read('alice', 'a');
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    read.forgetAll();
+    for (const [account, part] of [
+      ['alice', 'a'],
+      ['alice', 'b'],
+      ['bob', 'a'],
+    ])
+      expect(read.last(account, part)).toBeNull();
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[0].resolve('overtaken');
+    answers[1].resolve('after');
+    expect(await reader).toBe('after');
+    expect(read.last('alice', 'a')).toBe('after');
+    expect(read.last('alice', 'b')).toBeNull();
+  });
+});
+
+describe('once the answers may no longer be read', () => {
+  it('has none left, and lets a read under way end', async () => {
+    load.mockResolvedValue('before');
+    await read.read('alice', 'a');
+    await read.read('alice', 'b');
+    const answers = heldAnswers();
+    const reader = read.read('alice', 'a');
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    read.empty();
+    expect(read.last('alice', 'a')).toBeNull();
+    // Not only left out: it is gone from the browser's memory too.
+    const held = appQueryClient.getQueryCache().findAll();
+    expect(held.map(({ state }) => state.data).filter(Boolean)).toEqual([]);
+    expect(read.last('alice', 'b')).toBeNull();
+    answers[0].reject(new Error('Refused'));
+    await expect(reader).rejects.toThrow('Refused');
+    expect(read.last('alice', 'a')).toBeNull();
+  });
+});
+
+describe('answers to anything that may be asked', () => {
+  const search = keptRead('kept-read-test-search', load, { most: 2 });
+  const window = keptRead(
+    'kept-read-test-window',
+    (signal, days: number, _until: string) => load(signal, String(days)),
+    { key: (days) => [days] },
+  );
+
+  it('keeps the latest of them only', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    load.mockImplementation(async (_signal, words) => `rows of ${words}`);
+    for (const words of ['one', 'two', 'three']) {
+      vi.advanceTimersByTime(1_000);
+      await search.read('alice', words);
+    }
+    expect(['one', 'two', 'three'].map((words) => search.last('alice', words))).toEqual([
+      null,
+      'rows of two',
+      'rows of three',
+    ]);
+  });
+
+  it('tells them apart by the key alone', async () => {
+    load.mockImplementation(async (_signal, days) => `${days} days`);
+    await window.read('alice', 7, 'monday');
+    expect(window.last('alice', 7, 'tuesday')).toBe('7 days');
+    expect(window.last('alice', 30, 'monday')).toBeNull();
+  });
 });

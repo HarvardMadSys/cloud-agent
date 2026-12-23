@@ -630,7 +630,7 @@ async def worker_reserve_thread_sandbox(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:
         raise _lease_lost()
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post("/worker/jobs/{job_id}/environment-snapshot", status_code=204)
@@ -686,7 +686,7 @@ async def worker_mark_thread_sandbox_running(
     # Read after the group became running, so it holds every SSH change the claim
     # missed; the sandbox manager keeps the newer whichever arrives first.
     background.add_task(push_ssh_access, job_store, thread_ids=[thread_id])
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post(
@@ -844,7 +844,7 @@ async def worker_settle_thread_sandbox(
     )
     if row is None:
         raise _lease_lost()
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post(
@@ -880,7 +880,7 @@ async def worker_abandon_thread_sandbox(
             generation=int(row["residency_generation"]),
             host=str(row["host"]),
         )
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post("/worker/jobs/{job_id}/resources", response_model=WorkerAckResponse)

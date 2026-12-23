@@ -216,8 +216,17 @@ def _message(response: Any) -> str:
     return response.json()["detail"]["error"]["message"]
 
 
-@pytest.mark.parametrize(("character", "what"), CHARACTERS)
-@pytest.mark.parametrize(("document", "where"), FIELDS)
+@pytest.mark.parametrize(
+    ("document", "where", "character", "what"),
+    [
+        *(
+            pytest.param(*field.values, *CHARACTERS[0].values, id=f"{field.id}-nul")
+            for field in FIELDS
+        ),
+        # One check reads both characters, so one field shows the other.
+        pytest.param(*FIELDS[0].values, *CHARACTERS[1].values, id=f"{FIELDS[0].id}-surrogate"),
+    ],
+)
 def test_a_pasted_string_that_cannot_be_stored_is_refused(
     document: Any, where: str, character: str, what: str
 ) -> None:

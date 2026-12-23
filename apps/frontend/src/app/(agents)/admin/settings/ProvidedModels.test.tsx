@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -22,6 +22,10 @@ import {
   refusedModel,
 } from './providedModelsTestFixtures';
 
+vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'admin-1',
+}));
 vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/adminOperatorModels')>()),
   listOperatorModelConnections: vi.fn(),
@@ -382,6 +386,28 @@ describe('editing a provided connection', () => {
     );
     expect(await card('Renamed')).toBeInTheDocument();
     expect(screen.queryByRole('form')).not.toBeInTheDocument();
+  });
+
+  it('sends only what was changed here when the list was read again behind the form', async () => {
+    render(<ProvidedModelsSettings />);
+    await card();
+    cleanup();
+    const reading = pending<ReturnType<typeof providedList>>();
+    vi.mocked(api.listOperatorModelConnections).mockReturnValueOnce(reading.promise);
+    vi.mocked(api.updateOperatorModelConnection).mockResolvedValue({ ...saved, name: 'Mine' });
+    const form = await openEditor();
+    await act(async () =>
+      reading.resolve(
+        providedList([providedConnection({ base_url: 'https://moved.example.com/v1' })]),
+      ),
+    );
+    type('Name', 'Mine');
+    fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(api.updateOperatorModelConnection).toHaveBeenCalledExactlyOnceWith(PROVIDED_ID, {
+        name: 'Mine',
+      }),
+    );
   });
 
   it('reads the models again for a new key, and shows what the provider lists now', async () => {
