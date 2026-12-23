@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from itertools import pairwise
 from typing import Any
 
@@ -29,6 +30,7 @@ from cloud_agent.application import (
     model_connection_check as check,
     model_connection_save as save,
 )
+from cloud_agent.domain.errors import Unavailable
 from cloud_agent.domain.model_connections import ModelConnectionAccessEnded
 
 _STREAM = {"Accept": "text/event-stream"}
@@ -274,3 +276,54 @@ async def test_a_database_out_of_reach_is_said_so(monkeypatch):
 
     assert (event, answer["status"]) == ("answer", 503)
     assert answer["body"]["detail"]["error"]["type"] == "database_unavailable"
+
+
+def _logged(caplog) -> list[tuple[str, int, str, str]]:
+    return [
+        (record.name, record.levelno, record.event, record.path)
+        for record in caplog.records
+        if hasattr(record, "event") and hasattr(record, "path")
+    ]
+
+
+@pytest.mark.parametrize("stays", [True, False], ids=["read", "client-left"])
+@pytest.mark.parametrize(
+    ("failure", "level", "event"),
+    [
+        (RuntimeError("a bug"), logging.ERROR, "unhandled_request_error"),
+        (
+            asyncpg.ConnectionDoesNotExistError("connection was closed"),
+            logging.WARNING,
+            "agent_database_unavailable",
+        ),
+        (Unavailable(None, "not now"), None, None),
+    ],
+    ids=["bug", "database", "refusal"],
+)
+async def test_a_failure_is_logged_once_as_a_plain_requests_is(
+    monkeypatch, caplog, stays, failure, level, event
+):
+    store = _Store()
+    go_on = asyncio.Event()
+
+    async def fail(**kwargs):
+        await go_on.wait()
+        raise failure
+
+    monkeypatch.setattr(store.model_connections, "create_model_connection", fail)
+    monkeypatch.setattr(logging.getLogger("cloud_agent.app"), "propagate", True)
+    response = await _streamed(store)
+    frames = response.body_iterator
+    await anext(frames)
+    under_way = list(progress._under_way)
+    if stays:
+        go_on.set()
+        async for _ in frames:
+            pass
+    else:
+        await frames.aclose()
+        go_on.set()
+        await asyncio.gather(*under_way, return_exceptions=True)
+        await asyncio.sleep(0)
+
+    assert _logged(caplog) == ([("cloud_agent.app", level, event, PATH)] if event else [])

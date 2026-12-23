@@ -10,6 +10,7 @@ is answered plainly.
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -32,7 +33,8 @@ if TYPE_CHECKING:
     from fastapi import Request, Response
     from pydantic import BaseModel
 
-logger = get_logger(__name__)
+#: The catch-all's logger, where the deployment's log selection reads request failures.
+logger = get_logger("cloud_agent.app")
 
 _Answer = TypeVar("_Answer", bound="BaseModel")
 
@@ -103,7 +105,7 @@ async def answer_with_progress(
             yield _frame("answer", await _settled(request, task, status_code))
         finally:
             if not task.done():
-                task.add_done_callback(_note_unread)
+                task.add_done_callback(functools.partial(_note_unread, request))
 
     return StreamingResponse(frames(), media_type="text/event-stream", headers=_SSE_HEADERS)
 
@@ -129,19 +131,27 @@ def _refusal(request: Request, exc: Exception) -> dict[str, Any]:
         return {"status": exc.status_code, "body": {"detail": exc.detail}}
     route = request.scope.get("route")
     response = route.domain_response(exc) if isinstance(route, SensitiveRoute) else None
-    if response is None and database_unavailable(exc):
-        logger.warning("agent_database_unavailable", exc_info=exc)
-        response = database_unavailable_response(request.scope)
+    if response is None:
+        _log_failure(exc, request.url.path)
+        if database_unavailable(exc):
+            response = database_unavailable_response(request.scope)
     if response is not None:
         return {"status": response.status_code, "body": json.loads(bytes(response.body))}
-    logger.error("unhandled_request_error", exc_info=exc)
     return {"status": 500, "body": {"detail": "Internal Server Error"}}
 
 
-def _note_unread(task: asyncio.Task[Any]) -> None:
-    """Log the unexpected failure of work whose client has left; a refusal has no reader."""
-    if task.cancelled():
-        return
-    exc = task.exception()
-    if exc is not None and not isinstance(exc, HTTPException | Refused | Unavailable):
-        logger.error("unhandled_request_error", exc_info=exc)
+def _log_failure(exc: Exception, path: str) -> None:
+    """Log what is no refusal as the app logs it for a plain request."""
+    if database_unavailable(exc):
+        event = "agent_database_unavailable"
+        logger.warning(event, exc_info=exc, extra={"event": event, "path": path})
+    else:
+        event = "unhandled_request_error"
+        logger.error(event, exc_info=exc, extra={"event": event, "path": path})
+
+
+def _note_unread(request: Request, task: asyncio.Task[Any]) -> None:
+    """Log the failure of work whose client has left; a refusal has no reader."""
+    exc = None if task.cancelled() else task.exception()
+    if isinstance(exc, Exception):
+        _refusal(request, exc)
