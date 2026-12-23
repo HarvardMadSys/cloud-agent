@@ -198,6 +198,11 @@ async def test_failed_node_type_is_released_and_the_next_type_takes_over(
     failed, replacement = await successor_of(host_pool_db, r.allocation_id)
     assert failed["release_committed_at"] is not None
     assert failed["observed_state"] == "terminated"
+    # Its acquisition's DELETE proved the end: the release neither read nor deleted it again.
+    [discard] = await r.repo.list_operations(allocation_id=failed["id"], kinds=["discard"])
+    assert discard["state"] == "succeeded", discard
+    assert discard["result"]["release_evidence"]["source"] == "delete_acknowledged"
+    assert r.cloud.released == [failed["external_id"], source["external_id"]]
     assert r.cloud.created == ["first", "t1", "t2"]
     target = await r.repo.get_allocation(replacement["id"])
     assert [h["host"] for h in target["hosts"]] == [host]

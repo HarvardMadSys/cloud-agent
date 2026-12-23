@@ -59,14 +59,20 @@ def deployment_profile(name: str) -> DeploymentProfile:
 
 
 class FakeCloud:
-    """Experiments keyed by ID; the node registers its key the moment it is created."""
+    """Experiments keyed by ID; the node registers its key the moment it is created.
+
+    A deleted experiment is no longer shown, as on CloudLab: only the DELETE's own
+    answer proves that it ended.
+    """
 
     def __init__(self, repository) -> None:
         self.repository = repository
         self.experiments: dict[str, ResourceObservation] = {}
         self.failing_types: set[str] = set()
         self.created: list[str] = []
+        #: Every DELETE sent, and the experiments one of them ended.
         self.released: list[str] = []
+        self.deleted: set[str] = set()
 
     # Registered as CloudLab, so a refusal carries CloudLab's diagnostics.
     observation_diagnostics = staticmethod(CloudLabProvider.observation_diagnostics)
@@ -124,6 +130,12 @@ class FakeCloud:
         return ProviderReceipt(outcome="confirmed", resource=ref, observation=observation)
 
     async def inspect(self, ref):
+        if ref.external_id in self.deleted:
+            # CloudLab answers 404, which by itself does not prove the deletion.
+            raise ProviderError(
+                "resource_visibility_unknown",
+                "CloudLab cannot confirm this experiment's existence or visibility",
+            )
         return self.experiments[ref.external_id]
 
     async def recover_acquire(self, intent):
@@ -131,11 +143,23 @@ class FakeCloud:
 
     async def release(self, ref, intent):
         self.released.append(ref.external_id)
-        gone = self.experiments[ref.external_id].model_copy(
-            update={"state": "terminated", "raw_state": "terminated", "nodes": ()}
+        if ref.external_id in self.deleted:
+            # The 404 for a repeated DELETE confirms nothing either.
+            return ProviderReceipt(outcome="unknown", resource=ref)
+        self.deleted.add(ref.external_id)
+        return ProviderReceipt(
+            outcome="confirmed",
+            resource=ref,
+            observation=ResourceObservation(
+                ref=ref,
+                state="terminated",
+                raw_state="delete_acknowledged",
+                observed_at=datetime.now(UTC),
+                provider_http_status=204,
+                lease_known=True,
+                scope_complete=True,
+            ),
         )
-        self.experiments[ref.external_id] = gone
-        return ProviderReceipt(outcome="confirmed", resource=ref, observation=gone)
 
     async def extend(self, ref, request):
         raise AssertionError("no extension is requested in these tests")
