@@ -5,9 +5,11 @@ that reference those through foreign keys. This module deletes all of it in the
 caller's transaction, walking the foreign keys from the catalog so a table
 added later is covered too:
 
-- A referencing row is deleted before the row it references. A nullable
-  reference that would close a cycle (a job pointing at its current
-  attempt) is set to NULL first.
+- A referencing row is deleted before the row it references. A reference
+  that would close a cycle (a job pointing at its current attempt) is
+  cleared first: its nullable columns are set to NULL.
+- Two tables name the account's rows without a foreign key, so the walk
+  cannot reach them; :data:`UNLINKED_ROWS` deletes theirs before it.
 - **Another owner's row is never touched.** If a row to delete is in a table
   with a ``user_id`` and belongs to someone else (a fork in another owner's
   sandbox, a team other members still use), the erasure stops with
@@ -60,7 +62,9 @@ class _Reference:
     child: str
     child_cols: tuple[str, ...]
     parent_cols: tuple[str, ...]
-    nullable: bool
+    #: The child columns that may be NULL. One is enough to clear the
+    #: reference: PostgreSQL does not check a key with a NULL column.
+    nullable_cols: tuple[str, ...]
 
 
 @dataclass
@@ -85,7 +89,8 @@ async def _references(conn: Any) -> dict[str, list[_Reference]]:
         SELECT parent.relname AS parent, child.relname AS child,
                array_agg(ca.attname ORDER BY k.ord) AS child_cols,
                array_agg(pa.attname ORDER BY k.ord) AS parent_cols,
-               bool_and(NOT ca.attnotnull) AS nullable
+               array_agg(ca.attname ORDER BY k.ord)
+                   FILTER (WHERE NOT ca.attnotnull) AS nullable_cols
         FROM pg_constraint c
         JOIN pg_class parent ON parent.oid = c.confrelid
         JOIN pg_class child ON child.oid = c.conrelid
@@ -104,7 +109,7 @@ async def _references(conn: Any) -> dict[str, list[_Reference]]:
                 child=row["child"],
                 child_cols=tuple(row["child_cols"]),
                 parent_cols=tuple(row["parent_cols"]),
-                nullable=bool(row["nullable"]),
+                nullable_cols=tuple(row["nullable_cols"] or ()),
             )
         )
     return graph
@@ -136,18 +141,38 @@ async def _delete(
             f"FROM {_quote(table)} WHERE {where})"
         )
         if ref.child in path or ref.child == table:
-            if not ref.nullable:
+            if not ref.nullable_cols:
                 continue
-            assignments = ", ".join(f"{_quote(col)} = NULL" for col in ref.child_cols)
+            # A row of this table that goes in the same DELETE keeps its
+            # reference: the key is checked after the statement, and clearing
+            # it can break a rule of the row (a later turn has a parent).
+            staying = f" AND ({where}) IS NOT TRUE" if ref.child == table else ""
+            assignments = ", ".join(f"{_quote(col)} = NULL" for col in ref.nullable_cols)
             await conn.execute(
-                f"UPDATE {_quote(ref.child)} SET {assignments} WHERE {selected}", *args
+                f"UPDATE {_quote(ref.child)} SET {assignments} WHERE {selected}{staying}", *args
             )
             continue
         await _delete(conn, walk, ref.child, selected, args, (*path, table))
+    await _delete_rows(conn, walk, table, where, args)
+
+
+async def _delete_rows(conn: Any, walk: _Walk, table: str, where: str, args: list[Any]) -> None:
     status = await conn.execute(f"DELETE FROM {_quote(table)} WHERE {where}", *args)
     count = int(status.split()[-1])
     if count:
         walk.deleted[table] = walk.deleted.get(table, 0) + count
+
+
+#: The rows that name account ``$1``, or its conversations and turns, in a
+#: table no foreign key leads to. Deleted before the walk, which deletes what
+#: they are found by.
+UNLINKED_ROWS = {
+    "agent_goal_wakeups": "thread_id IN (SELECT id FROM agent_threads WHERE user_id = $1)",
+    "agent_operation_measurements": (
+        "owner_id = $1 OR thread_id IN (SELECT id FROM agent_threads WHERE user_id = $1) "
+        "OR job_id IN (SELECT id FROM agent_jobs WHERE user_id = $1)"
+    ),
+}
 
 
 #: Environment runs a host has not let go of yet: still queued or running, or
@@ -298,6 +323,8 @@ async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
     await conn.execute(
         "SELECT id FROM agent_threads WHERE user_id = $1 ORDER BY id FOR UPDATE", account_id
     )
+    for table, where in UNLINKED_ROWS.items():
+        await _delete_rows(conn, walk, table, where, [account_id])
     # Deleting rows fires triggers that record the change for the owner (the
     # notification feed), which writes new owner rows. The walk repeats until
     # a pass finds nothing left: the erasure is its own write fence.
