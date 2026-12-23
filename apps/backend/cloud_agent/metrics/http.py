@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import time
 from typing import TYPE_CHECKING
 
@@ -64,7 +63,7 @@ class HttpMetrics:
             await self.app(scope, receive, send)
             return
         arrived = time.perf_counter()
-        recorded = left = False
+        recorded = False
 
         def record(status_class: str) -> None:
             nonlocal recorded
@@ -75,28 +74,15 @@ class HttpMetrics:
             if status_class != CLIENT_DISCONNECT:
                 HTTP_DURATION.labels(route, method).observe(time.perf_counter() - arrived)
 
-        async def heard() -> Message:
-            nonlocal left
-            message = await receive()
-            if message["type"] == "http.disconnect":
-                left = True
-            return message
-
         async def watched(message: Message) -> None:
             if message["type"] == "http.response.start" and not recorded:
                 record(f"{message['status'] // 100}xx")
             await send(message)
 
         try:
-            await self.app(scope, heard, watched)
+            await self.app(scope, receive, watched)
         except ClientDisconnect:
             if not recorded:
-                record(CLIENT_DISCONNECT)
-            raise
-        except asyncio.CancelledError:
-            # The MCP relay ends a call this way once its caller left; any other cancellation is not
-            # counted.
-            if left and not recorded:
                 record(CLIENT_DISCONNECT)
             raise
         except Exception:

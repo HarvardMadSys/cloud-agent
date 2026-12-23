@@ -1,4 +1,4 @@
-"""Usage, queue and approval hints, and the MCP relay's wake-up, on Postgres.
+"""Usage and queue hints on Postgres.
 
 Negative answers are exact: Postgres delivers notifications in commit order, so
 if a sentinel sent afterwards is the next one heard, nothing was sent before it.
@@ -10,12 +10,10 @@ import json
 
 import pytest
 from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
-from tests.support.mcp_connections import connect as _connect, invocation as _invocation
 from tests.support.pg_listen import listen as _listen
 from tests.support.usage import job_usage_inputs, rollups_from_events
 
 from cloud_agent.ports.change_wakes import OWNER_CHANGES_CHANNEL as OWNER
-from cloud_agent.workers.mcp_decision_signal import McpDecisionSignal
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -118,7 +116,7 @@ async def test_an_owners_usage_is_read_from_one_snapshot_whose_version_orders_it
     assert again is not None and again["version"] >= after["version"]
 
 
-async def test_the_queue_and_tool_approvals_tell_their_owner(job_store, job_pool):
+async def test_the_queue_tells_its_owner(job_store, job_pool):
     job = await _create_job(job_store)
     owner = await _listen(OWNER)
     try:
@@ -135,49 +133,5 @@ async def test_the_queue_and_tool_approvals_tell_their_owner(job_store, job_pool
             _owner_hints(await owner.until_quiet(job_pool), "queue")
             == [(job["user_id"], job["thread_id"])] * 3
         )
-
-        connection = await _connect(job_store, job["user_id"])
-        invocation = await _invocation(job_store, job, connection)
-        assert _owner_hints(await owner.until_quiet(job_pool), "mcp") == [
-            (job["user_id"], job["id"])
-        ]
-        assert await job_store.mcp.decide_mcp_invocation(
-            invocation_id=int(invocation["id"]), approve=True, decided_by=job["user_id"]
-        )
-        assert _owner_hints(await owner.until_quiet(job_pool), "mcp") == [
-            (job["user_id"], job["id"])
-        ]
     finally:
         await owner.connection.close()
-
-
-async def test_a_held_call_leaving_pending_wakes_the_relay_holding_it(job_store, job_pool):
-    """Approved, denied or expired, the relay's request for that call is told."""
-    job = await _create_job(job_store)
-    connection = await _connect(job_store, job["user_id"])
-    approved = await _invocation(job_store, job, connection)
-    denied = await _invocation(job_store, job, connection)
-    expired = await _invocation(job_store, job, connection)
-    decisions = await _listen(McpDecisionSignal.channel)
-    try:
-        assert await job_store.mcp.decide_mcp_invocation(
-            invocation_id=int(approved["id"]), approve=True, decided_by=job["user_id"]
-        )
-        assert await job_store.mcp.decide_mcp_invocation(
-            invocation_id=int(denied["id"]), approve=False, decided_by=job["user_id"]
-        )
-        assert await job_store.mcp.expire_mcp_invocation(invocation_id=int(expired["id"]))
-        assert await decisions.until_quiet(job_pool) == [
-            str(approved["id"]),
-            str(denied["id"]),
-            str(expired["id"]),
-        ]
-
-        async with job_pool.acquire() as conn:
-            await conn.execute(
-                "UPDATE agent_mcp_invocations SET status = 'dispatching' WHERE id = $1",
-                int(approved["id"]),
-            )
-        assert await decisions.until_quiet(job_pool) == []
-    finally:
-        await decisions.connection.close()

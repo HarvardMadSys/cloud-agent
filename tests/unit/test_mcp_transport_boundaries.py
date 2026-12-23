@@ -256,9 +256,7 @@ async def test_sse_limits_are_typed_failures_with_session_cleanup(monkeypatch, l
     ],
     ids=["error-string", "error-code-text", "not-utf8", "sse-limit"],
 )
-async def test_approved_dispatch_records_unknown_outcome_after_a_malformed_reply(
-    monkeypatch, content_type, body
-):
+async def test_a_malformed_reply_to_a_call_is_a_protocol_error(monkeypatch, content_type, body):
     """A reply the protocol layer cannot read (or bound) still ends the dispatch it answered."""
     sse_limit = content_type == "text/event-stream"
     if sse_limit:
@@ -277,7 +275,6 @@ async def test_approved_dispatch_records_unknown_outcome_after_a_malformed_reply
         authorized = SimpleNamespace(
             job_id="job",
             alias="example",
-            dispatches=[(7, 2)],
             attempt_id=1,
             lease_generation=1,
             residency_generation=None,
@@ -286,7 +283,7 @@ async def test_approved_dispatch_records_unknown_outcome_after_a_malformed_reply
         entry = (authorized, capability)
         monkeypatch.setattr(mcp_relay, "host_catalogue", AsyncMock(return_value={"tool": entry}))
         monkeypatch.setattr(mcp_relay, "refresh_catalogue_entry", AsyncMock(return_value=entry))
-        monkeypatch.setattr(mcp_relay, "decide_call", AsyncMock(return_value=None))
+        monkeypatch.setattr(mcp_relay, "_refusal", lambda *_: None)
         monkeypatch.setattr(mcp_relay, "_host_session", AsyncMock(return_value=session))
         built = host.McpHost()
         monkeypatch.setattr(mcp_relay, "_host", lambda: built)
@@ -307,10 +304,6 @@ async def test_approved_dispatch_records_unknown_outcome_after_a_malformed_reply
     store.credential_queries.resolve_model_credential.assert_awaited_once_with(
         job_id="job", attempt_id=1, lease_generation=1
     )
-    store.mcp.finish_mcp_invocation.assert_awaited_once_with(
-        invocation_id=7, dispatch_generation=2, status="outcome_unknown"
-    )
-    assert authorized.dispatches == []
     if sse_limit:
         assert "oversized SSE event" in reply["error"]["message"]
         assert not session.reusable and http.is_closed

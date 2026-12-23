@@ -107,7 +107,6 @@ def _only(background: bool, *rows: tuple[str, bool, bool]) -> list[_Stage]:
 
 _STAGES = [
     *_shared(
-        ("listen", True, False),
         ("measurement_writer", True, True),
         ("reset_writer", True, True),
         ("body", True, True),
@@ -122,8 +121,8 @@ _STAGES = [
         ("compute_run", True, False),
         ("mcp_catalog_run", True, False),
         ("owner_change_signal", True, False),
+        ("listen", True, False),
     ),
-    *_only(False, ("mcp_decision_signal", True, False)),
 ]
 
 
@@ -398,7 +397,6 @@ def _inject(monkeypatch: pytest.MonkeyPatch, stage: str | None) -> None:
         "mcp_catalog_run": ("cloud_agent.mcp.catalog.McpCatalog.run", _boom(stage)),
         "owner_change_signal": ("cloud_agent.bootstrap.lifespan.OwnerChangeSignal", _boom(stage)),
         "listen": ("cloud_agent.bootstrap.lifespan.listen", _boom(stage)),
-        "mcp_decision_signal": ("cloud_agent.bootstrap.lifespan.McpDecisionSignal", _boom(stage)),
         "measurement_writer": (
             "cloud_agent.measurement.measurement_writer.MeasurementWriter",
             _boom(stage),
@@ -462,9 +460,7 @@ async def test_successful_shutdown_keeps_its_order(
     caplog.set_level("INFO", logger="cloud_agent.app")
     prepared = _prepare(monkeypatch)
     expected_tasks = (
-        list(_EXPECTED_SHUTDOWN_TASKS)
-        if background
-        else ["settings_task", "mcp_maintenance_task", "notification_listener_task"]
+        list(_EXPECTED_SHUTDOWN_TASKS) if background else ["settings_task", "mcp_maintenance_task"]
     )
 
     async with lifespan(prepared.app, background=background):
@@ -715,7 +711,6 @@ async def test_a_failed_background_task_cannot_skip_later_cleanup(
     assert any("maintenance crashed" in note for note in caught.value.__notes__)
 
     assert prepared.app.state.settings_task.cancelled()
-    assert prepared.app.state.notification_listener_task.cancelled()
     assert prepared.pool.closes == 1
     assert prepared.clients[0].closed == 1
     assert prepared.events.index("http") < prepared.events.index("pool")

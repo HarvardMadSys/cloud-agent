@@ -310,7 +310,8 @@ test.describe('in a 1046x685 window', () => {
     await followUp(page).click();
     await expect(page.locator('.ui-composer-controls')).toBeVisible();
     await expect(followUp(page)).toBeFocused();
-    expect(await rowsInSight(page)).toBeLessThanOrEqual(restingRows - 1);
+    // The controls can show a frame before the composer's new height is laid out.
+    await expect.poll(() => rowsInSight(page)).toBeLessThanOrEqual(restingRows - 1);
     await page.keyboard.type('x');
     await page.keyboard.press('Backspace');
 

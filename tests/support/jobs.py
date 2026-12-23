@@ -116,6 +116,11 @@ async def client(store: FakeStorage):
         yield async_client
 
 
+def _claim_body(worker_id: str = "w1", **fields: Any) -> dict[str, Any]:
+    """A host's claim, with the attestation every claim carries."""
+    return {"worker_id": worker_id, "attestation": {}, **fields}
+
+
 async def _create_job_raw(client: AsyncClient, *, model: str = "glm-5.1"):
     """Post a job and hand back the raw response, refusals included."""
     return await client.post(

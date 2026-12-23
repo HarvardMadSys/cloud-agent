@@ -2,10 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   authorizeMcpConnection,
-  decideMcpInvocation,
   disconnectMcpConnection,
   getMcpThreadBindings,
-  listMcpInvocations,
   previewMcpImport,
   saveMcpImport,
   validateMcpAuthorizationUrl,
@@ -144,53 +142,5 @@ describe('mcp api', () => {
       '/v1/agent/mcp/threads/thread%2Fone/bindings',
       undefined,
     );
-  });
-
-  it("cancels a call list read with the caller's signal, which stays out of the query", async () => {
-    const controller = new AbortController();
-    fetchWithAuth.mockImplementation(
-      (_path: string, init?: RequestInit) =>
-        new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => reject(controller.signal.reason), {
-            once: true,
-          });
-        }),
-    );
-    const request = listMcpInvocations({
-      jobId: 'job-1',
-      pendingOnly: true,
-      signal: controller.signal,
-    });
-    const cancellation = expect(request).rejects.toMatchObject({ name: 'AbortError' });
-    controller.abort();
-    await cancellation;
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/agent/mcp/invocations?job_id=job-1&pending_only=true',
-      { signal: controller.signal },
-    );
-  });
-
-  it('reads owner-wide pending pages using the returned keyset cursor', async () => {
-    const response = { invocations: [], has_more: true, next_before_id: 51 };
-    fetchWithAuth.mockResolvedValue(jsonResponse(response));
-    await expect(
-      listMcpInvocations({ pendingOnly: true, limit: 50, beforeId: 100 }),
-    ).resolves.toEqual(response);
-    expect(fetchWithAuth).toHaveBeenCalledWith(
-      '/v1/agent/mcp/invocations?pending_only=true&limit=50&before_id=100',
-      { signal: undefined },
-    );
-  });
-
-  it('sends Always allow with the decision in one request', async () => {
-    fetchWithAuth.mockResolvedValue(
-      jsonResponse({ id: 9, status: 'approved', always_allow_status: 'pending' }),
-    );
-    await decideMcpInvocation(9, true, true);
-    expect(fetchWithAuth).toHaveBeenCalledWith('/v1/agent/mcp/invocations/9/decision', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ approve: true, always_allow: true }),
-    });
   });
 });
