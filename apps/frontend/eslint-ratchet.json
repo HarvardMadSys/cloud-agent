@@ -93,8 +93,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/page.tsx",
-        "src/app/(agents)/admin/measurements/SamplesPanel.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/mcp/McpAddDialog.tsx",
         "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
