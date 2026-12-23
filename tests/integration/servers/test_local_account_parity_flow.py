@@ -14,6 +14,7 @@ from tests.support.local_accounts import (
     PASSWORD,
     make_account,
 )
+from tests.support.teams import join, new_team
 
 from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.bootstrap_admin import create_account
@@ -955,6 +956,7 @@ async def test_teams_of_a_deleted_owner_are_handed_over_before_it_is_erased(env,
                     "members": [
                         {"user_id": member, "role": "member", "label": "team-member@example.edu"}
                     ],
+                    "ineligible_members": 0,
                 }
             ]
         }
@@ -970,6 +972,61 @@ async def test_teams_of_a_deleted_owner_are_handed_over_before_it_is_erased(env,
         assert erased.status_code == 200, erased.text
     team = await storage.teams.get_team(member, "team-lab")
     assert team.owner_user_id == member
+
+
+@pytest.mark.parametrize("action", ["suspend", "revoke", "delete"])
+async def test_a_closed_accounts_team_goes_only_to_a_member_who_can_use_agent(env, action):
+    """A new owner who cannot act for the team would leave it stuck a second time."""
+    storage = env.state.storage
+    owner, member, other = [
+        await make_account(storage, f"{name}@example.edu", admission="approved")
+        for name in ("team-owner", "team-member", "team-other")
+    ]
+    team = await new_team(storage, owner=owner)
+    for user in (member, other):
+        await join(storage, team.id, user, owner=owner)
+    async with _client(env) as http:
+        for account, done in ((member, action), (owner, "delete")):
+            assert (await _admin(http, env, account, done)).status_code == 200
+        (listed,) = (await http.get(f"/v1/admin/accounts/{owner}/teams", headers=_ADMIN)).json()[
+            "teams"
+        ]
+        assert [entry["user_id"] for entry in listed["members"]] == [other]
+        assert listed["ineligible_members"] == 1
+        transfer = f"/v1/admin/accounts/{owner}/teams/{team.id}/transfer"
+        refused = await http.post(transfer, json={"user_id": member}, headers=_ADMIN)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"]["error"]["type"] == "owner_not_admitted"
+        handed = await http.post(transfer, json={"user_id": other}, headers=_ADMIN)
+        assert handed.status_code == 200, handed.text
+    assert (await storage.teams.get_team(other, team.id)).owner_user_id == other
+
+
+async def test_a_team_only_closed_accounts_are_in_goes_with_the_last_of_them(env):
+    """No member can take it over; erasing the other member lets its owner be erased."""
+    storage = env.state.storage
+    owner = await make_account(storage, "team-owner@example.edu", admission="approved")
+    member = await make_account(storage, "team-member@example.edu", admission="approved")
+    team = await new_team(storage, owner=owner)
+    await join(storage, team.id, member, owner=owner)
+
+    async def erase(http, account: str) -> Any:
+        return await http.post(
+            f"/v1/admin/accounts/{account}/erase", json={"confirm": account}, headers=_ADMIN
+        )
+
+    async with _client(env) as http:
+        for account in (member, owner):
+            assert (await _admin(http, env, account, "delete")).status_code == 200
+        await enforce_ended_access(storage)
+        listed = (await http.get(f"/v1/admin/accounts/{owner}/teams", headers=_ADMIN)).json()
+        assert [(t["members"], t["ineligible_members"]) for t in listed["teams"]] == [([], 1)]
+        blocked = await erase(http, owner)
+        assert blocked.json()["detail"]["error"]["type"] == "team_transfer_required"
+        for account in (member, owner):
+            erased = await erase(http, account)
+            assert erased.status_code == 200, erased.text
+        assert erased.json()["deleted_teams"] == [team.id]
 
 
 async def test_the_team_pages_say_when_its_owner_may_no_longer_use_agent(env, pool):

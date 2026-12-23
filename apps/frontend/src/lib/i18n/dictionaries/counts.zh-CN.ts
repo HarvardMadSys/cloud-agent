@@ -57,6 +57,10 @@ export const countsZhCN: Record<keyof typeof countsEn, string> = {
   'adminAccounts.erase.snapshotsOne': '1 个环境快照仍留在对象存储中，按其保留策略处理。',
   'adminAccounts.erase.teamsOne': '已删除它独自拥有的 1 个团队。',
   'adminAccounts.erase.environmentsOne': '它创建的 1 个团队环境保留在所属团队中。',
+  'adminAccounts.teams.ineligibleOne':
+    '另有 1 名成员不能接管该团队：其账号已关闭、已停用或未获批准。',
+  'adminAccounts.teams.ineligible':
+    '另有 {count} 名成员不能接管该团队：其账号已关闭、已停用或未获批准。',
   'goal.roundsRunOne': '已执行 1 轮',
   'files.filesCountOne': '1 个文件',
   'attach.mcpToolsOne': '1 个工具',
