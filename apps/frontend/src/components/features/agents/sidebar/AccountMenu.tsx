@@ -137,7 +137,7 @@ function UsageItem({ pathname, ...item }: ItemProps & { pathname: string }) {
     <PageItem
       href={USAGE_PATH}
       icon={ChartIcon}
-      label={t('settings.usage.title')}
+      label={t('usage.title')}
       current={pathname === USAGE_PATH ? 'page' : undefined}
       {...item}
     />

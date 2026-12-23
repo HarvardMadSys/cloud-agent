@@ -13,7 +13,7 @@ export const sectionHeadsEn = {
     'Connect your source control accounts and manage repository access.',
   'settings.helpDescription':
     'Connect a model and a repository, prepare its environment, and start your first task.',
-  'settings.usage.description':
+  'usage.description':
     'Your containers, what they use right now, and what your work has used over time.',
   'security.description': 'Manage how you sign in and your password, or delete your account.',
   'ssh.description':

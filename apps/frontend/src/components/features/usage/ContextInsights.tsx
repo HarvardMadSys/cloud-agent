@@ -312,7 +312,7 @@ function ConversationList({
           aria-disabled={loadingMore}
           className={MORE_ROW}
         >
-          {t(loadingMore ? 'settings.usage.loadingMore' : 'contextInsights.showMore')}
+          {t(loadingMore ? 'usage.loadingMore' : 'contextInsights.showMore')}
         </button>
       ) : null}
     </>
@@ -453,7 +453,7 @@ function ConversationRow({
 }) {
   const { t, locale } = useLocale();
   const usage = row.usage;
-  const title = row.title || t('settings.usage.untitled');
+  const title = row.title || t('usage.untitled');
   // Without an observation, both counts are unknown, not zero.
   const observed = row.peak_prompt_tokens !== null || row.compactions > 0 || row.main_requests > 0;
   return (
@@ -471,7 +471,7 @@ function ConversationRow({
           >
             {title}
           </Link>
-          {row.archived ? <Badge>{t('settings.usage.archived')}</Badge> : null}
+          {row.archived ? <Badge>{t('usage.archived')}</Badge> : null}
         </div>
         <p className="mt-0.5 truncate text-[13px] text-secondary">
           {[row.repo, row.runtimes.join(', '), row.models.join(', ')].filter(Boolean).join(' · ')}
