@@ -54,8 +54,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-#: How long a steer waits for the CLI to say it took the message. The reply is
-#: read by the turn's own stream, which never pauses while a turn is live.
+#: How long a steer waits for the CLI to say it took the message. Only the turn's
+#: own stream reads the reply, so a steer sent before that stream is read never waits.
 STEER_REPLY_TIMEOUT_S = 10.0
 
 #: The item types that are a tool the agent used.
@@ -633,7 +633,11 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             turn.forget_question(json.dumps(native_id))
 
     def inject_input(
-        self, turn: JsonResidentTurn[CodexRuntime], pending: PendingInput
+        self,
+        turn: JsonResidentTurn[CodexRuntime],
+        pending: PendingInput,
+        *,
+        wait_reply: bool = True,
     ) -> InputOutcome:
         """Steer the running Codex turn: its next model request carries the text.
 
@@ -661,7 +665,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         except DriverError:
             turn.forget_reply(request_id)
             return InputOutcome(False, INPUT_PROCESS_GONE)
-        answer = reply.wait(STEER_REPLY_TIMEOUT_S)
+        answer = reply.wait(STEER_REPLY_TIMEOUT_S) if wait_reply else None
         if answer is None:
             turn.forget_reply(request_id)
             return InputOutcome(True)

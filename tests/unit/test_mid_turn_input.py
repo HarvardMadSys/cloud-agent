@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.model_urls import connection_url
+from tests.unit.test_shared_session_supervisor import _question_activation
 
 from cloud_agent_host import drivers
 from cloud_agent_host.container.sandbox import ProcessBackend
@@ -500,7 +501,7 @@ def test_codex_replays_an_uncertain_native_failure_to_concurrent_duplicates(tmp_
     waiter_started = threading.Event()
     native_calls = 0
 
-    def lose_native_response(_turn, _pending):
+    def lose_native_response(_turn, _pending, **_options):
         nonlocal native_calls
         native_calls += 1
         entered.set()
@@ -755,3 +756,23 @@ def test_a_turn_that_has_not_started_here_gets_its_message_when_it_starts():
     # One that waits too long is left to the control plane.
     now[0] += HELD_INPUT_TTL_S + 1
     assert supervisor._take_held_inputs("athr_9", "attempt:4") == []
+
+
+def test_a_message_held_for_a_codex_turn_does_not_hold_up_its_start(tmp_path, monkeypatch):
+    """Nothing reads the turn's stream, and so no answer to the steer, before it has started."""
+    waits: list[float] = []
+    monkeypatch.setattr(drivers._ProtocolReply, "wait", lambda _reply, limit: waits.append(limit))
+    _, supervisor, lease = _question_activation()
+    process, codex = _codex_turn(tmp_path)
+    transport = supervisor._sessions._transport_factory.transports[0]
+    monkeypatch.setattr(transport, "start_turn", lambda **_prompt: codex)
+    supervisor.inject_input("athr_source", owner="attempt:1", message_id="apmsg_1", text="a")
+
+    turn = supervisor.start_turn(
+        "athr_source", lease.token, prompt="work", model="gpt", reasoning_effort=None
+    )
+
+    assert waits == []
+    # The stream still reports the message taken, once it is read.
+    (taken,) = turn.events_for_line(json.dumps({"id": _sent_steer(process)["id"], "result": {}}))
+    assert taken.payload == {"text": "a", "pending_message_id": "apmsg_1"}

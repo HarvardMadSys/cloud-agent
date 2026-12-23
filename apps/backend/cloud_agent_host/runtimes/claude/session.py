@@ -536,7 +536,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             return False
         return True
 
-    def inject(self, text: str, *, message_id: str) -> InputOutcome:
+    def inject(self, text: str, *, message_id: str, wait_reply: bool = True) -> InputOutcome:
         """Take the owner's message for the model's next step before a tool call.
 
         Written while a tool call runs, Claude puts it in the same turn's next model request.

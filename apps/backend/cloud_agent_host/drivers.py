@@ -546,10 +546,11 @@ class HarnessTurn(Generic[_RuntimeT]):
         """Stop this turn now."""
         raise NotImplementedError
 
-    def inject(self, text: str, *, message_id: str) -> InputOutcome:
+    def inject(self, text: str, *, message_id: str, wait_reply: bool = True) -> InputOutcome:
         """Hand ``text`` to this running turn, as the owner's next message in it.
 
-        Called from a thread other than the one reading the turn's stream.
+        Called from a thread other than the one reading the turn's stream. Before anything
+        reads that stream, ``wait_reply`` must be false: no reply of the CLI's can arrive.
         """
         raise NotImplementedError
 
@@ -891,7 +892,7 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         # A refusal, or an answer after its turn settled: nobody waits for it.
         return HarnessEvent(LINE, raw_line=line)
 
-    def inject(self, text: str, *, message_id: str) -> InputOutcome:
+    def inject(self, text: str, *, message_id: str, wait_reply: bool = True) -> InputOutcome:
         """Hand ``text`` to the running turn through the session's native seam."""
         with self._input_receipts_lock:
             receipt = self._input_receipts.get(message_id)
@@ -903,7 +904,9 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         if not owner:
             return receipt.result()
         try:
-            outcome = self._session.inject_input(self, PendingInput(message_id, text))
+            outcome = self._session.inject_input(
+                self, PendingInput(message_id, text), wait_reply=wait_reply
+            )
         except BaseException as exc:
             # The native call may have taken the message first: every waiter must see that
             # uncertainty, not a refusal the control plane would requeue.
@@ -1012,7 +1015,11 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             writer.end_activation(turn)
 
     def inject_input(
-        self, turn: JsonResidentTurn[_LiveRuntimeT], pending: PendingInput
+        self,
+        turn: JsonResidentTurn[_LiveRuntimeT],
+        pending: PendingInput,
+        *,
+        wait_reply: bool = True,
     ) -> InputOutcome:
         """Hand ``pending`` to ``turn`` mid-turn; a protocol without a seam declines."""
         return InputOutcome(False, INPUT_UNSUPPORTED)
