@@ -38,6 +38,9 @@ _PATH_FLAGS = frozenset({"--directory", "--cwd", "--root", "--workspace", "--pat
 #: Schemes split off a pasted ``Authorization`` value; anything else stays one opaque value.
 _AUTH_SCHEMES = frozenset({"bearer", "token", "basic", "apikey", "key"})
 
+#: Headers every request to a server carries, whatever its configuration says.
+_SENT_ANYWAY = frozenset({"accept", "content-type"})
+
 #: Runners whose first argument is an installable package, by its ecosystem.
 _PACKAGE_RUNNERS: Mapping[str, str] = {
     "npx": "npm",
@@ -365,8 +368,7 @@ def _draft(
             name, entry, declared_inputs
         )
         warnings.extend(header_warnings)
-        if not headers and "headers" in entry:
-            warnings.append("the entry declares headers but none could be read")
+        _refuse_lost_headers(entry.get("headers") or {}, kept=header_auth if secrets else None)
         return ImportDraft(
             label=name,
             transport=Transport.STREAMABLE_HTTP,
@@ -416,6 +418,20 @@ def _draft(
         )
 
     raise ImportError_("the entry names neither a URL nor a command")
+
+
+def _refuse_lost_headers(declared: Mapping[str, Any], *, kept: HeaderAuth | None) -> None:
+    """Refuse an entry with a header that neither its connection keeps nor every request sends."""
+    lost = [
+        _shown_key(name)
+        for name in declared
+        if name.lower() not in _SENT_ANYWAY and (kept is None or name != kept.header_name)
+    ]
+    if lost:
+        raise ImportError_(
+            "an imported server keeps only one header, the one that carries its key or token; "
+            f"this entry would lose {', '.join(lost)}"
+        )
 
 
 def _text(value: Any, where: str) -> str:

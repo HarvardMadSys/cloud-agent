@@ -14,7 +14,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 
 import { deferred } from '@/test/deferred';
 import { ContextInsights, PROFILING_RETRY_MS } from './ContextInsights';
-import { usageInsights } from './settingsReads';
+import { usageInsights } from './usageReads';
 
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<object>()),

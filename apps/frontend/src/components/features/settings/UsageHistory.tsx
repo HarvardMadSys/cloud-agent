@@ -10,7 +10,7 @@ import type { OwnerResourceHistory, OwnerTokenUsage, UsageRangePreset } from '@/
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import { UsageChart } from './UsageChart';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
-import { usageResources, usageTokens } from './settingsReads';
+import { usageResources, usageTokens } from './usageReads';
 import { ByModelOutline } from './UsageOutlines';
 import { FOOTNOTE, LoadError, RangeNote, errorKey } from './UsageParts';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
