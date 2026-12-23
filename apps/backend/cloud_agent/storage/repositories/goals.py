@@ -96,7 +96,7 @@ class PostgresGoalRepository(GoalRepository):
     @override
     async def lock_goal_state(self, *, thread_id: str, conn: Any) -> dict[str, Any] | None:
         row = await conn.fetchrow(
-            f"SELECT {_GOAL_READ_COLUMNS} FROM agent_threads t WHERE t.id = $1 FOR UPDATE OF t",
+            f"SELECT {_GOAL_READ_COLUMNS} FROM agent_threads t WHERE t.id = $1 FOR NO KEY UPDATE OF t",
             thread_id,
         )
         return None if row is None else thread_goal(row)
@@ -151,7 +151,7 @@ class PostgresGoalRepository(GoalRepository):
                 SELECT {GOAL_STATE_COLUMNS}
                 FROM agent_threads
                 WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
-                FOR UPDATE
+                FOR NO KEY UPDATE
                 """,
                 thread_id,
                 user_id,
@@ -281,7 +281,7 @@ class PostgresGoalRepository(GoalRepository):
                     SELECT goal_revision
                     FROM agent_threads
                     WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
-                    FOR UPDATE
+                    FOR NO KEY UPDATE
                     """,
                     thread_id,
                     user_id,
@@ -463,7 +463,7 @@ class PostgresGoalRepository(GoalRepository):
                   AND t.goal_updated_at < clock_timestamp() - make_interval(secs => $1)
                 ORDER BY t.goal_updated_at
                 LIMIT 200
-                FOR UPDATE OF t SKIP LOCKED
+                FOR NO KEY UPDATE OF t SKIP LOCKED
                 """,
                 stalled_after_seconds,
             )

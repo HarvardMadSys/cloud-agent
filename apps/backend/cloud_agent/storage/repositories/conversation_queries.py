@@ -239,7 +239,7 @@ class PostgresConversationQueries(ConversationQueries):
     @override
     async def get_job_for_update(self, *, conn: Any, job_id: str) -> JobRow | None:
         row = await conn.fetchrow(
-            f"{JOB_SELECT} WHERE j.id = $1 FOR UPDATE OF j",
+            f"{JOB_SELECT} WHERE j.id = $1 FOR NO KEY UPDATE OF j",
             job_id,
         )
         return None if row is None else job_row_to_dict(row)

@@ -329,7 +329,7 @@ class PostgresSshServerRepository(SshServerRepository):
                 """
                 SELECT 1 FROM agent_threads
                 WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
-                FOR UPDATE
+                FOR NO KEY UPDATE
                 """,
                 thread_id,
                 user_id,

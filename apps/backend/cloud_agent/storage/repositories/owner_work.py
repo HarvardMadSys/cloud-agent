@@ -60,7 +60,7 @@ class PostgresOwnerWorkRepository(OwnerWorkTermination):
             thread_ids = [
                 row["id"]
                 for row in await conn.fetch(
-                    "SELECT id FROM agent_threads WHERE user_id = $1 ORDER BY id FOR UPDATE",
+                    "SELECT id FROM agent_threads WHERE user_id = $1 ORDER BY id FOR NO KEY UPDATE",
                     user_id,
                 )
             ]

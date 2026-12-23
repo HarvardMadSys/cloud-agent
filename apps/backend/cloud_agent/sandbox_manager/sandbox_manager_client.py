@@ -98,8 +98,8 @@ def _json_object(body: bytes) -> dict[str, Any] | None:
 def identity_from_row(row: Mapping[str, Any], *, members: list[dict[str, Any]]) -> dict[str, Any]:
     """The wire identity of the group a durable sandbox row describes.
 
-    The row's start fence must be read after the request's own was taken, since the
-    request may start the container.
+    A request that may start the container names the start fence it took: its row must be read
+    after that. A registration starts nothing, and the host ignores the fence there.
     """
     return {
         "sandbox_id": row["sandbox_id"],
