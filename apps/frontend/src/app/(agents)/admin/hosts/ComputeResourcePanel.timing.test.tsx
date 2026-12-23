@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setComputePolicy, type ComputeAllocation } from '@/lib/api/compute';
 import { renewalPolicy } from '@/test/compute';
 
+import { openAbout } from '../aboutTestFixtures';
 import ComputeResourcePanel from './ComputeResourcePanel';
 
 vi.mock('@/lib/api/compute', async (original) => ({
@@ -72,12 +73,12 @@ describe('releasing a server whose Host was moving', () => {
         onOperation={vi.fn()}
       />,
     );
-    const told = screen.queryAllByText(/replacement then stays as a server of its own/);
+    const told = screen.queryAllByText(/the replacement stays as a server of its own/);
     expect(told).toHaveLength(notes);
     // A rollback that failed may have started Docker there again.
     for (const note of told) {
-      expect(note).toHaveTextContent('Once the release has started on this node, it cannot be');
-      expect(note).toHaveTextContent('The move may have stopped Docker on this node.');
+      expect(note).toHaveTextContent('Once the release has started, the move cannot be retried.');
+      expect(note).toHaveTextContent('if the move stopped Docker here, start it again');
     }
   });
 });
@@ -114,7 +115,7 @@ describe('renewal timing fields', () => {
     );
     expect(moveOut).toHaveValue(120);
     fireEvent.click(screen.getByLabelText('Request renewal automatically'));
-    fireEvent.click(screen.getByLabelText(/Move to a new node when renewal/));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Move to a new node when renewal/ }));
     expect(
       within(group).queryByLabelText(
         'Move sandboxes to other servers before expiry (minutes, 0 = never)',
@@ -164,11 +165,11 @@ describe('renewal timing fields', () => {
 describe('provider check interval', () => {
   it('names the interval in whole units, hourly while the account is rejected', () => {
     renderPanel({ ...allocation(), check_interval_seconds: 3600 });
-    expect(screen.getByText(/Periodic provider checks: about every hour\./)).toBeInTheDocument();
+    expect(openAbout('Resource')).toHaveTextContent('Read from the provider about every hour.');
     cleanup();
     renderPanel({ ...allocation(), check_interval_seconds: 120 });
-    expect(
-      screen.getByText(/Periodic provider checks: about every 2 minutes\./),
-    ).toBeInTheDocument();
+    expect(openAbout('Resource')).toHaveTextContent(
+      'Read from the provider about every 2 minutes.',
+    );
   });
 });

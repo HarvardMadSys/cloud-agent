@@ -8,23 +8,22 @@ import { NewTaskHeading, roomHoldingBox, roomOver } from './NewTaskHeading';
 afterEach(cleanup);
 
 describe('NewTaskHeading', () => {
-  it('says what a task becomes on a first visit, for a repository or a temporary workspace', () => {
-    const { rerender } = render(<NewTaskHeading avatar={null} temporary={false} firstVisit />);
+  it('says what a task becomes on a first visit, and only for a repository', () => {
+    const { container, rerender } = render(
+      <NewTaskHeading avatar={null} temporary={false} firstVisit />,
+    );
     expect(screen.getByText(/works on a copy of your repository/)).toBeVisible();
 
     rerender(<NewTaskHeading avatar={null} temporary firstVisit />);
-    expect(screen.getByText(/isolated sandbox that starts empty/)).toBeVisible();
+    expect(container.querySelector('p')).toBeNull();
   });
 
-  it('keeps one short line under the heading for a returning reader', () => {
+  it('is the heading alone for a returning reader', () => {
     const { container } = render(
       <NewTaskHeading avatar={null} temporary={false} firstVisit={false} />,
     );
     expect(screen.getByRole('heading', { name: 'What shall we build?' })).toBeVisible();
-    expect(container.querySelectorAll('p')).toHaveLength(1);
-    expect(container.querySelector('p')).toHaveTextContent(
-      /^Describe it\. The agent does the work in its own sandbox\.$/,
-    );
+    expect(container.querySelector('p')).toBeNull();
   });
 });
 

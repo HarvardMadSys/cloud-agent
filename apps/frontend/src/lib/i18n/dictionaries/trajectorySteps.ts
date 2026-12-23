@@ -68,8 +68,7 @@ export const trajectoryStepsEn = {
   'trajectory.task.status.completed': 'Done',
   'trajectory.task.status.deleted': 'Removed',
   'trajectory.noSubagentSteps': 'No steps were recorded for this subagent.',
-  'trajectory.noSteps':
-    'No execution steps recorded yet. Runtime records for a run are in Run details.',
+  'trajectory.noSteps': 'No execution steps recorded yet.',
   'trajectory.noMatch': 'No step matches “{query}”.',
   'trajectory.filter.errors': 'Errors',
   'trajectory.noFilterMatch': 'No step matches this filter.',

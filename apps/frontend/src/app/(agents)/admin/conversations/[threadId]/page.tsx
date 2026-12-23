@@ -109,16 +109,10 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
       {page && (
         <div className={DETAIL_COLUMN}>
           <SessionFacts conversation={page.conversation} />
-          <Section
-            id="session-turns-heading"
-            title={`Turns (${page.conversation.turn_count})`}
-            description="Newest first. Open a turn to inspect its usage, resources, and model requests."
-          >
+          <Section id="session-turns-heading" title={`Turns (${page.conversation.turn_count})`}>
             {linked.linked && (
               <div className="mb-3">
-                <p className={SECTION_TEXT}>
-                  Showing the full session. Matching turns are marked for the selected filters.
-                </p>
+                <p className={SECTION_TEXT}>Turns that match the filters are marked.</p>
                 <LinkedFilters filters={linked.filters} />
               </div>
             )}
@@ -145,7 +139,11 @@ function SessionHead({
     <PageHeader
       back={back}
       title={conversation ? sessionHeading(conversation) : 'Session details'}
-      description="Inspect session activity, agent turns, and resource usage."
+      about={
+        conversation && !conversation.title
+          ? 'Admin pages do not show titles taken from the owner’s prompt.'
+          : undefined
+      }
       actions={actions}
     >
       <DetailLines
@@ -163,13 +161,7 @@ function SessionHead({
         }
         id={conversation?.thread_id}
         idName="session ID"
-      >
-        {conversation && !conversation.title && (
-          <p className={`mt-1 ${FINE_PRINT}`}>
-            Admin pages do not show titles taken from the owner’s prompt.
-          </p>
-        )}
-      </DetailLines>
+      />
     </PageHeader>
   );
 }

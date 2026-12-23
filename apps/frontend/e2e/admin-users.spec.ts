@@ -161,7 +161,7 @@ test("an account's page goes back to the view it was opened from", async ({ page
   await page.goto('/admin/users?q=Grace');
   await page.getByRole('link', { name: 'Grace Hopper' }).click();
   await expect(page).toHaveURL(/\/admin\/users\/01LEAD\?from=q%3DGrace$/);
-  await expect(page.getByText(/^Last active: When this account last signed in/)).toBeVisible();
+  await expect(page.getByText('Last active', { exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'Back to users' }).click();
   await expect(page).toHaveURL(/\/admin\/users\?q=Grace$/);
@@ -176,7 +176,13 @@ test("an account's page lists what it connected, without widening the page", asy
   await expect(connected.getByText('Compiler lab key')).toBeVisible();
   await expect(connected.getByText('ChatGPT plan')).toBeVisible();
   await expect(connected.getByText(/^SHA256:q1w2e3/)).toBeVisible();
-  await expect(connected).toContainText('stops its work, and none of these is used after that');
+  const about = page.getByRole('dialog', { name: 'About Connected credentials' });
+  await connected.getByRole('button', { name: 'About Connected credentials' }).click();
+  await expect(about).toContainText(
+    'ends all use of them, but they stay stored until it is erased',
+  );
+  await page.keyboard.press('Escape');
+  await expect(about).toBeHidden();
   const overflow = await page.evaluate(() => {
     const workspace = document.getElementById('agents-workspace')!;
     return {

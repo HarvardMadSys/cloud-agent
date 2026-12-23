@@ -8,6 +8,7 @@ import type { HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 import { runnerHost } from '@/test/runnerHost';
 import { applyChanges, reviewChanges, startEditing } from '@/test/reviewedSettings';
 
+import { openAbout } from '../aboutTestFixtures';
 import type { NamedHost } from '../hosts/HostSettings';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import SandboxDefaults from './SandboxDefaults';
@@ -124,7 +125,7 @@ describe('sandbox setting organization', () => {
     expect(screen.getByRole('heading', { name: 'Turn handoff' })).toBeVisible();
   });
 
-  it('follows each summary with a link to the guide section that explains it', () => {
+  it('explains each setting behind its (i), with a link to the guide section where it has one', () => {
     renderDefaults({
       shown: [
         {
@@ -135,16 +136,27 @@ describe('sandbox setting organization', () => {
       ],
     });
 
-    expect(screen.getByText('Description of Container CPU.')).toBeVisible();
+    const cpu = openAbout('Container CPU');
+    expect(cpu).toHaveTextContent('Description of Container CPU.');
     expect(
-      screen.getByRole('link', { name: 'Learn more about Container CPU (opens in a new tab)' }),
+      within(cpu).getByRole('link', {
+        name: 'Learn more about Container CPU (opens in a new tab)',
+      }),
     ).toHaveAttribute(
       'href',
       'https://doc.agent.hybridinference.org/operations.html#sandbox-settings',
     );
-    expect(screen.getByText('Description of Turn time limit.')).toBeVisible();
-    expect(screen.getAllByRole('link', { name: /^Learn more/ })).toHaveLength(1);
+    const limit = openAbout('Turn time limit');
+    expect(limit).toHaveTextContent('Description of Turn time limit.');
+    expect(within(limit).queryByRole('link', { name: /^Learn more/ })).not.toBeInTheDocument();
   });
+});
+
+it('points to Servers for a value on one server', () => {
+  renderDefaults();
+  expect(
+    within(openAbout('Sandbox defaults')).getByRole('link', { name: 'Servers' }),
+  ).toHaveAttribute('href', '/admin/hosts');
 });
 
 describe('editing the defaults', () => {

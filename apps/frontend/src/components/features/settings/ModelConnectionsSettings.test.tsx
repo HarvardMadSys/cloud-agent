@@ -176,10 +176,21 @@ describe('adding a connection', () => {
         .getAllByRole('button')
         .filter((button) => button.getAttribute('type') !== null)
         .map((button) => button.getAttribute('aria-label') ?? button.textContent),
-    ).toEqual(['Show API key', 'Add', 'Load models from provider', 'Verify and save', 'Cancel']);
+    ).toEqual([
+      'Show API key',
+      'About Model IDs',
+      'Add',
+      'Load models from provider',
+      'Verify and save',
+      'Cancel',
+    ]);
     expect(form.querySelectorAll('.ui-button-primary')).toHaveLength(1);
     expect(within(form).getByRole('button', { name: 'Load models from provider' })).toBeDisabled();
-    expect(within(form).getByText(/may bill/)).toBeVisible();
+    expect(screen.getByLabelText('API key')).toHaveAccessibleDescription(
+      'The agent can read this key. Use one with a spending limit.',
+    );
+    fireEvent.click(within(form).getByRole('button', { name: 'About Model IDs' }));
+    expect(screen.getByRole('dialog', { name: 'About Model IDs' })).toHaveTextContent(/may bill/);
 
     fillNew(['shared-model', 'shared-model', 'another-model']);
     expect(within(form).getByRole('list', { name: 'Models to save' })).toHaveTextContent(
@@ -381,7 +392,8 @@ describe('editing a connection', () => {
     const card = await screen.findByRole('article', { name: connection.name });
     fireEvent.click(within(card).getByRole('button', { name: 'Edit' }));
     fireEvent.change(screen.getByLabelText('API key'), { target: { value: 'replacement-key' } });
-    expect(screen.getByText(/may bill/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'About Model IDs' }));
+    expect(screen.getByRole('dialog', { name: 'About Model IDs' })).toHaveTextContent(/may bill/);
     fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
 
     await waitFor(() =>
@@ -485,7 +497,7 @@ describe('a saved connection', () => {
     fireEvent.click(await moreButton());
     expect(screen.getByRole('menuitem', { name: 'Enable' })).toBeVisible();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    expect(screen.getByText(/does not revoke the key at your provider/)).toBeVisible();
+    expect(screen.getByText(/The key is not revoked at your provider/)).toBeVisible();
     expect(api.deleteModelConnection).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(api.deleteModelConnection).toHaveBeenCalledWith(connection.id));
@@ -600,7 +612,8 @@ it('reads in Chinese with no API names, and gives a Chinese reason after a mixed
   const input = screen.getByLabelText('模型 ID');
   expect(input).toBeVisible();
   expect(screen.getByRole('button', { name: '验证并保存' })).toBeVisible();
-  expect(screen.getByText(/服务商可能对此计费/)).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: '关于模型 ID' }));
+  expect(screen.getByRole('dialog', { name: '关于模型 ID' })).toHaveTextContent(/服务商可能/);
   const form = region().querySelector('form')!;
   expect(form).not.toHaveTextContent(/Chat Completions|Responses|Anthropic Messages/);
   const card = screen.getByRole('article', { name: connection.name });
@@ -968,8 +981,9 @@ describe('signing in at the deployment provider', () => {
     const button = await screen.findByRole('button', {
       name: 'Create or link a Example Inference account',
     });
-    expect(region()).toHaveTextContent(
-      'Sign up at Example Inference, or sign in to the account you have there',
+    fireEvent.click(screen.getByRole('button', { name: 'About Example Inference' }));
+    expect(screen.getByRole('dialog', { name: 'About Example Inference' })).toHaveTextContent(
+      'Example Inference bills it and sets its usage limits.',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Add connection' }));
     expect(button).not.toBeInTheDocument();

@@ -1,6 +1,7 @@
 import { ReviewFooter } from '../settings/ReviewedEditing';
 import { buttonClass, WARNING_TEXT } from './compute-ui';
 import { Notice } from '../console';
+import { useFieldsLocked } from '../settings/fieldsLocked';
 
 /**
  * The form's error, conflict and saved notices, the revision, and while
@@ -37,6 +38,7 @@ export default function AutoscalingSaveControls({
   onReview: (button: HTMLButtonElement) => void;
   load: (replaceDraft: boolean) => Promise<void>;
 }) {
+  const locked = useFieldsLocked();
   return (
     <>
       <Notice error className="my-3">
@@ -48,7 +50,12 @@ export default function AutoscalingSaveControls({
             Your draft is preserved. Refresh from the server to discard it and load the latest
             revision.
           </p>
-          <button className={`${buttonClass} mt-3`} type="button" onClick={() => void load(true)}>
+          <button
+            className={`${buttonClass} mt-3`}
+            type="button"
+            disabled={locked}
+            onClick={() => void load(true)}
+          >
             Refresh from server
           </button>
         </div>

@@ -6,25 +6,22 @@ export const SCOPES: { value: AdminTokenScope; label: string; description: strin
   {
     value: 'read',
     label: 'Read',
-    description:
-      'Reads servers, runs, sandboxes, usage, settings and the audit log. Changes nothing.',
+    description: 'Reads servers, runs, sandboxes, usage, settings and the audit log.',
   },
   {
     value: 'deploy',
     label: 'Deploy',
-    description:
-      'Reads, and pauses and resumes new work on a server, as a deployment does while it replaces the control plane.',
+    description: 'Reads the same, and pauses and resumes new work on a server.',
   },
   {
     value: 'servers',
     label: 'Servers',
-    description:
-      'Reads, and adds, checks, pauses, resumes, renews, replaces and removes servers and their operations.',
+    description: 'Reads the same, and adds, pauses, renews, replaces and removes servers.',
   },
 ];
 
 export const OUT_OF_REACH =
-  'No token can change accounts, settings or admin tokens, or read accounts, conversations or sandbox trajectories. Those need an administrator signed in.';
+  'No token can change accounts, settings or admin tokens, or read accounts, conversations or sandbox trajectories.';
 
 export function scopeLabel(scope: AdminTokenScope): string {
   return SCOPES.find((item) => item.value === scope)?.label ?? scope;
@@ -45,7 +42,7 @@ export function daysLabel(days: number): string {
 export const NAME_RULE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 export const NAME_HINT =
-  'Up to 64 letters, digits, dots, dashes and underscores, starting with a letter or digit. The Audit log shows it.';
+  'Up to 64 letters, digits, dots, dashes and underscores, starting with a letter or digit.';
 
 /** In UTC, such as "Mar 21, 2027". */
 export function day(iso: string): string {
@@ -77,13 +74,10 @@ export function stateBadge(token: AdminToken): { label: string; tone: StatusTone
 
 export function stateNote(token: AdminToken): string | null {
   if (token.state === 'revoked' && token.revoked_at) {
-    return `Revoked ${day(token.revoked_at)}. Its requests are refused.`;
-  }
-  if (token.state === 'expired') {
-    return `Expired ${day(token.expires_at)}. Its requests are refused. Revoke it to free its name for a new token.`;
+    return `Revoked ${day(token.revoked_at)}.`;
   }
   if (token.state === 'key_rotated') {
-    return 'It was made before AGENT_LOCAL_SESSION_SECRET was rotated, so its requests are refused. Revoke it to free its name, and create a new token for its job.';
+    return 'Its requests are refused. Revoke it and create a new token for its job.';
   }
   if (token.state === 'owner_not_admin') {
     return 'Its requests are refused while its owner is not an administrator.';

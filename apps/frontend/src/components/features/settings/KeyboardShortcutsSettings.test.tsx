@@ -130,7 +130,10 @@ describe('keyboard shortcut settings', () => {
   it('records and names Command on a Mac, where Control edits text', () => {
     onPlatform('MacIntel');
     const view = renderSettings();
-    expect(screen.getByText(/press Command with a letter/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Navigation' }));
+    expect(screen.getByRole('dialog', { name: 'About Navigation' })).toHaveTextContent(
+      'press Command with a letter',
+    );
     expect(screen.getByText(/^Send now/).closest('li')).toHaveTextContent('⌘ + Enter');
     expect(
       Array.from(

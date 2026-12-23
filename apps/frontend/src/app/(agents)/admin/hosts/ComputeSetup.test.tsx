@@ -461,7 +461,6 @@ describe('Server setup', () => {
     expect(screen.queryByLabelText('Gateway SSH connection')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Gateway inference port')).not.toBeInTheDocument();
     expect(screen.queryByText('Gateway machine')).not.toBeInTheDocument();
-    expect(screen.getByText(/Owners provide their own inference connections/)).toBeInTheDocument();
     expect(api.createAutomaticComputeSetup).not.toHaveBeenCalled();
     fireEvent.click(configure);
     await waitFor(() => expect(saved).toHaveBeenCalledOnce());
@@ -577,11 +576,6 @@ describe('the SSH key automatic setup reaches this node with', () => {
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
     await waitFor(() => expect(configure).toBeEnabled());
     expect(screen.queryByText(/under Connections/)).not.toBeInTheDocument();
-    expect(
-      screen.getByText(
-        'Add an SSH key for this node below. Every server then signs in with it too.',
-      ),
-    ).toBeVisible();
     expect(screen.getByText('A new key, added below')).toBeVisible();
     fillMachineAndNetwork();
     fireEvent.change(screen.getByLabelText('SSH private key'), {
@@ -635,7 +629,7 @@ describe('the SSH key automatic setup reaches this node with', () => {
     );
     const configure = screen.getByRole('button', { name: 'Configure automatically' });
     await waitFor(() => expect(configure).toBeEnabled());
-    expect(screen.queryByText(/Add an SSH key for this node below/)).toBeNull();
+    expect(screen.queryByText('A new key, added below')).toBeNull();
     expect(screen.queryByLabelText('SSH private key')).not.toBeInTheDocument();
     fillAutomaticSetup();
     fireEvent.click(configure);

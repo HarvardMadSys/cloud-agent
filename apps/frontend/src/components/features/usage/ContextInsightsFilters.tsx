@@ -137,36 +137,33 @@ export function ContextProjectGroups({
       ? ''
       : ` · ${t('contextInsights.group.peak', { tokens: compactCount(project.peak_prompt_tokens) })}`;
   return (
-    <>
-      <SettingsRow description={t('contextInsights.groups.note')} />
-      <ul className="divide-y divide-border">
-        {orderedProjects(projects).map((project) => (
-          <SettingsRow
-            key={project.repo ?? '\u0000none'}
-            as="li"
-            title={project.repo ?? t('contextInsights.project.none')}
-            description={
-              <span className="tabular-nums">
-                {t('contextInsights.group.summary', {
-                  conversations: project.conversations.toLocaleString(locale),
-                  turns: project.turns.toLocaleString(locale),
-                  requests: project.main_requests.toLocaleString(locale),
-                  compactions: project.compactions.toLocaleString(locale),
-                })}
-                {peak(project)}
-              </span>
-            }
+    <ul className="divide-y divide-border">
+      {orderedProjects(projects).map((project) => (
+        <SettingsRow
+          key={project.repo ?? '\u0000none'}
+          as="li"
+          title={project.repo ?? t('contextInsights.project.none')}
+          description={
+            <span className="tabular-nums">
+              {t('contextInsights.group.summary', {
+                conversations: project.conversations.toLocaleString(locale),
+                turns: project.turns.toLocaleString(locale),
+                requests: project.main_requests.toLocaleString(locale),
+                compactions: project.compactions.toLocaleString(locale),
+              })}
+              {peak(project)}
+            </span>
+          }
+        >
+          <button
+            type="button"
+            onClick={() => onOpen(project)}
+            className="ui-button ui-button-secondary"
           >
-            <button
-              type="button"
-              onClick={() => onOpen(project)}
-              className="ui-button ui-button-secondary"
-            >
-              {t('contextInsights.group.open')}
-            </button>
-          </SettingsRow>
-        ))}
-      </ul>
-    </>
+            {t('contextInsights.group.open')}
+          </button>
+        </SettingsRow>
+      ))}
+    </ul>
   );
 }

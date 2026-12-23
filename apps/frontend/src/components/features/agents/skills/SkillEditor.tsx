@@ -67,7 +67,6 @@ export function SkillEditor({
   return (
     <SkillDialog
       title={editing ? 'Edit skill' : 'Create skill'}
-      description="Turn a repeatable workflow into reusable instructions."
       busy={busy}
       onClose={onClose}
       footer={
@@ -100,10 +99,7 @@ export function SkillEditor({
             className="ui-input w-full"
           />
         </FormField>
-        <FormField
-          label="Description"
-          hint="Help the agent understand when this skill is relevant."
-        >
+        <FormField label="Description" about="The agent decides from it when to use the skill.">
           <textarea
             required
             maxLength={limits?.max_description_length}

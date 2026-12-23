@@ -182,7 +182,6 @@ export function GettingStartedSettings() {
   const firstRun = useFirstRun();
   const t = useT();
   const [shown, setShown] = useState(false);
-  const helpId = useId();
   const shownNote = useRef<HTMLSpanElement>(null);
   const restored = shown && !firstRun.hidden;
 
@@ -194,11 +193,7 @@ export function GettingStartedSettings() {
   if (!firstRun.hidden && !shown) return null;
 
   return (
-    <SettingsRow
-      title={t('gettingStarted.title')}
-      description={t('settings.gettingStarted.help')}
-      descriptionId={helpId}
-    >
+    <SettingsRow title={t('gettingStarted.title')}>
       {restored ? (
         <span ref={shownNote} role="status" tabIndex={-1} className="inline-flex outline-none">
           <StatusText tone="success">{t('settings.gettingStarted.shown')}</StatusText>
@@ -206,7 +201,6 @@ export function GettingStartedSettings() {
       ) : (
         <button
           type="button"
-          aria-describedby={helpId}
           onClick={() => {
             firstRun.show();
             setShown(true);

@@ -107,33 +107,33 @@ describe("the admin console's language", () => {
   it("marks an English-only page English, and its tabs in the administrator's language", async () => {
     inChinese(<AdminTeamsPage />);
     expect(langOf(await screen.findByText('No active teams.'))).toBe('en');
-    expect(langOf(screen.getByText(/^Every team on the platform/))).toBe('en');
+    expect(langOf(screen.getByRole('heading', { level: 1, name: 'Users' }))).toBe('en');
     expect(langOf(screen.getByRole('link', { name: '团队' }))).toBe('zh-Hans');
   });
 
-  it.each<[string, ComponentType, string | RegExp]>([
-    ['Overview', OverviewPage, /^Applications waiting, failed turns/],
-    ['Servers', ServersPage, 'Manage compute resources, server capacity, and sandbox placement.'],
-    ['Sandboxes', SandboxesPage, /^Inspect retained environments/],
-    ['a sandbox', SandboxPage, 'Audit history'],
-    ['Activity', ActivityPage, 'Explore sandboxes, sessions, and turns across users.'],
-    ['a session', SessionPage, 'Inspect session activity, agent turns, and resource usage.'],
-    ['a turn', TurnPage, /^Inspect execution results/],
-    ['Usage', UsagePage, /^Review the token usage agents reported/],
-    ['Measurements', MeasurementsPage, /^Explore operation timings/],
-    ['Database', DatabasePage, /^Inspect stored records/],
-    ['Audit log', AuditPage, 'Who did what, to whom, and what came of it.'],
-    ['Settings', SettingsPage, /^Configure the workspace/],
-    ['GitHub App setup', GitHubAppPage, /^Let users connect GitHub/],
-    ['Teams', AdminTeamsPage, /^Every team on the platform/],
-    ['a team', TeamPage, 'Admin · Users · Teams'],
-  ])('marks %s English', async (_name, Page, text) => {
+  it.each<[string, ComponentType]>([
+    ['Overview', OverviewPage],
+    ['Servers', ServersPage],
+    ['Sandboxes', SandboxesPage],
+    ['a sandbox', SandboxPage],
+    ['Activity', ActivityPage],
+    ['a session', SessionPage],
+    ['a turn', TurnPage],
+    ['Usage', UsagePage],
+    ['Measurements', MeasurementsPage],
+    ['Database', DatabasePage],
+    ['Audit log', AuditPage],
+    ['Settings', SettingsPage],
+    ['GitHub App setup', GitHubAppPage],
+    ['Teams', AdminTeamsPage],
+    ['a team', TeamPage],
+  ])('marks %s English', async (_name, Page) => {
     vi.stubGlobal(
       'fetch',
       vi.fn(() => new Promise(() => {})),
     );
     inChinese(<Page />);
-    expect(langOf(await screen.findByText(text))).toBe('en');
+    expect(langOf(await screen.findByRole('heading', { level: 1 }))).toBe('en');
   });
 
   it('marks the notice an account without admin access sees English', async () => {

@@ -2,16 +2,14 @@ export const modelSignInEn = {
   'modelSignIn.action': 'Create or link a {name} account',
   'modelSignIn.leaving': 'Opening {name}…',
   'modelSignIn.description':
-    'Sign up at {name}, or sign in to the account you have there, and approve a key for this account. It comes back as a connection of your own, already verified. {name} manages its billing and usage limits.',
+    'You approve a key at {name}, and it comes back as a verified connection of your own. {name} bills it and sets its usage limits.',
   'modelSignIn.noticeDescription':
-    'Create a {name} account, or link the one you have, to get a key of your own in one step. You can also add the Base URL, API key and model ID from another provider.',
+    'Create a {name} account, or link the one you have, to get a key of your own in one step.',
   'modelSignIn.manual': 'Add a connection by hand',
   'modelSignIn.setUp': 'Set up models',
   'modelSignIn.settingUp': 'Setting up your models…',
-  'modelSignIn.setUpDescription':
-    'Get models to run your agents with, in one click. They are added to your connections, already verified.',
-  'modelSignIn.setUpNoticeDescription':
-    'Set up models in one click to run tasks. You can also add the Base URL, API key and model ID from another provider.',
+  'modelSignIn.setUpTitle': 'Add verified models to your connections',
+  'modelSignIn.setUpNoticeDescription': 'Set up models in one click to run tasks.',
   'modelSignIn.setUpFailed': 'Could not set up models. Try again.',
   'modelSignIn.startFailed': 'Could not start signing in. Try again.',
   'modelSignIn.finishing': 'Saving your new model connection…',

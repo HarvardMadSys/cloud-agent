@@ -10,7 +10,7 @@ export const modelConnectionsEn = english({
   'connections.modelLimit': 'Up to {max} models per connection.',
   'connections.title': 'Personal model connections',
   'connections.description':
-    'Run your tasks on your own provider’s API key. Connections are private to you, and your provider bills that key and sets its usage limits.',
+    'Tasks run on your own provider’s API key. The provider bills that key and sets its usage limits. Only you can use your connections.',
   'connections.add': 'Add connection',
   'connections.empty': 'No personal connections yet.',
   'connections.unavailable': 'Personal model connections are not available on this deployment yet.',
@@ -22,13 +22,11 @@ export const modelConnectionsEn = english({
   'connections.hideKey': 'Hide API key',
   'connections.keyKept': 'Leave blank to keep the saved key',
   'connections.keyForChangedUrl': 'Enter the API key for the changed Base URL',
-  'connections.secretHint':
-    'The agent and the code it runs can read this key inside your sandbox. Use a dedicated key with limits set at your provider.',
+  'connections.secretHint': 'The agent can read this key. Use one with a spending limit.',
   'connections.keyRetype':
-    'The Base URL of this connection has changed, so the key you typed was cleared. Type the key for this Base URL, or cancel.',
+    'The Base URL changed, so your key was cleared. Type the key for this Base URL.',
   'connections.models': 'Model IDs',
-  'connections.modelsHint':
-    'Exactly as your provider names them. Press Enter to add another, up to {max}.',
+  'connections.modelsHint': 'Type each ID exactly as your provider writes it, up to {max}.',
   'connections.modelList': 'Models to save',
   'connections.anotherModel': 'Another model ID',
   'connections.addModel': 'Add',
@@ -46,7 +44,7 @@ export const modelConnectionsEn = english({
   'connections.cancel': 'Cancel',
   'connections.busy': 'Working…',
   'connections.billing':
-    'Verifying sends a few small requests to your provider for each model, which it may bill.',
+    'Verifying sends a few small requests for each model, which your provider may bill. Verifying and loading the provider’s list both count toward your hourly checks.',
   'connections.refused':
     'Not saved: a model could not be verified for any agent. Fix or remove it, then try again.',
   'connections.limited': 'Too many verifications in the last hour. Nothing was saved; try later.',
@@ -62,7 +60,7 @@ export const modelConnectionsEn = english({
   'connections.delete': 'Delete',
   'connections.more': 'More actions for {name}',
   'connections.confirmDelete':
-    'Delete {name}? Tasks using it will need another model connection. Keys your tasks already used stay encrypted with those workspaces’ history so their output can still be scanned for them. This does not revoke the key at your provider.',
+    'Delete {name}? Tasks using it will need another model connection. The key is not revoked at your provider, and copies your tasks already used stay encrypted with their history.',
   'connections.confirmDisable':
     'Disable {name}? Its running agent processes will stop and its queued runs cannot start until it is enabled.',
   'connections.confirm': 'Confirm',
@@ -118,8 +116,6 @@ export const modelConnectionsEn = english({
     'Could not check the model again. Nothing was changed; try again later.',
   'connections.suggest.load': 'Load models from provider',
   'connections.suggest.loadingShort': 'Loading…',
-  'connections.suggest.hint':
-    'Optional. Uses one of your hourly checks. Nothing is saved; picked models are verified when you save.',
   'connections.suggest.needsDetails':
     'Enter the Base URL and API key to load your provider’s models.',
   'connections.suggest.needsKey': 'Enter the API key to load models from the changed Base URL.',

@@ -306,9 +306,7 @@ describe('task and delegation activity in the conversation', () => {
         }),
       );
       expect(
-        within(cards).getByText(
-          'Started in the background. This call returned only a launch notice, not the agent’s reply.',
-        ),
+        within(cards).getByText('Started in the background, so this call has no reply.'),
       ).toBeInTheDocument();
       expect(cards).not.toHaveTextContent('Async agent launched successfully');
       expect(within(cards).queryByText('Completed')).not.toBeInTheDocument();
@@ -393,9 +391,7 @@ describe('task and delegation activity in the conversation', () => {
     it('says when only the start of a task’s answer was stored', () => {
       const clipped = `<task id="ses_child" state="completed">\n<task_result>\n${'finding '.repeat(600)}`;
       const cards = renderCards(task(clipped.slice(0, 4000)));
-      expect(within(cards).getByRole('note')).toHaveTextContent(
-        'The stored reply was cut short; this is not the whole answer.',
-      );
+      expect(within(cards).getByRole('note')).toHaveTextContent('The stored reply was cut short.');
     });
 
     it('shows a Codex agent’s answer from the state its wait call returned', () => {

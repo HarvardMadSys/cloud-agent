@@ -35,6 +35,7 @@ import {
 } from '@/lib/api/adminDatabase';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { openAbout } from '../aboutTestFixtures';
 import { ADMIN_UNANSWERED_CHANGE_MS, adminSettingsQuery, forgetAdminReads } from '../adminReads';
 import AdminDatabasePage from './page';
 
@@ -137,7 +138,7 @@ describe('Admin Database', () => {
     );
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
-    expect(screen.getByText(/Text cells are limited to 1000 characters/)).toBeInTheDocument();
+    expect(openAbout('the rows')).toHaveTextContent('A text of more than 1000 characters is cut');
   });
 
   it('preserves submitted filters when moving forward and backward between pages', async () => {

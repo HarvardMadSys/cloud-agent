@@ -150,12 +150,7 @@ function PeopleView() {
   if (denied) return <AdminRequired />;
   return (
     <AdminPage section="users" translated>
-      <PageHeader
-        oneLine
-        title={t('adminAccounts.section')}
-        description={t('adminAccounts.description')}
-        actions={<AccountTools />}
-      />
+      <PageHeader title={t('adminAccounts.section')} actions={<AccountTools />} />
       <UsersTabs current="people" />
       {erasure && (
         <div role="status" className={SUMMARY}>

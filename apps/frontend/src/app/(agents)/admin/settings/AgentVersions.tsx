@@ -117,8 +117,7 @@ function RegistryWaitingNote({
       : waitingOn.map((host) => names.get(host) ?? host).join(' and ');
   return (
     <p className="mt-4 break-words text-sm leading-6 text-status-warning">
-      Updates wait until every online server downloads from the saved agent package registry. Not
-      yet: {who}.
+      Updates wait until every online server uses the saved agent package registry. Not yet: {who}.
     </p>
   );
 }
@@ -192,9 +191,7 @@ export function UpdateControls({
   return (
     <div className="mt-3 space-y-2">
       {updated && (
-        <p className="text-xs leading-5 text-status-success">
-          Updated to {updated.version}. New chats use it; existing chats keep their version.
-        </p>
+        <p className="text-xs leading-5 text-status-success">Updated to {updated.version}.</p>
       )}
       {item.update_available && item.latest_version ? (
         <div className="flex flex-wrap items-center gap-2">
@@ -349,17 +346,13 @@ function VersionRow({
         {unavailable && !pending && (
           <p className="mt-2 text-xs leading-5 text-status-warning">{unavailableText(release)}</p>
         )}
-        {downloads ? (
-          <p className="mt-2 text-xs leading-5 text-secondary">
-            {downloadText(draft, missing.length)}
-          </p>
-        ) : (
+        {/* The review says what a download does first. */}
+        {!downloads &&
           lackingLines(missing, pending, release).map((line) => (
             <p key={line} className="mt-2 break-words text-xs leading-5 text-status-warning">
               {line}
             </p>
-          ))
-        )}
+          ))}
         {releases?.deprecated && (
           <p className="mt-2 break-words text-xs leading-5 text-secondary">
             npm marks this package deprecated: {releases.deprecated}
@@ -434,7 +427,7 @@ function useVersionReview() {
         rows={review.review.rows}
         busy={busy || review.applying}
         refusal={review.refusal}
-        description="New sandboxes use the new version. Chats that already started keep theirs. Check the change before applying."
+        description="Chats that already started keep their version."
         onClose={review.close}
         onConfirm={() => void review.apply((run) => run())}
         returnFocus={returnFocus}
@@ -509,12 +502,7 @@ export default function AgentVersions({
   }
   return (
     <section aria-label="Agent versions">
-      <Section
-        level={3}
-        ruled={false}
-        title="Default versions"
-        description="Update an agent, or pick any release for new sandboxes."
-      >
+      <Section level={3} ruled={false} title="Default versions">
         {updateError && (
           <ErrorText role="alert" className="mt-4 break-words text-sm">
             {updateError}
@@ -552,13 +540,7 @@ export default function AgentVersions({
           </div>
         )}
       </Section>
-      <Section
-        level={3}
-        ruled={false}
-        title="Installed versions"
-        description="Review the versions installed on each server."
-        className="mt-9"
-      >
+      <Section level={3} ruled={false} title="Installed versions" className="mt-9">
         {servers.length === 0 ? (
           <EmptyState className="py-4 text-sm">
             No active servers have reported versions yet.

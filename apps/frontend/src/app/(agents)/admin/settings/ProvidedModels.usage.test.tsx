@@ -8,6 +8,7 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import * as api from '@/lib/api/adminOperatorModels';
 
+import { openAbout } from '../aboutTestFixtures';
 import ProvidedModelsSettings from './ProvidedModels';
 import { utcDay } from './providedModelsForm';
 import {
@@ -27,9 +28,6 @@ vi.mock('@/lib/api/adminOperatorModels', async (importOriginal) => ({
   deleteOperatorModelConnection: vi.fn(),
   getOperatorModelUsage: vi.fn(),
 }));
-
-const ESTIMATED =
-  'Estimated: the provider’s answer named no usage, or was cut short before it could, so the request was recorded as an estimate of its input and of the output it had produced.';
 
 function used(overrides: Partial<api.OperatorModelUsageRow> = {}): api.OperatorModelUsageRow {
   return {
@@ -177,7 +175,9 @@ describe('what was used of a connection', () => {
     fireEvent.click(within(usage).getByRole('button', { name: 'Show usage' }));
     const table = await within(usage).findByRole('table', { name: 'Usage' });
     expect(rowTexts(table).map((row) => row[3])).toEqual(['42 2 estimated', '1,200']);
-    expect(within(usage).getByText(ESTIMATED)).toBeVisible();
+    expect(openAbout('Usage')).toHaveTextContent(
+      'A request marked as estimated had an answer that named no usage.',
+    );
   });
 
   it('shows tokens written to the cache beside the ones read from it', async () => {

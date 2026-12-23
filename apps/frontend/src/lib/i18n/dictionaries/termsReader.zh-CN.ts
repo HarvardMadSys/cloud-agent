@@ -7,8 +7,7 @@ export const termsReaderZhCN: Record<keyof typeof termsReaderEn, string> = {
   'terms.textLabel': '服务条款正文',
   'terms.externalIntro': '本部署的服务条款发布在其他网站上。',
   'terms.externalOpen': '打开服务条款',
-  'terms.externalNote':
-    '条款会在新标签页中打开，本页保持不变。本页无法显示该文档，也无法判断你是否读过，请读完后再同意。',
+  'terms.externalNote': '条款会在新标签页中打开。请读完后再同意。',
   'terms.alsoPublished': '在其他网站上查看发布版本',
   'terms.noneConsent': '创建账号仍需同意服务条款。',
   'terms.scrollHint': '请阅读至条款末尾，然后才能同意。',

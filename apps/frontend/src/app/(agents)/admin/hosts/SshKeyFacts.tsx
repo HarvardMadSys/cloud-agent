@@ -103,9 +103,8 @@ function HostKeys({ keys, unreadable }: { keys: ComputeHostKey[]; unreadable: nu
     if (unreadable) return <Unreadable count={unreadable} none />;
     return (
       <p className={sentence}>
-        None. Only a new CloudLab or Chameleon server, which registers its own host key at first
-        boot, can use this key. To use it for Server setup or a machine you already have, add that
-        machine’s host keys with Edit.
+        None. To use this key for Server setup or a machine you already have, add that machine’s
+        host keys with Edit.
       </p>
     );
   }

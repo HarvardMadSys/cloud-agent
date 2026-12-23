@@ -196,7 +196,7 @@ describe('the signed-out home page', () => {
 
     await advance(done - pressed - 170);
     expect(rewrite()).toHaveAttribute('data-state', 'done');
-    expect(rewrite()).toHaveTextContent('Prompt improved. Review it before sending.');
+    expect(rewrite()).toHaveTextContent('Prompt improved.');
     expect(composer()).toHaveTextContent('Objective: pull the duplicated retry logic');
     expect(composer()).toHaveTextContent(
       'Success criteria: tests show the helper gives up after 3 attempts.',

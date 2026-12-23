@@ -1,3 +1,4 @@
+import { About } from '@/components/ui/About';
 import { UrlText } from '@/components/ui/UrlText';
 
 /** Where the guides under `docs/developer` are published. */
@@ -27,30 +28,29 @@ export function LearnMore({ guide, about }: { guide: string; about: string }) {
   );
 }
 
-/** `id` is on the summary alone, so a field described by it is not also described by the link. */
-export function SettingHelp({
-  id,
+/** The (i) beside a setting's label: what the setting does, and its guide. */
+export function SettingAbout({
+  name,
   text,
   guide,
-  about,
-  className,
 }: {
-  id: string;
+  name: string;
   text: string;
   guide?: string;
-  about: string;
-  className: string;
 }) {
   if (!text && !guide) return null;
   return (
-    <p className={className}>
+    <About name={name}>
       {text && (
-        <span id={id}>
+        <p>
           <UrlText>{text}</UrlText>
-        </span>
+        </p>
       )}
-      {text && guide && ' '}
-      {guide && <LearnMore guide={guide} about={about} />}
-    </p>
+      {guide && (
+        <p>
+          <LearnMore guide={guide} about={name} />
+        </p>
+      )}
+    </About>
   );
 }

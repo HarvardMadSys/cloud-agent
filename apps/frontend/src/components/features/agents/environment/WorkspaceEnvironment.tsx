@@ -1,5 +1,6 @@
 'use client';
 
+import { About } from '@/components/ui/About';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { Badge } from '@/components/ui/Badge';
 import type { StatusTone } from '@/components/ui/StatusText';
@@ -337,7 +338,7 @@ export function WorkspaceEnvironment({
             <ErrorText className="text-sm font-medium">
               {t('environment.failedStep', { phase: phase(failed.phase) })}
             </ErrorText>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 className="ui-button ui-button-secondary ui-button-held"
@@ -354,26 +355,27 @@ export function WorkspaceEnvironment({
                 {t('environment.retryPreparation')}
               </button>
               {failed.phase === 'start' ? (
-                <button
-                  type="button"
-                  className="ui-button ui-button-ghost ui-button-held"
-                  aria-disabled={busy || skipArmed}
-                  onClick={() =>
-                    skipArmed ||
-                    void perform(async () => {
-                      await skipWorkspaceStart(jobId);
-                      setSkipArmed(true);
-                    })
-                  }
-                >
-                  {t('environment.skipStart')}
-                </button>
+                <span className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    className="ui-button ui-button-ghost ui-button-held"
+                    aria-disabled={busy || skipArmed}
+                    onClick={() =>
+                      skipArmed ||
+                      void perform(async () => {
+                        await skipWorkspaceStart(jobId);
+                        setSkipArmed(true);
+                      })
+                    }
+                  >
+                    {t('environment.skipStart')}
+                  </button>
+                  <About name={t('environment.skipStart')}>{t('environment.skipHint')}</About>
+                </span>
               ) : null}
             </div>
-            {failed.phase === 'start' ? (
-              <p className="text-xs text-secondary">
-                {t(skipArmed ? 'environment.skipArmed' : 'environment.skipHint')}
-              </p>
+            {skipArmed && failed.phase === 'start' ? (
+              <p className="text-xs text-secondary">{t('environment.skipArmed')}</p>
             ) : null}
           </Callout>
         ) : null}
@@ -527,7 +529,7 @@ export function WorkspaceEnvironment({
           ) : null,
         )}
         {bound.binding_id ? (
-          <div className="space-y-1">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               className="ui-button ui-button-secondary ui-button-held"
@@ -541,7 +543,7 @@ export function WorkspaceEnvironment({
             >
               {t('environment.refreshRuntime')}
             </button>
-            <p className="text-xs text-secondary">{t('environment.runtimeHint')}</p>
+            <About name={t('environment.refreshRuntime')}>{t('environment.runtimeHint')}</About>
           </div>
         ) : null}
       </Disclosure>

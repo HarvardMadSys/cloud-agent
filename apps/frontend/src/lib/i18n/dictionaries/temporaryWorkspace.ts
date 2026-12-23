@@ -1,10 +1,9 @@
 export const temporaryWorkspaceEn = {
   'temporaryWorkspace.name': 'Scratch',
   'temporaryWorkspace.option': 'Scratch',
-  'temporaryWorkspace.optionHint':
-    'Start without a repository. Files stay in this task’s workspace and are not saved to GitHub.',
+  'temporaryWorkspace.optionHint': 'Start without a repository',
   'temporaryWorkspace.deleteNotice':
-    'This task has no repository, so its files are only in its workspace and are deleted with it. Download them first to keep them.',
+    'This task has no repository, so its files are lost unless you download them first.',
   'temporaryWorkspace.connect': 'Connect GitHub to use a repository',
   'temporaryWorkspace.download': 'Download workspace',
   'temporaryWorkspace.downloadShort': 'Download',

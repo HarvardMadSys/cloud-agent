@@ -213,8 +213,9 @@ describe('the Models tab of admin Settings', () => {
 
     fireEvent.click(tab);
     expect(lang(screen.getByRole('heading', { name: '模型', level: 2 }))).toBe('zh-Hans');
-    expect(lang(screen.getByText(/^本部署向所有账号提供的模型/))).toBe('zh-Hans');
     expect(lang(await screen.findByRole('heading', { name: '本部署提供的模型' }))).toBe('zh-Hans');
+    fireEvent.click(screen.getByRole('button', { name: '关于本部署提供的模型' }));
+    expect(lang(screen.getByText(/^有使用权限的账号不需要自己的 key/))).toBe('zh-Hans');
     window.localStorage.clear();
   });
 });

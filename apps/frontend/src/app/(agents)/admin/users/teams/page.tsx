@@ -118,12 +118,7 @@ function AdminTeams() {
 
   return (
     <AdminPage section="users">
-      <PageHeader
-        oneLine
-        title="Users"
-        description="Every team on the platform, who is in it, and what changed."
-        details="Owners and admins manage their teams from Settings."
-      />
+      <PageHeader title="Users" />
       <UsersTabs current="teams" />
 
       <div className={`${FILTER_ROW} gap-x-4`}>

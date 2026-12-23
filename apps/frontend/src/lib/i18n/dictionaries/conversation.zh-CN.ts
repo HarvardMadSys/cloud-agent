@@ -9,7 +9,6 @@ export const conversationZhCN: Record<keyof typeof conversationEn, string> = {
   'conversation.state.stopped': '已停止',
   'conversation.executionHistory': '执行记录（{count}）',
   'conversation.viewingExecution': '正在查看第 {number} 次执行',
-  'conversation.executionHistoryHint': '选择一次历史执行，查看当时的活动记录。',
   'conversation.markdownImage': '图片：{alt}',
   'conversation.markdownImageUntitled': '图片',
   'runState.queued': '排队中',

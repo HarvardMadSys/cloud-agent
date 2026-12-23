@@ -4,6 +4,7 @@
 // system prompt on the wire, and the System Prompt tab says so.
 
 import { useT } from '@/components/providers';
+import { About } from '@/components/ui/About';
 import { Callout } from '@/components/ui/Callout';
 import { DetailSection, EmptyNote, TabPanel, TruncationNote } from './StepDetailParts';
 import { Fact, Facts } from '@/components/ui/Facts';
@@ -56,7 +57,10 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
     return (
       <TabPanel idPrefix={idPrefix} tab="tools">
         <TruncationNote payload={payload} />
-        <DetailSection title={t('stepDetails.toolsReported', { count: harness.tools.length })}>
+        <DetailSection
+          title={t('stepDetails.toolsReported', { count: harness.tools.length })}
+          about={t('stepDetails.toolsNote')}
+        >
           <ToolNames harness={harness} />
         </DetailSection>
         {harness.toolsTruncated ? (
@@ -80,7 +84,6 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
             </Facts>
           </DetailSection>
         ) : null}
-        <p className="text-[12px] text-secondary">{t('stepDetails.toolsNote')}</p>
       </TabPanel>
     );
   }
@@ -88,7 +91,7 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
   return (
     <TabPanel idPrefix={idPrefix} tab="systemPrompt">
       <TruncationNote payload={payload} />
-      <p className="text-secondary">{t('stepDetails.systemPromptNote')}</p>
+      <EmptyNote>{t('stepDetails.noSystemPrompt')}</EmptyNote>
       <Facts look="small">
         <Fact label={t('stepDetails.runtimeVersion')}>
           <Reported value={harness.runtimeVersion} />
@@ -96,11 +99,19 @@ export function HarnessDetails({ step, tab }: { step: TrajectoryStep; tab: Harne
         <Fact label={t('stepDetails.model')}>
           <Reported value={harness.model} />
         </Fact>
-        <Fact label={t('stepDetails.permissionMode')}>
+        <Fact
+          label={
+            <>
+              {t('stepDetails.permissionMode')}{' '}
+              <About name={t('stepDetails.permissionMode')}>
+                {t('stepDetails.permissionNote')}
+              </About>
+            </>
+          }
+        >
           <Reported value={harness.permissionMode} />
         </Fact>
       </Facts>
-      <p className="text-[12px] text-secondary">{t('stepDetails.permissionNote')}</p>
     </TabPanel>
   );
 }

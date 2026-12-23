@@ -138,7 +138,7 @@ export default function RemoveComputeServer({
           <>
             Permanently remove <strong>{name}</strong> from the inventory and delete its{' '}
             {allocation ? 'resource, node and Host records' : 'Host records'}, server settings,
-            observations and activity history. This cannot be undone.
+            observations and activity history.
           </>
         }
         warning="The removed records cannot be recovered."
@@ -161,7 +161,7 @@ export default function RemoveComputeServer({
           the records.
         </p>
         <p className="text-sm text-secondary">
-          Shared credentials, server setup, user conversations and run history remain available.
+          Conversations, run history and shared credentials stay.
         </p>
         <label className={CHECK_ROW}>
           <input
@@ -207,7 +207,7 @@ function removalStatement(allocation: ComputeAllocation): typeof MACHINE_GONE {
 // What the administrator states, and what that may cost.
 const MACHINE_GONE = {
   consequence:
-    'Only for a server whose machine is gone while its provider cannot confirm it, for example because the provider now refuses the account’s credential. Cloud Agent takes your word for it without asking the provider: it cancels the server’s waiting operations and removes its records. Nothing is released at the provider, so delete anything left there yourself.',
+    'Only for a server whose machine is gone while its provider cannot confirm it. Cloud Agent cancels its waiting operations and removes its records without asking the provider. Nothing is released there, so delete what is left yourself.',
   warning: 'Sandboxes kept only on this machine are lost and cannot be recovered.',
   details:
     'Their chats’ queued messages fail. A sandbox with a saved checkpoint continues on another server. Refused while one of this server’s Hosts reported in the last 10 minutes.',
@@ -216,17 +216,17 @@ const MACHINE_GONE = {
 // The provider confirmed nothing, or its answer to the request was lost.
 const MAY_BE_CREATED = {
   consequence:
-    'No machine is on record for this server, but the provider may have created one: its answer to the request can have been lost. Such a machine keeps running, and is billed, until it is deleted at the provider. Cloud Agent does not look for it or delete it. It cancels the server’s waiting operations and removes its records.',
+    'No machine is on record for this server, but the provider may have created one, which runs and is billed until it is deleted there. Cloud Agent does not look for it. It cancels the server’s waiting operations and removes its records.',
   warning: 'A machine, a public IP address or a lease may stay at the provider.',
   details:
-    'Cloud Agent keeps no record of them. Look for a machine created for this server at the provider, and delete it there yourself, with its address and its lease.',
+    'Look for a machine created for this server at the provider, and delete it there yourself, with its address and its lease.',
   confirm: 'I will look for this machine at the provider and delete what I find there.',
 };
 const NEVER_CREATED = {
   consequence:
-    'No machine was created for this server. Cloud Agent may still be freeing what its acquisition set aside at the provider, which normally takes seconds. Use this only when that does not finish, for example because the provider no longer answers. Cloud Agent then stops trying and removes the server’s records.',
+    'No machine was created for this server. Freeing what was set aside at the provider normally takes seconds. Use this only when that does not finish: Cloud Agent stops trying and removes the server’s records.',
   warning: 'A public IP address or a lease may stay allocated at the provider.',
-  details: 'Cloud Agent keeps no record of it. Check the provider, and delete it there yourself.',
+  details: 'Check the provider, and delete it there yourself.',
   confirm: 'I will check the provider for a public IP address or a lease left there.',
 };
 

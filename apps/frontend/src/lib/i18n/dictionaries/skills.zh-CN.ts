@@ -2,7 +2,6 @@ import type { skillsEn } from './skills';
 
 export const skillsZhCN: Record<keyof typeof skillsEn, string> = {
   'skills.title': 'Skills',
-  'skills.forThisConversation': '用于这个任务',
   'skills.dismiss': '关闭 Skills 弹窗',
   'skills.manage': '管理 Skills',
   'skills.cancel': '取消',

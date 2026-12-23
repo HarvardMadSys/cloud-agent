@@ -94,7 +94,7 @@ function TabPreviews({
   onSelectTab,
 }: PreviewProps) {
   const t = useT();
-  const resultText = step.result ? stripAnsi(resultEmptyText(step, t)).text : '';
+  const resultText = step.result ? stripAnsi(resultEmptyText(step, t)) : '';
   // A command's result is read from its end, where it says how the command went.
   const command = stepReading(step)?.kind === 'command' && step.result?.text.trim();
   const tail = command ? withoutExitLine(resultText, step.result?.isError) : '';
@@ -245,7 +245,7 @@ export function ToolSummaryTab({
       ) : null}
       {step.ambiguity === 'duplicate_result' ? (
         <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">
-          {t('stepDetails.duplicateResultKept')}
+          {t('stepDetails.duplicateResult')}
         </p>
       ) : null}
 

@@ -79,12 +79,12 @@ describe('how the avatar is generated', () => {
     );
 
     const guide = screen.getByText('How your avatar is generated').closest('details')!;
-    const generation = within(guide).getByText(/Pokémon avatar is assembled/);
+    const generation = within(guide).getByText(/companion is drawn from layered shapes/);
     expect(generation).toHaveTextContent(
-      'On New task, its habitat and work badges come from English keywords',
+      'On New task, its habitat and badges come from English keywords',
     );
     expect(generation).toHaveTextContent(
-      'On this page, your companion keeps its default habitat, with no badges.',
+      'On this page it keeps its default habitat, with no badges.',
     );
     for (const later of ['Habitat palette', 'Work orbit', 'Work area colors and badges']) {
       expect(
@@ -103,9 +103,7 @@ describe('how the avatar is generated', () => {
 
     const summary = screen.getByText('How your avatar is generated');
     const guide = summary.closest('details')!;
-    const generation = within(guide).getByText(
-      /Pokémon avatar is assembled from layered illustrated shapes/,
-    );
+    const generation = within(guide).getByText(/companion is drawn from layered shapes/);
     expect(summary.tagName).toBe('SUMMARY');
     expect(guide).not.toHaveAttribute('open');
     expect(generation).not.toBeVisible();
@@ -117,33 +115,29 @@ describe('how the avatar is generated', () => {
       'English keywords in up to your 50 most recent eligible requests across projects.',
     );
     expect(within(guide).getByText(/uploaded profile image is your avatar/)).toHaveTextContent(
-      'When you have no uploaded image, your Pokémon companion is used instead.',
+      'Without one, your Pokémon companion is used.',
     );
     expect(within(guide).getByText('Your Pokémon companion')).toBeVisible();
     expect(
       within(guide).getByText(
-        /Pikachu, Bulbasaur, Charmander, Squirtle, Eevee, Gengar, or Jigglypuff/,
+        /Pikachu, Bulbasaur, Charmander, Squirtle, Eevee, Gengar and Jigglypuff/,
       ),
-    ).toHaveTextContent(
-      'Silhouette, ears, tail, and face are layered together; familiar Pokémon colors stay the same.',
-    );
+    ).toHaveTextContent('Your account always gets the same one of');
     expect(within(guide).getByText('Habitat palette')).toBeVisible();
-    expect(within(guide).getByText(/backdrop, halo, and platform take their colors/)).toBeVisible();
+    expect(within(guide).getByText(/backdrop, halo and platform take the colors/)).toBeVisible();
     expect(within(guide).getByText('Work orbit')).toBeVisible();
-    expect(within(guide).getByText(/The largest badge at the top right/)).toHaveTextContent(
-      'They describe topics, not skill levels or achievements.',
+    expect(within(guide).getByText(/The largest badge, at the top right/)).toHaveTextContent(
+      'They show topics, not skill levels.',
     );
-    expect(within(guide).getByText(/The largest badge at the top right/)).toHaveTextContent(
-      'the left badge shows the second. Smaller badges below show the rest of your recent mix.',
+    expect(within(guide).getByText(/The largest badge, at the top right/)).toHaveTextContent(
+      'the left badge the second. Smaller badges below are the rest.',
     );
     expect(
-      within(guide).getByText(/account-specific default habitat with decorative details/),
+      within(guide).getByText(/decorative details take the place of the badges/),
     ).toBeVisible();
     expect(
-      within(guide).getByText(/worked out from your latest requests each time you open New task/),
-    ).toHaveTextContent(
-      'Nothing is stored, and memory settings do not affect them; your companion, pose, and expression never change.',
-    );
+      within(guide).getByText(/worked out again each time you open New task/),
+    ).toHaveTextContent('Nothing is stored, and memory settings do not affect them.');
 
     const legend = within(guide).getByRole('list');
     expect(

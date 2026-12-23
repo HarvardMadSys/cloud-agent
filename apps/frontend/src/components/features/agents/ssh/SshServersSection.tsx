@@ -220,8 +220,8 @@ export function SshServersSection() {
   return (
     <SettingsPage
       title={t('settings.ssh')}
-      description={t('ssh.description')}
       headingRef={heading}
+      about={t('ssh.risk')}
       action={
         <button
           ref={addButton}
@@ -235,7 +235,7 @@ export function SshServersSection() {
       }
     >
       <div ref={section} role="region" aria-label={t('settings.ssh')}>
-        <SettingsSection description={t('ssh.risk')}>
+        <SettingsSection>
           <Messages
             notice={notice}
             error={error}

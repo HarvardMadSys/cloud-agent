@@ -199,11 +199,7 @@ describe('Settings → Compute', () => {
       name: 'Configure automatically',
     });
     await waitFor(() => expect(configure).toBeEnabled());
-    expect(
-      within(setup).getByText(
-        'Add an SSH key for this node below. Every server then signs in with it too.',
-      ),
-    ).toBeInTheDocument();
+    expect(within(setup).getByText('A new key, added below')).toBeInTheDocument();
     for (const [label, value] of [
       ['SSH username', 'ops'],
       ['SSH private key', 'private-key-input'],

@@ -176,7 +176,6 @@ export function AdminSessionOutage() {
     <div lang="en" className="admin-canvas flex min-h-screen min-w-0 flex-col">
       <section className={ADMIN_COLUMN}>
         <PageHeader
-          oneLine
           title={section?.label ?? 'Admin console'}
           description="This page opens once the Agent service confirms your admin access."
         />

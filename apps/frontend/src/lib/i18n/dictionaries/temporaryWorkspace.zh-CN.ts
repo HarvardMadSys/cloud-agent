@@ -3,10 +3,8 @@ import type { temporaryWorkspaceEn } from './temporaryWorkspace';
 export const temporaryWorkspaceZhCN: Record<keyof typeof temporaryWorkspaceEn, string> = {
   'temporaryWorkspace.name': '空白项目',
   'temporaryWorkspace.option': '空白项目',
-  'temporaryWorkspace.optionHint':
-    '不关联仓库，直接开始任务。文件保存在这个任务的工作区，不会同步到 GitHub。',
-  'temporaryWorkspace.deleteNotice':
-    '这个任务没有关联仓库，文件只保存在它的工作区，会随任务一起删除。如需保留，请先下载。',
+  'temporaryWorkspace.optionHint': '不使用仓库',
+  'temporaryWorkspace.deleteNotice': '这个任务没有关联仓库，如不先下载，它的文件会丢失。',
   'temporaryWorkspace.connect': '连接 GitHub 以使用仓库',
   'temporaryWorkspace.download': '下载工作区',
   'temporaryWorkspace.downloadShort': '下载',

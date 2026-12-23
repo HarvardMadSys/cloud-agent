@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -94,7 +94,10 @@ describe('LedgerUsage', () => {
     expect(
       screen.getByTitle('1,200 input tokens, cache reads and cache writes included.'),
     ).toHaveTextContent('1.2K input tokens');
-    expect(screen.getByText('Reported by agent.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Run usage' }));
+    expect(screen.getByRole('dialog', { name: 'About Run usage' })).toHaveTextContent(
+      /^Reported by the agent\./,
+    );
     expect(screen.queryByText(/this deployment provides/)).not.toBeInTheDocument();
     expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
     // Agents count no model calls: none is claimed.
@@ -319,11 +322,10 @@ describe('LedgerUsage with the owner change stream', () => {
   });
 });
 
-it('says a turn on a provided model ran on the deployment’s key, not the owner’s provider', async () => {
+it('says a turn on a provided model ran on one the deployment provides', async () => {
   vi.mocked(getAgentJobUsage).mockResolvedValue({ ...usage(1200, 80), source: 'provided' });
   await mount();
   expect(screen.getByText(/a model this deployment provides/)).toBeInTheDocument();
-  expect(screen.getByText(/on the deployment’s own key/)).toBeInTheDocument();
   expect(screen.getByLabelText('Usage')).not.toHaveTextContent('$');
 });
 
@@ -345,10 +347,8 @@ it('reads the turn’s usage line in the reader’s language, counts where Chine
     expect(screen.getByTitle('输入 1,200 Token，包含缓存读取和缓存写入。')).toHaveTextContent(
       '输入 1.2K Token',
     );
-    expect(screen.getByText('由 Agent 上报。')).toHaveAttribute(
-      'title',
-      expect.stringContaining('Codex 子智能体'),
-    );
+    fireEvent.click(screen.getByRole('button', { name: '关于本次运行用量' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(/^由 agent 上报。/);
   } finally {
     localStorage.clear();
   }

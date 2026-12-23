@@ -58,12 +58,7 @@ export default function AdminOverviewPage() {
 
   return (
     <AdminPage section="overview">
-      <PageHeader
-        oneLine
-        title="Overview"
-        description="Applications waiting, failed turns, servers, token use, security checks and recent sensitive actions."
-        details="Each is linked to the page where you act on it."
-      />
+      <PageHeader title="Overview" />
       <Outlined
         name="admin:overview"
         loading={!drawn}

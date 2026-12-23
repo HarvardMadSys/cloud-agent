@@ -38,7 +38,6 @@ export function SkillSelectionFrame({
   return (
     <DialogFrame
       title={t('skills.title')}
-      description={t('skills.forThisConversation')}
       onClose={onClose}
       closeLabel={t('skills.dismiss')}
       initialFocus="input, textarea"

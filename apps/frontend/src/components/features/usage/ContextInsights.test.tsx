@@ -151,19 +151,21 @@ describe('ContextInsights', () => {
     expect(
       screen.getByText('Runs in deleted tasks, counted in the usage above but not listed: 4.'),
     ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        /^Everything since Jan 2, 2023, the first UTC day with a run or container\./,
-      ),
-    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'About Context insights' }));
+    expect(screen.getByRole('dialog', { name: 'About Context insights' })).toHaveTextContent(
+      'The range chosen in History applies here too.',
+    );
   });
 
   it('says the cache hit comes from what the agents reported, and claims no cost', async () => {
     show();
-    const note = await screen.findByText(/^Sizes are the input tokens of single model requests/);
+    await screen.findByRole('link', { name: 'Untitled task' });
+    fireEvent.click(screen.getByRole('button', { name: 'About Context insights' }));
+    const note = screen.getByRole('dialog', { name: 'About Context insights' });
     expect(note).toHaveTextContent(
-      'Cache hit is the share of the input tokens the agents reported that was read from cache',
+      'Sizes are the input tokens of one model request, as its agent reported them.',
     );
+    expect(note).toHaveTextContent('Cache hit is the share of input tokens read from cache.');
     expect(note).not.toHaveTextContent(/cost|gateway/i);
   });
 
@@ -364,8 +366,10 @@ describe('ContextInsights', () => {
     show();
     expect(await screen.findByRole('heading', { name: '上下文洞察' })).toBeInTheDocument();
     expect(await screen.findByText('窗口 272K')).toBeInTheDocument();
-    const note = screen.getByText(/^大小指单次模型请求的输入 token/);
-    expect(note).toHaveTextContent('缓存命中是各 Agent 报告的输入 token 中读自缓存的比例');
+    fireEvent.click(screen.getByRole('button', { name: '关于上下文洞察' }));
+    const note = screen.getByRole('dialog', { name: '关于上下文洞察' });
+    expect(note).toHaveTextContent('大小指单次模型请求的输入 token');
+    expect(note).toHaveTextContent('缓存命中是输入 token 中读自缓存的比例');
     expect(note).not.toHaveTextContent(/费用|Gateway/);
   });
 });

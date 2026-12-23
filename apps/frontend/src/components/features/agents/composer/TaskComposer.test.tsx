@@ -260,8 +260,7 @@ function repositoryOptions(dialog: HTMLElement) {
 }
 
 const TEMPORARY_OPTION = 'Scratch';
-const TEMPORARY_HINT =
-  'Start without a repository. Files stay in this task’s workspace and are not saved to GitHub.';
+const TEMPORARY_HINT = 'Start without a repository';
 const DELETE_WARNING = /Download them (first|before)/;
 
 // Nobody connected, and a deployment App to connect to.
@@ -631,7 +630,7 @@ describe('TaskComposer source-control onboarding', () => {
     expect(listEnvironments).not.toHaveBeenCalled();
   });
 
-  it('says what a temporary workspace keeps on its choice, and adds no line for it', async () => {
+  it('says what a temporary workspace is on its choice, and adds no line for it', async () => {
     render(<TaskComposer />);
     fireEvent.click(await repositoryButton());
     const dialog = await screen.findByRole('dialog', { name: 'Project' });
@@ -699,10 +698,9 @@ describe('TaskComposer source-control onboarding', () => {
 
     expect(
       await screen.findByText(
-        'Describe a task. The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',
+        'The agent works on a copy of your repository in an isolated sandbox, and opens a pull request when you ask.',
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/does the work in its own sandbox/)).not.toBeInTheDocument();
   });
 
   it('asks nothing itself: the answer is the app’s', async () => {
@@ -725,7 +723,9 @@ describe('TaskComposer source-control onboarding', () => {
     expect(
       await screen.findByText('Give the GitHub App access to a repository'),
     ).toBeInTheDocument();
-    expect(screen.getByText(/GitHub is connected/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^Choose which repositories the agent may work on/),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: 'Connect GitHub to use a repository' }),
     ).not.toBeInTheDocument();
@@ -863,7 +863,7 @@ describe('TaskComposer source-control onboarding', () => {
     expect(
       within(dialog).queryByRole('button', { name: /GitHub|Refresh|Create/ }),
     ).not.toBeInTheDocument();
-    expect(dialog).not.toHaveTextContent('No repositories yet.');
+    expect(dialog).not.toHaveTextContent('A repository appears here once');
   });
 
   // Issue #47: the App failed to load and the service is retrying. A temporary workspace waits too:
@@ -880,7 +880,7 @@ describe('TaskComposer source-control onboarding', () => {
     render(<TaskComposer />);
 
     expect(await screen.findByText('GitHub is temporarily unavailable')).toBeInTheDocument();
-    expect(screen.getByText(/come back on its own/)).toBeInTheDocument();
+    expect(screen.getByText('Try again in a minute.')).toBeInTheDocument();
     expect(screen.queryByText('GitHub setup is not available yet')).not.toBeInTheDocument();
     expect(screen.queryByText(/Contact your administrator/)).not.toBeInTheDocument();
     expect(

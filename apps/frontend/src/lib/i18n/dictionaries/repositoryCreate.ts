@@ -1,15 +1,10 @@
 export const repositoryCreateEn = {
   'repositoryCreate.title': 'Create repository',
-  'repositoryCreate.description':
-    'Create a repository in your personal GitHub account before starting a task.',
   'repositoryCreate.name': 'Repository name',
   'repositoryCreate.repositoryDescription': 'Description (optional)',
   'repositoryCreate.visibility': 'Visibility',
   'repositoryCreate.private': 'Private',
-  'repositoryCreate.privateDescription': 'Only you and people you grant access can see it.',
   'repositoryCreate.public': 'Public',
-  'repositoryCreate.publicDescription': 'Anyone on the internet can see it.',
-  'repositoryCreate.readme': 'A README is included so the repository is ready for your first task.',
   'repositoryCreate.cancel': 'Cancel',
   'repositoryCreate.close': 'Close repository dialog',
   'repositoryCreate.creating': 'Creating…',

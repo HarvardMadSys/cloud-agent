@@ -48,33 +48,6 @@ type SavedAutomaticSetup = {
   parameters: AutomaticSetupParameters;
 };
 
-function AutomaticSetupIntro({
-  hasConnections,
-  canAddKey,
-}: {
-  hasConnections: boolean;
-  canAddKey: boolean;
-}) {
-  return (
-    <>
-      <p className="text-sm leading-6 text-secondary">
-        Servers connect to this node: the one that serves this site and runs its control plane.
-        Choose the SSH account setup signs in to it with and confirm the sandbox network. Cloud
-        Agent uses its deployed release, creates the Host environment and dedicated tunnel
-        credentials, and configures the connections automatically.
-      </p>
-      {!hasConnections && canAddKey && (
-        <p className="text-sm leading-6 text-secondary">
-          Add an SSH key for this node below. Every server then signs in with it too.
-        </p>
-      )}
-      <p className="text-sm leading-6 text-secondary">
-        The account needs passwordless sudo. Owners provide their own inference connections.
-      </p>
-    </>
-  );
-}
-
 function automaticSetupStorageKey() {
   return `cloud-agent:automatic-server-setup:${config.apiBase}:${window.location.pathname}`;
 }
@@ -484,8 +457,6 @@ function AutomaticComputeSetup({
         void submit();
       }}
     >
-      <AutomaticSetupIntro hasConnections={oneKey !== undefined} canAddKey={Boolean(sshProvider)} />
-      {!status && !error && <LoadingLine>Checking automatic setup availability…</LoadingLine>}
       {status && !status.available && (
         <div role="alert" className={`space-y-2 ${WARNING_TEXT}`}>
           <p>Automatic setup is unavailable for this control-plane deployment.</p>
@@ -511,7 +482,7 @@ function AutomaticComputeSetup({
           <FormField
             layout="setting"
             label="Server setup capacity"
-            hint="Two setups support one server plus a spare for replacement."
+            hint="2 allows a server and a spare."
           >
             <input
               className={inputClass}
@@ -526,7 +497,7 @@ function AutomaticComputeSetup({
           <FormField
             layout="setting"
             label="Sandbox network pool"
-            hint="Choose a range that does not overlap your host or site networks."
+            hint="Must not overlap your host or site networks."
           >
             <input
               className={inputClass}
@@ -548,7 +519,7 @@ function AutomaticComputeSetup({
           <FormField
             layout="setting"
             label="Protected infrastructure networks"
-            hint="Include infrastructure networks that sandboxes must not reach."
+            hint="Sandboxes cannot reach these."
           >
             <textarea
               className={inputClass}
@@ -561,6 +532,8 @@ function AutomaticComputeSetup({
           </FormField>
         </div>
       </fieldset>
+      {/* Under the fields, which it must not push down and then let up again. */}
+      {!status && !error && <LoadingLine>Checking automatic setup availability…</LoadingLine>}
       <Notice error className="my-3">
         {error}
       </Notice>
@@ -581,7 +554,6 @@ function AutomaticComputeSetup({
           >
             Start new setup
           </button>
-          <p>Any unfinished setup remains encrypted and unavailable for servers.</p>
         </div>
       )}
       <div className="flex justify-end border-t border-border pt-4">
@@ -647,10 +619,6 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
         void submit();
       }}
     >
-      <p className="text-sm leading-6 text-secondary">
-        Register the reviewed release and the credentials used to install an isolated Host. Secrets
-        are encrypted before storage and are never returned by the API.
-      </p>
       <div>
         <FormField layout="setting" label="Profile ID">
           <input
@@ -698,7 +666,11 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
             onChange={(event) => setBundle(event.target.files?.[0] ?? null)}
           />
         </FormField>
-        <FormField layout="setting" label="Host environment">
+        <FormField
+          layout="setting"
+          label="Host environment"
+          about="Its secrets, and the tunnel credentials below, are encrypted before they are stored and are never shown again."
+        >
           <textarea
             className={inputClass}
             rows={14}

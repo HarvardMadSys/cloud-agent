@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { Section } from './Section';
@@ -23,6 +23,20 @@ describe('a section', () => {
     const region = screen.getByRole('region', { name: 'SSH keys' });
     expect(within(region).getByRole('heading', { level: 2 })).toHaveAttribute('id', 'keys');
     expect(region).toHaveTextContent(/^SSH keysAdd keyUsed to sign in\.None yet\.$/);
+  });
+
+  it('opens what its figures leave out from an (i) that is no part of its name', () => {
+    render(
+      <Section title="Token use" about="Codex subagent work is not counted.">
+        <p>12 K</p>
+      </Section>,
+    );
+    const region = screen.getByRole('region', { name: 'Token use' });
+    expect(region).toHaveTextContent(/^Token use12 K$/);
+    fireEvent.click(within(region).getByRole('button', { name: 'About Token use' }));
+    expect(screen.getByRole('dialog', { name: 'About Token use' })).toHaveTextContent(
+      /^Codex subagent work is not counted\.$/,
+    );
   });
 
   it('takes its own name over its heading, one level down in a panel', () => {

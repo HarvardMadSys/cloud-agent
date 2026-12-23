@@ -102,10 +102,7 @@ function HaveAccount() {
 function ProviderOnlySignup({ provider }: { provider: SignInProvider }) {
   const t = useT();
   return (
-    <AuthFormFrame
-      title={t('account.signup')}
-      description={t('providerSignIn.signupDescription', { name: provider.name })}
-    >
+    <AuthFormFrame title={t('account.signup')}>
       <ProviderSignInChoice provider={provider} alone />
       <HaveAccount />
     </AuthFormFrame>
@@ -453,7 +450,6 @@ function ActiveSignupForm({
 
 export function SignupPage() {
   const t = useT();
-  const { branding } = useSiteConfig();
   const { options, loading } = useAuthOptionsState();
   const [method, setMethod] = useState<SignupMethod>('email');
   const [done, setDone] = useState<SignupMethod | null>(null);
@@ -481,7 +477,6 @@ export function SignupPage() {
   return (
     <AuthFormFrame
       title={t(titleKey)}
-      description={done ? undefined : t('signup.description', { app_name: branding.appName })}
       longForm={!done}
       steps={
         <SignupSteps

@@ -181,8 +181,7 @@ export function FleetSummary({
       </StatStrip>
       {(mixed || others > 0) && (
         <p className={`${FINE_PRINT} ${others > 0 ? '' : 'invisible'}`}>
-          These figures count running sandboxes only; the list below also shows {others}{' '}
-          {others === 1 ? 'sandbox that is' : 'sandboxes that are'} not running.
+          Running sandboxes only; the list also shows {others} not running.
         </p>
       )}
     </div>

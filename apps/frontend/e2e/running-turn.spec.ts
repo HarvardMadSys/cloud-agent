@@ -63,9 +63,7 @@ test.describe('in an 884px window', () => {
     await expect(page.getByText('In progress', { exact: true })).toHaveCount(0);
     // Open, it says where the result will be.
     await chooseLevel(page, 'Detailed');
-    await expect(evidence(page, TITLE)).toContainText(
-      'Still running. The result appears here when the call ends.',
-    );
+    await expect(evidence(page, TITLE)).toContainText('Still running.');
   });
 });
 

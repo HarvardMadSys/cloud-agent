@@ -2,15 +2,11 @@ import type { newTaskEn } from './newTask';
 
 export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
   'composer.heading': '我们来做点什么？',
-  'composer.subheading': '说说看。Agent 在它自己的沙箱里完成工作。',
-  'composer.subheadingFirstVisit':
-    '描述一个任务。Agent 在隔离沙箱里改你仓库的副本，你让它开 PR 时再开。',
-  'composer.subheadingTemporary': '描述一个任务。Agent 在一个从空目录开始的隔离沙箱里工作。',
+  'composer.subheadingFirstVisit': 'agent 在隔离沙箱里修改你仓库的副本，你让它开 PR 时再开。',
   'composer.placeholder': '描述一个任务',
   'composer.repository': '项目',
   'composer.repositoryPlaceholder': '选择项目',
   'composer.repositorySearch': '搜索仓库…',
-  'composer.repositoryEmpty': '还没有可用的仓库。',
   'composer.repositoryNoMatch': '没有匹配“{query}”的仓库。',
   'composer.repositoryMissing': '给 GitHub App 授权某个仓库之后，它才会出现在这里。',
   'composer.repositoryCreate': '在 GitHub 上创建',
@@ -36,9 +32,8 @@ export const newTaskZhCN: Record<keyof typeof newTaskEn, string> = {
 
   'connect.titleTemporarilyUnavailable': 'GitHub 暂时不可用',
   'connect.titleRepositories': '给 GitHub App 授权仓库',
-  'connect.bodyRepositories':
-    'GitHub 已连接。选择 Agent 可以工作的仓库，个人仓库和组织仓库都可以。',
+  'connect.bodyRepositories': '选择 agent 可以工作的仓库，个人仓库和组织仓库都可以。',
   'connect.actionRepositories': '配置仓库权限',
   'connect.leaving': '正在打开 GitHub…',
-  'connect.bodyTemporarilyUnavailable': '仓库访问会自动恢复，请稍后再试。',
+  'connect.bodyTemporarilyUnavailable': '请稍后再试。',
 };

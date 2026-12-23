@@ -246,11 +246,8 @@ test.describe('at 1,084px', () => {
     expect((await retry.boundingBox())!.y).toBeGreaterThan(above.y + above.height);
   });
 
-  test("a page's description keeps to one line, and its (i) opens the rest", async ({ page }) => {
+  test("a page's (i) opens what its figures cover", async ({ page }) => {
     await page.goto('/admin/usage');
-    const line = page.getByText('Review the token usage agents reported', { exact: false });
-    await expect(line).toBeVisible();
-    expect((await line.boundingBox())!.height).toBeLessThanOrEqual(22);
     await page.getByRole('button', { name: 'About Usage' }).click();
     await expect(page.getByRole('dialog', { name: 'About Usage' })).toContainText(
       'Only calls an agent can tie to a turn are counted',
@@ -346,11 +343,10 @@ test.describe('on a phone', () => {
     await expect(sections(page)).toBeHidden();
   });
 
-  test('a description longer than the screen is cut, and the page does not scroll sideways', async ({
+  test('a title and its information button fit, and the page does not scroll sideways', async ({
     page,
   }) => {
     for (const [path, name] of [
-      ['/admin/sandboxes', 'Sandboxes'],
       ['/admin/measurements', 'Measurements'],
       ['/admin/database', 'Database'],
     ]) {

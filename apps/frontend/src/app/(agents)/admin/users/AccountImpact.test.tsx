@@ -133,11 +133,12 @@ describe('the soft delete is called Close account', () => {
     expect(zh('adminAccounts.action.delete')).toBe('关闭账号');
     expect(zh('adminAccounts.action.resume')).toBe('重新开启账号');
   });
-  it('explains that closing keeps the data and that erasing is what deletes it', () => {
+  it('explains that closing keeps the data and that a reopened account needs a new approval', () => {
     render(<ActionEditor account={base} onDone={vi.fn()} onCancel={vi.fn()} />);
     chooseOption(screen.getByRole('combobox', { name: 'Action' }), 'Close account');
-    expect(screen.getByText(/Its data is kept and it can be reopened/)).toBeVisible();
-    expect(screen.getByText(/Erasing it after closing deletes its data for good/)).toBeVisible();
+    expect(
+      screen.getByText(/Its data is kept, and once reopened it needs a new approval/),
+    ).toBeVisible();
   });
 });
 

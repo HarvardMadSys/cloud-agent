@@ -88,12 +88,7 @@ export function SandboxAsleepNote({
         >
           {/* The mark the task list gives a stopped task. */}
           <span className="h-1.5 w-1.5 shrink-0 -translate-y-px rounded-full ring-[1.5px] ring-inset ring-border-strong" />
-          <span data-note-wide="" className="truncate">
-            {t('composer.sandboxAsleep')}
-          </span>
-          <span data-note-narrow="" className="truncate">
-            {t('composer.sandboxAsleepShort')}
-          </span>
+          <span className="truncate">{t('composer.sandboxAsleep')}</span>
         </p>
       ) : null}
     </>

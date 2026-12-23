@@ -155,7 +155,6 @@ function Carried({ composition, ...table }: ComponentProps<typeof PartsTable>) {
         summaryClassName="text-secondary"
       >
         <ProviderInput request={composition.request} />
-        <Note>{t('contextRequest.reconstructed.note')}</Note>
         {rebuilt.entries_omitted > 0 ? (
           <Note>{t('contextRequest.native.omitted', { count: rebuilt.entries_omitted })}</Note>
         ) : null}
@@ -179,6 +178,7 @@ function browserNotes(composition: RequestCompositionApi | null, t: Translator):
   const notes: CardNote[] = [{ term: 'DNA', text: t('dashboard.browser.dnaTip') }];
   if (!composition) return notes;
   const { prefix, reconstructed } = composition;
+  notes.push({ text: t('contextRequest.reconstructed.note') });
   const both = `${t('dashboard.cat.system_prompt')}, ${t('dashboard.cat.tool_schemas')}`;
   notes.push({
     term: both,

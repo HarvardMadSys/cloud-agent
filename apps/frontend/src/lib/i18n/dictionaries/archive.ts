@@ -2,21 +2,16 @@ export const archiveEn = {
   'sessionArchive.badge': 'Archived',
   'sessionArchive.back': 'Archived tasks',
   'sessionArchive.title': 'This task is archived',
-  'sessionArchive.body':
-    'You can read the messages and browse files. Unarchive to continue working.',
-  'sessionArchive.running':
-    'This run is still active. Archiving does not stop it. Unarchive to send another message.',
-  'sessionArchive.contextLost':
-    'You can unarchive and review this task, but it can’t take more messages. Continue its work in a new task.',
+  'sessionArchive.body': 'Unarchive it to send another message.',
+  'sessionArchive.running': 'This run is still active: archiving does not stop it.',
+  'sessionArchive.contextLost': 'It can’t take more messages; continue its work in a new task.',
   'sessionArchive.restore': 'Unarchive',
   'sessionArchive.continue': 'Unarchive and continue',
   'sessionArchive.restoring': 'Unarchiving…',
   'sessionArchive.restoreFailed': 'Could not unarchive this task.',
-  'sessionArchive.terminal':
-    'Unarchive this task to use its terminal. Git and files remain available for viewing.',
+  'sessionArchive.terminal': 'Unarchive this task to use its terminal.',
 
   'archive.title': 'Archived tasks',
-  'archive.subtitle': 'Revisit past work or organize tasks you no longer need.',
   'archive.search': 'Search archived tasks',
   'archive.statusFilter': 'Filter by status',
   'archive.projectFilter': 'Filter by project',
@@ -74,9 +69,7 @@ export const archiveEn = {
   'archive.loadFailed': 'Could not load archived tasks.',
   'archive.refreshFailed': 'Could not refresh the archive. Displayed counts may be out of date.',
   'archive.noResults': 'No matching tasks',
-  'archive.noResultsHint': 'Try a different keyword or adjust your project and status filters.',
   'archive.empty': 'No archived tasks yet',
-  'archive.emptyHint': 'Tasks you archive will appear here, ready to revisit.',
   'archive.groupEmpty': 'No archived tasks remain in this project.',
   'archive.clearFilters': 'Clear filters',
   'archive.showing': 'Showing {count} of {total} tasks',

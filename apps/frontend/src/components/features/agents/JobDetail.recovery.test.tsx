@@ -52,7 +52,7 @@ function stoppedRun(overrides: Partial<AgentJob> = {}): AgentJob {
   });
 }
 
-const card = () => screen.getByText('Run stopped').parentElement!;
+const card = () => screen.getByText('Run stopped').parentElement!.parentElement!;
 const box = () => screen.getByRole('textbox', { name: 'Add a follow-up' });
 
 beforeEach(() => {
@@ -69,11 +69,10 @@ afterEach(() => {
 describe('the card of a stopped run', () => {
   it('says Changes is the whole workspace, and offers Resume, Retry and a fork', async () => {
     render(<JobDetail userId="alice" job={stoppedRun()} />);
-    expect(
-      within(card()).getByText(
-        'View changes shows every change in this task’s workspace, not only this run’s.',
-      ),
-    ).toBeInTheDocument();
+    fireEvent.click(within(card()).getByRole('button', { name: 'About Run stopped' }));
+    expect(screen.getByRole('dialog', { name: 'About Run stopped' })).toHaveTextContent(
+      'View changes shows every change in this task’s workspace, not only this run’s.',
+    );
     const resume = within(card()).getByRole('button', { name: 'Resume' });
     await waitFor(() => expect(resume).not.toHaveAttribute('aria-disabled'));
     expect(within(card()).getByRole('button', { name: 'Retry' })).not.toHaveAttribute(

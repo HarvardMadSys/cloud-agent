@@ -331,9 +331,11 @@ describe('CommandExecutions', () => {
     expect(
       within(section).getByText('Covering the newest 500 of 900 recorded executions.'),
     ).toBeInTheDocument();
-    expect(within(section).getByText(/Runs copied: 2\./)).toBeInTheDocument();
     expect(
-      within(section).getByText(/Command format not recognized for: goose/),
+      within(section).getByText('Runs copied from the original task are not counted: 2.'),
+    ).toBeInTheDocument();
+    expect(
+      within(section).getByText(/command format is not recognized: goose/),
     ).toBeInTheDocument();
   });
 

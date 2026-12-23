@@ -25,7 +25,6 @@ import { ReadNotice } from '../ReadNotice';
 import { useAgainAfterChange } from '../adminKept';
 import { adminUserHref } from '../adminLinks';
 import { adminTokens } from '../reads/settings';
-import { FINE_PRINT } from '../console';
 import { ago, accessDenied, dateTime } from '../shared';
 import {
   AdminTokenSecretDialog,
@@ -33,7 +32,6 @@ import {
   RevokeAdminTokenDialog,
 } from './AdminTokenDialogs';
 import { day, scopeLabel, stateBadge, stateNote } from './adminTokenText';
-import { LearnMore } from './SettingHelp';
 import { useVisited } from './useVisited';
 
 /** Where settings search sends its reader: the section's heading. */
@@ -223,11 +221,6 @@ export default function AdminTokensSettings({
           Create token
         </button>
       </div>
-      <p className={`mt-1 ${FINE_PRINT}`}>
-        A token stops working when it expires, when it is revoked, when its owner is no longer an
-        administrator, or when the deployment’s session secret is rotated.{' '}
-        <LearnMore guide="local-accounts.md#admin-tokens" about="admin tokens" />
-      </p>
       <ReadNotice
         error={error}
         stale={list !== null}

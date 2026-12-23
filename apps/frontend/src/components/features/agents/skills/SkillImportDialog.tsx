@@ -1,6 +1,7 @@
 'use client';
 
 import { TabStrip } from '@/components/ui/TabStrip';
+import { About } from '@/components/ui/About';
 import { FormField } from '@/components/ui/FormField';
 import { formatFileSize } from '@/lib/metricFormat';
 
@@ -129,11 +130,6 @@ export function SkillImportDialog({
   return (
     <SkillDialog
       title={preview ? 'Review skill' : 'Import skill'}
-      description={
-        preview
-          ? 'Review the instructions before adding this skill.'
-          : 'Add instructions from GitHub or a SKILL.md file.'
-      }
       busy={busy}
       onClose={onClose}
       footer={
@@ -195,7 +191,13 @@ export function SkillImportDialog({
             </a>
           ) : null}
           <div className="mt-5 flex justify-between text-xs text-secondary">
-            <span>SKILL.md</span>
+            <span className="inline-flex items-center gap-1">
+              SKILL.md
+              <About name="SKILL.md">
+                Only the instructions in this file are imported. Files and scripts it refers to are
+                not included.
+              </About>
+            </span>
             {preview.source_revision ? (
               <span>Revision {preview.source_revision.slice(0, 7)}</span>
             ) : null}
@@ -203,9 +205,6 @@ export function SkillImportDialog({
           <CodeBox label="SKILL.md" className="mt-2">
             {preview.instructions}
           </CodeBox>
-          <p className="mt-3 text-xs text-secondary">
-            Imports the instructions in SKILL.md. Referenced files and scripts are not included.
-          </p>
           <SkillDefault checked={defaultEnabled} onChange={setDefaultEnabled} disabled={busy} />
         </>
       ) : (
@@ -225,7 +224,7 @@ export function SkillImportDialog({
           {mode === 'github' ? (
             <FormField
               label="GitHub URL"
-              hint="Link to a skill folder or SKILL.md. Private repositories need access through your connected GitHub account."
+              hint="A skill folder or its SKILL.md. A private repository is read with your connected GitHub account."
             >
               <input
                 type="url"
@@ -241,8 +240,8 @@ export function SkillImportDialog({
               label="Skill file"
               hint={
                 <>
-                  {limits ? `Up to ${formatFileSize(limits.max_skill_bytes)}. ` : ''}Include YAML
-                  frontmatter with name and description, followed by Markdown instructions.
+                  {limits ? `Up to ${formatFileSize(limits.max_skill_bytes)}. ` : ''}Starts with
+                  YAML frontmatter that has a name and a description.
                 </>
               }
             >

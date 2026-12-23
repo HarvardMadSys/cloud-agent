@@ -47,6 +47,7 @@ import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSet
 import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
 
 import { categoryTabKey } from './settingsOrganization';
+import { openAbout } from '../aboutTestFixtures';
 import AdminSettingsPage from './page';
 import { settingsRead } from './settingsRead';
 import { applicationSnapshot, sandboxArchiveSettings, upgrades } from './settingsTestFixtures';
@@ -331,9 +332,9 @@ describe('admin Settings', () => {
     expect(screen.getByRole('heading', { name: 'Agent versions' })).toBeVisible();
     expect(screen.queryByLabelText('New sandbox location')).not.toBeInTheDocument();
     expect(screen.queryByText('Runtime settings')).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/Existing sessions and their forks keep their version/),
-    ).toBeInTheDocument();
+    expect(openAbout('Agent versions')).toHaveTextContent(
+      'Existing sessions and their forks keep theirs.',
+    );
     expect(screen.queryByText(/EXTRA_VERSIONS/)).not.toBeInTheDocument();
     selectSettingsTab('Sandbox');
     expect(screen.getByRole('heading', { name: 'Sandbox' })).toBeVisible();
@@ -428,7 +429,7 @@ describe('admin Settings', () => {
     );
     renderSettings('Sandbox');
     await screen.findByLabelText('Future limit');
-    const card = screen.getByRole('heading', { name: 'Sandbox defaults' }).parentElement!;
+    const card = screen.getByRole('heading', { name: 'Sandbox defaults' }).closest('section')!;
     expect(within(card).getByLabelText('Future limit')).toBeInTheDocument();
   });
 });
@@ -1155,7 +1156,7 @@ describe('polling and account boundaries', () => {
     submit(select);
     await vi.waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(
-        'New Claude Code sandboxes use 2.1.235. Existing sessions keep their version.',
+        'New Claude Code sandboxes use 2.1.235.',
       ),
     );
     expect(setVersion).toHaveBeenCalledWith('claude-code', '2.1.235');
@@ -1292,11 +1293,7 @@ describe('agent updates', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3_100);
     });
-    expect(
-      await screen.findByText(
-        'Updated to 2.1.300. New chats use it; existing chats keep their version.',
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Updated to 2.1.300.')).toBeInTheDocument();
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(reads));
   });
@@ -1323,7 +1320,7 @@ describe('agent updates', () => {
     applyReview();
     await waitFor(() => expect(setVersion).toHaveBeenCalledWith('claude-code', '2.1.235'));
     expect(await screen.findByRole('status')).toHaveTextContent(
-      'New Claude Code sandboxes use 2.1.235 again. Existing sessions keep their version.',
+      'New Claude Code sandboxes use 2.1.235 again.',
     );
   });
 
@@ -1415,12 +1412,10 @@ describe('agent updates', () => {
       expect(releases).toHaveBeenCalledWith('claude-code', expect.anything());
 
       chooseOption(menu, '2.1.250');
-      expect(
-        screen.getByText(
-          '1 server downloads and checks 2.1.250 first; new sandboxes switch once every server has it.',
-        ),
-      ).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Review change' }));
+      expect(screen.getByRole('dialog', { name: 'Review changes' })).toHaveTextContent(
+        '1 server downloads and checks 2.1.250 first; new sandboxes switch once every server has it.',
+      );
       applyReview();
 
       await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.250'));

@@ -160,17 +160,7 @@ export function McpImportStep({
 
   return (
     <div>
-      <p className="text-sm text-gray-600 dark:text-gray-400">
-        {initialText ? (
-          'Review the configuration below. You can edit it before adding the server.'
-        ) : (
-          <>
-            Paste your <code className="text-xs">mcpServers</code> configuration to connect your
-            tools and data. You can add several servers at once.
-          </>
-        )}
-      </p>
-      <div className="mt-4 overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
+      <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-white/10">
         <div className="flex items-center justify-between gap-3 border-b border-gray-200 bg-gray-50 px-3 py-2 dark:border-white/10 dark:bg-white/5">
           <label htmlFor={inputId} className="font-mono text-xs text-gray-600 dark:text-gray-300">
             mcp.json
@@ -208,9 +198,7 @@ export function McpImportStep({
           className="block w-full resize-y bg-transparent p-4 font-mono text-xs leading-6 text-gray-900 outline-none focus:ring-2 focus:ring-inset focus:ring-focus dark:text-gray-100"
         />
       </div>
-      <p className="mt-2 text-xs text-secondary">
-        Supports JSON and TOML configurations. Adding servers keeps your existing connections.
-      </p>
+      <p className="mt-2 text-xs text-secondary">JSON or TOML, with one or more servers.</p>
       {checking ? (
         <LoadingLine className="mt-3 text-xs">Checking configuration…</LoadingLine>
       ) : null}

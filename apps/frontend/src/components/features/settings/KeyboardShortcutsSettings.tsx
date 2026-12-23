@@ -87,6 +87,7 @@ function ShortcutRow({
   const label = t(`settings.shortcuts.${action}`);
   const binding = shortcuts[action];
   const errorId = `shortcut-${action}-error`;
+  const helpId = `shortcut-${action}-help`;
 
   function finish() {
     setRecording(false);
@@ -97,7 +98,12 @@ function ShortcutRow({
   return (
     <SettingsRow
       title={label}
-      description={t(`settings.shortcuts.${action}Help`)}
+      description={
+        recording && !error
+          ? t('settings.shortcuts.invalid', { modifier: modifierName(apple) })
+          : undefined
+      }
+      descriptionId={helpId}
       details={
         error ? (
           <ErrorText id={errorId} role="alert" className="max-w-lg text-[13px] leading-5">
@@ -112,7 +118,7 @@ function ShortcutRow({
           readOnly
           data-shortcut-recorder
           aria-label={t('settings.shortcuts.record', { action: label })}
-          aria-describedby={`shortcut-recording-help${error ? ` ${errorId}` : ''}`}
+          aria-describedby={error ? errorId : helpId}
           aria-invalid={Boolean(error)}
           value={t('settings.shortcuts.pressKeys')}
           className="ui-input h-8 w-44 max-w-full text-[13px] [@media(pointer:coarse)]:h-11"
@@ -199,11 +205,7 @@ export function KeyboardShortcutsSettings() {
     <>
       <SettingsSection
         title={t('settings.shortcuts.navigation')}
-        description={
-          <span id="shortcut-recording-help">
-            {t('settings.shortcuts.recordingHelp', { modifier: modifierName(apple) })}
-          </span>
-        }
+        about={t('settings.shortcuts.recordingHelp', { modifier: modifierName(apple) })}
         action={
           <button
             type="button"
@@ -243,15 +245,13 @@ export function KeyboardShortcutsSettings() {
             as="li"
             title={t('settings.shortcuts.singleKeys')}
             titleId="shortcut-single-keys"
-            description={t('settings.shortcuts.singleKeysHelp', { modifier: modifierName(apple) })}
-            descriptionId="shortcut-single-keys-help"
+            about={t('settings.shortcuts.singleKeysHelp', { modifier: modifierName(apple) })}
           >
             <Switch
               checked={singleKeys}
               disabled={!userId}
               onChange={setSingleKeys}
               aria-labelledby="shortcut-single-keys"
-              aria-describedby="shortcut-single-keys-help"
             />
           </SettingsRow>
           {TRAJECTORY_KEYS.map(({ action, key }) => (

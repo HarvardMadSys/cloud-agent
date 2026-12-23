@@ -45,11 +45,10 @@ function card(job: AgentJob) {
   );
 }
 
-it('says in Chinese that a run failed without a recorded reason, and what to do', async () => {
+it('says in Chinese that a run failed without a recorded reason, and nothing more', async () => {
   card(turn('failed'));
   expect(await screen.findByText('运行失败')).toBeInTheDocument();
   expect(screen.getByText('这次运行在完成前停止，未记录失败详情。')).toBeInTheDocument();
-  expect(screen.getByText('请先查看失败详情，再发送后续消息重试。')).toBeInTheDocument();
 });
 
 it('offers a stopped run’s ways on in Chinese, and says Changes is the whole workspace', async () => {
@@ -67,9 +66,10 @@ it('offers a stopped run’s ways on in Chinese, and says Changes is the whole w
       />
     </LocaleProvider>,
   );
-  expect(
-    await screen.findByText('「查看更改」显示的是这个任务工作区里的所有更改，而不只是这次运行的。'),
-  ).toBeInTheDocument();
+  (await screen.findByRole('button', { name: '关于运行已停止' })).click();
+  expect(await screen.findByRole('dialog')).toHaveTextContent(
+    '「查看更改」显示的是这个任务工作区里的所有更改，而不只是这次运行的。',
+  );
   screen.getByRole('button', { name: '继续' }).click();
   expect(resume).toHaveBeenCalledOnce();
   expect(screen.getByRole('button', { name: '重试' })).toHaveAttribute('aria-disabled', 'true');

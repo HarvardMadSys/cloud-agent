@@ -44,10 +44,8 @@ export default function ConfirmNothingCreated({
     >
       <h3 className={`border-b border-border pb-2 ${SECTION_HEADING}`}>Nothing was created?</h3>
       <p className="text-sm leading-6 text-secondary">
-        If the provider portal shows no experiment for this request, close the request here. It is
-        never retried, and the server can then be removed.
-        {operation.allowed_actions.includes('resolve') &&
-          ' If an experiment does exist, adopt it above instead.'}
+        Closes a request the provider portal shows no experiment for. It is never retried, and the
+        server can then be removed.
       </p>
       <label className={CHECK_ROW}>
         <input

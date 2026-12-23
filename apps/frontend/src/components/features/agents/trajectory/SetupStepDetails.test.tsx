@@ -90,7 +90,10 @@ it('lists each stage with its offset from the claim and its duration', () => {
     ['Repository ready', '+4s', '2s'],
     ['Workspace ready', '+8s', '4s'],
   ]);
-  expect(screen.getByText(/Times count from the host taking the run/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'About Setup stages' }));
+  expect(screen.getByRole('dialog', { name: 'About Setup stages' })).toHaveTextContent(
+    'Times count from the host taking the run.',
+  );
   expect(screen.getByRole('heading', { name: 'Sandbox setup' })).toBeInTheDocument();
   // It has no step number to say.
   expect(screen.getByText('Event · Run 1')).toBeInTheDocument();
@@ -100,7 +103,10 @@ it('counts from the first stage when the claim is not recorded', () => {
   open([...STAGES, ANSWER], { startedAt: null });
 
   expect(cells()[0]).toEqual(['Container started', '+0ms', '—']);
-  expect(screen.getByText(/Times count from the first recorded stage/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'About Setup stages' }));
+  expect(screen.getByRole('dialog', { name: 'About Setup stages' })).toHaveTextContent(
+    'Times count from the first recorded stage.',
+  );
 });
 
 /** The recorded reason of a failure that is not a script's own. */

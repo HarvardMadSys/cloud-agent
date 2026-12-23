@@ -87,7 +87,7 @@ describe('runFacts', () => {
       finishedAt: '2026-08-20T09:05:00.000Z',
       openUrl: 'https://github.com/acme/widgets/pull/9',
       failureNote: 'The sandbox failed while running this response.',
-      guidance: 'runDetails.followUp',
+      guidance: null,
       repo: 'acme/widgets',
       prompt: 'Add checkout',
       model: 'qwen-test',
@@ -198,9 +198,9 @@ describe('runFacts', () => {
 
     it('reads a lost context from the row alone when there is one', () => {
       const loaded = loadedTurn({ state: 'failed', nativeState: 'lost' });
-      expect(runFacts(jobRow({ state: 'failed', native_state: 'ready' }), loaded, t).guidance).toBe(
-        'runDetails.followUp',
-      );
+      expect(
+        runFacts(jobRow({ state: 'failed', native_state: 'ready' }), loaded, t).guidance,
+      ).toBeNull();
     });
 
     it.each([
@@ -223,8 +223,8 @@ describe('runFacts', () => {
         'runDetails.signInRequired',
       ],
       [null, 'subscription_sign_in_required', 'runDetails.signInRequired'],
-      ['agent reported an error: quota exceeded', undefined, 'runDetails.followUp'],
-      [null, undefined, 'runDetails.followUp'],
+      ['agent reported an error: quota exceeded', undefined, null],
+      [null, undefined, null],
     ] as const)('tells a turn that failed with %j (cause %j) %s', (detail, cause, key) => {
       const facts = cause
         ? runFacts(null, loadedTurn({ state: 'failed', failureCause: cause }), t)
@@ -232,11 +232,8 @@ describe('runFacts', () => {
       expect(facts.guidance).toBe(key);
     });
 
-    it('asks for a follow-up after a stop, and says nothing otherwise', () => {
-      expect(runFacts(jobRow({ state: 'cancelled' }), null, t).guidance).toBe(
-        'runDetails.stoppedFollowUp',
-      );
-      for (const state of ['queued', 'running', 'succeeded'] as const) {
+    it('says nothing of a turn that did not fail', () => {
+      for (const state of ['queued', 'running', 'succeeded', 'cancelled'] as const) {
         expect(runFacts(jobRow({ state }), null, t).guidance).toBeNull();
       }
     });

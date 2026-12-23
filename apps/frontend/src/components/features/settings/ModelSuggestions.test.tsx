@@ -103,7 +103,10 @@ describe('a new connection', () => {
     expect(load).toBeDisabled();
     type('API key', ` ${KEY} `);
     expect(load).toBeEnabled();
-    expect(load).toHaveAccessibleDescription(/hourly checks.*Nothing is saved/);
+    fireEvent.click(screen.getByRole('button', { name: 'About Model IDs' }));
+    expect(screen.getByRole('dialog', { name: 'About Model IDs' })).toHaveTextContent(
+      /hourly checks/,
+    );
 
     fireEvent.click(load);
     expect(api.discoverModels).toHaveBeenCalledWith(

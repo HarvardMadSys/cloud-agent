@@ -15,6 +15,7 @@ import {
 } from '@/lib/api/adminOperatorModels';
 import { ErrorText } from '@/components/ui/ErrorText';
 
+import { HeadingAbout } from '../console';
 import { dateTime, timeTitle } from '../shared';
 import { ProvidedModelNotes } from './ProvidedModelNotes';
 import { ProvidedModelUsage } from './ProvidedModelUsage';
@@ -26,10 +27,12 @@ const buttonClass = 'ui-button ui-button-secondary';
 function ReadOnceOpened({
   show,
   hide,
+  about,
   children,
 }: {
   show: string;
   hide: string;
+  about?: string;
   children: ReactNode;
 }) {
   const id = useId();
@@ -37,19 +40,21 @@ function ReadOnceOpened({
   const [visited, setVisited] = useState(false);
   return (
     <Disclosing open={open} className="mt-3 border-t border-border pt-2">
-      <button
-        type="button"
-        className="ui-focus-ring inline-flex min-h-9 items-center gap-1.5 rounded text-sm font-medium text-accent hover:underline"
-        aria-expanded={open}
-        aria-controls={id}
-        onClick={() => {
-          setVisited(true);
-          setOpen((value) => !value);
-        }}
-      >
-        <DisclosureChevron open={open} className="text-muted" />
-        {open ? hide : show}
-      </button>
+      <HeadingAbout name={show} about={about}>
+        <button
+          type="button"
+          className="ui-focus-ring inline-flex min-h-9 items-center gap-1.5 rounded text-sm font-medium text-accent hover:underline"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => {
+            setVisited(true);
+            setOpen((value) => !value);
+          }}
+        >
+          <DisclosureChevron open={open} className="text-muted" />
+          {open ? hide : show}
+        </button>
+      </HeadingAbout>
       <div id={id} data-disclosure-body="" hidden={!open}>
         {visited ? children : null}
       </div>
@@ -145,23 +150,14 @@ function ConfirmPanel({
 
 function ListedModels({ connection }: { connection: OperatorModelConnection }) {
   const t = useT();
-  const unpriced = connection.models.filter((model) => !Object.hasOwn(connection.prices, model));
   return (
-    <>
-      <p className="mt-3 text-xs leading-5 text-secondary">{t('adminModels.card.modelsFromKey')}</p>
-      <ModelStatusList
-        statuses={connection.model_status}
-        notUsable={t('adminModels.card.notUsable')}
-        detail={(model) =>
-          pricesText(connection.prices[model], t) ?? t('adminModels.card.noListedPrice')
-        }
-      />
-      {unpriced.length ? (
-        <p className="mt-2 break-words text-xs leading-5 text-secondary">
-          {t('adminModels.card.unpricedNote', { models: unpriced.join(', ') })}
-        </p>
-      ) : null}
-    </>
+    <ModelStatusList
+      statuses={connection.model_status}
+      notUsable={t('adminModels.card.notUsable')}
+      detail={(model) =>
+        pricesText(connection.prices[model], t) ?? t('adminModels.card.noListedPrice')
+      }
+    />
   );
 }
 
@@ -293,7 +289,11 @@ export function ProvidedConnectionCard({
         </ErrorText>
       ) : null}
       <ListedModels connection={connection} />
-      <ReadOnceOpened show={t('adminModels.notes.show')} hide={t('adminModels.notes.hide')}>
+      <ReadOnceOpened
+        show={t('adminModels.notes.show')}
+        hide={t('adminModels.notes.hide')}
+        about={t('adminModels.notes.intro')}
+      >
         {/* A new model list starts the form again from what is saved. */}
         <ProvidedModelNotes
           key={connection.models.join('\n')}

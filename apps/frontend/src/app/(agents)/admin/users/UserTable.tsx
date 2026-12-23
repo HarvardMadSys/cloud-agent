@@ -9,6 +9,7 @@
 // application waiting says for how long and offers Review; a team opens that
 // team.
 
+import { About } from '@/components/ui/About';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import Link from 'next/link';
@@ -31,7 +32,7 @@ import {
 } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 import { TableDetailRow } from '@/components/ui/TableDetailRow';
-import { EMPTY_VALUE, FINE_PRINT } from '../console';
+import { EMPTY_VALUE } from '../console';
 import { dateTime, Time } from '../shared';
 import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
@@ -506,37 +507,41 @@ function Day({ value, never }: { value: string | null | undefined; never: Transl
 
 /**
  * What an account's row says beside its states, for its own page: its teams
- * and its days. What Last active counts is said in words under them, where
- * there is room, so touch and keyboard reach it as well as the pointer.
+ * and its days. What Last active counts is behind an (i), which touch and
+ * keyboard reach as well as the pointer.
  */
 export function AccountSummary({ account }: { account: AccountEntry }) {
   const t = useT();
   return (
-    <div>
-      <Facts look="columns">
-        <Fact label={t('adminAccounts.column.teams')}>
-          <TeamsCell teams={account.teams ?? []} shown={account.teams?.length ?? 0} wrap />
-        </Fact>
-        <Fact label={t('adminAccounts.column.lastSignIn')}>
-          <span className="tabular-nums">
-            <Day value={account.last_login_at} never="adminAccounts.never" />
+    <Facts look="columns">
+      <Fact label={t('adminAccounts.column.teams')}>
+        <TeamsCell teams={account.teams ?? []} shown={account.teams?.length ?? 0} wrap />
+      </Fact>
+      <Fact label={t('adminAccounts.column.lastSignIn')}>
+        <span className="tabular-nums">
+          <Day value={account.last_login_at} never="adminAccounts.never" />
+        </span>
+      </Fact>
+      <Fact
+        label={
+          <span className="inline-flex items-center gap-1">
+            {t('adminAccounts.column.lastActive')}
+            <About name={t('adminAccounts.column.lastActive')}>
+              {t('adminAccounts.lastActiveHint')}
+            </About>
           </span>
-        </Fact>
-        <Fact label={t('adminAccounts.column.lastActive')}>
-          <span className="tabular-nums">
-            <Day value={account.last_active_at} never="adminAccounts.neverActive" />
-          </span>
-        </Fact>
-        <Fact label={t('adminAccounts.column.joined')}>
-          <span className="tabular-nums">
-            <Day value={account.created_at} never="adminAccounts.never" />
-          </span>
-        </Fact>
-      </Facts>
-      <p className={`mt-2 ${FINE_PRINT}`}>
-        {t('adminAccounts.lastActiveNote', { hint: t('adminAccounts.lastActiveHint') })}
-      </p>
-    </div>
+        }
+      >
+        <span className="tabular-nums">
+          <Day value={account.last_active_at} never="adminAccounts.neverActive" />
+        </span>
+      </Fact>
+      <Fact label={t('adminAccounts.column.joined')}>
+        <span className="tabular-nums">
+          <Day value={account.created_at} never="adminAccounts.never" />
+        </span>
+      </Fact>
+    </Facts>
   );
 }
 

@@ -17,6 +17,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { EmptyState } from '@/components/ui/EmptyState';
 
 import { AccountName } from '../accountNames';
+import { HeadingAbout } from '../console';
 import { number } from '../shared';
 import { isAccessDenied, providedFailure, utcDay } from './providedModelsForm';
 
@@ -112,11 +113,6 @@ function UsageTable({ usage }: { usage: OperatorModelUsage }) {
           </tbody>
         </table>
       </TableScroll>
-      {usage.rows.some((row) => row.estimated_requests > 0) ? (
-        <p className="mt-2 text-xs leading-5 text-secondary">
-          {t('adminModels.usage.estimatedNote')}
-        </p>
-      ) : null}
     </>
   );
 }
@@ -163,10 +159,11 @@ export function ProvidedModelUsage({
 
   return (
     <section aria-labelledby={`${id}-title`} className="mt-4">
-      <h4 id={`${id}-title`} className="text-sm font-semibold">
-        {t('adminModels.usage.title')}
-      </h4>
-      <p className="mt-1 text-xs leading-5 text-secondary">{t('adminModels.usage.description')}</p>
+      <HeadingAbout name={t('adminModels.usage.title')} about={t('adminModels.usage.description')}>
+        <h4 id={`${id}-title`} className="text-sm font-semibold">
+          {t('adminModels.usage.title')}
+        </h4>
+      </HeadingAbout>
       <form
         onSubmit={(event) => void show(event)}
         className="mt-2 grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"

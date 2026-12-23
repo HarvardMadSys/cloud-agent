@@ -106,7 +106,7 @@ describe('JoinTeamView', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(sentence);
     expect(screen.getAllByText(sentence)).toHaveLength(1);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByText(/needs an invitation link/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/full invitation link/)).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Welcome to the team' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Join a team' })).toBeVisible();
     expect(readInvitationToken()).toBeNull();
@@ -130,7 +130,7 @@ describe('JoinTeamView', () => {
     window.history.replaceState(null, '', '/teams/join');
     vi.mocked(claimInvitation).mockResolvedValue(pending);
     view();
-    expect(await screen.findByText(/needs an invitation link/)).toBeVisible();
+    expect(await screen.findByText(/full invitation link/)).toBeVisible();
 
     // Only the fragment changes: a same-document navigation, not a new page.
     window.location.hash = `#token=${TOKEN}`;

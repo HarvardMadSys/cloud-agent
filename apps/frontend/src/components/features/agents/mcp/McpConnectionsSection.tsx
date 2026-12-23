@@ -371,7 +371,7 @@ export function McpConnectionsSection({
       <SettingsSection
         id="mcp-servers-heading"
         title="MCP servers"
-        description="Connect once. Enabled servers are available automatically in your tasks."
+        about="Enabled servers are available in every task. The agent calls their tools without asking."
         action={
           <button
             type="button"
@@ -407,17 +407,7 @@ export function McpConnectionsSection({
             <SettingsRow as="li" description={<span role="status">Loading servers…</span>} />
           ) : null}
           {!loading && !connections.length ? (
-            <SettingsRow
-              as="li"
-              description={
-                <>
-                  <span className="block">Your tools, in every task</span>
-                  <span className="block">
-                    Browse MCP servers or paste an MCP JSON configuration to get started.
-                  </span>
-                </>
-              }
-            />
+            <SettingsRow as="li" description="No MCP servers yet." />
           ) : null}
           {connections.map((connection) => {
             const working = busy.has(connection.id);

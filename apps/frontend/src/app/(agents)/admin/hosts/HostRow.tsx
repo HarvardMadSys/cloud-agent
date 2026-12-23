@@ -204,9 +204,7 @@ function SlotsCell({
               field: the number is the host's number, and an
               operator who wants a different one types it. */}
         {autoscalingManaged ? (
-          <p className="mt-2 text-xs text-secondary">
-            Slots are managed from fresh capacity by auto-scaling.
-          </p>
+          <p className="mt-2 text-xs text-secondary">Set by auto-scaling</p>
         ) : (
           <form
             className="mt-2 flex min-w-0 max-w-full flex-wrap items-center gap-2"

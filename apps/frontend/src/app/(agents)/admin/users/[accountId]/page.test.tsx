@@ -10,6 +10,7 @@ import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { LanguageMenu } from '@/test/locale';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { openAbout } from '../../aboutTestFixtures';
 import AccountPage from './page';
 
 const auth = vi.hoisted(() => ({
@@ -110,8 +111,8 @@ describe("an account's own page", () => {
       '/admin/users',
     );
     // The row's columns: its two states under its name, each with what it is
-    // the state of, then its teams and days, and what Last active counts in
-    // words under them.
+    // the state of, then its teams and days, and what Last active counts
+    // behind its (i).
     const states = within(screen.getByRole('banner')).getByText('Access').closest('dl')!;
     expect(within(states).getByText('Access withdrawn')).toBeInTheDocument();
     expect(within(states).getByText('Active')).toBeInTheDocument();
@@ -123,9 +124,9 @@ describe("an account's own page", () => {
     );
     expect(within(summary).getByText('12/11/2026')).toBeInTheDocument();
     expect(within(summary).getByText('12/19/2026')).toBeInTheDocument();
-    expect(
-      screen.getByText(/^Last active: When this account last signed in, .*started a run/),
-    ).toBeVisible();
+    expect(openAbout('Last active')).toHaveTextContent(
+      /^When this account last signed in, .*started a run/,
+    );
     // What the open row shows: the facts, the decision, the notes and the history.
     expect(screen.getByText('Thesis experiments')).toBeInTheDocument();
     expect(screen.getByText('Project ended')).toBeInTheDocument();
@@ -198,7 +199,8 @@ describe("an account's own page", () => {
     await screen.findByText('Former Member');
     fireEvent.click(screen.getByRole('button', { name: '简体中文' }));
     expect(screen.getByText('最近活动')).toBeInTheDocument();
-    expect(screen.getByText(/^最近活动：该账号最近一次登录/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '关于最近活动' }));
+    expect(screen.getByRole('dialog')).toHaveTextContent(/^该账号最近一次登录/);
     expect(screen.getByText('已撤销权限')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '返回用户列表' })).toBeInTheDocument();
     expect(screen.getByText('2026/12/19')).toBeInTheDocument();

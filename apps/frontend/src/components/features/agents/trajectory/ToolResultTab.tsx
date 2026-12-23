@@ -12,14 +12,12 @@ import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 export function ResultState({ step }: { step: TrajectoryStep }) {
   const t = useT();
   if (step.result) {
-    const { text, stripped } = stripAnsi(resultEmptyText(step, t));
     return (
-      <>
-        <TextBlock text={text} what={t('stepDetails.result')} height="sm" />
-        {stripped ? (
-          <p className="text-[12px] text-secondary">{t('stepDetails.ansiStripped')}</p>
-        ) : null}
-      </>
+      <TextBlock
+        text={stripAnsi(resultEmptyText(step, t))}
+        what={t('stepDetails.result')}
+        height="sm"
+      />
     );
   }
   if (step.outputPreview) {
@@ -27,7 +25,7 @@ export function ResultState({ step }: { step: TrajectoryStep }) {
       <>
         <p className="text-[12px] text-secondary">{t('stepDetails.partialOutput')}</p>
         <TextBlock
-          text={stripAnsi(step.outputPreview).text}
+          text={stripAnsi(step.outputPreview)}
           what={t('stepDetails.outputSoFar')}
           height="sm"
         />
@@ -72,10 +70,8 @@ export function ToolResultTab({
   ) : (
     <>
       <ResultState step={step} />
-      {resultEvents.length === 0 ? (
-        <p className="text-[12px] text-secondary">
-          {t(step.status === 'waiting' ? 'stepDetails.attemptRunning' : 'stepDetails.attemptEnded')}
-        </p>
+      {resultEvents.length === 0 && step.status !== 'waiting' ? (
+        <EmptyNote>{t('stepDetails.attemptEnded')}</EmptyNote>
       ) : null}
     </>
   );

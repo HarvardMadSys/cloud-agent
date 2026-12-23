@@ -114,7 +114,7 @@ function listKeyDown(
   }
 }
 
-/** Bring a row, or the note under the rows, into view, scrolling only `scroller`. */
+/** Bring a row into view, scrolling only `scroller`. */
 function reveal(scroller: HTMLElement | null, targetId: string | undefined) {
   if (!targetId || !scroller) return;
   const target = document.getElementById(targetId);
@@ -136,8 +136,6 @@ export interface PickerListProps {
   optionNotes?: Record<string, string>;
   /** A line of figures under an option, such as a model's context size and prices. */
   optionFacts?: Record<string, string>;
-  /** What those figures are, under the last row while a row shows any. */
-  factsNote?: string;
   /** A word or two at the end of an option's row, such as "Recommended". */
   optionTags?: Record<string, string>;
   /** The group each option belongs to, by its label. Options of one group must be consecutive. */
@@ -177,7 +175,6 @@ export function PickerList({
   optionLabels = {},
   optionNotes = {},
   optionFacts = {},
-  factsNote,
   optionTags = {},
   optionGroups = {},
   groupTags = {},
@@ -216,8 +213,6 @@ export function PickerList({
   const current = enabled.includes(active)
     ? active
     : bestMatch(enabled, needle, (option) => optionLabels[option] ?? option);
-  const explained = factsNote && matches.some((option) => optionFacts[option]);
-  const noteId = explained ? `${id}-facts-note` : undefined;
   const activeId = enabled.length ? `${id}-option-${matches.indexOf(current)}` : undefined;
 
   useLayoutEffect(() => {
@@ -240,7 +235,6 @@ export function PickerList({
     if (event.target !== list.current && event.target !== searchField.current) return;
     const inSearch = event.target === searchField.current;
     const next = optionAfter(event, inSearch, enabled, current);
-    if (next !== undefined && next === enabled.at(-1)) reveal(scroller.current, noteId);
     listKeyDown(event, {
       inSearch,
       next,
@@ -276,7 +270,6 @@ export function PickerList({
           aria-controls={`${id}-list`}
           aria-autocomplete="list"
           aria-activedescendant={activeId}
-          aria-describedby={noteId}
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -295,7 +288,6 @@ export function PickerList({
           // With a search field, focus stays in it, and it names the highlight.
           tabIndex={searchable ? undefined : options.length ? 0 : -1}
           aria-activedescendant={searchable ? undefined : activeId}
-          aria-describedby={searchable ? undefined : noteId}
           onFocus={() => reveal(scroller.current, activeId)}
           className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
         >
@@ -319,14 +311,6 @@ export function PickerList({
         {!matches.length && options.length ? (
           <p role="status" className={MENU_EMPTY}>
             {t('picker.noResults')}
-          </p>
-        ) : null}
-        {noteId ? (
-          <p
-            id={noteId}
-            className="mt-1 border-t border-border px-2.5 pb-1 pt-2 text-[12px] leading-4 text-secondary"
-          >
-            {factsNote}
           </p>
         ) : null}
         {children}
