@@ -72,7 +72,7 @@ def input_free_errors(
 
 def validation_answer(errors: Sequence[Mapping[str, Any]]) -> JSONResponse:
     """The 422 for a request that failed validation: :func:`input_free_errors`."""
-    return encodable_json_response({"detail": input_free_errors(errors)}, status_code=422)
+    return encodable_422({"detail": input_free_errors(errors)})
 
 
 def no_store(response: Response) -> Response:
@@ -87,13 +87,13 @@ def no_store_exception(exc: HTTPException) -> HTTPException:
     return exc
 
 
-def encodable_json_response(content: Any, *, status_code: int) -> JSONResponse:
-    """A JSON response with half of any surrogate pair replaced (U+FFFD).
+def encodable_422(content: Any) -> JSONResponse:
+    """A 422 with half of any surrogate pair replaced (U+FFFD).
 
     An error can name the body's own keys, and Starlette's UTF-8 cannot encode half
     a pair: the 422 would be answered as a 500.
     """
-    return JSONResponse(status_code=status_code, content=encodable_json(content))
+    return JSONResponse(status_code=422, content=encodable_json(content))
 
 
 class SensitiveRoute(APIRoute):

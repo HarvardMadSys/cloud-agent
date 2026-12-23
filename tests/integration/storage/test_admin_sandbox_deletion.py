@@ -521,19 +521,11 @@ async def test_deletion_attempt_ledger_records_sanitized_failure_details(ledger_
         sandbox_manager_status=503,
         cleanup_outcome="unconfirmed",
     )
-    assert await ledger_store.sandbox.fail_admin_sandbox_deletion(
-        **worker_fence(claim),
-        error="The container is retained.",
-        retain_pending=True,
-        retry_class="transient",
-    )
     assert await ledger_store.sandbox.finish_admin_sandbox_deletion_attempt(
         correlation_id=correlation_id,
-        outcome="retrying",
         failure_code="sandbox_manager_unavailable",
         sandbox_manager_status=503,
         retry_class="transient",
-        retry_scheduled=True,
         cleanup_outcome="unconfirmed",
     )
     detail = await ledger_store.admin_sandboxes.detail("asbx_attempt_ledger")
@@ -544,11 +536,11 @@ async def test_deletion_attempt_ledger_records_sanitized_failure_details(ledger_
     assert attempt.request_id == claim["deletion_request_id"]
     assert attempt.host_id == claim["host"]
     assert attempt.stage == "archive_upload"
-    assert attempt.outcome == "retrying"
+    assert attempt.outcome == "lease_expired"
     assert attempt.failure_code == "sandbox_manager_unavailable"
     assert attempt.sandbox_manager_status == 503
     assert attempt.retry_class == "transient"
-    assert attempt.retry_scheduled is True
+    assert attempt.retry_scheduled is None
     assert attempt.cleanup_outcome == "unconfirmed"
 
 

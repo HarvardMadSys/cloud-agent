@@ -91,8 +91,6 @@ MAX_SELECTIONS = 512
 RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]*$")
 #: Only a run's own deadline ends collection mid-flight; a Stop never does.
 STOP_REASON_EXPIRED = "expired"
-#: Why no run is in force: this process could not read its control source.
-STOP_REASON_UNAVAILABLE = "control_unavailable"
 
 #: Per-measurement span ceiling; the design budgets 128 spans per attempt.
 MAX_SPANS = 128

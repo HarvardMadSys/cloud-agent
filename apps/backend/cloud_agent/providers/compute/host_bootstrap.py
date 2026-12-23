@@ -904,7 +904,6 @@ class SshHostBootstrap:
             blocked.append("machine_identity_changed")
         return PreflightResult(
             ready=not blocked,
-            machine_identity=str(result.get("machine_identity", "")),
             operating_system=str(result.get("operating_system", "")),
             architecture=str(result.get("architecture", "")),
             checks=checks,

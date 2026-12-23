@@ -418,7 +418,6 @@ class SandboxIncidents:
         read_journals: Callable[[str, bytes], bytes | None],
         clock: Callable[[], float] = time.time,
         client_factory: Callable[[], httpx.Client] | None = None,
-        drain_interval_s: float = DRAIN_INTERVAL_S,
         members: MemberCredentials = MEMBER_CREDENTIALS,
     ) -> None:
         self.outbox = IncidentOutbox(clock=clock)
@@ -426,7 +425,6 @@ class SandboxIncidents:
         self._members = members
         self._clock = clock
         self._client_factory = client_factory or (lambda: daemon_client(timeout_s=10.0))
-        self._drain_interval_s = drain_interval_s
         self._lock = threading.Lock()
         self._targets: dict[str, _Target] = {}
         self._by_container: dict[str, str] = {}
@@ -666,11 +664,11 @@ class SandboxIncidents:
     def _drain_loop(self) -> None:
         last = 0.0
         while not self._stop.is_set():
-            self._wake.wait(timeout=max(1.0, self._drain_interval_s / 6))
+            self._wake.wait(timeout=max(1.0, DRAIN_INTERVAL_S / 6))
             self._wake.clear()
             now = time.monotonic()
             with self._lock:
-                due = now - last >= self._drain_interval_s
+                due = now - last >= DRAIN_INTERVAL_S
                 wanted, self._wanted = self._wanted, set()
                 running = [key for key, target in self._targets.items() if target.running]
             for sandbox_id in running if due else sorted(wanted):

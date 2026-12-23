@@ -125,14 +125,12 @@ class SandboxRepository(Protocol):
         self,
         *,
         correlation_id: str,
-        outcome: str,
-        failure_code: str | None = None,
-        sandbox_manager_status: int | None = None,
-        retry_class: str | None = None,
-        retry_scheduled: bool | None = None,
-        cleanup_outcome: str = "not_required",
+        failure_code: str,
+        sandbox_manager_status: int | None,
+        retry_class: str,
+        cleanup_outcome: str,
     ) -> bool:
-        """Persist one attempt's sanitized result after its business decision."""
+        """Settle an attempt whose claim was lost as ``lease_expired``, with sanitized details."""
         ...
 
     async def record_admin_sandbox_archive(

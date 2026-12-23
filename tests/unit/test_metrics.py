@@ -172,9 +172,9 @@ def _application(source: _Source, port: int) -> FastAPI:
     async def lifespan(app):
         app.state.storage = SimpleNamespace(metrics=source)
         app.state.background_loops = _loops(
-            LoopState("reaper_task", alive=True, started_at=NOW, restarts=0),
-            LoopState("settings_task", alive=False, started_at=NOW, restarts=1),
-            LoopState("capacity_task", alive=True, started_at=NOW, restarts=7, crash_looping=True),
+            LoopState("reaper_task", alive=True, restarts=0),
+            LoopState("settings_task", alive=False, restarts=1),
+            LoopState("capacity_task", alive=True, restarts=7, crash_looping=True),
         )
         yield {"kept": True}
 

@@ -143,12 +143,7 @@ class ProfilingPolicySync:
         parsed: ProfilingRun | None = None
         if mode == MODE_ADMIN and isinstance(run_payload, Mapping):
             parsed = _parse_policy_run(run_payload)
-        offered = ControlState(
-            mode=mode,
-            config_version=revision,
-            run=parsed,
-            stop_reason="" if parsed is not None else "stopped",
-        )
+        offered = ControlState(mode=mode, config_version=revision, run=parsed)
         applied = policy_store().publish(offered)
         refused = applied is not offered
         run_id = applied.run.run_id if applied.run is not None else None

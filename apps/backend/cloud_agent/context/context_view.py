@@ -227,8 +227,7 @@ class RequestPoints:
 class _Assembly:
     """The conversation's attempts, walked once in turn and sequence order."""
 
-    def __init__(self, jobs: Sequence[Mapping[str, Any]]) -> None:
-        self.jobs = jobs
+    def __init__(self) -> None:
         self.points = RequestPoints()
         self.compactions: list[ContextCompaction] = []
         self.turns: list[ContextTurn] = []
@@ -342,7 +341,7 @@ def _by_job(attempts: Sequence[Mapping[str, Any]]) -> dict[str, list[Mapping[str
 def _walk(
     jobs: Sequence[Mapping[str, Any]], by_job: Mapping[str, Sequence[Mapping[str, Any]]]
 ) -> _Assembly:
-    assembly = _Assembly(jobs)
+    assembly = _Assembly()
     for job in jobs:
         assembly.add_job(job, by_job.get(str(job["job_id"]), []))
     return assembly

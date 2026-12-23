@@ -342,7 +342,11 @@ async def resolve_checked(endpoint: NormalizedEndpoint, policy: EgressPolicy) ->
     return check_addresses(endpoint.host, addresses, policy)
 
 
-def sanitize_headers(headers: Mapping[str, str], *, max_bytes: int = 8192) -> dict[str, str]:
+#: Names and values together, over all the headers a connection sets.
+_MAX_HEADER_BYTES = 8192
+
+
+def sanitize_headers(headers: Mapping[str, str]) -> dict[str, str]:
     """Strip headers a connection may not set, and bound what is left."""
     cleaned: dict[str, str] = {}
     total = 0
@@ -359,7 +363,7 @@ def sanitize_headers(headers: Mapping[str, str], *, max_bytes: int = 8192) -> di
             # Header injection.
             raise EndpointRejected(f"header {name!r} contains a line break")
         total += len(name) + len(value)
-        if total > max_bytes:
+        if total > _MAX_HEADER_BYTES:
             raise EndpointRejected("this connection sets more header data than a request may carry")
         cleaned[name] = value
     return cleaned

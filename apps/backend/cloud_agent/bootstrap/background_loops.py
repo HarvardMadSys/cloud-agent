@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.deployment.operational_health import deliver_event
@@ -42,7 +41,6 @@ class LoopState:
     name: str
     #: False while it waits to be restarted, and once it stopped.
     alive: bool
-    started_at: datetime
     restarts: int
     #: Crashed more than once in a row and not healthy since: alive between
     #: crashes, without doing its work.
@@ -60,7 +58,6 @@ class _Loop:
     make: Callable[[], Coroutine[Any, Any, Any]]
     run: Callable[[Coroutine[Any, Any, Any]], asyncio.Task[Any]]
     task: asyncio.Task[Any]
-    started_at: datetime
     started_clock: float
     restarts: int = 0
     crashes_in_a_row: int = 0
@@ -102,7 +99,7 @@ class BackgroundLoops:
     ) -> asyncio.Task[Any]:
         """Start a loop, and start it again whenever it crashes until :meth:`stop`."""
         task = run(make())
-        loop = _Loop(name, make, run, task, datetime.now(UTC), self._clock())
+        loop = _Loop(name, make, run, task, self._clock())
         self._loops[name] = loop
         task.add_done_callback(lambda done: self._ended(loop, done))
         return task
@@ -113,7 +110,6 @@ class BackgroundLoops:
             LoopState(
                 name=loop.name,
                 alive=not loop.task.done(),
-                started_at=loop.started_at,
                 restarts=loop.restarts,
                 crash_looping=loop.crashes_in_a_row > 1
                 and self._clock() - loop.started_clock < HEALTHY_AFTER_S,
@@ -153,7 +149,6 @@ class BackgroundLoops:
             # Nobody is above a timer to catch it.
             work = _raise(exc)
         loop.restarts += 1
-        loop.started_at = datetime.now(UTC)
         loop.started_clock = self._clock()
         loop.task = loop.run(work)
         loop.task.add_done_callback(lambda done: self._ended(loop, done))

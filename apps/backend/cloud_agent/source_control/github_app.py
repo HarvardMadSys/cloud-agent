@@ -485,24 +485,13 @@ class GitHubAppCredentials:
         repo: str,
         *,
         permissions: dict[str, str] | None = None,
-        repository_scoped: bool = False,
-        min_ttl_s: float = 0.0,
-        holder: str | None = None,
     ) -> str:
-        """Return a live installation token for one repository.
+        """Return a live installation token for one repository, and no other.
 
-        ``permissions`` and ``repository_scoped`` narrow the token: without them it
-        carries every App permission on every repository of the installation.
-
-        ``holder`` names who outside this process the token is for, such as one
-        conversation's sandbox. Whoever holds an installation token can revoke it,
-        so each holder gets one of its own.
+        ``permissions`` narrows it further: without them it carries every App permission.
 
         An installation that refuses to mint is looked up afresh once: the App may
         have been installed again under a new id.
-
-        ``min_ttl_s`` is how long the token must still live, for work that outlasts
-        the usual refresh margin.
         """
 
         async def mint() -> tuple[int, str, bool]:
@@ -510,9 +499,7 @@ class GitHubAppCredentials:
             token, minted = await self._token_in_scope(
                 installation_id,
                 permissions=permissions,
-                repository=repo if repository_scoped else None,
-                min_ttl_s=min_ttl_s,
-                holder=holder,
+                repository=repo,
             )
             return installation_id, token, minted
 
@@ -549,37 +536,30 @@ class GitHubAppCredentials:
         installation_id: int,
         *,
         permissions: dict[str, str] | None,
-        repository: str | None,
-        min_ttl_s: float,
-        holder: str | None,
+        repository: str,
     ) -> tuple[str, bool]:
         """Return a token for one installation and scope, and whether it is new.
 
-        The cache key names the same permissions, repository and holder that shape
-        the request, so a narrowed token never shares a slot with a wider one.
+        The cache key names the same permissions and repository that shape the
+        request, so a narrowed token never shares a slot with a wider one.
         """
-        scope_key = json_module.dumps(
-            {"h": holder, "p": permissions, "r": repository}, sort_keys=True
-        )
+        scope_key = json_module.dumps({"p": permissions, "r": repository}, sort_keys=True)
         token_key = (installation_id, scope_key)
         now = time.time()
         self._prune_tokens(now)
         cached = self._tokens.get(token_key)
-        margin = max(_TOKEN_REFRESH_MARGIN_S, min_ttl_s)
-        if not self._retired and cached and cached.expires_at - margin > now:
+        if not self._retired and cached and cached.expires_at - _TOKEN_REFRESH_MARGIN_S > now:
             self._tokens.move_to_end(token_key)
             return cached.token, False
 
-        payload: dict[str, Any] = {}
+        payload: dict[str, Any] = {"repositories": [repository.partition("/")[2]]}
         if permissions:
             payload["permissions"] = permissions
-        if repository:
-            payload["repositories"] = [repository.partition("/")[2]]
         body = await self._request(
             "POST",
             f"/app/installations/{installation_id}/access_tokens",
             token=build_app_jwt(self._config),
-            json=payload or None,
+            json=payload,
         )
         token = body.get("token")
         if not token:
@@ -942,7 +922,7 @@ class GitHubAppCredentials:
         in time.
         """
         endpoint = f"{self._config.api_base}{_repository_endpoint(repo)}"
-        token = await self.token_for(repo, permissions={"contents": "read"}, repository_scoped=True)
+        token = await self.token_for(repo, permissions={"contents": "read"})
         headers = _headers(token)
         async with self._http() as client:
 
@@ -985,7 +965,7 @@ class GitHubAppCredentials:
         endpoint = _repository_endpoint(repo)
         if not is_ref_name(ref):
             raise GitHubAppError(f"{ref!r} is not a valid Git ref name")
-        token = await self.token_for(repo, permissions={"contents": "read"}, repository_scoped=True)
+        token = await self.token_for(repo, permissions={"contents": "read"})
         async with self._http() as client:
             response = await client.get(
                 f"{self._config.api_base}{endpoint}/commits/{quote(ref, safe='/')}",
@@ -1012,7 +992,7 @@ class GitHubAppCredentials:
         if not _COMMIT_SHA.fullmatch(sha or ""):
             raise GitHubAppError(f"base commit must be a commit sha, got {sha!r}")
         base_url = f"{self._config.api_base}{_repository_endpoint(repo)}"
-        token = await self.token_for(repo, permissions={"contents": "read"}, repository_scoped=True)
+        token = await self.token_for(repo, permissions={"contents": "read"})
         headers = _headers(token)
 
         async def branch_tip(client: httpx.AsyncClient, candidate: str) -> str | None:
@@ -1078,7 +1058,7 @@ class GitHubAppCredentials:
         if not allow_symbolic_ref and not _COMMIT_SHA.fullmatch(ref or ""):
             raise GitHubAppError("repository contents require a pinned commit sha")
         _repository_content_endpoint(repo, path)
-        token = await self.token_for(repo, permissions={"contents": "read"}, repository_scoped=True)
+        token = await self.token_for(repo, permissions={"contents": "read"})
         async with self._http() as client:
             return await read_repository_contents(
                 client,

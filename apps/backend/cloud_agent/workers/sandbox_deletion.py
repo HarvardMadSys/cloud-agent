@@ -257,11 +257,9 @@ class _Attempt:
             await self._write_telemetry(
                 self.store.sandbox.finish_admin_sandbox_deletion_attempt(
                     correlation_id=self.correlation_id,
-                    outcome="lease_expired",
                     failure_code=failure_code,
                     sandbox_manager_status=sandbox_manager_status,
                     retry_class=retry_class,
-                    retry_scheduled=None,
                     cleanup_outcome=self.cleanup_outcome,
                 ),
                 "Sandbox deletion attempt result could not be recorded",

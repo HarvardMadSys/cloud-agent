@@ -125,17 +125,13 @@ class ArchiveUpload:
 
 @dataclass(frozen=True)
 class ArchiveReceipt:
-    """Verified S3 identity and content digest safe to persist as an audit receipt."""
+    """Verified S3 location, safe to persist as an audit receipt."""
 
     archive_uri: str
-    bucket: str
-    key: str
-    sha256: str
-    size_bytes: int
     version_id: str | None = None
 
 
-def _archive_digest(sha256: str, size_bytes: int) -> tuple[str, str]:
+def _archive_checksum(sha256: str, size_bytes: int) -> str:
     if not isinstance(sha256, str) or not _SHA256.fullmatch(sha256):
         raise SandboxArchiveError("A complete SHA-256 digest is required for the archive")
     if (
@@ -145,7 +141,7 @@ def _archive_digest(sha256: str, size_bytes: int) -> tuple[str, str]:
         or size_bytes > MAX_ARCHIVE_BYTES
     ):
         raise SandboxArchiveError("The archive must be between 1 byte and 5 GiB")
-    return sha256.lower(), base64.b64encode(bytes.fromhex(sha256)).decode("ascii")
+    return base64.b64encode(bytes.fromhex(sha256)).decode("ascii")
 
 
 def _identifier(value: str) -> str:
@@ -218,7 +214,7 @@ class S3SandboxArchiveStore:
     ) -> ArchiveUpload:
         """Sign one immutable, size-bound, checksum-bound single PUT archive."""
         self._require_available()
-        _, checksum = _archive_digest(sha256, size_bytes)
+        checksum = _archive_checksum(sha256, size_bytes)
         key = self.key_for(sandbox_id, request_id)
         headers = {
             "Content-Type": ARCHIVE_CONTENT_TYPE,
@@ -255,7 +251,7 @@ class S3SandboxArchiveStore:
 
         control-plane deletion record, never from a browser or host-selected location.
         """
-        digest, checksum = _archive_digest(sha256, size_bytes)
+        checksum = _archive_checksum(sha256, size_bytes)
         bucket = self.configuration.bucket
         persisted_uri = key.startswith("s3://")
         if persisted_uri:
@@ -314,9 +310,5 @@ class S3SandboxArchiveStore:
         version = remote.get("VersionId")
         return ArchiveReceipt(
             archive_uri=f"s3://{bucket}/{key}",
-            bucket=bucket,
-            key=key,
-            sha256=digest,
-            size_bytes=size_bytes,
             version_id=version if isinstance(version, str) else None,
         )

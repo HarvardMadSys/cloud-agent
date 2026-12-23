@@ -17,9 +17,7 @@ async def read_repository_token(repo: str, credentials: Any) -> str | None:
     if credentials is None:
         return None
     try:
-        return await credentials.token_for(
-            repo, permissions={"contents": "read"}, repository_scoped=True
-        )
+        return await credentials.token_for(repo, permissions={"contents": "read"})
     except AppNotInstalled:
         return None
     except GitHubAppError:

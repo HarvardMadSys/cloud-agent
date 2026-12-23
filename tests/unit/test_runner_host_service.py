@@ -1420,7 +1420,7 @@ def test_an_expired_selection_is_delivered_by_the_parent_before_handoff(monkeypa
     assert "_profiling" not in handed[0]
     assert queued == [measurement]
     assert measurement.frozen_outcome == "incomplete"
-    assert measurement.frozen_failure_stage == "expired_before_handoff"
+    assert measurement.facts["failure_stage"] == "expired_before_handoff"
     forget_profiling()
 
 

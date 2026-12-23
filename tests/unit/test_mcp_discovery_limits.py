@@ -38,8 +38,8 @@ class Pages:
             page["nextCursor"] = str(index + 1)
         return page
 
-    async def notify(self, method: str, params: dict | None = None) -> None:
-        self.calls.append((method, params))
+    async def notify(self, method: str) -> None:
+        self.calls.append((method, None))
 
 
 async def discover(pages: dict[str, list[dict[str, object]]]) -> CapabilitySnapshot:

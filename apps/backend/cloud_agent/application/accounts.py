@@ -151,16 +151,6 @@ class EmailLink:
     account_id: str
 
 
-@dataclass(frozen=True)
-class Redeemed:
-    """A redeemed email link: a verification, or a new address bound."""
-
-    account_id: str
-    kind: Literal["verified", "email_bound"]
-    previous_email: str | None = None
-    email: str | None = None
-
-
 def normalize_email(raw: str) -> tuple[str, str]:
     """Return ``(display, normalized)`` for an address, or raise :class:`InvalidEmail`."""
     try:
@@ -466,7 +456,7 @@ class LocalAccountFlows:
             password, await self._accounts.stored_password_hash(account_id)
         )
 
-    async def redeem_email_link(self, token: str) -> Redeemed:
+    async def redeem_email_link(self, token: str) -> None:
         """Redeem a verification or address-binding link. Raises :class:`InvalidToken`."""
         if not tokens.looks_like_email_token(token):
             raise InvalidToken
@@ -474,7 +464,7 @@ class LocalAccountFlows:
         account_id = await self._accounts.verify_email(token_hash=token_hash)
         if account_id is not None:
             await self.after_verified_identity(account_id, applied=True)
-            return Redeemed(account_id=account_id, kind="verified")
+            return
         binding = await self._accounts.bind_email(token_hash=token_hash)
         if binding is None:
             raise InvalidToken
@@ -484,12 +474,6 @@ class LocalAccountFlows:
                 AccountMail(kind="email_changed", to=previous, details={"new_email": binding.email})
             )
         await self.after_verified_identity(binding.account_id, applied=False)
-        return Redeemed(
-            account_id=binding.account_id,
-            kind="email_bound",
-            previous_email=previous,
-            email=binding.email,
-        )
 
     async def code_account(self, email: str) -> str | None:
         """The account a verification code typed with ``email`` would be for, or ``None``.

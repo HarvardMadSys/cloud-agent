@@ -98,9 +98,7 @@ class BrowserFull(Exception):
     """The browser already holds as many accounts as one browser may."""
 
     def __init__(self, limit: int) -> None:
-        """Remember the limit the caller reports."""
         super().__init__(f"this browser already holds {limit} accounts")
-        self.limit = limit
 
 
 @dataclass(frozen=True)

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import inspect
 import time
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -40,10 +39,7 @@ async def _hangs() -> None:
 def _readiness(
     ask: Callable[[], Awaitable[None]] = _answers, dead: str | None = None, **options: Any
 ) -> Readiness:
-    states = [
-        LoopState(name=name, alive=name != dead, started_at=datetime.now(UTC), restarts=0)
-        for name in _SHUTDOWN_TASK_ATTRS
-    ]
+    states = [LoopState(name=name, alive=name != dead, restarts=0) for name in _SHUTDOWN_TASK_ATTRS]
     loops: Any = SimpleNamespace(states=lambda: states)
     options.setdefault("unconfigured", list)
     return Readiness(ask, loops, **options)

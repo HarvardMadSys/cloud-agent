@@ -474,8 +474,8 @@ def test_push_commands_are_read_through_the_flush_packet():
     )
     updates, consumed = split_push_commands(body)
     assert updates == [
-        RefUpdate(_ZERO, _OID, "refs/heads/feature"),
-        RefUpdate(_OID, "b" * 40, "refs/heads/other"),
+        RefUpdate(_OID, "refs/heads/feature"),
+        RefUpdate("b" * 40, "refs/heads/other"),
     ]
     assert body[consumed:] == b"PACK..."
     assert split_push_commands(body[:10]) is None
@@ -484,13 +484,11 @@ def test_push_commands_are_read_through_the_flush_packet():
 
 
 def test_a_push_may_write_branches_only_and_delete_nothing():
-    check_push_commands(
-        [RefUpdate(_ZERO, _OID, "refs/heads/new"), RefUpdate(_OID, "c" * 40, "refs/heads/old")]
-    )
+    check_push_commands([RefUpdate(_OID, "refs/heads/new"), RefUpdate("c" * 40, "refs/heads/old")])
     for update in (
-        RefUpdate(_OID, _ZERO, "refs/heads/dev"),
-        RefUpdate(_ZERO, _OID, "refs/tags/v1"),
-        RefUpdate(_ZERO, _OID, "refs/pull/1/head"),
+        RefUpdate(_ZERO, "refs/heads/dev"),
+        RefUpdate(_OID, "refs/tags/v1"),
+        RefUpdate(_OID, "refs/pull/1/head"),
     ):
         with pytest.raises(PushRefused):
             check_push_commands([update])

@@ -31,7 +31,7 @@ def _short_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _over(pool: asyncpg.Pool) -> Readiness:
-    alive: Any = [LoopState(name, True, None, 0) for name in ESSENTIAL_LOOPS]  # type: ignore[arg-type]
+    alive: Any = [LoopState(name, True, 0) for name in ESSENTIAL_LOOPS]
     loops: Any = SimpleNamespace(states=lambda: alive)
     # These tests are about the database; a configured deployment is the setup.
     return Readiness(

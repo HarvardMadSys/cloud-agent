@@ -158,14 +158,11 @@ async def consume_oauth_state(
     return cipher.decrypt(encrypted_verifier)
 
 
-def github_connect_configured(
-    app_credentials: GitHubAppCredentials | None, env: dict[str, str] | None = None
-) -> bool:
+def github_connect_configured(app_credentials: GitHubAppCredentials | None) -> bool:
     """Whether a user can connect their own GitHub on this deployment."""
-    source = env if env is not None else settings_environment()
     return (
         app_credentials is not None
-        and bool((source.get("AGENT_GITHUB_APP_INSTALL_URL") or "").strip())
+        and bool((settings_environment().get("AGENT_GITHUB_APP_INSTALL_URL") or "").strip())
         and app_credentials.user_authorization_configured
     )
 

@@ -57,7 +57,7 @@ async def test_the_claim_mints_only_a_read_only_clone_token(answer):
 
     response = await _claim(store, github)
 
-    assert github.asked == [{"permissions": {"contents": "read"}, "repository_scoped": True}]
+    assert github.asked == [{"permissions": {"contents": "read"}}]
     assert store.failed == []
     if answer == "error":
         body = response.json()["detail"]["error"]["message"]

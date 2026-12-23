@@ -300,7 +300,6 @@ def frozen_record(
     if measurement.run_manifest.target and not measurement.bound:
         return None
     if measurement.frozen_payload is None:
-        measurement.frozen_failure_stage = failure_stage
         measurement.facts["outcome"] = frozen_outcome
         if failure_stage:
             measurement.facts["failure_stage"] = failure_stage

@@ -29,7 +29,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from prometheus_client.parser import text_string_to_metric_families
 from tests.servers.test_model_relay import _Store as ModelStore
-from tests.unit.test_metrics import NOW, _loops, _reading, _Source as DeploymentSource
+from tests.unit.test_metrics import _loops, _reading, _Source as DeploymentSource
 
 from cloud_agent import app as app_module, metrics
 from cloud_agent.api import github_relay, mcp_relay, model_relay
@@ -188,7 +188,7 @@ async def test_only_the_api_serves_the_queue_the_hosts_and_the_loops(factory, mo
     @asynccontextmanager
     async def lifespan(app: Any, **_kwargs: Any):
         app.state.storage = SimpleNamespace(metrics=DeploymentSource(_reading()))
-        app.state.background_loops = _loops(LoopState("settings_task", True, NOW, 0))
+        app.state.background_loops = _loops(LoopState("settings_task", True, 0))
         yield
 
     monkeypatch.setattr(

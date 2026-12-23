@@ -49,7 +49,7 @@ def _exposed() -> tuple[dict[str, set[str]], set[str]]:
     source = SimpleNamespace(
         pool_usage=lambda: PoolUsage(in_use=0, size=1), read_deployment=read_deployment
     )
-    loops = SimpleNamespace(states=lambda: [LoopState("loop", True, now, 0)])
+    loops = SimpleNamespace(states=lambda: [LoopState("loop", True, 0)])
     registry, deployment = build_registry(source, loops)
     asyncio.run(deployment.refresh())
     HTTP_REQUESTS.labels("/monitoring-samples", "GET", "2xx")

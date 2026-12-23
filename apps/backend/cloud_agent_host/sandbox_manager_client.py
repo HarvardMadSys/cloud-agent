@@ -158,12 +158,12 @@ def _listed_models(response: httpx.Response) -> tuple[str, ...]:
     return listed_models(response.headers.get(LISTED_MODELS_HEADER, "").split(","))
 
 
-def _body(model: BaseModel, *, exclude: set[str] | None = None) -> dict[str, Any]:
+def _body(model: BaseModel) -> dict[str, Any]:
     """The JSON body ``model``, built with ``model_construct``, describes.
 
     The sandbox manager validates it against this same model.
     """
-    return model.model_dump(mode="json", exclude=exclude)
+    return model.model_dump(mode="json")
 
 
 def _group_identity(

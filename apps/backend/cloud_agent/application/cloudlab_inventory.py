@@ -21,6 +21,9 @@ if TYPE_CHECKING:
 
 CLOUDLAB_HARDWARE_URL: Final = "https://www.cloudlab.us/portal-hardware.php"
 _MAX_RESPONSE_BYTES: Final = 1_000_000
+_CACHE_SECONDS: Final = 60.0
+_TIMEOUT_SECONDS: Final = 8.0
+_FAILURE_BACKOFF_SECONDS: Final = 10.0
 _MIN_TOTAL_EXCLUSIVE: Final = 20
 _MIN_INTRODUCED_YEAR: Final = 2021
 _MIN_PHYSICAL_CORES: Final = 16
@@ -106,16 +109,10 @@ class CloudLabNodeInventory:
         self,
         *,
         client: httpx.AsyncClient,
-        cache_seconds: float = 60.0,
-        timeout_seconds: float = 8.0,
-        failure_backoff_seconds: float = 10.0,
         monotonic: Callable[[], float] = time.monotonic,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._client = client
-        self._cache_seconds = cache_seconds
-        self._timeout_seconds = timeout_seconds
-        self._failure_backoff_seconds = failure_backoff_seconds
         self._monotonic = monotonic
         self._now = now
         self._cached_at: float | None = None
@@ -139,7 +136,7 @@ class CloudLabNodeInventory:
             try:
                 snapshot = await self._refresh()
             except CloudLabInventoryUnavailable:
-                self._retry_after = self._monotonic() + self._failure_backoff_seconds
+                self._retry_after = self._monotonic() + _FAILURE_BACKOFF_SECONDS
                 raise
             self._cached = snapshot
             self._cached_at = self._monotonic()
@@ -149,7 +146,7 @@ class CloudLabNodeInventory:
     def _fresh_cache(self) -> dict[str, Any] | None:
         if self._cached_at is None or self._cached is None:
             return None
-        if self._monotonic() - self._cached_at >= self._cache_seconds:
+        if self._monotonic() - self._cached_at >= _CACHE_SECONDS:
             return None
         return self._cached
 
@@ -181,7 +178,7 @@ class CloudLabNodeInventory:
             CLOUDLAB_HARDWARE_URL,
             headers={"Accept": "text/html", "Accept-Encoding": "identity"},
             follow_redirects=False,
-            timeout=self._timeout_seconds,
+            timeout=_TIMEOUT_SECONDS,
         ) as response:
             response.raise_for_status()
             if "text/html" not in response.headers.get("content-type", "").lower():

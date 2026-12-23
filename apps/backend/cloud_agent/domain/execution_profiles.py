@@ -101,15 +101,16 @@ def compatible_shared_sandbox_followup_attested(attestation: Mapping[str, object
     return _shared_sandbox_claim_attested(attestation, creates_group=False)
 
 
-def default_execution_profile(env: Mapping[str, str] | None = None) -> ExecutionProfile:
+def default_execution_profile() -> ExecutionProfile:
     """Return the deployment policy for newly created root threads.
 
     An invalid value refuses job creation instead of silently weakening to the trusted profile.
     """
     from cloud_agent.settings import settings_environment
 
-    source = env if env is not None else settings_environment()
-    raw = (source.get(ENV_DEFAULT_EXECUTION_PROFILE) or ExecutionProfile.TRUSTED_V1).strip()
+    raw = (
+        settings_environment().get(ENV_DEFAULT_EXECUTION_PROFILE) or ExecutionProfile.TRUSTED_V1
+    ).strip()
     try:
         return ExecutionProfile(raw)
     except ValueError as exc:

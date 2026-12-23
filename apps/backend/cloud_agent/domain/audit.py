@@ -70,8 +70,8 @@ def _account(name: str, *, kind: AuditKind = "change") -> AuditAction:
     return AuditAction(f"agent.local_account.{name}", "accounts", "account", kind=kind)
 
 
-def _host(name: str, key: str = "host", *, category: AuditCategory = "servers") -> AuditAction:
-    return AuditAction(f"agent.runner_host.{name}", category, "host", key)
+def _host(name: str, *, category: AuditCategory = "servers") -> AuditAction:
+    return AuditAction(f"agent.runner_host.{name}", category, "host", "host")
 
 
 def _compute(name: str, target_type: str, key: str, *, correlated: bool = False) -> AuditAction:

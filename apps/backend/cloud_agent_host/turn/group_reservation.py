@@ -67,7 +67,6 @@ class GroupPlan:
     manager: ChatSandboxManager
     stamp: dict[str, Any]
     existing: dict[str, Any]
-    capacity: int
     origin_thread_id: str
     seed_spec: ChatSandboxSpec
 
@@ -141,7 +140,6 @@ def plan_group(
         manager=manager,
         stamp=stamp,
         existing=existing,
-        capacity=capacity,
         origin_thread_id=origin_thread_id,
         seed_spec=seed_spec,
     )

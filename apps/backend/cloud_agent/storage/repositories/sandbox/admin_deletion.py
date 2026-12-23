@@ -614,20 +614,14 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         self,
         *,
         correlation_id: str,
-        outcome: str,
-        failure_code: str | None = None,
-        sandbox_manager_status: int | None = None,
-        retry_class: str | None = None,
-        retry_scheduled: bool | None = None,
-        cleanup_outcome: str = "not_required",
+        failure_code: str,
+        sandbox_manager_status: int | None,
+        retry_class: str,
+        cleanup_outcome: str,
     ) -> bool:
-        if outcome not in {"retrying", "succeeded", "failed", "lease_expired"}:
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", failure_code):
             return False
-        if failure_code is not None and not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", failure_code):
-            return False
-        if retry_class not in {None, "transient", "permanent", "operator_action"}:
-            return False
-        if (failure_code is None) != (retry_class is None):
+        if retry_class not in {"transient", "permanent", "operator_action"}:
             return False
         if sandbox_manager_status is not None and not 100 <= sandbox_manager_status <= 599:
             sandbox_manager_status = None
@@ -638,11 +632,10 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 return await _write_attempt_result(
                     conn,
                     correlation_id=correlation_id,
-                    outcome=outcome,
+                    outcome="lease_expired",
                     failure_code=failure_code,
                     sandbox_manager_status=sandbox_manager_status,
                     retry_class=retry_class,
-                    retry_scheduled=retry_scheduled,
                     cleanup_outcome=cleanup_outcome,
                 )
         except Exception:

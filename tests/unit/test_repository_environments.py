@@ -379,7 +379,7 @@ async def test_environment_repository_reads_without_app_installation_and_never_w
     assert {s["file"] for s in result["suggestions"]} == {"uv.lock", "package-lock.json"}
     assert all("Authorization" not in r.headers for r in requests)
     assert all(
-        call.kwargs == {"permissions": {"contents": "read"}, "repository_scoped": True}
+        call.kwargs == {"permissions": {"contents": "read"}}
         for call in credentials.token_for.await_args_list
     )
 
