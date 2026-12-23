@@ -6,6 +6,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.bounded_output import HeldOutput
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -36,10 +38,12 @@ class ReplyPreview:
         """``clock`` replaces ``time.monotonic`` in tests."""
         self._clock = clock or time.monotonic
         self._streams: dict[str, _PreviewStream] = {}
+        self._held = HeldOutput("unfinished answer")
 
     def add(self, preview_id: str, delta: str) -> dict[str, Any] | None:
         """Gather ``delta``; return a piece when one is due."""
-        stream = self._streams.setdefault(preview_id, _PreviewStream())
+        stream = self._stream(preview_id)
+        self._held.change(added=delta)
         stream.pending += delta
         if not stream.pending:
             return None
@@ -50,10 +54,11 @@ class ReplyPreview:
 
     def grow_to(self, preview_id: str, text: str) -> dict[str, Any] | None:
         """The same, for a harness that resends the whole text so far."""
-        stream = self._streams.setdefault(preview_id, _PreviewStream())
+        stream = self._stream(preview_id)
         known = stream.shown + stream.pending
         if text.startswith(known):
             return self.add(preview_id, text[len(known) :])
+        self._held.change(added=text, dropped=known)
         stream.shown, stream.pending, stream.reported_at = text, "", self._clock()
         return {"protocol": REPLY_PREVIEW, "preview_id": preview_id, "delta": text, "reset": True}
 
@@ -66,11 +71,21 @@ class ReplyPreview:
 
     def finish(self, preview_id: str) -> None:
         """Forget a preview: its complete message has arrived."""
-        self._streams.pop(preview_id, None)
+        stream = self._streams.pop(preview_id, None)
+        if stream is not None:
+            self._held.release(preview_id)
+            self._held.change(added="", dropped=stream.shown + stream.pending)
 
     def clear(self) -> None:
         """Forget every preview, at a turn's end."""
         self._streams.clear()
+        self._held.clear()
+
+    def _stream(self, preview_id: str) -> _PreviewStream:
+        if preview_id not in self._streams:
+            self._held.hold(preview_id)
+            self._streams[preview_id] = _PreviewStream()
+        return self._streams[preview_id]
 
     def _report(self, preview_id: str, stream: _PreviewStream, now: float) -> dict[str, Any]:
         delta, stream.pending = stream.pending, ""

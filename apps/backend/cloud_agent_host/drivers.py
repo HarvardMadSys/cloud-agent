@@ -16,10 +16,12 @@ import json
 import threading
 import time
 import uuid
+from collections import deque
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
+from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
 from cloud_agent_host.driver_errors import (
     DriverError,
@@ -327,6 +329,7 @@ class HarnessTurn(Generic[_RuntimeT]):
         self._cancelled = False
         self._cancel_lock = threading.Lock()
         self._final_messages: list[str] = []
+        self._final_held = HeldOutput("answer")
         self._result: TurnResult | None = None
         self._questions_lock = threading.Lock()
         self._answer_claims: set[object] = set()
@@ -522,11 +525,17 @@ class HarnessTurn(Generic[_RuntimeT]):
         event = self._runtime.parse_event(line)
         if event is None:
             return HarnessEvent(LINE, raw_line=line)
-        if event.event_type == MESSAGE and not subagent_owned(event.payload):
-            text = str((event.payload or {}).get("text", ""))
-            if text.strip():
-                self._final_messages.append(text)
+        self._keep_answer(event)
         return HarnessEvent(event.event_type, dict(event.payload or {}), raw_line=line)
+
+    def _keep_answer(self, event: NormalizedEvent | HarnessEvent) -> None:
+        """Keep the text of a message of the conversation's own for the turn's result."""
+        if event.event_type != MESSAGE or subagent_owned(event.payload):
+            return
+        text = str((event.payload or {}).get("text", ""))
+        if text.strip():
+            self._final_held.hold(text)
+            self._final_messages.append(text)
 
     def raw_lines(self) -> Iterator[str]:
         """The transport's line stream, for callers that pump on their own thread."""
@@ -831,10 +840,7 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
             runtime=self._runtime.name,
         )
         for event in events:
-            if event.event_type == MESSAGE and not subagent_owned(event.payload):
-                text = str(event.payload.get("text", ""))
-                if text.strip():
-                    self._final_messages.append(text)
+            self._keep_answer(event)
         ended = self._session.ended_item(self._session.read_line(line) or {})
         if ended is not None:
             events = self.deltas.end(ended, events)
@@ -970,7 +976,9 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
         self._reasoning_effort: str | None = None
         self._live_turn: JsonResidentTurn[_LiveRuntimeT] | None = None
         self._request_sequence = 0
-        self._prefetched: list[str] = []
+        # Lines read while waiting for an answer, which the next turn's stream starts with.
+        self._prefetched: deque[str] = deque()
+        self._prefetched_held = HeldOutput("output before its turn")
         # The last line of a turn's stream read, and its value: see ``read_line``.
         self._last_read: tuple[str, dict[str, Any] | None] | None = None
         # Request threads write mid-turn messages while the turn's thread interrupts.
@@ -1091,6 +1099,7 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             value = self._object(line)
             if value is not None and predicate(value):
                 return value
+            self._prefetched_held.hold(line)
             self._prefetched.append(line)
 
     def _prepare_live(
@@ -1168,7 +1177,9 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
     def turn_lines(self, turn: JsonResidentTurn[_LiveRuntimeT]) -> Iterator[str]:
         """Yield the process's protocol lines for ``turn``, prefetched ones first."""
         while self._prefetched:
-            yield self._prefetched.pop(0)
+            line = self._prefetched.popleft()
+            self._prefetched_held.release(line)
+            yield line
         while True:
             yield self._next_line()
 

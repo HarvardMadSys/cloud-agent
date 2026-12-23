@@ -14,6 +14,7 @@ from __future__ import annotations
 import secrets
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.drivers import (
     DriverError,
     JsonResidentSession,
@@ -92,6 +93,7 @@ class AcpTurn(JsonResidentTurn[AcpRuntime]):
         self.block_id: str | None = None
         self.block_text: list[str] = []
         self.block_chars = 0
+        self.block_held = HeldOutput("answer")
         #: Each tool call's title, for its result; and the calls with results.
         self.tool_names: dict[str, str] = {}
         self.finished_tools: set[str] = set()
@@ -444,6 +446,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if limit is not None:
             text = text[: max(0, limit - turn.block_chars)]
         if text:
+            turn.block_held.hold(text)
             turn.block_text.append(text)
             turn.block_chars += len(text)
 
@@ -458,6 +461,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             turn.preview.finish(preview_id)
         # Taken only once its event is made, so nothing before this loses it.
         turn.block_kind, turn.block_id, turn.block_text, turn.block_chars = None, None, [], 0
+        turn.block_held.clear()
         return events
 
     def _tool_events(self, update: dict[str, Any], turn: AcpTurn, line: str) -> list[HarnessEvent]:

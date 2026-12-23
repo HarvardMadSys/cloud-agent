@@ -13,7 +13,7 @@ from collections import deque
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from cloud_agent_host.bounded_output import OutputPump
+from cloud_agent_host.bounded_output import HeldOutput, OutputPump
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
 from cloud_agent_host.driver_errors import UnreadableLine
 from cloud_agent_host.drivers import (
@@ -762,6 +762,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             raise DriverError(f"resident process is gone: {exc}") from exc
         deadline = time.monotonic() + CLAUDE_MODELS_S
         unread: list[str] = []
+        held = HeldOutput("output before its turn")
         with contextlib.suppress(queue.Empty):
             while (remaining := deadline - time.monotonic()) > 0 and (
                 line := self.next_line(remaining)
@@ -783,6 +784,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                         ]
                     )
                     break
+                held.hold(line)
                 unread.append(line)
         self._pushed_back.extend(unread)
 
