@@ -22,6 +22,7 @@ from cloud_agent.application.compute_rotation import (
     ComputeRotation,
     host_release_blocks_rotation,
     load_host_release_for_allocations,
+    newest_upgrade,
 )
 from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
 from cloud_agent.application.compute_steps import OperationSteps
@@ -614,7 +615,9 @@ class ComputeReconciler:
         """Queue one rollout when a host this control plane installed is not on its commit.
 
         The exact-SHA claim fence keeps such a host from taking new chats until then. An
-        observation-only import has no deployment profile and is never upgraded.
+        observation-only import has no deployment profile and is never upgraded. One rollout
+        per release: only a release the host left since, or an update cancelled as superseded,
+        is rolled out again, so a failed rollout never repeats itself.
         """
         if not row.get("external_id"):
             return
@@ -636,8 +639,13 @@ class ComputeReconciler:
         ):
             return
         request_id = f"host-release:{row['id']}:{release.sha}"
-        if any(op.get("request_id") == request_id for op in operations):
-            return
+        last = newest_upgrade(operations)
+        if last is not None:
+            target = (last.get("parameters") or {}).get("deployment_sha")
+            if target == release.sha and last.get("step") != "superseded":
+                return
+            # A server returns to an earlier commit after a rollback: a request of its own.
+            request_id = f"{request_id}:{last['id']}"
         host = await self.host_pool.get_host(host=hosts[0]["host"])
         if host is None or host.get("status") != "online" or not host.get("enrolled"):
             return

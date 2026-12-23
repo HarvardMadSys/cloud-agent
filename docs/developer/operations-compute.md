@@ -325,7 +325,9 @@ tunnel credentials, install directory and enrollment stay fixed.
 
 A control-plane release rolls forward every host it installed once it runs:
 managed servers, and attached SSH servers too, whose machine lifecycle it only
-observes. A host left on an older commit would take no new chat. An
+observes. A host left on an older commit would take no new chat. A rollback of the
+control plane moves them back to the earlier commit the same way; a rollout that
+failed is not queued again for the same release until another one has run. An
 observation-only import has no deployment profile, so it is never upgraded. Stored
 profiles that share the previous commit and bundle advance together with the
 allocations and autoscaling reservations using them, so a later replacement or

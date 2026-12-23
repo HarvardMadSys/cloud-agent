@@ -103,7 +103,7 @@ async def load_scheduling_operations(
     """Retain both recent-200 windows and all unresolved work per allocation.
 
     The windows are independent: an old rotation must not be lost behind recent
-    inspections.
+    inspections. Nor must the newest upgrade, which says whether a release was rolled out.
     """
     rows = await conn.fetch(
         """
@@ -112,6 +112,9 @@ async def load_scheduling_operations(
                    row_number() OVER (PARTITION BY allocation_id ORDER BY created_at DESC) AS recent,
                    row_number() OVER (PARTITION BY allocation_id,(kind IN ('extend','rotate'))
                                       ORDER BY created_at DESC) AS lifecycle_recent,
+                   (kind='upgrade' AND row_number() OVER (PARTITION BY allocation_id,kind
+                                                          ORDER BY created_at DESC)=1)
+                    AS newest_upgrade,
                    (state IN ('pending','running','waiting','unknown')
                     OR (state IN ('failed','blocked') AND kind IN ('acquire','add','import')
                         AND allocation_id IN (SELECT id FROM agent_compute_allocations
@@ -119,7 +122,7 @@ async def load_scheduling_operations(
                     AS unresolved
             FROM agent_compute_operations o WHERE allocation_id=ANY($1::text[])
         )
-        SELECT * FROM ranked WHERE recent<=200 OR unresolved
+        SELECT * FROM ranked WHERE recent<=200 OR unresolved OR newest_upgrade
             OR (kind IN ('extend','rotate') AND lifecycle_recent<=200)
         ORDER BY created_at DESC
     """,
@@ -132,8 +135,9 @@ async def load_scheduling_operations(
         recent = operation.pop("recent")
         lifecycle_recent = operation.pop("lifecycle_recent")
         unresolved = operation.pop("unresolved")
+        newest_upgrade = operation.pop("newest_upgrade")
         allocation_id = operation["allocation_id"]
-        if recent <= 200 or unresolved:
+        if recent <= 200 or unresolved or newest_upgrade:
             operations.setdefault(allocation_id, []).append(operation)
         if operation["kind"] in {"extend", "rotate"} and (lifecycle_recent <= 200 or unresolved):
             lifecycle.setdefault(allocation_id, []).append(operation)

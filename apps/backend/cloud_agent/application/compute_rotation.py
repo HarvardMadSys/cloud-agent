@@ -174,18 +174,20 @@ async def load_host_release_for_allocations(
     return await asyncio.to_thread(loader)
 
 
+def newest_upgrade(operations: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """A server's newest rollout; its operations come newest first."""
+    return next((op for op in operations if op.get("kind") == "upgrade"), None)
+
+
 def host_release_blocks_rotation(
     operations: list[dict[str, Any]], release: HostRelease | None
 ) -> bool:
     """Whether an unfinished upgrade for this release must hold rotation."""
-    if release is None:
+    upgrade = newest_upgrade(operations)
+    if release is None or upgrade is None:
         return False
-    return any(
-        operation.get("kind") == "upgrade"
-        and (operation.get("parameters") or {}).get("deployment_sha") == release.sha
-        and operation.get("state") not in {"succeeded", "cancelled"}
-        for operation in operations
-    )
+    unfinished = upgrade.get("state") not in {"succeeded", "cancelled"}
+    return unfinished and (upgrade.get("parameters") or {}).get("deployment_sha") == release.sha
 
 
 class ComputeRotation:
