@@ -7,21 +7,19 @@ import { failure, say, type Message } from '@/lib/i18n/translate';
 
 import {
   createAgentJob,
-  getAgentJobUsage,
   type AgentJobApi,
   type AgentJobUsageApi,
   type AgentThreadEventApi,
 } from '@/lib/api/agents';
-import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { StoredEvent } from './trajectorySteps';
-import { useAgentReads } from '../AgentReadProvider';
+import { useJobUsageReads } from '../AgentReadProvider';
 
 import { useAttemptNumbers } from '../job-detail/attemptNumbers';
 import { TabPanel } from './StepDetailParts';
 import { useGoToTask } from '../taskMove';
 import { untilNamed } from '../taskOpening';
 import type { AgentJob } from '../types';
-import { isOlderUsage, onAgentRecordsChanged } from '../agentPush';
+import { onAgentRecordsChanged } from '../agentPush';
 import { runFacts } from './runFacts';
 import { RunMeasurementsTab } from './RunMeasurementsTab';
 import { RunOverviewTab } from './RunOverviewTab';
@@ -30,30 +28,14 @@ import { RunUsageTab } from './RunUsageTab';
 
 import type { RunTab } from './trajectoryInspectorTabs';
 
-/**
- * Cache `next` for a job unless what is cached is newer, and return what is kept: a read and a
- * push can arrive in any order. Snapshots live in the signed-in owner's read scope, so no usage is
- * kept across owners.
- */
-function rememberUsage(
-  reads: AgentReadScope,
-  jobId: string,
-  next: AgentJobUsageApi | null,
-): AgentJobUsageApi | null {
-  const known = reads.getUsage(jobId);
-  const kept = next && known && isOlderUsage(next, known) ? known : next;
-  reads.setUsage(jobId, kept);
-  return kept;
-}
-
 function useJobUsage(jobId: string): {
   usage: AgentJobUsageApi | null;
   loaded: boolean;
   error: string | null;
 } {
   const t = useT();
-  const reads = useAgentReads();
-  const cached = reads.getUsage(jobId);
+  const usageReads = useJobUsageReads();
+  const cached = usageReads.kept(jobId);
   const [usage, setUsage] = useState<AgentJobUsageApi | null>(cached ?? null);
   const [loaded, setLoaded] = useState(cached !== undefined);
   // Translated as it is returned, so a change of language neither aborts nor repeats a read.
@@ -61,45 +43,44 @@ function useJobUsage(jobId: string): {
   const [read, setRead] = useState(0);
   const requested = useRef(false);
   const currentJob = useRef(jobId);
-  // The scope this render joined; an answer that outlives it is dropped.
-  const readsRef = useRef(reads);
-  readsRef.current = reads;
-  // Raised by each usage pushed for this job without a version: a read that left before it is taken
-  // to be older, and is dropped.
-  const pushes = useRef(0);
 
   // A scope replaced by a sign-out or an account switch aborts this read and re-reads inside the
-  // owner's own scope.
+  // owner's own scope. What the conversation's own read finds is shown here too.
   useEffect(() => {
     if (currentJob.current !== jobId) {
       currentJob.current = jobId;
       requested.current = false;
     }
-    const known = reads.getUsage(jobId);
+    const known = usageReads.kept(jobId);
     const mustRead = requested.current || known === undefined;
     requested.current = false;
     setUsage(known ?? null);
     setLoaded(known !== undefined);
-    if (!mustRead) return undefined;
+    const unwatch = usageReads.watch(jobId, (kept) => {
+      setUsage(kept);
+      setError(null);
+      setLoaded(true);
+    });
+    if (!mustRead) return unwatch;
     const controller = new AbortController();
-    const pushesBefore = pushes.current;
-    getAgentJobUsage(jobId, controller.signal)
-      .then((read) => {
-        if (controller.signal.aborted || pushes.current !== pushesBefore) return;
-        // A usage pushed while this read was on its way may be the newer one.
-        setUsage(rememberUsage(reads, jobId, read));
+    usageReads
+      .read(jobId, controller.signal)
+      .then((kept) => {
+        if (controller.signal.aborted) return;
+        setUsage(kept);
         setError(null);
       })
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted && pushes.current === pushesBefore) {
-          setError(failure(cause, 'runDetails.loadUsageFailed'));
-        }
+        if (!controller.signal.aborted) setError(failure(cause, 'runDetails.loadUsageFailed'));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoaded(true);
       });
-    return () => controller.abort();
-  }, [jobId, read, reads]);
+    return () => {
+      unwatch();
+      controller.abort();
+    };
+  }, [jobId, read, usageReads]);
 
   // A pushed change to this job's usage is shown as sent, or read at once when it came without a
   // value.
@@ -108,9 +89,7 @@ function useJobUsage(jobId: string): {
       onAgentRecordsChanged((change) => {
         const pushed = change.usageValues[jobId];
         if (pushed && !change.resync) {
-          if (!pushed.version) pushes.current += 1;
-          // A read that left after this was computed may already show more.
-          setUsage(rememberUsage(reads, jobId, pushed));
+          setUsage(usageReads.keep(jobId, pushed));
           setError(null);
           setLoaded(true);
         } else if (change.resync || change.usage.includes(jobId)) {
@@ -118,7 +97,7 @@ function useJobUsage(jobId: string): {
           setRead((value) => value + 1);
         }
       }),
-    [jobId, reads],
+    [jobId, usageReads],
   );
 
   return { usage, loaded, error: error ? say(t, error) : null };

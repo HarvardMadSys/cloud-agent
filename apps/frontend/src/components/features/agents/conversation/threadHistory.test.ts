@@ -47,8 +47,6 @@ function scope() {
   return {
     getAgentJob: vi.fn(),
     getAgentJobThread: vi.fn(),
-    getUsage: vi.fn(),
-    setUsage: vi.fn(),
     shownTasks: createShownTasks(),
     prefetch: vi.fn(),
     takeEvents: vi.fn(),

@@ -656,6 +656,32 @@ class SourceRequest:
         )
 
 
+def materialize(
+    request: SourceRequest,
+    workdir: str,
+    *,
+    max_bytes: int | None = None,
+    stop: threading.Event | None = None,
+) -> str:
+    """Check out ``request``'s base in ``workdir`` and return its commit.
+
+    The one way a source reaches the runner's disk, for a new chat and for a
+    follow-up whose base its workspace lost. With no repository, the base is the
+    fixed empty commit of a temporary workspace, rebuilt exactly.
+    """
+    if request.repo is None:
+        return prepare_temporary_worktree(workdir=workdir, stop=stop)
+    return prepare_worktree(
+        workdir=workdir,
+        repo=request.repo,
+        base_sha=request.base_sha,
+        clone_token=request.clone_token,
+        remote_base=repo_clone_base_url(clone_token=request.clone_token),
+        max_bytes=max_bytes,
+        stop=stop,
+    )
+
+
 class GitSourcePrefetch(SourcePrefetch):
     """A new chat's source, made with this module's Git steps.
 
@@ -673,18 +699,10 @@ class GitSourcePrefetch(SourcePrefetch):
         super().__init__()
 
     def _check_out(self, workdir: str, stop: threading.Event) -> str:
+        base_sha = materialize(self._request, workdir, max_bytes=self._max_bytes, stop=stop)
         if self._request.repo is None:
             # Nothing to clone and nothing to publish, so no output branch.
-            return prepare_temporary_worktree(workdir=workdir, stop=stop)
-        base_sha = prepare_worktree(
-            workdir=workdir,
-            repo=self._request.repo,
-            base_sha=self._request.base_sha,
-            clone_token=self._request.clone_token,
-            remote_base=repo_clone_base_url(clone_token=self._request.clone_token),
-            max_bytes=self._max_bytes,
-            stop=stop,
-        )
+            return base_sha
         check_source_stop(stop)
         # Without a claim sha the fetch is the repository default, so the
         # requested name would point at the wrong commit.
@@ -708,9 +726,9 @@ class GitSourcePrefetch(SourcePrefetch):
         )
 
 
-def _import_retained_base(
+def import_retained_base(
     *,
-    job: ClaimedJob,
+    request: SourceRequest,
     manager: ChatSandboxManager,
     spec: ChatSandboxSpec,
     backend: SandboxBackend,
@@ -721,18 +739,10 @@ def _import_retained_base(
     parent: the whole tree of a large repository does not fit one.
     """
     with tempfile.TemporaryDirectory(prefix="cloud-agent-base-") as source:
+        resolved = materialize(request, source)
         held: str | None = None
-        if job.repo is None:
-            # Its base is the fixed empty commit, rebuilt exactly; it has no parent.
-            resolved = prepare_temporary_worktree(workdir=source)
-        else:
-            resolved = prepare_worktree(
-                workdir=source,
-                repo=job.repo,
-                base_sha=job.base_sha,
-                clone_token=job.clone_token,
-                remote_base=repo_clone_base_url(clone_token=job.clone_token),
-            )
+        # A temporary workspace's empty commit has no parent.
+        if request.repo is not None:
             parent = _run_git(["rev-parse", "--verify", "--quiet", "HEAD^1"], cwd=source)
             held = (parent.stdout.strip() or None) if parent.returncode == 0 else None
             if held and not _sandbox_has_commit(CHAT_WORKDIR, held, backend):

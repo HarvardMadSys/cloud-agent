@@ -527,6 +527,22 @@ async def test_a_refused_inventory_keeps_what_the_node_showed(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_an_inventory_the_store_no_longer_accepts_stops_the_release(monkeypatch):
+    """The node list changed since it was read: the release stops before anything is released."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    h.bootstrap.inventory.return_value = HostInventory(complete=True)
+    h.repository.record_inventory.return_value = False
+
+    await h.reconciler.execute(h.operation)
+
+    h.repository.record_inventory.assert_awaited_once()
+    assert h.operation["state"] == "blocked"
+    assert h.operation["result"]["blocked_reasons"][0]["code"] == "resource_state_conflict"
+    h.repository.commit_release.assert_not_awaited()
+    h.provider.release.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_an_inventory_that_could_not_be_read_is_read_again(monkeypatch):
     h = harness(monkeypatch, kind="retire", identified=True)
     h.bootstrap.inventory.return_value = HostInventory(

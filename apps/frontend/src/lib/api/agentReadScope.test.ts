@@ -5,7 +5,6 @@ import {
   getAgentJobThread,
   listAgentThreadEvents,
   type AgentJobApi,
-  type AgentJobUsageApi,
   type AgentThreadApi,
 } from './agents';
 import { createAgentReadScope, PREFETCH_FRESH_MS } from './agentReadScope';
@@ -260,31 +259,6 @@ describe('reads ahead of an opening', () => {
     await alice.getAgentJob('job-a');
     await bob.getAgentJob('job-a');
     expect(getAgentJob).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('owner-scoped usage snapshots', () => {
-  const USAGE = {
-    runtime: { input_tokens: 1, output_tokens: 1, cache_read_tokens: null },
-  } as AgentJobUsageApi;
-
-  it('keeps one snapshot per job and answers nothing before one is kept', () => {
-    const reads = createAgentReadScope();
-    expect(reads.getUsage('job-a')).toBeUndefined();
-    reads.setUsage('job-a', null);
-    expect(reads.getUsage('job-a')).toBeNull();
-    reads.setUsage('job-a', USAGE);
-    expect(reads.getUsage('job-a')).toBe(USAGE);
-    expect(reads.getUsage('job-b')).toBeUndefined();
-  });
-
-  it('never shares a snapshot across owner scopes', () => {
-    const alice = createAgentReadScope();
-    const bob = createAgentReadScope();
-    alice.setUsage('job-a', USAGE);
-    expect(bob.getUsage('job-a')).toBeUndefined();
-    bob.setUsage('job-a', null);
-    expect(alice.getUsage('job-a')).toBe(USAGE);
   });
 });
 

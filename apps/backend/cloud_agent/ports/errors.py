@@ -11,7 +11,10 @@ from enum import StrEnum
 
 
 class ConflictCode(StrEnum):
-    """Every refusal the compute and host-pool stores raise, by its stable public name."""
+    """Every refusal the compute and host-pool stores raise, by its stable public name.
+
+    A step that a fenced write turned down (the store answered ``False``) raises one too.
+    """
 
     ABSENCE_NOT_CONFIRMABLE = "absence_not_confirmable"
     ACTIVE_ATTEMPTS_PRESENT = "active_attempts_present"
@@ -33,6 +36,7 @@ class ConflictCode(StrEnum):
     AUTOSCALING_PROVIDER_IN_USE = "autoscaling_provider_in_use"
     AUTOSCALING_RUNTIME_CONFLICT = "autoscaling_runtime_conflict"
     AUTOSCALING_SCALE_DOWN_DISABLED = "autoscaling_scale_down_disabled"
+    BOOTSTRAP_BINDING_CHANGED = "bootstrap_binding_changed"
     CANDIDATE_BOUND = "candidate_bound"
     CANDIDATE_MISMATCH = "candidate_mismatch"
     CONNECTION_IN_USE = "connection_in_use"
@@ -53,6 +57,7 @@ class ConflictCode(StrEnum):
     HOST_STILL_REPORTING = "host_still_reporting"
     IDEMPOTENCY_CONFLICT = "idempotency_conflict"
     INVALID_OPERATION_STATE = "invalid_operation_state"
+    INVENTORY_CHANGED = "inventory_changed"
     NOT_A_CANDIDATE = "not_a_candidate"
     OPERATION_IN_FLIGHT = "operation_in_flight"
     OPERATION_LEASE_LOST = "operation_lease_lost"
