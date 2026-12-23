@@ -67,6 +67,9 @@ export const accountImpactEn = english({
   'adminAccounts.impact.erase.archivesNone': 'No sandbox archives',
   'adminAccounts.impact.erase.archivesOne': '1 sandbox archive stays in object storage',
   'adminAccounts.impact.erase.archives': '{count} sandbox archives stay in object storage',
+  'adminAccounts.impact.erase.snapshotsNone': 'No environment snapshots',
+  'adminAccounts.impact.erase.snapshotsOne': '1 environment snapshot stays in object storage',
+  'adminAccounts.impact.erase.snapshots': '{count} environment snapshots stay in object storage',
 
   'adminAccounts.compare.show': 'Compare Withdraw access, Suspend, Close and Erase',
   'adminAccounts.compare.caption': 'What each of the four actions does to an account',
@@ -88,7 +91,8 @@ export const accountImpactEn = english({
   'adminAccounts.compare.work.erase': 'Must have stopped first',
   'adminAccounts.compare.data': 'Data kept',
   'adminAccounts.compare.data.kept': 'Yes',
-  'adminAccounts.compare.data.erase': 'No; only the audit log and sandbox archives stay',
+  'adminAccounts.compare.data.erase':
+    'No; only the audit log, sandbox archives and environment snapshots stay',
   'adminAccounts.compare.undo': 'Undone by',
   'adminAccounts.compare.undo.withdraw': 'Approve access again',
   'adminAccounts.compare.undo.suspend': 'Restore account, then approve access',

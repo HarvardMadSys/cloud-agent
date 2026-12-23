@@ -146,6 +146,8 @@ export const accountAdminZhCN: Record<keyof typeof accountAdminEn, string> = {
   'adminAccounts.erase.teams': '已删除它独自拥有的 {count} 个团队。',
   'adminAccounts.erase.environments': '它创建的 {count} 个团队环境保留在各自团队中。',
   'adminAccounts.erase.archiveList': '保留的归档',
+  'adminAccounts.erase.snapshots': '{count} 个环境快照仍留在对象存储中，按其保留策略处理。',
+  'adminAccounts.erase.snapshotList': '保留的环境快照',
 
   'adminAccounts.teams.title': '它拥有的团队',
   'adminAccounts.teams.explain':

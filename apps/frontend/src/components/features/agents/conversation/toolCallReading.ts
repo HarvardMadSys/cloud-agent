@@ -297,7 +297,7 @@ export function recordedStderr(structuredOutput: unknown): string | undefined {
 
 /** The last `count` lines of a text, and how many lines it has in all. */
 export function lastLines(value: string, count: number): { lines: string[]; total: number } {
-  const lines = linesOf(value.replace(/\s+$/, ''));
+  const lines = linesOf(value.trimEnd());
   return { lines: lines.slice(-count), total: lines.length };
 }
 

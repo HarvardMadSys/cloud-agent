@@ -152,6 +152,9 @@ export const accountAdminEn = english({
   'adminAccounts.erase.teams': '{count} teams it owned alone were deleted.',
   'adminAccounts.erase.environments': '{count} team environments it made stay with their teams.',
   'adminAccounts.erase.archiveList': 'Retained archives',
+  'adminAccounts.erase.snapshots':
+    '{count} environment snapshots remain in object storage under its retention policy.',
+  'adminAccounts.erase.snapshotList': 'Retained environment snapshots',
 
   'adminAccounts.teams.title': 'Teams it owns',
   'adminAccounts.teams.explain':

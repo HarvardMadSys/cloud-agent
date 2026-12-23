@@ -1205,3 +1205,63 @@ async def test_without_the_signing_key_github_is_refused_for_now(
     assert github.requests == []
     assert not [record for record in caplog.records if record.exc_info]
     assert token not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "head", [{"head": "someone:fix"}, {"head": "owner:fix", "head_repo": "private-fork"}]
+)
+async def test_a_pull_request_from_another_repository_never_reaches_github(head):
+    """Its diff would show the session a fork that only the owner may read."""
+    github, store = _GitHub(201), _Store()
+    response = await _send(
+        store,
+        github,
+        "POST",
+        "https://api.github.com/repos/owner/repo/pulls",
+        auth=f"token {_placeholder()}",
+        json={"title": "Fix", "base": "dev", **head},
+    )
+    assert response.status_code == 403
+    assert "another repository" in response.json()["message"]
+    assert github.requests == [] and store.recorded == []
+
+
+async def test_a_401_that_cannot_be_recorded_still_closes_github_s_answer():
+    """Unclosed, it would keep its connection of the pool for good."""
+    limits = RelayLimits()
+    closed: list[str] = []
+
+    class _Answer(httpx.AsyncByteStream):
+        def __init__(self, path: str) -> None:
+            self.path = path
+
+        async def __aiter__(self):
+            yield b"{}"
+
+        async def aclose(self) -> None:
+            closed.append(self.path)
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(401, stream=_Answer(request.url.path))
+
+    async def unreachable(**_row):
+        raise RuntimeError("the database went away")
+
+    store = _Store()
+    store.source_control.clear_github_tokens = unreachable
+    gc.disable()
+    try:
+        with pytest.raises(RuntimeError, match="went away"):
+            await _send(
+                store,
+                _GitHub(),
+                "GET",
+                "https://api.github.com/repos/owner/repo",
+                auth=f"token {_placeholder()}",
+                upstream=github_relay.relay_client(httpx.MockTransport(handle)),
+                limits=limits,
+            )
+        assert closed == ["/user", "/repos/owner/repo"]
+        assert limits.in_flight == 0
+    finally:
+        gc.enable()

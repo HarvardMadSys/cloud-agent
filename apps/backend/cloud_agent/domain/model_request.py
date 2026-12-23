@@ -46,19 +46,46 @@ def read_model_request(body: bytes) -> ModelRequest:
     return ModelRequest(
         model=_named_model(document),
         repeats_a_field=len(set(keys)) != len(keys),
-        names_one_model=names_one_model(keys),
+        names_one_model=names_one_model(document, keys),
         estimated_tokens=estimated_prompt_tokens(document),
     )
 
 
-def names_one_model(keys: list[str]) -> bool:
-    """Whether a body's top-level ``keys`` name a model only as ``model``, and once.
+def names_one_model(document: Any, keys: list[str]) -> bool:
+    """Whether a body names a model only as its top-level ``model``, and once.
+
+    ``keys`` are the top-level ones, repeats kept. A tool that a provider runs may name a model
+    of its own (Anthropic's advisor, OpenAI's image generation), billed to the same key.
 
     Compared case-folded: a gateway may fill a field from any letter case of its name (Go's
     ``encoding/json`` does).
     """
     folded = [key.casefold() for key in keys]
-    return folded.count("model") == 1 and MODEL_ROUTING_FIELDS.isdisjoint(folded)
+    return (
+        folded.count("model") == 1
+        and MODEL_ROUTING_FIELDS.isdisjoint(folded)
+        and not _a_tool_names_another_model(document)
+    )
+
+
+class _Repeats(dict[str, Any]):
+    """An object of a body that names a key twice; a gateway may keep the other value."""
+
+
+def _a_tool_names_another_model(document: dict[str, Any]) -> bool:
+    """Whether an entry of ``tools`` has a ``model`` of its own, other than the body's.
+
+    Only the entry's own field: a function's schema may describe a parameter called ``model``.
+    """
+    allowed = (None, *(value for key, value in document.items() if key.casefold() == "model"))
+    return any(
+        isinstance(tool, _Repeats)
+        or any(key.casefold() == "model" and value not in allowed for key, value in tool.items())
+        for key, tools in document.items()
+        if key.casefold() == "tools" and isinstance(tools, list)
+        for tool in tools
+        if isinstance(tool, dict)
+    )
 
 
 def _decoded(body: bytes) -> tuple[Any, list[str]]:
@@ -69,7 +96,8 @@ def _decoded(body: bytes) -> tuple[Any, list[str]]:
         nonlocal written
         # Objects are decoded innermost first, so the top-level one comes last.
         written = pairs
-        return dict(pairs)
+        fields = dict(pairs)
+        return fields if len(fields) == len(pairs) else _Repeats(fields)
 
     try:
         document = json.loads(body, object_pairs_hook=members)

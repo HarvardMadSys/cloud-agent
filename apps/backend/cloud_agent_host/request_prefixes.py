@@ -4,7 +4,7 @@ The member's loopback service writes them (:mod:`cloud_agent_shared.request_pref
 :class:`PrefixRecords` takes those lines out of the diagnostic stderr, so they never push a
 real error out of its tail. :class:`TurnPrefixes` reports each prefix once per turn.
 
-Bounded and best effort: an unusable record is counted and dropped, and never fails a turn.
+Bounded and best effort: an unusable record is dropped, and never fails a turn.
 """
 
 from __future__ import annotations
@@ -36,7 +36,6 @@ class PrefixRecords:
         self._partial = ""
         #: Inside a line that is not one: the rest of it is diagnostic.
         self._in_text = False
-        self.dropped = 0
 
     def feed(self, chunk: str) -> str:
         """Take the records out of one stderr chunk; the diagnostic text that is left."""
@@ -77,7 +76,6 @@ class PrefixRecords:
                 if len(self._known) > MAX_KNOWN_PREFIXES:
                     self._known.popitem(last=False)
             if record is None or len(self._pending) >= MAX_PENDING_RECORDS:
-                self.dropped += 1
                 return
             self._pending.append(record)
 

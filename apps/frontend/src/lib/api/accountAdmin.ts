@@ -83,6 +83,7 @@ export interface AccountImpact {
   sandboxes: number;
   unsettled_environment_runs: number;
   retained_archives: number;
+  retained_snapshots: number;
   team_environments: number;
   termination_open: boolean;
 }
@@ -103,6 +104,8 @@ export interface ErasureResult {
   account: AccountEntry;
   deleted: Record<string, number>;
   retained_archives: string[];
+  /** Its environment snapshots' object keys. */
+  retained_snapshots: string[];
   deleted_teams?: string[];
   /** Team environments it made, kept for their team under the team's owner. */
   handed_environments?: string[];

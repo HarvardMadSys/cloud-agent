@@ -425,7 +425,7 @@ async def test_a_stream_and_a_late_terminal_both_end_once_access_ends(env, monke
     assert await storage.local_accounts.record_termination_attempt(
         account_id=account_id,
         generation=generation,
-        revision=await storage.local_accounts.termination_revision(
+        revision=await storage.local_accounts.begin_termination_attempt(
             account_id=account_id, generation=generation
         ),
         complete=True,

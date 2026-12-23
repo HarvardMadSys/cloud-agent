@@ -57,7 +57,7 @@ ACCOUNT_SETTINGS: tuple[Setting, ...] = (
         CATEGORY,
         True,
         env="AGENT_LOCAL_SIGNUP_ADMIN_NOTIFY",
-        description="Sent when a sign-up waits for approval, if mail is configured.",
+        description="Sent when an application starts waiting for approval, if mail is configured.",
     ),
     Setting(
         "accounts.signup_notify_emails",

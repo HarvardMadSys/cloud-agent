@@ -47,6 +47,7 @@ def _expression(
     *,
     fork: bool = False,
     author: str = "collaborator",
+    head_ref: str = "topic",
     runner_environment: str = "github-hosted",
     pools_online: bool = True,
 ) -> Any:
@@ -68,6 +69,7 @@ def _expression(
                 cell,
                 fork=fork,
                 author=author,
+                head_ref=head_ref,
                 pools_online=pools_online,
             )
         )
@@ -84,6 +86,7 @@ def _expression(
     for name, replacement in {
         "github.event.pull_request.head.repo.full_name": head_repository,
         "github.event.pull_request.user.login": author,
+        "github.head_ref": head_ref,
         "github.repository": repository,
         "github.event_name": event,
         "runner.environment": runner_environment,
@@ -93,6 +96,9 @@ def _expression(
     }.items():
         source = source.replace(name, repr(replacement))
     source = source.replace("&&", " and ").replace("||", " or ")
+
+    # The one negated call in use; Python has no `!`.
+    source = source.replace("!startsWith(", "not startsWith(")
 
     def evaluate(node: ast.AST) -> Any:
         if isinstance(node, ast.Constant):
@@ -112,6 +118,15 @@ def _expression(
                 return left == right
             if isinstance(node.ops[0], ast.NotEq):
                 return left != right
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            return not evaluate(node.operand)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "startsWith"
+            and len(node.args) == 2
+        ):
+            return evaluate(node.args[0]).startswith(evaluate(node.args[1]))
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
@@ -197,6 +212,9 @@ def test_a_dependabot_pull_request_stays_off_the_pool() -> None:
     """Its branch is in this repository, but the code it brings in is not from here."""
     general = "${{ fromJSON(needs.changes.outputs.general) }}"
     assert _expression(general, "pull_request", {}, author="dependabot[bot]") == ["ubuntu-24.04"]
+    # Nor does the same branch when a person opens its pull request.
+    branch = "dependabot/npm_and_yarn/apps/frontend/vite-9"
+    assert _expression(general, "pull_request", {}, head_ref=branch) == ["ubuntu-24.04"]
     assert _expression(general, "pull_request", {}) == POOLS_ONLINE["general"]
 
 

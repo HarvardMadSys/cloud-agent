@@ -273,6 +273,13 @@ describe('what a command’s result states', () => {
     expect(lastLines('a\nb\nc\nd\n\n', 2)).toEqual({ lines: ['c', 'd'], total: 4 });
     expect(lastLines('only', 12)).toEqual({ lines: ['only'], total: 1 });
   });
+
+  it('reads a long run of spaces inside the text in one pass', () => {
+    const text = `a${' '.repeat(100_000)}b`;
+    const started = performance.now();
+    expect(lastLines(`${text} \n`, 1)).toEqual({ lines: [text], total: 1 });
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 });
 
 describe('row text', () => {

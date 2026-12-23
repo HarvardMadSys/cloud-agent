@@ -35,6 +35,20 @@ def test_a_body_is_read_for_its_model_and_its_estimate() -> None:
         (b'{"model": "m1", "FALLBACKS": ["m2"]}', "m1", False, False),
         # Below the top level nothing is a gateway's to read.
         (b'{"model": "m1", "x": {"model": "m2", "model": "m3"}}', "m1", False, True),
+        # A tool the provider runs may name a model of its own, billed to the same key.
+        (b'{"model": "m1", "tools": [{"type": "advisor", "model": "m2"}]}', "m1", False, False),
+        (b'{"model": "m1", "Tools": [{"type": "advisor", "Model": "m2"}]}', "m1", False, False),
+        (b'{"model": "m1", "tools": [{"model": "m2", "model": "m1"}]}', "m1", False, False),
+        (b'{"model": "m1", "tools": [{"type": "advisor", "model": "m1"}, 7]}', "m1", False, True),
+        # A function's parameter called ``model`` names none.
+        (
+            b'{"model": "m1", "tools": [{"name": "Task", "input_schema": {"properties": '
+            b'{"model": {"type": "string"}}}}, {"type": "function", "function": {"parameters": '
+            b'{"properties": {"model": {"enum": ["m2"]}}}}}]}',
+            "m1",
+            False,
+            True,
+        ),
         (b'{"model": 7}', None, False, True),
         (b"not json", None, False, False),
         (b"[" * 50_000 + b"]" * 50_000, None, False, False),
@@ -44,6 +58,11 @@ def test_a_body_is_read_for_its_model_and_its_estimate() -> None:
         "other-case",
         "fallbacks",
         "nested",
+        "tool-other-model",
+        "tool-other-case",
+        "tool-names-two",
+        "tool-same-model",
+        "tool-parameter",
         "model-not-text",
         "not-json",
         "nested-too-deep",

@@ -16,14 +16,15 @@ from cloud_agent.domain.execution_profiles import default_execution_profile
 from cloud_agent.ports.environment_snapshots import EnvironmentSnapshotRepository
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
+from cloud_agent.storage._sql.environment_snapshots import (
+    discard_environment_snapshots,
+    lock_environment_snapshots,
+    lock_team_environment_snapshots,
+)
 from cloud_agent.storage._sql.fences import leased_attempt_sql
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.environments import retire_changed_snapshots
-from cloud_agent.storage.repositories.environments.installations import (
-    lock_environment_snapshots,
-    lock_team_environment_snapshots,
-)
 from cloud_agent_shared.environment_snapshots import (
     SNAPSHOT_MAX_AGE_DAYS,
     SNAPSHOT_OWNER_QUOTA_BYTES,
@@ -295,7 +296,7 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 return False
             # The builds it supersedes may be other members' of a team environment.
             if built["team_id"]:
-                await lock_team_environment_snapshots(conn, built["environment_id"])
+                await lock_team_environment_snapshots(conn, [built["environment_id"]])
             else:
                 await lock_environment_snapshots(conn, built["user_id"])
             row = await conn.fetchrow(
@@ -483,33 +484,15 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
 
     @override
     async def discard(self, user_id: str, environment_id: str, *, team: bool = False) -> int:
-        # The snapshot locks of their owners come first: the statement below
-        # locks the snapshots in whatever order it scans them, and a receipt
-        # holding one of them may be waiting for another.
         async with self._pool.acquire() as conn, conn.transaction():
             if team:
-                owners = await lock_team_environment_snapshots(conn, environment_id)
+                owners = await lock_team_environment_snapshots(conn, [environment_id])
             else:
                 await lock_environment_snapshots(conn, user_id)
                 owners = [user_id]
-            rows = await conn.fetch(
-                "UPDATE agent_environment_snapshots SET state=CASE WHEN object_key IS NULL THEN 'deleted' ELSE 'deleting' END, "
-                "detail='Deleted by the owner', updated_at=NOW(), "
-                "deleted_at=CASE WHEN object_key IS NULL THEN NOW() ELSE NULL END "
-                "WHERE user_id=ANY($1::text[]) AND environment_id=$2 AND state IN ('queued','building','ready','superseded','failed') "
-                "RETURNING run_id",
-                owners,
-                environment_id,
+            return await discard_environment_snapshots(
+                conn, owners, [environment_id], "Deleted by the owner"
             )
-            await conn.execute(
-                "UPDATE agent_environment_runs SET cancel_requested=TRUE, cleanup_complete=(host IS NULL), "
-                "state='cancelled', detail='The installation snapshot was deleted', "
-                "finished_at=NOW(), updated_at=NOW() "
-                "WHERE id=ANY($1::text[]) AND user_id=ANY($2::text[]) AND purpose='prebuild' AND state IN ('queued','running')",
-                [row["run_id"] for row in rows if row["run_id"]],
-                owners,
-            )
-        return len(rows)
 
     @override
     async def maintain(self) -> None:
@@ -599,11 +582,12 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                     SELECT id FROM agent_environment_snapshots WHERE state='deleting'
                     AND (deletion_host IS NULL
                          OR updated_at < NOW() - make_interval(secs => $2))
-                    ORDER BY updated_at, id LIMIT 20 FOR UPDATE SKIP LOCKED)
+                    ORDER BY updated_at, id LIMIT $3 FOR UPDATE SKIP LOCKED)
                 RETURNING id, user_id, object_key, object_version_id
                 """,
                 host,
                 DELETION_LEASE_S,
+                DELETIONS_PER_READ,
             )
         return [
             {

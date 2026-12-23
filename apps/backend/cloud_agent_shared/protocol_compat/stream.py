@@ -262,15 +262,3 @@ def client_error(client: str, status: int, message: str) -> dict[str, Any]:
         return {"type": "error", "error": {"type": kind, "message": message}}
     kind = "invalid_request_error" if 400 <= status < 500 else "server_error"
     return {"error": {"type": kind, "code": None, "param": None, "message": message}}
-
-
-def parse_frames(frames: list[str]) -> list[dict[str, Any]]:
-    """The JSON payloads of SSE frames, in order: what a client parser reads."""
-    payloads: list[dict[str, Any]] = []
-    for frame in frames:
-        for line in frame.splitlines():
-            if line.startswith("data:"):
-                data = line[5:].strip()
-                if data and data != "[DONE]":
-                    payloads.append(json.loads(data))
-    return payloads

@@ -44,7 +44,8 @@ def owners() -> FakeOwners:
 async def client(accounts: SessionAccounts, owners: FakeOwners):
     app = FastAPI()
     app.include_router(session_router.router)
-    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(local_accounts=accounts)
+    app.state.storage = SimpleNamespace(local_accounts=accounts)
+    app.dependency_overrides[get_storage] = lambda: app.state.storage
     app.dependency_overrides[get_owner_directory] = lambda: owners
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="https://test") as async_client:
@@ -146,3 +147,26 @@ async def test_sign_out_with_no_session_still_clears_the_cookie(client: AsyncCli
 async def test_a_malformed_cookie_needs_no_store_to_sign_out(client: AsyncClient):
     client.cookies.set(LOCAL_SESSION_COOKIE, "not-a-session")
     assert (await client.post("/v1/session/logout")).status_code == 200
+
+
+async def test_a_tab_left_on_another_account_does_not_sign_the_active_one_out(
+    client: AsyncClient, accounts: SessionAccounts, monkeypatch: pytest.MonkeyPatch
+):
+    detached: list[str] = []
+
+    async def detach(*, browser_id: str, account_id: str) -> int:
+        detached.append(account_id)
+        return 1
+
+    monkeypatch.setattr(accounts, "detach_browser_account", detach, raising=False)
+    client.cookies.set(LOCAL_SESSION_COOKIE, accounts.sign_in(_USER))
+
+    stale = await client.post("/v1/session/logout", headers={"x-agent-account": "another"})
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["error"]["type"] == "account_switched"
+    assert "set-cookie" not in stale.headers
+    assert detached == []
+
+    shown = await client.post("/v1/session/logout", headers={"x-agent-account": _USER})
+    assert shown.status_code == 200
+    assert detached == [_USER]

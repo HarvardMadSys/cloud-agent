@@ -10,6 +10,7 @@ from cloud_agent.source_control.github_relay_policy import (
     Outcome,
     PushRefused,
     RefUpdate,
+    check_pull_request_head,
     check_push_commands,
     check_ref_creation,
     decide,
@@ -495,3 +496,34 @@ def test_a_push_may_write_branches_only_and_delete_nothing():
             check_push_commands([update])
     with pytest.raises(PushRefused):
         check_push_commands([])
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"head": "fix/model-picker"},
+        {"head": "owner:fix"},
+        {"head": "Owner:fix"},
+        {"issue": 7},
+        [],
+    ],
+)
+def test_a_pull_request_from_the_session_s_repository_is_allowed(document):
+    check_pull_request_head(document, "owner/repo")
+
+
+@pytest.mark.parametrize(
+    "document",
+    [
+        {"head": "someone:fix"},
+        {"head": ":fix"},
+        {"head": "owner:other-repo:fix"},
+        {"HEAD": "someone:fix"},
+        {"head": ["someone:fix"]},
+        {"head": "fix", "head_repo": "other-repo"},
+        {"head": "owner:fix", "Head_Repo": "other-repo"},
+    ],
+)
+def test_a_pull_request_from_another_repository_is_refused(document):
+    with pytest.raises(PushRefused, match="another repository"):
+        check_pull_request_head(document, "owner/repo")

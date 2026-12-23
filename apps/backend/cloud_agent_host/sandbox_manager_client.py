@@ -30,6 +30,7 @@ from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_HEADER,
     CONTAINER_ACTIONS,
     LISTED_MODELS_HEADER,
+    resident_start_timeout_s,
 )
 from cloud_agent_shared.environment import environment_payload
 from cloud_agent_shared.errors import SandboxError
@@ -500,8 +501,7 @@ class SandboxManagerClient:
                 },
                 "profiling": profiling,
             },
-            # Native package installation runs before the resident is ready.
-            timeout=960.0 if launch.plugins else None,
+            timeout=resident_start_timeout_s(plugins=bool(launch.plugins)),
         )
 
     def capture_initial_archive(

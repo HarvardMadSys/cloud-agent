@@ -14,6 +14,7 @@ from cloud_agent.api._sensitive_routes import (
     encodable_json_response,
     input_free_errors,
 )
+from cloud_agent.api.workspace_errors import sandbox_manager_status
 from cloud_agent.environments.environments import (
     EnvironmentAccessRevoked,
     EnvironmentBusy,
@@ -79,7 +80,9 @@ class EnvironmentSensitiveRoute(SensitiveRoute):
         if isinstance(exc, EnvironmentAccessRevoked):
             return JSONResponse(status_code=409, content={"detail": str(exc)})
         if isinstance(exc, SandboxManagerError):
-            return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
+            return JSONResponse(
+                status_code=sandbox_manager_status(exc), content={"detail": exc.message}
+            )
         if isinstance(exc, asyncpg.UniqueViolationError):
             return JSONResponse(
                 status_code=409,

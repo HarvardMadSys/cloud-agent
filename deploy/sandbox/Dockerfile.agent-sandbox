@@ -414,7 +414,6 @@ RUN set -eu; \
 # the self-test (two clients kept apart, a page loaded and captured, a download
 # received). What root writes is removed, so no profile, token or artifact lands
 # in the image.
-# token or artifact lands in the image.
 USER root
 RUN set -eu; \
     PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin; \

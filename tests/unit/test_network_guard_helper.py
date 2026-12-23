@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.network_guard import relay_endpoints
 from tests.unit.test_network_guard import (
     _ENV,
     _IMAGE,
@@ -813,7 +814,7 @@ def test_every_step_runs_on_one_long_lived_helper_and_routes_stay_unprivileged(l
     assert [request for _kind, request in steps.ran] == started[0].requests
     routes = [argv for argv, _ in nft.calls if argv[argv.index("--entrypoint") + 1] == "ip"]
     assert len(routes) == 1 and "--cap-add" not in routes[0], "the route read gained a capability"
-    assert guard.relay_endpoints(_X) == {("10.240.0.3", 8080)}
+    assert relay_endpoints(guard, _X) == {("10.240.0.3", 8080)}
 
 
 def test_the_long_lived_helper_is_a_disposable_helper_with_a_name_of_its_own(long_lived) -> None:
@@ -937,7 +938,7 @@ def test_any_answer_but_a_readable_success_reruns_the_step_after_removing_the_he
     assert steps.ran[-2][1] == steps.ran[-1][1], "not the same step run again"
     name = started[0].name
     assert steps.events == [("killed", name), ("removed", name), ("disposable", "")]
-    assert guard.relay_endpoints(_X) == {("10.240.0.3", 8080)}
+    assert relay_endpoints(guard, _X) == {("10.240.0.3", 8080)}
 
 
 def test_an_answer_split_across_reads_is_put_back_together(long_lived) -> None:
@@ -1058,7 +1059,7 @@ def test_a_rerun_step_is_never_overtaken_by_the_helper_that_stalled_on_it(
     resumed.set()
     started[0].wait(5)
 
-    assert guard.relay_endpoints(_X) == set()
+    assert relay_endpoints(guard, _X) == set()
     name = started[0].name
     assert steps.events[:3] == [("killed", name), ("removed", name), ("disposable", "")]
 
@@ -1092,7 +1093,7 @@ def test_a_take_down_tries_a_removal_again_while_another_is_under_way(quick, lon
 
     name = started[0].name
     assert steps.events[:5] == [("killed", name)] + [("removed", name)] * 3 + [("disposable", "")]
-    assert guard.relay_endpoints(_X) == {("10.240.0.3", 8080)}
+    assert relay_endpoints(guard, _X) == {("10.240.0.3", 8080)}
 
 
 def test_a_hung_step_takes_no_longer_than_a_disposable_helpers_minute(
@@ -1146,7 +1147,7 @@ def test_a_container_created_only_after_the_removal_check_never_takes_the_step(
     time.sleep(0.2)  # time for a container that did start to write
 
     assert late.requests == [], "the container started after its removal and took the request"
-    assert guard.relay_endpoints(_X) == set()
+    assert relay_endpoints(guard, _X) == set()
     assert steps.events[:3] == [("killed", late.name), ("removed", late.name), ("disposable", "")]
 
 
@@ -1159,14 +1160,14 @@ def test_a_container_left_created_is_removed_by_later_steps_until_it_has_settled
     guard.ensure()
     monkeypatch.setattr(network_guard_helper, "RETIRE_AGE_S", 0.0)
 
-    guard.relay_endpoints(_X)  # on the late helper, which never answers
+    relay_endpoints(guard, _X)  # on the late helper, which never answers
     late = started[1]
     assert late.container == "created", "left behind, never to start"
-    guard.relay_endpoints(_X)
+    relay_endpoints(guard, _X)
     assert late.container == "removed", "the next step did not remove it"
     time.sleep(0.6)
-    guard.relay_endpoints(_X)  # shown gone once more, now that it has settled
-    guard.relay_endpoints(_X)
+    relay_endpoints(guard, _X)  # shown gone once more, now that it has settled
+    relay_endpoints(guard, _X)
 
     assert steps.events.count(("removed", late.name)) == 3, "removed again, or never forgotten"
 
@@ -1190,7 +1191,7 @@ def test_a_helper_not_shown_removed_is_removed_again_by_later_steps_which_go_ahe
     guard.sync_relays(_X, set())
 
     assert started[0].removed, "a later step did not remove it once it could"
-    assert guard.relay_endpoints(_X) == set()
+    assert relay_endpoints(guard, _X) == set()
 
 
 def test_a_name_not_shown_removed_costs_later_steps_nothing_until_it_is_due(
@@ -1213,13 +1214,13 @@ def test_a_name_not_shown_removed_costs_later_steps_nothing_until_it_is_due(
     took = []
     for _ in range(4):
         began = time.monotonic()
-        guard.relay_endpoints(_X)
+        relay_endpoints(guard, _X)
         took.append(time.monotonic() - began)
     assert steps.events.count(removal) == tried, "tried again before it was due"
     assert max(took) < 0.3, took
     time.sleep(0.5)
-    guard.relay_endpoints(_X)
-    guard.relay_endpoints(_X)
+    relay_endpoints(guard, _X)
+    relay_endpoints(guard, _X)
 
     assert steps.events.count(removal) == tried + 1, "not one removal once due, then put off"
 
@@ -1324,8 +1325,8 @@ def test_an_interrupted_take_down_leaves_its_name_and_its_client_to_later_steps(
     assert [kept.process for kept in lived._running.retiring] == [helper], "its client was lost"
     assert helper.poll() is None
 
-    guard.relay_endpoints(_X)  # removes its name again, so its container and client end
-    guard.relay_endpoints(_X)  # reaps the client
+    relay_endpoints(guard, _X)  # removes its name again, so its container and client end
+    relay_endpoints(guard, _X)  # reaps the client
 
     assert helper.removed and ("removed", helper.name) in steps.events
     assert lived._running.retiring == [], "its client was never reaped"
@@ -1378,7 +1379,7 @@ def test_a_client_that_does_not_exit_when_killed_fails_the_step_and_is_reaped_la
     assert [helper.process for helper in guard._long_lived._running.retiring] == [started[0]]
     started[0].wait(5)  # the removal ended its container, and with it the client
 
-    guard.relay_endpoints(_X)
+    relay_endpoints(guard, _X)
 
     assert guard._long_lived._running.retiring == [], "its client was never reaped"
 
@@ -1403,7 +1404,7 @@ def test_a_removal_that_raises_counts_as_not_shown_removed(quick, long_lived, ca
     assert failures, "nothing said why"
     assert {r.detail for r in failures} == {"RuntimeError: an answer the client could not read"}
     guard.sync_relays(_X, {("10.240.0.3", 8080)})  # later steps go ahead all the same
-    assert guard.relay_endpoints(_X) == {("10.240.0.3", 8080)}
+    assert relay_endpoints(guard, _X) == {("10.240.0.3", 8080)}
 
 
 def test_a_failed_long_lived_attempt_leaves_a_disposable_helper_time_in_the_minute() -> None:
@@ -1483,7 +1484,7 @@ def test_after_a_failure_every_step_runs_on_disposable_helpers_for_a_while(
     assert len(started) == 1
     time.sleep(1.1)
 
-    guard.relay_endpoints(_X)
+    relay_endpoints(guard, _X)
 
     assert len(started) == 2
     assert steps.kinds()[-1] == "long-lived"
@@ -1497,7 +1498,7 @@ def test_a_helper_past_its_time_is_retired_and_a_new_one_takes_the_step(
     guard.ensure()
     monkeypatch.setattr(network_guard_helper, limit, 0.0)
 
-    guard.relay_endpoints(_X)
+    relay_endpoints(guard, _X)
 
     assert len(started) == 2
     assert started[0].wait(5) == 0 and not started[0].removed
@@ -1541,7 +1542,7 @@ def test_output_a_helper_wrote_unasked_is_never_read_as_an_answer(long_lived) ->
     guard.ensure()
     started[0].blurt(_line("unasked", 0, json.dumps({"listings": [{"nftables": []}]})))
 
-    guard.relay_endpoints(_X)
+    relay_endpoints(guard, _X)
 
     assert len(started) == 2, "the helper that spoke unasked was used again"
     assert started[0].wait(5) == 0
@@ -1554,7 +1555,7 @@ def test_a_step_for_another_command_line_gets_a_helper_of_its_own(long_lived) ->
     image = "sha256:" + "b" * 64
     guard._helper_image = image
 
-    guard.relay_endpoints(_X)
+    relay_endpoints(guard, _X)
 
     assert [image in stand_in.argv for stand_in in started] == [False, True]
     assert started[0].wait(5) == 0

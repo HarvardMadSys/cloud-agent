@@ -139,7 +139,7 @@ def mint_worker_token(*, job_id: str, attempt_id: int, lease_generation: int) ->
 
 
 def parse_worker_token(token: str) -> dict[str, Any]:
-    """Verify a worker token and return its fencing triple and scope.
+    """Verify a worker token and return its fencing triple.
 
     Raises :class:`InvalidAgentToken` (401), or :class:`SigningKeyMissing` (503) when no signature
     can be checked.
@@ -150,7 +150,6 @@ def parse_worker_token(token: str) -> dict[str, Any]:
             "job_id": str(claims["j"]),
             "attempt_id": int(claims["a"]),
             "lease_generation": int(claims["g"]),
-            "scope": SCOPE_FULL,
         }
     except (KeyError, TypeError, ValueError) as exc:
         raise InvalidAgentToken("bad claims") from exc

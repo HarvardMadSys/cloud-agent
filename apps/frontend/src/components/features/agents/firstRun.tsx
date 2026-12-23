@@ -15,7 +15,7 @@ import {
 import { getAgentConfig, listAgentConversations, type AgentConfigApi } from '@/lib/api/agents';
 
 import { accountFlag } from './accountFlag';
-import { MODEL_CONNECTIONS_CHANGED } from './composer/modelConnectionEvents';
+import { onModelConnectionsChanged } from './composer/modelConnectionEvents';
 import { isSubscriptionId } from './composer/providedModels';
 
 // First-run guidance: who gets it, how far along they are, and where it may speak, decided once for
@@ -211,16 +211,7 @@ export function FirstRunProvider({
 
   useEffect(() => {
     if (!tracked) return undefined;
-    const changed = () => setConnectionsChanged((count) => count + 1);
-    const storage = (event: StorageEvent) => {
-      if (event.key === MODEL_CONNECTIONS_CHANGED) changed();
-    };
-    window.addEventListener(MODEL_CONNECTIONS_CHANGED, changed);
-    window.addEventListener('storage', storage);
-    return () => {
-      window.removeEventListener(MODEL_CONNECTIONS_CHANGED, changed);
-      window.removeEventListener('storage', storage);
-    };
+    return onModelConnectionsChanged(() => setConnectionsChanged((count) => count + 1));
   }, [tracked]);
 
   useEffect(() => {

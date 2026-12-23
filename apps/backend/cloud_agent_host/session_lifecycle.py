@@ -63,6 +63,23 @@ LISTED_MODELS_HEADER = "X-Sandbox-Listed-Models"
 #: Longest a request waits at any one conflict without its own ``conflict_wait_s``.
 CONFLICT_WAIT_S = 30.0
 
+#: How long the runner waits for a member's CLI to start, and for one whose plugin packages are
+#: installed first.
+RESIDENT_START_TIMEOUT_S = 180.0
+RESIDENT_PLUGIN_START_TIMEOUT_S = 960.0
+#: How much earlier the sandbox manager gives a start up, so the runner still reads why.
+_RESIDENT_START_ANSWER_S = 10.0
+
+
+def resident_start_timeout_s(*, plugins: bool) -> float:
+    """How long the runner waits for a resident start."""
+    return RESIDENT_PLUGIN_START_TIMEOUT_S if plugins else RESIDENT_START_TIMEOUT_S
+
+
+def resident_start_deadline(*, plugins: bool) -> float:
+    """When a resident start that begins now is given up, on the monotonic clock."""
+    return time.monotonic() + resident_start_timeout_s(plugins=plugins) - _RESIDENT_START_ANSWER_S
+
 
 def conflict_deadline(shared: float | None) -> float:
     """The deadline of one conflict wait: the request's ``shared`` one, or its own."""

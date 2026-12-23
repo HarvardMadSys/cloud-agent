@@ -202,17 +202,14 @@ async def test_text_messages_sent_are_capped_with_or_without_an_address(
     settings = {
         "accounts.sms_send_per_ip_hour": 1,
         "accounts.sms_send_per_ip_day": 100,
-        "accounts.sms_send_per_phone_hour": 5,
-        "accounts.sms_send_per_phone_day": 10,
     }
     monkeypatch.setattr(auth_phone, "integer_setting", settings.__getitem__)
     limit = 10 if address == "10.0.0.7" else 1
-    sent = [f"+1555000{n:04d}" for n in range(limit + 1)]
 
     statuses = []
-    for phone in sent:
+    for _ in range(limit + 1):
         try:
-            await auth_phone._send_quota(_request(counters, address), phone)
+            await auth_phone._send_quota(_request(counters, address))
         except HTTPException as refused:
             statuses.append(refused.status_code)
         else:

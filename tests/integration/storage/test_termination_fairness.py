@@ -1,0 +1,145 @@
+"""One hung host never keeps the enforcement pass from the other ended accounts."""
+
+from __future__ import annotations
+
+import asyncio
+from collections import defaultdict
+from contextlib import suppress
+from typing import Any
+
+import pytest
+from tests.support.local_accounts import LOCAL_SECRET, act, make_account
+
+from cloud_agent.accounts import config
+from cloud_agent.application import owner_termination, residency
+from cloud_agent.application.owner_termination import enforce_ended_access, terminate_owner_access
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+
+class _Manager:
+    """One host's sandbox manager; a hung one accepts a request and never answers."""
+
+    def __init__(self, host: str, cleaned: list[str]) -> None:
+        self.hung = host.startswith("hung")
+        self.cleaned = cleaned
+
+    async def _answer(self) -> None:
+        if self.hung:
+            await asyncio.Event().wait()
+
+    async def shared_residency_lost(self, thread_id: str, *, generation: int) -> None:
+        await self._answer()
+
+    async def suspend_terminals(self, workspace: str, *, job_id: str) -> None:
+        await self._answer()
+
+    async def list_terminals(self, workspace: str) -> dict[str, Any]:
+        return {"terminals": []}
+
+    async def resume_terminals(self, workspace: str, *, job_id: str) -> None:
+        self.cleaned.append(workspace)
+
+
+class _Hosts:
+    """Which hosts hold each account's sandbox groups, and the groups cleaned up."""
+
+    def __init__(self) -> None:
+        self.groups: dict[str, list[str]] = {}
+        self.residencies: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        self.cleaned: list[str] = []
+
+    async def end_owner_work(self, user_id: str) -> dict[str, Any]:
+        return {
+            "running": 0,
+            "released_residencies": self.residencies.pop(user_id, []),
+            "groups": [
+                {
+                    "sandbox_id": f"{user_id}@{host}",
+                    "workspace_id": f"{user_id}@{host}",
+                    "host": host,
+                }
+                for host in self.groups[user_id]
+            ],
+        }
+
+
+@pytest.fixture
+def hosts(storage, monkeypatch) -> _Hosts:
+    monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
+    fake = _Hosts()
+
+    async def get_host(*, host: str) -> str:
+        return host
+
+    monkeypatch.setattr(storage.owner_work, "end_owner_work", fake.end_owner_work)
+    monkeypatch.setattr(storage.host_pool, "get_host", get_host)
+    monkeypatch.setattr(
+        "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_host",
+        lambda host: _Manager(host, fake.cleaned),
+    )
+    return fake
+
+
+async def _revoked(storage, hosts: _Hosts, name: str, *on: str) -> tuple[str, int]:
+    account_id = await make_account(storage, f"{name}@example.org", admission="approved")
+    hosts.groups[account_id] = list(on)
+    return account_id, (await act(storage, account_id, "revoke")).account.version
+
+
+async def _pass(storage, deadline: float) -> None:
+    """One enforcement pass under the worker's kind of deadline."""
+    with suppress(TimeoutError):
+        async with asyncio.timeout(deadline):
+            await enforce_ended_access(storage)
+
+
+def _host_timeout(monkeypatch, seconds: float) -> None:
+    monkeypatch.setattr(owner_termination, "HOST_TIMEOUT_S", seconds)
+    monkeypatch.setattr(residency, "RELEASED_RESIDENCY_CLOSE_TIMEOUT_S", seconds)
+
+
+async def test_a_hung_host_holds_up_only_its_own_account(storage, hosts, monkeypatch):
+    _host_timeout(monkeypatch, 0.2)
+    hung = await _revoked(storage, hosts, "hung", "hung-host")
+    later, _generation = await _revoked(storage, hosts, "later", "healthy")
+    await _pass(storage, 5)
+    assert hosts.cleaned == [f"{later}@healthy"]
+    # The unacknowledged one stays open, so it still blocks approval and is retried.
+    assert await storage.local_accounts.open_terminations(limit=10) == [hung]
+
+
+async def test_an_attempt_the_pass_deadline_cut_off_goes_last_next_time(storage, hosts):
+    """With the default host timeout, so only the order can let the later account in."""
+    hung = await _revoked(storage, hosts, "hung", "hung-host")
+    later = await _revoked(storage, hosts, "later", "healthy")
+    assert await storage.local_accounts.open_terminations(limit=10) == [hung, later]
+    await _pass(storage, 3)
+    assert await storage.local_accounts.open_terminations(limit=10) == [later, hung]
+    await _pass(storage, 3)
+    assert hosts.cleaned == [f"{later[0]}@healthy"]
+
+
+async def test_the_residual_sweep_does_not_wait_for_the_open_records(storage, hosts, monkeypatch):
+    await _revoked(storage, hosts, "hung", "hung-host")
+    hosts.groups["residual"] = ["healthy"]
+
+    async def ended(*, limit: int) -> list[str]:
+        return ["residual"]
+
+    monkeypatch.setattr(storage.local_accounts, "accounts_with_ended_access", ended)
+    await _pass(storage, 3)
+    assert hosts.cleaned == ["residual@healthy"]
+
+
+async def test_a_hung_host_does_not_hold_up_the_accounts_other_hosts(storage, hosts, monkeypatch):
+    """The first attempt runs without the pass's deadline, so it must end by itself."""
+    _host_timeout(monkeypatch, 0.2)
+    account_id, generation = await _revoked(storage, hosts, "both", "hung-host", "healthy")
+    hosts.residencies[account_id] = [
+        {"thread_id": "thread", "generation": 1, "host": "hung-host"},
+    ]
+    async with asyncio.timeout(5):
+        assert await terminate_owner_access(storage, account_id, generation) is False
+    assert hosts.cleaned == [f"{account_id}@healthy"]
+    assert await storage.local_accounts.open_terminations(limit=10) == [(account_id, generation)]

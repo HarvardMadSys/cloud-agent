@@ -70,6 +70,8 @@ export interface ApiSchemas {
     resident_chats: number;
     /** Archives that stay in storage after erasure. */
     retained_archives: number;
+    /** Environment snapshots that stay in storage after erasure. */
+    retained_snapshots: number;
     /** Turns running now; ending access asks them to stop. */
     running_turns: number;
     /** Its sandboxes not yet deleted; erasure waits for them. */
@@ -2487,13 +2489,14 @@ export interface ApiSchemas {
   EraseAccountRequest: {
     confirm: string;
   };
-  /** An erased account, the Agent rows removed per table, and archives left in storage. */
+  /** An erased account, the Agent rows removed per table, and the objects left in storage. */
   EraseAccountResponse: {
     account: ApiSchemas['AccountEntry'];
     deleted: Record<string, number>;
     deleted_teams?: string[];
     handed_environments?: string[];
     retained_archives: string[];
+    retained_snapshots: string[];
   };
   /** Whether a runtime's records can show one kind of event, and why not. */
   EventCapability: {

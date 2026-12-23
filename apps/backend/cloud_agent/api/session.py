@@ -30,7 +30,8 @@ async def session_logout(request: Request, response: Response) -> dict[str, bool
     """End the browser's active session, then clear the cookie with its last account.
 
     Unauthenticated, so an expired session can sign out. The server-side row is revoked
-    first; a store that cannot revoke it answers 503.
+    first; a store that cannot revoke it answers 503. A tab left on another account
+    is refused with 409, so it does not end the session of the one now active.
     """
     await _end_local_session(request, response)
     return {"ok": True}
@@ -44,7 +45,7 @@ async def _end_local_session(request: Request, response: Response) -> None:
     )
     from cloud_agent.accounts.tokens import looks_like_session_token
     from cloud_agent.api._local_browser import current_browser, sign_out_of_browser
-    from cloud_agent.api.deps import bearer_token
+    from cloud_agent.api.deps import bearer_token, refuse_switched_account
 
     token = presented_local_token(
         request.cookies, bearer_token(request.headers.get("authorization"))
@@ -56,8 +57,11 @@ async def _end_local_session(request: Request, response: Response) -> None:
         browser = await current_browser(request)
         if browser is not None:
             if browser.active_account_id is not None:
+                refuse_switched_account(request, browser)
                 await sign_out_of_browser(request, response, browser, browser.active_account_id)
             return
+    except HTTPException:
+        raise
     except Exception:
         logger.warning(
             "agent_local_sign_out_failed",

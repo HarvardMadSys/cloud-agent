@@ -40,6 +40,7 @@ const NOTHING: admin.AccountImpact = {
   sandboxes: 0,
   unsettled_environment_runs: 0,
   retained_archives: 0,
+  retained_snapshots: 0,
   team_environments: 0,
   termination_open: false,
 };
@@ -243,6 +244,7 @@ describe('the erasure of a closed account', () => {
       teams_alone: 1,
       team_environments: 1,
       retained_archives: 3,
+      retained_snapshots: 1,
       termination_open: true,
     });
     render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
@@ -258,6 +260,7 @@ describe('the erasure of a closed account', () => {
     expect(marked('Deletes 1 team it owns alone')).toBe(false);
     expect(marked('1 team environment it made stays with its team')).toBe(false);
     expect(marked('3 sandbox archives stay in object storage')).toBe(false);
+    expect(marked('1 environment snapshot stays in object storage')).toBe(false);
   });
   it('counts turns before the termination pass, and nothing once both are done', () => {
     const lines = (impact: admin.AccountImpact) =>
@@ -277,6 +280,7 @@ describe('the erasure of a closed account', () => {
       'No team it owns alone',
       'No team environments it made',
       'No sandbox archives',
+      'No environment snapshots',
     ]);
   });
 });
@@ -420,7 +424,7 @@ describe('the comparison of Withdraw access, Suspend, Close and Erase', () => {
     ]);
     expect(spans('Data kept')).toEqual([
       ['Yes', 3],
-      ['No; only the audit log and sandbox archives stay', 1],
+      ['No; only the audit log, sandbox archives and environment snapshots stay', 1],
     ]);
     expect(cells('Undone by')).toEqual([
       'Approve access again',

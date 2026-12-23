@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.bounded_output import HeldOutput
 from cloud_agent_host.drivers import (
     DriverError,
     JsonResidentSession,
@@ -64,10 +65,36 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         #: Each part's kind, from its first update: a ``message.part.delta`` does not
         #: say whether it extends answer text or reasoning.
         self.part_types: dict[str, str] = {}
+        #: What the three above keep: every part's text, whole, until the turn settles.
+        self._held = HeldOutput("answer")
         #: The call of a tool part that ended without running, reported just ahead of
         #: the result the same update carries.
         self.unopened_call: HarnessEvent | None = None
         self.context = ContextRecords()
+
+    def set_text(self, part_id: str, message_id: str, text: str) -> None:
+        """Keep a text part's whole text so far, and the message it belongs to."""
+        known_id, known = self.text_parts.get(part_id, ("", ""))
+        self._count_entry(self.text_parts, part_id)
+        self._held.change(added=message_id, dropped=known_id)
+        self._held.change(added=text, dropped=known)
+        self.text_parts[part_id] = (message_id, text)
+
+    def extend_text(self, part_id: str, delta: str) -> None:
+        """Extend a text part already kept."""
+        self._held.change(added=delta)
+        message_id, text = self.text_parts[part_id]
+        self.text_parts[part_id] = (message_id, text + delta)
+
+    def note(self, known: dict[str, str], native_id: str, value: str) -> None:
+        """Remember a message's role or a part's kind."""
+        self._count_entry(known, native_id)
+        self._held.change(added=value, dropped=known.get(native_id, ""))
+        known[native_id] = value
+
+    def _count_entry(self, known: dict[str, Any], native_id: str) -> None:
+        if native_id not in known:
+            self._held.hold(native_id)
 
     @property
     def stopped(self) -> bool:
@@ -139,8 +166,7 @@ def _text_part(
         return HarnessEvent(LINE, raw_line=line)
     # User prompts also emit text parts, perhaps before their message metadata:
     # settlement resolves whose each one is.
-    message_id = str(part.get("messageID") or "")
-    turn.text_parts[part_id] = (message_id, str(part.get("text") or ""))
+    turn.set_text(part_id, str(part.get("messageID") or ""), str(part.get("text") or ""))
     if (injected := turn.context.text_part(part, part_id, turn)) is not None:
         return injected
     timing = part.get("time")
@@ -151,8 +177,9 @@ def _text_part(
 def _text_delta(properties: dict[str, Any], line: str, turn: HttpAgentLiveTurn) -> HarnessEvent:
     """Extend a text part by one token and preview it."""
     part_id = str(properties["partID"])
-    owner, text = turn.text_parts.get(part_id, (str(properties.get("messageID") or ""), ""))
-    turn.text_parts[part_id] = (owner, text + str(properties.get("delta") or ""))
+    if part_id not in turn.text_parts:
+        turn.set_text(part_id, str(properties.get("messageID") or ""), "")
+    turn.extend_text(part_id, str(properties.get("delta") or ""))
     return answer_preview(turn, part_id, ended=False, line=line)
 
 
@@ -281,7 +308,22 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             properties["delta"],
             line,
             lambda _merged, merged_line: _raw_row(merged_line),
+            item=str(properties.get("partID") or ""),
+            channel=str(properties.get("field") or ""),
         )
+
+    def ended_item(self, value: dict[str, Any]) -> str | None:
+        """The part an update says is over: a timed part's end, or a tool call's result."""
+        event = value.get("event")
+        properties = event.get("properties") if isinstance(event, dict) else None
+        part = properties.get("part") if isinstance(properties, dict) else None
+        if not isinstance(part, dict):
+            return None
+        timing, state = part.get("time"), part.get("state")
+        ended = (isinstance(timing, dict) and bool(timing.get("end"))) or (
+            isinstance(state, dict) and one_of(state.get("status"), {"completed", "error"})
+        )
+        return str(part.get("id") or "") if ended else None
 
     def line_only_reports(self, value: dict[str, Any]) -> bool:
         """The bridge's context report, or an update of a tool or reasoning part."""
@@ -339,7 +381,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         elif event_type == "message.updated":
             info = properties.get("info")
             if isinstance(info, dict) and info.get("id"):
-                turn.message_roles[str(info["id"])] = str(info.get("role") or "")
+                turn.note(turn.message_roles, str(info["id"]), str(info.get("role") or ""))
         elif event_type == "message.part.updated":
             return self._part_updated(properties.get("part"), line, turn)
         elif (
@@ -408,7 +450,7 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         part_type = part.get("type")
         part_id = str(part.get("id") or "")
         if part_id and part_type:
-            turn.part_types[part_id] = str(part_type)
+            turn.note(turn.part_types, part_id, str(part_type))
         if part_type == "text":
             return _text_part(part, part_id, line, turn)
         if part_type == "reasoning":

@@ -46,7 +46,7 @@ ASSIGNED_SECRET = re.compile(
     r"[A-Z0-9_]+(?:TOKEN|KEY|SECRET|PASSWORD)[\"'`]?\s*[:=]\s*[\"'`]?[^\s\"'`]|"
     r"[A-Za-z0-9]*_[A-Za-z0-9_]*(?i:token|key|secret|password)[\"'`]?\s*:\s*[\"'`]?[^\s\"'`]|"
     r"[A-Za-z0-9]*_[A-Za-z0-9_]*(?i:token|key|secret|password)\s*=\s*[\"'`]?"
-    r"(?=[A-Za-z_./+=-]*[0-9])[A-Za-z0-9_./+=-]{16,}"
+    r"(?=[A-Za-z_./+=-]{0,256}[0-9])[A-Za-z0-9_./+=-]{16,}"
     r")"
 )
 
