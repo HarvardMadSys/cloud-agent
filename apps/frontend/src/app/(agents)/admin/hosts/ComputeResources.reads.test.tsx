@@ -9,6 +9,10 @@ import { renewalPolicy } from '@/test/compute';
 import { deferred } from '@/test/deferred';
 import ComputeResources from './ComputeResources';
 
+vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'admin-1',
+}));
 vi.mock('@/lib/api/compute', async (original) => ({
   ...(await original<typeof import('@/lib/api/compute')>()),
   getComputeProviders: vi.fn(async () => ({
@@ -67,4 +71,18 @@ it('drops an answer still on its way when another read is refused', async () => 
   await act(async () => late.resolve(servers));
   expect(onInventory).not.toHaveBeenCalled();
   expect(screen.queryByText('node-one')).not.toBeInTheDocument();
+});
+
+it('says when the servers kept from the last visit were read, when they cannot be read again', async () => {
+  vi.mocked(api.getComputeOperations).mockResolvedValue({ operations: [] });
+  vi.mocked(api.getComputeServers).mockResolvedValueOnce(servers);
+  const visit = render(<ComputeResources onHostsChanged={vi.fn()} />);
+  await screen.findByText('node-one');
+  await act(async () => {});
+  visit.unmount();
+  vi.mocked(api.getComputeServers).mockRejectedValueOnce(new Error('Out of reach'));
+  render(<ComputeResources onHostsChanged={vi.fn()} />);
+  expect(await screen.findByText('Out of reach')).toBeInTheDocument();
+  expect(screen.getByText('node-one')).toBeInTheDocument();
+  expect(screen.getByText(/^Last updated/)).not.toHaveTextContent('Not observed');
 });

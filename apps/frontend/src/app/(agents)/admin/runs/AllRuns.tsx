@@ -2,7 +2,7 @@
 
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import Link from 'next/link';
-import { memo, useCallback } from 'react';
+import { memo } from 'react';
 
 import { getAdminRuns, type AdminRunFilters, type AdminRunsPage } from '@/lib/api/adminRuns';
 import { RetryNotice } from '@/components/ui/RetryNotice';
@@ -27,6 +27,8 @@ import {
   type TurnResourceCells,
 } from './presentTurnResources';
 import { useAccounts } from '../accountNames';
+import { useAdminView } from '../adminKept';
+import { turns } from '../reads/activity';
 import { serverTitle } from '../serverName';
 import { RowRoom, useRowSteps } from '../rowSteps';
 import { ago, LoadMore, number, timeTitle } from '../shared';
@@ -68,25 +70,30 @@ const SKELETON_ROWS = 6;
  * keeps the selection; only what one row stands for changes.
  */
 export function TurnResults({
+  days,
   filters,
-  onLoading,
+  refreshKey,
+  onReading,
   onDenied,
   onUser,
 }: {
+  /** The length of a window that ends now, or null for a linked one. */
+  days: number | null;
   filters: AdminRunFilters;
-  onLoading: (loading: boolean) => void;
+  refreshKey: number;
+  onReading: (reading: boolean) => void;
   onDenied: () => void;
   /** Narrow the list to one user, from a row's user. */
   onUser: (userId: string) => void;
 }) {
-  const first = useCallback((signal: AbortSignal) => getAdminRuns(filters, signal), [filters]);
-  const { page, loading, moreLoading, error, loadMore, reload } = useCursorPages({
-    first,
+  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages({
+    first: useAdminView(turns, days, filters),
+    refreshKey,
     next: (cursor, last, signal) =>
       getAdminRuns({ ...filters, since: last.since, until: last.until, cursor }, signal),
     merge: (previous, next) => ({ ...next, runs: [...previous.runs, ...next.runs] }),
     onDenied,
-    onLoading,
+    onReading,
   });
 
   return (
@@ -94,9 +101,9 @@ export function TurnResults({
       {error && (
         <RetryNotice
           className="text-sm"
-          message={error}
+          message={stale ? `${error} The rows below are from the previous read.` : error}
           label="Retry"
-          onRetry={page ? undefined : reload}
+          onRetry={page && !stale ? undefined : reload}
         />
       )}
       {loading ? (

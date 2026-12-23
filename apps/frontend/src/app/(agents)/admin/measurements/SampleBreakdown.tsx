@@ -2,9 +2,8 @@
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import Link from 'next/link';
-import { useCallback } from 'react';
 
-import { getMeasurement, type MeasurementDetail } from '@/lib/api/adminMeasurements';
+import type { MeasurementDetail } from '@/lib/api/adminMeasurements';
 import { Callout } from '@/components/ui/Callout';
 
 import { coverageLine, measuredBetween, partialReasons } from './present';
@@ -12,6 +11,8 @@ import { RowsSkeleton } from './RowsSkeleton';
 import type { MeasurementSelection } from './selection';
 import { Timeline } from './Timeline';
 import { useAdminRead } from './useAdminRead';
+import { useAdminView } from '../adminKept';
+import { sampleDetail } from '../reads/measurements';
 import { Notice } from '../console';
 
 export function SampleBreakdown({
@@ -27,11 +28,8 @@ export function SampleBreakdown({
   onDenied: () => void;
   refreshKey: number;
 }) {
-  const read = useCallback(
-    (signal: AbortSignal) => getMeasurement(measurementId, signal),
-    [measurementId],
-  );
-  const { data, error, loading, stale } = useAdminRead(read, refreshKey, onDenied);
+  const view = useAdminView(sampleDetail, measurementId);
+  const { data, error, loading, stale } = useAdminRead(view, refreshKey, onDenied);
   return (
     <div className="flex flex-col gap-4">
       {error && (

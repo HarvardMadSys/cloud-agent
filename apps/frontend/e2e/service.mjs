@@ -13,12 +13,35 @@ const connection = {
 };
 
 /**
- * Settings reads what its other pages open with ahead of a click (`settingsPreload.ts`), as the
- * account menu does for Usage (`usePreloadedUsage.ts`), and takes no answer for an answer. A spec
- * that opens one of those pages routes its reads itself (`settingsFixtures.ts`,
- * `usageSettingsFixtures.ts`).
+ * Settings and Admin read what their other pages open with ahead of a click (`settingsPreload.ts`,
+ * `adminPreload.ts`), as the account menu does for Usage (`usePreloadedUsage.ts`), and take no
+ * answer for an answer. A spec that opens one of those pages routes its reads itself
+ * (`settingsFixtures.ts`, `usageSettingsFixtures.ts`, `adminTabFixtures.ts`).
  */
 const READ_AHEAD = new Set([
+  '/admin/agent/admin-tokens',
+  '/admin/agent/audit-log',
+  '/admin/agent/compute-connections',
+  '/admin/agent/compute-operations',
+  '/admin/agent/compute-providers',
+  '/admin/agent/conversations',
+  '/admin/agent/database-backup',
+  '/admin/agent/database/tables',
+  '/admin/agent/measurement-writer',
+  '/admin/agent/measurements',
+  '/admin/agent/operator-model-connections',
+  '/admin/agent/overview',
+  '/admin/agent/overview/security-checks',
+  '/admin/agent/profiling-control',
+  '/admin/agent/profiling-runs',
+  '/admin/agent/runner-hosts',
+  '/admin/agent/sandbox-archive-settings',
+  '/admin/agent/sandboxes',
+  '/admin/agent/servers',
+  '/admin/agent/teams',
+  '/v1/admin/account-mail',
+  '/v1/admin/accounts',
+  '/v1/admin/accounts/signup-domains',
   '/v1/auth/account',
   '/v1/auth/options',
   '/v1/agent/integrations',
@@ -496,6 +519,9 @@ export function createFixture() {
         patch: changes.map(({ path }) => `diff --git a/${path} b/${path}`).join('\n'),
         commits: [],
       });
+    } else if (/\/thread$/.test(api) && !state.jobs.has(api.split('/')[4])) {
+      // A row a test lists by itself, whose conversation the task list reads ahead.
+      json(res, { detail: 'Unknown job' }, 404);
     } else if (/\/thread$/.test(api)) {
       const value = state.jobs.get(api.split('/')[4]);
       const jobs = turnsOf(state.jobs, value.thread_id);

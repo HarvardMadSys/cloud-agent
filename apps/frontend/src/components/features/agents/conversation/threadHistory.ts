@@ -2,6 +2,8 @@ import type { AgentJobApi, AgentThreadApi, AgentThreadEventApi } from '@/lib/api
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import { latestJob } from '../conversationJob';
 
+type HistoryReads = Pick<AgentReadScope, 'getAgentJob' | 'getAgentJobThread'>;
+
 /** Retain immutable older pages; never let a preview replace a fuller message. */
 export function mergeThreadHistory(
   held: AgentThreadApi | null,
@@ -54,7 +56,7 @@ export function withWholePrompts(
   return { ...thread, messages };
 }
 
-async function withCurrent(reads: AgentReadScope, snapshot: AgentThreadApi | null) {
+async function withCurrent(reads: HistoryReads, snapshot: AgentThreadApi | null) {
   const currentId = snapshot?.current_job_id;
   if (
     !snapshot ||
@@ -90,7 +92,7 @@ function handedOff(snapshot: AgentThreadApi | null, jobId: string, handOff?: boo
  * conversation the page already shows, whose next read asks only for what was added since.
  */
 export function createThreadHistoryReader(
-  reads: AgentReadScope,
+  reads: HistoryReads,
   start?: { jobId: string; thread: AgentThreadApi },
 ) {
   let held: AgentThreadApi | null = start?.thread ?? null;

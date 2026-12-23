@@ -3,6 +3,7 @@
 import { StatusText } from '@/components/ui/StatusText';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
@@ -32,6 +33,7 @@ import {
   saveNewCredential,
 } from './ComputeCredentials';
 import { buttonClass, inputClass, primaryClass, Reasons, WARNING_TEXT } from './compute-ui';
+import { adminKept, useAgainAfterChange } from '../adminKept';
 import { Notice } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import SshKeyFacts from './SshKeyFacts';
@@ -91,6 +93,8 @@ async function readSaved(signal: AbortSignal): Promise<Saved> {
   record(setup?.defaults?.control.connection_id, 'Server setup');
   return { connections: connections.connections, users };
 }
+
+const savedAccounts = adminKept('saved-accounts', readSaved);
 
 /**
  * What uses each connection, with the one SSH key every new server signs in
@@ -229,6 +233,32 @@ function SshKeysIntro() {
   );
 }
 
+/** The saved accounts, read again at each `revision`; the list stays shown while it is read. */
+function useSavedAccounts(revision: number) {
+  const account = useSignedInAccount();
+  // What the last visit read, until it is read again.
+  const [saved, setSaved] = useState<Saved | null>(() => savedAccounts.last(account));
+  const [error, setError] = useState<string | null>(null);
+  const [changes, setChanges] = useState(0);
+  useAgainAfterChange(() => setChanges((value) => value + 1));
+  useEffect(() => {
+    let left = false;
+    savedAccounts
+      .read(account)
+      .then((value) => {
+        if (left) return;
+        setSaved(value);
+        setError(null);
+      })
+      .catch((cause) => left || setError(getErrorMessage(cause)));
+    return () => {
+      left = true;
+    };
+  }, [account, changes, revision]);
+  const loadError = error && saved ? `${error} What follows is from the previous read.` : error;
+  return { saved, setSaved, loadError };
+}
+
 function ConnectionList({
   catalog,
   heading,
@@ -248,26 +278,12 @@ function ConnectionList({
   onAdding: (providerId: string | null) => void;
   onChanged?: () => void;
 }) {
-  const [saved, setSaved] = useState<Saved | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { saved, setSaved, loadError } = useSavedAccounts(revision);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
-
-  // Read again at each revision; the list stays shown while it is read.
-  useEffect(() => {
-    const controller = new AbortController();
-    readSaved(controller.signal)
-      .then((value) => {
-        if (controller.signal.aborted) return;
-        setSaved(value);
-        setLoadError(null);
-      })
-      .catch((cause) => controller.signal.aborted || setLoadError(getErrorMessage(cause)));
-    return () => controller.abort();
-  }, [revision]);
 
   // Once the row whose Remove was pressed is gone, focus moves to the next
   // row's Remove, else the one before, else the list's heading; after Cancel,

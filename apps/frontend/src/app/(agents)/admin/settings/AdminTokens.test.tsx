@@ -1,9 +1,13 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'admin-1',
+}));
 vi.mock('@/lib/api/adminTokens', () => ({
   listAdminTokens: vi.fn(),
   createAdminToken: vi.fn(),
@@ -15,6 +19,7 @@ import { createAdminToken, listAdminTokens, revokeAdminToken } from '@/lib/api/a
 import { APIError } from '@/lib/utils/errors';
 
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
+import { deferred } from '@/test/deferred';
 
 import AdminTokensSettings from './AdminTokens';
 
@@ -143,7 +148,9 @@ describe('Admin tokens', () => {
   it('creates a token and shows its secret once, with a way to copy it', async () => {
     const writeText = vi.fn(async () => undefined);
     Object.assign(navigator, { clipboard: { writeText } });
-    create.mockResolvedValue({ token: token({ id: 'atk_9' }), secret: SECRET });
+    const created = token({ id: 'atk_9' });
+    create.mockResolvedValue({ token: created, secret: SECRET });
+    list.mockResolvedValueOnce(answer([])).mockResolvedValue(answer([created]));
     render(<AdminTokensSettings />);
     fireEvent.click(await screen.findByRole('button', { name: 'Create token' }));
 
@@ -209,8 +216,9 @@ describe('Admin tokens', () => {
   });
 
   it('revokes a token once confirmed, and keeps it listed as revoked', async () => {
-    list.mockResolvedValue(answer([token()]));
-    revoke.mockResolvedValue(token({ state: 'revoked', revoked_at: '2026-12-21T09:00:00Z' }));
+    const revoked = token({ state: 'revoked', revoked_at: '2026-12-21T09:00:00Z' });
+    list.mockResolvedValueOnce(answer([token()])).mockResolvedValue(answer([revoked]));
+    revoke.mockResolvedValue(revoked);
     render(<AdminTokensSettings />);
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke deploy-bot' }));
 
@@ -231,5 +239,45 @@ describe('Admin tokens', () => {
     const card = screen.getByRole('listitem', { name: 'deploy-bot' });
     expect(within(card).getByText('Revoked')).toBeInTheDocument();
     expect(within(card).queryByRole('button', { name: /Revoke/ })).not.toBeInTheDocument();
+  });
+
+  it('reads the list again after a change made while the kept one was shown', async () => {
+    list.mockResolvedValue(answer([token()]));
+    const visit = render(<AdminTokensSettings />);
+    await screen.findByRole('listitem', { name: 'deploy-bot' });
+    visit.unmount();
+
+    // Someone else made a token since; the read that would bring it is still under way.
+    const elsewhere = token({ id: 'atk_2', name: 'nightly-read' });
+    const revoked = token({ state: 'revoked', revoked_at: '2026-12-21T09:00:00Z' });
+    const reading = deferred<ReturnType<typeof answer>>();
+    list.mockReturnValueOnce(reading.promise);
+    revoke.mockResolvedValue(revoked);
+    render(<AdminTokensSettings />);
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke deploy-bot' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Revoke deploy-bot?' })).getByRole('button', {
+        name: 'Revoke token',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    list.mockResolvedValue(answer([revoked, elsewhere]));
+    await act(async () => reading.resolve(answer([revoked, elsewhere])));
+    expect(await screen.findByRole('listitem', { name: 'nightly-read' })).toBeInTheDocument();
+    const card = screen.getByRole('listitem', { name: 'deploy-bot' });
+    expect(within(card).getByText('Revoked')).toBeInTheDocument();
+  });
+
+  it('says that the tokens are old when they cannot be read again', async () => {
+    list.mockResolvedValueOnce(answer([token()]));
+    const visit = render(<AdminTokensSettings />);
+    await screen.findByRole('listitem', { name: 'deploy-bot' });
+    visit.unmount();
+    list.mockRejectedValueOnce(new Error('Out of reach'));
+    render(<AdminTokensSettings />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Out of reach The tokens below are from the previous read.',
+    );
+    expect(screen.getByRole('listitem', { name: 'deploy-bot' })).toBeInTheDocument();
   });
 });

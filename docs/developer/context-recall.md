@@ -37,6 +37,15 @@ Members cannot read each other's credentials, but code one of them writes into
 the workspace runs as whichever member executes it next
 ([AGENTS.md §7](../../AGENTS.md#credentials-in-the-sandbox)).
 
+A Fork that fails on the host gives the source chat back once the host has
+ended the Fork: its next message runs, and it can be forked again. The host
+refuses to end a Fork while a request of it still runs, and one with an older
+sandbox manager cannot end any. If the host's answer was lost, or a repeated
+request fails before it reaches the Fork, the host may have made the new chat or
+still be making it, so the source chat waits. The same request sent again then
+returns the chat it made; without one, the Fork is given up after 15 minutes or
+more.
+
 The container's writable layer holds the workspace and the members' native
 sessions; nothing is mounted from the host. When an idle group stops and how
 it wakes are in [the idle clock](operations.md#the-idle-clock-and-safety-watchdogs),

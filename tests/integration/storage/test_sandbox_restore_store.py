@@ -38,6 +38,11 @@ from cloud_agent.api._workspace_access import (
     _registered_sandbox_manager,
     _sandbox_manager_for_job,
 )
+from cloud_agent.domain.sandbox_group import (
+    SandboxMemberRow,
+    SandboxRestoreRow,
+    ThreadSandboxRow,
+)
 from cloud_agent.ports.session_fork import ForkRefused
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -100,6 +105,12 @@ async def test_a_removed_hosts_covered_group_is_restored_on_another_host(
     reserved = await _reserve(job_store, follow_up, claim, "runner-c")
     assert reserved["state"] == "restoring"
     assert reserved["restore"]["checkpoint_id"] == "c" * 32
+    # The row holds exactly the keys its type names, its checkpoint's and its peers' too.
+    assert set(reserved) == ThreadSandboxRow.__required_keys__
+    assert set(reserved["restore"]) == SandboxRestoreRow.__required_keys__
+    assert reserved["group_members"]
+    for member in reserved["group_members"]:
+        assert set(member) == SandboxMemberRow.__required_keys__
     assert await job_store.sandbox.mark_thread_sandbox_running(
         **_fence(follow_up, claim, reserved),
         container_id="container-c",

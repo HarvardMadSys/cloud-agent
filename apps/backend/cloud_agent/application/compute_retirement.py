@@ -113,7 +113,7 @@ class ComputeRetirement:
                 operation, "checking_retention", {"external_pending": False}
             )
             if allocation.get("external_id"):
-                observation = await self.reconciler._inspect(operation, allocation)
+                observation = await self.reconciler.inspect(operation, allocation)
                 if observation.state == "terminated":
                     await self.settle_terminal_retirement(
                         operation, allocation, release_evidence(operation, observation)
@@ -284,10 +284,10 @@ class ComputeRetirement:
                 lambda host: self.repository.recorded_host_state(host=host),
                 lambda result: self.steps.checkpoint(operation, operation["step"], result),
                 operation,
-                self.reconciler._node(node),
+                self.reconciler.node_observation(node),
                 node["id"],
                 profile,
-                self.reconciler._bootstrap_intent(operation, allocation, node),
+                self.reconciler.bootstrap_intent(operation, allocation, node),
                 scans,
             )
         recorded = await self.repository.record_inventory(

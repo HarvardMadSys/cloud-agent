@@ -7,6 +7,14 @@ import { isAnswer, readAnswered } from './serverReach';
 export const AUTH_EXPIRED_EVENT = 'cloud-agent:auth-expired';
 /** The API refused a request pinned to an account the browser left. */
 export const ACCOUNT_SWITCHED_EVENT = 'cloud-agent:account-switched';
+/** A request of the admin console is being sent; the event's `detail` is an `AdminRequest`. */
+export const ADMIN_REQUEST_EVENT = 'cloud-agent:admin-request';
+
+export interface AdminRequest {
+  answer: Promise<Response>;
+  /** Whether it may change what an admin page shows. */
+  changes: boolean;
+}
 
 // Every request names the account this tab shows, and the API refuses (409 `account_switched`) once
 // the browser's active account is another: a tab left on one account never acts as the next one.
@@ -65,6 +73,17 @@ function isPlainRead(init: RequestInit): boolean {
   return !/text\/event-stream/i.test(new Headers(init.headers).get('Accept') ?? '');
 }
 
+const ADMIN = /^\/(v1\/)?admin\//;
+/** Sent with POST, and change nothing. */
+const ADMIN_LOOKUPS = /\/(database\/query|database-backup|account-mail\/preview)$/;
+
+function announceAdminRequest(path: string, init: RequestInit, answer: Promise<Response>): void {
+  if (typeof window === 'undefined' || !ADMIN.test(path)) return;
+  const changes = !isRead(init) && !ADMIN_LOOKUPS.test(path);
+  const detail: AdminRequest = { answer, changes };
+  window.dispatchEvent(new CustomEvent(ADMIN_REQUEST_EVENT, { detail }));
+}
+
 /**
  * The session is an HttpOnly cookie, so `credentials: 'include'` is not optional: without it a
  * cross-origin deployment sends an anonymous request. `X-Agent-Account` carries no authority.
@@ -72,7 +91,13 @@ function isPlainRead(init: RequestInit): boolean {
  * A 401 is reported once, as an event, and returned; there is no refresh token to retry with. A
  * read answered 429 is sent again after a wait, up to `RATE_LIMIT_RETRIES` times.
  */
-export async function fetchWithAuth(path: string, init: RequestInit = {}): Promise<Response> {
+export function fetchWithAuth(path: string, init: RequestInit = {}): Promise<Response> {
+  const answer = send(path, init);
+  announceAdminRequest(path, init, answer);
+  return answer;
+}
+
+async function send(path: string, init: RequestInit): Promise<Response> {
   let headers = init.headers;
   if (pinnedAccount) {
     const pinned = new Headers(init.headers);

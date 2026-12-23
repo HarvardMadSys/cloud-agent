@@ -40,6 +40,10 @@ const navigation = vi.hoisted(() => ({
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: auth.id, agent_access: auth.access } } }),
 }));
+vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'admin-1',
+}));
 vi.mock('next/navigation', () => ({
   useParams: () => ({ sandboxId: navigation.sandboxId }),
 }));
@@ -48,6 +52,9 @@ vi.mock('@/lib/api/adminSandboxes', () => ({
   getAdminSandboxTrajectory: vi.fn(),
 }));
 
+import { deferred } from '@/test/deferred';
+import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminReads';
+import { changeUnderWay } from '../../changeUnderWay';
 import AdminSandboxTrajectoryPage from './page';
 
 const observedAt = '2026-10-10T10:00:00Z';
@@ -745,6 +752,70 @@ describe('admin sandbox trajectory', () => {
       expect(deleteAdminSandbox).not.toHaveBeenCalled();
     },
   );
+
+  it('reads the sandbox again behind what it shows once a change under way has ended', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const end = changeUnderWay();
+    vi.mocked(getAdminSandboxTrajectory).mockResolvedValueOnce(trajectory());
+    render(<AdminSandboxTrajectoryPage />);
+    // A read waits for the change only so long.
+    await act(() => vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS));
+    await screen.findByText('Main session');
+    const again = deferred<AdminSandboxTrajectory>();
+    vi.mocked(getAdminSandboxTrajectory).mockReturnValueOnce(again.promise);
+    await act(async () => end());
+    expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Main session')).toBeInTheDocument();
+    await act(async () =>
+      again.resolve(trajectory({ sandbox: sandbox({ title: 'Renamed meanwhile' }) })),
+    );
+    expect(screen.getAllByText('Renamed meanwhile').length).toBeGreaterThan(0);
+  });
+
+  it('says that a kept sandbox is old when it cannot be read again, not when only a later page cannot', async () => {
+    vi.mocked(getAdminSandboxTrajectory).mockResolvedValueOnce(
+      trajectory({ next_cursor: 'next+page' }),
+    );
+    const visit = render(<AdminSandboxTrajectoryPage />);
+    await screen.findByText('Main session');
+    const out = new Error('Out of reach');
+    vi.mocked(getAdminSandboxTrajectory).mockRejectedValueOnce(out);
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more events' }));
+    const alert = await screen.findByText(/Out of reach/);
+    expect(alert).not.toHaveTextContent('previous read');
+    visit.unmount();
+
+    vi.mocked(getAdminSandboxTrajectory).mockRejectedValueOnce(out);
+    render(<AdminSandboxTrajectoryPage />);
+    expect(
+      await screen.findByText('Out of reach What follows is from the previous read.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Main session')).toBeInTheDocument();
+  });
+
+  it('no longer calls a sandbox old once its deletion has been polled', async () => {
+    const pending = trajectory({
+      sandbox: sandbox({ deletion_state: 'pending', deletion_requested_at: observedAt }),
+      next_cursor: 'next+page',
+    });
+    const out = new Error('Out of reach');
+    vi.mocked(getAdminSandboxTrajectory).mockResolvedValueOnce(pending);
+    const visit = render(<AdminSandboxTrajectoryPage />);
+    await screen.findByText('Main session');
+    visit.unmount();
+
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.mocked(getAdminSandboxTrajectory)
+      .mockRejectedValueOnce(out)
+      .mockResolvedValueOnce(pending)
+      .mockRejectedValueOnce(out);
+    render(<AdminSandboxTrajectoryPage />);
+    await screen.findByText('Out of reach What follows is from the previous read.');
+    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    expect(screen.queryByText(/Out of reach/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more events' }));
+    expect(await screen.findByText('Out of reach')).toBeInTheDocument();
+  });
 
   it('clears trajectory data when the server rejects current admin access', async () => {
     vi.mocked(getAdminSandboxTrajectory).mockRejectedValue(

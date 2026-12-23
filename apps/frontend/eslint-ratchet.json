@@ -10,7 +10,6 @@
     },
     {
       "files": [
-        "src/app/(agents)/admin/runs/\\[jobId\\]/page.tsx",
         "src/app/(agents)/admin/settings/settingValues.ts",
         "src/components/features/agents/sidebar/SidebarRows.tsx",
         "src/components/features/agents/skills/SkillsSection.tsx",
@@ -96,6 +95,7 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/page.tsx",
+        "src/app/(agents)/admin/measurements/SamplesPanel.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/mcp/McpAddDialog.tsx",
         "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
@@ -132,8 +132,7 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
-        "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
-        "src/app/(agents)/admin/measurements/SamplesPanel.tsx"
+        "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx"
       ],
       "rules": { "complexity": ["error", 35] }
     },

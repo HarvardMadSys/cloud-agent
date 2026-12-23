@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from abc import ABC, abstractmethod
 from datetime import datetime  # noqa: TC003 - Pydantic resolves this annotation at runtime
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Final, Literal, Protocol, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
@@ -14,6 +14,84 @@ if TYPE_CHECKING:
 
 # One OpenSSH public key: algorithm and base64 body, without a comment.
 HOST_KEY_PATTERN = r"^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/]+={0,2}$"
+
+#: The provider calls a stored diagnostic may name: CloudLab's Portal API, then
+#: Chameleon's OpenStack services, each with the resource and the HTTP method. A
+#: new request needs its name here, or diagnostics drop it.
+DiagnosticOperation = Literal[
+    "experiments.create",
+    "experiments.delete",
+    "experiments.list",
+    "experiments.manifests.read",
+    "experiments.read",
+    "experiments.update",
+    "profiles.read",
+    "compute.flavors.get",
+    "compute.servers.get",
+    "compute.servers.post",
+    "identity.tokens.post",
+    "image.images.get",
+    "network.floatingips.delete",
+    "network.floatingips.get",
+    "network.floatingips.post",
+    "network.floatingips.put",
+    "network.networks.get",
+    "network.ports.get",
+    "reservation.leases.delete",
+    "reservation.leases.get",
+    "reservation.leases.post",
+    "reservation.leases.put",
+]
+#: Why a provider call failed or a read was refused. Providers and the
+#: orchestrator type the reasons they emit with this, so mypy holds every one
+#: of them to this list.
+DiagnosticReason = Literal[
+    "account_not_found",
+    "allocation_exhausted",
+    "allocation_expired",
+    "authorization_denied",
+    "boot_timeout",
+    "capacity_unavailable",
+    "connect_failed",
+    "experiment_failed_no_provider_reason",
+    "experiment_ready",
+    "floating_ip_unavailable",
+    "http_rejected",
+    "incomplete_resource_scope",
+    "invalid_expiry_timestamp",
+    "invalid_json_response",
+    "invalid_manifest",
+    "invalid_parameter",
+    "invalid_profile_binding",
+    "invalid_request",
+    "invalid_response_shape",
+    "invalid_ssh_manifest",
+    "lease_extension_window",
+    "lease_too_long",
+    "missing_or_invalid_experiment_id",
+    "permission_denied",
+    "preferred_types_refused",
+    "profile_not_found",
+    "profile_rejected",
+    "project_access_denied",
+    "provider_server_error",
+    "rate_limited",
+    "rate_limited_or_capacity",
+    "registration_expired",
+    "request_accepted",
+    "request_failed",
+    "request_outcome_unknown",
+    "reservation_conflict",
+    "reservation_not_permitted",
+    "resource_identity_mismatch",
+    "resource_not_found",
+    "response_too_large",
+    "tls_verification_failed",
+    "unsupported_node_count",
+]
+#: What a stored diagnostic may name; anything else is dropped before it is saved.
+DIAGNOSTIC_OPERATIONS: Final[frozenset[str]] = frozenset(get_args(DiagnosticOperation))
+DIAGNOSTIC_REASONS: Final[frozenset[str]] = frozenset(get_args(DiagnosticReason))
 
 _SAFE_DIAGNOSTIC_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 _SENSITIVE_DIAGNOSTIC_LABEL = re.compile(
@@ -246,7 +324,7 @@ class ComputeProvider(ABC):
 
     @staticmethod
     def observation_diagnostics(
-        observation: ResourceObservation, *, reason_code: str
+        observation: ResourceObservation, *, reason_code: DiagnosticReason
     ) -> dict[str, str | int | bool]:
         """What a successful read adds when the orchestrator refuses what it shows.
 

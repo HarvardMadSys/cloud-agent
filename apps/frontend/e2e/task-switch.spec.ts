@@ -1,10 +1,11 @@
 import { type Page } from '@playwright/test';
-import { configure, hold, noUnknownCalls, recordApi } from './fixture';
+import { configure, hold, noUnknownCalls, readNothingAhead, recordApi } from './fixture';
 import { expect, test } from './network-change';
 
 test.afterEach(noUnknownCalls);
 
 test('a task opened from the sidebar replaces the one on screen at the click', async ({ page }) => {
+  await readNothingAhead(page);
   await page.goto('/source');
   const followUp = page.getByLabel('Add a follow-up', { exact: true });
   await expect(followUp).toBeVisible();
@@ -58,6 +59,7 @@ test('a task opened from the sidebar replaces the one on screen at the click', a
 });
 
 async function pointAtOther(page: Page) {
+  await readNothingAhead(page);
   await page.goto('/source');
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
   const api = recordApi(page);
