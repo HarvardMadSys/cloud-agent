@@ -116,8 +116,10 @@ now, its token and container-time history, and Context insights
 nothing to configure, so it is a page beside **My settings** and not one of its
 pages, and the task list stays beside it. It is not the Usage page of Admin,
 which covers every account. `/settings/usage`, where it was, redirects to it
-(`next.config.js`), and the browser keeps a fragment such as
-`#settings-context-insights`.
+(`next.config.js`), and the browser keeps the fragment. Each section also answers
+to the id it had there, such as `settings-context-insights`, so a link saved then
+still lands on it (`formerId` in
+[`layout.tsx`](../../apps/frontend/src/components/features/settings/layout.tsx)).
 
 Moving between the settings pages does not wait for the API either. Each page
 shows the last answer the account got, and reads it again behind that. The

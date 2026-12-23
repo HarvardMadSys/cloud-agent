@@ -96,14 +96,14 @@ export function UsageSections() {
       <BelowRead ready={containersRead}>
         <UsageHistory
           range={range}
-          description={<span id="settings-usage-range-note">{t('usage.range.scopeNote')}</span>}
+          description={<span id="usage-range-note">{t('usage.range.scopeNote')}</span>}
           action={
             <div
               role="group"
               aria-label={t('usage.range.scope')}
-              aria-describedby="settings-usage-range-note"
+              aria-describedby="usage-range-note"
             >
-              <RangeSelect id="settings-usage-range" value={range} onChange={setRange} />
+              <RangeSelect id="usage-range" value={range} onChange={setRange} />
             </div>
           }
           onRead={onHistoryRead}
@@ -214,7 +214,11 @@ function Containers({ onRead }: { onRead: () => void }) {
 
   const unmeasured = list?.current.unmeasured ?? 0;
   return (
-    <SettingsSection id="settings-usage-containers" title={t('usage.containers')}>
+    <SettingsSection
+      id="usage-containers"
+      formerId="settings-usage-containers"
+      title={t('usage.containers')}
+    >
       {read ? null : (
         <p role="status" className="sr-only">
           {t('usage.loading')}

@@ -19,10 +19,10 @@ from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepositor
 
 
 @pytest_asyncio.fixture(name="storage_db")
-async def _storage_db(monkeypatch):
+async def _storage_db(monkeypatch, request):
     # Migrations respect this deployment variable; tests migrate only their own database.
     monkeypatch.delenv("AGENT_DATABASE_URL", raising=False)
-    async with emptied_database() as pool:
+    async with emptied_database(request) as pool:
         yield pool
 
 

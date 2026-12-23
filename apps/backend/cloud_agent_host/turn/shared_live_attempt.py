@@ -47,7 +47,7 @@ from cloud_agent_host.service.attempt_lease import (
     _retry_control_receipt,
     _retry_lifecycle_receipt,
 )
-from cloud_agent_host.service.local_settings import _chat_idle_timeout_s
+from cloud_agent_host.service.local_settings import host_setting
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.session_lifecycle import CONFLICT_DISK_FULL
 from cloud_agent_host.setup import run_setup
@@ -347,9 +347,7 @@ class _SharedLiveAttempt:
         """Run every stage; whatever ends the attempt leaves the group released or settled."""
         self.stage = _stage(self.measurement, "supervisor_acquire")
         self.context_status = "restored" if self.has_context else "new"
-        self.idle_timeout_s = float(
-            self.settings.get("chat_idle_timeout_s") or _chat_idle_timeout_s()
-        )
+        self.idle_timeout_s = float(host_setting("chat_idle_timeout_s", self.settings))
         try:
             return self._run_stages()
         except LeaseLost:
