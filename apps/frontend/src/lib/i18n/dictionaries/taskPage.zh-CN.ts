@@ -74,7 +74,6 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'transcript.reasoningLabel': 'Agent 推理',
   'transcript.reasoningSummary': '摘要',
   'transcript.reasoningDetailed': '详细推理',
-  'transcript.reasoningLive': 'Agent 正在推理',
   'turnResults.region': '本次运行记录的结果',
   'turnResults.title': '记录的改动',
   'turnResults.files': '{count} 个改动文件',

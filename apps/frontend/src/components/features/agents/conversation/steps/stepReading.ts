@@ -1,8 +1,8 @@
 // A call as its row says it: what it did in plain words, and how that came out.
 
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { backgroundTaskId } from '../../adapt/backgroundCommands';
 import { asRecord } from '@/lib/record';
+import { backgroundTaskId } from '../../adapt/backgroundCommands';
 import { asParsedRecord, firstText } from '../../trajectory/payload';
 import type { ToolUseEvent } from '../../types';
 import { parseToolActivity, recordedDelegationReply, toolKey } from '../toolActivity';
