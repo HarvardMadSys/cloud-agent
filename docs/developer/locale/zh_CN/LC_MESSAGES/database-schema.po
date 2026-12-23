@@ -2184,8 +2184,8 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "The final result of a `requested` action, reported later by the work it "
-"started."
-msgstr "一个 `requested` 操作的最终结果，由它启动的工作在之后上报。"
+"started, or kept from a server's operation when the server is removed."
+msgstr "一个 `requested` 操作的最终结果，由它启动的工作在之后上报；移除服务器时，则从服务器的操作中保留下来。"
 
 #: ../developer/database-schema.md
 msgid "`agent_admin_audit_write_failures`"

@@ -59,6 +59,26 @@ WHERE correlation_id = $1 AND action = ANY($2::text[])
 ORDER BY id DESC LIMIT 1
 """
 
+#: A row ``l`` whose result is that of the compute operation it names.
+COMPUTE_REQUEST_SQL = "l.outcome = 'requested' AND starts_with(l.action, 'agent.compute.')"
+
+#: What the operation ``o`` came to, as a row's final result; null until it ends.
+OPERATION_RESULT_SQL = """CASE o.state
+           WHEN 'succeeded' THEN 'applied'
+           WHEN 'failed' THEN 'failed'
+           WHEN 'cancelled' THEN 'cancelled'
+       END"""
+
+_KEEP_OPERATION_RESULTS_SQL = f"""
+INSERT INTO agent_admin_audit_outcomes (event_id, outcome, reported_by, details, created_at)
+SELECT l.id, COALESCE({OPERATION_RESULT_SQL}, 'cancelled'), 'compute-server-removal',
+       jsonb_build_object('operation_state', o.state), COALESCE(o.completed_at, NOW())
+FROM agent_compute_operations o
+JOIN agent_admin_audit_log l ON {COMPUTE_REQUEST_SQL} AND l.correlation_id = o.id
+WHERE o.allocation_id = $1
+ON CONFLICT (event_id) DO NOTHING
+"""
+
 
 #: The name the trail last recorded for an account, for one that no longer has
 #: any: the erasure's own row is written after its identities are gone.
@@ -234,5 +254,25 @@ async def report_final_outcome(
             extra={
                 "event": "agent_admin_audit_outcome_write_failed",
                 "correlation_id": correlation_id,
+            },
+        )
+
+
+async def keep_operation_results(conn: Any, *, allocation_id: str) -> None:
+    """Keep the results of a removed server's operations before they are deleted; never raise.
+
+    Call it in the deleting transaction. An operation that had not ended is ended by the
+    deletion, so its requests read as cancelled.
+    """
+    try:
+        async with conn.transaction():
+            await conn.execute(_KEEP_OPERATION_RESULTS_SQL, allocation_id)
+    except Exception:
+        logger.error(
+            "agent_admin_audit_outcome_write_failed",
+            exc_info=True,
+            extra={
+                "event": "agent_admin_audit_outcome_write_failed",
+                "allocation_id": allocation_id,
             },
         )

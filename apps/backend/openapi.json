@@ -1216,7 +1216,8 @@
                 "enum": [
                   "applied",
                   "failed",
-                  "cancelled"
+                  "cancelled",
+                  "unrecorded"
                 ],
                 "type": "string"
               },
@@ -1224,7 +1225,7 @@
                 "type": "null"
               }
             ],
-            "description": "A ``requested`` row's final result; null while it still runs.",
+            "description": "A ``requested`` row's final result; null while it still runs. ``unrecorded``: its operation was removed with its server, and what came of it was not kept.",
             "title": "Result"
           },
           "result_at": {

@@ -288,6 +288,96 @@ async def test_removal_cleans_owned_metadata_and_preserves_user_history(
         ] == events_before
 
 
+async def record_request(store, action, operation_id):
+    """Record a server request as its admin route does once the operation is queued."""
+    return await store.audit.record_admin_action(
+        action=f"agent.compute.{action}",
+        actor_id="admin:u-1",
+        admin_ip="203.0.113.9",
+        details={"operation_id": operation_id},
+    )
+
+
+async def audit_results(store):
+    """Each recorded row's final result and when it came, by the row's id."""
+    return {
+        row["id"]: (row["result"], row["result_at"])
+        for row in await store.audit_log.list_admin_actions(limit=50)
+    }
+
+
+@pytest.mark.parametrize(
+    ("state", "result"),
+    [("succeeded", "applied"), ("failed", "failed"), ("cancelled", "cancelled")],
+)
+async def test_a_removed_servers_requests_keep_the_outcome_they_reached(
+    host_pool_db, host_pool_store, hosts, state, result
+):
+    allocation_id, _, operation = await terminal_allocation(host_pool_store, hosts)
+    _, _, peer_operation = await resource(host_pool_store, hosts, name="successor")
+    async with host_pool_db.acquire() as conn:
+        # Long before the removal, which must not become the time the request ended.
+        ended_at = await conn.fetchval(
+            """UPDATE agent_compute_operations
+               SET state=$2,completed_at=NOW()-INTERVAL '2 days' WHERE id=$1
+               RETURNING completed_at""",
+            operation["id"],
+            state,
+        )
+    # Every request made about the operation reads with its state.
+    added = await record_request(host_pool_store, "server.add", operation["id"])
+    retried = await record_request(host_pool_store, "operation.retry", operation["id"])
+    peer = await record_request(host_pool_store, "server.add", peer_operation["id"])
+    before = await audit_results(host_pool_store)
+    assert before[added] == before[retried] == (result, ended_at)
+
+    await remove_current(host_pool_store, allocation_id)
+
+    assert await host_pool_store.compute_resources.get_operation(operation["id"]) is None
+    assert await audit_results(host_pool_store) == before
+    async with host_pool_db.acquire() as conn:
+        # Another server's request still reads from its own operation.
+        assert not await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM agent_admin_audit_outcomes WHERE event_id=$1)", peer
+        )
+
+
+@pytest.mark.parametrize("state", ["pending", "waiting", "blocked"])
+async def test_a_request_the_removal_ended_reads_as_cancelled(host_pool_db, host_pool_store, state):
+    allocation_id, operation = await pending_allocation(host_pool_store)
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET state=$2 WHERE id=$1", operation["id"], state
+        )
+    added = await record_request(host_pool_store, "server.add", operation["id"])
+    assert (await audit_results(host_pool_store))[added] == (None, None)
+
+    await remove_current(host_pool_store, allocation_id)
+
+    result, result_at = (await audit_results(host_pool_store))[added]
+    assert result == "cancelled" and result_at is not None
+
+
+async def test_an_outcome_that_cannot_be_kept_does_not_hold_the_server(
+    host_pool_db, host_pool_store, hosts
+):
+    allocation_id, _, operation = await terminal_allocation(host_pool_store, hosts)
+    added = await record_request(host_pool_store, "server.add", operation["id"])
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "ALTER TABLE agent_admin_audit_outcomes ADD CONSTRAINT reject_outcome_test CHECK (FALSE)"
+        )
+    try:
+        await remove_current(host_pool_store, allocation_id)
+    finally:
+        async with host_pool_db.acquire() as conn:
+            await conn.execute(
+                "ALTER TABLE agent_admin_audit_outcomes DROP CONSTRAINT reject_outcome_test"
+            )
+    assert await host_pool_store.compute_resources.get_allocation(allocation_id) is None
+    assert (await audit_results(host_pool_store))[added] == ("unrecorded", None)
+
+
 @pytest.mark.parametrize("state", ["pending", "cancelled"])
 async def test_remove_never_created_acquisition(host_pool_db, host_pool_store, state):
     allocation_id, operation = await pending_allocation(host_pool_store)
