@@ -7,6 +7,8 @@ import { FINE_PRINT } from '../console';
 const REASONS: Record<AdminRunFailureReason, string> = {
   agent_error:
     'The agent stopped on an error it reported, such as its model provider refusing a request.',
+  agent_server_failed:
+    'The agent’s own server process stopped answering or failed during the turn.',
   agent_exited: 'The agent exited before it finished the turn.',
   setup_failed: 'The environment’s setup script failed.',
   timed_out: 'The turn ran past the agent’s time limit and was stopped.',

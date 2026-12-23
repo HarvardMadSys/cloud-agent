@@ -66,7 +66,6 @@ describe('reading the settings pages ahead', () => {
       requests: [],
       invitations: [],
     });
-    expect(asked('/usage/context')).toBe(0);
   });
 
   it('does not read again what is kept', async () => {

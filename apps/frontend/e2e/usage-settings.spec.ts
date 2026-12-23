@@ -7,7 +7,7 @@ import {
   type UsageRead,
 } from './usageSettingsFixtures';
 
-// Settings > Usage in the production build, at the widths where its labels,
+// The Usage page in the production build, at the widths where its labels,
 // units and columns were cut or wrapped: beside the task list on a desktop and
 // a tablet, and on a phone.
 
@@ -26,7 +26,7 @@ const row = (page: Page, id: string) => page.locator(`[data-row="${id}"]`);
 
 async function open(page: Page, width: number) {
   await page.setViewportSize({ width, height: 800 });
-  await page.goto('/settings/usage');
+  await page.goto('/usage');
   await expect(row(page, 'task-c')).toBeVisible();
 }
 
@@ -215,7 +215,7 @@ for (const { width, height } of [
           }).observe({ type: 'layout-shift' });
         });
         await page.setViewportSize({ width, height });
-        await page.goto('/settings/usage');
+        await page.goto('/usage');
         await expect(page.getByRole('heading', { name: 'Containers' })).toBeVisible();
         await expect.poll(() => reads.sent.size).toBe(4);
         await expect(page.getByText('You have no containers yet.')).toHaveCount(0);
@@ -282,7 +282,7 @@ test.describe('the link to Context insights', () => {
       await page.route(`**/v1/agent/usage/${read}*`, (route) =>
         route.fulfill({ status: 400, json: { error: { code: 'refused', message: 'No.' } } }),
       );
-    await page.goto('/settings/usage#settings-context-insights');
+    await page.goto('/usage#settings-context-insights');
     await expect(page.getByRole('main').getByRole('alert')).toHaveCount(3);
     await expect(insights(page)).toBeInViewport();
   });
@@ -315,9 +315,7 @@ test.describe('the link to Context insights', () => {
         await page.mouse.wheel(0, 40);
         await expect.poll(scrolled).toBe(40);
       } else {
-        const link = page
-          .getByRole('navigation', { name: 'Settings' })
-          .getByRole('link', { name: 'Models' });
+        const link = page.locator('#agents-sidebar').getByRole('link', { name: 'Archived' });
         await link.focus();
         await expect(link).toBeFocused();
       }
@@ -328,4 +326,86 @@ test.describe('the link to Context insights', () => {
       expect(await scrolled()).toBe(before);
     });
   }
+});
+
+test.describe('where the page is', () => {
+  for (const { width, height, locale, account, usage, containers } of [
+    {
+      width: 1084,
+      height: 685,
+      locale: 'en',
+      account: /^Account menu/,
+      usage: 'Usage',
+      containers: 'Containers',
+    },
+    {
+      width: 390,
+      height: 800,
+      locale: 'zh-CN',
+      account: /^账号菜单/,
+      usage: '用量',
+      containers: '容器',
+    },
+  ]) {
+    test(`it opens from the account menu, ${width}px, ${locale}`, async ({ page }) => {
+      await page.addInitScript((value) => localStorage.setItem('agents.locale', value), locale);
+      await page.setViewportSize({ width, height });
+      await page.goto('/');
+      await page.getByRole('button', { name: account }).click();
+      const item = page.getByRole('menuitem', { name: usage, exact: true });
+      await expect(item).toBeInViewport({ ratio: 1 });
+      await item.click();
+      await expect(page).toHaveURL(/\/usage$/);
+      await expect(page.getByRole('heading', { level: 1, name: usage })).toBeVisible();
+      await expect(page.getByRole('heading', { level: 2, name: containers })).toBeVisible();
+      await expect(row(page, 'task-c')).toBeAttached();
+    });
+  }
+
+  test('its former address leads to it, and to the section it names', async ({ page }) => {
+    await page.setViewportSize({ width: 1084, height: 685 });
+    await page.goto('/settings/usage');
+    await expect(page).toHaveURL(/\/usage$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toBeVisible();
+
+    await page.goto('/settings/usage#settings-context-insights');
+    await expect(page).toHaveURL(/\/usage#settings-context-insights$/);
+    await expect(insights(page)).toBeInViewport();
+  });
+
+  test('it opens with its content: the first time what the menu read, then all it showed', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1084, height: 685 });
+    const reads = await holdUsage(page);
+    const account = page.getByRole('button', { name: /^Account menu/ });
+    const usage = page.getByRole('menuitem', { name: 'Usage', exact: true });
+    await page.goto('/');
+    await account.click();
+    await expect.poll(() => [...reads.sent].sort()).toEqual(['containers', 'resources', 'tokens']);
+    const answered = Promise.all(
+      ['containers', 'resources', 'tokens'].map((read) =>
+        page.waitForResponse(`**/v1/agent/usage/${read}*`),
+      ),
+    );
+    for (const read of ['containers', 'tokens', 'resources'] as const) reads.answer(read);
+    await answered;
+    const again = await holdUsage(page);
+    await usage.click();
+    await expect(
+      page.getByRole('region', { name: 'Containers' }).getByRole('listitem'),
+    ).toHaveCount(6);
+    await expect(history(page).locator('table').first()).toBeAttached();
+    again.answer('context');
+    await expect(row(page, 'task-c')).toBeAttached();
+
+    await page.getByRole('link', { name: 'New task', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toHaveCount(0);
+    const last = await holdUsage(page);
+    await account.click();
+    await usage.click();
+    await expect(row(page, 'task-c')).toBeAttached();
+    await expect(page.getByRole('main').getByRole('status')).toHaveCount(0);
+    await expect.poll(() => last.sent.size).toBe(4);
+  });
 });

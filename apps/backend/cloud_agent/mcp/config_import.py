@@ -12,7 +12,6 @@ import re
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from itertools import chain
 from typing import Any, Literal
 
 from cloud_agent.mcp.models import (
@@ -41,6 +40,9 @@ _PATH_FLAGS = frozenset({"--directory", "--cwd", "--root", "--workspace", "--pat
 
 #: Schemes split off a pasted ``Authorization`` value; anything else stays one opaque value.
 _AUTH_SCHEMES = frozenset({"bearer", "token", "basic", "apikey", "key"})
+
+#: Headers every request to a server carries, whatever its configuration says.
+_SENT_ANYWAY = frozenset({"accept", "content-type"})
 
 #: Runners whose first argument is an installable package, by its ecosystem.
 _PACKAGE_RUNNERS: Mapping[str, str] = {
@@ -366,8 +368,11 @@ def _draft(
         if declared_type in ("stdio", "command"):
             raise ImportError_("the entry declares stdio but gives a URL")
         url = _filled(url, "url", declared_inputs, warnings)
-        headers, secrets, auth_kind, header_auth, header_warnings = _headers(entry, declared_inputs)
+        headers, secrets, auth_kind, header_auth, header_warnings = _headers(
+            name, entry, declared_inputs
+        )
         warnings.extend(header_warnings)
+        _refuse_lost_headers(entry.get("headers") or {}, kept=header_auth if secrets else None)
         return ImportDraft(
             label=name,
             transport=Transport.STREAMABLE_HTTP,
@@ -423,6 +428,20 @@ def _draft(
     raise ImportError_("the entry names neither a URL nor a command")
 
 
+def _refuse_lost_headers(declared: Mapping[str, Any], *, kept: HeaderAuth | None) -> None:
+    """Refuse an entry with a header that neither its connection keeps nor every request sends."""
+    lost = [
+        _shown_key(name)
+        for name in declared
+        if name.lower() not in _SENT_ANYWAY and (kept is None or name != kept.header_name)
+    ]
+    if lost:
+        raise ImportError_(
+            "an imported server keeps only one header, the one that carries its key or token; "
+            f"this entry would lose {', '.join(lost)}"
+        )
+
+
 def _text(value: Any, where: str) -> str:
     """A pasted value as text; ``str()`` refuses an integer of more than 4,300 digits."""
     try:
@@ -456,53 +475,50 @@ def _string_list(raw: Any, field_name: str) -> list[str]:
 
 
 def _headers(
+    name: str,
     entry: Mapping[str, Any],
     declared_inputs: Mapping[str, Any],
 ) -> tuple[dict[str, str], tuple[ImportSecret, ...], AuthKind, HeaderAuth, list[str]]:
-    """The one header a connection keeps, its credential, with a warning that names the others."""
     raw = entry.get("headers")
-    if raw is not None and not isinstance(raw, Mapping):
-        raise ImportError_("headers must be an object")
-    pasted = {str(name): _text(value, "headers") for name, value in (raw or {}).items()}
-    kept = _credential_header(pasted, declared_inputs)
     warnings: list[str] = []
-    if unsent := [_shown_key(name) for name in pasted if name != kept]:
-        warnings.append(
-            "a connection sends one header, its credential; these will not be sent: "
-            + ", ".join(unsent)
-        )
-    if kept is None:
-        return {}, (), AuthKind.NONE, HeaderAuth(), warnings
+    headers: dict[str, str] = {}
+    secrets: list[ImportSecret] = []
+    if isinstance(raw, Mapping):
+        for header_name, value in raw.items():
+            text = _resolve_value(_text(value, "headers"), declared_inputs, warnings)
+            if text is None:
+                secrets.append(ImportSecret(name=str(header_name), target="header", value=None))
+                continue
+            if _SECRET_NAME.search(str(header_name)):
+                secrets.append(ImportSecret(name=str(header_name), target="header", value=text))
+            headers[str(header_name)] = text
+    elif raw is not None:
+        raise ImportError_("headers must be an object")
+    if not secrets:
+        return headers, (), AuthKind.NONE, HeaderAuth(), warnings
 
-    value = _resolve_value(pasted[kept], declared_inputs, warnings)
+    header_name = secrets[0].name
     scheme = ""
-    if kept.lower() == "authorization":
-        prefix, _, remainder = (pasted[kept] if value is None else value).partition(" ")
+    if (
+        header_name.lower() == "authorization"
+        and secrets[0].value is None
+        and isinstance(raw, Mapping)
+    ):
+        prefix, _, remainder = _text(raw.get(header_name, ""), "headers").partition(" ")
         if remainder and prefix.lower() in _AUTH_SCHEMES:
             scheme = prefix
-            value = None if value is None else remainder
+    if header_name.lower() == "authorization" and secrets[0].value:
+        prefix, _, remainder = secrets[0].value.partition(" ")
+        if remainder and prefix.lower() in _AUTH_SCHEMES:
+            scheme = prefix
+            headers[header_name] = remainder
+            secrets = [ImportSecret(name=header_name, target="header", value=remainder)]
     return (
-        {} if value is None else {kept: value},
-        (ImportSecret(name=kept, target="header", value=value),),
+        headers,
+        tuple(secrets),
         AuthKind.STATIC,
-        HeaderAuth(header_name=kept, scheme=scheme),
+        HeaderAuth(header_name=header_name, scheme=scheme),
         warnings,
-    )
-
-
-def _credential_header(pasted: Mapping[str, str], declared_inputs: Mapping[str, Any]) -> str | None:
-    """The header that carries the credential, or ``None`` when none looks like one."""
-    return next(
-        chain(
-            (name for name in pasted if name.lower() == "authorization"),
-            (name for name in pasted if _SECRET_NAME.search(name)),
-            (
-                name
-                for name, value in pasted.items()
-                if _resolve_value(value, declared_inputs, []) is None
-            ),
-        ),
-        None,
     )
 
 

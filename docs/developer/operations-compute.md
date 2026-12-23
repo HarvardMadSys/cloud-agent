@@ -635,6 +635,8 @@ URL. After fixing the cause, retry the operation, which gives the token another
 two hours, and restart the node from CloudLab so its boot script posts again; it
 stops trying after an hour or a refusal. Alternatively, release the server:
 nothing ran on a node that never registered, so release needs no SSH inventory.
+A server of the auto-scaling pool does not wait for that: the pool
+[releases it](#when-the-auto-scaling-pool-grows).
 `registration_unavailable` means no public HTTPS control-plane address is
 configured.
 
@@ -739,7 +741,9 @@ pool tries its node types in order and has no profile parameter that pins one.
 
 The pool adds one server at a time: at once while it has fewer working servers
 than **Minimum hosts**, and otherwise after turns have waited for the configured
-time and the cooldown has ended. It never holds more than **Maximum hosts**.
+time and the cooldown has ended. When its last new server failed, it waits for the
+cooldown below the minimum too, and for at least a minute whatever the cooldown is.
+It never holds more than **Maximum hosts**.
 While turns wait and it adds none, **Last decision** under **Current status**
 gives the reason.
 
@@ -755,13 +759,22 @@ gives the reason.
   minutes before it adds another for waiting turns, because this one may soon
   serve them. They start once its acquisition has ended. The time a release update
   runs does not count, nor does time the control plane itself was away.
-- **Servers that do not boot.** A server its provider does not make ready within
-  two hours is released, and the pool adds another. After three in a row the pool
-  adds no more, though it still releases idle servers; **Current status** says so,
-  and `compute_pool_boot_timeouts` alerts once. Check the account, the node types
-  and the profile at the provider, then save a change to the pool's settings, or
-  turn auto-scaling off and on. A server that becomes ready starts the count
-  again.
+- **Servers that fail.** The pool releases a server that its provider cannot set
+  up or does not make ready within two hours, or whose node does not register its
+  SSH host keys in time, and adds another. After three in a row it adds no more,
+  though it still releases idle servers; **Current status** says so and why the last
+  one failed, and `compute_pool_failed_servers` alerts once. Check the account, the
+  node types and the profile at the provider, then save a change to the pool's
+  settings, or turn auto-scaling off and on. To look into a server that does not
+  boot or register, add one with the same settings under **Add server**: that one
+  is kept. A server that becomes ready starts the count again. One that got no
+  node, usually because none was free, does not count, and the pool goes on trying.
+- **A server for which CloudLab places no node.** With a list of preferred node
+  types its acquisition does not fail. It tries the next type, and each type again
+  an hour later, with no end. **Last decision** stays at `acquire_in_progress`, and
+  the message of the server's operation, under **Current status** and in **Admin →
+  Servers**, says which type CloudLab "could not place". A profile CloudLab cannot
+  set up looks the same, so check the profile when this lasts.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.

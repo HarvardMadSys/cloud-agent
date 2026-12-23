@@ -990,7 +990,7 @@ describe('AgentsLayout areas', () => {
     expect(document.querySelector('footer')).toBeNull();
   });
 
-  it.each(['/archived'])(
+  it.each(['/archived', '/usage'])(
     'keeps the workspace sidebar on %s and only changes the main content',
     (route) => {
       pathname = route;

@@ -34,6 +34,8 @@ function transcript() {
         </div>
         <button id="steps" type="button" aria-expanded="false" aria-controls="steps-list">Steps</button>
         <ol id="steps-list"></ol>
+        <div id="rest"></div>
+        <button id="more" type="button" aria-expanded="false" aria-controls="rest" data-opens-above>4 more</button>
         <button id="menu" type="button" aria-expanded="false" aria-haspopup="menu">More</button>
         <details><summary id="summary"><span id="label">Call details</span></summary></details>
         <button id="plain" type="button">View execution</button>
@@ -74,6 +76,22 @@ describe('holdDisclosure', () => {
       element: element('summary'),
       offset: 280,
     });
+  });
+
+  it('holds the place of the last line of a list for the first row it opens', () => {
+    const { scroller, element } = transcript();
+    const more = element('more');
+    stubTop(element('rest'), () => 340);
+    stubTop(more, () => 340);
+    expect(holdDisclosure(more, scroller, 3)).toMatchObject({
+      toggle: more,
+      element: element('rest'),
+      offset: 240,
+    });
+    // Open, it is at the end of the rows it is about to close, and stays under the pointer.
+    more.setAttribute('aria-expanded', 'true');
+    stubTop(more, () => 500);
+    expect(holdDisclosure(more, scroller, 3)).toMatchObject({ element: more, offset: 400 });
   });
 
   it('holds nothing for a menu button, a plain button or a toggle outside the turns', () => {

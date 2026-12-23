@@ -29,7 +29,6 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       'components/ui/Spinner.tsx': 'the spinner',
       'components/providers/ToastProvider.tsx': 'one of a toast’s three marks',
       [`${TRANSCRIPT}/StatusRows.tsx`]: 'one of a run’s step marks',
-      [`${TRANSCRIPT}/activityIcons.tsx`]: 'one of a tool call’s outcome marks',
     },
   },
   {

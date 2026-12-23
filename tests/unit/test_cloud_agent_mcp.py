@@ -1203,7 +1203,8 @@ def test_a_crash_is_journalled_with_no_room_to_log_it(served):
         runner = gateway.Runner(served, 0, idle_s=60)
         await runner.list_tools()
         [backend] = runner.backends.values()
-        await backend.reader_task
+        if backend.reader_task is not None:  # else it is journalled already
+            await backend.reader_task
 
     with _log_full():
         asyncio.run(asyncio.wait_for(scenario(), 30))

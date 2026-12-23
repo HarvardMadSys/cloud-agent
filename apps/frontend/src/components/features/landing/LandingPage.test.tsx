@@ -332,8 +332,12 @@ describe('the signed-out home page', () => {
     // Between two calls it thinks.
     await advance(400);
     expect(thinking()).toHaveLength(1);
+    // As in the app, the steps have a ground of their own from the first call on.
+    const ground = () => step('memory · memory_save')?.parentElement?.dataset.ground;
+    expect(ground()).toBe('false');
 
     await advance(stageDuration(first, 1) - 400);
+    expect(ground()).toBe('true');
     expect(thinking()).toHaveLength(0);
     expect(within(demo()).queryByText('Stop')).not.toBeInTheDocument();
     expect(within(demo()).queryByText('Queue')).not.toBeInTheDocument();

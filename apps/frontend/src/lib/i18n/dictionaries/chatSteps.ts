@@ -12,6 +12,9 @@ export const chatStepsEn = english({
   'step.search': 'Search for {query}',
   'step.fetch': 'Fetch {url}',
   'step.webSearch': 'Search the web for {query}',
+  'step.ask': 'Ask “{question}”',
+  'step.askSeveral': 'Ask {count} questions',
+  'step.chosen': 'chosen',
   // How it came out.
   'step.edits.one': '{count} edit',
   'step.edits.other': '{count} edits',
@@ -50,6 +53,12 @@ export const chatStepsEn = english({
   'step.outputCut': 'The stored output was cut short. This is not all of it.',
   'step.inTrajectory': 'Open in Trajectory',
   'step.inTrajectoryOf': 'Open in Trajectory: {title}',
+
+  // The last line of a long group of steps (`steps/StepGroup.tsx`).
+  'group.more.one': '{count} more step',
+  'group.more.other': '{count} more steps',
+  'group.failed': '{count} failed',
+  'group.fewer': 'Show fewer steps',
 
   // A stretch of work as Compact's one line (`steps/WorkStretch.tsx`).
   'stretch.steps.one': '{count} step',

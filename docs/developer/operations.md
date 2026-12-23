@@ -823,7 +823,7 @@ resource history.
 
 ### The owner's Usage page
 
-**Settings → Usage** (`/settings/usage`) shows each owner their own containers,
+**Usage** in the account menu (`/usage`) shows each owner their own containers,
 what the running ones use now, and what their work used over the last 7 or 30
 UTC days. It reads three owner-scoped routes, none of which names a host,
 container ID, image or generation:
@@ -4429,6 +4429,19 @@ they opened a terminal, and never the text of a Docker or host error. When the
 workspace cannot be reached or started for a terminal, the owner sees only
 `terminal is unavailable`. The sandbox manager logs the cause as
 `terminal request failed`, with the environment's Secrets masked.
+
+The Files and Git views and the workspace download never show an owner the text
+of a Docker or host error either. A failure whose text could quote one is
+answered with `workspace is unavailable`, `retained workspace operation failed`
+or `git workspace inspection failed`, and the sandbox manager logs the cause as
+`workspace request failed`. A terminal request can also be answered with
+`workspace is unavailable`, because the control plane registers the chat with
+its host first.
+
+When the host cannot copy the chat for a Fork, a failure whose text could quote
+Docker, the host or the agent's CLI is answered with `chat could not be forked`.
+The sandbox manager logs the cause as `fork request failed`, with the
+credentials and Secrets of both chats masked.
 
 The output of tests, preparation and actions is stored masked and bounded, with
 each NUL and unpaired surrogate replaced by U+FFFD, because Postgres stores
