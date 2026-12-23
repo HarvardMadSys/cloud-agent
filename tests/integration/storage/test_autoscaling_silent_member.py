@@ -33,15 +33,20 @@ async def _pool_with_a_dead_host(db, store, hosts) -> str:
     return allocation_id
 
 
-async def _sixteen_minutes_later(db) -> None:
-    """Age what the last pass recorded about its one member."""
-    async with db.acquire() as conn:
-        await conn.execute(
-            """UPDATE agent_cloudlab_autoscaling_runtime
-               SET slot_status=jsonb_build_array(slot_status->0 || jsonb_build_object(
-                   'silent_since',NOW()-INTERVAL '16 minutes',
-                   'unready_since',NOW()-INTERVAL '16 minutes'))"""
-        )
+async def _pass_twice_in_sixteen_minutes(db, controller) -> None:
+    """Two more passes, each eight minutes after the last: age what that one recorded."""
+    for _ in range(2):
+        async with db.acquire() as conn:
+            await conn.execute(
+                """UPDATE agent_cloudlab_autoscaling_runtime
+                   SET observed_at=observed_at-INTERVAL '8 minutes',
+                       slot_status=jsonb_build_array(slot_status->0 || jsonb_build_object(
+                           'silent_since',
+                           (slot_status->0->>'silent_since')::timestamptz-INTERVAL '8 minutes',
+                           'unready_since',
+                           (slot_status->0->>'unready_since')::timestamptz-INTERVAL '8 minutes'))"""
+            )
+        await controller.reconcile()
 
 
 async def _grown(store, allocation_id) -> list[tuple[str, str]]:
@@ -65,8 +70,7 @@ async def test_a_dead_only_server_is_replaced_after_its_grace(host_pool_db, host
     (status,) = (await repo.get_cloudlab_autoscaling())["runtime"]["slot_status"]
     assert status["readiness"] == "settling"
 
-    await _sixteen_minutes_later(host_pool_db)
-    await controller.reconcile()
+    await _pass_twice_in_sixteen_minutes(host_pool_db, controller)
 
     assert await _grown(host_pool_store, allocation_id) == [("acquire", "pending")]
     runtime = (await repo.get_cloudlab_autoscaling())["runtime"]
@@ -94,8 +98,7 @@ async def test_a_server_whose_release_update_runs_is_not_replaced(
     )
 
     await controller.reconcile()
-    await _sixteen_minutes_later(host_pool_db)
-    await controller.reconcile()
+    await _pass_twice_in_sixteen_minutes(host_pool_db, controller)
 
     assert await _grown(host_pool_store, allocation_id) == []
     (status,) = (await repo.get_cloudlab_autoscaling())["runtime"]["slot_status"]

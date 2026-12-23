@@ -25,19 +25,20 @@ UNSIZED = "unsized"
 SILENT = "silent"
 
 #: Longer than a Host takes to restart, which includes rebooting a bare-metal machine and
-#: archiving its sandboxes. A release update has no such limit, so a member is also given time
-#: for as long as one runs.
+#: archiving its sandboxes. An acquisition or a release update can take longer, so time spent in
+#: one does not count.
 MEMBER_GRACE = timedelta(minutes=15)
 #: Above the longest scheduling interval (300 seconds). After a longer gap between two passes the
 #: control plane itself was away, which says nothing about the Hosts, so their clocks start again.
 _WATCH_GAP = timedelta(minutes=10)
 
 
-def _since(earlier: object, holds: bool, now: datetime) -> str | None:
-    """When a condition that ``holds`` now began, as the runtime stores it."""
+def _since(earlier: object, holds: bool, now: datetime, uncounted: timedelta) -> str | None:
+    """When a condition that ``holds`` now began, moved on by the time that does not count."""
     if not holds:
         return None
-    return str(earlier) if earlier else now.isoformat()
+    began = moment(earlier)
+    return (now if began is None else began + uncounted).isoformat()
 
 
 def _overdue(since: str | None, now: datetime) -> bool:
@@ -73,20 +74,23 @@ def record_readiness(
         earlier = previous.get(item["allocation_id"], {}) if watched else {}
         beat = beats.get(item["allocation_id"])
         # A server still being acquired has no Host to hear from yet.
-        silent = member.get("latest_acquire_state") == "succeeded" and (
-            beat is None or (now - beat).total_seconds() > FRESH_AFTER_SECONDS
-        )
-        unready = silent or (sizing and item["blocker_code"] is not None)
-        silent_since = _since(earlier.get("silent_since"), silent, now)
-        unready_since = _since(earlier.get("unready_since"), unready, now)
+        acquired = member.get("latest_acquire_state") == "succeeded"
+        silent = acquired and (beat is None or (now - beat).total_seconds() > FRESH_AFTER_SECONDS)
+        unready = not acquired or silent or (sizing and item["blocker_code"] is not None)
+        # The clocks stand still, and do not start again: the update of a Host that is gone is
+        # tried again and again, and must not keep it counted for good.
+        paused = not acquired or bool(member.get("updating"))
+        uncounted = now - last_pass if paused and last_pass is not None else timedelta(0)
+        silent_since = _since(earlier.get("silent_since"), silent, now, uncounted)
+        unready_since = _since(earlier.get("unready_since"), unready, now, uncounted)
         if not unready:
             # The queue was read before this pass opened the member's claims, so its free slots
             # show only in the next one.
             readiness = SETTLING if sizing and earlier.get("unready_since") else READY
-        elif member.get("updating") or not _overdue(unready_since, now):
-            readiness = SETTLING
         elif _overdue(silent_since, now):
             readiness = SILENT
+        elif silent or not _overdue(unready_since, now):
+            readiness = SETTLING
         else:
-            readiness = SETTLING if silent else UNSIZED
+            readiness = UNSIZED
         item.update(readiness=readiness, silent_since=silent_since, unready_since=unready_since)

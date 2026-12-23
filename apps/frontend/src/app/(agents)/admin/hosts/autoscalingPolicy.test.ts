@@ -707,7 +707,7 @@ describe('autoscalingView: pool status', () => {
       {
         code: 'host_not_ready',
         message:
-          'host-a stopped reporting and no longer counts as a working server. Repair it, or release it to free its place under the maximum.',
+          'host-a stopped reporting and no longer counts as a working server, but it still takes a place under the maximum. Restart it. If its machine is gone, delete what is left at the provider, then use Remove server and Force removal.',
       },
     ]);
   });

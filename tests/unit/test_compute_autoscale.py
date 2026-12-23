@@ -1111,35 +1111,87 @@ async def test_a_restarting_host_adds_no_server(minimum: int) -> None:
     assert slot(repository, "b")["readiness"] == "settling"
 
 
+async def run_for(repository: Repository, pool: HostPool, *, minutes: float) -> None:
+    """Run a pass every 30 seconds while the reporting Hosts go on reporting."""
+    controller = autoscaler(repository, pool)
+    for _ in range(int(minutes * 2)):
+        repository.now = pool.now = pool.now + timedelta(seconds=30)
+        for item in pool.hosts:
+            if item["status"] == "online":
+                item["last_heartbeat_at"] = pool.now
+                if item["capacity_sampled_at"] is not None:
+                    item["capacity_sampled_at"] = pool.now
+        await controller.reconcile()
+
+
+@pytest.mark.asyncio
+async def test_a_new_server_is_given_time_once_its_acquisition_has_ended() -> None:
+    """Booting and installing it took 40 minutes, which are no time it was given to report."""
+    repository = Repository(
+        configured_policy=policy(max_hosts=4, scale_up_sustain_seconds=60),
+        configured_runtime=runtime(pressure_since=NOW - timedelta(hours=1)),
+        members=[member("a"), member("b", operation_state="running")],
+    )
+    pool = HostPool(hosts=[host("a", slots_used=6)], runnable=5, unmatched=5, templates=["host-a"])
+    await run_for(repository, pool, minutes=40)
+    assert slot(repository, "b")["readiness"] == "settling"
+
+    # Its Host reports, but not its capacity yet.
+    repository.state["members"][1] = member("b")
+    pool.hosts.append(host("b", sampled_at=None))
+    await run_for(repository, pool, minutes=14)
+
+    assert repository.scale_ups == []
+    assert repository.state["runtime"]["last_decision"]["code"] == "server_settling"
+    await run_for(repository, pool, minutes=2)
+    assert repository.scale_ups
+
+
 @pytest.mark.parametrize("minimum", [0, 2])
 @pytest.mark.asyncio
 async def test_a_release_update_adds_no_server_however_long_it_takes(minimum: int) -> None:
     """The update archives every sandbox while the Host is stopped, which has no time limit."""
     repository = Repository(
         configured_policy=policy(min_hosts=minimum, max_hosts=4, scale_up_sustain_seconds=60),
-        configured_runtime=runtime(
-            pressure_since=NOW - timedelta(hours=1),
-            slot_status=[unready("b", silent_minutes=40)],
-        ),
+        configured_runtime=runtime(pressure_since=NOW - timedelta(hours=1)),
         members=[member("a"), member("b", updating=True)],
     )
     pool = HostPool(
-        hosts=[host("a", slots_used=6), silent_host("b")],
+        hosts=[host("a", slots_used=6), silent_host("b", minutes=2)],
         runnable=5,
         unmatched=5,
         templates=["host-a"],
     )
+    await run_for(repository, pool, minutes=60)
 
-    await autoscaler(repository, pool).reconcile()
-
+    # The Host takes a moment to report after the update, and then never does.
+    repository.state["members"][1]["updating"] = False
+    await run_for(repository, pool, minutes=14)
     assert repository.scale_ups == []
     assert slot(repository, "b")["readiness"] == "settling"
 
-    # The update stopped without bringing the Host back.
-    repository.state["members"][1]["updating"] = False
-    await autoscaler(repository, pool).reconcile()
+    await run_for(repository, pool, minutes=2)
+    assert repository.scale_ups
+    assert slot(repository, "b")["readiness"] == "silent"
 
-    assert len(repository.scale_ups) == 1
+
+@pytest.mark.asyncio
+async def test_updates_tried_again_on_a_dead_host_do_not_keep_it_counted() -> None:
+    """Each new release tries to update every Host, and tries a silent one again and again."""
+    repository = Repository(
+        configured_policy=policy(min_hosts=1, max_hosts=2),
+        configured_runtime=runtime(),
+        members=[member("a")],
+    )
+    pool = HostPool(hosts=[silent_host("a", minutes=2)], templates=[])
+
+    for _ in range(3):
+        repository.state["members"][0]["updating"] = True
+        await run_for(repository, pool, minutes=2)
+        repository.state["members"][0]["updating"] = False
+        await run_for(repository, pool, minutes=8)
+
+    assert repository.scale_ups[0]["decision"]["action"] == "scale_up_minimum"
 
 
 @pytest.mark.asyncio
@@ -1284,6 +1336,54 @@ async def test_scale_down_leaves_a_host_that_does_not_report_and_does_not_count_
         ],
     )
     pool = HostPool(hosts=[host("old"), host("newer"), silent_host("quiet", minutes=2)])
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert [queued["allocation_id"] for queued in repository.scale_downs] == released
+
+
+@pytest.mark.asyncio
+async def test_what_a_dead_host_still_holds_does_not_keep_idle_servers_leased() -> None:
+    repository = Repository(
+        configured_policy=policy(min_hosts=1, max_hosts=4, scale_down_enabled=True),
+        configured_runtime=runtime(
+            idle_since=NOW - timedelta(hours=1), slot_status=[unready("dead", silent_minutes=60)]
+        ),
+        members=[
+            member("dead", created_at=NOW - timedelta(days=3)),
+            member("old", created_at=NOW - timedelta(days=2)),
+            member("new", created_at=NOW - timedelta(days=1)),
+        ],
+    )
+    pool = HostPool(hosts=[{**silent_host("dead"), "retained_groups": 4}, host("old"), host("new")])
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert [queued["allocation_id"] for queued in repository.scale_downs] == ["new"]
+
+
+@pytest.mark.parametrize(("fenced", "released"), [(False, ["broken"]), (True, [])])
+@pytest.mark.asyncio
+async def test_scale_down_keeps_the_servers_that_take_chats(
+    fenced: bool, released: list[str]
+) -> None:
+    """The older server reports but starts no sandbox; the newer one was added for that."""
+    repository = Repository(
+        configured_policy=policy(min_hosts=1, max_hosts=4, scale_down_enabled=True),
+        configured_runtime=runtime(
+            idle_since=NOW - timedelta(hours=1), slot_status=[unready("broken", minutes=60)]
+        ),
+        members=[
+            member("broken", created_at=NOW - timedelta(days=2)),
+            member("healthy", created_at=NOW - timedelta(days=1)),
+        ],
+    )
+    pool = HostPool(
+        hosts=[
+            host("broken", launch_error="sandbox launch failed", drain_fence_active=fenced),
+            host("healthy"),
+        ]
+    )
 
     await autoscaler(repository, pool).reconcile()
 

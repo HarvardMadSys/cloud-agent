@@ -743,14 +743,22 @@ gives the reason.
   longer counts toward the minimum, and the pool grows past it. It is still
   leased, so it counts toward the maximum: keep the maximum above the minimum,
   with a spare deployment profile, or nothing can take its place. The page names
-  the server; repair it or release it. The pool never releases it on its own.
-- **A server that was just added or restarted.** For those 15 minutes the pool
-  adds no other server for waiting turns, because this one may soon serve them.
-  A release update is given as long as it runs. Time the control plane itself was
-  away does not count.
+  the server. Restart it. A release cannot end it, because a release needs answers
+  from its Host: if the machine is gone, delete what is left at the provider, then
+  [force the server's removal](operations.md#removing-a-server). The pool never
+  releases it on its own.
+- **A server that was just added or restarted.** The pool gives it those 15
+  minutes before it adds another for waiting turns, because this one may soon
+  serve them. They start once its acquisition has ended. The time a release update
+  runs does not count, nor does time the control plane itself was away.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.
+
+When every server is idle, the pool releases one without a confirmed slot limit
+first, then the newest. It releases a server that takes chats only while enough
+others do to keep the minimum. What a server that stopped reporting still holds
+does not count as work.
 
 ## Day-to-day workflow
 

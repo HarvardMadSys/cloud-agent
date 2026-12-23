@@ -178,6 +178,23 @@ def _reporting(slot_status: list[dict[str, Any]]) -> set[str]:
     return {item["allocation_id"] for item in slot_status if item["silent_since"] is None}
 
 
+def _with_readiness(slot_status: list[dict[str, Any]], state: str) -> set[str]:
+    return {item["allocation_id"] for item in slot_status if item["readiness"] == state}
+
+
+def _staying(members: list[dict[str, Any]]) -> set[str]:
+    """The pool's capacity, without members moving out: those serve while they are replaced."""
+    return {
+        str(member["allocation_id"])
+        for member in members
+        if member.get("state") in _CAPACITY_MEMBER_STATES and not member.get("moving_out")
+    }
+
+
+def _minimum(policy: Mapping[str, Any]) -> int:
+    return max(0, int(policy.get("min_hosts") or 0))
+
+
 def _slot_limit_hold(slot_status: list[dict[str, Any]]) -> _Plan | None:
     """Wait for a member whose slots may soon serve the queue, and for a first confirmed limit."""
     states = {item["readiness"] for item in slot_status} - {readiness.SILENT}
@@ -290,7 +307,11 @@ class CloudLabAutoscaler:
         pressure = int(observation["unmatched_new_group_jobs"])
 
         pressure_since = (_moment(runtime.get("pressure_since")) or now) if pressure else None
-        owned_idle = self._all_owned_capacity_idle(members, list(observation.get("hosts") or []))
+        owned_idle = self._all_owned_capacity_idle(
+            members,
+            list(observation.get("hosts") or []),
+            silent=_with_readiness(slot_status, readiness.SILENT),
+        )
         idle = idle_queue and pressure == 0 and owned_idle
         idle_since = (_moment(runtime.get("idle_since")) or now) if idle else None
         cooldown_until = _moment(runtime.get("cooldown_until"))
@@ -329,7 +350,7 @@ class CloudLabAutoscaler:
             await self._queue_scale_up(policy=policy, runtime=updated, decision=plan.decision)
         elif plan.action == "shrink":
             candidate = self._scale_down_candidate(
-                members, observation.get("hosts") or [], slot_status
+                members, observation.get("hosts") or [], slot_status, minimum=_minimum(policy)
             )
             if candidate is not None:
                 await self._queue_scale_down(
@@ -352,18 +373,11 @@ class CloudLabAutoscaler:
     ) -> _Plan:
         """What the pool needs once nothing blocks it and no action of its own is in flight."""
         # A silent member is still leased, so it counts toward the maximum, but it runs nothing.
-        silent = {
-            item["allocation_id"] for item in slot_status if item["readiness"] == readiness.SILENT
-        }
+        silent = _with_readiness(slot_status, readiness.SILENT)
         live = sum(member.get("state") in _LIVE_MEMBER_STATES for member in members)
-        # The replacement of a member moving out is acquired while it still serves.
-        staying = {
-            str(member["allocation_id"])
-            for member in members
-            if member.get("state") in _CAPACITY_MEMBER_STATES and not member.get("moving_out")
-        }
+        staying = _staying(members)
         capacity = len(staying - silent)
-        minimum = max(0, int(policy.get("min_hosts") or 0))
+        minimum = _minimum(policy)
         maximum = max(minimum, int(policy.get("max_hosts") or minimum))
 
         # Minimum capacity bypasses demand sustain and cooldown, never the gates above.
@@ -487,17 +501,19 @@ class CloudLabAutoscaler:
 
     @staticmethod
     def _all_owned_capacity_idle(
-        members: list[dict[str, Any]], hosts: list[dict[str, Any]]
+        members: list[dict[str, Any]], hosts: list[dict[str, Any]], *, silent: set[str]
     ) -> bool:
+        """Whether nothing is left on any server; what a silent one still holds cannot end."""
         by_allocation = {
             str(host["allocation_id"]): host
             for host in hosts
             if host.get("allocation_id") is not None
         }
         for member in members:
-            if member.get("state") not in _CAPACITY_MEMBER_STATES:
+            allocation_id = str(member["allocation_id"])
+            if member.get("state") not in _CAPACITY_MEMBER_STATES or allocation_id in silent:
                 continue
-            host = by_allocation.get(str(member["allocation_id"]))
+            host = by_allocation.get(allocation_id)
             if (
                 host is None
                 or int(host.get("slots_used") or 0) != 0
@@ -511,10 +527,13 @@ class CloudLabAutoscaler:
         members: list[dict[str, Any]],
         hosts: list[dict[str, Any]],
         slot_status: list[dict[str, Any]],
+        *,
+        minimum: int,
     ) -> dict[str, Any] | None:
         # Releasing a server needs answers from its Host, and a release that stops for
         # attention stops the pool.
         reporting = _reporting(slot_status)
+        ready = _with_readiness(slot_status, readiness.READY) & _staying(members)
         active = {
             str(member["allocation_id"]): member
             for member in members
@@ -529,15 +548,19 @@ class CloudLabAutoscaler:
             and not bool(host.get("drain_fence_active"))
             and int(host.get("slots_used") or 0) == 0
             and int(host.get("retained_groups") or 0) == 0
+            # One that takes chats goes only while enough others do.
+            and (str(host["allocation_id"]) not in ready or len(ready) > minimum)
         ]
         if not candidates:
             return None
-        # Shed the newest idle member first, preserving older stable capacity.
+        # Shed one that takes no chats first, then the newest idle member, preserving older
+        # stable capacity.
         return max(
             candidates,
             key=lambda host: (
+                str(host["allocation_id"]) not in ready,
                 _moment(active[str(host["allocation_id"])].get("created_at"))
-                or datetime.min.replace(tzinfo=UTC)
+                or datetime.min.replace(tzinfo=UTC),
             ),
         )
 
