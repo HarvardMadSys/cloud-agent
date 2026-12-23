@@ -1,4 +1,4 @@
-import { isComposingText } from '@/lib/keyboardShortcuts';
+import { isComposingText, isFreshEscape, KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 
 /**
  * Marks the conversation's message box, where Escape stops the running turn while the box is
@@ -22,5 +22,19 @@ export function isEmptyMessageBoxEscape(event: KeyboardEvent): boolean {
     target.hasAttribute(ESCAPE_STOPS_RUN_ATTRIBUTE) &&
     target.value === '' &&
     !isComposingText(event)
+  );
+}
+
+/**
+ * Whether an Escape is the page's, which stops the running turn. A field keeps its own, except the
+ * empty message box, where the key has nothing to edit. The open mobile task list hides the
+ * conversation, and Escape must not stop a run the owner cannot see.
+ */
+export function isPageEscape(event: KeyboardEvent): boolean {
+  const target = event.target instanceof Element ? event.target : null;
+  return (
+    isFreshEscape(event) &&
+    (!target?.closest(KEYBOARD_INPUT_SELECTOR) || isEmptyMessageBoxEscape(event)) &&
+    !document.getElementById('agents-workspace')?.hidden
   );
 }

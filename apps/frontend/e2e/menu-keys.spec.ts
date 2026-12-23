@@ -128,3 +128,49 @@ test('Prompt options left open takes no Escape meant for a dialog or the command
 
   expect(stops).toEqual([]);
 });
+
+// Safari does not focus a button on a click, so what it opens can leave focus on the page.
+const blur = (page: Page) =>
+  page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+
+for (const from of ['nothing', 'the empty message box']) {
+  test(`Escape with ${from} focused closes Prompt options, and only the next one stops the run`, async ({
+    page,
+    request,
+  }) => {
+    const stops = await openRunningTask(page, request);
+    const options = page.getByRole('button', { name: 'Prompt options' });
+    const message = page.getByLabel('Add a follow-up', { exact: true });
+    await options.click();
+    const panel = page.getByRole('dialog', { name: 'Prompt options' });
+    await expect(panel).toBeVisible();
+    if (from === 'nothing') await blur(page);
+    else await message.focus();
+
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(from === 'nothing' ? options : message).toBeFocused();
+    expect(stops).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    await expect.poll(() => stops.length).toBe(1);
+  });
+}
+
+test('Escape with nothing focused closes the + menu and the pickers beside it, and leaves the run going', async ({
+  page,
+  request,
+}) => {
+  const stops = await openRunningTask(page, request);
+  for (const name of ['Add to message', 'Model for this run', 'Reasoning for this run']) {
+    const button = page.getByRole('button', { name, exact: true });
+    await button.click();
+    const popup = page.getByRole(name === 'Add to message' ? 'menu' : 'dialog', { name });
+    await expect(popup).toBeVisible();
+    await blur(page);
+    await page.keyboard.press('Escape');
+    await expect(popup).toBeHidden();
+    await expect(button).toBeFocused();
+  }
+  expect(stops).toEqual([]);
+});

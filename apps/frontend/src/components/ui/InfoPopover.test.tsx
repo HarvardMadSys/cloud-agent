@@ -37,6 +37,16 @@ describe('InfoPopover', () => {
     expect(button).toHaveFocus();
   });
 
+  it('takes an Escape pressed with nothing focused, which would reach the page', () => {
+    const button = show();
+    fireEvent.click(button);
+    act(() => (document.activeElement as HTMLElement).blur());
+    expect(document.body).toHaveFocus();
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
   it('closes on a second press and on a press outside, not on one inside', () => {
     const button = show();
     fireEvent.click(button);

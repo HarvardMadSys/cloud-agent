@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { ComposerOptionsButton, ComposerOptionsPanel, useComposerOptions } from './ComposerOptions';
+import { escapeStopsRunMark } from './escapeStopsRun';
 
 afterEach(cleanup);
 
@@ -87,6 +88,59 @@ it('leaves an Escape pressed elsewhere to what has focus', () => {
   expect(pressed).toHaveBeenCalledExactlyOnceWith(false);
   expect(trigger).toHaveAttribute('aria-expanded', 'true');
   expect(title).toHaveFocus();
+});
+
+/** A message box where an Escape the panel leaves would stop the run. */
+function MessageBox() {
+  return <textarea aria-label="Message" {...escapeStopsRunMark(0)} />;
+}
+
+it('takes an Escape that would stop the run, from the page and from the empty message box', () => {
+  render(
+    <>
+      <Options />
+      <MessageBox />
+      <button type="button">Queue</button>
+    </>,
+  );
+  const trigger = screen.getByRole('button', { name: 'Prompt options' });
+  const message = screen.getByRole('textbox', { name: 'Message' });
+  for (const from of [document.body, screen.getByRole('button', { name: 'Queue' }), message]) {
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    from.focus();
+    expect(fireEvent.keyDown(from, { key: 'Escape' })).toBe(false);
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    expect(from === message ? message : trigger).toHaveFocus();
+    expect(fireEvent.keyDown(from, { key: 'Escape' })).toBe(true);
+  }
+
+  fireEvent.click(trigger);
+  fireEvent.change(message, { target: { value: 'and also' } });
+  expect(fireEvent.keyDown(message, { key: 'Escape' })).toBe(true);
+  expect(trigger).toHaveAttribute('aria-expanded', 'true');
+});
+
+it('takes no Escape from the page while its work is active or its composer is out of view', () => {
+  const composer = (hidden: boolean) => (
+    <div hidden={hidden}>
+      <Options />
+    </div>
+  );
+  const { rerender } = render(composer(false));
+  const trigger = screen.getByRole('button', { name: 'Prompt options' });
+  fireEvent.click(trigger);
+  const work = screen.getByRole('button', { name: 'Improve prompt' });
+  fireEvent.click(work);
+  expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+  // One pressed in it is taken all the same, and closes nothing.
+  expect(fireEvent.keyDown(work, { key: 'Escape' })).toBe(false);
+  fireEvent.click(work);
+  expect(trigger).toHaveAttribute('aria-expanded', 'true');
+
+  rerender(composer(true));
+  expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+  expect(trigger).toHaveAttribute('aria-expanded', 'true');
 });
 
 function Menu() {
