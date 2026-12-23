@@ -30,7 +30,6 @@ set -Eeuo pipefail
 # The host's isolation boundary, so it changes only deliberately, together with
 # its digest. 3.32.0 rather than 4.0.0, a major release published days before
 # this pin.
-# still on the old one.
 KATA_VERSION="${KATA_VERSION:-3.32.0}"
 KATA_EXTRACT_ROOT="${KATA_EXTRACT_ROOT:-/}"
 KATA_LINK_DIR="${KATA_LINK_DIR:-/usr/local/bin}"

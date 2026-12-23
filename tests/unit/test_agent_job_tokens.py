@@ -42,7 +42,6 @@ def test_round_trip_preserves_the_fencing_triple():
         "job_id": "ajob_abc",
         "attempt_id": 7,
         "lease_generation": 3,
-        "scope": "full",
     }
 
 

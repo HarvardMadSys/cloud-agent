@@ -603,7 +603,9 @@ async def send_pending_message_now(
     """
     job_store = require_store(store)
     latest = await _owned_latest_turn(job_store, thread_id, user)
-    if latest.get("state") not in TERMINAL_STATES and not mid_turn_input_supported(latest):
+    # A turn being stopped is refused below, as one that is not running.
+    takes_nothing_more = latest.get("state") in TERMINAL_STATES or latest.get("cancel_requested")
+    if not takes_nothing_more and not mid_turn_input_supported(latest):
         raise _mid_turn_input_unsupported()
     with _attaching_the_current_message():
         began = await job_store.pending_messages.begin_send_now(

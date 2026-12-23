@@ -768,14 +768,6 @@ class HostNetworkGuard:
                 ssh_targets=self._target_update(bridge, set()),
             )
 
-    def ssh_target_endpoints(self, bridge: str) -> set[tuple[str, int]]:
-        """The SSH exceptions the kernel currently holds for one bridge."""
-        table = self.network.table
-        with self._lock.exclusive():
-            (listing,) = self._list_many([["list", "set", "inet", table, SSH_TARGETS_SET]])
-        elements = _relay_elements(self._set_elements(listing, "inet", table, SSH_TARGETS_SET))
-        return {(address, port) for owner, address, port in elements if owner == bridge}
-
     def _require_own_bridge(self, bridge: str) -> None:
         if not bridge.startswith(self.network.interface_prefix):
             raise NetworkGuardError(f"{bridge!r} is not one of this deployment's bridges")
@@ -796,25 +788,6 @@ class HostNetworkGuard:
             "bridge": bridge,
             "wanted": sorted([address, port] for address, port in wanted),
         }
-
-    def relay_endpoints(self, bridge: str) -> set[tuple[str, int]]:
-        """The exceptions both tables currently hold for one bridge."""
-        table = self.network.table
-        with self._lock.exclusive():
-            listings = self._list_many(
-                [["list", "set", family, table, "relays"] for family in RELAY_FAMILIES]
-            )
-        held = [
-            {
-                (address, port)
-                for owner, address, port in _relay_elements(
-                    self._set_elements(listing, family, table, "relays")
-                )
-                if owner == bridge
-            }
-            for family, listing in zip(RELAY_FAMILIES, listings, strict=True)
-        ]
-        return set.intersection(*held)
 
     def _verification_reads(self) -> list[list[str]]:
         table = self.network.table

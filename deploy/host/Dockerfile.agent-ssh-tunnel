@@ -1,6 +1,5 @@
 # One fixed-destination hop (agent-ssh-tunnel.sh). It sits on every group
 # bridge, so openssh-client and a shell, nothing else.
-# reason about. openssh-client and a shell, nothing else.
 FROM alpine:3.21.10@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
 
 RUN apk add --no-cache openssh-client

@@ -24,26 +24,15 @@ from cloud_agent.application.accounts import (
     SignUpOutcome,
     refuse_unusable_account,
 )
-from cloud_agent.domain.accounts import IdentifierTaken
+from cloud_agent.domain.accounts import PHONE_OWNER_PURPOSES, IdentifierTaken
 from cloud_agent.settings import integer_setting, text_setting
 
 if TYPE_CHECKING:
     from cloud_agent.accounts.sms import SmsSender
     from cloud_agent.application.accounts import LocalAccountFlows
 
-#: Confirm a signed-in owner; their codes go only to its own number.
-OWNER_PURPOSES = frozenset(
-    {
-        "delete_account",
-        "bind_email",
-        "set_password",
-        "link_provider",
-        "unlink_provider",
-        "remove_phone",
-    }
-)
-#: Purposes that need a signed-in account.
-ACCOUNT_PURPOSES = OWNER_PURPOSES | {"bind"}
+HOUR_S = 60 * 60
+DAY_S = 24 * HOUR_S
 
 _E164 = re.compile(r"\+[1-9][0-9]{7,14}")
 _CODE = re.compile(r"[0-9]{6}")
@@ -72,6 +61,11 @@ class PhoneSendFailed(Exception):
 
 class InvalidPhoneCode(Exception):
     """The code is wrong, used, expired, out of attempts or for something else."""
+
+    def __init__(self, account_id: str | None = None) -> None:
+        """Remember which account, if any, for the event log."""
+        super().__init__("invalid code")
+        self.account_id = account_id
 
 
 def normalize_phone(raw: str) -> str:
@@ -132,8 +126,8 @@ class PhoneFlows:
         """Reserve, send and activate a code where it can be used; silently drop it elsewhere.
 
         Raises:
-            PhoneCooldown: The number is cooling down, or the account may not
-                ask (deleted, or not active for an account purpose).
+            PhoneCooldown: The number is cooling down or over its send limits, or
+                the account an account purpose names is not active.
             PhoneSendFailed: The provider did not take an eligible message.
         """
         self.require_enabled()
@@ -143,21 +137,17 @@ class PhoneFlows:
             eligible = owner is not None
         elif purpose == "signup":
             eligible = owner is None
-        elif purpose in OWNER_PURPOSES:
+        elif purpose in PHONE_OWNER_PURPOSES:
             eligible = owner is not None and owner == account_id
         else:
             eligible = owner is None or owner == account_id
         code = f"{secrets.randbelow(1_000_000):06d}"
         challenge = secrets.token_hex(16)
-        retry = await self._accounts.reserve_phone_code(
-            phone_hash=tokens.phone_hash(phone),
-            purpose=purpose,
-            account_id=code_account,
-            challenge_id=challenge,
-            code_hash=tokens.phone_code_hash(phone, purpose, code_account, code),
-            expire_s=integer_setting("accounts.sms_code_ttl_s"),
-            cooldown_s=integer_setting("accounts.sms_send_cooldown_s"),
-        )
+        retry = await self._reserve(phone, purpose, code_account, challenge, code)
+        if retry is None and purpose == "login":
+            # A closed account's number answers as one nobody has.
+            eligible = False
+            retry = await self._reserve(phone, purpose, None, challenge, code)
         if retry is None:
             raise PhoneCooldown(86400)
         if retry:
@@ -173,6 +163,23 @@ class PhoneFlows:
         if not await self._accounts.activate_phone_code(challenge):
             raise PhoneSendFailed
 
+    async def _reserve(
+        self, phone: str, purpose: str, account_id: str | None, challenge: str, code: str
+    ) -> int | None:
+        return await self._accounts.reserve_phone_code(
+            phone_hash=tokens.phone_hash(phone),
+            purpose=purpose,
+            account_id=account_id,
+            challenge_id=challenge,
+            code_hash=tokens.phone_code_hash(phone, purpose, account_id, code),
+            expire_s=integer_setting("accounts.sms_code_ttl_s"),
+            cooldown_s=integer_setting("accounts.sms_send_cooldown_s"),
+            limits=(
+                ("phone_send", HOUR_S, integer_setting("accounts.sms_send_per_phone_hour")),
+                ("phone_send_day", DAY_S, integer_setting("accounts.sms_send_per_phone_day")),
+            ),
+        )
+
     async def verify(self, phone: str, purpose: str, account_id: str | None, code: str) -> None:
         """Spend one check of the code; :class:`InvalidPhoneCode` unless it matches."""
         if not valid_code(code) or not await self._accounts.consume_phone_code(
@@ -182,7 +189,7 @@ class PhoneFlows:
             code_hash=tokens.phone_code_hash(phone, purpose, account_id, code),
             max_attempts=integer_setting("accounts.sms_max_attempts"),
         ):
-            raise InvalidPhoneCode
+            raise InvalidPhoneCode(account_id)
 
     async def sign_up(
         self, phone: str, code: str, *, user_name: str | None, use_case: str | None

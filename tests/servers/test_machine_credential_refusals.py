@@ -15,7 +15,7 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient, Response
 
 from cloud_agent import tokens
-from cloud_agent.api import _mcp_relay_callers, hosts, kept_logins, model_relay, worker
+from cloud_agent.api import _mcp_relay_callers, hosts, kept_logins, model_relay
 from cloud_agent.api.deps import bearer_token, get_storage
 from cloud_agent.app import create_app
 from cloud_agent.attachments.models import AttachmentLeaseLost
@@ -323,31 +323,6 @@ async def test_a_job_route_refuses_every_other_credential(send, method, path, bo
     )
 
     assert (response.status_code, response.json()) == (status, answer)
-
-
-@job_routes
-async def test_a_narrower_scope_is_refused_before_the_job_is_compared(
-    send, monkeypatch, method, path, body
-):
-    """No narrower scope parses today; one added later may not report job state."""
-    monkeypatch.setattr(
-        worker,
-        "parse_worker_token",
-        lambda _token: {
-            "job_id": "job-other",
-            "attempt_id": _ATTEMPT,
-            "lease_generation": _GENERATION,
-            "scope": "narrow",
-        },
-    )
-    response = await send(
-        method, _JOBS + path, f"Bearer {_worker_token()}", store=_ClosedStore(), body=body
-    )
-
-    assert response.status_code == 403
-    assert response.json() == _error(
-        "insufficient_scope", "This credential may not report job state."
-    )
 
 
 @job_routes

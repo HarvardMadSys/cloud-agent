@@ -365,8 +365,10 @@ persist, anonymous registry pulls and no secrets. A job on the pool is still
 root on its machine through the `docker` group, and the machine keeps what it
 leaves. So anyone who can push a branch here can run unreviewed code there, and
 reach what later jobs on that machine hold, those of other repositories
-included. This was accepted for the shorter queue; publication stays off the
-pool for that reason.
+included. That includes this product's own sandboxed agents, whose branches carry
+their owner's login. This was accepted for the shorter queue; publication stays
+off the pool for that reason. A `dependabot/` branch runs hosted, whoever opens
+its pull request.
 
 Pushes to `dev` and `main` and authorized manual dispatches prefer the
 self-hosted pools: the first job of each workflow asks the API whether a

@@ -270,7 +270,12 @@ design change, not a configuration.
 ### Credentials in the sandbox
 
 - MCP tool calls are served only on the MCP-only listener. The public main API
-  must not expose them, and the MCP tunnel targets that listener.
+  must not expose them, and the MCP tunnel targets that listener. What a
+  sandbox can make it hold at once is bounded: once a request's credential is
+  accepted and before its body is read, requests in flight, per residency and in
+  all, the body bytes held and the time a body takes to arrive are capped,
+  answered 429 with `Retry-After` (408 for a late body). How long a tool runs is
+  not capped by these.
 - Platform-held long-lived account and service credentials never enter the
   sandbox.
 - Each member gets its own scoped inference and MCP credentials, which a
@@ -312,7 +317,8 @@ sent the checked document, written out again); reads of the repository's
 administration, its secrets, variables and secret-scanning alerts, and its
 unpublished vulnerability data (security advisories, code scanning, Dependabot
 and vulnerability alerts), also with whitespace or a `;` parameter beside the
-name; comparing with a branch of another repository; an API path with an
+name; comparing with a branch of another repository, or opening a pull
+request from one; an API path with an
 empty or a dot segment, also with whitespace or a `;` parameter beside it, or
 a backslash; and anything but git's smart HTTP
 protocol at its Git address. A chat may have 32 requests at GitHub
@@ -515,8 +521,8 @@ sixteen) to every admitted owner alike, with no setup on their part
   calls, matched whole, with only the query parameters those CLIs send. A
   request whose body names a model, a token count included, goes on only for
   a model the connection lists and an agent can use there, and names no
-  other. A body goes on only as JSON, typed `application/json` whatever the
-  CLI said; one sent as another type is refused, so no gateway reads it as a
+  other, in an entry of its `tools` either. A body goes on only as JSON,
+  typed `application/json` whatever the CLI said; one sent as another type is refused, so no gateway reads it as a
   form naming another model. The relay refuses any credential but its own placeholder, so no
   sandbox presents a provider key here, and sends the key the way the
   connection's check sent it for that API (`x-api-key` to Anthropic Messages, a
@@ -585,15 +591,17 @@ a deployment may turn it on
 - The deployment never pays for subscription use and never shares one owner's
   login with another; a slot keeps only its current chat's login.
 - Kept sign-ins
-  ([design](docs/agents/specs/2026-12-09-kept-subscription-sign-in.md)): per
-  agent, off by default, an administrator may have Cloud Agent keep each
-  owner's sign-in across their chats, for Codex, Grok Build and Muse Code
-  only. Never for Claude Code or Antigravity, whose vendors forbid a platform
-  storing or using their sign-ins: they have no switch. Only the one login
-  file travels, encrypted under `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` in its
-  own domain, one row per owner and agent.
-  - At the end of a turn, under the turn's lease, the host reads that file as
-    the member and gives it to the control plane, which keeps it by
+  ([design](docs/agents/specs/2026-12-09-kept-subscription-sign-in.md)): for
+  Codex, Grok Build and Muse Code, Cloud Agent keeps each owner's sign-in
+  across their chats wherever an administrator offers that agent on owners'
+  subscriptions. Keeping has no switch of its own, so offering the agent
+  accepts it. Never for Claude Code or Antigravity, whose vendors forbid a
+  platform storing or using their sign-ins. Only the one login file travels,
+  encrypted under `AGENT_SOURCE_CONTROL_ENCRYPTION_KEY` in its own domain, one
+  row per owner and agent.
+  - Once a login in the chat's Terminal succeeds, or else at the end of the
+    chat's next turn under that turn's lease, the host reads that file as the
+    member and gives it to the control plane, which keeps it by
     compare-and-swap.
   - Before a later chat's CLI starts, the claim carries it back and the host
     writes it into that chat's tmpfs.
@@ -601,11 +609,13 @@ a deployment may turn it on
     made in a Terminal while the agent's sign-ins were kept, or a refresh of a
     kept one, is ever given. A login with no marker is the chat's own: it was
     signed in under "this service never receives it", and it never is.
-  - Forget (Settings → Models), and turning the switch off, leave a tombstone.
-    A chat holding the copy drops it at its CLI's next start.
+  - Forget (Settings → Models) deletes the copy and leaves a tombstone. Pausing
+    the agent's subscription deletes nothing, but no copy is handed out while
+    it is paused. Either way, a chat holding the copy drops it at its CLI's
+    next start.
 - Accepted: anything that runs as the member during a turn can read the
-  owner's login and send it out, as with an owner's own key. With keeping on,
-  it can also change the login that the owner's other chats start with. A
+  owner's login and send it out, as with an owner's own key. Where the
+  sign-in is kept, it can also change the login that the owner's other chats start with. A
   login that is not kept is lost when the sandbox stops, and the owner signs
   in again.
 
@@ -672,8 +682,10 @@ credential, the relay read-only; the deployment tests pin both.
   reads back from a sandbox is held to a byte bound: a bounded exec
   (`exec_capture`) keeps at most 1 MiB of each stream, unless its caller names
   the larger bound its honest reply needs, and stops a command that writes
-  past it. A script that walks a tree the sandbox controls discards what
-  `find` prints about it.
+  past it. The answer text and unread lines the host keeps in memory of a
+  live CLI are capped too (`HeldOutput`, 32 MiB for each accumulator); passing
+  the cap fails the session. A script that walks a tree the sandbox controls
+  names only that tree when it fails, never what it met there.
 - The Docker socket is the host's authority. Only the runner and the Sandbox
   Manager mount it, and `:ro` on that mount does not narrow the Docker API:
   either can start a privileged container, so a flaw in either is a host

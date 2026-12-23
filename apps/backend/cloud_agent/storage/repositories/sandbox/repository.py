@@ -14,6 +14,8 @@ from cloud_agent.storage.repositories.sandbox.workspace import WorkspaceMixin
 if TYPE_CHECKING:
     import asyncpg
 
+    from cloud_agent.ports.change_wakes import ChangeWakes
+
 
 class PostgresSandboxRepository(
     AdminDeletionMixin,
@@ -25,6 +27,7 @@ class PostgresSandboxRepository(
 ):
     """One chat, one restartable sandbox: reserve, admit, settle, abandon."""
 
-    def __init__(self, pool: asyncpg.Pool) -> None:
-        """Wrap the pool the control plane already owns."""
+    def __init__(self, pool: asyncpg.Pool, wakes: ChangeWakes) -> None:
+        """Wrap the pool the control plane already owns; ``wakes`` hears what a commit changed."""
         self._pool = pool
+        self._wakes = wakes

@@ -14,12 +14,17 @@ import { LocalLogin } from './LocalLogin';
 import { BrowserAccounts } from './BrowserAccounts';
 import { AccountSecurity } from './AccountSecurity';
 import { FirstRunSetup } from './FirstRunSetup';
+import { composerDraftStorageKey } from '@/components/features/agents/composer/useComposerDraft';
+import { sideChatDraftKey } from '@/components/features/agents/conversation/sideChatDraft';
 import { held } from '@/test/heldRequest';
 import { accountIdentity, phoneAuthOptions } from '@/test/accounts';
 
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams() }));
 const auth = vi.hoisted(() => ({ state: { user: null as { is_local_admin?: boolean } | null } }));
-vi.mock('@/components/providers/AuthProvider', () => ({ useAuth: () => auth }));
+vi.mock('@/components/providers/AuthProvider', () => ({
+  useAuth: () => auth,
+  useSignedInAccount: () => 'me',
+}));
 const sync = vi.hoisted(() => ({
   handlers: [] as ((message: { userId: string | null }) => void)[],
 }));
@@ -72,6 +77,18 @@ function fill(label: string | RegExp, value: string) {
 async function agreeToTerms() {
   fireEvent.click(await screen.findByRole('button', { name: 'Agree' }));
 }
+function writeDrafts(...userIds: string[]) {
+  localStorage.clear();
+  sessionStorage.clear();
+  for (const userId of userIds) {
+    localStorage.setItem(composerDraftStorageKey(userId, 'thread'), 'unsent');
+    sessionStorage.setItem(sideChatDraftKey(userId, 'thread', 'side'), 'unsent');
+  }
+}
+const composerDraft = (userId: string) =>
+  localStorage.getItem(composerDraftStorageKey(userId, 'thread'));
+const sideChatDraft = (userId: string) =>
+  sessionStorage.getItem(sideChatDraftKey(userId, 'thread', 'side'));
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.getAuthOptions).mockResolvedValue(OPTIONS);
@@ -280,6 +297,34 @@ describe('the accounts on this browser', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Switch' }));
     await waitFor(() => expect(api.switchAccount).toHaveBeenCalledWith('b'));
     expect(assign).toHaveBeenCalledWith('/');
+  });
+  it('forgets the unsent drafts of an account only once it left this browser', async () => {
+    const entry = { user_name: null, active: false, signed_in: true, agent_access: true };
+    vi.mocked(api.listBrowserAccounts).mockResolvedValue({
+      max_accounts: 5,
+      accounts: ['a', 'b'].map((id) => ({ ...entry, id, label: id })),
+    });
+    vi.mocked(api.removeBrowserAccount)
+      .mockRejectedValueOnce(new APIError('unavailable', 'Try again shortly.', 503))
+      .mockResolvedValueOnce({ max_accounts: 5, accounts: [] });
+    vi.mocked(api.signOutEverywhereHere).mockResolvedValue({ ok: true });
+    writeDrafts('a', 'b');
+    render(<BrowserAccounts />);
+
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Sign out' }))[0]);
+    await screen.findByText('Try again shortly.');
+    expect(composerDraft('a')).toBe('unsent');
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign out' })[0]);
+    await waitFor(() => expect(composerDraft('a')).toBeNull());
+    expect(sideChatDraft('a')).toBeNull();
+    expect(composerDraft('b')).toBe('unsent');
+    expect(sideChatDraft('b')).toBe('unsent');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out of all accounts' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+    expect(composerDraft('b')).toBeNull();
+    expect(sideChatDraft('b')).toBeNull();
   });
   it('marks the account in use as signed out once its session has ended', async () => {
     // Its session ended elsewhere (a password change, an expiry) while it was
@@ -494,6 +539,7 @@ describe('account security', () => {
   it('deletes only once the identifier is typed, and never for an administrator', async () => {
     vi.mocked(self.getOwnAccount).mockResolvedValue(IDENTITY);
     vi.mocked(self.deleteOwnAccount).mockResolvedValue({ ok: true });
+    writeDrafts('me', 'other');
     const { unmount } = render(<AccountSecurity />);
     await open('Delete account');
     // The section's heading says it; the row under it does not say it again.
@@ -510,6 +556,10 @@ describe('account security', () => {
         password: 'Oldpass123',
       }),
     );
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'));
+    expect(composerDraft('me')).toBeNull();
+    expect(sideChatDraft('me')).toBeNull();
+    expect(composerDraft('other')).toBe('unsent');
     unmount();
     render(<AccountSecurity isAdmin />);
     expect(await screen.findByText(/cannot delete itself/)).toBeInTheDocument();

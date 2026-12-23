@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 01:08+0000\n"
+"POT-Creation-Date: 2026-12-23 01:27+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language: zh_CN\n"
@@ -17,7 +17,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.19.0\n"
+"Generated-By: Babel 2.18.0\n"
 
 #: ../developer/database-schema.md:1
 msgid "Database schema"
@@ -150,24 +150,26 @@ msgid ""
 "deletes the owner's rows in every table with a `user_id` column, together"
 " with the rows that reference them, which it finds by walking the foreign"
 " keys in the catalog "
-"(`apps/backend/cloud_agent/storage/_sql/local_erasure.py`). A table that "
-"stores an owner's data therefore names the column `user_id`, and the "
-"account tables themselves avoid that name."
+"(`apps/backend/cloud_agent/storage/_sql/local_erasure.py`). The few "
+"tables whose `thread_id` has no foreign key are listed there and deleted "
+"by it. A table that stores an owner's data therefore names the column "
+"`user_id`, and the account tables themselves avoid that name."
 msgstr ""
 "**所有者**。`user_id` 存的是账号的 id（`agent_local_accounts.id`，一个永不改变的 "
 "ULID），但没有任何表为它声明外键：账号行从不删除，彻底清除账号时只会把它抹成一条墓碑记录。关键在于列名：彻底清除账号时，会删除每张带 "
 "`user_id` 列的表中属于该所有者的行，以及引用这些行的行，后者是顺着 catalog "
-"里的外键找到的（`apps/backend/cloud_agent/storage/_sql/local_erasure.py`）。因此，保存所有者数据的表要把这一列命名为"
-" `user_id`，而账号表本身则避开这个名字。"
+"里的外键找到的（`apps/backend/cloud_agent/storage/_sql/local_erasure.py`）。少数几张表的 "
+"`thread_id` 没有外键，它们列在该文件里，由它删除。因此，保存所有者数据的表要把这一列命名为 "
+"`user_id`，而账号表本身则避开这个名字。"
 
-#: ../developer/database-schema.md:81
+#: ../developer/database-schema.md:82
 msgid ""
 "**Ownership and chains are composite keys.** Where two identifiers on one"
 " row must belong to the same conversation, or to the same owner, they "
 "form one composite foreign key against a unique pair on the parent:"
 msgstr "**归属关系和链条用复合键表达**。同一行里的两个标识必须属于同一个对话或同一个所有者时，它们组成一个复合外键，指向父表上的一对唯一列："
 
-#: ../developer/database-schema.md:85
+#: ../developer/database-schema.md:86
 msgid ""
 "`agent_threads` and `agent_sandboxes` expose `(id, user_id)`. Jobs, "
 "memberships, forks, read receipts and usage rows reference it, so no row "
@@ -177,7 +179,7 @@ msgstr ""
 "`agent_threads` 和 `agent_sandboxes` 提供 `(id, "
 "user_id)`。轮次、成员关系、Fork、已读回执和用量行都引用它，所以任何一行都无法把一个所有者的对话和另一个所有者的轮次或沙箱组连在一起。"
 
-#: ../developer/database-schema.md:88
+#: ../developer/database-schema.md:89
 msgid ""
 "`agent_jobs` exposes `(thread_id, id)`. A message, a membership, a parent"
 " turn, and a fork's source and anchor reference it, so the job each names"
@@ -186,7 +188,7 @@ msgstr ""
 "`agent_jobs` 提供 `(thread_id, id)`。消息、成员关系、父轮次，以及 Fork 的源和锚点都引用它，所以它们各自指向的"
 " job 一定是该对话中的一轮。"
 
-#: ../developer/database-schema.md:91
+#: ../developer/database-schema.md:92
 msgid ""
 "`agent_attempts` exposes `(job_id, id)` and `(thread_id, id)`. Events, "
 "resource rows, web search admissions and the job's own "
@@ -196,7 +198,7 @@ msgstr ""
 "`agent_attempts` 提供 `(job_id, id)` 和 `(thread_id, id)`。事件、资源行、网页搜索准入记录以及 "
 "job 自己的 `current_attempt_id` 都引用它们，所以它们各自指向的 attempt 一定属于那个 job。"
 
-#: ../developer/database-schema.md:95
+#: ../developer/database-schema.md:96
 msgid ""
 "The baseline's docstring explains the design, and "
 "`tests/integration/storage/test_schema_invariants.py` checks what the "
@@ -212,14 +214,14 @@ msgstr ""
 "的沙箱事件标记，以及待发送消息、上传文件或 pull request 上的 "
 "`user_id`，用的都是单列键或普通列，两边是否属于同一个所有者只靠存储代码保证。"
 
-#: ../developer/database-schema.md:103
+#: ../developer/database-schema.md:104
 msgid ""
 "One foreign key is deferred to commit: a team and its owner's membership "
 "reference each other, so `agent_teams` checks that its owner is an active"
 " member only when the transaction ends."
 msgstr "有一个外键推迟到提交时才检查：团队和团队所有者的成员关系互相引用，所以 `agent_teams` 要等事务结束时才检查它的所有者是不是活跃成员。"
 
-#: ../developer/database-schema.md:107
+#: ../developer/database-schema.md:108
 msgid ""
 "**Vocabularies are CHECKs.** A column that holds a state or a kind lists "
 "its values in a CHECK constraint. Adding a value is a migration, and a "
@@ -232,7 +234,7 @@ msgstr ""
 "约束里列出全部取值。增加一个取值就是一次迁移，写入方自己编造的值会立刻失败。代数、序号和计数器都要通过正数或非负数检查；一列的值决定另一列时，也用"
 " CHECK 把它们绑在一起：attempt 有 `finished_at`，当且仅当它的状态已不是 `running`。"
 
-#: ../developer/database-schema.md:114
+#: ../developer/database-schema.md:115
 msgid ""
 "**Hosts are labels.** A sandbox group and its checkpoints name their host"
 " as text, not as a foreign key to `agent_runner_hosts`, so a host can be "
@@ -247,17 +249,17 @@ msgstr ""
 " 组则保存在检查点里，直到某台主机把它恢复。attempt 的 `host_id` 是带 `ON DELETE SET NULL` "
 "的外键，所以被删掉的主机运行过的 attempt 都会保留。"
 
-#: ../developer/database-schema.md:122
+#: ../developer/database-schema.md:123
 msgid ""
 "**Time.** Every timestamp is `TIMESTAMPTZ`. Only the per-day usage "
 "rollups use `DATE`."
 msgstr "**时间**。所有时间戳都是 `TIMESTAMPTZ`。只有按天汇总的用量使用 `DATE`。"
 
-#: ../developer/database-schema.md:125
+#: ../developer/database-schema.md:126
 msgid "**Secrets at rest.** No usable credential is stored in the clear:"
 msgstr "**静态存储的机密**。任何可用的凭据都不以明文保存："
 
-#: ../developer/database-schema.md:127
+#: ../developer/database-schema.md:128
 msgid ""
 "A token the control plane only has to recognize is stored as a hash: "
 "account sessions, emailed links and phone codes, team invitation links, "
@@ -267,7 +269,7 @@ msgstr ""
 "控制平面只需要识别的令牌以哈希保存：账号会话、邮件链接和手机验证码、团队邀请链接、主机注册令牌和凭据、服务器登记令牌，以及 OAuth "
 "`state` 值。密码以密码哈希保存。"
 
-#: ../developer/database-schema.md:131
+#: ../developer/database-schema.md:132
 msgid ""
 "A credential the control plane must use again is stored in a "
 "`*_ciphertext` column. It is Fernet ciphertext under a key derived from a"
@@ -278,7 +280,7 @@ msgstr ""
 "控制平面之后还要使用的凭据保存在 `*_ciphertext` 列里。它是 Fernet 密文，密钥由一个 secret "
 "和标明凭据种类的域派生（`apps/backend/cloud_agent/crypto/`），所以按一种凭据保存的值无法当作另一种来解密。"
 
-#: ../developer/database-schema.md:135
+#: ../developer/database-schema.md:136
 msgid ""
 "Owners' credentials (GitHub and GitLab tokens, MCP tokens, model "
 "connection keys, SSH server keys, environment values and kept "
@@ -300,7 +302,7 @@ msgstr ""
 "`AGENT_SETTINGS_ENCRYPTION_KEY` 加密，而数据库从不保存这个根密钥（[运维](operations.md"
 "#recovery-access-and-the-settings-root-key)）。"
 
-#: ../developer/database-schema.md:147
+#: ../developer/database-schema.md:148
 msgid ""
 "**Revisions.** `agent_threads` and `agent_jobs` carry a `revision` that a"
 " trigger increments on every update that changes the row, so a reader can"
@@ -312,11 +314,11 @@ msgstr ""
 "`revision`，每次更新改变了该行，触发器都会把它加一，读取方因此能分辨同一行的新旧副本。只改变 "
 "`agent_threads.last_activity_at` 的更新不算：这一列随对话的轮次变化，而轮次自己的行版本会告知这一变化。"
 
-#: ../developer/database-schema.md:153
+#: ../developer/database-schema.md:154
 msgid "What the database does itself"
 msgstr "数据库自己做的事"
 
-#: ../developer/database-schema.md:155
+#: ../developer/database-schema.md:156
 msgid ""
 "Triggers keep a few things true whichever code path writes the rows. Six "
 "of them announce changes on four `pg_notify` channels. A notification "
@@ -565,21 +567,21 @@ msgid ""
 "`agent_operation_measurement_counts`, in 64 shards."
 msgstr "在 `agent_operation_measurement_counts` 中按 64 个分片维护每次性能剖析运行的记录数。"
 
-#: ../developer/database-schema.md:179
+#: ../developer/database-schema.md:180
 msgid "Tables by area"
 msgstr "按领域划分的表"
 
-#: ../developer/database-schema.md:181
+#: ../developer/database-schema.md:182
 msgid ""
 "Each table appears once, in the area that writes it. The last column "
 "names the file under `apps/backend/migrations/versions/` that creates it."
 msgstr "每张表只出现一次，归在写入它的那个领域下。最后一列写着 `apps/backend/migrations/versions/` 下创建它的文件。"
 
-#: ../developer/database-schema.md:184
+#: ../developer/database-schema.md:185
 msgid "Accounts and sign-in"
 msgstr "账号与登录"
 
-#: ../developer/database-schema.md:186
+#: ../developer/database-schema.md:187
 msgid ""
 "Accounts are this service's own ([Accounts and the waiting list](local-"
 "accounts.md)). Sign-up creates, in one transaction, the account, its "
@@ -717,9 +719,12 @@ msgstr ""
 #: ../developer/database-schema.md
 msgid ""
 "One sign-in attempt, successful or not, for the administrator's sign-in "
-"history. It keeps the identifier, address and user agent until an "
+"history; of those a rate limit refused, the first per address in 15 "
+"minutes. It keeps the identifier, address and user agent until an "
 "administrator purges it."
-msgstr "一次登录尝试，无论成功与否，供管理员查看登录历史。它会保留所用的标识、地址和 user agent，直到管理员清除。"
+msgstr ""
+"一次登录尝试，无论成功与否，供管理员查看登录历史；被限流拒绝的尝试，每个地址每 15 分钟只记录第一次。它会保留所用的标识、地址和 user "
+"agent，直到管理员清除。"
 
 #: ../developer/database-schema.md
 msgid "`agent_local_auth_rate_limits`"
@@ -807,11 +812,11 @@ msgstr ""
 msgid "`baseline/connections.py`"
 msgstr ""
 
-#: ../developer/database-schema.md:219
+#: ../developer/database-schema.md:220
 msgid "Teams"
 msgstr "团队"
 
-#: ../developer/database-schema.md:221
+#: ../developer/database-schema.md:222
 msgid ""
 "A team shares environments among its members ([AGENTS.md "
 "§7](../../AGENTS.md#team-environments)). People join only by claiming a "
@@ -877,11 +882,11 @@ msgid ""
 " to the team's owner and to administrators."
 msgstr "团队及其成员、邀请链接、申请或环境的一次变更，团队所有者和管理员可以看到。"
 
-#: ../developer/database-schema.md:237
+#: ../developer/database-schema.md:238
 msgid "Conversations and turns"
 msgstr "对话与轮次"
 
-#: ../developer/database-schema.md:239
+#: ../developer/database-schema.md:240
 msgid ""
 "A conversation is an `agent_threads` row, and its turns are `agent_jobs` "
 "rows numbered from 1, each follow-up naming the turn before it. A "
@@ -1105,11 +1110,11 @@ msgid ""
 " tab whose cursor is older reloads."
 msgstr "某个所有者的标记上次清理到的事务 id。游标比它更旧的标签页会重新加载。"
 
-#: ../developer/database-schema.md:270
+#: ../developer/database-schema.md:271
 msgid "What attempts record"
 msgstr "attempt 记录的内容"
 
-#: ../developer/database-schema.md:272
+#: ../developer/database-schema.md:273
 msgid ""
 "Rows that belong to one attempt record what it measured, what its agent "
 "was told and what it was admitted to do, and go with the attempt. The "
@@ -1210,11 +1215,11 @@ msgid ""
 "limits on searches at once and per minute, and is deleted a minute later."
 msgstr "一个仍然有效的 attempt 获准发起的一次内置网页搜索调用。它不保存查询内容；它计入部署固定的并发搜索数和每分钟搜索数上限，一分钟后删除。"
 
-#: ../developer/database-schema.md:291
+#: ../developer/database-schema.md:292
 msgid "Sandbox groups"
 msgstr "沙箱组"
 
-#: ../developer/database-schema.md:293
+#: ../developer/database-schema.md:294
 msgid ""
 "A sandbox group is one retained container and its workspace on one host, "
 "shared by the conversations that are its members: the chat that created "
@@ -1312,11 +1317,11 @@ msgid ""
 " a host being released, and when it was removed."
 msgstr "一项授权：允许移除已迁走的组留在待释放主机上的容器，并记录移除的时间。"
 
-#: ../developer/database-schema.md:315
+#: ../developer/database-schema.md:316
 msgid "Hosts"
 msgstr "主机"
 
-#: ../developer/database-schema.md:317
+#: ../developer/database-schema.md:318
 msgid ""
 "A host is a machine that runs the sandbox manager. It enrolls with a "
 "single-use token, and the control plane keeps only the hash of the "
@@ -1402,11 +1407,11 @@ msgid ""
 "Kept 24 hours."
 msgstr "一台主机某一分钟的 CPU 和内存数据，供管理后台的容量图表使用。保留 24 小时。"
 
-#: ../developer/database-schema.md:335
+#: ../developer/database-schema.md:336
 msgid "Managed servers"
 msgstr "托管的服务器"
 
-#: ../developer/database-schema.md:337
+#: ../developer/database-schema.md:338
 msgid ""
 "The control plane provisions servers at a provider such as CloudLab, or "
 "attaches existing machines over SSH, and deploys hosts onto them "
@@ -1534,11 +1539,11 @@ msgid ""
 "`released`."
 msgstr "自动扩缩容器创建的一台服务器，从 `provisioning` 直到 `released`。"
 
-#: ../developer/database-schema.md:358
+#: ../developer/database-schema.md:359
 msgid "Environments"
 msgstr "环境"
 
-#: ../developer/database-schema.md:360
+#: ../developer/database-schema.md:361
 msgid ""
 "An environment is what a sandbox starts from: setup and start scripts, "
 "saved actions, variables and Secrets ([operations](operations.md"
@@ -1657,11 +1662,11 @@ msgstr ""
 msgid "The environment an owner's new tasks in a repository use, or none."
 msgstr "所有者在某个仓库中新建任务时使用的环境，或者不使用环境。"
 
-#: ../developer/database-schema.md:384
+#: ../developer/database-schema.md:385
 msgid "Source control"
 msgstr "源代码管理"
 
-#: ../developer/database-schema.md:386
+#: ../developer/database-schema.md:387
 msgid ""
 "An owner connects GitHub through the deployment's GitHub App, and GitLab "
 "with OAuth. Each token pair is encrypted and refreshed under a lease and "
@@ -1705,11 +1710,11 @@ msgstr ""
 msgid "An owner's GitLab connection: the GitLab user and its token pair."
 msgstr "所有者的 GitLab 连接：GitLab 用户及其令牌对。"
 
-#: ../developer/database-schema.md:399
+#: ../developer/database-schema.md:400
 msgid "Owner SSH servers"
 msgstr "所有者的 SSH 服务器"
 
-#: ../developer/database-schema.md:401
+#: ../developer/database-schema.md:402
 msgid ""
 "An owner registers SSH servers and turns them on per chat "
 "([operations](operations.md#ssh-servers)). The platform generates each "
@@ -1755,11 +1760,11 @@ msgid ""
 " row, and a Fork copies its source's rows."
 msgstr "所有者的某台 SSH 服务器在某个对话中是否开启。关闭时保留这一行，Fork 会复制源对话的这些行。"
 
-#: ../developer/database-schema.md:413
+#: ../developer/database-schema.md:414
 msgid "MCP servers"
 msgstr "MCP 服务器"
 
-#: ../developer/database-schema.md:415
+#: ../developer/database-schema.md:416
 msgid ""
 "An owner connects MCP servers, remote or started in the sandbox, and "
 "chooses per conversation which ones its turns may use and how "
@@ -1875,11 +1880,11 @@ msgstr "缓存的 MCP 目录中的一个服务器，按它在目录中的位置�
 msgid "`0150_mcp_catalog_entry_rows.py`"
 msgstr ""
 
-#: ../developer/database-schema.md:435
+#: ../developer/database-schema.md:436
 msgid "Model connections"
 msgstr "模型连接"
 
-#: ../developer/database-schema.md:437
+#: ../developer/database-schema.md:438
 msgid ""
 "Owners connect their own model endpoints ([AGENTS.md §7](../../AGENTS.md"
 "#owner-model-connections)), and a deployment can offer provided models to"
@@ -2056,11 +2061,11 @@ msgid ""
 "tokens."
 msgstr "某个所有者在一个 UTC 日内对某个部署提供的模型的用量：请求数、费用和 token 数。"
 
-#: ../developer/database-schema.md:464
+#: ../developer/database-schema.md:465
 msgid "Memory and skills"
 msgstr "记忆与技能"
 
-#: ../developer/database-schema.md:466
+#: ../developer/database-schema.md:467
 msgid ""
 "Agents and owners save memories for later turns, and an owner keeps a "
 "personal library of skills that turns can use."
@@ -2135,11 +2140,11 @@ msgid ""
 "skills it ran with."
 msgstr "所有者个人技能库中的一项技能，可以是新建的、上传的或从 GitHub 导入的。删除技能是软删除；每一轮都保留自己运行时所用技能的副本。"
 
-#: ../developer/database-schema.md:476
+#: ../developer/database-schema.md:477
 msgid "Settings and the admin trail"
 msgstr "设置与管理审计记录"
 
-#: ../developer/database-schema.md:478
+#: ../developer/database-schema.md:479
 msgid ""
 "Admin settings are one row that every listener reads again when its "
 "`revision` moves ([operations](operations.md#admin-settings)). The audit "
@@ -2257,11 +2262,11 @@ msgid ""
 "cursor starts again from a new snapshot."
 msgstr "变化游标能够续读的最小事务 id；更旧的游标要从一份新快照重新开始。"
 
-#: ../developer/database-schema.md:497
+#: ../developer/database-schema.md:498
 msgid "Operation profiling"
 msgstr "操作性能剖析"
 
-#: ../developer/database-schema.md:499
+#: ../developer/database-schema.md:500
 msgid ""
 "Profiling is off unless an administrator starts a run ([Shared operation "
 "profiling](code-structure.md#shared-operation-profiling)). A run selects "
@@ -2318,11 +2323,11 @@ msgid ""
 "count never scans the records."
 msgstr "某次运行在 64 个分片之一中的记录数，由触发器维护，计数时无需扫描记录本身。"
 
-#: ../developer/database-schema.md:514
+#: ../developer/database-schema.md:515
 msgid "Change the schema"
 msgstr "修改 schema"
 
-#: ../developer/database-schema.md:516
+#: ../developer/database-schema.md:517
 msgid ""
 "Add a revision to `apps/backend/migrations/versions/`, named "
 "`NNNN_<what_it_does>.py` with the next unused number, whose "
@@ -2336,14 +2341,14 @@ msgstr ""
 "head。不要修改基线或它的各个部分：已经运行过它们的数据库不会再运行一次。迁移链只有一个 "
 "head，编号也不重复（`tests/unit/test_migration_hygiene.py`）。"
 
-#: ../developer/database-schema.md:521
+#: ../developer/database-schema.md:522
 msgid ""
 "Write the SQL out with `op.execute`, and give the revision a docstring "
 "that records the design: what it adds and why, what it refuses, and what "
 "it does to existing rows."
 msgstr "用 `op.execute` 写出 SQL，并给修订写一段记录设计的 docstring：添加了什么、为什么添加，拒绝什么，以及对已有的行做了什么。"
 
-#: ../developer/database-schema.md:524
+#: ../developer/database-schema.md:525
 msgid ""
 "Make the database refuse the rows its readers cannot handle: a CHECK for "
 "a vocabulary, a composite foreign key for a pair that must belong "
@@ -2353,7 +2358,7 @@ msgstr ""
 "让数据库拒绝读取方处理不了的行：取值范围用 CHECK，必须属于同一对象的一对列用复合外键，每行都有的值用 `NOT "
 "NULL`。只靠存储代码维护的规则，只要漏掉一次检查，就会出现一行没有任何代码能读懂的数据。"
 
-#: ../developer/database-schema.md:528
+#: ../developer/database-schema.md:529
 msgid ""
 "Keep the migration compatible with the control plane it upgrades under. "
 "`deploy/control-plane/deploy.sh` migrates before it replaces the API, so "
@@ -2372,20 +2377,24 @@ msgstr ""
 "`CREATE INDEX CONCURRENTLY`，先删掉上次中断留下的残余，并对每个索引使用 `IF "
 "EXISTS`，这样再次运行迁移就能把它完成。"
 
-#: ../developer/database-schema.md:538
+#: ../developer/database-schema.md:539
 msgid ""
-"Name a new table's owner column `user_id`, so erasure finds its rows. "
-"Give the table a reader and a row on this page, and remove a dropped "
-"table's row. `tests/unit/test_migration_hygiene.py` fails on a table no "
-"Python code reads, and on a table this page does not list with the file "
-"that creates it."
+"Name a new table's owner column `user_id`, so erasure finds its rows, or "
+"reference the owner's rows with a foreign key that is `NOT NULL`. "
+"`tests/integration/storage/test_account_erasure_store.py` fails on a "
+"table with a `thread_id` or `job_id` that erasure cannot reach. Give the "
+"table a reader and a row on this page, and remove a dropped table's row. "
+"`tests/unit/test_migration_hygiene.py` fails on a table no Python code "
+"reads, and on a table this page does not list with the file that creates "
+"it."
 msgstr ""
-"把新表中表示所有者的列命名为 "
-"`user_id`，这样彻底清除账号时才能找到它的行。为新表写好读取它的代码，并在本页为它加一行；删除表时也要删掉对应的行。如果有表没有任何 "
-"Python 代码读取，或者本页没有列出某张表及创建它的文件，`tests/unit/test_migration_hygiene.py` "
-"都会失败。"
+"把新表中表示所有者的列命名为 `user_id`，这样彻底清除账号时才能找到它的行；或者用 `NOT NULL` "
+"的外键引用该所有者的行。如果某张带 `thread_id` 或 `job_id` "
+"的表在彻底清除账号时无法触及，`tests/integration/storage/test_account_erasure_store.py` "
+"会失败。为新表写好读取它的代码，并在本页为它加一行；删除表时也要删掉对应的行。如果有表没有任何 Python "
+"代码读取，或者本页没有列出某张表及创建它的文件，`tests/unit/test_migration_hygiene.py` 都会失败。"
 
-#: ../developer/database-schema.md:543
+#: ../developer/database-schema.md:547
 msgid ""
 "Record the change in the [upgrade notes](upgrade-notes.md), and run `make"
 " test-db-local` ([Database tests](development.md#database-tests))."

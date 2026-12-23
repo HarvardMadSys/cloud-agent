@@ -74,7 +74,8 @@ account row is never deleted, only scrubbed to a tombstone when the account is
 erased. The column's name is what matters: erasing an account deletes the
 owner's rows in every table with a `user_id` column, together with the rows
 that reference them, which it finds by walking the foreign keys in the catalog
-(`apps/backend/cloud_agent/storage/_sql/local_erasure.py`).
+(`apps/backend/cloud_agent/storage/_sql/local_erasure.py`). The few tables whose
+`thread_id` has no foreign key are listed there and deleted by it.
 A table that stores an owner's data therefore names the column `user_id`, and
 the account tables themselves avoid that name.
 
@@ -206,7 +207,7 @@ passwords as Argon2id hashes.
 | `agent_local_sessions` | One signed-in session of one account. A session is never extended; signing out, changing the password, suspension and deletion revoke it. | `baseline/accounts.py` |
 | `agent_local_browser_sessions` | One browser cookie: the browser that holds up to five signed-in accounts, and which of them is active. | `baseline/accounts.py` |
 | `agent_local_browser_accounts` | One account signed in on one browser, through one session. | `baseline/accounts.py` |
-| `agent_local_login_events` | One sign-in attempt, successful or not, for the administrator's sign-in history. It keeps the identifier, address and user agent until an administrator purges it. | `baseline/accounts.py` |
+| `agent_local_login_events` | One sign-in attempt, successful or not, for the administrator's sign-in history; of those a rate limit refused, the first per address in 15 minutes. It keeps the identifier, address and user agent until an administrator purges it. | `baseline/accounts.py` |
 | `agent_local_auth_rate_limits` | One fixed-window abuse counter for a bucket and a hashed key. Ended windows are deleted as new ones open. | `baseline/accounts.py` |
 | `agent_local_access_terminations` | One revocation, suspension or deletion whose running work must be stopped, at the account version it produced. Kept after it completes. | `baseline/accounts.py` |
 | `agent_local_setup` | First-run setup: the pending one-time setup code, or the time setup closed. | `baseline/accounts.py` |
@@ -535,7 +536,10 @@ sandbox group and host are ids the control plane resolved, not foreign keys.
    `CREATE INDEX CONCURRENTLY` in an autocommit block, dropping the leftover of
    an interrupted try first and every index `IF EXISTS`, so running the
    migration again finishes it.
-5. Name a new table's owner column `user_id`, so erasure finds its rows. Give
+5. Name a new table's owner column `user_id`, so erasure finds its rows, or
+   reference the owner's rows with a foreign key that is `NOT NULL`.
+   `tests/integration/storage/test_account_erasure_store.py` fails on a table
+   with a `thread_id` or `job_id` that erasure cannot reach. Give
    the table a reader and a row on this page, and remove a dropped table's
    row. `tests/unit/test_migration_hygiene.py` fails on a table no
    Python code reads, and on a table this page does not list with the

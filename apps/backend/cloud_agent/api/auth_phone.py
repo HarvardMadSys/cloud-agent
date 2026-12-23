@@ -17,6 +17,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 
 from cloud_agent.accounts.captcha import verify_captcha
 from cloud_agent.accounts.config import signup_flag_enabled
+from cloud_agent.accounts.tokens import phone_hash
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     address_windows,
@@ -29,6 +30,7 @@ from cloud_agent.api._local_auth import (
 from cloud_agent.api._local_browser import complete_sign_in, joinable_browser
 from cloud_agent.api.auth import (
     DAY,
+    FAILURE_REASONS,
     FIFTEEN_MIN,
     HOUR,
     record_sign_in,
@@ -40,11 +42,11 @@ from cloud_agent.api.deps import get_client_ip, get_owner_directory, local_sessi
 from cloud_agent.api.errors import typed_error
 from cloud_agent.application.accounts import InvalidCredentials
 from cloud_agent.application.phone_accounts import (
-    ACCOUNT_PURPOSES,
     InvalidPhoneCode,
     PhoneFlows,
     normalize_phone,
 )
+from cloud_agent.domain.accounts import PHONE_ACCOUNT_PURPOSES
 from cloud_agent.schemas.accounts import (
     PhoneCodeRequest,
     PhoneCodeResponse,
@@ -66,19 +68,35 @@ router = APIRouter(
 )
 
 
+#: Why a phone sign-in failed, as the event log records it.
+_FAILURES: dict[type[Exception], str] = {
+    InvalidPhoneCode: "invalid_code",
+    InvalidCredentials: "user_not_found",
+    **FAILURE_REASONS,
+}
+_REFUSALS: tuple[type[Exception], ...] = (HTTPException, *_FAILURES)
+
+
 def phone_flows(request: Request, background: BackgroundTasks | None = None) -> PhoneFlows:
     """The phone flows for one request: a test's provider, or the configured one."""
     return PhoneFlows(local_flows(request, background), sms_sender(request))
 
 
-async def enforce_code_checks(request: Request, phone: str) -> None:
-    """Count one code check, per address and then per number; 429 if over."""
+async def enforce_code_checks(request: Request, phone: str) -> bool:
+    """Count one code check, per address and then per number; 429 if over.
+
+    Returns whether the number's window counted it, which it does only while a code asked for
+    the number is unexpired: otherwise anyone could fill the window before its owner asks for
+    one. Whether that code was sent makes no difference, as it would tell who has an account.
+    """
     await enforce_rate_limits(
         request,
         address_windows(
             request, ("phone_verify_ip", HOUR, integer_setting("accounts.sms_verify_per_ip_hour"))
         ),
     )
+    if not await local_accounts(request).phone_code_requested(phone_hash(phone)):
+        return False
     await enforce_rate_limits(
         request,
         [
@@ -90,9 +108,11 @@ async def enforce_code_checks(request: Request, phone: str) -> None:
             )
         ],
     )
+    return True
 
 
-async def _send_quota(request: Request, phone: str) -> None:
+async def _send_quota(request: Request) -> None:
+    """Count one code request per address; a number's own limits count when it is reserved."""
     await enforce_rate_limits(
         request,
         address_windows(
@@ -103,17 +123,10 @@ async def _send_quota(request: Request, phone: str) -> None:
             shared=True,
         ),
     )
-    await enforce_rate_limits(
-        request,
-        [
-            ("phone_send", phone, HOUR, integer_setting("accounts.sms_send_per_phone_hour")),
-            ("phone_send_day", phone, DAY, integer_setting("accounts.sms_send_per_phone_day")),
-        ],
-    )
 
 
 async def _code_account(request: Request, purpose: str) -> AccountRecord | None:
-    if purpose not in ACCOUNT_PURPOSES:
+    if purpose not in PHONE_ACCOUNT_PURPOSES:
         return None
     owner = await local_session_owner(request, request.headers.get("authorization"))
     if owner is None:
@@ -132,7 +145,7 @@ async def send_phone_code(body: PhoneCodeRequest, request: Request) -> PhoneCode
     phone = normalize_phone(body.phone)
     if not await verify_captcha(body.turnstile_token, get_client_ip(request)):
         raise typed_error(400, "captcha_failed", "Captcha verification failed.")
-    await _send_quota(request, phone)
+    await _send_quota(request)
     await flows.send_code(phone, body.purpose, account.id if account else None)
     return PhoneCodeResponse(retry_after=integer_setting("accounts.sms_send_cooldown_s"))
 
@@ -176,21 +189,26 @@ async def phone_sign_in(
     flows.require_enabled()
     phone = normalize_phone(body.phone)
     key = f"phone:{phone}"
+    account_id = None
+    limited = False
     try:
-        await enforce_code_checks(request, phone)
+        limited = await enforce_code_checks(request, phone)
         signed_in = await flows.sign_in(phone, body.code)
+        account_id = signed_in.account.id
         browser = await joinable_browser(request, signed_in)
         await complete_sign_in(request, response, browser, signed_in)
-    except (InvalidPhoneCode, InvalidCredentials) as exc:
-        reason = "invalid_code" if isinstance(exc, InvalidPhoneCode) else "user_not_found"
-        await record_sign_in(
-            request, method="phone", identifier=key, account_id=None, failure=reason
-        )
-        raise
-    except HTTPException as exc:
-        if exc.status_code == 429:
+    except _REFUSALS as exc:
+        failure = _FAILURES.get(type(exc))
+        if isinstance(exc, HTTPException) and exc.status_code == 429:
+            failure = "rate_limited"
+        if failure is not None:
             await record_sign_in(
-                request, method="phone", identifier=key, account_id=None, failure="rate_limited"
+                request,
+                method="phone",
+                identifier=key,
+                account_id=getattr(exc, "account_id", None) or account_id,
+                failure=failure,
+                limited=limited,
             )
         raise
     await record_sign_in(

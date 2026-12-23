@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/accounts';
 import { announceSession, listenForSession } from '@/lib/auth/sessionSync';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { clearAccountDrafts } from './accountDrafts';
 import { AccountFrame, AccountNotice } from './AccountFrame';
 import '@/lib/i18n/dictionaries/accountParity';
 
@@ -113,6 +114,7 @@ export function BrowserAccounts() {
                     void run(
                       () => removeBrowserAccount(account.id),
                       () => {
+                        clearAccountDrafts(account.id);
                         if (account.active) announceSession(null);
                         void load();
                       },
@@ -142,6 +144,7 @@ export function BrowserAccounts() {
             disabled={busy}
             onClick={() =>
               void run(signOutEverywhereHere, () => {
+                for (const { id } of accounts.accounts) clearAccountDrafts(id);
                 announceSession(null);
                 window.location.assign('/login');
               })

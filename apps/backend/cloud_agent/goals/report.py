@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
 from cloud_agent.domain.goals import GoalReport, ParsedGoalReport
@@ -16,6 +17,7 @@ from cloud_agent.goals.models import MAX_REASON_CHARS
 
 GOAL_REPORT_FENCE = "cloud-agent-goal-report"
 _FENCE = f"```{GOAL_REPORT_FENCE}"
+_BLANK_TO_LINE_END = re.compile(r"[^\S\n]*(?:\n|\Z)")
 
 REPORT_VERSION = 1
 MAX_EVIDENCE_ITEMS = 8
@@ -70,14 +72,13 @@ def parse_goal_report(text: str | None) -> ParsedGoalReport:
 def _closing_fence(text: str, search_from: int) -> int:
     """Where the closing fence starts, alone on its line, or ``-1``.
 
-    Three backticks inside a JSON string do not end the block.
+    Three backticks inside a JSON string do not end the block. Each fence reads only
+    the blanks after it, so the scan stays linear however many there are.
     """
     index = text.find("```", search_from)
-    while index != -1:
-        if not text[index + 3 :].split("\n", 1)[0].strip():
-            return index
+    while index != -1 and not _BLANK_TO_LINE_END.match(text, index + 3):
         index = text.find("```", index + 3)
-    return -1
+    return index
 
 
 def _decode(payload: str) -> ParsedGoalReport:

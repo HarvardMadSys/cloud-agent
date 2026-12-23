@@ -211,8 +211,10 @@ async def test_suspension_and_sign_in_racing_leave_no_live_session(storage, pool
 async def test_applying_bumps_the_version_once_and_is_idempotent(storage):
     account_id = await make_account(storage, "apply@example.org")
     before = await storage.local_accounts.get_account(account_id)
-    first = await storage.local_accounts.submit_application(account_id=account_id, purpose="why")
-    again = await storage.local_accounts.submit_application(account_id=account_id, purpose="other")
+    submit = storage.local_accounts.submit_application
+    first, applied = await submit(account_id=account_id, purpose="why")
+    again, reapplied = await submit(account_id=account_id, purpose="other")
+    assert (applied, reapplied) == (True, False)
     assert first.admission_status == again.admission_status == "pending"
     assert first.version == before.version + 1 == again.version
     assert again.purpose == "why"
@@ -281,7 +283,7 @@ async def test_a_revocation_opens_a_record_that_blocks_reapproval_until_closed(s
     ]
     with pytest.raises(AccountTransitionRefused):
         await act(storage, account_id, "approve")
-    revision = await storage.local_accounts.termination_revision(
+    revision = await storage.local_accounts.begin_termination_attempt(
         account_id=account_id, generation=revoked.account.version
     )
     assert await storage.local_accounts.record_termination_attempt(
@@ -322,10 +324,14 @@ async def test_a_reopen_bumps_the_revision_and_a_stale_close_leaves_it_open(stor
     revoked = await act(storage, account_id, "revoke")
     generation = revoked.account.version
     accounts = storage.local_accounts
-    observed = await accounts.termination_revision(account_id=account_id, generation=generation)
+    observed = await accounts.begin_termination_attempt(
+        account_id=account_id, generation=generation
+    )
     assert observed == 1
     assert await accounts.reopen_termination(account_id)
-    assert await accounts.termination_revision(account_id=account_id, generation=generation) == 2
+    assert (
+        await accounts.begin_termination_attempt(account_id=account_id, generation=generation) == 2
+    )
     # A pass that read revision 1 cannot close revision 2.
     assert not await accounts.record_termination_attempt(
         account_id=account_id, generation=generation, revision=1, complete=True, outcome="x"
@@ -336,7 +342,9 @@ async def test_a_reopen_bumps_the_revision_and_a_stale_close_leaves_it_open(stor
     )
     # Reopening a closed record opens it again, at a new revision.
     assert await accounts.reopen_termination(account_id)
-    assert await accounts.termination_revision(account_id=account_id, generation=generation) == 3
+    assert (
+        await accounts.begin_termination_attempt(account_id=account_id, generation=generation) == 3
+    )
     assert await accounts.open_terminations(limit=10) == [(account_id, generation)]
 
 
@@ -345,7 +353,9 @@ async def test_concurrent_reopens_and_a_stale_close_never_lose_an_intent(storage
     revoked = await act(storage, account_id, "revoke")
     generation = revoked.account.version
     accounts = storage.local_accounts
-    observed = await accounts.termination_revision(account_id=account_id, generation=generation)
+    observed = await accounts.begin_termination_attempt(
+        account_id=account_id, generation=generation
+    )
     await asyncio.gather(
         *(accounts.reopen_termination(account_id) for _ in range(5)),
         accounts.record_termination_attempt(
@@ -357,7 +367,9 @@ async def test_concurrent_reopens_and_a_stale_close_never_lose_an_intent(storage
         ),
     )
     # Whatever the interleaving, at least one reopen is after the close's view.
-    assert await accounts.termination_revision(account_id=account_id, generation=generation) == 6
+    assert (
+        await accounts.begin_termination_attempt(account_id=account_id, generation=generation) == 6
+    )
     assert await accounts.open_terminations(limit=10) == [(account_id, generation)]
 
 

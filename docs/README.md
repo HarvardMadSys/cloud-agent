@@ -124,3 +124,12 @@ own status line gives.
 - [Signing in at a model provider for a key](agents/specs/2026-11-28-model-provider-sign-in.md): implemented. AGENTS.md §5 relies on its conditions for the sign-in exception.
 - [Setting up models in one click, where the provider makes the account](agents/specs/2026-12-07-model-provider-accounts.md): implemented. It relaxes condition 1 of the record above: the provider may be sent one random handle per owner.
 - [Running an agent on its owner's own subscription](agents/specs/2026-12-05-subscription-sign-in.md): implemented for Claude Code, Codex, Grok Build, Muse Code and Antigravity.
+- [Keeping a subscription sign-in across an owner's chats](agents/specs/2026-12-09-kept-subscription-sign-in.md): implemented for Codex, Grok Build and Muse Code; never for Claude Code or Antigravity.
+
+### Memory
+
+- [Importing the memory an agent keeps in its sandbox](agents/specs/2026-12-12-sandbox-memory-import.md): implemented for Claude Code.
+
+### Compute
+
+- [Chameleon Cloud bare-metal servers](agents/specs/2026-12-13-chameleon-provider.md): implemented for the bare-metal sites CHI@TACC and CHI@UC.

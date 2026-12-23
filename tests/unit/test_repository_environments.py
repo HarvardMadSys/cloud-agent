@@ -635,10 +635,8 @@ async def test_repository_metadata_uses_configured_github_api(monkeypatch):
     client = httpx.AsyncClient
     transport = httpx.MockTransport(handle)
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=transport, **kw))
-    credentials = SimpleNamespace(
-        config=SimpleNamespace(api_base="https://github.example.org/api/v3/"),
-        token_for=AsyncMock(return_value="scoped-example"),
-    )
+    monkeypatch.setenv("AGENT_GITHUB_API", "https://github.example.org/api/v3/")
+    credentials = SimpleNamespace(token_for=AsyncMock(return_value="scoped-example"))
     assert await environment_source._get("org/repo", "/commits/dev", credentials) == {
         "sha": "a" * 40
     }
@@ -663,10 +661,8 @@ async def test_repository_metadata_is_never_read_from_an_unusable_github_api(mon
         raise AssertionError("no request may be made")
 
     monkeypatch.setattr(httpx, "AsyncClient", unexpected)
-    credentials = SimpleNamespace(
-        config=SimpleNamespace(api_base=api_base),
-        token_for=AsyncMock(return_value="scoped-example"),
-    )
+    monkeypatch.setenv("AGENT_GITHUB_API", api_base)
+    credentials = SimpleNamespace(token_for=AsyncMock(return_value="scoped-example"))
     with pytest.raises(HTTPException) as refused:
         await environment_source._get("org/repo", "/commits/dev", credentials)
     assert refused.value.status_code == 503

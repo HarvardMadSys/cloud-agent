@@ -413,7 +413,8 @@ async def erase_account(
 ) -> EraseAccountResponse:
     """Erase a deleted account and all its Agent data; its id typed out again confirms it.
 
-    Sandbox deletion archives stay in the bucket; their keys come back for the operator.
+    Sandbox deletion archives and environment snapshots stay in the bucket; their keys come
+    back for the operator.
     """
     if body.confirm.strip() != account_id:
         raise typed_error(400, "confirmation_mismatch", "Type the account id to confirm.")
@@ -427,6 +428,7 @@ async def erase_account(
         account=account_entry(result.account),
         deleted=result.deleted,
         retained_archives=result.retained_archives,
+        retained_snapshots=result.retained_snapshots,
         deleted_teams=result.deleted_teams,
         handed_environments=result.handed_environments,
     )

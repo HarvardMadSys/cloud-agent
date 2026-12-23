@@ -76,6 +76,7 @@ from cloud_agent_host.runtimes.base import COMPAT_LAUNCHER
 from cloud_agent_host.runtimes.codex import member as codex_member
 from cloud_agent_host.runtimes.codex.fork_state import CODEX_REBASE_ROLLOUT_PATHS
 from cloud_agent_host.runtimes.live import get_driver, member_launch
+from cloud_agent_host.session_lifecycle import resident_start_deadline
 from cloud_agent_host.subscription_sign_in import member_login_dir, require_signed_in
 from cloud_agent_shared.plugins import validate_sandbox_plugins
 from cloud_agent_shared.runtime_catalog import runtime_forks
@@ -293,9 +294,15 @@ class ResidentTransportFactory:
         self._manager = manager
 
     def open(
-        self, spec: ChatSandboxSpec, launch: ResidentLaunch
+        self, spec: ChatSandboxSpec, launch: ResidentLaunch, *, deadline: float | None = None
     ) -> ResidentTransport[DialectRuntime]:
-        """Start and probe a runtime's persistent transport."""
+        """Start and probe a runtime's persistent transport.
+
+        A CLI that has not answered by ``deadline``, on the monotonic clock, is killed;
+        without one, a start has the time the runner waits for one.
+        """
+        if deadline is None:
+            deadline = resident_start_deadline(plugins=bool(launch.plugins))
         if not launch.credential and not launch.inference_subscription:
             raise DriverError("opening a resident transport requires a residency credential")
         if launch.slot_id >= spec.resident_slot_capacity:
@@ -328,7 +335,9 @@ class ResidentTransportFactory:
         else:
             session = driver.launch_live(context)
         try:
-            session.ensure_started(model=launch.model, reasoning_effort=launch.reasoning_effort)
+            session.ensure_started(
+                model=launch.model, reasoning_effort=launch.reasoning_effort, deadline=deadline
+            )
             if not session.process_alive():
                 raise DriverError(f"runtime {runtime_id!r} resident process is not alive")
             return ResidentTransport(launch=launch, session=session)

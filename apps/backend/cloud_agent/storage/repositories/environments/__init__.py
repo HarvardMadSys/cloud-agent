@@ -21,13 +21,15 @@ from cloud_agent.environments.environments import (
     EnvironmentNotFound,
 )
 from cloud_agent.ports.environments import EnvironmentRepository
+from cloud_agent.storage._sql.environment_snapshots import (
+    lock_environment_snapshots,
+    lock_team_environment_snapshots,
+)
 from cloud_agent.storage.repositories.environments._common import _id, _json
 from cloud_agent.storage.repositories.environments.bindings import BindingsMixin
 from cloud_agent.storage.repositories.environments.catalogue import CatalogueMixin
 from cloud_agent.storage.repositories.environments.edits import EditsMixin
 from cloud_agent.storage.repositories.environments.installations import (
-    lock_environment_snapshots,
-    lock_team_environment_snapshots,
     optional_setup_fingerprint,
     setup_fingerprint,
 )
@@ -185,7 +187,7 @@ class PostgresEnvironmentRepository(
         # Globals feed every environment of their owner, and a team environment's snapshots
         # are every member's.
         if row.get("team_id"):
-            for owner in await lock_team_environment_snapshots(conn, row["id"]):
+            for owner in await lock_team_environment_snapshots(conn, [row["id"]]):
                 await retire_changed_snapshots(conn, owner, [row["id"]])
         else:
             await retire_changed_snapshots(

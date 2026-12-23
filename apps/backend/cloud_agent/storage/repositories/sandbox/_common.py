@@ -10,6 +10,8 @@ from cloud_agent.logging_utils import get_logger
 if TYPE_CHECKING:
     import asyncpg
 
+    from cloud_agent.ports.change_wakes import ChangeWakes
+
 logger = get_logger(__package__)
 
 #: Work of sandbox ``$1`` that a stop or deletion must wait for.
@@ -31,6 +33,7 @@ class SandboxRepositoryBase:
     """The pool every mixin uses, and the helpers more than one of them calls."""
 
     _pool: asyncpg.Pool
+    _wakes: ChangeWakes
 
     @staticmethod
     async def _record_trajectory_event(

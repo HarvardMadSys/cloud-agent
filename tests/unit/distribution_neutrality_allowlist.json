@@ -165,7 +165,7 @@
     "tests/unit/test_runner_host_settings.py": 2,
     "tests/unit/test_runtime_downloads.py": 2,
     "tests/unit/test_sandbox_github_auth.py": 6,
-    "tests/unit/test_sandbox_network.py": 4,
+    "tests/unit/test_sandbox_network.py": 3,
     "tests/unit/test_sandbox_stack_project.py": 6
   }
 }
