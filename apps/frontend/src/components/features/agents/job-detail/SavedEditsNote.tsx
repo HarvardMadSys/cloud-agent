@@ -8,7 +8,10 @@ import { fileNames, savedEdits } from './savedEdits';
 /** Files named; the rest are counted. */
 const NAMED = 3;
 
-/** What a run that stopped or failed changed before it ended, or nothing when no edit succeeded. */
+/**
+ * What a run that stopped or failed changed before it ended, or nothing when no edit succeeded. In
+ * the past tense: a command after an edit may have undone it.
+ */
 export function SavedEditsNote({ events }: { events: readonly AgentEvent[] }) {
   const { t, locale } = useLocale();
   const { count, paths } = useMemo(() => savedEdits(events), [events]);
@@ -26,7 +29,7 @@ export function SavedEditsNote({ events }: { events: readonly AgentEvent[] }) {
       <span className="font-medium text-foreground">
         {t(count === 1 ? 'outcome.editsSaved.one' : 'outcome.editsSaved.other', { count, files })}
       </span>{' '}
-      {t('outcome.editsByCommands')}
+      {t('outcome.commandsMayEdit')}
     </p>
   );
 }

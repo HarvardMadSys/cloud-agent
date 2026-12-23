@@ -3,7 +3,7 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
-import { changedFileCount } from '../workspace/workspaceGitMetadata';
+import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { siteMisconfiguredReason } from '../adapt/jobState';
@@ -46,7 +46,16 @@ const LOST_SESSION_NOTES = {
   unknown: 'outcome.contextLost',
 } as const;
 
-function RunGuidance({ job, laterTurn }: { job: AgentJob; laterTurn: boolean }) {
+function RunGuidance({
+  job,
+  laterTurn,
+  started,
+}: {
+  job: AgentJob;
+  laterTurn: boolean;
+  /** Whether the turn is known to have run. */
+  started: boolean;
+}) {
   const t = useT();
   const lost = lostContextCause(job, laterTurn);
   if (lost) {
@@ -55,7 +64,7 @@ function RunGuidance({ job, laterTurn }: { job: AgentJob; laterTurn: boolean }) 
     );
   }
   // Stopped before a host took it, so there is nothing to continue from.
-  if (job.state === 'cancelled' && !workspaceStarted(job)) {
+  if (job.state === 'cancelled' && !started) {
     return <p className="mt-1 text-xs text-secondary">{t('outcome.stoppedBeforeStart')}</p>;
   }
   if (job.state === 'cancelled') {
@@ -319,6 +328,15 @@ function LookButton({ label, onClick }: { label: TranslationKey; onClick: () => 
 }
 
 /**
+ * Whether the edits a run saved can still be in the workspace. A lost session may have taken the
+ * workspace along, a later turn may have changed the files, and a workspace without changes no
+ * longer has any edit.
+ */
+function mayKeepEdits(job: AgentJob, laterTurn: boolean): boolean {
+  return !laterTurn && !lostContextCause(job, laterTurn) && knownChangeCount(job) !== 0;
+}
+
+/**
  * A turn that failed or was stopped: why, what it left by its own records, and what the owner can
  * do next. It never says what was not done: nothing records that.
  */
@@ -339,8 +357,9 @@ function StoppedCard({
   const runNote = ownerRunNote(job, t('runDetails.failureMissing'));
   const commands = useBackgroundCommands(job.state, left?.events ?? NO_EVENTS);
   const changes = offersChanges(job, laterTurn);
-  // A lost session may have taken its workspace along, and a later turn may have changed the files.
-  const editsKept = left && !laterTurn && !lostContextCause(job, laterTurn);
+  // A recorded call proves that the turn ran, whatever became of its sandbox.
+  const started =
+    workspaceStarted(job) || Boolean(left?.events.some((event) => event.kind === 'tool_use'));
   return (
     <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
       <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
@@ -349,8 +368,8 @@ function StoppedCard({
       {runNote ? (
         <p className="mt-0.5 text-xs text-secondary [overflow-wrap:anywhere]">{runNote}</p>
       ) : null}
-      <RunGuidance job={job} laterTurn={laterTurn} />
-      {editsKept ? <SavedEditsNote events={left.events} /> : null}
+      <RunGuidance job={job} laterTurn={laterTurn} started={started} />
+      {left && mayKeepEdits(job, laterTurn) ? <SavedEditsNote events={left.events} /> : null}
       <BackgroundCommandList commands={commands} look="part" />
       <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
         {recovery ? <RunRecoveryActions recovery={recovery} /> : null}
@@ -388,7 +407,7 @@ function OutcomeNotice({
   if (firstRun && job.prUrl) return <FirstRunOutcome />;
   return hasLostContext(job) ? (
     <div className="mt-4">
-      <RunGuidance job={job} laterTurn={laterTurn} />
+      <RunGuidance job={job} laterTurn={laterTurn} started />
     </div>
   ) : null;
 }

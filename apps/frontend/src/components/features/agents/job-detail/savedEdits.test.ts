@@ -50,6 +50,28 @@ describe('the edits a run saved', () => {
     ).toBe(0);
   });
 
+  it.each([
+    '/tmp/probe.py',
+    '/home/agent/.claude/plans/p.md',
+    '/workspace',
+    '/workspace-old/a.ts',
+    '/workspace/../etc/hosts',
+    '../a.ts',
+    'src/../../a.ts',
+  ])('leaves out %s, which is outside the workspace', (path) => {
+    expect(savedEdits([edit(path), write(path)])).toEqual({ count: 0, paths: [] });
+  });
+
+  it('reads every spelling of a path in the workspace as one file', () => {
+    expect(
+      savedEdits(
+        ['src/a.ts', './src/a.ts', '/workspace/src/a.ts', '/workspace/lib/../src//a.ts'].map(
+          (path) => edit(path),
+        ),
+      ),
+    ).toEqual({ count: 4, paths: ['src/a.ts'] });
+  });
+
   it('names files, and gives the paths of two that share a name', () => {
     expect(fileNames(['src/index.ts', 'lib/index.ts', 'src/app.ts'])).toEqual([
       'src/index.ts',

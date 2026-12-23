@@ -11,7 +11,19 @@ export interface SavedEdits {
   paths: string[];
 }
 
-const WORKSPACE = /^(?:\/workspace\/|\.\/)/;
+/** Where every agent's CLI starts, so what a relative path is from. */
+const WORKSPACE = '/workspace/';
+
+/** A recorded path from the workspace's root, or null when it is outside the workspace. */
+function workspacePath(path: string): string | null {
+  const parts: string[] = [];
+  for (const part of (path.startsWith('/') ? path : WORKSPACE + path).split('/')) {
+    if (part === '..') parts.pop();
+    else if (part && part !== '.') parts.push(part);
+  }
+  const resolved = `/${parts.join('/')}`;
+  return resolved.startsWith(WORKSPACE) ? resolved.slice(WORKSPACE.length) : null;
+}
 
 /** A subagent's edits count: it works in the same workspace. */
 export function savedEdits(events: readonly AgentEvent[]): SavedEdits {
@@ -22,9 +34,10 @@ export function savedEdits(events: readonly AgentEvent[]): SavedEdits {
       continue;
     }
     const reading = readToolCall(event);
-    if (reading?.kind !== 'change') continue;
+    const path = reading?.kind === 'change' ? workspacePath(reading.path) : null;
+    if (path === null) continue;
     count += 1;
-    paths.add(reading.path.replace(WORKSPACE, ''));
+    paths.add(path);
   }
   return { count, paths: [...paths] };
 }

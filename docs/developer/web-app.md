@@ -1242,12 +1242,14 @@ the whole workspace and not only this run's changes.
 
 The card also says what the run left, only from its recorded events: how many
 of the agent's edit and write calls succeeded and in which files, such as **2
-edits to wordstats.py are saved.** It names three files and counts the rest. A
-change made by a command is in no record, so the card says those are not
-counted. An agent whose edits are not recorded as edit or write calls, such as
-Codex, gets no such line. Neither does a task whose session is lost, since its
-workspace may be gone, nor a run with a later one, which may have changed the
-files again. Commands left in the background are listed in the same card, as
+edits to wordstats.py were saved.** It names three files and counts the rest,
+and leaves out files outside `/workspace`. What a command changed is in no
+record, and a command may also have undone an edit, so the line is in the past
+tense and the card adds that commands may have changed files too. An agent
+whose edits are not recorded as edit or write calls, such as Codex, gets no
+such line. Neither does a workspace that a read found without changes, a task
+whose session is lost, since its workspace may be gone, or a run with a later
+one, which may have changed the files again. Commands left in the background are listed in the same card, as
 [Commands left in the background](#commands-left-in-the-background) describes.
 The card says nothing of what the run did not do, which no record holds.
 

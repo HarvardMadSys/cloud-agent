@@ -14,7 +14,7 @@ import { OutcomeCard } from './RunOutcome';
 
 // What the card of a run that stopped or failed says the run left.
 
-const NOT_COUNTED = 'Changes made by commands are not counted.';
+const NOT_COUNTED = 'Commands may have changed files too.';
 const OUTPUT = '/tmp/claude-11001/-workspace/5d0e/tasks/b1.output';
 
 const edit = (path: string): AgentEvent => ({
@@ -68,16 +68,16 @@ afterEach(() => {
 
 describe('the edits a stopped run saved', () => {
   it.each([
-    [['a.ts'], '1 edit to a.ts is saved.'],
+    [['a.ts'], '1 edit to a.ts was saved.'],
     [
       ['/workspace/ws/wordstats.py', '/workspace/ws/wordstats.py'],
-      '2 edits to wordstats.py are saved.',
+      '2 edits to wordstats.py were saved.',
     ],
-    [['a.ts', 'b.ts', 'a.ts'], '3 edits to a.ts and b.ts are saved.'],
-    [['a.ts', 'b.ts', 'c.ts', 'd.ts'], '4 edits to a.ts, b.ts, c.ts, and 1 more file are saved.'],
+    [['a.ts', 'b.ts', 'a.ts'], '3 edits to a.ts and b.ts were saved.'],
+    [['a.ts', 'b.ts', 'c.ts', 'd.ts'], '4 edits to a.ts, b.ts, c.ts, and 1 more file were saved.'],
     [
       ['a.ts', 'b.ts', 'c.ts', 'd.ts', 'e.ts'],
-      '5 edits to a.ts, b.ts, c.ts, and 2 more files are saved.',
+      '5 edits to a.ts, b.ts, c.ts, and 2 more files were saved.',
     ],
   ])('says %j', (paths, said) => {
     show(paths.map(edit));
@@ -88,18 +88,37 @@ describe('the edits a stopped run saved', () => {
 
   it('says it of a failed run too', () => {
     show([edit('a.ts')], { state: 'failed', stateNote: 'Agent exited 1' });
-    expect(within(card()).getByText('1 edit to a.ts is saved.')).toBeInTheDocument();
+    expect(within(card()).getByText('1 edit to a.ts was saved.')).toBeInTheDocument();
   });
 
   it.each<[string, AgentEvent[], Partial<AgentJob>, boolean]>([
     ['no edit succeeded', [WARMUP], {}, false],
     ['the sandbox is gone', [edit('a.ts')], { nativeState: 'lost' }, false],
     ['the stop lost the session', [edit('a.ts')], { contextStatus: 'lost' }, false],
+    ['the workspace has no changes', [edit('a.ts')], { diffFiles: [] }, false],
     ['a later turn may have changed them', [edit('a.ts')], {}, true],
   ])('says nothing of edits when %s', (_, events, job, laterTurn) => {
     show(events, job, laterTurn);
-    expect(card()).not.toHaveTextContent(/saved\.|not counted/);
+    expect(card()).not.toHaveTextContent(/saved\.|Commands may/);
   });
+});
+
+it.each<Partial<AgentJob>>([
+  { workspaceGitMetadataPending: true },
+  { workspaceGitMetadataFailed: true },
+])('keeps the edits while the workspace’s changes are not known (%j)', (read) => {
+  show([edit('a.ts')], { diffFiles: [], ...read });
+  expect(card()).toHaveTextContent('1 edit to a.ts was saved.');
+});
+
+it('never says that nothing changed of a run that made calls', () => {
+  const unread = { sandboxId: undefined, diffFiles: [], workspaceGitMetadataPending: true };
+  show([edit('a.ts')], unread);
+  expect(card()).toHaveTextContent('1 edit to a.ts was saved.');
+  expect(card()).not.toHaveTextContent('stopped before it started');
+  cleanup();
+  show([], unread);
+  expect(card()).toHaveTextContent('stopped before it started, so nothing changed');
 });
 
 describe('the commands a stopped run left in the background', () => {
@@ -137,8 +156,8 @@ it('speaks Chinese', async () => {
   localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
   show([...['a.ts', 'b.ts', 'c.ts', 'd.ts'].map(edit), WARMUP]);
   expect(
-    await screen.findByText('已保存 4 次编辑：a.ts、b.ts、c.ts和另外 1 个文件。'),
+    await screen.findByText('运行期间保存了 4 次编辑：a.ts、b.ts、c.ts和另外 1 个文件。'),
   ).toBeInTheDocument();
-  expect(screen.getByText('命令所做的更改未计入。', { exact: false })).toBeInTheDocument();
+  expect(screen.getByText('命令也可能更改过文件。', { exact: false })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: '打开终端' })).toBeInTheDocument();
 });

@@ -140,7 +140,7 @@ for (const width of [1046, 390]) {
     await page.goto('/stopped');
     const transcript = page.getByRole('region', { name: 'Task progress' });
     await expect(transcript).toContainText(
-      '2 edits to wordstats.py are saved. Changes made by commands are not counted.',
+      '2 edits to wordstats.py were saved. Commands may have changed files too.',
     );
     const left = transcript.getByRole('region', { name: 'Commands started in the background' });
     await expect(left).toContainText('sleep 90 && echo warmup-done');
