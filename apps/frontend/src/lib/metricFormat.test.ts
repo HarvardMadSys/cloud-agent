@@ -105,6 +105,16 @@ describe('formatters', () => {
     expect(formatFileSize(20 * 1024 * 1024)).toBe('20 MB');
   });
 
+  it('keeps one decimal at every size, and no zero', () => {
+    const mib = 1024 * 1024;
+    expect(formatFileSize(150.6 * mib)).toBe('150.6 MB');
+    expect(formatBinaryBytes(150.6 * mib)).toBe('150.6 MiB');
+    expect(formatBytes(150.6 * mib)).toBe('150.6MB');
+    expect(formatBinaryBytes(150 * mib)).toBe('150 MiB');
+    expect(formatBinaryBytes(1023.9 * mib)).toBe('1023.9 MiB');
+    expect(formatBinaryBytes(1023.96 * mib)).toBe('1 GiB');
+  });
+
   it('names the binary units in Admin', () => {
     expect(formatBinaryBytes(1536)).toBe('1.5 KiB');
     expect(formatBinaryBytes(1_288_490_189)).toBe('1.2 GiB');
@@ -127,8 +137,13 @@ describe('formatters', () => {
     expect(compactCount(9_907)).toBe('9,907');
     expect(compactCount(22_512)).toBe('22.5K');
     expect(compactCount(87_297_535)).toBe('87.3M');
-    expect(compactCount(1_234_567)).toBe('1.2M');
-    expect(compactCount(1_027_441_902)).toBe('1B');
+    expect(compactCount(397_212_004)).toBe('397.2M');
+    expect(compactCount(1_234_567)).toBe('1.23M');
+    expect(compactCount(1_027_441_902)).toBe('1.03B');
+    expect(compactCount(1_200_000)).toBe('1.2M');
+    expect(compactCount(3_000_000)).toBe('3M');
+    // The unit of the rounded count.
+    expect(compactCount(999_960)).toBe('1M');
     expect(compactCount(null)).toBe('—');
     expect(compactCount(-1)).toBe('—');
   });
@@ -152,5 +167,110 @@ describe('formatters', () => {
     // Just under a minute, which rounds to 60 seconds before it becomes one.
     expect(formatDuration(59_960)).toBe('1m');
     expect(formatDuration(119_600)).toBe('2m');
+  });
+});
+
+// How the functions that these replaced wrote the same value. None of its digits may be lost.
+describe('against the functions they replaced', () => {
+  const KIB = 1024;
+  const MIB = KIB ** 2;
+  const GIB = KIB ** 3;
+
+  /** The figures of a number as it is read: without zeros in front, or at the end of a decimal. */
+  const figures = (text: string) => {
+    const number = text.replace(/[^\d.]/g, '');
+    const shown = number.includes('.') ? number.replace(/\.?0*$/, '') : number;
+    return shown.replace('.', '').replace(/^0+/, '').length;
+  };
+
+  /** Values a few percent apart, with and without a remainder, and those next to each unit. */
+  const upTo = (limit: number, step: number) => {
+    const values: number[] = [];
+    for (let value = 1; value < limit; value = Math.ceil(value * 1.013)) values.push(value);
+    for (let unit = step; unit < limit; unit *= step)
+      for (const near of [0.9994, 0.9999, 1, 1.04, 1.5, 10.04, 99.96, 150.6])
+        values.push(Math.round(unit * near));
+    return values.filter((value) => value < limit);
+  };
+
+  const intl = (options: Intl.NumberFormatOptions) => (value: number) =>
+    value.toLocaleString('en-US', options);
+
+  it('counts the figures that are read', () => {
+    expect(['1.23M', '397.2M', '1.0 MB', '0.5 KB', '0 MB', '1,023 MB'].map(figures)).toEqual([
+      3, 4, 1, 1, 0, 4,
+    ]);
+  });
+
+  it.each([
+    ["everyone's Usage page", { maximumFractionDigits: 1 }],
+    ["Admin's Usage page", { maximumSignificantDigits: 3 }],
+  ])('writes a count with no fewer figures than %s did', (_page, digits) => {
+    const old = intl({ notation: 'compact', ...digits });
+    const lost = upTo(1e13, 1000)
+      .filter((value) => value >= 10_000)
+      .map((value) => [old(value), compactCount(value)])
+      .filter(([before, now]) => figures(now) < figures(before));
+    expect(lost).toEqual([]);
+  });
+
+  const unitsOf = (names: string[], value: number, digits: (scaled: number) => string) => {
+    const unit = Math.min(
+      names.length - 1,
+      Math.max(0, Math.floor(Math.log(value) / Math.log(1024))),
+    );
+    return `${digits(value / 1024 ** unit)} ${names[unit]}`;
+  };
+  const whole = intl({ maximumFractionDigits: 0 });
+  const tenths = intl({ maximumFractionDigits: 1 });
+  const BINARY = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+
+  it.each<[string, number, (bytes: number) => string, (bytes: number) => string | null]>([
+    [
+      // The largest unit of a file was the megabyte: "1536.0 MB" is now "1.5 GB".
+      'an attached file',
+      GIB,
+      (bytes) => {
+        if (bytes < KIB) return `${bytes} B`;
+        const kilobytes = Math.round(bytes / KIB);
+        return kilobytes < KIB ? `${kilobytes} KB` : `${(bytes / MIB).toFixed(1)} MB`;
+      },
+      formatFileSize,
+    ],
+    [
+      'a file in the workspace',
+      GIB,
+      (bytes) => {
+        if (bytes < KIB) return `${bytes} B`;
+        const kilobytes = (bytes / KIB).toFixed(1);
+        return Number(kilobytes) < KIB ? `${kilobytes} KB` : `${(bytes / MIB).toFixed(1)} MB`;
+      },
+      formatFileSize,
+    ],
+    ['a sandbox', 1e16, (bytes) => unitsOf(BINARY, bytes, tenths), formatBinaryBytes],
+    [
+      'a turn',
+      1e16,
+      (bytes) => unitsOf(BINARY, bytes, (value) => (value >= 100 ? whole : tenths)(value)),
+      formatBinaryBytes,
+    ],
+    [
+      // Its largest unit was the gigabyte.
+      'the memory of a container',
+      KIB * GIB,
+      (bytes) => {
+        if (bytes < GIB) return `${whole(bytes / MIB)} MB`;
+        const gigabytes = bytes / GIB;
+        return `${(gigabytes >= 10 ? whole : tenths)(gigabytes)} GB`;
+      },
+      formatFileSize,
+    ],
+  ])('writes the size of %s with no fewer figures', (_subject, limit, old, now) => {
+    const lost = upTo(limit, 1024)
+      .map((bytes) => [old(bytes), now(bytes) ?? ''])
+      .filter(([before, after]) => figures(after) < figures(before))
+      // A size that rounds to 1,024 of a unit is one of the next.
+      .filter(([before, after]) => !(/^1,024 /.test(before) && /^1 /.test(after)));
+    expect(lost).toEqual([]);
   });
 });

@@ -2,8 +2,8 @@
 // Context. A missing value is never formatted as a number.
 
 /**
- * Rounds the way the reader will see it, so that callers branch on the printed value: the gap
- * between the two is how "60.0s" and "1024MB" happen. The decimal is kept below 100 only.
+ * Rounds a time the way the reader will see it, so that callers branch on the printed value: the
+ * gap between the two is how "60.0s" happens. The decimal is kept below 100 only.
  */
 export function rounded(value: number): number {
   return value >= 100 ? Math.round(value) : Math.round(value * 10) / 10;
@@ -25,15 +25,20 @@ export function formatDuration(ms: number | null | undefined): string | null {
   return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }
 
-/** A size in the largest unit it reaches, chosen by the rounded value: never "1024 KB". */
+const toTenth = (value: number) => Math.round(value * 10) / 10;
+
+/**
+ * A size in the largest unit it reaches, chosen by the rounded value: never "1024 KB". It has one
+ * decimal at every size, unless that is a zero.
+ */
 function scaled(bytes: number, units: readonly string[], gap: string): string {
   let value = bytes;
   let unit = 0;
-  while (rounded(value) >= 1024 && unit < units.length - 1) {
+  while (toTenth(value) >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit += 1;
   }
-  return `${trim(value)}${gap}${units[unit]}`;
+  return `${toTenth(value)}${gap}${units[unit]}`;
 }
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -62,9 +67,15 @@ export function formatCpu(usec: number | null | undefined): string | null {
   return formatDuration(usec / 1000);
 }
 
-const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+/** Three digits and one decimal at least, but for zeros at the end. */
+const COMPACT = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumSignificantDigits: 3,
+  maximumFractionDigits: 1,
+  roundingPriority: 'morePrecision',
+});
 
-/** 9,907 stays whole; 1,234,567 reads 1.2M. A dash for a count nobody reported. */
+/** 9,907 stays whole; 1,234,567 reads 1.23M, 397,212,004 reads 397.2M. A dash for none reported. */
 export function compactCount(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
   return value < 10_000 ? value.toLocaleString('en-US') : COMPACT.format(value);
@@ -81,8 +92,8 @@ export function formatTokens(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
   if (Math.round(value) < 1000) return String(Math.round(value));
   for (const [scale, suffix] of TOKEN_UNITS) {
-    const scaled = Math.round((value / scale) * 10) / 10;
-    if (scaled < 1000 || suffix === 'B') return `${scaled}${suffix}`;
+    const shown = toTenth(value / scale);
+    if (shown < 1000 || suffix === 'B') return `${shown}${suffix}`;
   }
   return '—';
 }
