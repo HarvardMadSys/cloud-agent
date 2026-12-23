@@ -540,7 +540,7 @@ async def _seed(
                 "authorization_epoch": 1,
                 "capability_revision": 2,
                 "policy_revision": 1,
-                "rules": {tool_name: {"policy": "allow", "fingerprint": ""}},
+                "rules": {tool_name: {"policy": "allow"}},
                 "resource_rules": {
                     "repo://files/{path}": "allow",
                     "repo://mirrors/{+path}/again/{+path}": "allow",

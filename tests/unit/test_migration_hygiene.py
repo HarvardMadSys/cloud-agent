@@ -40,9 +40,7 @@ KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {}
 
 #: Tables the chain leaves standing that no Python code reads. Each needs a
 #: reason, because "nobody got to it" is how the next one gets added.
-KNOWN_ORPHANS: dict[str, str] = {
-    "agent_mcp_invocations": "it held calls for the owner's approval, which agents no longer wait for; dropping it needs a migration",
-}
+KNOWN_ORPHANS: dict[str, str] = {}
 
 
 def _revision_pair(path: Path) -> tuple[str, tuple[str, ...]]:
@@ -261,6 +259,7 @@ def test_no_table_stands_after_the_chain_without_a_reader_or_a_reason() -> None:
     retired_in_chain = {
         "agent_identity_namespace",  # the baseline -> dropped by 0142
         "agent_local_identity_namespace",  # the baseline -> dropped by 0142
+        "agent_mcp_invocations",  # the baseline -> dropped by 0173
         "agent_mcp_transport_sessions",  # the baseline -> dropped by 0170
     }
     assert retired_in_chain <= set(re.findall(r"CREATE TABLE (\w+)", _baseline_text()))

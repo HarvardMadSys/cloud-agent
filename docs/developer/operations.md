@@ -1068,8 +1068,8 @@ released, it authorizes nothing. A follow-up whose MCP servers did not change
 keeps the live process; adding or removing a connection restarts it, because a
 CLI reads its servers once, at start. A request keeps the attempt and residency
 it was authenticated with, and the relay checks both again after waiting for
-OAuth, an approval or an upstream session. Memory writes, Web Search admission
-and approval claims also check the residency inside their transactions.
+OAuth or an upstream session. Memory writes and Web Search admission also check
+the residency inside their transactions.
 
 What a sandbox can make the relay hold at once is bounded (`_LIMITS` in
 `api/mcp_relay.py`). Once its credential is accepted, and before any of its body

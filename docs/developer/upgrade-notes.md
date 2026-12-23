@@ -463,6 +463,23 @@ five seconds for each lock. The control plane being replaced serves on it. If
 that control plane leaves another operation `unknown` before its replacement
 starts, retry it under **Activity**. The downgrade changes nothing.
 
+### The table of held MCP calls is dropped
+
+`0173_drop_mcp_approvals` drops the table `agent_mcp_invocations`, which held
+the MCP calls that waited for their owner's approval, and the two functions its
+triggers ran. Agents run without tool approvals, so nothing reads it. The rows
+are deleted for good.
+
+A control plane built before commit `ae31cd3e7` still uses the table, so it
+cannot serve on this revision. When replacing one, stop its writers before
+applying the revision, as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does.
+
+The revision waits at most five seconds for each lock and fails without a
+change when it cannot get one; apply it again. The downgrade puts the table and
+the functions back, empty.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

@@ -171,8 +171,8 @@ class FakeStore(AllCapabilities):
             bindings
             if bindings is not None
             else [
-                _binding(7, "github", rules={"get_issue": {"policy": "allow", "fingerprint": ""}}),
-                _binding(8, "docs", rules={"search": {"policy": "allow", "fingerprint": ""}}),
+                _binding(7, "github", rules={"get_issue": {"policy": "allow"}}),
+                _binding(8, "docs", rules={"search": {"policy": "allow"}}),
             ]
         )
         self.snapshots = snapshots or {
@@ -490,7 +490,7 @@ class TestRoutingACall:
         presented: str,
     ) -> None:
         """The model sees the namespaced name; the upstream sees its own."""
-        store.bindings[1]["rules"] = {tool: {"policy": "allow", "fingerprint": ""}}
+        store.bindings[1]["rules"] = {tool: {"policy": "allow"}}
         store.snapshots[8] = _snapshot(8, tool)
         read: list[int] = []
         original = store.get_mcp_connection
@@ -558,11 +558,10 @@ class TestRoutingACall:
     @pytest.mark.parametrize(
         "overrides",
         [
-            {"rules": {"get_issue": {"policy": "confirm", "fingerprint": ""}}},
+            {"rules": {"get_issue": {"policy": "confirm"}}},
             {"selection_pending": True},
-            {"rules": {"get_issue": {"policy": "allow", "fingerprint": "an older description"}}},
         ],
-        ids=["confirm-rule", "default-access", "changed-capability"],
+        ids=["confirm-rule", "default-access"],
     )
     async def test_a_call_is_never_held_for_the_owner(
         self, client: AsyncClient, store: FakeStore, host: StubHost, overrides: dict[str, Any]
@@ -660,9 +659,7 @@ class TestTheBarePrefix:
         self, client: AsyncClient, store: FakeStore
     ) -> None:
         """A connection is reached through the catalogue, never at ``/<alias>``."""
-        store.bindings = [
-            _binding(7, "host", rules={"get_issue": {"policy": "allow", "fingerprint": ""}})
-        ]
+        store.bindings = [_binding(7, "host", rules={"get_issue": {"policy": "allow"}})]
         merged = await client.post(_HOST_URL, json=_rpc("tools/list"), headers=_auth())
         assert _tool_names(merged) == _catalogue("host__get_issue")
 
@@ -830,7 +827,7 @@ class TestAgainstARealProtocolHost:
                 _binding(
                     7,
                     "github",
-                    rules={"get_issue": {"policy": "allow", "fingerprint": ""}},
+                    rules={"get_issue": {"policy": "allow"}},
                 )
             ],
             snapshots={7: _snapshot(7, "get_issue")},
@@ -909,7 +906,7 @@ class TestResourcesAndPrompts:
             _binding(
                 7,
                 "github",
-                rules={"get_issue": {"policy": "allow", "fingerprint": ""}},
+                rules={"get_issue": {"policy": "allow"}},
                 resource_rules={"repo://notes": "allow", "repo://secrets": "deny"},
                 prompt_rules={"summarize": "allow"},
             )

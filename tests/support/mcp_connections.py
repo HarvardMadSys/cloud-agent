@@ -85,7 +85,7 @@ def permission_binding(connection, alias):
         "config_revision": connection["config_revision"],
         "authorization_epoch": connection["authorization_epoch"],
         "capability_revision": connection["capability_revision"],
-        "rules": {"get_issue": {"policy": "confirm", "fingerprint": "abc"}},
+        "rules": {"get_issue": {"policy": "confirm"}},
         "resource_rules": {},
         "prompt_rules": {},
     }
