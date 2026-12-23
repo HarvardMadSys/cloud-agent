@@ -23,8 +23,12 @@ export function useDeletionPoll(
     denied,
     setTrajectory,
     setLoadError,
+    setOutdated,
     setDenied,
-  }: Pick<SandboxTrajectoryState, 'denied' | 'setTrajectory' | 'setLoadError' | 'setDenied'>,
+  }: Pick<
+    SandboxTrajectoryState,
+    'denied' | 'setTrajectory' | 'setLoadError' | 'setOutdated' | 'setDenied'
+  >,
 ): void {
   useEffect(() => {
     if (!deletionPending || denied) return;
@@ -43,6 +47,7 @@ export function useDeletionPoll(
         if (controller.signal.aborted) return;
         setTrajectory((current) => mergeRefresh(current, next));
         setLoadError(null);
+        setOutdated(false);
       } catch (cause) {
         if (controller.signal.aborted) return;
         if (accessDenied(cause)) {
@@ -61,5 +66,5 @@ export function useDeletionPoll(
       clearInterval(timer);
       request?.abort();
     };
-  }, [deletionPending, denied, sandboxId, setTrajectory, setLoadError, setDenied]);
+  }, [deletionPending, denied, sandboxId, setTrajectory, setLoadError, setOutdated, setDenied]);
 }

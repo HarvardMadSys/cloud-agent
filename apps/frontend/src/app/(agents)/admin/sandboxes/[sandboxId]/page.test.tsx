@@ -793,6 +793,30 @@ describe('admin sandbox trajectory', () => {
     expect(screen.getByText('Main session')).toBeInTheDocument();
   });
 
+  it('no longer calls a sandbox old once its deletion has been polled', async () => {
+    const pending = trajectory({
+      sandbox: sandbox({ deletion_state: 'pending', deletion_requested_at: observedAt }),
+      next_cursor: 'next+page',
+    });
+    const out = new Error('Out of reach');
+    vi.mocked(getAdminSandboxTrajectory).mockResolvedValueOnce(pending);
+    const visit = render(<AdminSandboxTrajectoryPage />);
+    await screen.findByText('Main session');
+    visit.unmount();
+
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.mocked(getAdminSandboxTrajectory)
+      .mockRejectedValueOnce(out)
+      .mockResolvedValueOnce(pending)
+      .mockRejectedValueOnce(out);
+    render(<AdminSandboxTrajectoryPage />);
+    await screen.findByText('Out of reach What follows is from the previous read.');
+    await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    expect(screen.queryByText(/Out of reach/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more events' }));
+    expect(await screen.findByText('Out of reach')).toBeInTheDocument();
+  });
+
   it('clears trajectory data when the server rejects current admin access', async () => {
     vi.mocked(getAdminSandboxTrajectory).mockRejectedValue(
       new APIError('FORBIDDEN', 'Admin access required', 403),

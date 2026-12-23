@@ -187,7 +187,10 @@ function HostsView() {
     };
   }, []);
 
+  /** Whether there is a pool on screen: at first, the one kept from the last visit. */
+  const shown = useRef(pool !== null);
   const applyPool = useCallback((next: RunnerPoolRead) => {
+    shown.current = true;
     const nextEpochs = new Map(
       next.pool.hosts.map((host) => [host.host, host.capacity_epoch] as const),
     );
@@ -205,6 +208,7 @@ function HostsView() {
     pollSeq.current += 1;
     historyTargetRef.current = null;
     setDenied(true);
+    shown.current = false;
     setPool(null);
     setHistory(null);
     setHistoryError(null);
@@ -241,10 +245,11 @@ function HostsView() {
         // than replacing it with an error: the numbers going stale is a
         // smaller lie than the page claiming there is nothing there. The
         // indication matters, though — unlabelled stale numbers are the lie.
-        if (background) setRefreshFailed(true);
+        if (background && shown.current) setRefreshFailed(true);
         else setError(getErrorMessage(e));
       } finally {
-        if (mounted.current && seq === pollSeq.current && !background) setLoading(false);
+        // Also a background read, which may have taken the place of the first one.
+        if (mounted.current && seq === pollSeq.current) setLoading(false);
       }
     },
     [account, applyPool, clearAll],
@@ -292,10 +297,8 @@ function HostsView() {
     [clearAll],
   );
 
-  /** Whether the page opened with the pool kept from the last visit. */
-  const kept = useRef(pool !== null);
   useEffect(() => {
-    void load(kept.current);
+    void load(shown.current);
     const timer = setInterval(() => {
       if (document.hidden) return;
       void load(true);

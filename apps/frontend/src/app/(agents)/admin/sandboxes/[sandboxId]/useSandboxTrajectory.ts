@@ -158,6 +158,7 @@ export function useSandboxTrajectory(sandboxId: string) {
         ? `${loadError} What follows is from the previous read.`
         : loadError,
     setLoadError,
+    setOutdated,
     actionError,
     setActionError,
     denied,
