@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import json
+import time
 
 from cloud_agent.domain.goals import GoalReport, GoalReportEnvelope
 from cloud_agent.goals.models import MAX_REASON_CHARS
@@ -12,6 +14,7 @@ from cloud_agent.goals.report import (
     MAX_EVIDENCE_ITEMS,
     MAX_REPORT_BYTES,
     REPORT_VERSION,
+    _closing_fence,
     invalid,
     parse_goal_report,
 )
@@ -209,3 +212,31 @@ def test_the_envelope_carries_what_was_read_and_nothing_on_a_refusal():
         "malformed_json",
     )
     assert refused_envelope.outcome is None and refused_envelope.reason is None
+
+
+def test_a_message_full_of_backticks_is_read_in_linear_time():
+    """The scan copies no tail per fence; the bound is far above a linear scan's milliseconds."""
+    text = f"{_FENCE}\n" + "```x" * 100_000
+    started = time.perf_counter()
+    refused(text, "unclosed_block")
+    assert time.perf_counter() - started < 1.0
+
+
+def test_the_closing_fence_is_the_first_one_alone_on_its_line():
+    """Equivalent to reading the whole rest of the line after each fence."""
+
+    def by_definition(text: str, search_from: int) -> int:
+        index = text.find("```", search_from)
+        while index != -1:
+            if not text[index + 3 :].split("\n", 1)[0].strip():
+                return index
+            index = text.find("```", index + 3)
+        return -1
+
+    # "\r", "\v" and "\u2028" are blank but end no line here: only "\n" does.
+    parts = ("```", "`", "\n", " ", "x", "\r", "\v", "\u2028")
+    for length in range(6):
+        for combination in itertools.product(parts, repeat=length):
+            text = "".join(combination)
+            for search_from in (0, 2):
+                assert _closing_fence(text, search_from) == by_definition(text, search_from), text
