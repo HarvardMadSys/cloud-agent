@@ -76,6 +76,8 @@ export function MemoryScopePanel({
   const [confirmClear, setConfirmClear] = useState(false);
   const mounted = useRef(false);
   const request = useRef<AbortController | null>(null);
+  /** Whether a change has been sent and what it left is not known yet. */
+  const changing = useRef(false);
   const addId = useId();
 
   /**
@@ -91,6 +93,7 @@ export function MemoryScopePanel({
       setProblem(null);
       let succeeded = true;
       let result: unknown;
+      changing.current = change !== undefined;
       try {
         if (change) result = await change(controller.signal);
       } catch (cause) {
@@ -104,6 +107,7 @@ export function MemoryScopePanel({
             ? (result as AgentMemoryScope)
             : await (change ? memoryScope.reread : memoryScope.read)(account, repo);
         if (controller.signal.aborted || !mounted.current) return false;
+        changing.current = false;
         setScope(next);
       } catch {
         if (controller.signal.aborted || !mounted.current) return false;
@@ -123,6 +127,9 @@ export function MemoryScopePanel({
     return () => {
       mounted.current = false;
       request.current?.abort();
+      // The server may have made the change all the same.
+      if (changing.current) memoryScope.forget(account, repo);
+      changing.current = false;
     };
   }, [run, account, repo]);
 

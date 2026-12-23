@@ -19,6 +19,7 @@ import {
   setTeamMemberRole,
   transferOwnership,
   type Team,
+  type TeamJoinRequest,
   type TeamMember,
 } from '@/lib/api/teams';
 import { APIError } from '@/lib/utils/errors';
@@ -54,6 +55,16 @@ const owned: Team = {
   role: 'owner',
   revision: 1,
   member_count: 1,
+};
+const bobAsks: TeamJoinRequest = {
+  id: 'atjr_1',
+  user_id: 'bob',
+  display_name: '',
+  email: 'bob@example.com',
+  avatar_data_url: 'data:image/svg+xml,<svg/>',
+  state: 'pending',
+  created_at: '2026-10-15T00:00:00Z',
+  expires_at: '2026-10-16T00:00:00Z',
 };
 const alice: TeamMember = {
   user_id: 'alice',
@@ -188,18 +199,7 @@ describe('TeamsSettingsView', () => {
   });
 
   it('lets the owner approve a request and refreshes the roster', async () => {
-    vi.mocked(listJoinRequests).mockResolvedValueOnce([
-      {
-        id: 'atjr_1',
-        user_id: 'bob',
-        display_name: '',
-        email: 'bob@example.com',
-        avatar_data_url: 'data:image/svg+xml,<svg/>',
-        state: 'pending',
-        created_at: '2026-10-15T00:00:00Z',
-        expires_at: '2026-10-16T00:00:00Z',
-      },
-    ]);
+    vi.mocked(listJoinRequests).mockResolvedValueOnce([bobAsks]);
     vi.mocked(decideJoinRequest).mockResolvedValue({} as never);
     view();
     const requests = await screen.findByRole('region', { name: 'Join requests' });
@@ -209,6 +209,26 @@ describe('TeamsSettingsView', () => {
       expect(decideJoinRequest).toHaveBeenCalledExactlyOnceWith('ateam_1', 'atjr_1', true),
     );
     await waitFor(() => expect(listMembers).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not show an answered request again in a team closed before the answer was sent', async () => {
+    vi.mocked(listJoinRequests).mockResolvedValue([bobAsks]);
+    const decided = deferred<Awaited<ReturnType<typeof decideJoinRequest>>>();
+    vi.mocked(decideJoinRequest).mockReturnValue(decided.promise);
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Platform/ }));
+    vi.mocked(listJoinRequests).mockReturnValue(new Promise(() => undefined));
+    await act(async () => decided.resolve({} as never));
+
+    // The change reads the list again, which opens a sole team.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^Platform/ })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      ),
+    );
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
   });
 
   it('shows a member Leave, not Delete, and explains a refusal', async () => {

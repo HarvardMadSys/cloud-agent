@@ -67,6 +67,43 @@ it('drops the read a change overtook, and gives its readers the newer answer', a
   expect(load.mock.calls[0][0].aborted).toBe(true);
 });
 
+it('gives them the newer answer also where one was kept before', async () => {
+  const answers = heldAnswers();
+  read.keep('alice', 'kept', 'a');
+  const before = read.read('alice', 'a');
+  await vi.waitFor(() => expect(answers).toHaveLength(1));
+  const after = read.reread('alice', 'a');
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  answers[1].resolve('changed');
+  expect(await after).toBe('changed');
+  expect(await before).toBe('changed');
+  expect(answers).toHaveLength(2);
+});
+
+it('shows nothing from before a change once reading what it left has failed', async () => {
+  read.keep('alice', 'before the change', 'a');
+  load.mockRejectedValueOnce(new Error('offline'));
+  await expect(read.reread('alice', 'a')).rejects.toThrow('offline');
+  expect(read.last('alice', 'a')).toBeNull();
+  load.mockResolvedValue('changed');
+  await read.read('alice', 'a');
+  expect(read.last('alice', 'a')).toBe('changed');
+});
+
+it('forgets an answer, and sends again a read that may hold it', async () => {
+  const answers = heldAnswers();
+  read.keep('alice', 'before the change', 'a');
+  const visit = read.read('alice', 'a');
+  await vi.waitFor(() => expect(answers).toHaveLength(1));
+  read.forget('alice', 'a');
+  expect(read.last('alice', 'a')).toBeNull();
+  await vi.waitFor(() => expect(answers).toHaveLength(2));
+  answers[0].resolve('before the change');
+  answers[1].resolve('changed');
+  expect(await visit).toBe('changed');
+  expect(read.last('alice', 'a')).toBe('changed');
+});
+
 it('keeps a save’s answer over a read sent before it', async () => {
   const answers = heldAnswers();
   const before = read.read('alice', 'a');

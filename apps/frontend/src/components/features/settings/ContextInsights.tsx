@@ -68,11 +68,14 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
   const latest = useRef(0);
   /** Whether what is on screen is the last visit's, which this one reads again behind it. */
   const opened = useRef(page !== null);
+  /** That read, until it ends. */
+  const behind = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
     const request = ++latest.current;
     setLoading(!opened.current);
+    behind.current = opened.current ? request : 0;
     opened.current = false;
     // Only the section as it opens is kept for the next visit.
     const read = () => {
@@ -95,6 +98,7 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
       )
       .finally(() => {
         if (request === latest.current) setLoading(false);
+        if (request === behind.current) behind.current = 0;
       });
     return () => controller.abort();
   }, [account, range, sort, filters, attempt]);
@@ -113,6 +117,10 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
   const showMore = async (): Promise<string | undefined> => {
     if (!cursor || loadingMore) return undefined;
     setLoadingMore(true);
+    // The next page follows on from the rows on screen, so a first page still being read behind
+    // them no longer replaces them. The next visit opens with it.
+    if (behind.current) latest.current += 1;
+    behind.current = 0;
     const request = latest.current;
     try {
       const next = await getContextInsights({

@@ -6,7 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { forgetKeptSignIn, listKeptSignIns, type KeptSignIn } from '@/lib/api/subscriptionLogins';
 
+import { deferred } from '@/test/deferred';
 import { KeptSignInsCard } from './KeptSignInsCard';
+import { keptSignIns } from './settingsReads';
+
+vi.mock('@/components/providers/AuthProvider', async (original) => ({
+  ...(await original<object>()),
+  useSignedInAccount: () => 'alice',
+}));
 
 vi.mock('@/lib/api/subscriptionLogins', () => ({
   listKeptSignIns: vi.fn(),
@@ -63,6 +70,21 @@ describe('the sign-ins kept for an owner’s chats, in Settings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be forgotten');
     expect(screen.getByText('Codex · your ChatGPT plan')).toBeInTheDocument();
     expect(forget).toBeEnabled();
+  });
+
+  it('forgets one from the list as it is by then', async () => {
+    keptSignIns.keep('alice', [codex]);
+    const list = deferred<KeptSignIn[]>();
+    const forgotten = deferred();
+    vi.mocked(listKeptSignIns).mockReturnValue(list.promise);
+    vi.mocked(forgetKeptSignIn).mockReturnValue(forgotten.promise);
+    render(<KeptSignInsCard />);
+    fireEvent.click(screen.getByRole('button', { name: 'Forget your ChatGPT sign-in for Codex' }));
+    await act(async () => list.resolve([codex, grok]));
+    await act(async () => forgotten.resolve());
+    expect(screen.queryByText('Codex · your ChatGPT plan')).not.toBeInTheDocument();
+    expect(screen.getByText('Grok Build · your Grok plan')).toBeInTheDocument();
+    expect(keptSignIns.last('alice')).toEqual([grok]);
   });
 
   it('is not there when nothing is kept', async () => {

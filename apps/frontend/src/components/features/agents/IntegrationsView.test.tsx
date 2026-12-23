@@ -700,6 +700,15 @@ describe('IntegrationsView', () => {
       expect(screen.queryByRole('button', { name: 'Manage GitHub' })).not.toBeInTheDocument();
       await act(async () => held.resolve(integrations));
       expect(screen.getByRole('button', { name: 'Manage GitHub' })).toBeInTheDocument();
+      cleanup();
+
+      // Where they cannot be read again either, only Retry is offered.
+      vi.setSystemTime(Date.now() + 9 * 60_000);
+      mockedGetIntegrations.mockRejectedValueOnce(new Error('GitHub did not answer in time.'));
+      render(<IntegrationsView />);
+      await act(async () => undefined);
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Manage GitHub' })).not.toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

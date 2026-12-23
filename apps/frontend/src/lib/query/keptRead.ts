@@ -18,8 +18,13 @@ export interface KeptRead<T, A extends readonly unknown[]> {
   keep: (account: Account, answer: T, ...args: A) => void;
   /** For a view that opens. It joins a read under way, and ends even when the view has gone. */
   read: (account: Account, ...args: A) => Promise<T>;
-  /** After a change: drops a read under way, which may hold what was there before it. */
+  /**
+   * After a change: drops a read under way, which may hold what was there before it. Its readers
+   * get this one's answer. Where this one fails, the answer kept from before is not shown again.
+   */
   reread: (account: Account, ...args: A) => Promise<T>;
+  /** After a change whose view has gone: nothing from before it is shown again. */
+  forget: (account: Account, ...args: A) => void;
   /** Reads ahead of the view, where nothing is kept yet. A failure is left to the view. */
   preload: (account: Account, ...args: A) => Promise<T | null>;
 }
@@ -39,25 +44,38 @@ export function keptRead<T, A extends readonly unknown[] = []>(
 
   /** When the read under way was sent, by key. */
   const sent = new Map<string, number>();
+  /** How many reads have been dropped, by key: a reader of one goes on to the next. */
+  const drops = new Map<string, number>();
+  /** The keys whose answer is from before a change, until the next answer. */
+  const outdated = new Set<string>();
 
-  const last = (account: Account, ...args: A) =>
-    account ? (appQueryClient.getQueryData<T>(keyOf(account, ...args)) ?? null) : null;
+  const last = (account: Account, ...args: A) => {
+    if (!account) return null;
+    const queryKey = keyOf(account, ...args);
+    if (outdated.has(JSON.stringify(queryKey))) return null;
+    return appQueryClient.getQueryData<T>(queryKey) ?? null;
+  };
 
   const drop = (queryKey: QueryKey) => {
+    const id = JSON.stringify(queryKey);
+    drops.set(id, (drops.get(id) ?? 0) + 1);
     void appQueryClient.cancelQueries({ queryKey, exact: true });
   };
 
   const send = async (account: string, args: A): Promise<T> => {
     const queryKey = keyOf(account, ...args);
+    const id = JSON.stringify(queryKey);
+    const before = drops.get(id);
     try {
-      return await appQueryClient.query({
+      const answer = await appQueryClient.query({
         queryKey,
         queryFn: async ({ signal }) => {
-          const id = JSON.stringify(queryKey);
           const at = Date.now();
           sent.set(id, at);
           try {
-            return await load(signal, ...args);
+            const loaded = await load(signal, ...args);
+            if (!signal.aborted) outdated.delete(id);
+            return loaded;
           } finally {
             if (sent.get(id) === at) sent.delete(id);
           }
@@ -66,6 +84,8 @@ export function keptRead<T, A extends readonly unknown[] = []>(
         // Offline, a read fails at once and is not left waiting.
         networkMode: 'always',
       });
+      // A dropped read ends with the answer kept until then, where there is one.
+      return drops.get(id) === before ? answer : await send(account, args);
     } catch (cause) {
       if (!(cause instanceof CancelledError)) throw cause;
       // The session it was sent in has ended, and nothing of it is shown again.
@@ -92,13 +112,26 @@ export function keptRead<T, A extends readonly unknown[] = []>(
     keep: (account, answer, ...args) => {
       if (!account) return;
       const queryKey = keyOf(account, ...args);
+      outdated.delete(JSON.stringify(queryKey));
       appQueryClient.setQueryData<T>(queryKey, answer);
-      drop(queryKey);
+      // Its readers get the answer just kept.
+      void appQueryClient.cancelQueries({ queryKey, exact: true });
     },
     read,
-    reread: (account, ...args) => {
+    reread: async (account, ...args) => {
       if (account) drop(keyOf(account, ...args));
-      return read(account, ...args);
+      try {
+        return await read(account, ...args);
+      } catch (cause) {
+        if (account) outdated.add(JSON.stringify(keyOf(account, ...args)));
+        throw cause;
+      }
+    },
+    forget: (account, ...args) => {
+      if (!account) return;
+      const queryKey = keyOf(account, ...args);
+      outdated.add(JSON.stringify(queryKey));
+      drop(queryKey);
     },
     preload: async (account, ...args) => {
       const kept = last(account, ...args);

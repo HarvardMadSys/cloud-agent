@@ -26,6 +26,7 @@ import {
   type Translator,
 } from '@/lib/i18n/translate';
 import { forgetComposerConfig } from './composer/keptComposerConfig';
+import { forgetAgentConfig } from './lastAgentConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Bone } from '@/components/ui/Bone';
@@ -345,6 +346,7 @@ export function IntegrationsView({
     try {
       const response = await disconnectGitHubAccount();
       forgetComposerConfig();
+      forgetAgentConfig(account);
       if (request === latestLoad.current) {
         setProviders(response.providers);
         setLinksOld(false);
@@ -379,6 +381,7 @@ export function IntegrationsView({
     try {
       await disconnectAgentIntegration(provider, connectionId);
       forgetComposerConfig();
+      forgetAgentConfig(account);
       setConfirming((current) => (current?.id === connectionId ? null : current));
       setNotice({ key: 'integrations.disconnectedNotice', vars: { name: label } });
       await load();
@@ -457,7 +460,7 @@ export function IntegrationsView({
                   ) : undefined
                 }
               >
-                {loading || (linksOld && !error) ? (
+                {linksOld && error ? null : loading || linksOld ? (
                   <Bone
                     className="h-5 w-20"
                     aria-label={t('integrations.loadingProvider', { name: copy.name })}

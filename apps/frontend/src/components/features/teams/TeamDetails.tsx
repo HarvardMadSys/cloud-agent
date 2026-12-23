@@ -118,6 +118,8 @@ export function TeamDetails({
       setError(null);
       try {
         await action();
+        // Also where this team has been closed meanwhile, and nothing here reads it again.
+        teamDetails.forget(account, team.id, manager);
         setConfirming(null);
         if (!ownRoleChanged) setReload((value) => value + 1);
         if (teamChanged || ownRoleChanged) onChanged();
@@ -133,7 +135,7 @@ export function TeamDetails({
         setBusy(false);
       }
     },
-    [busy, onChanged, t],
+    [account, busy, manager, onChanged, t, team.id],
   );
 
   if (loadFailed) {

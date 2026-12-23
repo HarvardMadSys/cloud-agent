@@ -2,7 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { deferred } from '@/test/deferred';
 import { preloadSettings } from './settingsPreload';
-import { memoryScope, ownTeams, sshServers, teamDetails } from './settingsReads';
+import {
+  authOptions,
+  memoryScope,
+  ownAccount,
+  ownTeams,
+  sshServers,
+  teamDetails,
+} from './settingsReads';
 
 type Sent = { path: string; answer: (body: unknown, status?: number) => void };
 /** The requests sent, each held until it is answered. */
@@ -94,6 +101,8 @@ describe('reading the settings pages ahead', () => {
     clearAccountResources();
     await answerAll();
     expect(sent).toHaveLength(3);
+    expect(ownAccount.last('alice')).toBeNull();
+    expect(authOptions.last('alice')).toBeNull();
     preloadSettings('alice');
     await vi.waitFor(() => expect(sent).toHaveLength(6));
   });

@@ -19,6 +19,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { MemoryScopePanel } from './MemoryScopePanel';
+import { memoryScope } from './settingsReads';
 import { deferred } from '@/test/deferred';
 import { held, press } from '@/test/heldRequest';
 
@@ -109,6 +110,21 @@ describe('one scope of durable memories', () => {
     await waitFor(() => expect(screen.getAllByRole('switch')[0]).not.toBeChecked());
     await act(async () => behind.resolve(scope));
     expect(screen.getAllByRole('switch')[0]).not.toBeChecked();
+    // Nor on the next visit.
+    expect(memoryScope.last('alice', 'alice/api')).toMatchObject({ enabled: false });
+  });
+
+  it('shows no memories from before a change that was under way as the page was left', async () => {
+    memoryScope.keep('alice', scope, 'alice/api');
+    vi.mocked(setMemoryEnabled).mockReturnValue(new Promise(() => undefined));
+    const view = render(
+      <LocaleProvider>
+        <MemoryScopePanel account="alice" repo="alice/api" />
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getAllByRole('switch')[0]);
+    view.unmount();
+    expect(memoryScope.last('alice', 'alice/api')).toBeNull();
   });
 
   it('lists memories with who saved them and when they were last used', async () => {

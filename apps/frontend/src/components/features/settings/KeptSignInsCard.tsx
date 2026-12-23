@@ -60,9 +60,9 @@ export function KeptSignInsCard() {
     try {
       await forgetKeptSignIn(runtime);
       outdated.current = true;
-      const left = kept.filter((item) => item.runtime !== runtime);
-      setKept(left);
-      keptSignIns.keep(account, left);
+      const without = (list: KeptSignIn[]) => list.filter((item) => item.runtime !== runtime);
+      setKept((current) => current && without(current));
+      keptSignIns.keep(account, without(keptSignIns.last(account) ?? kept));
       setRefocus(next ? forgetOf(next) : NONE);
     } catch {
       setFailed(true);
