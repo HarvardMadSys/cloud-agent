@@ -71,7 +71,11 @@ def github_skill_location(url: str) -> GitHubSkillLocation:
 def parse_skill_document(content: str) -> SkillContent:
     """Read standard YAML name/description metadata and Markdown instructions."""
     max_bytes = skill_max_bytes()
-    if len(content.encode("utf-8")) > max_bytes:
+    try:
+        size = len(content.encode("utf-8"))
+    except UnicodeEncodeError as exc:
+        raise SkillError("SKILL.md must be UTF-8 text without NUL characters.") from exc
+    if size > max_bytes:
         raise SkillError(f"SKILL.md must be no larger than {skill_size_label(max_bytes)}.")
     if "\x00" in content:
         raise SkillError("SKILL.md must be UTF-8 text without NUL characters.")
