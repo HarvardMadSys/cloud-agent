@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -20,7 +21,7 @@ from cloud_agent.api.mcp_connections_shared import (
     _require_store,
 )
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.authorization import binding_from_selection
+from cloud_agent.mcp.authorization import binding_from_selection, binding_row
 from cloud_agent.mcp.binding_aliases import binding_aliases, default_alias
 from cloud_agent.mcp.models import ConnectionStatus
 from cloud_agent.mcp.registry import resolve_connection
@@ -173,22 +174,13 @@ async def _save_thread_bindings(
             capabilities=tuple(capabilities),
         )
         prepared.append(
-            {
-                "connection_id": int(row["id"]),
-                "alias": binding.alias,
-                "enabled": item.enabled and (binding.enabled or item.use_defaults),
-                "selection_pending": item.use_defaults,
-                "config_revision": binding.config_revision,
-                "authorization_epoch": binding.authorization_epoch,
-                "capability_revision": binding.capability_revision,
-                "policy_revision": binding.policy_revision,
-                "rules": {
-                    name: {"policy": rule.policy.value, "fingerprint": rule.fingerprint}
-                    for name, rule in binding.rules.items()
-                },
-                "resource_rules": {k: v.value for k, v in binding.resource_rules.items()},
-                "prompt_rules": {k: v.value for k, v in binding.prompt_rules.items()},
-            }
+            binding_row(
+                replace(
+                    binding,
+                    enabled=item.enabled and (binding.enabled or item.use_defaults),
+                    selection_pending=item.use_defaults,
+                )
+            )
         )
         aliases.append((item.connection_id, item.alias, default_alias(row)))
     try:
@@ -201,8 +193,8 @@ async def _save_thread_bindings(
                 if int(row["connection_id"]) not in changed_ids
             ]
         assigned = binding_aliases([*reserved, *aliases])[len(reserved) :]
-        for binding_row, alias in zip(prepared, assigned, strict=True):
-            binding_row["alias"] = alias
+        for stored, alias in zip(prepared, assigned, strict=True):
+            stored["alias"] = alias
     except ValueError as exc:
         raise _bad_request(str(exc)) from exc
     await job_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=prepared, merge=merge)
