@@ -576,7 +576,7 @@ decide whether a deployment may turn it on
   Codex's `auth.json` is a link there, which holds only because Codex writes
   that file in place; Grok Build is given its file there with `GROK_AUTH_PATH`;
   Muse Code is pointed there with `XDG_CONFIG_HOME`, and Antigravity with
-  `--gemini-dir`.
+  both `--gemini-dir` and `XDG_CONFIG_HOME`.
   A pinned CLI that moves its login, or renames a new file over the link,
   breaks this boundary: check both on every upgrade.
 - Before the CLI starts, the host runs the CLI's own status command as the

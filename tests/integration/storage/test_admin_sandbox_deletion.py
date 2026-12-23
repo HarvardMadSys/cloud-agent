@@ -544,6 +544,31 @@ async def test_deletion_attempt_ledger_records_sanitized_failure_details(ledger_
     assert attempt.cleanup_outcome == "unconfirmed"
 
 
+async def test_a_failed_attempt_that_runs_again_is_recorded_as_retrying(ledger_db, ledger_store):
+    await seed(ledger_db, ledger_store, "asbx_attempt_retry", state="stopped")
+    assert await request_delete(ledger_store, "asbx_attempt_retry") == "accepted"
+    claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+    assert claim is not None
+    assert await ledger_store.sandbox.fail_admin_sandbox_deletion(
+        **worker_fence(claim),
+        error="The container is retained.",
+        retain_pending=True,
+        attempt_correlation_id=claim["deletion_attempt_correlation_id"],
+        failure_code="sandbox_manager_unavailable",
+        sandbox_manager_status=503,
+        retry_class="transient",
+        cleanup_outcome="unconfirmed",
+    )
+    detail = await ledger_store.admin_sandboxes.detail("asbx_attempt_retry")
+    assert detail is not None and detail.sandbox.deletion_state == "pending"
+    [attempt] = detail.deletion_attempts
+    assert (attempt.outcome, attempt.retry_scheduled) == ("retrying", True)
+    assert attempt.failure_code == "sandbox_manager_unavailable"
+    assert attempt.sandbox_manager_status == 503
+    assert attempt.retry_class == "transient"
+    assert attempt.cleanup_outcome == "unconfirmed"
+
+
 async def test_attempt_ledger_insert_timeout_does_not_rollback_or_strand_claim(
     ledger_db, ledger_store
 ):

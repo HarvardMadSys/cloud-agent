@@ -1380,7 +1380,7 @@ msgstr "异常事件、资源读数和操作性能剖析"
 
 #: ../developer/code-structure.md
 msgid ""
-"`event_payloads`, `secret_redaction`, `storable_text`, `text_tokens`, "
+"`event_payloads`, `secret_redaction`, `storable_text`, `storable_fields`, `text_tokens`, "
 "`native_memories`, `workspace_browser`"
 msgstr ""
 
