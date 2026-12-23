@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 #: The first Claude Code that takes ``--system-prompt-snapshot``; an earlier one exits on it.
 PROMPT_SNAPSHOT_SINCE = (2, 1, 267)
 
-#: The most a request, a tool result and the MCP relay's owner approval may take, in ms.
+#: The most an MCP request and a tool's result may take, in ms.
 _MCP_TIMEOUT_MS = 1_560_000
 
 #: How Claude Code answers a call it stopped rather than ran to an end: an error result on
@@ -247,8 +247,7 @@ class ClaudeCodeRuntime(AgentRuntime):
             # Sent as ``x-api-key``, which the connection's check authenticates with too.
             "ANTHROPIC_API_KEY": TOKEN_PLACEHOLDER if translated else credential,
             "MCP_TOOL_TIMEOUT": str(_MCP_TIMEOUT_MS),
-            # A five-minute idle timer of its own would abandon a call still waiting for the
-            # owner's approval.
+            # A five-minute idle timer of its own would abandon a slow tool that is still running.
             "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT": str(_MCP_TIMEOUT_MS),
             MCP_TOKEN_ENV: mcp_config.credential,
             "ANTHROPIC_MODEL": model,

@@ -1090,8 +1090,8 @@ group bridge.
 
 **Keep the tool relay off the public main API.** The public edge forwards
 `/api/*` to port 8000, where no tool route is mounted, so a leaked MCP credential
-cannot be replayed there. Connection management, OAuth callbacks and approvals
-also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
+cannot be replayed there. Connection management, OAuth callbacks and a
+conversation's server selection also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
 whole prefix at the edge. Point the sandbox MCP tunnel at 8001.
 
 Users add connections through `/v1/agent/mcp`: a remote URL, an imported

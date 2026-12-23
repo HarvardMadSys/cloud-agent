@@ -4,16 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
-from tests.support.mcp_connections import (
-    connect as _connect,
-    permission_binding as _permission_binding,
-)
 
 from cloud_agent.api import mcp_relay
 from cloud_agent.api.deps import get_storage
@@ -151,80 +146,6 @@ async def test_storage_rechecks_residency_for_memory_and_web_search(
         )
 
 
-async def _approved(store, job, attempt, sandbox):
-    connection = await _connect(store, job["user_id"])
-    await store.mcp.replace_mcp_bindings(
-        thread_id=job["thread_id"], bindings=[_permission_binding(connection, "github")]
-    )
-    binding = (await store.mcp.list_mcp_bindings(thread_id=job["thread_id"]))[0]
-    fence = {
-        **_fence(job, attempt, sandbox),
-        "config_revision": connection["config_revision"],
-        "authorization_epoch": connection["authorization_epoch"],
-        "capability_revision": connection["capability_revision"],
-        "policy_revision": binding["policy_revision"],
-    }
-    invocation = await store.mcp.create_mcp_invocation(
-        **fence,
-        thread_id=job["thread_id"],
-        connection_id=connection["id"],
-        capability_name="get_issue",
-        arguments_digest="residency-call",
-        arguments_ciphertext=None,
-        expires_at=datetime.now(UTC) + timedelta(minutes=10),
-    )
-    assert invocation["residency_generation"] == sandbox["residency_generation"]
-    assert (
-        await store.mcp.decide_mcp_invocation(
-            invocation_id=invocation["id"], approve=True, decided_by=job["user_id"]
-        )
-        is not None
-    )
-    return invocation, fence
-
-
-@pytest.mark.parametrize("revocation", ["release", "rotate"])
-async def test_approved_call_cannot_be_claimed_by_a_revoked_residency(
-    credential_db, credential_store, revocation
-):
-    job, attempt, sandbox = await _reserve_shared_chat(credential_store)
-    invocation, fence = await _approved(credential_store, job, attempt, sandbox)
-    await _revoke(credential_db, credential_store, job, attempt, sandbox, revocation)
-    fence.pop("job_id")
-    assert (
-        await credential_store.mcp.claim_mcp_invocation(invocation_id=invocation["id"], **fence)
-        is None
-    )
-    assert (await credential_store.mcp.get_mcp_invocation(invocation_id=invocation["id"]))[
-        "status"
-    ] == "approved"
-
-
-async def test_approval_cannot_cross_residency_generations_or_token_kinds(credential_store):
-    job, attempt, sandbox = await _reserve_shared_chat(credential_store)
-    invocation, fence = await _approved(credential_store, job, attempt, sandbox)
-    lookup = {
-        "connection_id": invocation["connection_id"],
-        "capability_name": invocation["capability_name"],
-        "arguments_digest": invocation["arguments_digest"],
-    }
-    for generation in (None, sandbox["residency_generation"] + 1):
-        other = {**fence, "residency_generation": generation}
-        assert await credential_store.mcp.find_approved_mcp_invocation(**lookup, **other) is None
-        other.pop("job_id")
-        assert (
-            await credential_store.mcp.claim_mcp_invocation(invocation_id=invocation["id"], **other)
-            is None
-        )
-
-    assert await credential_store.mcp.find_approved_mcp_invocation(**lookup, **fence) is not None
-    fence.pop("job_id")
-    assert (
-        await credential_store.mcp.claim_mcp_invocation(invocation_id=invocation["id"], **fence)
-        is not None
-    )
-
-
 async def test_memory_waiting_for_the_membership_lock_observes_revocation(
     credential_db, credential_store
 ):
@@ -279,45 +200,3 @@ async def test_captured_attempt_is_rejected_when_membership_changes_turn(
     assert await credentials.resolve_model_credential(**fence) is None
     fence.pop("residency_generation")
     assert await credentials.resolve_model_credential(**fence) is not None
-
-
-async def test_approval_rechecks_residency_expiry_after_waiting_for_connection(
-    credential_db, credential_store
-):
-    job, attempt, sandbox = await _reserve_shared_chat(credential_store)
-    invocation, fence = await _approved(credential_store, job, attempt, sandbox)
-    fence.pop("job_id")
-    async with credential_db.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_thread_sandbox_memberships "
-            "SET residency_lease_expires_at = clock_timestamp() + INTERVAL '400 milliseconds' "
-            "WHERE thread_id = $1",
-            job["thread_id"],
-        )
-    # Set the short lease before the dispatcher starts, then block its later
-    # connection check, after it has read and locked the live membership.
-    async with credential_db.acquire() as blocker, blocker.transaction():
-        blocker_pid = await blocker.fetchval("SELECT pg_backend_pid()")
-        await blocker.fetchval(
-            "SELECT id FROM agent_mcp_connections WHERE id = $1 FOR UPDATE",
-            invocation["connection_id"],
-        )
-        claiming = asyncio.create_task(
-            credential_store.mcp.claim_mcp_invocation(invocation_id=invocation["id"], **fence)
-        )
-        waiting = False
-        for _ in range(100):
-            waiting = await blocker.fetchval(
-                "SELECT EXISTS (SELECT 1 FROM pg_locks "
-                "WHERE NOT granted AND $1 = ANY(pg_blocking_pids(pid)))",
-                blocker_pid,
-            )
-            if waiting:
-                break
-            await asyncio.sleep(0.01)
-        assert waiting, "the dispatcher did not wait for connection authority"
-        await asyncio.sleep(0.55)
-    assert await asyncio.wait_for(claiming, 2) is None
-    assert (await credential_store.mcp.get_mcp_invocation(invocation_id=invocation["id"]))[
-        "status"
-    ] == "approved"

@@ -1356,7 +1356,7 @@ jobs:
           prune-cache: false
 
       # All but Kilo's cases, which `mcp` runs on VMs of their own.
-      - name: All five CLIs retain MCP through approval, resume and fork
+      - name: All five CLIs retain MCP through resume and fork
         if: matrix.artifact.name == 'sandbox'
         timeout-minutes: 20
         env:
@@ -1425,7 +1425,7 @@ jobs:
           docker image rm "${IMAGE_TAG}" >/dev/null 2>&1 || true
 
   # --- mcp ---
-  # Kilo's three real-CLI cases, one per VM: beside one another they run past
+  # Kilo's two real-CLI cases, one per VM: beside one another they run past
   # the test's 180s turn timeout.
   # Each cell builds the sandbox itself. Everything from the SDK step to the
   # image removal is copied from `artifacts`, where each step is explained;
@@ -1441,7 +1441,7 @@ jobs:
       matrix:
         # With the sandbox cell's selection these partition the parity suite,
         # which the policy test checks.
-        case: [allow, confirm, confirm-normalized-name]
+        case: [plain, normalized-name]
         artifact:
           - name: sandbox
             arch: amd64
@@ -1579,7 +1579,7 @@ jobs:
           enable-cache: true
           prune-cache: false
 
-      - name: Kilo retains MCP through approval, resume and fork (${{ matrix.case }})
+      - name: Kilo retains MCP through resume and fork (${{ matrix.case }})
         timeout-minutes: 20
         env:
           MCP_TEST_SANDBOX_IMAGE: ${{ env.IMAGE_TAG }}

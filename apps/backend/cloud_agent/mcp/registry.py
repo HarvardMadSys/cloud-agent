@@ -48,8 +48,6 @@ logger = get_logger(__name__)
 #: another.
 MCP_CREDENTIAL_DOMAIN = b"hybridinference/mcp-connection/v1"
 
-MCP_INVOCATION_DOMAIN = b"hybridinference/mcp-invocation/v1"
-
 MCP_OAUTH_DOMAIN = b"hybridinference/mcp-oauth/v1"
 
 
@@ -65,11 +63,6 @@ def _credential_cipher(secret: str | None, *, domain: bytes) -> CredentialCipher
 def mcp_cipher(secret: str | None = None) -> CredentialCipher:
     """The cipher MCP connection credentials are stored under; it raises without a deployed key."""
     return _credential_cipher(secret, domain=MCP_CREDENTIAL_DOMAIN)
-
-
-def invocation_cipher(secret: str | None = None) -> CredentialCipher:
-    """The cipher a held call's argument body is protected with."""
-    return _credential_cipher(secret, domain=MCP_INVOCATION_DOMAIN)
 
 
 def oauth_cipher(secret: str | None = None) -> CredentialCipher:

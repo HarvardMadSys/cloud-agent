@@ -478,12 +478,6 @@ class TestHostRendering:
             assert len(items) == host.MAX_CONTENT_BLOCKS + 1
             assert last.startswith(f"2 of {count} ")
 
-    def test_arguments_have_a_stable_digest(self) -> None:
-        """The digest binds an approval to what the owner was shown."""
-        left = host.arguments_digest({"b": 1, "a": 2})
-        right = host.arguments_digest({"a": 2, "b": 1})
-        assert left == right
-
     @pytest.mark.asyncio
     async def test_a_multi_round_trip_call_is_continued(self) -> None:
         """A stateless server asks by returning; the host answers and retries."""

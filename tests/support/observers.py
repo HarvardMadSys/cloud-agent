@@ -29,7 +29,7 @@ def open_streams(slots: StreamSlots, user_id: str) -> int:
 
 
 def subscribers(signal: KeyedSignal | OwnerChangeSignal, key: str) -> int:
-    """How many wait on ``key``: a job's or an invocation's waiters, or an owner's streams."""
+    """How many wait on ``key``: a job's waiters, or an owner's streams."""
     return len(signal._waiting.get(key, ()))
 
 

@@ -725,12 +725,12 @@ async def test_the_lifespan_hands_the_loops_the_provider_not_a_snapshot(
     async with lifespan(relay, background=False):
         await asyncio.sleep(0)
         assert not started, f"the relay listener started {sorted(started)}"
-        # Its own three: settings, the MCP sessions this process holds, and the
-        # channel its held tool calls are decided on. Every other task is None.
+        # Its own two: settings, and the MCP sessions this process holds. Every
+        # other task is None.
         running = {
             name for name in _SHUTDOWN_TASK_ATTRS if getattr(relay.state, name, None) is not None
         }
-        assert running == {"settings_task", "mcp_maintenance_task", "notification_listener_task"}
+        assert running == {"settings_task", "mcp_maintenance_task"}
         assert relay.state.source_control is None
         assert relay.state.compute_commands is None
         compute_builder.assert_not_called()

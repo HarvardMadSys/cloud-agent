@@ -11,7 +11,6 @@ import pytest
 from tests.support.db import db_config
 
 from cloud_agent.schemas.admin_observability import RunFilters
-from cloud_agent.storage.assembly import Storage
 from cloud_agent.storage.repositories.admin.runs import PostgresAdminRunQueries
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -113,32 +112,17 @@ async def _write_what_the_schema_refuses(pool: asyncpg.Pool) -> None:
         raise _Undo
 
 
-_JOB_PAGE = "idx_agent_mcp_invocations_job_page"
-_THREAD_PAGE = "idx_agent_mcp_invocations_thread_page"
 _TOOL_USE = "idx_agent_job_events_tool_use"
-_MCP_HISTORY_TOOL_COUNTS_OWNER = "user-history"
+_TOOL_COUNTS_OWNER = "user-history"
 #: Enough history that reading all of it is the plan to avoid: one turn per
-#: conversation, one a minute, each with its held calls and its events.
+#: conversation, one a minute, each with its events.
 _THREADS = 300
-_CALLS = 20
 _EVENTS = 40
 #: Every fourth event is a tool call.
 _TOOL_CALLS = _EVENTS // 4
 
 
-async def _seed(
-    pool: asyncpg.Pool, store: Storage, *, threads: int, calls: int, events: int
-) -> None:
-    connection = await store.mcp.create_mcp_connection(
-        user_id=_MCP_HISTORY_TOOL_COUNTS_OWNER,
-        label="History",
-        transport="streamable-http",
-        location="remote",
-        url="https://history.example.com/mcp",
-        launch_spec=None,
-        auth_kind="none",
-        auth_config={},
-    )
+async def _seed(pool: asyncpg.Pool, *, threads: int, events: int) -> None:
     async with pool.acquire() as conn:
         await conn.execute(
             """
@@ -149,7 +133,7 @@ async def _seed(
             FROM generate_series(1, $1) g
             """,
             threads,
-            _MCP_HISTORY_TOOL_COUNTS_OWNER,
+            _TOOL_COUNTS_OWNER,
         )
         await conn.execute(
             """
@@ -162,7 +146,7 @@ async def _seed(
             FROM generate_series(1, $1) g
             """,
             threads,
-            _MCP_HISTORY_TOOL_COUNTS_OWNER,
+            _TOOL_COUNTS_OWNER,
         )
         await conn.execute(
             """
@@ -177,25 +161,6 @@ async def _seed(
         )
         await conn.execute(
             """
-            INSERT INTO agent_mcp_invocations
-                (job_id, lease_generation, thread_id, connection_id, capability_name,
-                 capability_kind, arguments_digest, status, config_revision,
-                 authorization_epoch, capability_revision, policy_revision, expires_at)
-            SELECT 'ajob_hist_' || g, 0, 'athr_hist_' || g, $3, 'get_issue',
-                   'tool', 'digest-' || s, 'completed', $4, $5, $6, 1,
-                   NOW() + interval '10 minutes'
-            FROM generate_series(1, $1) g CROSS JOIN generate_series(1, $2) s
-            ORDER BY s, g
-            """,
-            threads,
-            calls,
-            int(connection["id"]),
-            int(connection["config_revision"]),
-            int(connection["authorization_epoch"]),
-            int(connection["capability_revision"]),
-        )
-        await conn.execute(
-            """
             INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type, payload)
             SELECT a.job_id, a.id, s,
                    CASE WHEN s % 4 = 0 THEN 'tool_use' ELSE 'message' END,
@@ -206,7 +171,7 @@ async def _seed(
             """,
             events,
         )
-        for table in ("agent_threads", "agent_jobs", "agent_mcp_invocations", "agent_job_events"):
+        for table in ("agent_threads", "agent_jobs", "agent_job_events"):
             await conn.execute(f"ANALYZE {table}")
 
 
@@ -250,37 +215,9 @@ async def _capturing_pool() -> tuple[asyncpg.Pool, list[Any]]:
 
 
 @pytest.mark.asyncio
-async def test_mcp_history_pages_read_only_their_own_calls(job_pool, job_store):
-    """A job's page and a conversation's page each read their calls and nothing else."""
-    await _seed(job_pool, job_store, threads=_THREADS, calls=_CALLS, events=4)
-    reading, captured = await _capturing_pool()
-    try:
-        mcp = Storage(reading).mcp
-        by_job = await mcp.list_mcp_invocations(
-            user_id=_MCP_HISTORY_TOOL_COUNTS_OWNER, job_id="ajob_hist_7", limit=51
-        )
-        by_thread = await mcp.list_mcp_invocations(
-            user_id=_MCP_HISTORY_TOOL_COUNTS_OWNER, thread_id="athr_hist_9", limit=51
-        )
-    finally:
-        await reading.close()
-    assert len(by_job) == _CALLS and {row["job_id"] for row in by_job} == {"ajob_hist_7"}
-    assert len(by_thread) == _CALLS and {row["thread_id"] for row in by_thread} == {"athr_hist_9"}
-    assert [row["id"] for row in by_job] == sorted((row["id"] for row in by_job), reverse=True)
-
-    (job_page,) = [item for item in captured if "job_id = $2" in item.query]
-    (thread_page,) = [item for item in captured if "thread_id = $2" in item.query]
-    for statement, index in ((job_page, _JOB_PAGE), (thread_page, _THREAD_PAGE)):
-        nodes = await _plan(job_pool, statement)
-        read = _rows_read(nodes, "agent_mcp_invocations")
-        assert read <= _CALLS, f"read {read} calls to page {_CALLS}"
-        assert index in _index_names(nodes), sorted(_index_names(nodes))
-
-
-@pytest.mark.asyncio
-async def test_admin_runs_count_tool_calls_without_reading_other_events(job_pool, job_store):
+async def test_admin_runs_count_tool_calls_without_reading_other_events(job_pool):
     """Each listed turn's tool calls are counted from the partial index alone."""
-    await _seed(job_pool, job_store, threads=_THREADS, calls=1, events=_EVENTS)
+    await _seed(job_pool, threads=_THREADS, events=_EVENTS)
     reading, captured = await _capturing_pool()
     now = datetime.now(UTC)
     try:

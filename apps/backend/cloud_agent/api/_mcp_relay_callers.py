@@ -7,7 +7,7 @@ credential that attempt's owner enabled.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
@@ -36,7 +36,7 @@ logger = get_logger("cloud_agent.api.mcp_relay")
 
 @dataclass
 class Authorized:
-    """The current fenced connection and any dispatch receipts for one request."""
+    """The current fenced connection of one request."""
 
     job_id: str
     user_id: str
@@ -48,11 +48,10 @@ class Authorized:
     snapshot: Any
     #: The decrypted upstream credential, or ``None`` for a connection without one.
     secret: str | None = None
-    #: The attempt and lease every invocation record and fenced write belongs to.
+    #: The attempt and lease the call belongs to.
     attempt_id: int | None = None
     lease_generation: int = 0
     residency_generation: int | None = None
-    dispatches: list[tuple[int, int]] = field(default_factory=list, compare=False)
 
 
 class BindingDisabled(HTTPException):
@@ -287,12 +286,8 @@ async def resolve_live_binding(
     *,
     attempt_id: int | None,
     lease_generation: int,
-    load_snapshot: bool = True,
 ) -> Authorized:
-    """Refresh only the selected connection, then recheck its live authority.
-
-    ``load_snapshot`` is about the connection returned: the one it is compared with needs none.
-    """
+    """Refresh only the selected connection, then recheck its live authority."""
     if attempt_id is None:
         raise typed_error(401, "permission_error", "This MCP session is no longer authorized.")
     captured = {
@@ -300,6 +295,7 @@ async def resolve_live_binding(
         "attempt_id": attempt_id,
         "lease_generation": lease_generation,
     }
+    # Compared with the connection returned, which needs no list of what the server offers.
     previous = await resolve_binding(
         await recheck_fence(captured, store), alias, store, load_snapshot=False
     )
@@ -309,7 +305,6 @@ async def resolve_live_binding(
         alias,
         store,
         refresh_credentials=False,
-        load_snapshot=load_snapshot,
     )
     _require_same_authority(previous, current)
     return current
@@ -363,8 +358,7 @@ async def with_renewed_token(
         lease_generation=authorized.lease_generation,
     )
     _require_same_authority(authorized, current)
-    # The approval this call was dispatched under is settled with its final result.
-    return replace(current, dispatches=authorized.dispatches)
+    return current
 
 
 async def refresh_catalogue_entry(

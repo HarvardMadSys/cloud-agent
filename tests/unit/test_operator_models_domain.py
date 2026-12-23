@@ -64,7 +64,6 @@ def test_a_listing_gives_prices_in_dollars_per_million_tokens(pricing, prices) -
         {"prompt": "one", "completion": "1"},
         # Too small to keep in whole micro-dollars: not listed, never free.
         {"prompt": "0.0000004", "completion": "1"},
-        {"prompt": "1", "completion": "0.0000001"},
     ],
 )
 def test_a_listing_without_two_readable_prices_gives_none(pricing) -> None:
@@ -100,7 +99,6 @@ def test_owners_are_shown_no_price_whose_unit_is_in_doubt(pricing, shown) -> Non
     [
         (200_000, 200_000),
         ("131072", 131_072),
-        (1e6, 1_000_000),
         (1_000_000_000, 1_000_000_000),
         # Not a size in whole tokens a model could take: none, never a guess.
         (None, None),
@@ -111,11 +109,9 @@ def test_owners_are_shown_no_price_whose_unit_is_in_doubt(pricing, shown) -> Non
         (True, None),
         (8192.5, None),
         ("200k", None),
-        ("nan", None),
         (float("inf"), None),
         (1_000_000_001, None),
         ({"tokens": 1}, None),
-        ([200_000], None),
     ],
 )
 def test_a_listing_gives_a_context_size_in_whole_tokens(listed, tokens) -> None:

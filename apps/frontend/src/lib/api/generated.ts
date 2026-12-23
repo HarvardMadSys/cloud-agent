@@ -2407,11 +2407,6 @@ export interface ApiSchemas {
   DecideJoinRequest: {
     approve: boolean;
   };
-  /** Approve or deny one pending call. */
-  DecisionRequest: {
-    always_allow?: boolean;
-    approve: boolean;
-  };
   /** A repository default choice; null selects the platform base. */
   DefaultInput: {
     environment_id?: string | null;
@@ -2984,35 +2979,6 @@ export interface ApiSchemas {
     id: string;
     request_state: 'pending' | 'approved' | 'declined' | 'cancelled' | 'expired' | null;
     status: 'open' | 'claimed' | 'revoked' | 'expired';
-  };
-  /** One call that needed a decision. */
-  InvocationView: {
-    always_allow_status?: string | null;
-    arguments?: Record<string, unknown> | null;
-    arguments_digest: string;
-    attempt_id?: number | null;
-    capability_annotations?: Record<string, unknown>;
-    capability_description?: string | null;
-    capability_kind?: string;
-    capability_name: string;
-    connection_id: number;
-    connection_label?: string | null;
-    created_at?: string | null;
-    decided_at?: string | null;
-    expires_at?: string | null;
-    guidance?: string;
-    id: number;
-    job_id: string;
-    result_summary?: string | null;
-    status: string;
-    thread_id: string;
-    thread_title?: string | null;
-  };
-  /** A page of the owner's waiting calls or scoped history, newest first. */
-  InvocationsResponse: {
-    has_more?: boolean;
-    invocations?: ApiSchemas['InvocationView'][];
-    next_before_id?: number | null;
   };
   /** Admin request for a one-time host enrollment token. */
   IssueHostEnrollTokenRequest: {
