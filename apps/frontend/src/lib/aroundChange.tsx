@@ -1,12 +1,12 @@
 import { Component } from 'react';
 
 interface AroundChangeProps<Seen> {
-  /** The change to look at: when it differs from the last, the two callbacks run. */
-  on: string | number | boolean;
+  /** The change to look at: when it differs from the last, the callbacks run. */
+  on: string | number | boolean | null;
   /** Reads the page as it is drawn, before the change. Null to leave this one out. */
   before: () => Seen | null;
-  /** Runs with the change made, before it is painted. */
-  after: (seen: Seen) => void;
+  /** Runs with the change made, before it is painted. Not needed where `before` does it all. */
+  after?: (seen: Seen) => void;
 }
 
 /**
@@ -23,7 +23,7 @@ export class AroundChange<Seen> extends Component<AroundChangeProps<Seen>> {
   }
 
   componentDidUpdate(_props: AroundChangeProps<Seen>, _state: unknown, seen: Seen | null): void {
-    if (seen !== null) this.props.after(seen);
+    if (seen !== null) this.props.after?.(seen);
   }
 
   render() {
