@@ -4,7 +4,7 @@ import { storedOnClock } from '@/test/storedEvents';
 import { buildTrajectorySteps } from './trajectorySteps';
 import { turnContextFromJobs } from './conversationSteps';
 import { toSessionLog } from './trajectory';
-import { asRecord } from './payload';
+import { asRecord } from '@/lib/record';
 import { projectProtocolEvents } from './trajectoryProtocol';
 
 const event = (id: number, type: string, payload: Record<string, unknown>, attempt_id = 1) =>

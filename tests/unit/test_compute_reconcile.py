@@ -1364,7 +1364,7 @@ async def test_a_creation_keeps_its_progress_through_missed_reads(monkeypatch):
     ]
 
     # The next good answer drops the reason and the clock.
-    await h.reconciler._finish(h.operation, "waiting", "waiting_for_resource", "Booting.")
+    await h.reconciler.steps.finish(h.operation, "waiting", "waiting_for_resource", "Booting.")
     assert public_operation(h.operation)["blocked_reasons"] == []
     assert h.operation["result"]["transient_since"] is None
 

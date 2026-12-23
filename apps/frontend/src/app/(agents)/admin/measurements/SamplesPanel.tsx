@@ -16,13 +16,14 @@ import {
   DATA_TABLE,
   DATA_TD,
   DATA_TH,
+  Notice,
   NUMERIC,
   RemoveIcon,
   SECTION_HEADING,
   Status,
   TABLE_SCROLL,
 } from '../console';
-import { accessDenied, dateTime, ErrorNotice, LoadMore, timeTitle } from '../shared';
+import { accessDenied, dateTime, LoadMore, timeTitle } from '../shared';
 import { RowsSkeleton } from './RowsSkeleton';
 import { SampleBreakdown } from './SampleBreakdown';
 import {
@@ -184,10 +185,10 @@ export function SamplesPanel({
       )}
 
       {error && (
-        <ErrorNotice>
+        <Notice error>
           {error}
           {stale && ' Couldn’t refresh; showing the previous read.'}
-        </ErrorNotice>
+        </Notice>
       )}
 
       {openElsewhere && open && (
@@ -261,7 +262,7 @@ export function SamplesPanel({
                 </table>
               </div>
             )}
-            {moreError && <ErrorNotice>{moreError}</ErrorNotice>}
+            {moreError && <Notice error>{moreError}</Notice>}
             {next && (
               <LoadMore
                 loading={moreLoading}

@@ -16,6 +16,9 @@ class PiMember(MemberLaunch):
     """pi's steps: its wrapper and MCP bridge, npm plugins and system prompt."""
 
     always_uses_mcp_helpers = True
+    # Its fork switches the process itself onto the child, whose session file the source UID
+    # wrote.
+    fork_moves_process = True
 
     @override
     def install_plugins(

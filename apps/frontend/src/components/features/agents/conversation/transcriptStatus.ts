@@ -1,5 +1,6 @@
 import { lifecyclePhaseLabel } from '../adapt/events';
 import { isActiveJobState } from '../conversationJob';
+import { recordedSpan } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
 
 export type LifecycleEvent = Extract<AgentEvent, { kind: 'lifecycle' }>;
@@ -111,12 +112,6 @@ export function setupRun(
   if (phases.some((phase) => READY_PHASES.has(phase))) return { indices, state: 'ready' };
   // Still setting up only while nothing has come after it.
   return live && lastDrawnRow(events, skipped) < end ? { indices, state: 'running' } : null;
-}
-
-function recordedSpan(from?: string | null, to?: string | null): number | undefined {
-  const start = Date.parse(from ?? '');
-  const end = Date.parse(to ?? '');
-  return Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : undefined;
 }
 
 /** How long a sandbox took to be ready, in ms, with its two parts. */

@@ -1,7 +1,7 @@
 'use client';
 
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
-import { memo, useMemo, type ReactNode } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { ThreadTurn } from './ThreadTurn';
@@ -10,7 +10,7 @@ import { messageBlockKey, type ConversationTurnDescription } from './conversatio
 import { isActiveJobState, isSuccessfulState } from '../conversationJob';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
-import { LiveAgentStatus, liveStatusOf } from './LiveAgentStatus';
+import { LiveAgentStatus, liveStatusOf, type LiveStatus } from './LiveAgentStatus';
 import { AssistantMessage, UserMessage } from './MessageBubbles';
 import { ForkIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
@@ -18,12 +18,13 @@ import type { TranscriptPresentation } from './transcriptPresentation';
 import { LifecycleRow, ModelRetryRow, OverlaidAnchors, SandboxSetupRow } from './StatusRows';
 import { filesSentWith } from './SentAttachments';
 import { chatBlocks, chatRows, standardRows } from './steps/chatRows';
-import { drawsLiveCall, liveSpeaker } from './steps/liveSpeaker';
+import { backgroundCaller, drawsLiveCall, liveSpeaker } from './steps/liveSpeaker';
+import { useRowDisclosure } from './steps/rowDisclosure';
 import { ReasoningLine } from './steps/ReasoningLine';
 import { StepRow } from './steps/StepRow';
 import { SubagentStep } from './steps/SubagentStep';
 import type { ChatRow, EventChatRow, InspectEvent, WorkStretchBlock } from './steps/types';
-import { WorkStretch, stretchAnchors } from './steps/WorkStretch';
+import { WorkStretch, stretchAnchors, type LostFocus } from './steps/WorkStretch';
 import { TurnActionRow } from './TurnActionRow';
 import { TurnSection, type TurnParts } from './TurnSection';
 import { NoReplyNotice } from './NoReplyNotice';
@@ -46,17 +47,28 @@ type RenderEvent = (event: AgentEvent, index: number, blockKey: string) => React
 function EventBlock({
   row,
   retrying,
+  lostFocus,
   renderEvent,
 }: {
   row: EventChatRow;
   /** The request it names is still being tried again. */
   retrying: boolean;
+  /** Told the row's anchor when it goes with the focus in it. */
+  lostFocus: LostFocus;
   renderEvent: RenderEvent;
 }) {
   const { event, index, anchors } = row;
   const [blockKey, ...others] = anchors;
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const drawn = box.current;
+    return () => {
+      // Run before the row leaves the page, while it still has the focus.
+      if (drawn?.contains(document.activeElement)) lostFocus.current = blockKey;
+    };
+  }, [lostFocus, blockKey]);
   return (
-    <div className="relative">
+    <div ref={box} className="relative">
       <OverlaidAnchors anchors={others} />
       {event.kind === 'model_retry' ? (
         <ModelRetryRow event={event} blockKey={blockKey} live={retrying} />
@@ -90,6 +102,8 @@ interface EventListProps {
   live?: boolean;
   /** The live turn's job, for the list to say what its agent does now. */
   running?: RunningTurn;
+  /** What it does now, for a subagent's list, which reads nothing out. */
+  now?: LiveStatus | null;
   /** When the turn's newest run started, as its row says. */
   startedAt?: string | null;
   /** The first turn of the owner's first conversation: milestones say what they mean. */
@@ -108,6 +122,7 @@ export function EventList({
   completed = false,
   live = false,
   running,
+  now = null,
   startedAt,
   firstRun = false,
   onInspectEvent,
@@ -120,10 +135,17 @@ export function EventList({
     const options = { jobId, live, completed };
     return chatBlocks(chatRows(events, options), presentation, options);
   }, [events, jobId, live, completed, presentation]);
-  const status = live && running ? liveStatusOf(running.job, running.run) : null;
-  const speaker = live ? liveSpeaker(blocks, status?.tool) : undefined;
-
-  const byRow = speaker?.kind === 'row' && drawsLiveCall(speaker.row, status?.tool);
+  const status = live && running ? liveStatusOf(running.job, running.run) : now;
+  const background = backgroundCaller(blocks, status?.tool);
+  const { open } = useRowDisclosure(background?.key ?? '', presentation === 'detailed');
+  const speaker = live
+    ? liveSpeaker(blocks, status?.tool, open ? undefined : background)
+    : undefined;
+  const lostFocus = useRef<string | null>(null);
+  // After the lines, which take the focus of what folds into them in this same draw or not at all.
+  useLayoutEffect(() => {
+    lostFocus.current = null;
+  });
 
   const drawRow = (row: ChatRow): ReactNode => {
     if (row.kind === 'event') {
@@ -132,6 +154,7 @@ export function EventList({
           key={row.key}
           row={row}
           retrying={live && row.newest === true}
+          lostFocus={lostFocus}
           renderEvent={renderEvent}
         />
       );
@@ -164,7 +187,7 @@ export function EventList({
       return <WordlessStretch key={stretch.key} stretch={stretch} />;
     }
     return (
-      <WorkStretch key={stretch.key} stretch={stretch} completed={completed} status={said}>
+      <WorkStretch key={stretch.key} {...{ stretch, completed, lostFocus }} status={said}>
         {() => standardRows(stretch.rows).map(drawRow)}
       </WorkStretch>
     );
@@ -172,12 +195,12 @@ export function EventList({
   return (
     <>
       {blocks.map((block) => (block.kind === 'row' ? drawRow(block.row) : drawStretch(block)))}
-      {running ? (
+      {live && running ? (
         <LiveAgentStatus
           {...running}
           inline
-          hidden={!live || (speaker !== undefined && !byRow)}
-          byRow={byRow}
+          hidden={speaker?.kind === 'row' && speaker.row.kind === 'event'}
+          elsewhere={speaker !== undefined}
         />
       ) : null}
     </>

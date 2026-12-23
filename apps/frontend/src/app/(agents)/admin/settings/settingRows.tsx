@@ -27,7 +27,6 @@ export const SETTINGS_VIEW =
   'ui-settings-view [&_.ui-input:disabled]:bg-transparent [&_.ui-input:disabled]:px-0';
 
 export const NOTICE = 'my-4 break-words text-sm leading-6';
-export const NOTICE_ERROR = `${NOTICE} text-status-error`;
 export const NOTICE_MUTED = `${NOTICE} text-muted`;
 
 export function ChangedMark({ changed }: { changed: boolean }) {

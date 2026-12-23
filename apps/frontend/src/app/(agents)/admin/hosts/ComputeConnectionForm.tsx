@@ -10,7 +10,8 @@ import {
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { CredentialFields, type CredentialDraft } from './ComputeCredentials';
-import { buttonClass, ErrorNotice, parseFields, primaryClass } from './compute-ui';
+import { buttonClass, parseFields, primaryClass } from './compute-ui';
+import { Notice } from '../console';
 
 export default function ComputeConnectionForm({
   catalog,
@@ -75,7 +76,9 @@ export default function ComputeConnectionForm({
     >
       <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
         <CredentialFields provider={formProvider} value={draft} onChange={setDraft} editing />
-        <ErrorNotice error={error} />
+        <Notice error className="my-3">
+          {error}
+        </Notice>
         <div className="flex flex-wrap gap-2 pt-2">
           <button className={primaryClass} disabled={busy} type="submit">
             {busy ? 'Saving…' : 'Save changes'}

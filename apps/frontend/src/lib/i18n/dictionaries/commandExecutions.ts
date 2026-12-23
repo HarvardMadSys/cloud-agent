@@ -75,7 +75,6 @@ export const commandExecutionsEn = english({
   'executions.empty': 'No commands are recorded for this task yet.',
   'executions.noMatch': 'No commands match the current filters.',
   'executions.loadError': 'Command executions could not be read.',
-  'executions.retry': 'Try again',
   'executions.coverage': 'Covering the newest {covered} of {total} recorded executions.',
   'executions.coverageAll': '{total} recorded executions.',
   'executions.coveragePartial':

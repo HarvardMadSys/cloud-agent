@@ -9,8 +9,8 @@ import { listProfilingRuns } from '@/lib/api/adminMeasurements';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { FINE_PRINT, PAGE_HEAD, PAGE_STACK } from '../console';
-import { AdminRequired, BUTTON, ErrorNotice } from '../shared';
+import { FINE_PRINT, Notice, PAGE_HEAD, PAGE_STACK } from '../console';
+import { AdminRequired, BUTTON } from '../shared';
 import { MeasurementControlPanel } from './MeasurementControlPanel';
 import { keepNewestRun, keptNewestRun } from './newestRun';
 import { SamplesPanel } from './SamplesPanel';
@@ -118,28 +118,28 @@ export default function AdminMeasurementsPage() {
         </div>
         <AdminNavigation current="measurements" />
 
-        <div className={`mt-6 ${PAGE_STACK} [&_[role=alert]]:my-0`}>
+        <div className={`mt-6 ${PAGE_STACK}`}>
           <div className="flex flex-col gap-1">
             <ServerSideLine />
             {!linkError && <WriterLoss onDenied={onDenied} refreshKey={refreshKey} />}
           </div>
 
           {linkError ? (
-            <ErrorNotice>
+            <Notice error>
               {linkError} Nothing was read.{' '}
               <Link className="underline" href={MEASUREMENTS_PATH}>
                 Show all measurements
               </Link>
-            </ErrorNotice>
+            </Notice>
           ) : (
             <>
               {runs.error && (
-                <ErrorNotice>
+                <Notice error>
                   {runs.error}{' '}
                   {runs.stale
                     ? 'Couldn’t refresh the list of runs; showing the previous one.'
                     : 'The list of runs could not be read, so samples are shown from every run.'}
-                </ErrorNotice>
+                </Notice>
               )}
               {!known && <TimingsOutline />}
               {/* Mounted while hidden, the panels read the expected run beside the list. */}

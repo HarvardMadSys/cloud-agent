@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import { setComputeSshKey, type ComputeConnection } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import { primaryClass } from '../hosts/compute-ui';
 import SshKeyFacts from '../hosts/SshKeyFacts';
@@ -114,9 +115,9 @@ export default function SshKeySetting({
           </div>
         )}
         {error && (
-          <p role="alert" className="text-sm text-status-error">
+          <ErrorText role="alert" className="text-sm">
             {error}
-          </p>
+          </ErrorText>
         )}
         {saved && (
           <p role="status" className="text-sm text-secondary">

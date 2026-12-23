@@ -2,8 +2,10 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AgentEvent } from '../types';
+import type { AgentEvent, AgentJob } from '../types';
+import { displayJob } from '@/test/displayJob';
 import { useResizablePane } from '../useResizablePane';
+import type { TranscriptPresentation } from './transcriptPresentation';
 import { buildActivityOverview, type OverviewSubagent } from './activityOverview';
 import { SubagentPane } from './SubagentPane';
 
@@ -41,7 +43,17 @@ const own: AgentEvent[] = [
   },
 ];
 
-function Pane({ agent }: { agent: OverviewSubagent }) {
+function Pane({
+  agent,
+  events = own,
+  job,
+  presentation,
+}: {
+  agent: OverviewSubagent;
+  events?: AgentEvent[];
+  job?: AgentJob;
+  presentation?: TranscriptPresentation;
+}) {
   const pane = useResizablePane({
     storageKey: 'test.subagents.width',
     defaultWidth: 420,
@@ -52,7 +64,9 @@ function Pane({ agent }: { agent: OverviewSubagent }) {
   return (
     <SubagentPane
       pane={pane}
-      records={[{ agent, events: own }]}
+      records={[{ agent, events }]}
+      job={job}
+      presentation={presentation}
       turnNo={1}
       jobId="ajob_1"
       openKey={null}
@@ -109,5 +123,29 @@ describe('SubagentPane', () => {
     rerender(<Pane agent={subagent(replied)} />);
     expect(screen.getByText('No dead code found.')).toBeInTheDocument();
     expect(geometry.top).toBe(100);
+  });
+
+  it('says in Compact what a running subagent does, as far as its records tell', () => {
+    const job = displayJob({ id: 'ajob_1', state: 'running' });
+    const pending = { ...own[0], id: 'toolu_next', resultState: 'waiting', output: undefined };
+    const line = () => screen.getByRole('button', { name: /step|Read/ });
+    const compact = (props: Partial<Parameters<typeof Pane>[0]>) => (
+      <Pane agent={subagent()} job={job} presentation="compact" {...props} />
+    );
+    const { rerender } = render(compact({ events: [...own, pending as ToolUse] }));
+    expect(line()).toHaveTextContent(/^Read app\.ts, after 1 step$/);
+    // Between calls: that it runs, and not what it does.
+    rerender(compact({}));
+    expect(line()).toHaveTextContent(/^Running, after 1 step$/);
+
+    rerender(compact({ agent: subagent(replied) }));
+    expect(line()).toHaveTextContent(/^1 step$/);
+    // The state recorded in a run that is over, or in another turn, is past.
+    rerender(compact({ job: { ...job, state: 'done' } }));
+    expect(line()).toHaveTextContent(/^1 step$/);
+    rerender(compact({ job: { ...job, id: 'ajob_2' } }));
+    expect(line()).toHaveTextContent(/^1 step$/);
+    // One main conversation, one region that reads out: not here.
+    expect(screen.queryByRole('status')).toBeNull();
   });
 });

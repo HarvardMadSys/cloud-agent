@@ -7,6 +7,7 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
   FILE_ACTIVITY_FILTERS,
   FILE_ACTIVITY_SORTS,
@@ -153,27 +154,14 @@ export function FileActivity({
             aria-label={t('files.searchPlaceholder')}
             className="ui-focus-ring h-7 min-w-0 flex-1 basis-[calc(100%-0.5rem)] rounded-md border border-border bg-surface px-2 text-[12px] text-foreground placeholder:text-muted sm:basis-0"
           />
-          <div
-            role="group"
-            aria-label={t('files.sort')}
-            className="flex max-w-full flex-wrap items-center rounded-md border border-border p-0.5"
-          >
-            {FILE_ACTIVITY_SORTS.map((sort) => (
-              <button
-                key={sort}
-                type="button"
-                aria-pressed={query.sort === sort}
-                onClick={() => setQuery((q) => ({ ...q, sort }))}
-                className={`ui-focus-ring whitespace-nowrap rounded px-1.5 py-0.5 text-[12px] ${
-                  query.sort === sort
-                    ? 'bg-surface font-medium text-foreground shadow-subtle'
-                    : 'text-secondary hover:bg-surface-hover'
-                }`}
-              >
-                {t(SORT_LABEL[sort])}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            kind="pressed"
+            size="sm"
+            label={t('files.sort')}
+            items={FILE_ACTIVITY_SORTS.map((sort) => ({ value: sort, label: t(SORT_LABEL[sort]) }))}
+            value={query.sort}
+            onChange={(sort) => setQuery((q) => ({ ...q, sort }))}
+          />
           <span className="sr-only" aria-live="polite">
             {t('files.filtered', { count: count(query.filter), total: count('all') })}
           </span>

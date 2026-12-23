@@ -15,9 +15,9 @@ import type {
 import { DeferredEnvironmentDialog } from './DeferredEnvironmentDialog';
 import { emptyEnvironment } from './emptyEnvironment';
 import { Badge, TeamBadge, TestBadge, variableCount } from './EnvironmentStatus';
-import { ErrorText } from '@/components/ui/ErrorText';
 import { useLoadWhen } from '@/lib/onDemand';
 import { ExitGhost } from '@/lib/exitGhost';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 export interface EnvironmentSelection {
   environment_id: string | null;
@@ -190,16 +190,11 @@ export function EnvironmentPicker({
     );
   }, [globals, env, items, onSummaryChange, t]);
   const errorNotice = error ? (
-    <ErrorText role="alert" className="text-sm">
-      {t('environment.loadFailed')} {error}
-      <button
-        type="button"
-        className="ui-button ui-button-ghost"
-        onClick={() => setReload((v) => v + 1)}
-      >
-        {t('environment.retry')}
-      </button>
-    </ErrorText>
+    <RetryNotice
+      className="text-sm"
+      message={`${t('environment.loadFailed')} ${error}`}
+      onRetry={() => setReload((v) => v + 1)}
+    />
   ) : null;
   if (!scope) return null;
   if (!open) return errorNotice ? <div className="px-3 py-2">{errorNotice}</div> : null;

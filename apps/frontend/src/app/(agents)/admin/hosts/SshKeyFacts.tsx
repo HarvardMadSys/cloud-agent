@@ -3,6 +3,7 @@
 import { useCopy } from '@/components/ui/CopyFeedback';
 import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import type { ComputeConnection, ComputeHostKey } from '@/lib/api/compute';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import { buttonClass } from './compute-ui';
 
@@ -80,9 +81,9 @@ function PublicKey({ name, value }: { name: string; value: string }) {
         </button>
       </div>
       {state === 'failed' && (
-        <p role="alert" className="mt-1 text-xs text-status-error">
+        <ErrorText role="alert" className="mt-1 text-xs">
           Could not copy. Select the key and copy it.
-        </p>
+        </ErrorText>
       )}
     </div>
   );

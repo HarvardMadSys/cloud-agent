@@ -51,34 +51,6 @@ export function LoadMore({
   );
 }
 
-/** Without `onRetry` it shows no button, as a settings form does once it holds what it read. */
-export function RetryAlert({ children, onRetry }: { children: ReactNode; onRetry?: () => void }) {
-  return (
-    <div
-      role="alert"
-      className="mt-6 flex items-center justify-between gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
-    >
-      <span>{children}</span>
-      {onRetry && (
-        <button type="button" onClick={() => onRetry()} className="shrink-0 font-medium underline">
-          Retry
-        </button>
-      )}
-    </div>
-  );
-}
-
-export function ErrorNotice({ children }: { children: ReactNode }) {
-  return (
-    <div
-      role="alert"
-      className="my-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-500/25 dark:bg-red-500/10 dark:text-red-400"
-    >
-      {children}
-    </div>
-  );
-}
-
 const RUN_STATE_STYLES: Record<string, { badge: string; dot: string }> = {
   succeeded: {
     badge:

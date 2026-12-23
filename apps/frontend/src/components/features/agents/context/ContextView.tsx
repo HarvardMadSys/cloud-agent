@@ -9,6 +9,7 @@ import { useLocale } from '@/components/providers';
 import type { AgentJob } from '../types';
 import type { ThreadContextApi } from '@/lib/api/agents';
 import { say, type Message } from '@/lib/i18n/translate';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { CommandExecutions } from './commands/CommandExecutions';
 import { ContextEvents } from './ContextEvents';
 import { ContextOverview } from './ContextOverview';
@@ -138,17 +139,12 @@ function ContextState({
     // A failure with no words of its own says the heading's sentence: say it once.
     const detail = say(t, error);
     return (
-      <div role="alert" className="ui-card p-4 text-sm">
-        <p className="text-foreground">{heading}</p>
-        {detail === heading ? null : <p className="mt-1 text-xs text-secondary">{detail}</p>}
-        <button
-          type="button"
-          onClick={retry}
-          className="ui-button ui-button-secondary mt-3 [@media(pointer:coarse)]:min-h-11"
-        >
-          {t('context.retry')}
-        </button>
-      </div>
+      <RetryNotice
+        className="ui-card p-4 text-sm"
+        message={heading}
+        detail={detail === heading ? undefined : detail}
+        onRetry={retry}
+      />
     );
   }
   if (missing) return <p className="p-4 text-sm text-secondary">{t('context.notFound')}</p>;

@@ -9,6 +9,7 @@ import { getEventContent, type CommandExecutionApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 import { CHIP } from '@/components/features/agents/chipInks';
+import { ErrorText } from '@/components/ui/ErrorText';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { OUTPUT_CLIP, clip, statusTone } from './commandsPresent';
 
@@ -227,9 +228,9 @@ function CommandDetails({
               </button>
             ) : null}
             {failed ? (
-              <p role="alert" className="mt-1 text-[12px] text-status-error">
+              <ErrorText role="alert" className="mt-1 text-[12px]">
                 {t('executions.details.loadFailed')}
-              </p>
+              </ErrorText>
             ) : null}
           </dd>
         </div>

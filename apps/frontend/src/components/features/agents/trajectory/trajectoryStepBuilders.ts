@@ -3,7 +3,8 @@
 
 import { translate } from '@/lib/i18n/translate';
 import { harnessOf } from './harnessInventory';
-import { asRecord, asText, isTruncatedPayload } from './payload';
+import { asText, isTruncatedPayload } from './payload';
+import { asRecord } from '@/lib/record';
 import { preview, toTrajectoryRow, type TrajectoryRow } from './trajectory';
 import { isRuntimeNotification, notificationHasError, rawNotification } from './trajectoryProtocol';
 import type {

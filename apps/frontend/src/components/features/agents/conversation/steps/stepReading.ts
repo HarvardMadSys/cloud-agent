@@ -1,8 +1,9 @@
 // A call as its row says it: what it did in plain words, and how that came out.
 
-import type { Translator } from '@/lib/i18n/translate';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
+import { asRecord } from '@/lib/record';
 import { backgroundTaskId } from '../../adapt/backgroundCommands';
-import { asParsedRecord, asRecord, firstText } from '../../trajectory/payload';
+import { asParsedRecord, firstText } from '../../trajectory/payload';
 import type { ToolUseEvent } from '../../types';
 import { parseToolActivity, recordedDelegationReply, toolKey } from '../toolActivity';
 import { activityTitle } from '../ToolActivityDetails';
@@ -21,9 +22,11 @@ import {
   commandFailure,
   commandLine,
   firstLine,
+  lastLine,
   statedExitCode,
   type CallOutput,
 } from './outputReading';
+import { stepFailed } from './rowOutcome';
 
 export interface StepReading {
   /** What it did: the agent's own description, or words made from the call. */
@@ -287,14 +290,41 @@ function changeResult(
   return reading.write ? `+${added}` : changedLines(added, removed);
 }
 
+const FIRST = {
+  lines: { one: 'step.firstLines.one', other: 'step.firstLines.other' },
+  files: { one: 'step.firstFiles.one', other: 'step.firstFiles.other' },
+  results: { one: 'step.firstResults.one', other: 'step.firstResults.other' },
+} as const;
+
+function firstOf(value: number, noun: keyof typeof FIRST, t: Translator): string {
+  return t(value === 1 ? FIRST[noun].one : FIRST[noun].other, { count: value });
+}
+
+/** Whether Claude Code's Grep or Glob returned only the first of what it found. */
+function stoppedAtLimit(value: number, found: Record<string, unknown>): boolean {
+  const limit = wholeNumber(found.appliedLimit);
+  return found.truncated === true || (limit !== undefined && value >= limit);
+}
+
+/** The result as text, which OpenCode and Kilo end with a note when they cut it. */
+function searchLine(output: CallOutput, t: Translator): string | undefined {
+  const line = firstLine(output);
+  const [found, value] = /^(?:Found (\d+)|No )/.exec(line ?? '') ?? [];
+  if (!found) return undefined;
+  const cut = value && /\bresults are truncated\b/i.test(output.text);
+  return cut ? firstOf(Number(value), 'results', t) : line;
+}
+
 function searchResult(event: ToolUseEvent, output: CallOutput | null, t: Translator) {
-  const { mode, numFiles, numLines } = asRecord(event.structuredOutput);
-  const lines = wholeNumber(numLines);
-  if (mode === 'content' && lines !== undefined) return count(lines, 'lines', t);
-  const files = wholeNumber(numFiles);
-  if (files !== undefined && mode !== 'count') return count(files, 'files', t);
-  const line = output ? firstLine(output) : undefined;
-  return line && /^(?:Found \d|No )/.test(line) ? line : undefined;
+  const found = asRecord(event.structuredOutput);
+  // A page after the first is neither all that was found nor the start of it.
+  if (wholeNumber(found.appliedOffset)) return undefined;
+  const lines = found.mode === 'content' ? wholeNumber(found.numLines) : undefined;
+  const files = found.mode === 'count' ? undefined : wholeNumber(found.numFiles);
+  const value = lines ?? files;
+  if (value === undefined) return output ? searchLine(output, t) : undefined;
+  const noun = lines === undefined ? 'files' : 'lines';
+  return stoppedAtLimit(value, found) ? firstOf(value, noun, t) : count(value, noun, t);
 }
 
 function delegationResult(event: ToolUseEvent, output: CallOutput | null, t: Translator) {
@@ -316,6 +346,18 @@ function readResult(event: ToolUseEvent, output: CallOutput | null, t: Translato
   return lines === undefined ? undefined : count(lines, 'lines', t);
 }
 
+/** The ends the host records for a background command (`BACKGROUND_TASK_END_STATUSES`). */
+const BACKGROUND_ENDS = new Map<string | undefined, TranslationKey>([
+  ['completed', 'step.backgroundFinished'],
+  ['failed', 'step.backgroundFailed'],
+  ['stopped', 'step.backgroundStopped'],
+  ['killed', 'step.backgroundStopped'],
+]);
+
+function backgroundResult({ backgroundEnd }: ToolUseEvent, t: Translator): string {
+  return t(BACKGROUND_ENDS.get(backgroundEnd) ?? 'step.inBackground');
+}
+
 /** How a call whose result was received came out. */
 function receivedResult(
   event: ToolUseEvent,
@@ -325,8 +367,8 @@ function receivedResult(
 ): string | undefined {
   const output = callOutput(event);
   if (shape.kind === 'command') {
-    if (backgroundTaskId(event)) return t('step.inBackground');
-    return output ? commandLine(output) : undefined;
+    if (backgroundTaskId(event)) return backgroundResult(event, t);
+    return output ? commandLine(output, t) : undefined;
   }
   if (shape.kind === 'file' && shape.verb === 'read') return readResult(event, output, t);
   if (shape.kind === 'file' || shape.kind === 'patch') return changeResult(reading, shape, t);
@@ -341,13 +383,13 @@ function receivedResult(
 function failureReason(event: ToolUseEvent, shape: CallShape, t: Translator): string | undefined {
   const output = callOutput(event);
   if (shape.kind !== 'command') return output ? firstLine(output) : undefined;
-  const reason = output ? commandFailure(output) : undefined;
+  const reason = output ? commandFailure(output, t) : undefined;
   if (reason) return reason;
   const code =
     recordedExitCode(event.exitCode, event.output?.join('\n'), event.outputIsError) ??
     (output ? statedExitCode(output) : null);
   if (code !== null) return t('step.exitCode', { code });
-  return output ? commandLine(output) : undefined;
+  return output ? lastLine(output) : undefined;
 }
 
 function resultOf(
@@ -382,7 +424,7 @@ function readCall(event: ToolUseEvent, t: Translator): StepReading {
   return {
     title: oneLine(titleOf(event, shape, t), TITLE_CHARS),
     ...(result ? { result: oneLine(result, RESULT_CHARS) } : {}),
-    failed: callFailed(event),
+    failed: stepFailed(event),
     running: isRunning(event),
     icon,
     summary: toolSummary(event),

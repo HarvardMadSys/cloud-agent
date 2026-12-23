@@ -5,6 +5,7 @@ import { useCopy } from '@/components/ui/CopyFeedback';
 import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import type { Translator } from '@/lib/i18n/translate';
 import { shortId } from '@/lib/shortId';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { adminUserHref } from './adminLinks';
 
 export interface SameName {
@@ -79,9 +80,9 @@ function CopyId({ id, t }: { id: string; t: Translator }) {
         {state === 'copied' ? t('adminAccounts.identity.copiedId') : ''}
       </span>
       {state === 'failed' && (
-        <span role="alert" className="mt-1 block text-status-error">
+        <ErrorText as="span" role="alert" className="mt-1 block">
           {t('adminAccounts.identity.copyFailed')}
-        </span>
+        </ErrorText>
       )}
     </>
   );

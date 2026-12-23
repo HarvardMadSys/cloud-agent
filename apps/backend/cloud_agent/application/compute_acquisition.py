@@ -152,6 +152,7 @@ class ComputeAcquisition:
 
     def __init__(self, reconciler: ComputeReconciler) -> None:
         self.reconciler = reconciler
+        self.steps = reconciler.steps
         self.commands = reconciler.commands
         self.repository = reconciler.repository
         self.host_pool = reconciler.host_pool
@@ -190,7 +191,7 @@ class ComputeAcquisition:
             )
             return
         await self.repository.prepare_bootstrap_binding(
-            node_id=node["id"], host=intent.host, **self.reconciler._fence(operation)
+            node_id=node["id"], host=intent.host, **self.steps.fence(operation)
         )
         blocked_reasons = await self._deploy_host(operation, observed_node, profile, intent)
         if blocked_reasons is None:
@@ -207,10 +208,10 @@ class ComputeAcquisition:
         if not await self._host_answers(operation, intent):
             return
         if not await self.repository.clear_bootstrap_hold(
-            node_id=node["id"], host=intent.host, **self.reconciler._fence(operation)
+            node_id=node["id"], host=intent.host, **self.steps.fence(operation)
         ):
             raise ValueError("bootstrap_binding_changed")
-        await self.reconciler._finish(
+        await self.steps.finish(
             operation,
             "succeeded",
             "ready",
@@ -291,10 +292,8 @@ class ComputeAcquisition:
             await self._wait_for_resource(operation, booting_message(allocation.get("provider_id")))
             return False
         if operation["kind"] == "import":
-            await self.reconciler._checkpoint(
-                operation, "resource_ready", {"external_pending": False}
-            )
-            await self.reconciler._finish(
+            await self.steps.checkpoint(operation, "resource_ready", {"external_pending": False})
+            await self.steps.finish(
                 operation,
                 "succeeded",
                 "observed",
@@ -309,7 +308,7 @@ class ComputeAcquisition:
                     allocation, observation, "incomplete_resource_scope"
                 ),
             )
-        await self.reconciler._checkpoint(operation, "resource_ready", {"external_pending": False})
+        await self.steps.checkpoint(operation, "resource_ready", {"external_pending": False})
         _require_one_node(allocation, observation)
         return True
 
@@ -317,7 +316,7 @@ class ComputeAcquisition:
         self, operation: dict[str, Any], allocation: dict[str, Any], provider: ComputeProvider
     ) -> tuple[dict[str, Any], ResourceObservation] | None:
         """Read the ready resource again; return its stored allocation and this observation."""
-        allocation = await self.reconciler._allocation(allocation["id"])
+        allocation = await self.steps.allocation(allocation["id"])
         # Read again immediately before the Host binding, and store that snapshot so the
         # repository can guard the commit against it under its compute-entry lock.
         latest = await provider.inspect(self.reconciler._ref(allocation))
@@ -334,7 +333,7 @@ class ComputeAcquisition:
             )
             return None
         _require_one_node(allocation, latest)
-        allocation = await self.reconciler._allocation(allocation["id"])
+        allocation = await self.steps.allocation(allocation["id"])
         if (
             not allocation.get("scope_complete")
             or allocation.get("observed_state") not in {"ready", "active", "running"}
@@ -372,7 +371,7 @@ class ComputeAcquisition:
 
     async def _wait_for_resource(self, operation: dict[str, Any], message: str) -> None:
         """Read the provider again in 30 seconds."""
-        await self.reconciler._wait(
+        await self.steps.wait(
             operation, "waiting_for_resource", message, result={"external_pending": True}
         )
 
@@ -387,7 +386,7 @@ class ComputeAcquisition:
         host = await self.host_pool.get_host(host=intent.host)
         if operation.get("result", {}).get("deployed"):
             return None
-        await self.reconciler._checkpoint(operation, "deploying")
+        await self.steps.checkpoint(operation, "deploying")
         enrollment: SecretStr | None = None
         if host is None or not host.get("enrolled"):
             token, _ = await HostCommands(self.host_pool).enroll_token(
@@ -399,14 +398,14 @@ class ComputeAcquisition:
         deployed = await self.bootstrap.deploy(node, profile, intent, enrollment)
         if not deployed.ready:
             return deployed.blocked_reasons
-        await self.reconciler._checkpoint(operation, "verifying_host", {"deployed": True})
+        await self.steps.checkpoint(operation, "verifying_host", {"deployed": True})
         return None
 
     async def _host_answers(self, operation: dict[str, Any], intent: BootstrapIntent) -> bool:
         """Whether the Host is online and its sandbox manager answers; False while waiting for it."""
         host = await self.host_pool.get_host(host=intent.host)
         if host is None or host.get("status") != "online" or not host.get("enrolled"):
-            await self.reconciler._wait(
+            await self.steps.wait(
                 operation,
                 "waiting_for_heartbeat",
                 "Waiting for the deployed Host to register and heartbeat.",
@@ -433,7 +432,7 @@ class ComputeAcquisition:
         provider = self.commands.registry.get(allocation["provider_id"]).provider
         if not provider.capabilities().can_advance:
             return
-        await self.reconciler._checkpoint(operation, "advancing", {"external_pending": True})
+        await self.steps.checkpoint(operation, "advancing", {"external_pending": True})
 
         async def registration() -> NodeRegistration:
             return await self.open_registration(operation, allocation)
@@ -448,7 +447,7 @@ class ComputeAcquisition:
         except ProviderError as exc:
             if exc.code == "result_unknown":
                 # The request may still commit: the next polls must find it, not repeat it.
-                await self.reconciler._checkpoint(
+                await self.steps.checkpoint(
                     operation,
                     "advancing",
                     {"advance_unconfirmed_at": datetime.now(UTC).isoformat()},
@@ -470,7 +469,7 @@ class ComputeAcquisition:
             allocation_id=allocation["id"],
             token_hash=hash_secret(token),
             ttl_seconds=_REGISTRATION_TTL_SECONDS,
-            **self.reconciler._fence(operation),
+            **self.steps.fence(operation),
         )
         return NodeRegistration(url=url, token=SecretStr(token))
 
@@ -508,7 +507,7 @@ class ComputeAcquisition:
                 and await self.repository.reopen_node_registration(
                     allocation_id=allocation["id"],
                     ttl_seconds=_REGISTRATION_TTL_SECONDS,
-                    **self.reconciler._fence(operation),
+                    **self.steps.fence(operation),
                 )
             ):
                 registration = {**(registration or {}), "expired": False}
@@ -521,7 +520,7 @@ class ComputeAcquisition:
                     "two more hours, then restart the node; or release the server.",
                 )
             if not registration.get("registered_at"):
-                await self.reconciler._wait(
+                await self.steps.wait(
                     operation,
                     "waiting_for_registration",
                     "Waiting for the node to register its SSH host keys.",
@@ -531,7 +530,7 @@ class ComputeAcquisition:
                 return None
             pinned = _preferred_host_key(registration["host_keys"])
             await self.repository.record_host_key(
-                node_id=node["id"], host_key=pinned, **self.reconciler._fence(operation)
+                node_id=node["id"], host_key=pinned, **self.steps.fence(operation)
             )
         return observed.model_copy(
             update={"connection": connection.model_copy(update={"host_key": pinned})}
@@ -557,7 +556,7 @@ class ComputeAcquisition:
         if observation.state not in {"pending", "unknown"}:
             return False
         node_type = chosen_node_type(observation.ref.config)
-        await self.reconciler._wait(
+        await self.steps.wait(
             operation,
             "awaiting_placement",
             f"Waiting for CloudLab to place a {node_type} node."
@@ -577,9 +576,7 @@ class ComputeAcquisition:
         rejected meanwhile is sent again.
         """
         provider = self.commands.registry.get(allocation["provider_id"]).provider
-        await self.reconciler._checkpoint(
-            operation, "releasing_unplaced", {"external_pending": True}
-        )
+        await self.steps.checkpoint(operation, "releasing_unplaced", {"external_pending": True})
         try:
             receipt = await provider.release(ref, self.reconciler._intent(operation, allocation))
         except ProviderError as exc:
@@ -609,7 +606,7 @@ class ComputeAcquisition:
         unplaced = unplaced_types(operation, now)
         if node_type is not None:
             unplaced.append({"node_type": node_type, "at": now.isoformat()})
-        await self.reconciler._checkpoint(
+        await self.steps.checkpoint(
             operation,
             "pending",
             {"external_pending": False, "unplaced_node_types": unplaced},
@@ -621,7 +618,7 @@ class ComputeAcquisition:
             for candidate in (allocation.get("configuration") or {}).get("node_types") or []
             if candidate not in skipped
         ]
-        await self.reconciler._wait(
+        await self.steps.wait(
             operation,
             "pending",
             f"CloudLab could not place a {node_type or 'preferred'} node now: other projects "
@@ -641,8 +638,8 @@ class ComputeAcquisition:
         if not provider.capabilities().can_release:
             return
         # The caller's copy predates the identity this acquisition just saved.
-        allocation = await self.reconciler._allocation(allocation["id"])
-        await self.reconciler._checkpoint(operation, "releasing_failed", {"external_pending": True})
+        allocation = await self.steps.allocation(allocation["id"])
+        await self.steps.checkpoint(operation, "releasing_failed", {"external_pending": True})
         receipt = await provider.release(
             self.reconciler._ref(allocation), self.reconciler._intent(operation, allocation)
         )
@@ -656,7 +653,7 @@ class ComputeAcquisition:
                 "Waiting for the provider to remove the failed resource",
                 retryable=True,
             )
-        await self.reconciler._checkpoint(
+        await self.steps.checkpoint(
             operation, "failed_resource_released", {"external_pending": False}
         )
 
@@ -667,7 +664,7 @@ class ComputeAcquisition:
         cancel the acquisition as if it never reached the provider.
         """
         count = int((operation.get("result") or {}).get("unresolved_creates") or 0) + 1
-        await self.reconciler._checkpoint(
+        await self.steps.checkpoint(
             operation,
             "acquiring",
             {
@@ -680,7 +677,7 @@ class ComputeAcquisition:
     async def _create_refused(self, operation: dict[str, Any]) -> None:
         """Reset the step after a definite refusal, taking back its create's count."""
         count = int((operation.get("result") or {}).get("unresolved_creates") or 0) - 1
-        await self.reconciler._checkpoint(
+        await self.steps.checkpoint(
             operation,
             "pending",
             {"external_pending": count > 0, **({"unresolved_creates": count} if count > 0 else {})},
@@ -699,7 +696,7 @@ class ComputeAcquisition:
             and receipt.resource is None
             and provider.capabilities().recovers_unanswered_create
         ):
-            await self.reconciler._checkpoint(operation, "acquiring", {"external_pending": True})
+            await self.steps.checkpoint(operation, "acquiring", {"external_pending": True})
             raise _create_unconfirmed(receipt.diagnostics)
         return receipt
 
@@ -730,7 +727,7 @@ class ComputeAcquisition:
                     update={"registration": await self.open_registration(operation, allocation)}
                 )
             await self.repository.assert_autoscale_acquire_connections_verified(
-                allocation_id=allocation["id"], **self.reconciler._fence(operation)
+                allocation_id=allocation["id"], **self.steps.fence(operation)
             )
         except (ProviderError, ComputeSecretError, ValueError) as exc:
             if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
@@ -741,9 +738,7 @@ class ComputeAcquisition:
         if request.skip_node_types and not operation["result"].get("unresolved_names_vary"):
             # Its name may be suffixed, so CloudLab would not refuse a second one: such a
             # create is never sent again automatically.
-            await self.reconciler._checkpoint(
-                operation, "acquiring", {"unresolved_names_vary": True}
-            )
+            await self.steps.checkpoint(operation, "acquiring", {"unresolved_names_vary": True})
         try:
             return await provider.acquire(request, self.reconciler._intent(operation, allocation))
         except (ProviderError, ComputeSecretError) as exc:
@@ -760,7 +755,7 @@ class ComputeAcquisition:
     ) -> ResourceObservation | None:
         """Checkpoint the identity a receipt names, then return what the provider shows of it."""
         if receipt.resource is not None:
-            await self.reconciler._checkpoint(
+            await self.steps.checkpoint(
                 operation,
                 "resource_identified",
                 {

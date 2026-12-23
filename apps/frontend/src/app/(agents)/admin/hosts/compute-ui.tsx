@@ -9,6 +9,7 @@ import type {
   ComputeOperation,
 } from '@/lib/api/compute';
 import { Select } from '@/components/ui/Select';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import { BackArrow, FINE_PRINT, SECTION_HEADING, Status, type StatusTone } from '../console';
 import { SETTING_LABEL, SETTING_ROW } from '../settings/settingRows';
@@ -48,14 +49,6 @@ export const CHECK_ROW = `${FORM_ROW} flex items-start gap-3 text-sm leading-6 t
 /** A link inside a sentence. */
 export const TEXT_LINK =
   'ui-focus-ring rounded text-accent underline underline-offset-2 hover:text-accent-hover';
-
-/**
- * A switch between a panel's views: underlined, as the admin pages' view tabs
- * are, and marked by `aria-pressed` because each is a button.
- */
-export const PRESSED_TABS = 'flex flex-wrap gap-x-5 border-b border-border';
-export const PRESSED_TAB =
-  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-pressed:border-accent aria-pressed:font-medium aria-pressed:text-foreground';
 
 /**
  * One section of a panel or a form: a heading with its actions at the far
@@ -187,14 +180,6 @@ export function Reasons({ reasons }: { reasons: BlockedReason[] }) {
       ))}
     </ul>
   );
-}
-
-export function ErrorNotice({ error }: { error: string | null }) {
-  return error ? (
-    <p role="alert" className="my-3 break-words text-sm leading-6 text-status-error">
-      {error}
-    </p>
-  ) : null;
 }
 
 /**
@@ -338,13 +323,14 @@ export function ProviderFields({
                     </span>
                   )}
                   {errors[field.key] && (
-                    <span
+                    <ErrorText
+                      as="span"
                       id={`${id}-${field.key}-error`}
                       role="alert"
-                      className="block text-xs leading-5 text-status-error"
+                      className="block text-xs leading-5"
                     >
                       {errors[field.key]}
-                    </span>
+                    </ErrorText>
                   )}
                 </>
               )

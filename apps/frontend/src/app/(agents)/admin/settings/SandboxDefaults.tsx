@@ -7,6 +7,7 @@ import { useRef, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import type { HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import {
@@ -451,9 +452,9 @@ function AmountEditor({
         )}
       </div>
       {error ? (
-        <p id={`${id}-error`} role="alert" className="mt-2 text-xs leading-5 text-status-error">
+        <ErrorText id={`${id}-error`} role="alert" className="mt-2 text-xs leading-5">
           {error}
-        </p>
+        </ErrorText>
       ) : (
         <p
           id={`${id}-note`}

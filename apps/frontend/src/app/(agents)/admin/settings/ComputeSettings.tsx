@@ -16,9 +16,8 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import CloudLabAutoscaling from '../hosts/CloudLabAutoscaling';
 import ComputeSetup from '../hosts/ComputeSetup';
 import SavedConnections from '../hosts/SavedConnections';
-import { ErrorNotice } from '../hosts/compute-ui';
 import { accessDenied } from '../shared';
-import { FINE_PRINT, SECTION_HEADING } from '../console';
+import { FINE_PRINT, Notice, SECTION_HEADING } from '../console';
 import ChameleonSettings from './ChameleonSettings';
 import CloudLabSettings from './CloudLabSettings';
 import { SETTING_GROUP } from './settingRows';
@@ -137,7 +136,9 @@ export default function ComputeSettings({
     <>
       {visited && (
         <>
-          <ErrorNotice error={error} />
+          <Notice error className="my-3">
+            {error}
+          </Notice>
           <Section
             id={SSH_KEY_SECTION}
             title="SSH key"

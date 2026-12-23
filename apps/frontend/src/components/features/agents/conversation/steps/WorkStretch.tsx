@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useId, type ReactNode } from 'react';
+import { memo, useId, useLayoutEffect, useRef, type MutableRefObject, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
 import { CrossfadeLabel, useHeldState } from '@/components/ui/CrossfadeLabel';
@@ -13,12 +13,17 @@ import { useRowDisclosure, type RowDisclosure } from './rowDisclosure';
 import { readStep } from './stepReading';
 import type { ChatRow, WorkStretchBlock } from './types';
 
+/** The anchor of a row that left the page in this draw with the focus in it. */
+export type LostFocus = MutableRefObject<string | null>;
+
 export interface WorkStretchProps {
   stretch: WorkStretchBlock;
   /** The turn ended as it should, so its failed calls were recovered from. */
   completed: boolean;
   /** What the running agent does now, while the stretch is the live turn's last block. */
   status?: LiveStatus | null;
+  /** Of a row that folded into the stretch, for its toggle to take the focus. */
+  lostFocus?: LostFocus;
   /** The stretch's rows as Standard draws them. Called only while it is open. */
   children: () => ReactNode;
 }
@@ -61,7 +66,10 @@ export function stretchAnchors({ rows }: WorkStretchBlock): string[] {
   ]);
 }
 
-/** What the agent does now, and after how many steps. The clock and the region are beside it. */
+/**
+ * What the agent does now, and after how many steps. The clock is beside it, and `LiveAgentStatus`
+ * reads the words out: nothing announces a button's content.
+ */
 function LiveLine({ words, done }: { words: string; done: number }) {
   const t = useT();
   // Left unfilled, the placeholder marks where the words that change in place go.
@@ -96,6 +104,9 @@ interface StretchLineProps {
   completed: boolean;
   status: LiveStatus | null;
   disclosure: RowDisclosure;
+  /** It has rows to open to: Standard's, which leave reasoning out. */
+  openable: boolean;
+  lostFocus?: LostFocus;
   /** The rows, while open. */
   body: ReactNode;
 }
@@ -108,11 +119,19 @@ function StretchLineView({
   done,
   completed,
   status,
-  disclosure: { open, setOpen, arrive },
+  disclosure: { open: chosen, setOpen, arrive },
+  openable,
+  lostFocus,
   body,
 }: StretchLineProps) {
   const t = useT();
   const bodyId = useId();
+  const open = openable && chosen;
+  const toggle = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const lost = lostFocus?.current;
+    if (lost && anchors.includes(lost)) toggle.current?.focus({ preventScroll: true });
+  }, [lostFocus, anchors]);
   // As `LiveAgentStatus` does: said long enough to read, and over at once when the run is.
   const doing = status ? [stretchKey, ...status.activity].join(':') : '';
   const live = useHeldState(status && { ...status, doing, done }, doing, !status);
@@ -144,8 +163,9 @@ function StretchLineView({
             className="pointer-events-none absolute inset-0"
           />
         ))}
-        {anchors.length ? (
+        {openable ? (
           <button
+            ref={toggle}
             type="button"
             aria-expanded={open}
             aria-controls={bodyId}
@@ -165,16 +185,6 @@ function StretchLineView({
               ·
             </span>
             <ActivityTimer key={live.doing} startedAt={live.startedAt} />
-            {/* Beside the toggle: a button's content is its name, which nothing announces. */}
-            <span
-              role="status"
-              aria-label={t('liveStatus.region')}
-              aria-live="polite"
-              aria-atomic="true"
-              className="sr-only"
-            >
-              {words}
-            </span>
           </>
         ) : null}
       </div>
@@ -212,6 +222,7 @@ const StretchLine = memo(
     previous.done === next.done &&
     previous.completed === next.completed &&
     previous.disclosure === next.disclosure &&
+    previous.openable === next.openable &&
     previous.anchors.length === next.anchors.length &&
     previous.anchors.every((anchor, index) => anchor === next.anchors[index]) &&
     sameStatus(previous.status, next.status) &&
@@ -219,8 +230,15 @@ const StretchLine = memo(
 );
 
 /** A stretch of work as Compact's one line, which opens to its rows. */
-export function WorkStretch({ stretch, completed, status = null, children }: WorkStretchProps) {
+export function WorkStretch({
+  stretch,
+  completed,
+  status = null,
+  lostFocus,
+  children,
+}: WorkStretchProps) {
   const disclosure = useRowDisclosure(`stretch:${stretch.key}`, false);
+  const openable = stretch.rows.some((row) => row.kind !== 'reasoning');
   return (
     <StretchLine
       stretchKey={stretch.key}
@@ -231,7 +249,9 @@ export function WorkStretch({ stretch, completed, status = null, children }: Wor
       completed={completed}
       status={status}
       disclosure={disclosure}
-      body={disclosure.open ? children() : null}
+      openable={openable}
+      lostFocus={lostFocus}
+      body={openable && disclosure.open ? children() : null}
     />
   );
 }

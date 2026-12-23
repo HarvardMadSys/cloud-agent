@@ -38,6 +38,7 @@ import re
 from pathlib import Path
 
 import yaml
+from scripts import render_environment_settings
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTROL_PLANE_COMPOSE = REPO_ROOT / "deploy" / "control-plane" / "docker-compose.yml"
@@ -304,3 +305,12 @@ def test_a_host_env_writer_still_counts_its_own_reads() -> None:
         "AGENT_CONTROL_PLANE_SSH_HOST",
         "AGENT_COMPUTE_REGISTRATION_URL",
     }
+
+
+def test_the_host_settings_table_matches_the_registry() -> None:
+    """ENVIRONMENT.md's host settings table is rendered from the registry, not kept by hand."""
+    inventory = INVENTORY.read_text(encoding="utf-8")
+    assert render_environment_settings.rendered(inventory) == inventory, (
+        f"the host settings table in {INVENTORY.name} is out of date; run "
+        "`uv run python scripts/render_environment_settings.py`"
+    )

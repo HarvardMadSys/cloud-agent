@@ -5,9 +5,19 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import toast from 'react-hot-toast';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  anchorCount,
+  stepResult,
+  stepRow,
+  stepTitles,
+  stepToggle,
+  workLine,
+} from '@/test/chatSteps';
 import { EventList, EventRow, HistoryTurn } from './ChatMessages';
+import { RowDisclosureProvider } from './steps/rowDisclosure';
 import { ThreadTurn } from './ThreadTurn';
-import type { AgentEvent, AgentThreadMessage, GoalTurn } from '../types';
+import type { AgentEvent, AgentThreadMessage, GoalTurn, ToolUseEvent } from '../types';
+import type { TranscriptPresentation } from './transcriptPresentation';
 
 const ROUND: AgentThreadMessage = {
   id: 1,
@@ -21,6 +31,10 @@ function round(goalTurn: GoalTurn) {
 }
 
 afterEach(cleanup);
+
+function expectBefore(first: Element, second: Element) {
+  expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+}
 
 describe('per-message actions', () => {
   it.each([
@@ -169,887 +183,242 @@ describe('a message sent into a running turn', () => {
   });
 });
 
-describe('grouped tool calls', () => {
+describe('what the agent did, at each level', () => {
   const jobId = 'ajob_1';
-  it('merges alternating reasoning and tool batches into one inspectable activity', () => {
-    const events: AgentEvent[] = [
-      { kind: 'thinking', text: 'Inspect the project.', attemptNo: 1, sourceEventId: 1 },
-      {
-        kind: 'tool_use',
-        tool: 'Bash',
-        detail: 'pwd',
-        input: { command: 'pwd' },
-        output: ['/workspace'],
-        attemptNo: 1,
-        sourceEventId: 2,
-      },
-      {
-        kind: 'tool_use',
-        tool: 'Read',
-        detail: 'README.md',
-        input: { file_path: 'README.md' },
-        output: ['Project overview'],
-        attemptNo: 1,
-        sourceEventId: 3,
-      },
-      { kind: 'thinking', text: 'Find the relevant files.', attemptNo: 1, sourceEventId: 4 },
-      {
-        kind: 'tool_use',
-        tool: 'Glob',
-        detail: 'src/**/*.ts',
-        input: { pattern: 'src/**/*.ts' },
-        output: ['src/router.ts'],
-        attemptNo: 1,
-        sourceEventId: 5,
-      },
-      { kind: 'thinking', text: 'Check the implementation.', attemptNo: 1, sourceEventId: 6 },
-      {
-        kind: 'tool_use',
-        tool: 'Read',
-        detail: 'src/router.ts',
-        input: { file_path: 'src/router.ts', offset: 20 },
-        output: ['Router implementation'],
-        attemptNo: 1,
-        sourceEventId: 7,
-      },
-      {
-        kind: 'tool_use',
-        tool: 'Bash',
-        detail: 'npm test',
-        input: { command: 'npm test', timeout: 0 },
-        output: ['All tests passed'],
-        attemptNo: 1,
-        sourceEventId: 8,
-      },
-      { kind: 'thinking', text: 'Prepare the response.', attemptNo: 1, sourceEventId: 9 },
-    ];
-    render(<EventList events={events} jobId={jobId} />);
-
-    const reasoning = screen.getByLabelText('Agent reasoning') as HTMLDetailsElement;
-    expect(reasoning.tagName).toBe('DETAILS');
-    expect(reasoning).not.toHaveAttribute('open');
-    const calls = screen.getByRole('list', { name: 'Tool calls' });
-    // The run folds all but its latest two calls; opened, it shows every one.
-    fireEvent.click(within(calls).getByRole('button', { name: '+3 more' }));
-    const chips = within(calls).getAllByRole('listitem').slice(0, -1);
-    expect(chips.map((chip) => chip.title)).toEqual([
-      'Bash: pwd · Result received',
-      'Read: README.md · Result received',
-      'Glob: src/**/*.ts · Result received',
-      'Read: src/router.ts · Result received',
-      'Bash: npm test · Result received',
-    ]);
-    for (const chip of chips) {
-      // A chip names its tool, then what the call ran on.
-      const [tool, subject] = chip.title.split(' · ')[0].split(': ');
-      expect(within(chip).getByText(tool)).toBeVisible();
-      expect(within(chip).getByText(subject)).toBeVisible();
-    }
-    expect(chips.map((chip) => chip.getAttribute('data-block-key'))).toEqual(
-      [2, 3, 5, 7, 8].map((id) => `ajob_1:e${id}`),
-    );
-    for (const event of events) {
-      expect(
-        document.querySelectorAll(`[data-block-key="ajob_1:e${event.sourceEventId}"]`),
-      ).toHaveLength(1);
-      if (event.kind === 'thinking') {
-        expect(within(reasoning).getByText(event.text)).not.toBeVisible();
-      }
-      if (event.kind === 'tool_use')
-        expect(screen.queryAllByText(event.output![0]).filter((n) => !n.closest('li'))).toEqual([]);
-    }
-    reasoning.open = true;
-    for (const event of events) {
-      if (event.kind === 'thinking') expect(within(reasoning).getByText(event.text)).toBeVisible();
-    }
-    fireEvent.click(screen.getByRole('button', { name: 'Show tool calls' }));
-    const hide = screen.getByRole('button', { name: 'Hide tool calls' });
-    const details = document.getElementById(hide.getAttribute('aria-controls')!)!;
-    expect(
-      within(details)
-        .getAllByText(/· Call \d$/)
-        .map((heading) => heading.textContent),
-    ).toEqual([
-      'Bash · Call 1',
-      'Read · Call 2',
-      'Glob · Call 3',
-      'Read · Call 4',
-      'Bash · Call 5',
-    ]);
-    const inputs = Array.from(details.querySelectorAll('pre'), (pre) => pre.textContent);
-    expect(inputs).toContain('pwd');
-    expect(inputs).toContain('npm test');
-    expect(details).toHaveTextContent('Read · Call 2(README.md)');
-    expect(details).toHaveTextContent('Read · Call 4(src/router.ts)from line 20');
-    expect(details).toHaveTextContent('"pattern": "src/**/*.ts"');
-    expect(details).not.toHaveTextContent('"command"');
-    expect(details).not.toHaveTextContent('"file_path"');
-    for (const event of events) {
-      if (event.kind === 'tool_use')
-        expect(within(details).getByText(event.output![0])).toBeVisible();
-    }
-    expect(details.querySelectorAll('[data-block-key]')).toHaveLength(0);
+  const thought = (sourceEventId: number, text: string): AgentEvent => ({
+    kind: 'thinking',
+    text,
+    attemptNo: 1,
+    sourceEventId,
   });
-
-  it('folds all merged completed events in Compact and expands their calls in Detailed', () => {
-    const events: AgentEvent[] = [
-      { kind: 'thinking', text: 'Inspect the files.', attemptNo: 1, sourceEventId: 1 },
-      {
-        kind: 'tool_use',
-        tool: 'Read',
-        detail: 'README.md',
-        input: { file_path: 'README.md' },
-        output: ['Project documentation'],
-        resultState: 'received',
-        attemptNo: 1,
-        sourceEventId: 2,
-      },
-      { kind: 'thinking', text: 'Verify the change.', attemptNo: 1, sourceEventId: 3 },
-      {
-        kind: 'tool_use',
-        tool: 'Bash',
-        detail: 'npm test',
-        input: { command: 'npm test' },
-        output: ['Tests passed'],
-        resultState: 'received',
-        attemptNo: 1,
-        sourceEventId: 4,
-      },
-      { kind: 'thinking', text: 'Prepare the answer.', attemptNo: 1, sourceEventId: 5 },
-      { kind: 'message', text: 'The change is ready.', attemptNo: 1, sourceEventId: 6 },
-    ];
-    const inspect = vi.fn();
-    const props = { events, jobId, completed: true, onInspectEvent: inspect };
-    const { rerender } = render(<EventList {...props} presentation="compact" />);
-    const answerAnchor = document.querySelector('[data-block-key="ajob_1:e6"]');
-    expect(document.querySelector('[data-block-key="ajob_1:e1"]')).toBeNull();
-    expect(document.querySelector('[data-block-key="ajob_1:e2"]')).toBeNull();
-    expect(answerAnchor).toBeVisible();
-    expect(screen.getByText('The change is ready.')).toBeVisible();
-    expect(screen.queryByRole('list', { name: 'Tool calls' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Show process (5)' }));
-    const reasoning = screen.getByLabelText('Agent reasoning') as HTMLDetailsElement;
-    expect(reasoning).not.toHaveAttribute('open');
-    for (const event of events) {
-      if (event.kind === 'thinking') {
-        expect(within(reasoning).getByText(event.text)).not.toBeVisible();
-      }
-    }
-    reasoning.open = true;
-    const calls = screen.getByRole('list', { name: 'Tool calls' });
-    const chips = within(calls).getAllByRole('listitem');
-    expect(chips.map((chip) => chip.getAttribute('data-block-key'))).toEqual([
-      'ajob_1:e2',
-      'ajob_1:e4',
-    ]);
-    // Each chip opens its call in Step details, so the run has no toggle of its own.
-    expect(screen.queryByRole('button', { name: /^(Show|Hide) tool calls?$/ })).toBeNull();
-    fireEvent.click(within(chips[0]).getByRole('button'));
-    expect(inspect).toHaveBeenCalledWith(events[1], jobId);
-    expect(screen.queryByText('Project documentation')).not.toBeInTheDocument();
-    expect(screen.queryByText('Tests passed')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Hide process (5)' }));
-    expect(screen.queryByLabelText('Agent reasoning')).not.toBeInTheDocument();
-
-    rerender(<EventList {...props} presentation="detailed" />);
-    for (const event of events) {
-      expect(
-        document.querySelectorAll(`[data-block-key="ajob_1:e${event.sourceEventId}"]`),
-      ).toHaveLength(1);
-    }
-    expect(document.querySelector('[data-block-key="ajob_1:e6"]')).toBe(answerAnchor);
-    expect(screen.getByRole('button', { name: 'Hide tool calls' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-    expect(screen.getByText('Project documentation')).toBeVisible();
-    expect(screen.getByText('Tests passed')).toBeVisible();
-    expect(screen.getByText('The change is ready.')).toBeVisible();
-    const restoredReasoning = screen.getByLabelText('Agent reasoning');
-    expect(restoredReasoning).toHaveAttribute('open');
-    for (const event of events) {
-      if (event.kind === 'thinking')
-        expect(within(restoredReasoning).getByText(event.text)).toBeVisible();
-    }
-    expect(
-      screen.queryByRole('button', { name: /Show process|Hide process/ }),
-    ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: npm test' }));
-    expect(inspect).toHaveBeenCalledWith(events[3], jobId);
-  });
-
-  it('keeps all grouped plain text and native reasoning channels in one collapsed section', () => {
-    const events: AgentEvent[] = [
-      { kind: 'thinking', text: 'Inspect the entry point.', attemptNo: 1, sourceEventId: 1 },
-      { kind: 'tool_use', tool: 'Read', detail: 'main.ts', attemptNo: 1, sourceEventId: 2 },
-      {
-        kind: 'thinking',
-        text: 'Combined native text should not be repeated.',
-        reasoningBlocks: [
-          { channel: 'summary', text: 'Verify the token boundaries.' },
-          { channel: 'reasoning', text: 'Compare each token with the parser state.' },
-        ],
-        attemptNo: 1,
-        sourceEventId: 3,
-      },
-      { kind: 'tool_use', tool: 'Bash', detail: 'npm test', attemptNo: 1, sourceEventId: 4 },
-      { kind: 'thinking', text: 'Review the coverage.', attemptNo: 1, sourceEventId: 5 },
-      { kind: 'message', text: 'The parser is verified.', attemptNo: 1, sourceEventId: 6 },
-    ];
-    render(<EventList events={events} jobId={jobId} />);
-
-    const reasoning = screen.getByLabelText('Agent reasoning') as HTMLDetailsElement;
-    const anchor = reasoning.closest('[data-block-key]');
-    expect(anchor).toHaveAttribute('data-block-key', 'ajob_1:e1');
-    expect(anchor).toBeVisible();
-    expect(reasoning).not.toHaveAttribute('open');
-    const texts = [
-      'Inspect the entry point.',
-      'Verify the token boundaries.',
-      'Compare each token with the parser state.',
-      'Review the coverage.',
-    ].map((text) => within(reasoning).getByText(text));
-    for (const text of texts) expect(text).not.toBeVisible();
-    expect(within(reasoning).getByText('Summary')).not.toBeVisible();
-    expect(within(reasoning).getByText('Detailed reasoning')).not.toBeVisible();
-    expect(
-      screen.queryByText('Combined native text should not be repeated.'),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText('The parser is verified.')).toBeVisible();
-
-    reasoning.open = true;
-    for (const text of texts) expect(text).toBeVisible();
-    for (let index = 1; index < texts.length; index += 1) {
-      expect(
-        texts[index - 1].compareDocumentPosition(texts[index]) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    }
-    for (const event of events) {
-      expect(
-        document.querySelectorAll(`[data-block-key="ajob_1:e${event.sourceEventId}"]`),
-      ).toHaveLength(1);
-    }
-  });
-
-  it('extends a reasoning activity during streaming without replacing its expanded tools', () => {
-    const thought: AgentEvent = {
-      kind: 'thinking',
-      text: 'Start inspecting.',
-      attemptNo: 1,
-      sourceEventId: 1,
-    };
-    const first: AgentEvent = {
-      kind: 'tool_use',
-      tool: 'Read',
-      detail: 'README.md',
-      input: { file_path: 'README.md' },
-      attemptNo: 1,
-      sourceEventId: 2,
-    };
-    const middle: AgentEvent = {
-      kind: 'thinking',
-      text: 'Run the tests next.',
-      attemptNo: 1,
-      sourceEventId: 3,
-    };
-    const next: AgentEvent = {
-      kind: 'tool_use',
-      tool: 'Bash',
-      detail: 'npm test',
-      input: { command: 'npm test' },
-      resultState: 'waiting',
-      attemptNo: 1,
-      sourceEventId: 4,
-    };
-    const { rerender } = render(<EventList events={[thought]} jobId={jobId} />);
-    const reasoning = screen.getByLabelText('Agent reasoning') as HTMLDetailsElement;
-    expect(screen.getByText('Start inspecting.')).not.toBeVisible();
-    reasoning.open = true;
-    expect(screen.getByText('Start inspecting.')).toBeVisible();
-    expect(screen.queryByRole('list', { name: 'Tool calls' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Show tool calls?/ })).not.toBeInTheDocument();
-
-    rerender(<EventList events={[thought, first, middle]} jobId={jobId} />);
-    expect(screen.getByLabelText('Agent reasoning')).toBe(reasoning);
-    expect(reasoning).toHaveAttribute('open');
-    expect(screen.getByText('Start inspecting.')).toBeVisible();
-    expect(screen.getByText('Run the tests next.')).toBeVisible();
-    const calls = screen.getByRole('list', { name: 'Tool calls' });
-    const firstChip = screen.getByRole('listitem');
-    const show = screen.getByRole('button', { name: 'Show tool call' });
-    const detailsId = show.getAttribute('aria-controls');
-    fireEvent.click(show);
-
-    const growing: AgentEvent[] = [
-      thought,
-      { ...first, output: ['Project documentation'] },
-      middle,
-      next,
-      { kind: 'thinking', text: 'Review the results.', attemptNo: 1, sourceEventId: 5 },
-    ];
-    rerender(<EventList events={growing} jobId={jobId} />);
-    const hide = screen.getByRole('button', { name: 'Hide tool calls' });
-    expect(hide).toBe(show);
-    expect(hide).toHaveAttribute('aria-expanded', 'true');
-    expect(hide).toHaveAttribute('aria-controls', detailsId);
-    expect(screen.getByRole('list', { name: 'Tool calls' })).toBe(calls);
-    expect(screen.getAllByRole('listitem')[0]).toBe(firstChip);
-    expect(screen.getByLabelText('Agent reasoning')).toBe(reasoning);
-    expect(reasoning).toHaveAttribute('open');
-    expect(screen.getByText('Review the results.')).toBeVisible();
-    expect(screen.getByText('Project documentation')).toBeVisible();
-    expect(
-      screen.getByText('Still running. The result appears here when the call ends.'),
-    ).toBeVisible();
-
-    rerender(
-      <EventList
-        events={growing.map((event) =>
-          event.sourceEventId === 4 ? { ...next, output: ['Tests passed'] } : event,
-        )}
-        jobId={jobId}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Hide tool calls' })).toBe(hide);
-    expect(screen.getByText('Tests passed')).toBeVisible();
-    expect(
-      screen.queryByText('Still running. The result appears here when the call ends.'),
-    ).not.toBeInTheDocument();
-    expect(screen.getAllByRole('listitem')[0]).toBe(firstChip);
-    expect(screen.getByLabelText('Agent reasoning')).toBe(reasoning);
-    expect(reasoning).toHaveAttribute('open');
-    for (const event of growing) {
-      if (event.kind === 'thinking') expect(within(reasoning).getByText(event.text)).toBeVisible();
-    }
-    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(5);
-  });
-
-  it('keeps reasoning activities separate at delegation, attempt and message boundaries', () => {
-    const events: AgentEvent[] = [
-      { kind: 'thinking', text: 'Inspect the main task.', attemptNo: 1, sourceEventId: 1 },
-      { kind: 'tool_use', tool: 'Read', detail: 'main.ts', attemptNo: 1, sourceEventId: 2 },
-      { kind: 'thinking', text: 'Wait for the child.', attemptNo: 1, sourceEventId: 3 },
-      {
-        kind: 'tool_use',
-        tool: 'Read',
-        detail: 'child.ts',
-        attemptNo: 1,
-        sourceEventId: 4,
-        parentToolUseId: 'child',
-      },
-      {
-        kind: 'tool_use',
-        tool: 'Bash',
-        detail: 'child tests',
-        attemptNo: 1,
-        sourceEventId: 5,
-        parentToolUseId: 'child',
-      },
-      { kind: 'thinking', text: 'Continue the main task.', attemptNo: 1, sourceEventId: 6 },
-      { kind: 'tool_use', tool: 'Bash', detail: 'main tests', attemptNo: 1, sourceEventId: 7 },
-      { kind: 'tool_use', tool: 'Read', detail: 'retry.ts', attemptNo: 2, sourceEventId: 8 },
-      { kind: 'thinking', text: 'Review the retry.', attemptNo: 2, sourceEventId: 9 },
-      { kind: 'message', text: 'The retry is ready.', attemptNo: 2, sourceEventId: 10 },
-      { kind: 'thinking', text: 'Inspect the docs.', attemptNo: 2, sourceEventId: 11 },
-      { kind: 'tool_use', tool: 'Read', detail: 'docs.md', attemptNo: 2, sourceEventId: 12 },
-      { kind: 'user_message', text: 'Check the examples too.', attemptNo: 2, sourceEventId: 13 },
-      { kind: 'thinking', text: 'Inspect the examples.', attemptNo: 2, sourceEventId: 14 },
-      { kind: 'tool_use', tool: 'Read', detail: 'examples.ts', attemptNo: 2, sourceEventId: 15 },
-    ];
-    const renderStructured = vi.fn((event: AgentEvent, _index: number, blockKey: string) => (
-      <EventRow event={event} blockKey={blockKey} />
-    ));
-    render(<EventList events={events} jobId={jobId} renderEvent={renderStructured} />);
-
-    const groups = screen.getAllByRole('list', { name: 'Tool calls' });
-    expect(groups.map((group) => within(group).getAllByRole('listitem').length)).toEqual([
-      1, 2, 1, 1, 1, 1,
-    ]);
-    const reasoningSections = screen.getAllByLabelText('Agent reasoning');
-    expect(reasoningSections).toHaveLength(5);
-    for (const section of reasoningSections) {
-      expect(section.tagName).toBe('DETAILS');
-      expect(section).not.toHaveAttribute('open');
-    }
-    for (const event of events) {
-      if (event.kind === 'thinking') expect(screen.getByText(event.text)).not.toBeVisible();
-    }
-    expect(within(groups[1]).getAllByText('Subagent tool')).toHaveLength(2);
-    for (const group of [groups[0], ...groups.slice(2)]) {
-      expect(within(group).queryByText('Subagent tool')).not.toBeInTheDocument();
-    }
-    expect(renderStructured).toHaveBeenCalledWith(events[9], 9, 'ajob_1:e10');
-    expect(renderStructured).toHaveBeenCalledWith(events[12], 12, 'ajob_1:e13');
-    const assistantMessage = screen.getByText('The retry is ready.');
-    const userMessage = screen.getByText('Check the examples too.');
-    expect(
-      groups[3].compareDocumentPosition(assistantMessage) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      assistantMessage.compareDocumentPosition(groups[4]) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      groups[4].compareDocumentPosition(userMessage) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      userMessage.compareDocumentPosition(groups[5]) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(events.length);
-  });
-
-  it.each([true, false])(
-    'respects activity card boundaries while grouping reasoning when details are %s',
-    (showActivityDetails) => {
-      render(
-        <EventList
-          jobId={jobId}
-          events={[
-            { kind: 'thinking', text: 'Inspect first.', attemptNo: 1, sourceEventId: 1 },
-            { kind: 'tool_use', tool: 'Read', detail: 'README.md', attemptNo: 1, sourceEventId: 2 },
-            { kind: 'thinking', text: 'Delegate the review.', attemptNo: 1, sourceEventId: 3 },
-            {
-              kind: 'tool_use',
-              tool: 'Task',
-              detail: 'Review tests',
-              input: { description: 'Review tests', prompt: 'Check test coverage.' },
-              attemptNo: 1,
-              sourceEventId: 4,
-            },
-            { kind: 'thinking', text: 'Run the tests.', attemptNo: 1, sourceEventId: 5 },
-            { kind: 'tool_use', tool: 'Bash', detail: 'npm test', attemptNo: 1, sourceEventId: 6 },
-          ]}
-        />,
-      );
-
-      const groups = screen.getAllByRole('list', { name: 'Tool calls' });
-      expect(groups.map((group) => within(group).getAllByRole('listitem').length)).toEqual(
-        showActivityDetails ? [1, 1] : [3],
-      );
-      const reasoningSections = screen.getAllByLabelText('Agent reasoning');
-      expect(reasoningSections).toHaveLength(showActivityDetails ? 2 : 1);
-      for (const section of reasoningSections) {
-        expect(section.tagName).toBe('DETAILS');
-        expect(section).not.toHaveAttribute('open');
-      }
-      for (const text of ['Inspect first.', 'Delegate the review.', 'Run the tests.']) {
-        expect(screen.getByText(text)).not.toBeVisible();
-      }
-      expect(document.querySelectorAll('[data-block-key]')).toHaveLength(6);
-      if (showActivityDetails) {
-        const card = screen.getByRole('region', { name: 'Subagent activity' });
-        expect(card).toHaveAttribute('data-block-key', 'ajob_1:e4');
-        expect(
-          groups[0].compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
-        ).toBeTruthy();
-        expect(
-          card.compareDocumentPosition(groups[1]) & Node.DOCUMENT_POSITION_FOLLOWING,
-        ).toBeTruthy();
-      } else {
-        expect(screen.queryByRole('region', { name: 'Subagent activity' })).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole('button', { name: 'Show tool calls' }));
-        expect(screen.getByText(/"prompt": "Check test coverage\."/)).toBeVisible();
-      }
-    },
-  );
-
-  it('keeps activity calls compact with inspectable arguments and results when their overview is elsewhere', () => {
-    const events: AgentEvent[] = [
-      {
-        kind: 'tool_use',
-        tool: 'Task',
-        detail: 'Review',
-        sourceEventId: 1,
-        activityKey: '1:delegate',
-        input: { description: 'Review', prompt: 'Inspect coverage.' },
-        output: ['Started in background.'],
-      },
-      {
-        kind: 'tool_use',
-        tool: 'update_plan',
-        detail: 'Plan',
-        sourceEventId: 2,
-        input: { plan: [{ step: 'Review tests', status: 'pending' }] },
-        output: ['Plan recorded.'],
-      },
-    ];
-    const { rerender } = render(<EventList events={events} jobId={jobId} />);
-
-    const calls = screen.getByRole('list', { name: 'Tool calls' });
-    const chips = within(calls).getAllByRole('listitem');
-    expect(chips).toHaveLength(2);
-    expect(chips.map((chip) => chip.getAttribute('data-block-key'))).toEqual([
-      'ajob_1:activity:1:delegate',
-      'ajob_1:e2',
-    ]);
-    expect(screen.queryByRole('region', { name: 'To-do activity' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Subagent activity' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Started in background.')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show tool calls' }));
-    const hide = screen.getByRole('button', { name: 'Hide tool calls' });
-    const details = document.getElementById(hide.getAttribute('aria-controls')!)!;
-    expect(details).toHaveTextContent('"prompt": "Inspect coverage."');
-    expect(details).toHaveTextContent('"status": "pending"');
-    expect(screen.getByText('Started in background.')).toBeVisible();
-    expect(screen.getByText('Plan recorded.')).toBeVisible();
-    expect(details.querySelectorAll('[data-block-key]')).toHaveLength(0);
-
-    rerender(<EventList events={events} jobId={jobId} />);
-    expect(screen.getByRole('region', { name: 'To-do activity' })).toBeVisible();
-    expect(screen.getByRole('region', { name: 'Subagent activity' })).toBeVisible();
-  });
-
-  it('forwards compact activity rendering through historical turns', () => {
-    render(
-      <HistoryTurn
-        busy={false}
-        turn={{
-          key: 'history',
-          jobId: 'history',
-          displayNo: 1,
-          messages: [],
-          fallbackResponses: [],
-          promptCard: null,
-          forkable: false,
-          prompt: '',
-          lastResponse: '',
-          isCurrent: false,
-          events: [
-            {
-              kind: 'tool_use',
-              tool: 'Task',
-              detail: 'Review',
-              input: { description: 'Review' },
-              sourceEventId: 1,
-            },
-          ],
-        }}
-      />,
-    );
-    expect(screen.getByRole('list', { name: 'Tool calls' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Show tool call' })).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Subagent activity' })).not.toBeInTheDocument();
-  });
-
-  it('keeps task and delegation cards visible between ordinary tool groups', () => {
-    const events: AgentEvent[] = [
-      { kind: 'tool_use', tool: 'Read', detail: 'README.md', sourceEventId: 1 },
-      { kind: 'tool_use', tool: 'Bash', detail: 'npm test', sourceEventId: 2 },
-      {
-        kind: 'tool_use',
-        tool: 'Task',
-        detail: 'Review tests',
-        sourceEventId: 3,
-        input: { description: 'Review tests', prompt: 'Check the tests.' },
-        resultState: 'waiting',
-      },
-      {
-        kind: 'tool_use',
-        tool: 'Read',
-        detail: 'tests.ts',
-        sourceEventId: 4,
-        parentToolUseId: 'delegate',
-      },
-      {
-        kind: 'tool_use',
-        tool: 'Bash',
-        detail: 'npm test',
-        sourceEventId: 5,
-        parentToolUseId: 'delegate',
-      },
-      {
-        kind: 'tool_use',
-        tool: 'update_plan',
-        detail: 'Plan',
-        sourceEventId: 6,
-        input: {
-          plan: [
-            { step: 'Inspect', status: 'completed' },
-            { step: 'Review', status: 'pending' },
-          ],
-        },
-      },
-      { kind: 'tool_use', tool: 'Read', detail: 'src/app.ts', sourceEventId: 7 },
-    ];
-    const renderStructured = vi.fn((event: AgentEvent, _index: number, blockKey: string) => (
-      <EventRow event={event} blockKey={blockKey} />
-    ));
-    render(<EventList events={events} jobId={jobId} renderEvent={renderStructured} />);
-
-    const groups = screen.getAllByRole('list', { name: 'Tool calls' });
-    expect(groups.map((group) => within(group).getAllByRole('listitem').length)).toEqual([2, 2, 1]);
-    const delegation = screen.getByRole('region', { name: 'Subagent activity' });
-    const plan = screen.getByRole('region', { name: 'To-do activity' });
-    expect(delegation).toBeVisible();
-    expect(delegation).toHaveAttribute('data-block-key', 'ajob_1:e3');
-    expect(within(delegation).getByText('Review tests')).toBeVisible();
-    expect(within(plan).getByText('1 of 2 marked completed')).toBeVisible();
-    expect(renderStructured).toHaveBeenNthCalledWith(1, events[2], 2, 'ajob_1:e3');
-    expect(renderStructured).toHaveBeenNthCalledWith(2, events[5], 5, 'ajob_1:e6');
-    expect(
-      groups[0].compareDocumentPosition(delegation) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      delegation.compareDocumentPosition(groups[1]) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(groups[1].compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('groups child calls only with calls from the same recorded delegation', () => {
-    render(
-      <EventList
-        jobId={jobId}
-        events={[
-          { kind: 'tool_use', tool: 'Bash', detail: 'main', sourceEventId: 1 },
-          {
-            kind: 'tool_use',
-            tool: 'Read',
-            detail: 'child a',
-            sourceEventId: 2,
-            parentToolUseId: 'a',
-          },
-          {
-            kind: 'tool_use',
-            tool: 'Bash',
-            detail: 'child a tests',
-            sourceEventId: 3,
-            parentToolUseId: 'a',
-          },
-          {
-            kind: 'tool_use',
-            tool: 'Read',
-            detail: 'child b',
-            sourceEventId: 4,
-            parentToolUseId: 'b',
-          },
-        ]}
-      />,
-    );
-
-    const groups = screen.getAllByRole('list', { name: 'Tool calls' });
-    expect(groups.map((group) => within(group).getAllByRole('listitem').length)).toEqual([1, 2, 1]);
-    expect(within(groups[0]).queryByText('Subagent tool')).not.toBeInTheDocument();
-    expect(within(groups[1]).getAllByText('Subagent tool')).toHaveLength(2);
-    expect(within(groups[2]).getByText('Subagent tool')).toHaveAttribute('title', 'Delegated by b');
-    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(4);
-  });
-
-  it('retains a native delegation card and its anchor when an earlier start backfills', () => {
-    const call: AgentEvent = {
-      kind: 'tool_use',
-      tool: 'spawn_agent',
-      detail: 'Review',
-      activityKey: '1:delegate',
-      sourceEventId: 20,
-      input: { description: 'Review' },
-    };
-    const { rerender } = render(<EventList events={[call]} jobId={jobId} />);
-    const card = screen.getByRole('region', { name: 'Subagent activity' });
-    expect(card).toHaveAttribute('data-block-key', 'ajob_1:activity:1:delegate');
-    rerender(<EventList events={[{ ...call, sourceEventId: 10 }]} jobId={jobId} />);
-    expect(screen.getByRole('region', { name: 'Subagent activity' })).toBe(card);
-    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(1);
-  });
-});
-
-describe('transcript work details', () => {
-  const call: AgentEvent = {
+  const call = (sourceEventId: number, change: Partial<ToolUseEvent>): ToolUseEvent => ({
     kind: 'tool_use',
     tool: 'Bash',
-    detail: 'Run checks',
+    detail: 'npm test',
     input: { command: 'npm test' },
+    output: ['All tests passed'],
     resultState: 'received',
-    output: ['Checks passed'],
-    sourceEventId: 1,
+    attemptNo: 1,
+    sourceEventId,
+    ...change,
+  });
+  const read = (sourceEventId: number, path: string, output = ['Text']) =>
+    call(sourceEventId, { tool: 'Read', detail: path, input: { file_path: path }, output });
+  const WORK: AgentEvent[] = [
+    thought(1, 'Inspect the project.'),
+    read(2, 'README.md', ['Project overview']),
+    thought(3, 'Check the implementation.'),
+    read(4, 'src/router.ts', ['Router implementation']),
+    call(5, {}),
+    thought(6, 'Prepare the answer.'),
+    { kind: 'message', text: 'The change is ready.', attemptNo: 1, sourceEventId: 7 },
+  ];
+  const STEPS = ['Read README.md', 'Read router.ts', 'Run npm test'];
+  const expectEveryAnchorOnce = (events: AgentEvent[]) => {
+    for (const { sourceEventId } of events) {
+      expect(anchorCount(`${jobId}:e${sourceEventId}`), `event ${sourceEventId}`).toBe(1);
+    }
   };
-  const answer: AgentEvent = { kind: 'message', text: 'The change is ready.', sourceEventId: 2 };
-  it('keeps interrupted, failed, unresolved, and diagnostic states visible in compact completed turns', () => {
+
+  it('is a row per step in Standard, reasoning only in Detailed, and one line in Compact', () => {
+    const props = { events: WORK, jobId, completed: true };
+    const { rerender } = render(<EventList {...props} />);
+    expect(stepTitles()).toEqual(STEPS);
+    for (const title of STEPS) expect(stepToggle(title)).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText('Agent reasoning')).not.toBeInTheDocument();
+    expect(screen.queryByText('Project overview')).not.toBeInTheDocument();
+    expectEveryAnchorOnce(WORK);
+
+    rerender(<EventList {...props} presentation="detailed" />);
+    expect(stepTitles()).toEqual(STEPS);
+    for (const title of STEPS) expect(stepToggle(title)).toHaveAttribute('aria-expanded', 'true');
+    const reasoning = screen.getAllByLabelText('Agent reasoning', { selector: 'details' });
+    expect(reasoning).toHaveLength(3);
+    expectBefore(reasoning[0], stepRow(STEPS[0]));
+    expectBefore(stepRow(STEPS[0]), reasoning[1]);
+    expectBefore(reasoning[1], stepRow(STEPS[1]));
+    expectBefore(stepRow(STEPS[2]), reasoning[2]);
+    expect(screen.getByText('Project overview')).toBeVisible();
+    expectEveryAnchorOnce(WORK);
+
+    rerender(<EventList {...props} presentation="compact" />);
+    expect(workLine('3 steps')).toHaveAttribute('aria-expanded', 'false');
+    expect(stepTitles()).toEqual([]);
+    expectBefore(workLine('3 steps'), screen.getByText('The change is ready.'));
+    expectEveryAnchorOnce(WORK);
+
+    // Opened, the line is Standard's rows.
+    fireEvent.click(workLine('3 steps'));
+    expect(stepTitles()).toEqual(STEPS);
+    expect(stepToggle(STEPS[0])).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByLabelText('Agent reasoning')).not.toBeInTheDocument();
+    expectEveryAnchorOnce(WORK);
+  });
+
+  it('draws the answer in the same place at every level', () => {
+    const props = { events: WORK, jobId, completed: true };
+    const { rerender } = render(<EventList {...props} />);
+    const answer = document.querySelector(`[data-block-key="${jobId}:e7"]`);
+    for (const presentation of ['detailed', 'compact', 'standard'] as const) {
+      rerender(<EventList {...props} presentation={presentation} />);
+      expect(document.querySelector(`[data-block-key="${jobId}:e7"]`)).toBe(answer);
+    }
+  });
+
+  it('keeps what the reader opened through every level and a folded line', () => {
+    const list = (presentation: TranscriptPresentation) => (
+      <RowDisclosureProvider>
+        <EventList events={WORK} jobId={jobId} completed presentation={presentation} />
+      </RowDisclosureProvider>
+    );
+    const { rerender } = render(list('standard'));
+    fireEvent.click(stepToggle('Read README.md'));
+    rerender(list('detailed'));
+    fireEvent.click(stepToggle('Run npm test'));
+
+    rerender(list('compact'));
+    fireEvent.click(workLine('3 steps'));
+    fireEvent.click(workLine('3 steps'));
+    expect(stepTitles()).toEqual([]);
+    fireEvent.click(workLine('3 steps'));
+    const open = () => STEPS.map((title) => stepToggle(title).getAttribute('aria-expanded'));
+    expect(open()).toEqual(['true', 'false', 'false']);
+    // Only the row nobody touched follows the level.
+    rerender(list('detailed'));
+    expect(open()).toEqual(['true', 'true', 'false']);
+  });
+
+  it('opens the step of any row in Trajectory', () => {
+    const inspect = vi.fn();
+    render(
+      <EventList events={WORK} jobId={jobId} presentation="detailed" onInspectEvent={inspect} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Trajectory: Read router.ts' }));
+    expect(inspect).toHaveBeenCalledWith(WORK[3], jobId);
+  });
+
+  it('keeps open rows open, and in place, while the turn streams', () => {
+    const running = call(4, { output: undefined, resultState: 'waiting' });
+    const draw = (events: AgentEvent[]) => (
+      <EventList events={events} jobId={jobId} presentation="detailed" live />
+    );
+    const { rerender } = render(draw([thought(1, 'Start here.')]));
+    const reasoning = screen.getByLabelText('Agent reasoning', { selector: 'details' });
+    fireEvent.click(reasoning.querySelector('summary')!);
+    expect(reasoning).toHaveAttribute('open');
+
+    // More reasoning joins the line that is open.
+    const opening = [thought(1, 'Start here.'), thought(2, 'Then the tests.')];
+    rerender(draw([...opening, read(3, 'README.md'), running]));
+    expect(screen.getByLabelText('Agent reasoning', { selector: 'details' })).toBe(reasoning);
+    expect(reasoning).toHaveAttribute('open');
+    expect(within(reasoning).getByText('Then the tests.')).toBeVisible();
+    const row = stepRow('Run npm test');
+    expect(within(row).getByText(/^Still running\./)).toBeVisible();
+
+    rerender(draw([...opening, read(3, 'README.md'), { ...running, ...call(4, {}) }]));
+    expect(stepRow('Run npm test')).toBe(row);
+    expect(within(row).queryByText(/^Still running\./)).not.toBeInTheDocument();
+    expect(row).toHaveTextContent('All tests passed');
+  });
+
+  it('keeps the row of a call whose earlier start backfills', () => {
+    const native = { activityKey: '1:delegate', tool: 'spawn_agent', input: { message: 'Review' } };
+    const { rerender } = render(<EventList events={[call(20, native)]} jobId={jobId} />);
+    const row = document.querySelector(`[data-block-key="${jobId}:activity:1:delegate"]`);
+    expect(row).toBeVisible();
+    rerender(<EventList events={[call(10, native)]} jobId={jobId} />);
+    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(1);
+    expect(document.querySelector('[data-block-key]')).toBe(row);
+  });
+
+  it('gives messages to `renderEvent` with their place, between the steps around them', () => {
     const events: AgentEvent[] = [
-      { ...call, resultState: 'failed', outputIsError: true },
-      { ...call, resultState: 'cancelled', sourceEventId: 3 },
-      { ...call, resultState: 'unknown', sourceEventId: 4 },
-      { ...call, resultState: 'not_recorded', sourceEventId: 5 },
-      {
-        kind: 'tool_result',
-        text: 'An unmatched recorded result',
-        isError: false,
-        sourceEventId: 6,
-      },
-      { kind: 'lifecycle', text: 'unexpected_runtime_phase', sourceEventId: 7 },
+      read(1, 'main.ts'),
+      { kind: 'message', text: 'The main file is fine.', attemptNo: 1, sourceEventId: 2 },
+      read(3, 'docs.md'),
+      { kind: 'user_message', text: 'Check the examples too.', attemptNo: 1, sourceEventId: 4 },
+      read(5, 'examples.ts'),
+    ];
+    const renderEvent = vi.fn((event: AgentEvent, _index: number, blockKey: string) => (
+      <EventRow event={event} blockKey={blockKey} />
+    ));
+    const { rerender } = render(<EventList {...{ events, jobId, renderEvent }} />);
+    expect(renderEvent.mock.calls.map(([, index, blockKey]) => [index, blockKey])).toEqual([
+      [1, 'ajob_1:e2'],
+      [3, 'ajob_1:e4'],
+    ]);
+    const message = screen.getByText('The main file is fine.');
+    expectBefore(stepRow('Read main.ts'), message);
+    expectBefore(message, stepRow('Read docs.md'));
+    expectBefore(stepRow('Read docs.md'), screen.getByText('Check the examples too.'));
+
+    // Compact folds what the agent said between its steps, never what the owner did.
+    rerender(<EventList {...{ events, jobId, renderEvent }} presentation="compact" />);
+    expect(
+      screen.getAllByRole('button', { name: /^\d steps?$/ }).map((b) => b.textContent),
+    ).toEqual(['2 steps', '1 step']);
+    expect(screen.getByText('Check the examples too.')).toBeVisible();
+    expectEveryAnchorOnce(events);
+  });
+
+  it('draws no row for to-dos, and keeps their reading place', () => {
+    const plan = { plan: [{ step: 'Review tests', status: 'pending' }] };
+    const events = [
+      read(1, 'a.ts'),
+      call(2, { tool: 'update_plan', input: plan }),
+      read(3, 'b.ts'),
+    ];
+    render(<EventList events={events} jobId={jobId} presentation="detailed" />);
+    expect(stepTitles()).toEqual(['Read a.ts', 'Read b.ts']);
+    expect(stepRow('Read a.ts')).toContainElement(
+      document.querySelector<HTMLElement>(`[data-block-key="${jobId}:e2"]`),
+    );
+  });
+
+  it('folds failed, stopped and unresolved calls in Compact, and says so in their rows', () => {
+    const events: AgentEvent[] = [
+      call(1, { resultState: 'failed', outputIsError: true, output: ['Error: boom'] }),
+      call(3, { input: { command: 'a' }, resultState: 'cancelled', output: undefined }),
+      call(4, { input: { command: 'b' }, resultState: 'unknown', output: undefined }),
+      call(5, { input: { command: 'c' }, resultState: 'not_recorded', output: undefined }),
+      { kind: 'tool_result', text: 'Nobody asked', isError: false, sourceEventId: 6 },
       { kind: 'user_message', text: 'Please also check accessibility.', sourceEventId: 8 },
       { kind: 'lifecycle', text: 'cancelled_by_owner', sourceEventId: 9 },
       { kind: 'lifecycle', text: 'attempt_superseded', sourceEventId: 10 },
-      answer,
+      { kind: 'message', text: 'The change is ready.', sourceEventId: 11 },
     ];
-    render(<EventList events={events} jobId="partial" completed presentation="compact" />);
-    expect(screen.getByText('Call failed')).toBeVisible();
-    expect(screen.getByText('Cancelled')).toBeVisible();
-    expect(screen.getByText('Pairing unknown')).toBeVisible();
-    expect(screen.getByText('Result not recorded')).toBeVisible();
-    expect(screen.getByText('Unmatched tool result')).toBeVisible();
-    expect(document.querySelector('[data-block-key="partial:e7"]')).toBeVisible();
-    expect(screen.getByText('Please also check accessibility.')).toBeVisible();
-    expect(screen.getByText('Stopped by you')).toBeVisible();
-    expect(screen.getByText('Run interrupted')).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
-    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(events.length);
-  });
-
-  it('keeps semantic chips visible in Standard while Compact folds completed process', () => {
-    const { rerender } = render(
-      <EventList events={[call, answer]} jobId="done" completed presentation="standard" />,
-    );
-    expect(screen.getByTitle('Bash: npm test · Result received')).toBeVisible();
-    expect(screen.getByText('npm test')).toBeVisible();
-    expect(screen.queryByText('Checks passed')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
-    rerender(<EventList events={[call, answer]} jobId="done" completed presentation="compact" />);
-    expect(screen.queryByText('Bash')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show process (1)' })).toBeVisible();
-    expect(screen.getByText('The change is ready.')).toBeVisible();
-  });
-
-  it.each<AgentEvent>([
-    { ...call, resultState: 'failed', outputIsError: true, sourceEventId: 3 },
-    {
-      kind: 'tool_use',
-      tool: 'update_plan',
-      detail: 'Review changes',
-      input: { plan: [{ step: 'Review changes', status: 'pending' }] },
-      resultState: 'received',
-      output: ['Plan recorded.'],
-      sourceEventId: 3,
-    },
-  ])('folds successful activity around an attention record ($kind, $resultState)', (attention) => {
-    const events: AgentEvent[] = [
-      { kind: 'thinking', text: 'Inspect the change.', sourceEventId: 10 },
-      call,
-      attention,
-      {
-        ...call,
-        tool: 'Read',
-        input: { file_path: 'README.md' },
-        output: ['Project documentation'],
-        sourceEventId: 4,
-      },
-      answer,
-    ];
-    const props = {
-      events,
-      jobId: 'mixed',
-      completed: true,
-    };
-    const { rerender } = render(<EventList {...props} presentation="standard" />);
-    const anchors = events.map((event) =>
-      document.querySelector(`[data-block-key="mixed:e${event.sourceEventId}"]`),
-    );
-    const currentAnchor = (index: number) =>
-      document.querySelector(`[data-block-key="mixed:e${events[index].sourceEventId}"]`);
-    const reasoning = anchors[0];
-    const reasoningSummary = reasoning?.querySelector(':scope > summary') ?? reasoning;
-    expect(reasoningSummary).toBeVisible();
-    for (const anchor of anchors.slice(1)) expect(anchor).toBeVisible();
-    if (reasoning?.tagName === 'DETAILS') {
-      expect(reasoning).not.toHaveAttribute('open');
-      expect(screen.getByText('Inspect the change.')).not.toBeVisible();
+    render(<EventList events={events} jobId={jobId} presentation="compact" />);
+    // What the owner said, and why the run stopped, stay out of the line.
+    for (const text of ['Please also check accessibility.', 'Stopped by you', 'Run interrupted']) {
+      expect(screen.getByText(text)).toBeVisible();
     }
-
-    rerender(<EventList {...props} presentation="compact" />);
-    expect(currentAnchor(0)).toBeNull();
-    expect(currentAnchor(1)).toBeNull();
-    expect(anchors[2]).toBeVisible();
-    expect(currentAnchor(3)).toBeNull();
-    expect(anchors[4]).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Show process (2)' })).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Show process (1)' }));
-    const restoredToolAnchor = currentAnchor(3);
-    expect(restoredToolAnchor).toBeVisible();
-    expect(currentAnchor(2)).toBe(anchors[2]);
-    expect(currentAnchor(4)).toBe(anchors[4]);
-
-    rerender(<EventList {...props} presentation="detailed" />);
-    expect(screen.getByLabelText('Agent reasoning').querySelector('summary')).toBeVisible();
-    expect(currentAnchor(3)).toBe(restoredToolAnchor);
-    expect(screen.getByText('Project documentation')).toBeVisible();
-    for (const output of screen.getAllByText('Checks passed')) expect(output).toBeVisible();
-    expect(
-      screen.queryByRole('button', { name: /Show process|Hide process/ }),
-    ).not.toBeInTheDocument();
-    rerender(<EventList {...props} presentation="compact" />);
-    expect(currentAnchor(0)).toBeNull();
-    expect(screen.getByRole('button', { name: 'Show process (1)' })).toBeVisible();
-    expect(currentAnchor(3)).toBeNull();
-    expect(screen.getByText('The change is ready.')).toBeVisible();
+    expectEveryAnchorOnce(events);
+    fireEvent.click(workLine('4 steps, 1 failed'));
+    expect(stepResult('Run npm test')).toHaveTextContent('Error: boom');
+    expect(stepResult('Run a')).toHaveTextContent('Cancelled');
+    expect(stepResult('Run b')).toHaveTextContent('Pairing unknown');
+    expect(stepResult('Run c')).toHaveTextContent('Result not recorded');
+    expect(screen.getByText('Unmatched tool result')).toBeVisible();
+    expectEveryAnchorOnce(events);
   });
 
-  it('keeps mixed successful and pending activity visible while the turn is running', () => {
-    render(
-      <EventList
-        events={[
-          call,
-          { ...call, resultState: 'waiting', output: undefined, sourceEventId: 3 },
-          { ...call, tool: 'Read', input: { file_path: 'README.md' }, sourceEventId: 4 },
-        ]}
-        jobId="running"
-        presentation="compact"
-      />,
+  it('draws nothing in Compact for work with nothing to say, but its reading places', () => {
+    const events: AgentEvent[] = [
+      { kind: 'lifecycle', text: 'started', sourceEventId: 1 },
+      { kind: 'lifecycle', text: 'workspace_ready', sourceEventId: 2 },
+      thought(3, 'A greeting.'),
+      { kind: 'message', text: 'Hello.', attemptNo: 1, sourceEventId: 4 },
+    ];
+    const { container } = render(
+      <EventList events={events} jobId={jobId} completed presentation="compact" />,
     );
-    expect(screen.getByRole('list', { name: 'Tool calls' })).toBeVisible();
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
-    expect(screen.getByText('Waiting for result')).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
+    expect(container).toHaveTextContent(/^Hello\.$/);
+    expect(screen.queryByRole('button', { expanded: false })).not.toBeInTheDocument();
+    expectEveryAnchorOnce(events);
   });
 
-  it('expands task cards and their recorded details with detailed mode even when overview cards are elsewhere', () => {
-    const task: AgentEvent = {
-      kind: 'tool_use',
-      tool: 'update_plan',
-      detail: 'Review',
-      sourceEventId: 3,
-      input: { plan: [{ step: 'Inspect coverage', status: 'completed' }] },
-      output: ['Plan recorded.'],
-      resultState: 'received',
-    };
-    render(<EventList events={[task]} jobId="task" presentation="detailed" />);
-    expect(screen.getByRole('region', { name: 'To-do activity' })).toBeVisible();
-    expect(screen.getByText('Inspect coverage')).toBeVisible();
-    expect(screen.getByText('Plan recorded.')).toBeVisible();
-  });
-
-  it('keeps a recorded subagent failure visible even when its tool returned normally', () => {
-    const task: AgentEvent = {
-      kind: 'tool_use',
-      tool: 'wait',
-      detail: 'Wait for reviewer',
-      sourceEventId: 3,
-      input: { ids: ['reviewer'] },
-      output: [JSON.stringify({ status: { reviewer: { errored: 'Could not review' } } })],
-      resultState: 'received',
-    };
-    render(<EventList events={[task, answer]} jobId="task" completed presentation="compact" />);
-    expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
-    expect(screen.getByText('wait')).toBeVisible();
-  });
-
-  it.each(['pending', 'unexpected_runtime_status'])(
-    'retains a task whose recorded state is %s',
-    (status) => {
-      const task: AgentEvent = {
-        kind: 'tool_use',
-        tool: 'update_plan',
-        detail: 'Plan',
-        sourceEventId: 3,
-        input: { plan: [{ step: 'Review changes', status }] },
-        resultState: 'received',
-        output: ['Plan recorded.'],
-      };
-      render(<EventList events={[task]} jobId="task" completed presentation="compact" />);
-      expect(screen.getByText('update_plan')).toBeVisible();
-      expect(screen.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
-    },
-  );
-
-  it('keeps historical outputs within their turn boundary and outside folded process', () => {
+  it('draws a stored turn as its level, with its results after its answer', () => {
     render(
       <HistoryTurn
         busy={false}
@@ -1068,19 +437,15 @@ describe('transcript work details', () => {
           prompt: 'Check the tests.',
           lastResponse: 'The change is ready.',
           isCurrent: false,
-          events: [call, answer],
+          events: WORK,
         }}
       />,
     );
-    const turn = document.querySelector('[data-turn-key="history"]')!;
-    expect(within(turn as HTMLElement).getByText('Check the tests.')).toBeVisible();
-    expect(within(turn as HTMLElement).getByText('The change is ready.')).toBeVisible();
-    const outputs = within(turn as HTMLElement).getByText('Recorded changed files');
-    expect(outputs).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Show process (1)' })).toBeVisible();
-    expect(
-      outputs.compareDocumentPosition(screen.getByRole('button', { name: 'View execution' })) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const turn = document.querySelector<HTMLElement>('[data-turn-key="history"]')!;
+    expectBefore(within(turn).getByText('Check the tests.'), workLine('3 steps'));
+    expectBefore(workLine('3 steps'), within(turn).getByText('The change is ready.'));
+    const outputs = within(turn).getByText('Recorded changed files');
+    expectBefore(within(turn).getByText('The change is ready.'), outputs);
+    expectBefore(outputs, screen.getByRole('button', { name: 'View execution' }));
   });
 });

@@ -1,7 +1,9 @@
 // The one line of a call's recorded output that says how the call came out.
 
+import type { Translator } from '@/lib/i18n/translate';
+import { asRecord } from '@/lib/record';
 import { EMPTY_TOOL_OUTPUT } from '../../adapt/events';
-import { asRecord, parseJsonText } from '../../trajectory/payload';
+import { parseJsonText } from '../../trajectory/payload';
 import { withoutErrorTag } from '../../trajectory/taskStepText';
 import type { ToolUseEvent } from '../../types';
 import { latestOutputLines } from '../latestOutputLines';
@@ -122,13 +124,25 @@ const JEST = /^Tests:\s+(\d+ [a-z]+(?:, \d+ [a-z]+)*), \d+ total\s*$/;
 const CARGO = /^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed;/;
 const GO_PACKAGE = /^(?:ok|FAIL)\s+\S+\s+(?:[\d.]+s|\(cached\)|\[[^\]]+\])/;
 
-function counted(failed: number, passed: number): string {
-  if (failed === 0) return `${passed} passed`;
-  return passed === 0 ? `${failed} failed` : `${failed} failed, ${passed} passed`;
+/** Where the tool itself left out a part of what the command printed. */
+const LEFT_OUT =
+  /^\W*(?:output|\d[\d,]* (?:lines?|characters|chars|bytes|tokens)) truncated\b|^\[Showing (?:lines|last) /i;
+
+function isTotal(line: string): boolean {
+  return [PYTEST, VITEST, JEST, CARGO].some((summary) => summary.test(line));
+}
+
+function counted(failed: number, passed: number, t: Translator): TestSummary {
+  if (failed === 0) return { text: t('step.testsPassed', { count: passed }), bad: false };
+  const text =
+    passed === 0
+      ? t('step.testsFailed', { count: failed })
+      : t('step.testsMixed', { failed, passed });
+  return { text, bad: true };
 }
 
 /** Cargo prints a summary for each test binary, and Go a line for each test. */
-function countedTests(lines: string[]): TestSummary | undefined {
+function countedTests(lines: string[], t: Translator): TestSummary | undefined {
   const binaries = lines.flatMap((line) => {
     const counts = CARGO.exec(line);
     return counts ? [{ passed: Number(counts[1]), failed: Number(counts[2]) }] : [];
@@ -136,33 +150,47 @@ function countedTests(lines: string[]): TestSummary | undefined {
   if (binaries.length > 0) {
     const passed = binaries.reduce((sum, binary) => sum + binary.passed, 0);
     const failed = binaries.reduce((sum, binary) => sum + binary.failed, 0);
-    return { text: counted(failed, passed), bad: failed > 0 };
+    return counted(failed, passed, t);
   }
   if (!lines.some((line) => GO_PACKAGE.test(line))) return undefined;
   const failed = lines.filter((line) => line.startsWith('--- FAIL: ')).length;
   const passed = lines.filter((line) => line.startsWith('--- PASS: ')).length;
-  return failed + passed > 0 ? { text: counted(failed, passed), bad: failed > 0 } : undefined;
+  return failed + passed > 0 ? counted(failed, passed, t) : undefined;
 }
 
-/** What a test runner's own summary says, for pytest, Vitest, Jest, Cargo and Go. */
-function testSummary({ lines }: CallOutput): TestSummary | undefined {
+/** The last line in which pytest, Vitest or Jest states a run's own total. */
+function statedTotal(lines: string[]): TestSummary | undefined {
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const line = lines[index];
     const found = PYTEST.exec(line) ?? VITEST.exec(line) ?? JEST.exec(line);
     if (found) {
       const text = found[1].replaceAll(' | ', ', ');
-      return { text, bad: /failed|error|no tests/.test(text) };
+      return { text, bad: /\b(?:failed|errors?)\b|^no tests/.test(text) };
     }
   }
-  return countedTests(lines);
+  return undefined;
+}
+
+/**
+ * How the tests a command ran came out. The host keeps the start of an output it cuts, so what is
+ * left may miss a later total: none is given for it.
+ */
+function testSummary({ lines, whole }: CallOutput, t: Translator): TestSummary | undefined {
+  if (!whole) return undefined;
+  const gap = lines.findLastIndex((line) => LEFT_OUT.test(line));
+  return statedTotal(lines.slice(gap + 1)) ?? (gap < 0 ? countedTests(lines, t) : undefined);
+}
+
+/** The last line of the whole output that says something, but never a part as the total. */
+export function lastLine({ lines, whole }: CallOutput): string | undefined {
+  if (!whole) return undefined;
+  const last = lines.findLast(telling) ?? lines.findLast(speaks);
+  return last && !isTotal(last) && !LEFT_OUT.test(last) ? last : undefined;
 }
 
 /** How a command that did not fail came out. */
-export function commandLine(output: CallOutput): string | undefined {
-  const tests = testSummary(output);
-  if (tests) return tests.text;
-  if (!output.whole) return undefined;
-  return output.lines.findLast(telling) ?? output.lines.findLast(speaks);
+export function commandLine(output: CallOutput, t: Translator): string | undefined {
+  return testSummary(output, t)?.text ?? lastLine(output);
 }
 
 /** Advice printed beside an error, never the error. */
@@ -178,6 +206,8 @@ const REASONS: { pattern: RegExp; last?: boolean }[] = [
   { pattern: /^(?:\w+\.)*[A-Z]\w*(?:Error|Exception|Interrupt)(?::|$)/, last: true },
   { pattern: /\berror [A-Z]+\d+: / },
   { pattern: /^npm (?:error|ERR!) (?!code |errno |syscall |path |A complete log)\S/ },
+  // Such as pytest's coverage check, after which its summary still says that every test passed.
+  { pattern: /^\s*(?:FAIL|FAILED|ERROR|FATAL)\b:?\s+\S/ },
   {
     pattern:
       /(?:no such file or directory|not found|permission denied|no module named \S+|(?:is|not) a directory|connection refused|timed out)\.?\s*$/i,
@@ -191,11 +221,14 @@ const REASONS: { pattern: RegExp; last?: boolean }[] = [
 ];
 
 /** Why a command failed, or undefined when its output does not say. */
-export function commandFailure(output: CallOutput): string | undefined {
+export function commandFailure(output: CallOutput, t: Translator): string | undefined {
   if (output.runtimeError) return firstLine(output);
-  const tests = testSummary(output);
+  const tests = testSummary(output, t);
   if (tests?.bad) return tests.text;
-  const lines = output.lines.filter((line) => telling(line) && !ADVICE.test(line));
+  // A total that shows no failure, or that a cut output cannot prove, is no reason.
+  const lines = output.lines.filter(
+    (line) => telling(line) && !ADVICE.test(line) && !isTotal(line) && !LEFT_OUT.test(line),
+  );
   for (const { pattern, last } of REASONS) {
     const matches = (line: string) => pattern.test(line);
     const reason = last ? lines.findLast(matches) : lines.find(matches);

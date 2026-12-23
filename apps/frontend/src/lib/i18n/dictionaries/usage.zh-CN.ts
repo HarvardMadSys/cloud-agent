@@ -3,7 +3,6 @@ import type { usageEn } from './usage';
 export const usageZhCN: Record<keyof typeof usageEn, string> = {
   'settings.usage.loading': '正在加载用量…',
   'settings.usage.loadError': '无法加载用量。',
-  'settings.usage.retry': '重试',
   'settings.usage.containers': '容器',
   'settings.usage.total': '总数',
   'settings.usage.cpuNow': '当前 CPU',

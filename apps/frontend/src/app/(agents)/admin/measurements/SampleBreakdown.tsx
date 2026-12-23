@@ -6,12 +6,12 @@ import { useCallback } from 'react';
 
 import { getMeasurement, type MeasurementDetail } from '@/lib/api/adminMeasurements';
 
-import { ErrorNotice } from '../shared';
 import { coverageLine, measuredBetween, partialReasons } from './present';
 import { RowsSkeleton } from './RowsSkeleton';
 import type { MeasurementSelection } from './selection';
 import { Timeline } from './Timeline';
 import { useAdminRead } from './useAdminRead';
+import { Notice } from '../console';
 
 export function SampleBreakdown({
   measurementId,
@@ -32,12 +32,12 @@ export function SampleBreakdown({
   );
   const { data, error, loading, stale } = useAdminRead(read, refreshKey, onDenied);
   return (
-    <div>
+    <div className="flex flex-col gap-4">
       {error && (
-        <ErrorNotice>
+        <Notice error>
           {error}
           {stale && ' Couldn’t refresh; showing the previous read.'}
-        </ErrorNotice>
+        </Notice>
       )}
       {loading && !data ? (
         <RowsSkeleton rows={3} />

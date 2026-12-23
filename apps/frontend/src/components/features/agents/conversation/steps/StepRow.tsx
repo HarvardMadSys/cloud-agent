@@ -28,6 +28,8 @@ export interface StepRowProps {
   liveTool?: LiveTool;
   /** Drawn after the row's own words, outside its toggle. */
   actions?: ReactNode;
+  /** Drawn under the call that started its subagent. Elsewhere such a call says whose it is. */
+  nested?: boolean;
 }
 
 /**
@@ -122,6 +124,7 @@ function StepRowView({
   onInspectEvent,
   liveTool,
   actions,
+  nested = false,
 }: StepRowProps) {
   const t = useT();
   const id = useId();
@@ -130,6 +133,7 @@ function StepRowView({
   const reading = readStep(events, t);
   const running = events.findLast((event) => event.resultState === 'waiting');
   const startedAt = liveTool?.call.at ?? running?.at ?? undefined;
+  const starter = nested ? undefined : events[0].parentToolUseId;
   // Without a result to its right, a title may take its room.
   const alone = !reading.running && !reading.result;
   return (
@@ -147,7 +151,11 @@ function StepRowView({
           type="button"
           aria-expanded={open}
           aria-controls={id}
-          title={reading.summary}
+          title={
+            starter
+              ? `${reading.summary} · ${t('step.delegatedBy', { id: starter })}`
+              : reading.summary
+          }
           onClick={() => setOpen(!open)}
           className={`ui-focus-ring ui-press-wide min-w-0 flex-1 rounded-md px-2 hover:bg-surface-hover ${HEADER}`}
         >
@@ -157,6 +165,12 @@ function StepRowView({
           >
             {reading.title}
           </span>
+          {starter ? (
+            <>
+              {' '}
+              <span className="sr-only">{t('step.subagentTool')}</span>{' '}
+            </>
+          ) : null}
           <StepOutcome reading={reading} tool={liveTool} />
           <StepTime key={startedAt} reading={reading} startedAt={startedAt} />
         </button>
@@ -204,6 +218,7 @@ export const StepRow = memo(
     previous.jobId === next.jobId &&
     previous.onInspectEvent === next.onInspectEvent &&
     previous.liveTool === next.liveTool &&
+    previous.nested === next.nested &&
     sameRow(previous.row, next.row) &&
     drawsSame(previous.actions, next.actions),
 );

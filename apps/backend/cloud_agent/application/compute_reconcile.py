@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from cloud_agent.application.compute_acquisition import ComputeAcquisition
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
-from cloud_agent.application.compute_creation_progress import missed_read, progress_result
+from cloud_agent.application.compute_creation_progress import missed_read
 from cloud_agent.application.compute_diagnostic_values import (
     cloudlab_observation_diagnostics,
     provider_diagnostic_result,
@@ -25,6 +25,7 @@ from cloud_agent.application.compute_rotation import (
     load_host_release_for_allocations,
 )
 from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
+from cloud_agent.application.compute_steps import OperationSteps
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     MOVE_OUT_RENEWAL_LEAD_SECONDS,
@@ -160,6 +161,7 @@ class ComputeReconciler:
         self.repository = commands.repository
         self.host_pool = host_pool
         self.bootstrap = bootstrap
+        self.steps = OperationSteps(self.repository)
         self.rotation = ComputeRotation(self)
         self.release = ComputeRelease(self)
         self.acquisition = ComputeAcquisition(self)
@@ -381,7 +383,9 @@ class ComputeReconciler:
                 await self.acquisition.acquire(operation, allocation)
             elif kind == "inspect":
                 await self._inspect(operation, allocation)
-                await self._finish(operation, "succeeded", "observed", "Resource state refreshed.")
+                await self.steps.finish(
+                    operation, "succeeded", "observed", "Resource state refreshed."
+                )
             elif kind == "extend":
                 await self._extend(operation, allocation)
             elif kind == "retire":
@@ -418,7 +422,7 @@ class ComputeReconciler:
                 if not operation.get("result", {}).get("unresolved_creates"):
                     result["external_pending"] = False
             result["blocked_reasons"] = [reason]
-            await self._finish(operation, "blocked", operation["step"], message, result=result)
+            await self.steps.finish(operation, "blocked", operation["step"], message, result=result)
 
     async def _hold_changed_identity(self, operation: dict[str, Any]) -> None:
         await self.repository.set_admission_hold(
@@ -426,7 +430,7 @@ class ComputeReconciler:
             purpose="lease_deadline",
             source_id=f"identity:{operation['allocation_id']}",
             scope="all_claims",
-            **self._fence(operation),
+            **self.steps.fence(operation),
         )
 
     async def _bootstrap_blocked(
@@ -455,7 +459,7 @@ class ComputeReconciler:
                 ),
             )
             result.update(provider_diagnostic_result(error, operation, outcome="blocked"))
-        await self._finish(
+        await self.steps.finish(
             operation,
             "blocked",
             operation["step"],
@@ -551,7 +555,7 @@ class ComputeReconciler:
         target = (operation.get("parameters") or {}).get("deployment_sha")
         if release is not None and target and release.sha != target:
             # Not a refusal: the newer control plane queues its own update.
-            await self._finish(
+            await self.steps.finish(
                 operation,
                 "cancelled",
                 "superseded",
@@ -565,7 +569,7 @@ class ComputeReconciler:
                 "The Host bundle does not match the running control-plane release.",
             )
         if allocation.get("desired_state") != "present" or allocation.get("release_committed_at"):
-            await self._finish(
+            await self.steps.finish(
                 operation, "succeeded", "skipped", "This server is no longer managed."
             )
             return
@@ -577,13 +581,13 @@ class ComputeReconciler:
         profile = DeploymentProfile.model_validate(allocation["deployment_profile"])
         observation = await self._inspect(operation, allocation)
         if observation.state != "ready" or len(observation.nodes) != 1:
-            await self._wait(
+            await self.steps.wait(
                 operation,
                 "waiting_for_resource",
                 "Waiting for the server to be ready before updating its host.",
             )
             return
-        allocation = await self._allocation(allocation["id"])
+        allocation = await self.steps.allocation(allocation["id"])
         node = allocation["nodes"][0]
         registered = await self.acquisition.registered_node(
             operation, allocation, node, observation.nodes[0]
@@ -593,14 +597,14 @@ class ComputeReconciler:
         intent = self._bootstrap_intent(operation, allocation, node)
         host = await self.host_pool.get_host(host=intent.host)
         if host is None or not host.get("enrolled"):
-            await self._wait(
+            await self.steps.wait(
                 operation,
                 "waiting_for_heartbeat",
                 "Waiting for the Host to register before updating it.",
             )
             return
         if host.get("drain_fence_active"):
-            await self._wait(
+            await self.steps.wait(
                 operation,
                 "waiting_for_drain",
                 "Waiting for the current deployment drain to finish.",
@@ -615,14 +619,14 @@ class ComputeReconciler:
         advertises = shared_deployment_capability(release.sha) in (host.get("capabilities") or [])
         if not advertises:
             if host.get("status") != "online":
-                await self._wait(
+                await self.steps.wait(
                     operation,
                     "waiting_for_heartbeat",
                     "Waiting for the Host to be online before updating it.",
                 )
                 return
             if not operation.get("result", {}).get("deployed"):
-                await self._checkpoint(operation, "deploying")
+                await self.steps.checkpoint(operation, "deploying")
                 deployed = await self.bootstrap.deploy(
                     registered,
                     release_profile,
@@ -637,7 +641,7 @@ class ComputeReconciler:
                         operation, registered, profile, intent, deployed
                     )
                     return
-                await self._checkpoint(operation, "verifying_host", {"deployed": True})
+                await self.steps.checkpoint(operation, "verifying_host", {"deployed": True})
             readiness = await self.bootstrap.readiness(registered, release_profile, intent)
             if not readiness.ready:
                 await self._recover_failed_release(
@@ -651,7 +655,7 @@ class ComputeReconciler:
                 or not host.get("enrolled")
                 or shared_deployment_capability(release.sha) not in (host.get("capabilities") or [])
             ):
-                await self._wait(
+                await self.steps.wait(
                     operation,
                     "waiting_for_heartbeat",
                     "Waiting for the Host to advertise the control-plane release.",
@@ -667,9 +671,9 @@ class ComputeReconciler:
             source_sha256=release.digest,
             source_bundle=release.bundle,
             release_bundle_path=str(release.path),
-            **self._fence(operation),
+            **self.steps.fence(operation),
         )
-        await self._finish(
+        await self.steps.finish(
             operation,
             "succeeded",
             "ready",
@@ -693,7 +697,7 @@ class ComputeReconciler:
             if deployed.advertising is True:
                 attempts = int(operation.get("result", {}).get("release_attempts") or 0) + 1
                 if attempts < _RELEASE_ATTEMPTS:
-                    await self._wait(
+                    await self.steps.wait(
                         operation,
                         "deploying",
                         "The rollout stopped before replacing the running generation.",
@@ -706,7 +710,7 @@ class ComputeReconciler:
         if operation.get("result", {}).get("restore_attempted"):
             await self._bootstrap_blocked(operation, reasons)
             return
-        await self._checkpoint(
+        await self.steps.checkpoint(
             operation, "restoring", {"restore_attempted": True, "deployed": False}
         )
         restored = await self.bootstrap.deploy(
@@ -715,7 +719,7 @@ class ComputeReconciler:
         if not restored.ready:
             await self._bootstrap_blocked(operation, restored.blocked_reasons or reasons)
             return
-        await self._finish(
+        await self.steps.finish(
             operation,
             "blocked",
             "restored",
@@ -831,7 +835,7 @@ class ComputeReconciler:
             )
             requested_at = datetime.fromisoformat(operation["result"]["extension_requested_at"])
             if operation.get("result", {}).get("extension_response_received") or progressed:
-                await self._finish(
+                await self.steps.finish(
                     operation,
                     "blocked",
                     "partial_extension",
@@ -852,7 +856,7 @@ class ComputeReconciler:
                     "The provider neither applied nor refused the extension. "
                     "Check the provider, then retry to request the same expiration."
                 )
-                await self._finish(
+                await self.steps.finish(
                     operation,
                     "blocked",
                     "extension_unconfirmed",
@@ -865,14 +869,14 @@ class ComputeReconciler:
                     },
                 )
             else:
-                await self._wait(
+                await self.steps.wait(
                     operation,
                     "confirming_extension",
                     "Waiting to confirm the previous extension request.",
                     result={"external_pending": True},
                 )
             return
-        await self._checkpoint(
+        await self.steps.checkpoint(
             operation,
             "extending",
             {
@@ -890,13 +894,13 @@ class ComputeReconciler:
             receipt = await provider.extend(self._ref(allocation), request)
         except (ProviderError, ComputeSecretError) as exc:
             if getattr(exc, "code", "credential_unavailable") != "result_unknown":
-                await self._checkpoint(
+                await self.steps.checkpoint(
                     operation,
                     "extension_rejected",
                     {"extension_requested": False, "external_pending": False},
                 )
             raise
-        await self._checkpoint(
+        await self.steps.checkpoint(
             operation,
             "confirming_extension",
             {"extension_response_received": receipt.outcome == "confirmed"},
@@ -904,7 +908,7 @@ class ComputeReconciler:
         observed = receipt.observation or await provider.inspect(self._ref(allocation))
         await self._save_observation(operation, allocation, observed)
         if not await self._extension_granted(operation, request, observed):
-            await self._wait(
+            await self.steps.wait(
                 operation,
                 "confirming_extension",
                 "Extension submitted; waiting for the actual expiration.",
@@ -917,7 +921,7 @@ class ComputeReconciler:
         """Finish the extension if the observed lease end satisfies the request."""
         if observation.expires_at is None or not request.granted_by(observation.expires_at):
             return False
-        await self._finish(
+        await self.steps.finish(
             operation,
             "succeeded",
             "extended",
@@ -975,7 +979,7 @@ class ComputeReconciler:
                     for node in observation.nodes
                 ],
             },
-            **self._fence(operation),
+            **self.steps.fence(operation),
         )
         if (
             saved.get("observed_state") in {"terminated", "absent"}
@@ -996,7 +1000,7 @@ class ComputeReconciler:
             purpose="lease_deadline",
             source_id=allocation["id"],
             scope=scope,
-            **self._fence(operation),
+            **self.steps.fence(operation),
         )
         # Every claim stops here within the window, so another Host takes each chat's next
         # turn from its checkpoint and the move-out sweep hands over the idle groups.
@@ -1008,14 +1012,8 @@ class ComputeReconciler:
                 and observation.expires_at is not None
                 and (observation.expires_at - _now()).total_seconds() <= window
             ),
-            **self._fence(operation),
+            **self.steps.fence(operation),
         )
-
-    async def _allocation(self, allocation_id: str) -> dict[str, Any]:
-        row = await self.repository.get_allocation(allocation_id)
-        if row is None:
-            raise StorageConflict(ConflictCode.ALLOCATION_NOT_FOUND)
-        return row
 
     @staticmethod
     def _ref(allocation: dict[str, Any]) -> ResourceRef:
@@ -1064,14 +1062,6 @@ class ComputeReconciler:
             namespace=allocation.get("slot_namespace"),
         )
 
-    @staticmethod
-    def _fence(operation: dict[str, Any]) -> dict[str, Any]:
-        return {
-            "operation_id": operation["id"],
-            "generation": operation["generation"],
-            "worker_id": operation["worker_id"],
-        }
-
     async def _refused(
         self,
         operation: dict[str, Any],
@@ -1084,7 +1074,9 @@ class ComputeReconciler:
         if operation.get("allocation_id") and operation["kind"] not in {"rotate", "upgrade"}:
             # A failed move says nothing about the old node's lease.
             await self.repository.record_observation_error(
-                allocation_id=operation["allocation_id"], message=code, **self._fence(operation)
+                allocation_id=operation["allocation_id"],
+                message=code,
+                **self.steps.fence(operation),
             )
             if code in {"resource_identity_changed", "machine_identity_changed"}:
                 await self._hold_changed_identity(operation)
@@ -1120,7 +1112,7 @@ class ComputeReconciler:
         """Finish a refused operation; return its retry streak when it will be retried."""
         streak: dict[str, Any] | None = None
         if code == "result_unknown" and operation["kind"] in {"extend", "retire"}:
-            await self._wait(
+            await self.steps.wait(
                 operation,
                 "confirming",
                 "The provider outcome is being checked.",
@@ -1134,7 +1126,7 @@ class ComputeReconciler:
             or operation.get("step") in {"deploying", "verifying_host", "waiting_for_heartbeat"}
         ):
             streak = _retry_streak(operation, code)
-            await self._wait(
+            await self.steps.wait(
                 operation,
                 operation["step"],
                 "Connection and deployment readiness will be checked again.",
@@ -1145,7 +1137,7 @@ class ComputeReconciler:
                 retry=_retry_delay(streak),
             )
         elif code == "result_unknown":
-            await self._finish(
+            await self.steps.finish(
                 operation,
                 "unknown",
                 operation["step"],
@@ -1167,7 +1159,7 @@ class ComputeReconciler:
                 str(exc),
                 {"blocked_reasons": [{"code": code, "message": str(exc)}], "transient_since": None},
             )
-            await self._finish(
+            await self.steps.finish(
                 operation,
                 state,
                 operation["step"],
@@ -1185,51 +1177,3 @@ class ComputeReconciler:
                 else _retry_delay(streak),
             )
         return streak
-
-    async def _checkpoint(
-        self,
-        operation: dict[str, Any],
-        step: str,
-        result: dict[str, Any] | None = None,
-        *,
-        drop: tuple[str, ...] = (),
-    ) -> None:
-        """Save a step and merge ``result``, first removing the ``drop`` keys."""
-        if not await self.repository.checkpoint_operation(
-            **self._fence(operation), step=step, result=result, drop=drop
-        ):
-            raise StorageConflict(ConflictCode.OPERATION_LEASE_LOST)
-        operation["step"] = step
-        kept = {k: v for k, v in operation.get("result", {}).items() if k not in drop}
-        operation["result"] = {**kept, **(result or {})}
-
-    async def _finish(
-        self,
-        operation: dict[str, Any],
-        state: str,
-        step: str,
-        message: str,
-        *,
-        result: dict[str, Any] | None = None,
-        retry: float | None = None,
-    ) -> None:
-        await self.repository.finish_operation(
-            **self._fence(operation),
-            state=state,
-            step=step,
-            message=message,
-            result=progress_result(operation, result),
-            retry_after_seconds=retry,
-        )
-
-    async def _wait(
-        self,
-        operation: dict[str, Any],
-        step: str,
-        message: str,
-        *,
-        result: dict[str, Any] | None = None,
-        retry: float = 30,
-    ) -> None:
-        """Release the operation and look at it again in ``retry`` seconds."""
-        await self._finish(operation, "waiting", step, message, result=result, retry=retry)

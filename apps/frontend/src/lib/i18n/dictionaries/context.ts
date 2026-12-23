@@ -63,7 +63,6 @@ export const contextEn = english({
   'contextInsights.semantics':
     'Sizes are the input tokens of single model requests as each agent CLI reported them — not how full a window is now. Cache hit is the share of the input tokens the agents reported that was read from cache, summed on the server; a dash means not recorded.',
 
-  'context.retry': 'Try again',
   'context.notFound': 'This task has no context to show.',
   'context.compactedAfter':
     'The CLI compacted the context after this request, so the window now holds less than shown.',

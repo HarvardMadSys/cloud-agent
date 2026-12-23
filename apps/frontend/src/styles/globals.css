@@ -443,7 +443,9 @@
     border-bottom-color: rgb(var(--ui-border-strong) / 0.45);
   }
 
-  .ui-tab[aria-selected='true'] {
+  .ui-tab[aria-selected='true'],
+  .ui-tab[aria-pressed='true'],
+  .ui-tab[aria-current='page'] {
     @apply border-accent text-foreground;
   }
 
@@ -504,18 +506,6 @@
     min-height: 44px;
     border-radius: 10px;
     font-size: 15px;
-  }
-
-  .auth-method-tabs {
-    @apply grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface-muted p-1;
-  }
-
-  .auth-method-tab {
-    @apply min-h-9 border border-transparent text-secondary hover:text-foreground;
-  }
-
-  .auth-method-tab[aria-selected='true'] {
-    @apply border-border bg-surface-raised text-foreground shadow-sm;
   }
 
   .ui-select {
@@ -847,41 +837,6 @@
   @keyframes ui-pulse {
     50% {
       opacity: var(--ui-pulse-dim);
-    }
-  }
-
-  /* "Agent is reasoning", while it is: a band of the primary ink crosses the
-     words. Reduced motion stops the band (below) and leaves the words in the
-     reasoning ink. */
-  .ui-reasoning-live {
-    background-image: linear-gradient(
-      90deg,
-      rgb(var(--ui-reasoning)) 0%,
-      rgb(var(--ui-reasoning)) 42%,
-      rgb(var(--ui-foreground)) 50%,
-      rgb(var(--ui-reasoning)) 58%,
-      rgb(var(--ui-reasoning)) 100%
-    );
-    background-size: 300% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: ui-reasoning-sweep 2.2s linear infinite;
-  }
-
-  @keyframes ui-reasoning-sweep {
-    from {
-      background-position: 100% 0;
-    }
-    to {
-      background-position: 0 0;
-    }
-  }
-
-  @media (forced-colors: active) {
-    .ui-reasoning-live {
-      background-image: none;
-      color: CanvasText;
     }
   }
 
@@ -1298,10 +1253,14 @@
     border-bottom-color: Canvas;
   }
 
-  .ui-tab[aria-selected='true'] {
+  .ui-tab[aria-selected='true'],
+  .ui-tab[aria-pressed='true'],
+  .ui-tab[aria-current='page'] {
     border-bottom-color: Highlight;
   }
 
+  .ui-segment:is([aria-selected='true'], [aria-pressed='true']):not(:focus-visible),
+  :checked:not(:focus-visible) + .ui-segment,
   #job-workspace-pane [role='tab'][aria-selected='true']:not(.ui-tab):not(:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -2px;
