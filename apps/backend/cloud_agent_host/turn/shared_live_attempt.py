@@ -665,6 +665,8 @@ class _SharedLiveAttempt:
         self._lifecycle("setup", ran=setup.ran)
         if self._stopped_before_admission(self.base_sha):
             return 0
+        if setup.quotes_docker():
+            raise SandboxError(setup.detail)
         if setup.exit_code != 0:
             return self._fail(f"setup failed ({setup.exit_code}): {setup.detail}", lost=False)
         return None

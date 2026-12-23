@@ -45,6 +45,7 @@ from cloud_agent_shared.git.temporary_workspace import (
     TEMPORARY_WORKSPACE_IGNORES,
     temporary_workspace_commit_env,
 )
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     import threading
@@ -325,6 +326,15 @@ def _basic_credential(clone_token: str) -> str:
     return base64.b64encode(f"x-access-token:{clone_token}".encode()).decode()
 
 
+def _without_clone_credential(said: str, clone_token: str | None) -> str:
+    """Git's output with the credential masked: a turn's own redactor does not hold it."""
+    if not clone_token:
+        return said
+    return SecretRedactor(
+        {"clone_token": clone_token, "clone_credential": _basic_credential(clone_token)}
+    ).text(said)
+
+
 def _assert_no_credential_on_disk(
     workdir: str, clone_token: str | None, *, stop: threading.Event | None = None
 ) -> None:
@@ -407,7 +417,7 @@ def prepare_worktree(
         failed = f"could not fetch {repo}@{ref}"
         raise RepositoryNotFetched(
             failed if reason is None else f"{failed}: {reason}"
-        ) from WorktreeError(said or "no output")
+        ) from WorktreeError(_without_clone_credential(said, clone_token) or "no output")
 
     checkout = _run_git(
         ["checkout", "--quiet", "--detach", "FETCH_HEAD"],

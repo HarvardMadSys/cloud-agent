@@ -338,6 +338,31 @@ def test_a_failed_fetch_never_quotes_git_to_the_owner(tmp_path: Path, monkeypatc
     assert str(raised.value.__cause__) == (said or "no output")
 
 
+def test_a_failed_fetchs_cause_holds_no_clone_credential(tmp_path: Path, monkeypatch):
+    token = "ghs_0123456789abcdef"
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+
+    def run(args, **_kwargs):
+        failed = args[0] == "fetch"
+        said = f"fatal: https://x-access-token:{token}@git.internal, header {basic}"
+        return subprocess.CompletedProcess(args, int(failed), "", said if failed else "")
+
+    monkeypatch.setattr(source_preparation, "_run_git", run)
+
+    with pytest.raises(RepositoryNotFetched) as raised:
+        prepare_worktree(
+            workdir=str(tmp_path),
+            repo="o/n",
+            base_sha="",
+            clone_token=token,
+            remote_base="https://git.internal",
+        )
+
+    cause = str(raised.value.__cause__)
+    assert cause.startswith("fatal: https://x-access-token:[secret:clone_token]@git.internal")
+    assert token not in cause and basic not in cause
+
+
 def _origin_holding(tmp_path: Path, name: str, content: bytes) -> tuple[str, str]:
     """A bare origin whose one commit holds one file."""
     source = tmp_path / "large-source"
