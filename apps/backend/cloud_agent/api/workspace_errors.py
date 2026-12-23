@@ -12,16 +12,19 @@ if TYPE_CHECKING:
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
 
+def sandbox_manager_status(exc: SandboxManagerError) -> int:
+    """The status an owner is answered: what they can act on, else 503.
+
+    A manager's 401 or 403 is about the control plane's own token. Passed on, it would tell the
+    browser that the owner's session ended.
+    """
+    return exc.status_code if exc.status_code in {400, 404, 408, 409, 413, 429} else 503
+
+
 def _sandbox_manager_http_error(exc: SandboxManagerError) -> HTTPException:
     """Map private sandbox manager failures onto bounded owner-facing errors."""
     missing_workspace = _workspace_not_materialized(exc)
-    status = (
-        409
-        if missing_workspace
-        else exc.status_code
-        if exc.status_code in {400, 404, 408, 409, 413, 429}
-        else 503
-    )
+    status = 409 if missing_workspace else sandbox_manager_status(exc)
     message = "This chat has no retained workspace." if missing_workspace else exc.message
     return typed_error(status, "workspace_unavailable", message)
 

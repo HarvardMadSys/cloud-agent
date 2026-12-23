@@ -13,7 +13,7 @@ from tests.support.owners import SESSIONS, account_record
 from cloud_agent.api import environments
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
-from cloud_agent.environments.environments import EnvironmentNotFound
+from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
 from cloud_agent_shared.environment import BoundEnvironment, EnvironmentScripts
 
 pytestmark = pytest.mark.asyncio
@@ -342,6 +342,59 @@ async def test_lost_terminal_becomes_an_explicit_unknown_result_not_an_endless_4
     assert result["exit_code"] is None
     assert "will not be replayed" in result["output"]
     repo.update_environment_action_run.assert_awaited_once()
+
+
+async def test_a_member_who_left_the_team_can_still_stop_an_action(monkeypatch):
+    """Stopping only ends a process, so it is allowed as closing a terminal is."""
+    from cloud_agent.api import workspace
+
+    run = {
+        "id": "run",
+        "job_id": "job",
+        "binding_id": "bound",
+        "state": "running",
+        "terminal_id": "term_run",
+    }
+    job = {
+        "id": "job",
+        "thread_id": "thread",
+        "environment_binding_id": "bound",
+        "environment_required": True,
+    }
+    repo = SimpleNamespace(
+        get_environment_action_run=AsyncMock(return_value=run),
+        update_environment_action_run=AsyncMock(side_effect=lambda u, i, update: {**run, **update}),
+        require_binding_access=AsyncMock(side_effect=EnvironmentAccessRevoked("left the team")),
+    )
+    broker = SimpleNamespace(
+        terminal_output=AsyncMock(return_value={"state": "running", "output": "so far"}),
+        delete_terminal=AsyncMock(),
+    )
+    monkeypatch.setattr(workspace, "_owned_job", AsyncMock(return_value=job))
+    monkeypatch.setattr(workspace, "_require_workspace_started", lambda _job: None)
+    monkeypatch.setattr(workspace, "_sandbox_manager_for_job", AsyncMock(return_value=broker))
+
+    result = await environments.stop_action(
+        "run",
+        user={"user_id": "alice"},
+        store=SimpleNamespace(environments=repo, conversation_queries=object()),
+        credentials=None,
+    )
+
+    assert result["state"] == "stopped"
+    broker.delete_terminal.assert_awaited_once_with("thread", "term_run")
+
+
+@pytest.mark.parametrize(("answered", "shown"), [(401, 503), (403, 503), (409, 409)])
+async def test_a_hosts_own_refusal_never_reads_as_the_owners_session_ending(
+    client, answered, shown
+):
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+
+    http, repo = client
+    repo.get_environment.side_effect = SandboxManagerError(answered, "manager refused")
+    response = await http.get("/v1/agent/environments/env")
+    assert response.status_code == shown
 
 
 async def test_action_status_recovers_the_persisted_terminal_exit(monkeypatch):
