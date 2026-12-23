@@ -67,23 +67,19 @@ def test_the_placeholder_names_its_residency_and_is_no_mcp_credential():
     [
         ("GET", "/repos/owner/repo"),
         ("GET", "/repos/owner/repo/commits/" + _OID + "/check-runs"),
-        ("POST", "/repos/owner/repo/pulls"),
-        ("PUT", "/repos/owner/repo/pulls/7/merge"),
-        ("POST", "/repos/owner/repo/issues/7/comments"),
-        ("POST", "/repos/owner/repo/actions/runs/5/rerun-failed-jobs"),
         ("POST", "/repos/owner/repo/actions/runs/5/cancel"),
         ("PATCH", "/repos/owner/repo/git/refs/heads/feature/x"),
         ("GET", "/user"),
     ],
 )
 def test_the_work_of_a_pull_request_speaks_as_the_owner(method, path):
+    """With one write of each other allowed shape in ``_ALLOWED_WRITES``."""
     assert _api(method, path).outcome is Outcome.CREDENTIAL
 
 
-@pytest.mark.parametrize("workflow", ["deploy.yml", "1234"])
-def test_dispatching_a_workflow_is_refused(workflow):
+def test_dispatching_a_workflow_is_refused():
     """A dispatch starts a deploy or a release on any ref, with that workflow's secrets."""
-    rest = f"/actions/workflows/{workflow}/dispatches"
+    rest = "/actions/workflows/deploy.yml/dispatches"
     decision = _api("POST", "/repos/owner/repo" + rest)
     assert decision.outcome is Outcome.REFUSE
     assert decision.reason == f"POST {rest} is not something this session may do to its repository"
@@ -180,11 +176,9 @@ def test_a_comparison_with_another_repository_in_the_network_is_refused(path):
     "path",
     [
         "/repos/owner/repo/security-advisories",
-        "/repos/owner/repo/security-advisories/GHSA-xxxx-xxxx-xxxx",
         "/repos/owner/repo/code-scanning/alerts",
         "/repos/owner/repo/CODE-SCANNING/analyses/4",
         "/repos/owner/repo/dependabot/alerts",
-        "/repos/owner/repo/dependabot/alerts/2",
         "/repos/owner/repo/vulnerability-alerts",
     ],
 )

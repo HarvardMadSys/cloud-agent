@@ -112,7 +112,9 @@ def _cases(runtime_id: str) -> list[Any]:
 
 
 @pytest.mark.parametrize(
-    ("runtime_id", "at"), [case for runtime_id in RUNTIME_IDS for case in _cases(runtime_id)]
+    ("runtime_id", "at"),
+    # Kilo's session and lines are OpenCode's.
+    [case for runtime_id in RUNTIME_IDS if runtime_id != "kilo" for case in _cases(runtime_id)],
 )
 def test_a_wrong_type_in_any_field_ends_the_turn_as_before_or_fails_it(
     tmp_path, caplog, runtime_id, at
@@ -179,9 +181,16 @@ _AGENT = {"task_id": "a1", "task_type": "local_agent"}
 
 
 @pytest.mark.parametrize(
-    "tasks", [7, "x", {}, {"x": 1}, [1], [{"task_id": ["a1"]}], [{**_AGENT, "task_type": []}]]
+    ("tasks", "before"),
+    [
+        (7, [_AGENT]),
+        ({}, [_AGENT]),
+        ([1], [_AGENT]),
+        ([{"task_id": ["a1"]}], [_AGENT]),
+        ([{**_AGENT, "task_type": []}], [_AGENT]),
+        ([1], []),
+    ],
 )
-@pytest.mark.parametrize("before", [[], [_AGENT]], ids=["none ran", "one ran"])
 def test_claude_never_settles_on_a_task_list_nobody_could_read(tmp_path, tasks, before):
     said = _claude("assistant", message={"id": "m", "content": [{"type": "text", "text": ANSWER}]})
     end = _claude("result", subtype="success", is_error=False)

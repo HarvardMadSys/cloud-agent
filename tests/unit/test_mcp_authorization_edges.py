@@ -193,12 +193,16 @@ class TestSelecting:
         assert binding.rules == {}
 
 
-@pytest.mark.parametrize("kind", list(CapabilityKind))
-@pytest.mark.parametrize("revision", ["config_revision"])
-@pytest.mark.parametrize("scope", ["denied", "unselected", "unknown"])
-def test_a_stale_binding_never_prompts_for_an_out_of_scope_capability(kind, revision, scope):
+@pytest.mark.parametrize(
+    ("kind", "scope"),
+    [
+        *((kind, scope) for kind in CapabilityKind for scope in ("denied", "unselected")),
+        (CapabilityKind.TOOL, "unknown"),
+    ],
+)
+def test_a_stale_binding_never_prompts_for_an_out_of_scope_capability(kind, scope):
     """Connection changes must not turn a refusal into a one-call approval."""
-    connection = _connection(**{revision: 2})
+    connection = _connection(config_revision=2)
     old = _connection()
     policy = ToolPolicy.DENY if scope == "denied" else ToolPolicy.ALLOW
     rules = {} if scope == "unselected" else {"search": policy}

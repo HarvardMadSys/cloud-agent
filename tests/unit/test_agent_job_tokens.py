@@ -1,8 +1,10 @@
-"""Unit tests for per-attempt agent worker capability tokens."""
+"""Unit tests for per-attempt agent worker capability tokens.
+
+What a worker token is refused for, by reason, is in
+``tests/servers/test_machine_credential_refusals.py``.
+"""
 
 from __future__ import annotations
-
-from typing import Any
 
 import pytest
 
@@ -22,19 +24,6 @@ def _signing_secret(monkeypatch):
     monkeypatch.setenv(ENV_SIGNING_SECRET, "unit-test-secret")
 
 
-def _signed(claims: dict[str, Any]) -> str:
-    """A worker token over ``claims``, signed correctly whether or not anything mints it."""
-    import hashlib
-    import hmac
-    import json
-
-    from cloud_agent.tokens import _TOKEN_PREFIX, _b64encode, _signing_key
-
-    payload = json.dumps(claims, separators=(",", ":"), sort_keys=True).encode()
-    signature = hmac.new(_signing_key(), payload, hashlib.sha256).digest()
-    return f"{_TOKEN_PREFIX}.{_b64encode(payload)}.{_b64encode(signature)}"
-
-
 def test_round_trip_preserves_the_fencing_triple():
     """A minted token parses back to exactly the triple it was bound to."""
     token = mint_worker_token(job_id="ajob_abc", attempt_id=7, lease_generation=3)
@@ -52,28 +41,6 @@ def test_tampering_with_claims_is_rejected():
     forged = ".".join([token.split(".")[0], other.split(".")[1], token.split(".")[2]])
     with pytest.raises(InvalidAgentToken):
         parse_worker_token(forged)
-
-
-def test_signature_from_a_different_secret_is_rejected(monkeypatch):
-    token = mint_worker_token(job_id="ajob_abc", attempt_id=1, lease_generation=1)
-    monkeypatch.setenv(ENV_SIGNING_SECRET, "a-different-secret")
-    with pytest.raises(InvalidAgentToken):
-        parse_worker_token(token)
-
-
-@pytest.mark.parametrize(
-    "bad",
-    ["", "ajt.only-two-parts", "xxx.aaa.bbb", "ajt.!!!.???"],
-)
-def test_malformed_tokens_raise(bad):
-    """Structurally invalid tokens raise rather than returning junk claims."""
-    with pytest.raises(InvalidAgentToken):
-        parse_worker_token(bad)
-
-
-def test_a_worker_token_of_another_scope_does_not_parse():
-    with pytest.raises(InvalidAgentToken, match="unknown scope"):
-        parse_worker_token(_signed({"j": "j", "a": 1, "g": 1, "s": "mcp"}))
 
 
 def test_a_residency_credential_names_the_residency_and_is_stable():

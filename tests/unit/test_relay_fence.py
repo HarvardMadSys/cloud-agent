@@ -118,9 +118,9 @@ def test_a_residency_is_established_only_for_an_attempt_the_relays_serve() -> No
 
 
 @pytest.mark.parametrize("module", [credential_queries, github_relay])
-@pytest.mark.parametrize(
-    "predicate",
-    [
+def test_no_relay_repository_spells_the_fence_itself(module: Any) -> None:
+    source = Path(module.__file__).read_text()
+    predicates = (
         "residency_status",
         "residency_lease_expires_at",
         "deleted_at IS NULL",
@@ -131,7 +131,5 @@ def test_a_residency_is_established_only_for_an_attempt_the_relays_serve() -> No
         "j.state =",
         "cancel_requested",
         "LIVE_ATTEMPT_HOST",
-    ],
-)
-def test_no_relay_repository_spells_the_fence_itself(module: Any, predicate: str) -> None:
-    assert predicate not in Path(module.__file__).read_text()
+    )
+    assert [predicate for predicate in predicates if predicate in source] == []

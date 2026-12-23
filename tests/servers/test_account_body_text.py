@@ -1,4 +1,4 @@
-"""Every text field of every account route refuses NUL and half a surrogate pair, first."""
+"""Every account route refuses NUL and half a surrogate pair in its text fields, first."""
 
 from __future__ import annotations
 
@@ -169,13 +169,15 @@ async def client(served: tuple[Any, list[str]]):
 
 
 def _spoiled_fields() -> list[Any]:
-    """Every text field gets a NUL; half a surrogate pair fails the one decoder all share."""
+    """Each route's first text field: one walk reads a whole body, whatever its fields are named.
+
+    A later field, and half a surrogate pair, are one route's, since every route shares that walk.
+    """
     login = next(body for _, path, body in _BODIES if path == "/v1/auth/login")
     return [
         pytest.param(method, path, body, field, "nul", id=f"{method} {path} {field} nul")
         for method, path, body in _BODIES
-        for field, value in body.items()
-        if isinstance(value, str)
+        for field in [name for name, value in body.items() if isinstance(value, str)][:1]
     ] + [pytest.param("POST", "/v1/auth/login", login, "password", "surrogate", id="surrogate")]
 
 

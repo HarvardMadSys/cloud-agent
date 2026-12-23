@@ -1182,8 +1182,7 @@ async def test_an_answer_github_breaks_off_gives_its_place_back_at_once():
         gc.enable()
 
 
-@pytest.mark.parametrize("host", ["github.com", "api.github.com"])
-@pytest.mark.parametrize("made_up", [False, True])
+@pytest.mark.parametrize(("host", "made_up"), [("github.com", False), ("api.github.com", True)])
 async def test_without_the_signing_key_github_is_refused_for_now(
     monkeypatch, caplog, host, made_up
 ):

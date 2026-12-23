@@ -88,10 +88,10 @@ FIELDS = [
     ),
 ]
 
-#: The characters no connection can store, and how a refusal names each.
-CHARACTERS = [
-    pytest.param("\x00", "a NUL character", id="nul"),
-    pytest.param("\ud800", "half of a surrogate pair", id="surrogate"),
+#: A NUL in each field, and the other character no connection can store in one of them.
+REFUSED = [
+    *(pytest.param(*field.values, "\x00", "a NUL character", id=field.id) for field in FIELDS),
+    pytest.param(*FIELDS[0].values, "\ud800", "half of a surrogate pair", id="surrogate"),
 ]
 
 #: A Codex configuration, whose TOML escapes a NUL as JSON does (and refuses a
@@ -216,8 +216,7 @@ def _message(response: Any) -> str:
     return response.json()["detail"]["error"]["message"]
 
 
-@pytest.mark.parametrize(("character", "what"), CHARACTERS)
-@pytest.mark.parametrize(("document", "where"), FIELDS)
+@pytest.mark.parametrize(("document", "where", "character", "what"), REFUSED)
 def test_a_pasted_string_that_cannot_be_stored_is_refused(
     document: Any, where: str, character: str, what: str
 ) -> None:

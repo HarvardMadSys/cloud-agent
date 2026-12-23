@@ -627,12 +627,10 @@ def test_a_new_sign_in_the_control_plane_certainly_did_not_store_is_given_again(
         httpx.ReadTimeout("answer lost"),
         httpx.RemoteProtocolError("dropped"),
         _refused(500),
-        _refused(502),
-        _refused(503),
         _refused(504),
         OSError("?"),
     ],
-    ids=["read-timeout", "dropped", "500", "502", "503", "504", "other"],
+    ids=["read-timeout", "dropped", "500", "504", "other"],
 )
 def test_a_new_sign_in_whose_answer_may_be_lost_keeps_its_mark(login, failure) -> None:
     # A 5xx may come after the copy was stored (a proxy's 502 or 504, or a

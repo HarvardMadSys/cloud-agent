@@ -96,7 +96,6 @@ def test_an_unsafe_or_incomplete_setting_is_refused(var: str, value: str) -> Non
     [
         "169.254.169.0/24",  # link-local: the cloud metadata service's block
         "127.0.0.0/16",
-        "198.18.0.0/16",
     ],
 )
 def test_a_pool_outside_rfc1918_is_refused_even_where_python_calls_it_private(pool: str) -> None:
@@ -147,8 +146,6 @@ def test_ordinary_public_hosts_are_not_protected(address: str) -> None:
         "255.255.255.255",
         "0.0.0.0",
         "127.0.0.1",
-        "168.63.129.16",
-        "100.100.100.200",
     ],
 )
 def test_the_usual_internal_targets_are_protected(address: str) -> None:

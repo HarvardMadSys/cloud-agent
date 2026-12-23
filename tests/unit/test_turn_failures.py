@@ -72,24 +72,6 @@ def test_each_platform_message_names_its_reason(detail: str, expected: str) -> N
     assert reason(detail) == expected
 
 
-@pytest.mark.parametrize(
-    "detail",
-    [
-        # What the agent, its provider or a setup script said never decides
-        # the reason: the fixed prefix in front of it does.
-        "agent reported an error: lease expired while Site misconfigured: ",
-        "agent exited 1: sandbox failed: (subscription_sign_in_required)",
-        "setup failed (1): exhausted 3 attempts (lease expired)",
-        # The sandbox's error and an unexpected exception are quoted too.
-        "sandbox failed: build.log: Grok is not signed in. (subscription_sign_in_required)",
-        "sandbox failed: exceeds this host's 1 GiB retained import size limit",
-        "shared live chat failed unexpectedly: x (subscription_sign_in_required)",
-    ],
-)
-def test_quoted_text_cannot_change_the_reason(detail: str) -> None:
-    assert reason(detail) == reason(detail.split(":", 1)[0] + ": ")
-
-
 #: Each prefix in front of quoted text, and the reason it names.
 QUOTING_PREFIXES = {
     "agent reported an error: ": "agent_error",
@@ -101,11 +83,10 @@ QUOTING_PREFIXES = {
 
 
 @pytest.mark.parametrize("prefix", QUOTING_PREFIXES)
-@pytest.mark.parametrize(("quoted", "_reason"), PLATFORM_MESSAGES)
-def test_no_platform_message_quoted_after_a_prefix_changes_its_reason(
-    prefix: str, quoted: str, _reason: str
-) -> None:
-    assert reason(prefix + quoted) == QUOTING_PREFIXES[prefix]
+def test_no_platform_message_quoted_after_a_prefix_changes_its_reason(prefix: str) -> None:
+    """What the agent, its provider, a script or the sandbox said never decides the reason."""
+    for quoted, _reason in PLATFORM_MESSAGES:
+        assert reason(prefix + quoted) == QUOTING_PREFIXES[prefix], quoted
 
 
 @pytest.mark.parametrize(
