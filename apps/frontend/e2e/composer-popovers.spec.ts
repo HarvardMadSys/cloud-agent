@@ -58,17 +58,42 @@ async function taskPage(page: Page) {
   return field;
 }
 
+/** Both in one look: the box may be rising, and the popover with it. */
+async function boxAndPanel(page: Page, panel: Locator) {
+  await expect(panel).toBeVisible();
+  const composer = await messageBox(page).elementHandle();
+  return panel.evaluate((element, around) => {
+    const rect = (of: Element) => {
+      const { x, y, width, height } = of.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return { composer: rect(around!), placed: rect(element) };
+  }, composer);
+}
+
+/** Once the box has been still for longer than any frame a busy machine drops. */
+async function still(locator: Locator) {
+  await locator.evaluate(async (element) => {
+    let top = element.getBoundingClientRect().top;
+    let since = performance.now();
+    while (performance.now() - since < 250) {
+      await new Promise(requestAnimationFrame);
+      const now = element.getBoundingClientRect().top;
+      if (now !== top) since = performance.now();
+      top = now;
+    }
+  });
+}
+
 async function expectUnderComposer(page: Page, panel: Locator) {
-  const composer = await box(messageBox(page));
-  const placed = await box(panel);
+  const { composer, placed } = await boxAndPanel(page, panel);
   expect(Math.abs(placed.y - (composer.y + composer.height) - GAP)).toBeLessThan(1);
   await expectInWindow(page, panel);
   return { composer, placed };
 }
 
 async function expectAboveComposer(page: Page, panel: Locator) {
-  const composer = await box(messageBox(page));
-  const placed = await box(panel);
+  const { composer, placed } = await boxAndPanel(page, panel);
   expect(Math.abs(composer.y - (placed.y + placed.height) - GAP)).toBeLessThan(1);
   await expectInWindow(page, panel);
   return { composer, placed };
@@ -401,12 +426,7 @@ test('the box and the popover under it rise as one', async ({ page }) => {
   await page.setViewportSize({ width: 404, height: 560 });
   await newTask(page);
   const composer = messageBox(page);
-  await expect
-    .poll(async () => {
-      const [first, second] = [await box(composer), await box(composer)];
-      return first.y === second.y;
-    })
-    .toBe(true);
+  await still(composer);
   const before = await box(composer);
   // Every frame from the click on, as drawn.
   await page.evaluate(() => {
@@ -430,12 +450,7 @@ test('the box and the popover under it rise as one', async ({ page }) => {
   const panel = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
   await expect(panel).toBeVisible();
   await expect.poll(async () => (await box(composer)).y).toBeLessThan(before.y - 20);
-  await expect
-    .poll(async () => {
-      const [first, second] = [await box(composer), await box(composer)];
-      return first.y === second.y;
-    })
-    .toBe(true);
+  await still(composer);
   await expectUnderComposer(page, panel);
   const frames = await page.evaluate(
     () =>
