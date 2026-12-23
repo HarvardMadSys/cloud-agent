@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final, cast
 
 from pydantic import SecretStr
 
@@ -45,7 +45,7 @@ from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
-    from cloud_agent.ports.external.compute_provider import ComputeProvider
+    from cloud_agent.ports.external.compute_provider import ComputeProvider, DiagnosticReason
     from cloud_agent.ports.external.host_bootstrap import BootstrapIntent
 
 # A node registers at first boot; provisioning plus boot fit well inside this.
@@ -94,7 +94,7 @@ def _provider_observation_is_fresh(observation: ResourceObservation) -> bool:
 
 
 #: A ready node did not register its SSH host keys while it could.
-REGISTRATION_EXPIRED = "registration_expired"
+REGISTRATION_EXPIRED: Final = "registration_expired"
 
 
 def _pool_gives_up(operation: dict[str, Any], allocation: dict[str, Any]) -> bool:
@@ -159,7 +159,10 @@ class ComputeAcquisition:
         self.bootstrap = reconciler.bootstrap
 
     def _diagnostics(
-        self, allocation: dict[str, Any], observation: ResourceObservation, reason_code: str
+        self,
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+        reason_code: DiagnosticReason,
     ) -> dict[str, str | int | bool]:
         """What the allocation's provider adds, from its own read, to a refusal of it."""
         provider = self.commands.registry.get(allocation["provider_id"]).provider
@@ -450,8 +453,11 @@ class ComputeAcquisition:
         return ProviderError(
             "resource_failed",
             f"{ended}; it was released",
+            # A stored reason the vocabulary lacks is dropped before it is saved.
             diagnostics=self._diagnostics(
-                allocation, observation, gave_up or "experiment_failed_no_provider_reason"
+                allocation,
+                observation,
+                cast("DiagnosticReason", gave_up or "experiment_failed_no_provider_reason"),
             ),
         )
 
