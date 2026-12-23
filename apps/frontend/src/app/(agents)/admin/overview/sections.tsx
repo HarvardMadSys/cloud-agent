@@ -39,7 +39,13 @@ interface AreaProps<T> {
 
 export function PendingApplicationsSection({ read }: AreaProps<AdminOverview>) {
   return (
-    <OverviewSection title="Waiting for approval" href={PENDING_HREF} action="Review" read={read}>
+    <OverviewSection
+      title="Waiting for approval"
+      href={PENDING_HREF}
+      action="Review"
+      read={read}
+      shared
+    >
       {({ pending_applications: pending }) =>
         pending.count === 0 ? (
           <EmptyState className="text-sm leading-6">No applications are waiting.</EmptyState>
@@ -77,6 +83,7 @@ export function FailedTurnsSection({ read }: AreaProps<AdminOverview>) {
       href={window ? failedTurnsHref(window) : '/admin/activity'}
       action="Open in Activity"
       read={read}
+      shared
     >
       {({ failed_turns: failed }) =>
         failed.count === 0 ? (
@@ -273,6 +280,7 @@ export function SensitiveActionsSection({
       href={AUDIT_HREF}
       action="Open audit log"
       read={read}
+      shared
     >
       {({ sensitive_events: events }) =>
         events.length === 0 ? (

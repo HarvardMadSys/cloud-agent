@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 
 import { useAdminView, useBothViews } from './adminKept';
 import { AdminPage } from './AdminPage';
+import { ReadNotice } from './ReadNotice';
 import { overviewSummary, overviewTopUsers, securityChecks } from './reads/overview';
 import { computeServers, runnerPool } from './reads/servers';
 import { DETAIL_COLUMN } from './console';
@@ -73,6 +74,12 @@ export default function AdminOverviewPage() {
       >
         <Attention overview={overview} servers={serverList} security={security} />
         <Figures overview={overview} servers={serverList} topUsers={topUsers} security={security} />
+        <ReadNotice
+          error={overview.error}
+          stale={overview.stale}
+          what="applications, failed turns and sensitive actions"
+          onRetry={overview.retry}
+        />
         {/* Two abreast where each is at least 18rem wide, one under another otherwise. */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(18rem,calc((100%_-_3rem)/2))),1fr))] gap-x-12 gap-y-9">
           <PendingApplicationsSection read={overview} />
