@@ -49,7 +49,7 @@ class Decision:
     #: is forwarded (:func:`check_push_commands`).
     inspect_push: bool = False
     #: ``POST /repos/{owner}/{repo}/pulls``: GitHub's answer is recorded as the
-    #: conversation's pull request.
+    #: conversation's pull request, and the body's head must be in this repository.
     records_pull_request: bool = False
     #: ``POST /repos/{owner}/{repo}/git/refs``: the body's ``ref`` must be a branch.
     inspect_ref_creation: bool = False
@@ -367,3 +367,27 @@ def check_ref_creation(ref: object) -> None:
     """``POST git/refs`` may create a branch, never a tag or another ref."""
     if not isinstance(ref, str) or not ref.startswith("refs/heads/") or ref == "refs/heads/":
         raise PushRefused("only branches may be created from this session")
+
+
+def check_pull_request_head(document: object, session_repo: str) -> None:
+    """``POST pulls`` may offer only a branch of the conversation's repository.
+
+    ``owner:branch`` with another owner, and ``head_repo``, name a repository of the fork
+    network, whose diff the owner's token may read where this session may not. With this
+    repository's owner and no ``head_repo``, GitHub reads the branch from this repository.
+    Names are compared in any letter case, as a body that names one twice is refused.
+    """
+    if not isinstance(document, dict):
+        return
+    fields = {key.casefold(): value for key, value in document.items()}
+    head = fields.get("head")
+    # A branch name cannot hold ``:``, so a second one is another form of naming a repository.
+    owner, colon, branch = head.partition(":") if isinstance(head, str) else ("", "", "")
+    elsewhere = colon and (
+        owner.casefold() != session_repo.partition("/")[0].casefold() or ":" in branch
+    )
+    if elsewhere or "head_repo" in fields or not isinstance(head, str | None):
+        raise PushRefused(
+            "a pull request from another repository is not relayed: "
+            "name a branch of this repository as `head`, without `head_repo`"
+        )

@@ -1608,7 +1608,10 @@ refuses:
   secret-scanning alerts, and its unpublished vulnerability data: security
   advisories, code scanning, Dependabot and vulnerability alerts, also when
   whitespace or a `;` parameter sits beside the name;
-- comparing with a branch of another repository (`main...user:branch`);
+- comparing with a branch of another repository (`main...user:branch`), and
+  opening a pull request from one: a `head` of `owner:branch` whose owner is not
+  this repository's, or any `head_repo`. `branch`, and `owner:branch` with this
+  repository's owner, are accepted;
 - an API path with an empty or a dot segment, also when whitespace or a `;`
   parameter sits beside it, or with a backslash, and anything but git's smart
   HTTP protocol at the repository's Git address.

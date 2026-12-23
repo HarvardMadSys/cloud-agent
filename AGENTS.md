@@ -317,7 +317,8 @@ sent the checked document, written out again); reads of the repository's
 administration, its secrets, variables and secret-scanning alerts, and its
 unpublished vulnerability data (security advisories, code scanning, Dependabot
 and vulnerability alerts), also with whitespace or a `;` parameter beside the
-name; comparing with a branch of another repository; an API path with an
+name; comparing with a branch of another repository, or opening a pull
+request from one; an API path with an
 empty or a dot segment, also with whitespace or a `;` parameter beside it, or
 a backslash; and anything but git's smart HTTP
 protocol at its Git address. A chat may have 32 requests at GitHub
