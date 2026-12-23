@@ -140,6 +140,8 @@ test('a reply arriving in a run slides the status under it, and leaves nothing b
     };
     requestAnimationFrame(look);
   });
+  // Slow enough that a busy machine draws the slide too.
+  await playbackRate(page, 0.1);
   await emit(request, [event(7, 'message', { text: REPLY })]);
   await expect(page.getByText(REPLY, { exact: true })).toBeVisible();
   await settled(page.locator('body'));
@@ -207,6 +209,8 @@ test('a disclosure holds its toggle still, moves the rest, and turns round midwa
   await settled(page.locator('body'));
   const held = (await toggle.boundingBox())!.y;
   await follow(page, REPLY);
+  // Slow enough that a busy machine draws the slide too.
+  await playbackRate(page, 0.1);
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   const opened = await path(page);
@@ -232,6 +236,9 @@ test('a sent message rises into the conversation once', async ({ page, request }
   await configure(request, { delayMessage: true });
   await settled(page.locator('body'));
   await box.fill('Add a test for the parser');
+  await settled(page.locator('body'));
+  // Slow enough that a busy machine still finds the bubble on its way.
+  await playbackRate(page, 0.1);
   await box.press('Enter');
   const bubble = page.locator('[data-outgoing-message]');
   await expect(bubble).toBeVisible();
