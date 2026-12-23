@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
+import shared from '../../../../../../../tests/fixtures/goal_reports.json';
 import type { AgentEvent, AgentThreadMessage, GoalTurn } from '../types';
-import { goalReply, goalRoundRows } from './goalReport';
+import { goalReply, goalRows } from './goalReport';
 
 const ROUND: GoalTurn = { round: 1 };
 const REPORT = {
@@ -10,6 +11,9 @@ const REPORT = {
   reason: 'hello.txt says hello.',
   evidence: ['cat hello.txt: hello'],
 };
+/** `<x*3>` in the shared cases stands for `xxx`. */
+const writtenOut = (text: string) =>
+  text.replace(/<(.)\*(\d+)>/gu, (_, one: string, times: string) => one.repeat(Number(times)));
 const block = (report: unknown = REPORT) =>
   `\`\`\`cloud-agent-goal-report\n${JSON.stringify(report)}\n\`\`\``;
 
@@ -17,7 +21,7 @@ describe('a goal round’s final message', () => {
   it('is its words, with the report read out of its end', () => {
     expect(goalReply(`I made the file.\n\n${block()}\n`, ROUND)).toEqual({
       text: 'I made the file.',
-      report: { reason: REPORT.reason, evidence: REPORT.evidence },
+      report: { outcome: 'complete', reason: REPORT.reason, evidence: REPORT.evidence },
     });
   });
 
@@ -29,26 +33,27 @@ describe('a goal round’s final message', () => {
     const reason = 'The README ends in ``` now.';
     expect(
       goalReply(`Done.\n${block({ version: 1, outcome: 'needs_input', reason })}`, ROUND),
-    ).toEqual({ text: 'Done.', report: { reason, evidence: [] } });
+    ).toEqual({ text: 'Done.', report: { outcome: 'needs_input', reason, evidence: [] } });
   });
 
-  it.each([
-    ['other JSON', `Here is the file:\n\n\`\`\`json\n${JSON.stringify(REPORT)}\n\`\`\``],
-    ['the same JSON without its fence', `Done.\n\n${JSON.stringify(REPORT)}`],
-    ['another fence whose name starts the same', '```cloud-agent-goal-report-v2\n{}\n```'],
-    ['the name of the fence in prose', 'It must end in ```cloud-agent-goal-report``` to count.'],
-    ['words after the block', `${block()}\n\nOne more thing.`],
-    ['two blocks', `${block()}\n${block()}`],
-    ['a block that was cut off', block().slice(0, 60)],
-    ['JSON that does not parse', '```cloud-agent-goal-report\n{"version":1,\n```'],
-    ['an unknown field', block({ ...REPORT, confidence: 1 })],
-    ['another version', block({ ...REPORT, version: 2 })],
-    ['another outcome', block({ ...REPORT, outcome: 'working' })],
-    ['no reason', block({ ...REPORT, reason: ' ' })],
-    ['evidence that is not text', block({ ...REPORT, evidence: [1] })],
-  ])('keeps %s', (_, text) => {
-    expect(goalReply(text, ROUND)).toEqual({ text });
-  });
+  // `tests/unit/test_goal_report.py` reads the same cases with the platform's parser.
+  it.each(shared.cases.map((one) => [one.name, one] as const))(
+    'is read as the platform reads it: %s',
+    (_, { text, report }) => {
+      const whole = writtenOut(text);
+      const read = goalReply(whole, {});
+      if (report === null) {
+        expect(read).toEqual({ text: whole });
+        return;
+      }
+      expect(read.report).toEqual({
+        outcome: report.outcome,
+        reason: writtenOut(report.reason),
+        evidence: report.evidence.map(writtenOut),
+      });
+      expect(read.text).not.toContain('```');
+    },
+  );
 
   it.each(['invalid', 'unavailable'] as const)(
     'keeps a block the platform recorded as %s',
@@ -75,9 +80,41 @@ describe('a goal round’s message while it is written', () => {
     expect(goalReply('Run:\n```css\na {}', ROUND, true).text).toBe('Run:\n```css\na {}');
   });
 
+  it('shows all of it once words follow the closed block, or a second block begins', () => {
+    const text = `Done.\n\n${block()}`;
+    expect(goalReply(`${text}\n \n`, ROUND, true).text).toBe('Done.\n\n');
+    expect(goalReply(`${text}\n\nOne`, ROUND, true)).toEqual({ text: `${text}\n\nOne` });
+    const twice = `${text.slice(0, -4)}\n${block()}`;
+    expect(goalReply(twice, ROUND, true)).toEqual({ text: twice });
+  });
+
   it('does not hold back inline code or a new line', () => {
     expect(goalReply('Run `make`', ROUND, true).text).toBe('Run `make`');
     expect(goalReply('Run it.\n', ROUND, true).text).toBe('Run it.\n');
+  });
+});
+
+describe('a message whose turn was stopped', () => {
+  const words = 'I made the file.\n\n';
+  const whole = `${words}${block()}`;
+
+  it.each([
+    ['the round had no report on record', { reportParse: 'absent' }],
+    ['nothing is on record', { stopped: true }],
+  ] as const)('keeps a block without its end held back when %s', (_, reading) => {
+    for (const end of [words.length + 4, words.length + 20, words.length + 60, whole.length - 3]) {
+      expect(goalReply(whole.slice(0, end), reading)).toEqual({ text: words });
+    }
+  });
+
+  it('gives a report it still finished to the reader', () => {
+    expect(goalReply(whole, { stopped: true }, true).report?.reason).toBe(REPORT.reason);
+  });
+
+  it('keeps the end of another code block', () => {
+    const text = 'Run:\n```sh\nmake\n```';
+    expect(goalReply(text, { reportParse: 'absent' })).toEqual({ text });
+    expect(goalReply(text, { stopped: true }, true)).toEqual({ text });
   });
 });
 
@@ -95,13 +132,15 @@ describe('the rows of a turn', () => {
   });
   const text = `Done.\n\n${block()}`;
 
-  it('stay as they are on a turn a person started, whatever it says', () => {
+  it('stay as they are on an owner’s turn without a goal, whatever it says', () => {
     const turn = { events: [said(text)], messages: [stored(1, text)] };
-    expect(goalRoundRows(turn)).toBe(turn);
+    const rows = goalRows(turn);
+    expect(rows.events).toBe(turn.events);
+    expect(rows.messages).toBe(turn.messages);
   });
 
   it('lose the report from the final message alone, and give it to the note', () => {
-    const rows = goalRoundRows({
+    const rows = goalRows({
       events: [said(text), { kind: 'lifecycle', text: 'published' }, said(text)],
       messages: [stored(1, text), stored(2, text)],
       goalTurn: ROUND,
@@ -119,8 +158,21 @@ describe('the rows of a turn', () => {
     });
   });
 
+  it('lose the report from an owner’s reply under a goal, which carries it itself', () => {
+    const report = { outcome: 'complete', reason: REPORT.reason, evidence: REPORT.evidence };
+    const own = { ...said(text), underGoal: true } as AgentEvent;
+    const copy = { ...stored(1, text), underGoal: true };
+    const rows = goalRows({ events: [said(text), own], messages: [copy] });
+    expect(rows.events).toEqual([said(text), { ...own, text: 'Done.', report }]);
+    expect(rows.messages).toEqual([{ ...copy, content: 'Done.', report }]);
+    expect(rows.goalTurn).toBeUndefined();
+    // Only what the last message says at its end is the turn's report.
+    const earlier = { events: [own, said('Bye.')], messages: [] };
+    expect(goalRows(earlier).events).toEqual(earlier.events);
+  });
+
   it('have no row for an answer that so far is only the report', () => {
-    const written = goalRoundRows({
+    const written = goalRows({
       events: [said(block().slice(0, 40), true)],
       messages: [],
       goalTurn: ROUND,
@@ -130,7 +182,23 @@ describe('the rows of a turn', () => {
 
   it('leave a long stored reply to be read with its end', () => {
     const cut = { ...stored(1, text.slice(0, 20)), contentTruncated: true, nextOffset: 20 };
-    const rows = goalRoundRows({ events: [], messages: [cut], goalTurn: ROUND });
-    expect(rows.messages).toEqual([{ ...cut, goalTurn: ROUND }]);
+    const reading = { stopped: false, content: cut.content };
+    const round = goalRows({ events: [], messages: [cut], goalTurn: { reportDetail: 'Made it.' } });
+    expect(round.messages).toEqual([{ ...cut, content: 'Done.\n\n', unreadReport: reading }]);
+    const own = { ...cut, underGoal: true };
+    expect(goalRows({ events: [], messages: [own] }).messages).toEqual([
+      { ...own, content: 'Done.\n\n', unreadReport: reading },
+    ]);
+    // Without any words so far, the reason on record stands in for them.
+    const bare = { ...cut, content: block().slice(0, 40) };
+    const shown = goalRows({
+      events: [],
+      messages: [bare],
+      goalTurn: { reportDetail: 'Made it.' },
+    });
+    expect(shown.messages[0]).toMatchObject({
+      content: 'Made it.',
+      unreadReport: { content: bare.content },
+    });
   });
 });

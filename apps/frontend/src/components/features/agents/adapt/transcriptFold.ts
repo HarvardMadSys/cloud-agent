@@ -13,6 +13,7 @@ import {
   EMPTY_TOOL_OUTPUT,
   firstText,
   lifecyclePhaseLabel,
+  startedUnderGoal,
   linesOf,
   toDisplayEvent,
 } from './events';
@@ -188,6 +189,7 @@ export class TranscriptFold {
   // How each ended background task ended, by attempt and task id: a task id is unique only within
   // its attempt's process.
   private readonly endedTasks = new Map<string, string>();
+  private readonly attemptsUnderGoal = new Set<number>();
 
   constructor(private readonly job?: AgentJobApi) {}
 
@@ -258,8 +260,11 @@ export class TranscriptFold {
 
   private fold(storedEvent: AgentJobEventApi, event: AgentJobEventApi): void {
     if (this.foldTaskEnd(event)) return;
+    if (startedUnderGoal(event)) this.attemptsUnderGoal.add(event.attempt_id);
     const mapped = toDisplayEvent(event);
     if (!mapped) return;
+    if (mapped.kind === 'message' && this.attemptsUnderGoal.has(event.attempt_id))
+      mapped.underGoal = true;
     const row = ownerStopRow(
       { ...mapped, attemptNo: this.attemptNos.get(event.attempt_id) } as AgentEvent,
       event,

@@ -11,7 +11,7 @@ import type {
   GoalTurn,
 } from '../types';
 import { isActiveJobState } from '../conversationJob';
-import { goalRoundRows } from '../goal/goalReport';
+import { goalRows } from '../goal/goalReport';
 
 /**
  * Preview budgets, sized to the rail card's clamps: one prompt line and up to three response
@@ -213,10 +213,11 @@ function fallbackRows(
 }
 
 function historyTurnDescription(turn: AgentHistoryTurn): ConversationTurnDescription {
-  const { events, messages, goalTurn } = goalRoundRows({
+  const { events, messages, goalTurn } = goalRows({
     events: chatEvents(turn.events, turn.turnNo),
     messages: turn.messages,
     goalTurn: turn.goalTurn,
+    state: turn.state,
   });
   const fallbackResponses = fallbackRows(messages, events);
   return {
@@ -270,7 +271,7 @@ export function describeCurrentTurn(
   // A standalone job carries one flat message list with no turn split, drawn as a single turn.
   const standalone = job.historyTurns === undefined;
   const stored = job.threadMessages ?? [];
-  const { events, messages, goalTurn } = goalRoundRows({
+  const { events, messages, goalTurn } = goalRows({
     events: recorded,
     messages: storedRowsOf(
       standalone ? stored : stored.filter((message) => message.jobId === job.id),
@@ -278,6 +279,7 @@ export function describeCurrentTurn(
       job.id,
     ),
     goalTurn: job.goalTurn,
+    state: job.state,
   });
   // A forked turn has no event log: its durable copy is the transcript, prompt included.
   const promptCard =

@@ -30,6 +30,8 @@ export function endedWithoutReply(
     if (event.kind === 'lifecycle' && ANSWERED_OR_STOPPED.has(event.text)) return false;
   }
   return ![...turn.messages, ...turn.fallbackResponses].some(
-    (message) => message.role === 'assistant' && message.content.trim() !== '',
+    (message) =>
+      message.role === 'assistant' &&
+      (message.content.trim() !== '' || message.unreadReport !== undefined),
   );
 }

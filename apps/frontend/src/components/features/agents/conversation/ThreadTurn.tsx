@@ -6,6 +6,8 @@ import { getAgentThreadMessage } from '@/lib/api/agents/threads';
 import { failure, say } from '@/lib/i18n/translate';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { goalReply } from '../goal/goalReport';
+import { GoalReportNote } from '../goal/GoalRoundNote';
+import { useLoadedReport } from '../goal/loadedReport';
 import { AssistantMessage } from './MessageBubbles';
 import { TurnPrompt } from './TurnPrompt';
 import { ForkIcon } from './messageIcons';
@@ -14,6 +16,27 @@ import type { AgentThreadMessage, AttachedFile, GoalTurn } from '../types';
 import { SteerBadge } from '../trajectory/SteerBadge';
 
 const NOT_PLACED = { duringStep: null };
+
+/**
+ * The message as it is drawn, with what was `read` of it so far. A reply that may end with a goal
+ * report is drawn without it; `reportOnly` says so while there is nothing else.
+ */
+function drawnMessage(
+  message: AgentThreadMessage,
+  read: { content: string; incomplete: boolean } | null,
+  reportOnly: string,
+): AgentThreadMessage {
+  const { unreadReport } = message;
+  if (!unreadReport) return read ? { ...message, content: read.content } : message;
+  const { text, report } = read
+    ? goalReply(read.content, unreadReport, read.incomplete)
+    : { text: message.content };
+  return {
+    ...message,
+    content: text.trim() ? text : message.content || reportOnly,
+    ...(report && message.underGoal ? { report } : {}),
+  };
+}
 
 /** A preview stays explicit, and each expansion fetches only one bounded chunk. */
 export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
@@ -24,27 +47,29 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
     content: string;
     next: number | null;
   } | null>(null);
+  const { give } = useLoadedReport();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const current = useRef(message.id);
   current.current = message.id;
   const held = expanded?.id === message.id ? expanded : null;
-  const content = held?.content ?? message.content;
+  const { unreadReport } = message;
+  const content = held?.content ?? unreadReport?.content ?? message.content;
   const next = held ? held.next : message.nextOffset;
   const incomplete = message.contentTruncated === true && next != null;
-  const shown = message.goalTurn ? goalReply(content, message.goalTurn, incomplete).text : content;
+  const shown = drawnMessage(message, held && { content, incomplete }, t('goal.reportOnly'));
   async function load() {
     if (loading || next == null) return;
     setLoading(true);
     setError(null);
     try {
       const chunk = await getAgentThreadMessage(message.jobId, message.id, next);
-      if (current.current === message.id)
-        setExpanded({
-          id: message.id,
-          content: content + chunk.content,
-          next: chunk.next_offset ?? null,
-        });
+      if (current.current !== message.id) return;
+      const read = content + chunk.content;
+      const further = chunk.next_offset ?? null;
+      setExpanded({ id: message.id, content: read, next: further });
+      const { report } = unreadReport ? goalReply(read, unreadReport, further !== null) : {};
+      if (report) give(report);
     } catch (cause) {
       if (current.current === message.id)
         setError(say(t, failure(cause, 'transcript.loadMoreFailed')));
@@ -56,7 +81,7 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
     <>
       <ThreadTurnBody
         {...props}
-        message={{ ...message, content: shown }}
+        message={shown}
         onRewind={!incomplete && props.onRewind ? () => props.onRewind?.(content) : undefined}
       />
       {incomplete && (
@@ -104,6 +129,7 @@ function ThreadTurnBody({
     return (
       <AssistantMessage
         text={message.content}
+        report={message.report && <GoalReportNote report={message.report} />}
         footer={footer}
         endsTurn={endsTurn}
         blockKey={blockKey}

@@ -1,5 +1,5 @@
-// A turn the platform started for a `/goal` (#1913): the page opens it with a note, and draws the
-// reply without the report at its end, on every frame while it is written and after a reload.
+// Turns under a `/goal` (#1913): a reply is drawn without the report at its end, on every frame
+// while it is written and after a reload. A turn the platform started opens with a note.
 import { type APIRequestContext, type Page } from '@playwright/test';
 import {
   box,
@@ -41,9 +41,9 @@ const ROUND = {
 const piece = (id: number, delta: string) =>
   event(id, 'raw', { protocol: 'reply-preview', preview_id: 'reply', delta });
 
-/** Keeps what the page draws of the conversation on every frame. */
+/** Keeps what the page draws of the conversation on every frame, from each load of it on. */
 async function watchFrames(page: Page) {
-  await page.evaluate(() => {
+  await page.addInitScript(() => {
     const drawn = new Set<string>();
     Object.assign(window, { drawn });
     const look = () => {
@@ -53,20 +53,36 @@ async function watchFrames(page: Page) {
     };
     requestAnimationFrame(look);
   });
-  return async () => page.evaluate(() => [...(window as unknown as { drawn: Set<string> }).drawn]);
+  return async () => {
+    const seen = await page.evaluate(() => [
+      ...(window as unknown as { drawn: Set<string> }).drawn,
+    ]);
+    expect(seen.some((text) => text.includes(REPLY))).toBe(true);
+    expect(seen.filter((text) => PROTOCOL.test(text))).toEqual([]);
+  };
 }
 
-async function finish(request: APIRequestContext) {
+/** Sends the reply in pieces that end inside the fence, inside its name and inside the JSON. */
+async function write(page: Page, request: APIRequestContext) {
+  const ends = [REPLY.length, 2, 5, 14, 40, 70, REPORT.length + 2].map((at, index) =>
+    index ? REPLY.length + at : at,
+  );
+  for (const [index, end] of ends.entries()) {
+    const from = index ? ends[index - 1] : 0;
+    await emitEvents(request, [piece(10 + index, TEXT.slice(from, end))]);
+    await page.waitForTimeout(150);
+  }
+  await expect(view(page).getByText(REPLY)).toBeVisible();
+}
+
+async function finish(request: APIRequestContext, fields: Record<string, unknown>) {
   await configure(request, {
     jobs: {
       source: {
-        ...ROUND,
+        ...fields,
         state: 'succeeded',
         conversation_state: 'idle',
         finished_at: new Date().toISOString(),
-        goal_report_parse: 'valid',
-        goal_report_outcome: 'complete',
-        goal_report_detail: REASON,
       },
     },
   });
@@ -92,32 +108,25 @@ test('a goal round opens with a note, and its reply never shows the report', asy
       ],
     },
   });
+  const expectNoProtocol = await watchFrames(page);
   await page.goto('/source');
   const note = view(page).getByText('Goal round 1 · automatic');
   await expect(note).toBeVisible();
   await outlineGone(page);
-  const frames = await watchFrames(page);
-
-  // Pieces that end inside the fence, inside its name and inside the JSON.
-  const ends = [REPLY.length, 2, 5, 14, 40, 70, REPORT.length + 2].map((at, index) =>
-    index ? REPLY.length + at : at,
-  );
-  for (const [index, end] of ends.entries()) {
-    const from = index ? ends[index - 1] : 0;
-    await emitEvents(request, [piece(10 + index, TEXT.slice(from, end))]);
-    await page.waitForTimeout(150);
-  }
-  await expect(view(page).getByText(REPLY)).toBeVisible();
-  await finish(request);
+  await write(page, request);
+  await finish(request, {
+    ...ROUND,
+    goal_report_parse: 'valid',
+    goal_report_outcome: 'complete',
+    goal_report_detail: REASON,
+  });
   await expect(view(page).getByRole('button', { name: 'Copy message' })).toHaveCount(1);
-  const seen = await frames();
-  expect(seen.some((text) => text.includes(REPLY))).toBe(true);
-  expect(seen.filter((text) => PROTOCOL.test(text))).toEqual([]);
+  await expectNoProtocol();
 
   await page.reload();
   await expect(note).toBeVisible();
   await expect(view(page).getByText(REPLY)).toBeVisible();
-  expect(await view(page).innerText()).not.toMatch(PROTOCOL);
+  await expectNoProtocol();
   await expect(view(page).getByRole('button', { name: 'Edit & rewind' })).toHaveCount(0);
 
   // On a phone the note keeps its name, and the reason goes under it.
@@ -138,4 +147,61 @@ test('a goal round opens with a note, and its reply never shows the report', asy
       .getByText(/cloud-agent-goal-report/)
       .first(),
   ).toBeVisible();
+});
+
+test('an owner’s turn under a goal keeps the report folded under its reply', async ({
+  page,
+  request,
+}) => {
+  const own = { task_prompt: 'Make hello.txt', current_attempt_id: 1 };
+  const started = {
+    phase: 'started',
+    context_injections: [{ producer: 'goal', items: 1, chars: 1900 }],
+  };
+  await configure(request, {
+    jobs: { source: { ...own, state: 'running', conversation_state: 'running' } },
+    threadEvents: {
+      source: [
+        event(1, 'lifecycle', started, 9),
+        event(2, 'lifecycle', { phase: 'turn_started' }, 8),
+      ],
+    },
+  });
+  const expectNoProtocol = await watchFrames(page);
+  await page.goto('/source');
+  await expect(view(page).getByText('Make hello.txt')).toBeVisible();
+  await outlineGone(page);
+  await write(page, request);
+  await finish(request, own);
+  const report = view(page).getByText('What the agent reported');
+  await expect(report).toBeVisible();
+  await expect(view(page).getByRole('button', { name: 'Copy message' })).toHaveCount(2);
+  await expectNoProtocol();
+
+  // The stored reply is on the page before the log that says what its run was told.
+  await page.route(/\/thread(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    const thread = await response.json();
+    const reply = { id: 90, role: 'assistant', content: TEXT, job_id: 'source', created_at: null };
+    await route.fulfill({ response, json: { ...thread, messages: [...thread.messages, reply] } });
+  });
+  let read = () => {};
+  const held = new Promise<void>((resolve) => (read = resolve));
+  await page.route(/\/thread\/events/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.reload();
+  await expect(view(page).locator('[data-block-key^="source:m"]').getByText(REPLY)).toBeVisible();
+  await expect(report).toBeVisible();
+  read();
+  // The reply's row now comes from the log.
+  await expect(
+    view(page).locator('[data-block-key^="source:e"]').filter({ hasText: REPLY }),
+  ).toBeVisible();
+  await expect(report).toBeVisible();
+  await expectNoProtocol();
+
+  await report.click();
+  await expect(view(page).getByText(EVIDENCE)).toBeVisible();
 });
