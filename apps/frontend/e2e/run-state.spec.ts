@@ -61,7 +61,13 @@ test.describe('in a 1084px window', () => {
     await run(request, [event(1, 'lifecycle', { phase: 'started' }, 5)], 5);
     await page.goto('/source');
     await expect(pill(page)).toHaveText(/^Setting up·\d+s$/);
-    await expect(transcript(page).getByText(/^Setting up sandbox…/)).toHaveCount(1);
+    // Seen once, in the setup's row; the region that reads it out draws nothing beside it.
+    const row = transcript(page).locator('[data-block-key="source:e1"]');
+    await expect(row).toHaveText(/^Setting up sandbox…/);
+    const region = transcript(page).getByRole('status', { name: 'Agent status' });
+    await expect(region).toHaveText('Setting up sandbox…');
+    await expect(region.locator('xpath=ancestor::*[contains(@class, "sr-only")]')).toHaveCount(1);
+    await expect(transcript(page).getByText(/^Setting up sandbox…/)).toHaveCount(2);
     await expect(page.getByText('In progress', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Stop/ })).toBeVisible();
   });
