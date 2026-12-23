@@ -48,8 +48,9 @@ if TYPE_CHECKING:
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
 
-#: What an owner reads in place of a terminal failure's own text.
+#: What an owner reads in place of a terminal or workspace failure's own text.
 TERMINAL_UNAVAILABLE = "terminal is unavailable"
+WORKSPACE_UNAVAILABLE = "workspace is unavailable"
 #: The failures whose own text is written for the owner, or fixed. Any other may quote Docker.
 _OWNER_READABLE = (
     EnvironmentScriptFailed,
@@ -145,13 +146,26 @@ def terminal_error_detail(
     """
     if isinstance(exc, _OWNER_READABLE):
         return None
-    logger.warning(
-        "terminal request failed: %s: %s",
-        type(exc).__name__,
-        SecretRedactor(secrets_by_name or {}).head(str(exc), _LOGGED_REASON_CHARS),
-        extra={"event": "terminal_request_failed", "error_type": type(exc).__name__},
-    )
+    _log_hidden_cause("terminal", exc, SecretRedactor(secrets_by_name or {}))
     return TERMINAL_UNAVAILABLE
+
+
+def workspace_error_detail(exc: Exception) -> str | None:
+    """As :func:`terminal_error_detail`, for a request about a workspace's files or Git state."""
+    if isinstance(exc, _OWNER_READABLE):
+        return None
+    _log_hidden_cause("workspace", exc, SecretRedactor({}))
+    return WORKSPACE_UNAVAILABLE
+
+
+def _log_hidden_cause(request: str, exc: Exception, redactor: SecretRedactor) -> None:
+    logger.warning(
+        "%s request failed: %s: %r",
+        request,
+        type(exc).__name__,
+        redactor.head(str(exc), _LOGGED_REASON_CHARS),
+        extra={"event": f"{request}_request_failed", "error_type": type(exc).__name__},
+    )
 
 
 def shared_spec(body: SharedSandboxIdentityRequest) -> ChatSandboxSpec:
@@ -306,7 +320,7 @@ class ManagerContext:
         except RetainedWorkspaceError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         except (SandboxError, ValueError) as exc:
-            raise supervisor_error(exc) from exc
+            raise supervisor_error(exc, safe_detail=workspace_error_detail(exc)) from exc
         finally:
             if token is not None:
                 with contextlib.suppress(SandboxError):

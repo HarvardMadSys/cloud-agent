@@ -4425,6 +4425,14 @@ workspace cannot be reached or started for a terminal, the owner sees only
 `terminal is unavailable`. The sandbox manager logs the cause as
 `terminal request failed`, with the environment's Secrets masked.
 
+The Files and Git views and the workspace download never show an owner the text
+of a Docker or host error either. A failure whose text could quote one is
+answered with `workspace is unavailable`, `retained workspace operation failed`
+or `git workspace inspection failed`, and the sandbox manager logs the cause as
+`workspace request failed`. A terminal request can also be answered with
+`workspace is unavailable`, because the control plane registers the chat with
+its host first.
+
 The output of tests, preparation and actions is stored masked and bounded, with
 each NUL and unpaired surrogate replaced by U+FFFD, because Postgres stores
 neither. Archived, unreferenced environment versions are collected after 30

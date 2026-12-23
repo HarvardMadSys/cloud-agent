@@ -23,7 +23,19 @@ logger = get_logger("cloud_agent_host.sandbox_manager")
 
 _DEFAULT_SETTINGS = default_values(SANDBOX_MANAGER_SETTING_KEYS)
 MAX_COMMAND_OUTPUT_BYTES = _DEFAULT_SETTINGS["workspace_command_output_max_mib"] * 1024 * 1024
+#: The most of a failed command's stderr one log record holds.
+_LOGGED_STDERR_CHARS = 2000
 DEFAULT_COMMAND_TIMEOUT_S = float(_DEFAULT_SETTINGS["workspace_command_timeout_s"])
+
+
+def log_command_failure(exit_code: int, stderr: str) -> None:
+    """Record a failed command's stderr, which may be Docker's, so no owner is answered with it."""
+    logger.warning(
+        "workspace request failed: exit %d: %r",
+        exit_code,
+        stderr.strip()[-_LOGGED_STDERR_CHARS:],
+        extra={"event": "workspace_request_failed", "exit_code": exit_code},
+    )
 
 
 def _stop_overrun_command(process: SandboxProcess) -> None:

@@ -94,16 +94,20 @@ async def test_invalid_import_is_atomic_and_errors_do_not_echo_values(client, te
     [
         (
             "REGION=east\nGITHUB_TOKEN=demo-private-token",
-            "Variable GITHUB_TOKEN is reserved by the platform",
+            "Variable GITHUB_TOKEN is reserved by the platform at line 2",
         ),
         (
             "REGION=east\nBUNDLE=" + "x" * 40000,
-            "Variable values must be UTF-8 without NUL and at most 32 KiB",
+            "Variable values must be UTF-8 without NUL and at most 32 KiB at line 2",
         ),
+        ("REGION=east\n1BAD=demo-private-token", "Invalid variable name at line 2"),
+        # Blank lines and comments count, though the parser files them under the next line.
+        ("REGION=east\n\n# note\n\n1BAD=x", "Invalid variable name at line 5"),
+        ("REGION=east\r\n\r\nINVALID\r\n", "Invalid dotenv syntax at line 3"),
     ],
 )
 async def test_refused_import_says_which_variable_and_why(client, text, reason):
-    """A .env import refused for one variable says why, as saving that variable does."""
+    """A .env import refused for one variable says why and on which line."""
     http, _ = client
     response = await http.post(
         "/v1/agent/environment-import/preview",

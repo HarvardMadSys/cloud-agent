@@ -664,9 +664,10 @@ def test_a_nested_workspace_reply_is_invalid_data(read: Callable[[Any], Any]) ->
     assert caught.value.status_code == 502
 
 
-def test_a_failed_workspace_read_with_a_nested_reply_reports_its_stderr() -> None:
+def test_a_failed_workspace_read_with_a_nested_reply_logs_its_stderr(caplog: Any) -> None:
     error = retained_workspace._error_from_result(1, NESTED.encode(), b"the reason")
-    assert (error.status_code, error.message) == (502, "the reason")
+    assert (error.status_code, error.message) == (502, "retained workspace operation failed")
+    assert "workspace request failed: exit 1: 'the reason'" in caplog.messages
 
 
 @pytest.mark.parametrize(

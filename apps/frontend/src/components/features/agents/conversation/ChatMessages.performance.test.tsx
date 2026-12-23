@@ -102,6 +102,10 @@ describe('transcript disclosure rendering work', () => {
   it('does not serialize or mount closed evidence while the surrounding draft changes', () => {
     const { events, serialize, joinOutput } = toolsFixture();
     render(<Conversation events={events} presentation="standard" />);
+    // The first rows are drawn. The reading place of every other is on the line that folds it.
+    expect(stepTitles()).toHaveLength(5);
+    expect(document.querySelectorAll('[data-block-key]')).toHaveLength(events.length);
+    fireEvent.click(screen.getByRole('button', { name: '295 more steps' }));
     expect(stepTitles()).toHaveLength(events.length);
     expect(document.querySelectorAll('[data-block-key]')).toHaveLength(events.length);
     expect(document.querySelectorAll('pre')).toHaveLength(0);

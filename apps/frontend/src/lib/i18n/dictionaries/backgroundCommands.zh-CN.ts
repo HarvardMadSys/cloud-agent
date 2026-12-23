@@ -7,7 +7,7 @@ export const backgroundCommandsZhCN: Record<keyof typeof backgroundCommandsEn, s
   'backgroundCommands.openTerminal': '打开终端',
   'backgroundCommands.output': '输出：{path}',
   'backgroundCommands.more': '另有 {count} 条',
-  'backgroundCommands.status.one': '这次运行没有记录它结束，它可能仍在运行。',
-  'backgroundCommands.status.other': '这次运行没有记录它们结束，它们可能仍在运行。',
+  'backgroundCommands.status.one': '这一轮结束时，沙箱停止了它。',
+  'backgroundCommands.status.other': '这一轮结束时，沙箱停止了它们。',
   'backgroundCommands.askAgent': '输出文件只有 Agent 能读取。',
 };
