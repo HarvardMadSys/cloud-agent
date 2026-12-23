@@ -648,18 +648,27 @@ jobs:
         with:
           script: |
             const sha = process.env.SHA;
+            const newestRun = async () => {
+              try {
+                // A re-run is another attempt of the same run.
+                const { data } = await github.rest.actions.listWorkflowRuns({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  workflow_id: 'ci.yml',
+                  head_sha: sha,
+                  event: 'push',
+                  per_page: 20,
+                });
+                return data.workflow_runs.sort((a, b) => b.id - a.id)[0];
+              } catch (error) {
+                // The images are built by now, so an API error must not end the wait.
+                core.warning(`asking for CI's run failed, asking again: ${error.message}`);
+                return undefined;
+              }
+            };
             const deadline = Date.now() + 115 * 60 * 1000;
             for (;;) {
-              // A re-run is another attempt of the same run.
-              const { data } = await github.rest.actions.listWorkflowRuns({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                workflow_id: 'ci.yml',
-                head_sha: sha,
-                event: 'push',
-                per_page: 20,
-              });
-              const run = data.workflow_runs.sort((a, b) => b.id - a.id)[0];
+              const run = await newestRun();
               if (run && run.status === 'completed') {
                 const green = run.conclusion === 'success';
                 core.setOutput('green', green ? 'true' : 'false');
