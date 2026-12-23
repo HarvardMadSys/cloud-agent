@@ -739,7 +739,8 @@ pool tries its node types in order and has no profile parameter that pins one.
 The pool adds one server at a time: at once while it has fewer working servers
 than **Minimum hosts**, and otherwise after turns have waited for the configured
 time and the cooldown has ended. When its last new server failed, it waits for the
-cooldown below the minimum too. It never holds more than **Maximum hosts**.
+cooldown below the minimum too, and for at least a minute whatever the cooldown is.
+It never holds more than **Maximum hosts**.
 While turns wait and it adds none, **Last decision** under **Current status**
 gives the reason.
 
@@ -765,6 +766,12 @@ gives the reason.
   boot or register, add one with the same settings under **Add server**: that one
   is kept. A server that becomes ready starts the count again. One that got no
   node, usually because none was free, does not count, and the pool goes on trying.
+- **A server for which CloudLab places no node.** With a list of preferred node
+  types its acquisition does not fail. It tries the next type, and each type again
+  an hour later, with no end. **Last decision** stays at `acquire_in_progress`, and
+  the message of the server's operation, under **Current status** and in **Admin →
+  Servers**, says which type CloudLab "could not place". A profile CloudLab cannot
+  set up looks the same, so check the profile when this lasts.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.

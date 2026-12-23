@@ -6,14 +6,16 @@ and the pool would rent servers without end. After ``MAX_FAILED_SERVERS`` in a r
 more until an administrator saves its settings. It still releases idle servers.
 
 A server that got no node does not count. Usually none was free, and one may be later, so the
-pool goes on trying, once per cooldown.
+pool goes on trying. After any failure it waits for its cooldown, and for ``FAILURE_PAUSE`` when
+the cooldown is shorter or off.
 
-The count is kept with the pool's last decision, and with it why the last server failed, because
-the records of a released server are deleted about an hour later.
+The count is kept with the pool's last decision, and with it when and why the last server failed,
+because the records of a released server are deleted about an hour later.
 """
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.compute_clock import moment
@@ -23,7 +25,9 @@ if TYPE_CHECKING:
     from datetime import datetime
 
 MAX_FAILED_SERVERS = 3
-#: The pool's blocker code, and the key of the count in its last decision.
+#: The least time between a failed acquisition and the next server.
+FAILURE_PAUSE = timedelta(seconds=60)
+#: The pool's blocker code, and the key of what is kept in its last decision.
 FAILED_SERVERS = "failed_servers"
 
 
@@ -32,45 +36,47 @@ def failed_servers(decision: Mapping[str, Any] | None) -> int:
     return int(((decision or {}).get(FAILED_SERVERS) or {}).get("count") or 0)
 
 
-def _ended(members: list[dict[str, Any]]) -> list[tuple[datetime, dict[str, Any]]]:
-    """The members whose acquisition ended, with when it did, the oldest first."""
-    ended = [
-        (at, member)
-        for member in members
-        if (at := moment(member.get("latest_acquire_completed_at"))) is not None
-    ]
-    return sorted(ended, key=lambda item: item[0])
+def last_failure(decision: Mapping[str, Any]) -> datetime | None:
+    """When the pool's newest acquisition failed, with or without a node; None if it did not."""
+    return moment((decision.get(FAILED_SERVERS) or {}).get("failed_at"))
 
 
 def counted_failures(decision: Mapping[str, Any], members: list[dict[str, Any]]) -> dict[str, Any]:
     """What to keep in the next decision: the count with the acquisitions that ended since.
 
-    A server that became ready sets it back to zero. Empty while there is nothing to count.
+    A server that became ready sets it back to zero. Empty until an acquisition fails.
     """
     kept = decision.get(FAILED_SERVERS) or {}
     until = moment(kept.get("until"))
     count = int(kept.get("count") or 0)
     reason = str(kept.get("reason") or "")
-    for at, member in _ended(members):
-        if until is not None and at <= until:
-            continue
+    failed_at = last_failure(decision)
+    ended = [
+        (at, member)
+        for member in members
+        if (at := moment(member.get("latest_acquire_completed_at"))) is not None
+        and (until is None or at > until)
+    ]
+    for at, member in sorted(ended, key=lambda item: item[0]):
         if member.get("latest_acquire_state") == "succeeded":
             count, reason = 0, ""
         elif member.get("latest_acquire_server_failed"):
             count, reason = count + 1, str(member.get("latest_acquire_message") or "")
+        failed_at = at if member.get("latest_acquire_state") == "failed" else None
         until = at
-    if until is None or (not kept and not count):
+    if until is None or (not kept and failed_at is None and not count):
         return {}
-    return {FAILED_SERVERS: {"count": count, "until": until.isoformat(), "reason": reason}}
+    return {
+        FAILED_SERVERS: {
+            "count": count,
+            "until": until.isoformat(),
+            "reason": reason,
+            "failed_at": None if failed_at is None else failed_at.isoformat(),
+        }
+    }
 
 
 def kept_failures(runtime: Mapping[str, Any]) -> dict[str, Any]:
     """The count as the pool's stored decision has it, for a decision that replaces it."""
     decision = runtime.get("last_decision") or {}
     return {FAILED_SERVERS: decision[FAILED_SERVERS]} if FAILED_SERVERS in decision else {}
-
-
-def last_acquisition_failed(members: list[dict[str, Any]]) -> bool:
-    """Whether the pool's newest ended acquisition gave it no server, for whatever reason."""
-    ended = _ended(members)
-    return bool(ended) and ended[-1][1].get("latest_acquire_state") == "failed"

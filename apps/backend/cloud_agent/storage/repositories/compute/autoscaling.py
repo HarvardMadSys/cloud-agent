@@ -537,6 +537,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                        cooldown_until=NULL,blocker_code=NULL,blocker_message=NULL,
                        last_decision=CASE WHEN last_decision ? 'failed_servers'
                            THEN jsonb_set(last_decision,'{failed_servers,count}','0')
+                               #- '{failed_servers,failed_at}'
                            ELSE last_decision END,
                        updated_at=NOW() WHERE id"""
             )

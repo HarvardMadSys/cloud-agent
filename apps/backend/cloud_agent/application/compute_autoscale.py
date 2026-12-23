@@ -17,11 +17,12 @@ from cloud_agent.application import compute_pool_readiness as readiness
 from cloud_agent.application.compute_clock import moment as _moment
 from cloud_agent.application.compute_pool_failures import (
     FAILED_SERVERS,
+    FAILURE_PAUSE,
     MAX_FAILED_SERVERS,
     counted_failures,
     failed_servers,
     kept_failures,
-    last_acquisition_failed,
+    last_failure,
 )
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
 from cloud_agent.deployment.operational_health import deliver_event
@@ -345,6 +346,8 @@ class CloudLabAutoscaler:
         cooldown_until = _moment(runtime.get("cooldown_until"))
 
         failures = counted_failures(runtime.get("last_decision") or {}, members)
+        failed_at = last_failure(failures)
+        paused_until = [cooldown_until, failed_at + FAILURE_PAUSE if failed_at else None]
         blocker_code, blocker_message, decision, in_flight = _autoscale_gate(
             members, enabled=enabled, active_host=active_host
         )
@@ -358,7 +361,8 @@ class CloudLabAutoscaler:
                 now=now,
                 pressure_since=pressure_since,
                 idle_since=idle_since,
-                cooling_down=cooldown_until is not None and cooldown_until > now,
+                cooling_down=any(until is not None and until > now for until in paused_until),
+                last_failed=failed_at is not None,
             )
         if enabled and blocker_code is None and failed_servers(failures) >= MAX_FAILED_SERVERS:
             blocker_code, blocker_message, plan = _without_growth(plan, failures)
@@ -404,6 +408,7 @@ class CloudLabAutoscaler:
         pressure_since: datetime | None,
         idle_since: datetime | None,
         cooling_down: bool,
+        last_failed: bool,
     ) -> _Plan:
         """What the pool needs once nothing blocks it and no action of its own is in flight."""
         # A silent member is still leased, so it counts toward the maximum, but it runs nothing.
@@ -421,12 +426,12 @@ class CloudLabAutoscaler:
                 return _hold(
                     "at_maximum", below + f"it is at its maximum number of servers ({maximum})."
                 )
-            # What failed the last one may fail the next within a minute.
-            if cooling_down and last_acquisition_failed(members):
+            # What failed the last one may fail the next at once.
+            if cooling_down and last_failed:
                 return _hold(
                     "cooldown_after_failure",
-                    below + "its last new server failed. It adds another once its cooldown has "
-                    "ended.",
+                    below + "its last new server failed. It waits for its cooldown, and at least "
+                    "a minute, before it adds another.",
                 )
             return _grow("scale_up_minimum", silent)
         if pressure_since is not None:

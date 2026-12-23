@@ -30,8 +30,8 @@ REASON = "CloudLab did not make this server ready within 2 hours; it was release
 
 
 def _ended(name: str, *, minutes: int, booted: bool = False, placed: bool = True) -> dict[str, Any]:
-    """A server of the pool whose acquisition ended that many minutes after ``NOW``."""
-    ended = NOW + timedelta(minutes=minutes)
+    """A server of the pool whose acquisition ended that many minutes into the last day."""
+    ended = NOW - timedelta(days=1) + timedelta(minutes=minutes)
     if booted:
         return {**member(name), "latest_acquire_completed_at": ended}
     return {
@@ -51,7 +51,7 @@ def _pool(*members: dict[str, Any], **settings: Any) -> tuple[Repository, AsyncM
     return repository, AsyncMock()
 
 
-async def _pass(repository: Repository, alert: AsyncMock) -> dict[str, Any]:
+async def _pass(repository: Repository, alert: AsyncMock, *, waiting: int = 0) -> dict[str, Any]:
     hosts = [
         host(item["allocation_id"])
         for item in repository.state["members"]
@@ -59,7 +59,7 @@ async def _pass(repository: Repository, alert: AsyncMock) -> dict[str, Any]:
     ]
     await CloudLabAutoscaler(
         repository=cast("ComputeResourceRepository", repository),
-        host_pool=cast("HostPoolRepository", HostPool(hosts=hosts)),
+        host_pool=cast("HostPoolRepository", HostPool(hosts=hosts, runnable=waiting)),
         expected_deployment_sha="deployment-sha",
         alert=alert,
     ).reconcile()
@@ -129,23 +129,57 @@ async def test_a_server_without_a_free_node_neither_counts_nor_resets_the_count(
     assert len(repository.scale_ups) == 1
 
 
+DAY = 24 * 60
+
+
 @pytest.mark.parametrize(
-    ("newest", "cooling_down", "added"),
-    [("failed", True, 0), ("failed", False, 1), ("booted", True, 1)],
+    ("newest", "ended_ago", "cooldown", "added"),
+    [
+        ("failed", timedelta(minutes=5), timedelta(minutes=5), 0),
+        ("failed", timedelta(minutes=5), timedelta(minutes=-1), 1),
+        ("failed", timedelta(seconds=59), None, 0),
+        ("failed", timedelta(seconds=61), None, 1),
+        ("booted", timedelta(seconds=30), timedelta(minutes=5), 1),
+    ],
 )
-async def test_below_its_minimum_the_pool_waits_out_its_cooldown_after_a_failure(
-    newest: str, cooling_down: bool, added: int
+async def test_below_its_minimum_the_pool_pauses_after_a_failure(
+    newest: str, ended_ago: timedelta, cooldown: timedelta | None, added: int
 ) -> None:
     repository, alert = _pool(
-        _ended("first", minutes=-20, booted=newest == "failed", placed=False),
-        _ended("second", minutes=-5, booted=newest == "booted", placed=False),
+        _ended("first", minutes=60, booted=newest == "failed", placed=False),
+        {
+            **_ended("second", minutes=DAY, booted=newest == "booted", placed=False),
+            "latest_acquire_completed_at": NOW - ended_ago,
+        },
         min_hosts=2,
     )
-    minutes = 5 if cooling_down else -1
-    repository.state["runtime"]["cooldown_until"] = NOW + timedelta(minutes=minutes)
+    repository.state["runtime"]["cooldown_until"] = None if cooldown is None else NOW + cooldown
     stored = await _pass(repository, alert)
     assert len(repository.scale_ups) == added
     assert stored["last_decision"].get("code") == (None if added else "cooldown_after_failure")
+
+
+@pytest.mark.parametrize(("ended_ago", "added"), [(59, 0), (61, 1)])
+async def test_for_waiting_turns_the_pool_pauses_after_a_failure_without_a_cooldown(
+    ended_ago: int, added: int
+) -> None:
+    failed = _ended("first", minutes=DAY, placed=False)
+    failed["latest_acquire_completed_at"] = NOW - timedelta(seconds=ended_ago)
+    repository, alert = _pool(failed, min_hosts=0, scale_up_sustain_seconds=0, cooldown_seconds=0)
+    await _pass(repository, alert, waiting=1)
+    assert len(repository.scale_ups) == added
+
+
+async def test_a_long_cooldown_after_a_failure_outlasts_the_servers_records() -> None:
+    repository, alert = _pool(_ended("first", minutes=DAY - 5, placed=False))
+    repository.state["runtime"]["cooldown_until"] = NOW + timedelta(hours=12)
+    await _pass(repository, alert)
+    # They are deleted an hour after its release.
+    repository.state["members"] = []
+    stored = await _pass(repository, alert)
+    assert repository.scale_ups == []
+    assert stored["last_decision"]["code"] == "cooldown_after_failure"
+    assert stored["last_decision"]["failed_servers"]["count"] == 0
 
 
 async def test_a_failed_alert_does_not_stop_the_pass() -> None:
