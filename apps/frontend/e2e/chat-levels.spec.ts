@@ -420,17 +420,16 @@ for (const level of LEVELS) {
     const status = page.getByRole('status', { name: 'Agent status' });
     if (level === 'Compact') {
       await expect(workLines(page)).toHaveText(['Run the tests again, after 4 steps']);
-      await expect(status).toHaveText('Run the tests again');
       await expect(stepRows(page)).toHaveCount(0);
     } else {
       const row = stepRow(page, 'Run the tests again');
       await expect(row.locator('[data-step-result]')).toHaveText('Running');
       await expect(row.locator('[role="timer"]')).toHaveText(/^\d+m \d+s$/);
       await expect(workLines(page)).toHaveCount(0);
-      // Read out, and drawn by the row alone.
-      await expect(status).toHaveText('Running python3 -m pytest -v tests');
-      expect((await box(status.locator('..'))).width).toBeLessThanOrEqual(1);
     }
+    // The status only reads it out: the row, or Compact's line, is what is drawn.
+    await expect(status).toHaveText('Running python3 -m pytest -v tests');
+    expect(await status.evaluate((region) => region.closest('.sr-only') !== null)).toBe(true);
     await expectSaidOnce(page);
 
     // Between two calls no row runs.
