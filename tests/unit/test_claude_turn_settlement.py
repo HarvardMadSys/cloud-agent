@@ -844,6 +844,105 @@ def test_a_notice_read_between_turns_is_not_taken_for_the_next_prompt(resident):
     assert _settled(_turn(resident, "next")).final_output == "next answer"
 
 
+def _api_failure(*, notified: bool = False) -> list[dict[str, Any]]:
+    """How the pinned 2.1.337 ends a turn whose model request failed."""
+    text = "API Error: 529 Overloaded"
+    failed = {
+        **(_NOTIFIED if notified else _RESULT),
+        "is_error": True,
+        "terminal_reason": "api_error",
+        "api_error_status": 529,
+        "result": text,
+    }
+    return [{**_say(text), "error": "server_error"}, failed]
+
+
+_UNREADABLE_ANSWER = {"type": "assistant", "message": {"content": "not a list of blocks"}}
+
+
+@pytest.mark.parametrize(
+    "ending",
+    [_api_failure(notified=True), [_UNREADABLE_ANSWER, _NOTIFIED]],
+    ids=["api-failure", "unreadable-answer"],
+)
+def test_a_failed_notice_turn_does_not_fail_the_prompt_answered_after_it(resident, ending):
+    """What failed belongs to the turn Claude opened by itself between the owner's two."""
+    process = resident.process
+    process.emit(_INIT, _running(("bash-1", "local_bash")), _say("server up"), _RESULT)
+    assert _settled(_turn(resident, "serve")).final_output == "server up"
+
+    process.emit(
+        _finished("bash-1"),
+        _running(),
+        _INIT,
+        *ending,
+        _INIT,
+        _read("status"),
+        _say("it is down"),
+        _RESULT,
+    )
+    result = _settled(_turn(resident, "status"))
+
+    assert (result.status, result.final_output) == ("completed", "it is down")
+    assert resident.session.retire_after_turn is False
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        pytest.param([_INIT, *_api_failure()], id="before-its-echo"),
+        pytest.param([_INIT, _read("status"), *_api_failure()], id="alone"),
+        pytest.param(
+            [_INIT, _say("the server exited"), _NOTIFIED, _INIT, _read("status"), *_api_failure()],
+            id="after-a-notice-turn",
+        ),
+        pytest.param(
+            [_INIT, *_api_failure(notified=True), _INIT, _read("status"), *_api_failure()],
+            id="after-a-failed-notice-turn",
+        ),
+        pytest.param(
+            [_INIT, _read("status"), *_api_failure(notified=True)], id="read-in-a-notice-turn"
+        ),
+        pytest.param(
+            [
+                _INIT,
+                _read("status"),
+                _running(("agent-1", "local_agent")),
+                *_api_failure(),
+                _finished("agent-1"),
+                _running(),
+                _INIT,
+                _say("the agent is done"),
+                _NOTIFIED,
+            ],
+            id="before-its-agent-ends",
+        ),
+        pytest.param(
+            [
+                _INIT,
+                _read("status"),
+                _running(("agent-1", "local_agent")),
+                _say("asking an agent"),
+                _RESULT,
+                _finished("agent-1"),
+                _running(),
+                _INIT,
+                *_api_failure(notified=True),
+            ],
+            id="answering-its-agent",
+        ),
+    ],
+)
+def test_an_api_failure_of_the_prompts_own_turn_fails_it(resident, records):
+    """Wherever the failed result stands among the records of a turn that had the prompt."""
+    resident.process.emit(*records)
+
+    result = _settled(_turn(resident, "status"))
+
+    assert (result.status, result.final_output) == ("failed", "")
+    assert result.native_turn_settled is True
+
+
 def test_a_notice_is_not_taken_for_an_owner_message_written_into_the_turn(resident):
     """An owner message counts as taken only when its own echo arrives."""
     process = resident.process
