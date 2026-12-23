@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { type AgentJobApi, type AgentThreadApi, type AgentThreadEventApi } from '@/lib/api/agents';
 import { toDisplayJob } from './adapt/jobAdapter';
 import { JobDetail } from './JobDetail';
+import { threadFields } from '@/test/agentJobs';
 
 const NO_REPLY = 'The agent finished without a reply.';
 const TRY_AGAIN = 'Send a follow-up to try again.';
@@ -66,7 +67,7 @@ function conversation(
     return logOf(job, [...logged, ...(shapes[index].records ?? [])]);
   });
   const thread: AgentThreadApi = {
-    thread_id: 'no-reply-thread',
+    ...threadFields('no-reply-thread'),
     jobs,
     messages: jobs.flatMap((job, index) => {
       const question = {

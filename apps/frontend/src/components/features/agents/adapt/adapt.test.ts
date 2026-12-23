@@ -6,7 +6,7 @@ import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { lifecyclePhaseLabel, toDisplayEvent } from './events';
 import { ownerFailureMessage, siteMisconfiguredReason, toDisplayState } from './jobState';
 import { toDiffFileDetails } from './diff';
-import { RUNNING_JOB as JOB } from '@/test/agentJobs';
+import { RUNNING_JOB as JOB, threadFields } from '@/test/agentJobs';
 
 const FIRST_TURN = { ...JOB, thread_id: 'thread_1', output_branch: 'agent/thread_1' };
 const SECOND_TURN = { ...FIRST_TURN, id: 'ajob_2', parent_job_id: 'ajob_1', turn_no: 2 };
@@ -698,7 +698,7 @@ describe('toDisplayJob', () => {
       { ...FIRST_TURN, parent_job_id: 'ajob_0', turn_no: 2 },
       {
         thread: {
-          thread_id: 'thread_1',
+          ...threadFields('thread_1'),
           title: 'Stable conversation title',
           jobs: [{ ...FIRST_TURN, id: 'ajob_0' }],
           messages: [
@@ -726,7 +726,7 @@ describe('toDisplayJob', () => {
       { ...FIRST_TURN, parent_job_id: 'ajob_0', turn_no: 2 },
       {
         thread: {
-          thread_id: 'thread_1',
+          ...threadFields('thread_1'),
           title: 'Stable conversation title',
           jobs: [{ ...FIRST_TURN, id: 'ajob_0' }],
           messages: [
@@ -770,7 +770,7 @@ describe('toDisplayJob', () => {
     const current = SECOND_TURN;
     const job = toDisplayJob(current, {
       thread: {
-        thread_id: 'thread_1',
+        ...threadFields('thread_1'),
         jobs: [{ ...FIRST_TURN, native_fork_available: true }, current],
         messages: [
           { id: 1, role: 'user', content: 'first question', job_id: 'ajob_1', created_at: null },
@@ -812,7 +812,7 @@ describe('toDisplayJob', () => {
       const current = { ...SECOND_TURN, state: 'succeeded' as const };
       const job = toDisplayJob(current, {
         thread: {
-          thread_id: 'thread_1',
+          ...threadFields('thread_1'),
           jobs: [{ ...FIRST_TURN, state }, current],
           messages: [],
         },
@@ -831,7 +831,7 @@ describe('toDisplayJob', () => {
       { ...JOB, id: 'ajob_2', state: 'succeeded', thread_id: 'thread_1', turn_no: 2 },
       {
         thread: {
-          thread_id: 'thread_1',
+          ...threadFields('thread_1'),
           jobs: [{ ...FIRST_TURN, id: 'ajob_0' }],
           messages: [
             { id: 1, role: 'user', content: 'first question', job_id: 'ajob_0', created_at: null },
@@ -869,7 +869,7 @@ describe('toDisplayJob', () => {
       { ...JOB, id: 'ajob_2', state: 'running', thread_id: 'thread_1', turn_no: 2 },
       {
         thread: {
-          thread_id: 'thread_1',
+          ...threadFields('thread_1'),
           jobs: [],
           messages: [
             {
@@ -894,7 +894,7 @@ describe('toDisplayJob', () => {
       {
         events: [event(1, 'message', { text: 'streamed answer' })],
         thread: {
-          thread_id: 'thread_1',
+          ...threadFields('thread_1'),
           jobs: [],
           messages: [
             { id: 3, role: 'user', content: 'q', job_id: 'ajob_2', created_at: null },
@@ -919,7 +919,7 @@ describe('toDisplayJob', () => {
     const future = { ...JOB, id: 'ajob_3', thread_id: 'thread_1', turn_no: 3 };
     const job = toDisplayJob(current, {
       thread: {
-        thread_id: 'thread_1',
+        ...threadFields('thread_1'),
         jobs: [{ ...JOB, id: 'ajob_1', thread_id: 'thread_1', turn_no: 1 }, current, future],
         messages: [
           { id: 1, role: 'user', content: 'first', job_id: 'ajob_1', created_at: null },
@@ -947,7 +947,7 @@ describe('toDisplayJob', () => {
       published_pr_url: null,
     };
     const job = toDisplayJob(current, {
-      thread: { thread_id: 'thread_1', jobs: [previous, current], messages: [] },
+      thread: { ...threadFields('thread_1'), jobs: [previous, current], messages: [] },
     });
 
     expect(job.prUrl).toBe('https://github.com/o/n/pull/44');
@@ -967,7 +967,7 @@ describe('toDisplayJob', () => {
       published_pr_url: 'https://github.com/o/n/pull/45',
     };
     const job = toDisplayJob(previous, {
-      thread: { thread_id: 'thread_1', jobs: [previous, current], messages: [] },
+      thread: { ...threadFields('thread_1'), jobs: [previous, current], messages: [] },
     });
 
     expect(job.prUrl).toBe('https://github.com/o/n/pull/45');
@@ -982,7 +982,7 @@ describe('toDisplayJob', () => {
     };
     const fresh = { ...stale, published_pr_url: 'https://github.com/o/n/pull/45' };
     const job = toDisplayJob(fresh, {
-      thread: { thread_id: 'thread_1', jobs: [stale], messages: [] },
+      thread: { ...threadFields('thread_1'), jobs: [stale], messages: [] },
     });
 
     expect(job.prUrl).toBe('https://github.com/o/n/pull/45');

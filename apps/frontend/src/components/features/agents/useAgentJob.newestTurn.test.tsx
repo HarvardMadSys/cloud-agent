@@ -12,7 +12,7 @@ import {
   type AgentThreadApi,
 } from '@/lib/api/agents';
 import { useAgentJob } from './useAgentJob';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, threadFields } from '@/test/agentJobs';
 
 // A conversation of two turns: the task, then a follow-up the owner stopped.
 const turn = (no: number, state: AgentJobApi['state']) =>
@@ -37,7 +37,7 @@ const TURNS = { 'job-1': turn(1, 'succeeded'), 'job-2': turn(2, 'cancelled') };
 function anchoredPage(jobId: 'job-1' | 'job-2'): AgentThreadApi {
   const jobs = jobId === 'job-1' ? [TURNS['job-1']] : [TURNS['job-1'], TURNS['job-2']];
   return {
-    thread_id: 'thread',
+    ...threadFields('thread'),
     jobs,
     messages: jobs.map((row) => ({
       id: row.turn_no,
@@ -107,7 +107,7 @@ it('shows the same turns after opening an early turn of a long conversation as a
       (row) => row.turn_no <= selected && row.turn_no > selected - 10,
     );
     return {
-      thread_id: 'thread',
+      ...threadFields('thread'),
       jobs,
       messages: jobs.map((row) => ({
         id: row.turn_no,

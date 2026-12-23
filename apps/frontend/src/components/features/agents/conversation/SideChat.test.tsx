@@ -44,7 +44,7 @@ import { flushStream } from '@/test/agentStreamTestHelpers';
 import { answerThreadQuestion, listThreadQuestions } from '@/lib/api/questions';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { deleteAttachment, uploadAttachment, type AttachmentApi } from '@/lib/api/attachments';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, threadFields } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/attachments', () => ({
   uploadAttachment: vi.fn(),
@@ -140,7 +140,7 @@ beforeEach(() => {
     return job;
   });
   vi.mocked(getAgentJobThread).mockImplementation(async () => ({
-    thread_id: 'side',
+    ...threadFields('side'),
     jobs: [...jobs],
     messages: [
       { id: 1, role: 'user', content: 'Inherited question', job_id: copied.id, created_at: null },

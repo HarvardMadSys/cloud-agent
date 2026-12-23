@@ -13,7 +13,7 @@ import {
   type AgentJobApi,
 } from '@/lib/api/agents';
 import { useAgentJob } from './useAgentJob';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, threadFields } from '@/test/agentJobs';
 import { deferred } from '@/test/deferred';
 
 const turn = (no: number, state: AgentJobApi['state']) =>
@@ -50,7 +50,7 @@ beforeEach(() => {
   rows.set('job-1', turn(1, 'succeeded'));
   vi.mocked(getAgentJob).mockImplementation(async (id) => rows.get(id)!);
   vi.mocked(getAgentJobThread).mockImplementation(async () => ({
-    thread_id: 'thread',
+    ...threadFields('thread'),
     jobs: [...rows.values()],
     messages: [],
     current_job_id: [...rows.keys()].at(-1),
@@ -116,7 +116,7 @@ it('does not keep another conversation’s changes', async () => {
   await waitFor(() => expect(hook.result.current.job?.diffFiles).toEqual(['parser.py']));
   rows.set('other', { ...turn(1, 'queued'), id: 'other', thread_id: 'other-thread' });
   vi.mocked(getAgentJobThread).mockResolvedValue({
-    thread_id: 'other-thread',
+    ...threadFields('other-thread'),
     jobs: [rows.get('other')!],
     messages: [],
     next_cursor: null,

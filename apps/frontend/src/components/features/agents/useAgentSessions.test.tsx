@@ -14,7 +14,7 @@ import {
 } from '@/lib/api/agents';
 import { useAgentJob } from './useAgentJob';
 import { useAgentProjects } from './useAgentProjects';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, threadFields } from '@/test/agentJobs';
 import { deferred } from '@/test/deferred';
 
 vi.mock('@/lib/api/agents', () => ({
@@ -37,7 +37,7 @@ function job(id: string): AgentJobApi {
 
 beforeEach(() => {
   vi.mocked(getAgentJobThread).mockResolvedValue({
-    thread_id: 'thread-first',
+    ...threadFields('thread-first'),
     jobs: [],
     messages: [],
   });

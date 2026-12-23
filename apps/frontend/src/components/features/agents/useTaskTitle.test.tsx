@@ -11,7 +11,7 @@ import {
   type AgentJobApi,
 } from '@/lib/api/agents';
 import { useAgentJob } from './useAgentJob';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, threadFields } from '@/test/agentJobs';
 import { deferred } from '@/test/deferred';
 
 vi.mock('@/lib/api/agents', () => ({
@@ -36,7 +36,7 @@ beforeEach(() => {
   vi.mocked(getAgentJob).mockResolvedValue(initial);
   vi.mocked(getAgentJobGitMetadata).mockRejectedValue(new Error('No workspace'));
   vi.mocked(getAgentJobThread).mockResolvedValue({
-    thread_id: initial.thread_id!,
+    ...threadFields(initial.thread_id!),
     title: initial.title!,
     jobs: [],
     messages: [],

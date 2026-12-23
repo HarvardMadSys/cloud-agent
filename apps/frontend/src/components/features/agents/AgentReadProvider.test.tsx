@@ -17,6 +17,7 @@ import {
   setAgentPushLive,
 } from './agentPush';
 import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
+import { threadFields } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({ getAgentJob: vi.fn(), getAgentJobThread: vi.fn() }));
 vi.mock('@/lib/api/questions', () => ({ listThreadQuestions: vi.fn() }));
@@ -103,7 +104,7 @@ describe('the shell read scope', () => {
     const { shownTasks } = renderHook(() => useAgentReads(), { wrapper }).result.current;
     for (const name of ['a', 'b', 'c']) {
       const job = { id: `job-${name}`, thread_id: `thread-${name}` } as AgentJobApi;
-      const thread = { thread_id: job.thread_id, jobs: [job], messages: [] };
+      const thread = { ...threadFields(job.thread_id), jobs: [job], messages: [] };
       shownTasks.keep({ job, thread, events: [], after: 0, ended: true, prompts: new Map() });
     }
     const push = (send: () => void) =>

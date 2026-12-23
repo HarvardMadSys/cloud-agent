@@ -15,6 +15,7 @@ import {
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { toDisplayJob } from './adapt/jobAdapter';
 import { JobDetail } from './JobDetail';
+import { threadFields } from '@/test/agentJobs';
 
 const LIVE_PATCH = [
   'diff --git a/src/app.ts b/src/app.ts',
@@ -65,7 +66,7 @@ function conversation(
   const current = openAt === 'earlier' ? jobs[0] : jobs[1];
   const events = Array.from({ length: calls }, (_, index) => toolCall(current, index + 1));
   const thread: AgentThreadApi = {
-    thread_id: 'footer-thread',
+    ...threadFields('footer-thread'),
     jobs,
     messages: jobs.flatMap((job) => {
       const question = {

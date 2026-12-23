@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentJobApi, AgentThreadApi, AgentThreadEventApi } from '@/lib/api/agents';
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
+import { threadFields } from '@/test/agentJobs';
 
 function fixture(turns = 3, eventsPerTurn = 3) {
   const jobs: AgentJobApi[] = Array.from({ length: turns }, (_, index) => ({
@@ -45,7 +46,7 @@ function fixture(turns = 3, eventsPerTurn = 3) {
     })),
   );
   const thread: AgentThreadApi = {
-    thread_id: 'thread-1',
+    ...threadFields('thread-1'),
     jobs,
     messages: jobs.map((job, index) => ({
       id: index + 1,

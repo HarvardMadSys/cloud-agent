@@ -12,6 +12,7 @@ import {
 } from '@/lib/api/agents';
 import { toDisplayJob } from './adapt/jobAdapter';
 import { JobDetail } from './JobDetail';
+import { threadFields } from '@/test/agentJobs';
 
 vi.mocked(getAgentJobGit).mockResolvedValue({
   available: true,
@@ -71,7 +72,7 @@ function fixture() {
     ...startedInBackground(jobs[1], 'b_loop', LOOP),
   ];
   const thread: AgentThreadApi = {
-    thread_id: 'loop-thread',
+    ...threadFields('loop-thread'),
     jobs,
     messages: jobs.map((job) => ({
       id: job.turn_no! * 10,

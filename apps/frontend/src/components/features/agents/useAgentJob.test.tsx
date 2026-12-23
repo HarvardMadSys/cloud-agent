@@ -28,7 +28,7 @@ import { buildTrajectorySteps } from './trajectory/trajectorySteps';
 import { turnContextFromJobs } from './trajectory/conversationSteps';
 import { STREAM_RETRY_MIN_MS, useAgentJob } from './useAgentJob';
 import { AgentReadProvider } from './AgentReadProvider';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, threadFields } from '@/test/agentJobs';
 import { event, flushStream, stayOpen } from '@/test/agentStreamTestHelpers';
 import { deferred } from '@/test/deferred';
 
@@ -659,7 +659,7 @@ describe('useAgentJob live turn rows', () => {
       vi.mocked(getAgentJobThread).mockImplementation(async (id) => {
         const job = jobs.find((row) => row.id === id)!;
         return {
-          thread_id: job.thread_id,
+          ...threadFields(job.thread_id),
           jobs: jobs.filter((row) => row.thread_id === job.thread_id),
           messages: [],
         } as AgentThreadApi;

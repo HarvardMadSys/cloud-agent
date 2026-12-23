@@ -20,6 +20,7 @@ import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
 import { PUSH_BATCH_MS, receiveJobChange, resetAgentPush, setAgentPushLive } from './agentPush';
 import type { AgentEvent, AgentJob } from './types';
 import { useAgentJob } from './useAgentJob';
+import { threadFields } from '@/test/agentJobs';
 
 const PREVIEW_CHARS = 20;
 const PROMPT = 'Write the parser, and handle the empty input too';
@@ -59,7 +60,7 @@ function conversation(...jobs: AgentJobApi[]): AgentThreadApi {
     preview(job.turn_no * 10, job.id, 'user', job.task_prompt),
     ...(job === first ? [preview(11, job.id, 'assistant', REPLY)] : []),
   ]);
-  return { thread_id: first.thread_id, jobs, messages, current_job_id: jobs.at(-1)!.id };
+  return { ...threadFields(first.thread_id), jobs, messages, current_job_id: jobs.at(-1)!.id };
 }
 
 const replies = (events: AgentEvent[] = []) =>
