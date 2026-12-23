@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 01:27+0000\n"
+"POT-Creation-Date: 2026-12-23 12:48+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../../ENVIRONMENT.md:2
 msgid "Environment inventory"
@@ -2706,10 +2706,11 @@ msgstr ""
 #: ../developer/configuration.md:1
 msgid ""
 "Compose shutdown windows, defaults `5m` / `30s`. The runner drains active"
-" children; sandbox manager cleanup follows the runner drain."
-msgstr ""
-"Compose 关闭时的等待时间，默认分别是 `5m` / `30s`。runner 会先把正在运行的子进程排空，sandbox manager "
-"的清理在 runner 排空之后进行。"
+" children; sandbox manager cleanup follows the runner drain. The sandbox "
+"manager stops the running sandboxes before it uploads anything, and the "
+"next one finishes the archives of stopped sandboxes that the window cut "
+"off."
+msgstr "Compose 关闭时的等待时间，默认分别是 `5m` / `30s`。runner 会先把正在运行的子进程排空，sandbox manager 的清理在 runner 排空之后进行。sandbox manager 先停止正在运行的沙箱，然后才上传内容；因等待时间结束而未完成的已停止沙箱的归档，由下一个 sandbox manager 完成。"
 
 #: ../developer/configuration.md:1
 msgid "`SIBLING_COMPOSE_PROJECTS`"
@@ -4157,11 +4158,11 @@ msgstr ""
 "浏览器访问 API 的基础路径，固定为同源的 `/api`。如果构建需要跨源访问控制平面，就传一个绝对 URL；因为认证靠会话 "
 "cookie，这时控制平面要配置允许携带凭据的 CORS。"
 
-#: ../../ENVIRONMENT.md:726
+#: ../../ENVIRONMENT.md:724
 msgid "Runtime: the deployment's identity"
 msgstr "运行时决定：部署的身份信息"
 
-#: ../../ENVIRONMENT.md:728
+#: ../../ENVIRONMENT.md:726
 msgid ""
 "The main control plane imports the first six variables below into Admin →"
 " Settings when it first initializes its settings: set them before the "
@@ -4253,7 +4254,7 @@ msgstr ""
 "设置，并记录在 `.deployed-at` 中；重新部署同一个版本时保持不变。手动启动 Compose 时，请提供真实的部署时间。留空时显示 "
 "`Not available`。"
 
-#: ../../ENVIRONMENT.md:745
+#: ../../ENVIRONMENT.md:743
 msgid ""
 "The web service also receives `AGENT_DEPLOYMENT_SHA`. About in the "
 "account menu and the footer of the public pages show its first seven "
@@ -4268,11 +4269,11 @@ msgstr ""
 "返回同一个值；打开着的页面发现它与渲染页面时的值不同时，会提示重新加载。已保存的 URL "
 "和布尔值在管理员的更新提交前校验；独立模式的回退在渲染时校验。"
 
-#: ../../ENVIRONMENT.md:752
+#: ../../ENVIRONMENT.md:750
 msgid "Site content files"
 msgstr "站点内容文件"
 
-#: ../../ENVIRONMENT.md:754
+#: ../../ENVIRONMENT.md:752
 msgid ""
 "A deployment's Terms of Service, Team page and source link are files in "
 "the deployment's own repository, not environment variables or Admin "
@@ -4323,7 +4324,7 @@ msgid ""
 "the Team page."
 msgstr "`source_url` 是 About 和页脚中的 GitHub 链接，`members` 是 Team 页的成员。"
 
-#: ../../ENVIRONMENT.md:767
+#: ../../ENVIRONMENT.md:765
 msgid ""
 "Any Terms file replaces the `AGENT_LOCAL_TERMS_URL` and "
 "`AGENT_LOCAL_TERMS_TEXT` settings, which Admin then shows read-only. "
@@ -4332,7 +4333,7 @@ msgstr ""
 "只要有任何一个条款文件，`AGENT_LOCAL_TERMS_URL` 和 `AGENT_LOCAL_TERMS_TEXT` "
 "这两项设置就以文件为准，Admin 里显示为只读。没有 `site.yaml` 时，About 和页脚都不显示 Team 和 GitHub 链接。"
 
-#: ../../ENVIRONMENT.md:782
+#: ../../ENVIRONMENT.md:780
 msgid ""
 "A label is either text or a mapping of `en` and `zh-CN` to text. URLs "
 "must be absolute http(s). An unknown key, an invalid value or a file over"
@@ -4342,15 +4343,15 @@ msgstr ""
 "标签可以是一段文本，也可以是 `en`、`zh-CN` 到文本的映射。URL 必须是绝对的 http(s) 地址。遇到未知的键、无效的值或超过 "
 "256 KiB 的文件，会记一条 `site_content_ignored` 日志，并把这个文件当作不存在，所以部署前要先检查这些文件。"
 
-#: ../../ENVIRONMENT.md:787
+#: ../../ENVIRONMENT.md:785
 msgid "Infrastructure (not environment variables)"
 msgstr "基础设施（不是环境变量）"
 
-#: ../../ENVIRONMENT.md:789
+#: ../../ENVIRONMENT.md:787
 msgid "Decide these per deployment; record the answers in the private overlay."
 msgstr "这些需要每个部署自行决定；把结论记录在私有 overlay 中。"
 
-#: ../../ENVIRONMENT.md:791
+#: ../../ENVIRONMENT.md:789
 msgid ""
 "**Domains**: one host for the web app and the control-plane API, the API "
 "under `/api`, for example `agents.example.org` and a staging sibling. The"
@@ -4359,7 +4360,7 @@ msgstr ""
 "**域名**：Web 应用和控制平面 API 共用一个主机名，API 在 `/api` 下，例如 `agents.example.org` "
 "和对应的预发布域名。这些名称填进 `AGENT_WEB_BASE_URL` 和 `AGENT_PUBLIC_API_URL`。"
 
-#: ../../ENVIRONMENT.md:794
+#: ../../ENVIRONMENT.md:792
 msgid ""
 "**What a sandbox reaches**: its MCP relay, the resolver in "
 "`AGENT_EGRESS_DNS_SERVER` and public IPv4 on TCP 80/443, the same during "
@@ -4374,27 +4375,27 @@ msgstr ""
 "监听进程。沙箱在运行轮次期间持有所有者的服务商密钥；这种暴露是[已接受的](docs/developer/operations.md#mcp-"
 "prerequisite-and-accepted-owner-key-exposure)，范围仅限所有者自己的密钥和额度。"
 
-#: ../../ENVIRONMENT.md:801
+#: ../../ENVIRONMENT.md:799
 msgid "**Sandbox image registry**: where hosts pull `AGENT_SANDBOX_IMAGE` from."
 msgstr "**沙箱镜像 registry**：主机从哪里拉取 `AGENT_SANDBOX_IMAGE`。"
 
-#: ../../ENVIRONMENT.md:803
+#: ../../ENVIRONMENT.md:801
 msgid "Adding a variable"
 msgstr "新增变量时"
 
-#: ../../ENVIRONMENT.md:805
+#: ../../ENVIRONMENT.md:803
 msgid "Add a row here, in the right section, marked NEW."
 msgstr "在本页合适的小节中添加一行，并标记 NEW。"
 
-#: ../../ENVIRONMENT.md:806
+#: ../../ENVIRONMENT.md:804
 msgid "Say who provisions it and whether it differs per environment."
 msgstr "说明由谁提供，以及不同环境的取值是否不同。"
 
-#: ../../ENVIRONMENT.md:807
+#: ../../ENVIRONMENT.md:805
 msgid "For a secret, say where it is stored, never the value."
 msgstr "如果是 secret，写明它存放在哪里，绝不写值本身。"
 
-#: ../../ENVIRONMENT.md:808
+#: ../../ENVIRONMENT.md:806
 msgid ""
 "Classify it in `tests/support/env_inventory.py`. "
 "`tests/unit/test_environment_inventory.py` and "
@@ -4405,7 +4406,7 @@ msgstr ""
 "中为它分类。代码读取的变量如果在本页没有对应行，或在那里没有条目，`tests/unit/test_environment_inventory.py`"
 " 和 `tests/unit/test_env_classification.py` 就会失败。"
 
-#: ../../ENVIRONMENT.md:813
+#: ../../ENVIRONMENT.md:811
 msgid ""
 "A host setting in `cloud_agent_shared/host_settings.py` gets its row in "
 "[Sandbox settings from the admin pages](#sandbox-settings-from-the-admin-"
@@ -4415,3 +4416,4 @@ msgstr ""
 "`cloud_agent_shared/host_settings.py` 中的主机设置，其在[来自管理页面的沙箱设置](#sandbox-"
 "settings-from-the-admin-pages)中的行由设置清单生成：运行 `uv run python "
 "scripts/render_environment_settings.py`，不要手写。"
+

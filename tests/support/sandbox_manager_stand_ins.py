@@ -175,6 +175,55 @@ class QuestionlessTurn:
         return False
 
 
+class ArchiveController:
+    """The archive controller of an app whose stops store nothing; it records its calls in ``events``."""
+
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+        self.enabled = False
+        self.revision: int | None = None
+
+    def start(self) -> None:
+        self.events.append("archive.start")
+
+    def leave_checkpoints(self) -> None:
+        self.events.append("archive.leave_checkpoints")
+
+    def close(self) -> None:
+        self.events.append("archive.close")
+
+    def queue_final(self, *_args, **_kwargs) -> None:
+        self.events.append("archive.final")
+
+    def apply(self, settings):
+        self.enabled = bool(settings["enabled"])
+        self.revision = int(settings["revision"])
+        return self.status()
+
+    def status(self):
+        return {
+            "configured": self.revision is not None,
+            "enabled": self.enabled,
+            "running": True,
+            "applied_revision": self.revision,
+        }
+
+    def prepare_final(self, *_args, **_kwargs) -> None:
+        return
+
+    def invalidate_final(self, *_args, **_kwargs) -> None:
+        return
+
+    def prepare_start(self, *_args, **_kwargs) -> None:
+        return
+
+    def complete_start(self, *_args, **_kwargs) -> None:
+        return
+
+    def prepare_markerless_final(self, *_args, **_kwargs) -> bool:
+        return self.revision is not None and not self.enabled
+
+
 class SharedSupervisor:
     """The shared-session supervisor of ``athr_source`` and ``athr_child``, recording its calls."""
 
@@ -202,6 +251,9 @@ class SharedSupervisor:
     def start(self):
         self.started = True
         self.events.append("supervisor.start")
+
+    def stop_running_for_shutdown(self):
+        self.events.append("supervisor.stop_running")
 
     def quiesce(self):
         self.events.append("supervisor.quiesce")

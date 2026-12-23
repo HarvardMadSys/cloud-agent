@@ -2243,6 +2243,25 @@ Sandbox Manager that exited, a `docker stop` behind its back) has no final
 archive. It records a `skipped` final marker (`sandbox_final_archive_skipped`)
 and the chat continues through the ordinary native-resume checks.
 
+**The end of a Sandbox Manager.** A Sandbox Manager that is told to end, as in a
+deploy, works in this order:
+
+1. It cuts requests that are still open after 5 seconds, such as an open terminal,
+   and finishes the operations that they had started.
+2. It stops the running sandboxes, up to eight at once, and uploads nothing until
+   each has been stopped or has refused.
+3. It stores the final archives of these stops and of the earlier ones that still
+   wait. The deploy script gives it the time that takes.
+4. It leaves the checkpoints that it has not begun to the next Sandbox Manager
+   (`sandbox_checkpoint_left`), which takes them in the background.
+
+A Sandbox Manager that is killed during step 3, as by the shorter window of a
+direct Compose operation, loses nothing: the next one finishes the archives and
+checkpoints of the stopped sandboxes. One killed earlier leaves the sandboxes it
+had not reached without a clean stop. That can happen when an operation of step 1,
+such as a deletion's backup or the preparation of an environment, takes longer
+than the window.
+
 **Workspaces too large to archive.** The maximum archive size counts compressed
 bytes. Docker hands the workspace over uncompressed, so a host also limits those
 bytes, to four times the maximum archive size (8 GiB at the default of 2 GiB). A
@@ -2389,11 +2408,12 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
-- A Sandbox Manager that is killed during a clean stop leaves a record of the
-  checkpoint. The next one takes it (`sandbox_checkpoint_resumed`), unless the
-  container has started again, and gives up after two more managers were killed
-  during it. One killed in the instant before it writes the record leaves a stop
-  whose checkpoint covers nothing.
+- A Sandbox Manager that ends or is killed before it has taken the checkpoint of a
+  clean stop leaves a record of it. The next one takes it
+  (`sandbox_checkpoint_resumed`), unless the container has started again, and
+  gives up after two more managers were killed during it. One killed in the
+  instant before it writes the record leaves a stop whose checkpoint covers
+  nothing.
 - It takes such checkpoints in the background, one at a time. Each sandbox's chats
   wait for its own and for those ahead of it, other background recoveries queue
   behind them, and a final archive can wait for the one being taken.
