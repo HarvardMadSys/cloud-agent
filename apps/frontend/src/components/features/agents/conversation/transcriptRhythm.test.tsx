@@ -2,9 +2,12 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { EventRow } from './ChatMessages';
+import { TurnActionRow } from './TurnActionRow';
+import { TurnSection } from './TurnSection';
 import type { AgentEvent } from '../types';
 
 afterEach(cleanup);
@@ -23,5 +26,28 @@ describe('a message’s own actions', () => {
     rerender(<EventRow event={MESSAGE} onFork={vi.fn()} />);
     expect(screen.getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Fork from here' })).toBeInTheDocument();
+  });
+
+  it('draws a reply’s actions in its turn’s last row, which takes no room without any', () => {
+    const turn = (rows: ReactNode) => (
+      <TurnSection
+        displayNo={1}
+        opening={null}
+        rows={rows}
+        end={<TurnActionRow jobId="ajob_1" />}
+      />
+    );
+    const { container, rerender } = render(turn(<EventRow event={MESSAGE} blockKey="reply" />));
+    const row = container.querySelector('[data-block-key="ajob_1:footer"]')!;
+    expect(row).toHaveClass('[&:not(:has(button,a,section))]:hidden');
+    expect(screen.queryByRole('button')).toBeNull();
+
+    rerender(turn(<EventRow event={MESSAGE} blockKey="reply" endsTurn onFork={vi.fn()} />));
+    const actions = screen.getAllByRole('button');
+    expect(actions.map((action) => action.getAttribute('aria-label'))).toEqual([
+      'Copy message',
+      'Fork from here',
+    ]);
+    for (const action of actions) expect(row).toContainElement(action);
   });
 });

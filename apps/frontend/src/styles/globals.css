@@ -409,6 +409,73 @@
     @apply bg-surface-hover text-foreground;
   }
 
+  /* A ghost button in the row a turn ends with, under the answer it must not
+     compete with: the muted ink, a thin icon, and its focus ring inside it,
+     where a turn's clipped edge cannot cut it. */
+  .ui-button-quiet {
+    @apply min-h-7 gap-1 px-1.5 py-0 text-[12px] font-normal text-muted;
+  }
+
+  .ui-button-quiet:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .ui-button-quiet:hover:not(:disabled):not([aria-disabled='true']) {
+    background-color: rgb(var(--ui-surface-hover) / 0.7);
+  }
+
+  .ui-button-quiet svg {
+    stroke-width: 1.5;
+  }
+
+  /* An icon's drawing starts 2px inside its box; this brings it to the edge. */
+  .ui-button-quiet:not(.ui-button-quiet-icon) > :is(svg, .ui-quiet-mark) {
+    margin-inline-start: -2px;
+  }
+
+  .ui-button-quiet-icon {
+    @apply min-w-7 px-0;
+  }
+
+  /* Its margin takes back the buttons' padding, so that each of its lines starts
+     where the text above it does. */
+  .ui-quiet-row {
+    @apply -mx-1.5 flex flex-wrap items-center gap-x-1 gap-y-1;
+  }
+
+  .ui-quiet-group {
+    @apply inline-flex items-center;
+  }
+
+  .ui-quiet-group:first-child {
+    margin-inline-start: -3px;
+  }
+
+  /* An icon's room, which the spinner that replaces it takes too. */
+  .ui-quiet-mark {
+    @apply grid h-3.5 w-3.5 shrink-0 place-items-center;
+  }
+
+  /* On a phone the words stand alone, so that the row keeps to one line. A
+     spinner takes the place of its button's word, which keeps its room. */
+  @media (max-width: 419px) {
+    .ui-quiet-row > .ui-button-quiet > :is(svg, .ui-quiet-mark) {
+      display: none;
+    }
+
+    .ui-quiet-row > .ui-button-quiet[aria-busy='true'] {
+      position: relative;
+    }
+
+    .ui-quiet-row > .ui-button-quiet[aria-busy='true'] > .ui-quiet-mark {
+      @apply absolute inset-0 m-auto grid;
+    }
+
+    .ui-quiet-row > .ui-button-quiet[aria-busy='true'] > .ui-quiet-mark + span {
+      visibility: hidden;
+    }
+  }
+
   .ui-button-secondary:hover:not(:disabled):not([aria-disabled='true']) {
     border-color: rgb(var(--ui-border-strong) / 0.75);
   }
@@ -917,6 +984,24 @@
 
     .ui-icon-button.ui-ghost-end {
       margin-inline-end: calc((var(--ui-glyph, 1rem) - 44px) / 2);
+    }
+
+    /* A finger gets 44px, and the row stays as tall as its words: the margins
+       lay the rest over the space around it. */
+    .ui-button-quiet {
+      min-width: 44px;
+    }
+
+    .ui-quiet-row .ui-button-quiet {
+      margin-block: -8px;
+    }
+
+    .ui-quiet-row {
+      gap: 16px 0;
+    }
+
+    .ui-quiet-group:first-child {
+      margin-inline-start: -11px;
     }
   }
 

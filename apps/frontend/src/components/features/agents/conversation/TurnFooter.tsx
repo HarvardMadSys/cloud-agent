@@ -468,7 +468,7 @@ const FRAMES = {
   },
   live: {
     section: 'contents text-[12px]',
-    header: `min-h-8 ${HEADER}`,
+    header: `min-h-7 ${HEADER}`,
     opened: 'min-w-0 basis-full',
   },
 };

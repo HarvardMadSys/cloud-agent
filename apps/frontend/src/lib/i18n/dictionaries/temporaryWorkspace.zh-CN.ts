@@ -9,6 +9,7 @@ export const temporaryWorkspaceZhCN: Record<keyof typeof temporaryWorkspaceEn, s
     '这个任务没有关联仓库，文件只保存在它的工作区，会随任务一起删除。如需保留，请先下载。',
   'temporaryWorkspace.connect': '连接 GitHub 以使用仓库',
   'temporaryWorkspace.download': '下载工作区',
+  'temporaryWorkspace.downloadShort': '下载',
   'temporaryWorkspace.downloading': '正在准备下载…',
   'temporaryWorkspace.downloadFailed': '无法下载工作区。{message}',
 };

@@ -41,12 +41,12 @@ function RecoveryButton({
   );
 }
 
+/** The recovery's buttons, in the card's row of actions. */
 export function RunRecoveryActions({ recovery }: { recovery: RunRecovery }) {
   const t = useT();
   const { resume, retry, fork } = recovery;
-  if (!resume && !retry && !fork) return null;
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2">
+    <>
       {resume ? (
         <RecoveryButton
           action={resume}
@@ -67,9 +67,10 @@ export function RunRecoveryActions({ recovery }: { recovery: RunRecovery }) {
         <ForkActionButton
           label={t('outcome.forkFromRun', { number: fork.runNumber })}
           icon={<ForkIcon />}
+          showLabel
           onClick={fork.onFork}
         />
       ) : null}
-    </div>
+    </>
   );
 }

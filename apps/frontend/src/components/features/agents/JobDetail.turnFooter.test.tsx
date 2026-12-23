@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { settledTurn } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -102,6 +103,20 @@ function footerOf(jobId: string): HTMLElement {
   return footer;
 }
 
+/** What a turn needs for its reply to offer a fork. */
+const FORKABLE = {
+  sandbox_id: 'asbx_1',
+  workspace_shared: true,
+  native_fork_available: true,
+} satisfies Partial<AgentJobApi>;
+
+/** The names of a turn's last row's buttons, in order. */
+function names(jobId: string): (string | null)[] {
+  return within(footerOf(jobId))
+    .getAllByRole('button')
+    .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+}
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -122,15 +137,68 @@ describe('the footer every turn ends with', () => {
   it('ends every turn with View execution, and only the last one with the workspace’s actions', () => {
     const workspace = { repo: TEMPORARY_WORKSPACE, sandbox_id: 'asbx_1' };
     render(<JobDetail {...conversation(workspace, { earlier: workspace })} />);
-    const names = (jobId: string) =>
-      within(footerOf(jobId))
-        .getAllByRole('button')
-        .map((button) => button.textContent);
     expect(screen.getByRole('region', { name: 'Run 1' })).toContainElement(
       footerOf('earlier-turn'),
     );
-    expect(names('earlier-turn')).toEqual(['View execution']);
-    expect(names('newest-turn')).toEqual(['View changes', 'Download workspace', 'View execution']);
+    expect(names('earlier-turn')).toEqual(['Copy message', 'View execution']);
+    expect(names('newest-turn')).toEqual([
+      'View changes',
+      'Download workspace',
+      'Copy message',
+      'View execution',
+    ]);
+  });
+
+  it('draws every action in the same quiet style, with no filled or outlined one', () => {
+    const { rerender } = render(
+      <JobDetail {...conversation({ repo: TEMPORARY_WORKSPACE, sandbox_id: 'asbx_1' })} />,
+    );
+    const quiet = () => {
+      const actions = [...footerOf('newest-turn').querySelectorAll('button, a')];
+      for (const action of actions) {
+        expect(action).toHaveClass('ui-button-ghost', 'ui-button-quiet');
+        expect(action).not.toHaveClass('ui-button-primary');
+        expect(action).not.toHaveClass('ui-button-secondary');
+      }
+      return actions.length;
+    };
+    expect(quiet()).toBe(4);
+    rerender(
+      <JobDetail
+        {...conversation({
+          published_pr_url: 'https://github.com/example/repository/pull/7',
+          ...FORKABLE,
+        })}
+      />,
+    );
+    // View changes, Open PR, Review, Watch PR and merge, Copy, Fork from here, View execution.
+    expect(quiet()).toBe(7);
+  });
+
+  it('has each reply’s Copy and Fork from here once, in its own turn’s row', () => {
+    render(<JobDetail {...conversation(FORKABLE, { earlier: FORKABLE })} />);
+    for (const [turn, jobId] of [
+      ['Run 1', 'earlier-turn'],
+      ['Run 2', 'newest-turn'],
+    ] as const) {
+      const region = within(screen.getByRole('region', { name: turn }));
+      // The message has a Copy of its own, in its bubble.
+      expect(region.getAllByRole('button', { name: 'Copy message' })).toHaveLength(2);
+      expect(region.getAllByRole('button', { name: 'Fork from here' })).toHaveLength(1);
+      expect(names(jobId)).toEqual(
+        expect.arrayContaining(['Copy message', 'Fork from here', 'View execution']),
+      );
+    }
+  });
+
+  it('copies the reply from the row', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    render(<JobDetail {...conversation()} />);
+    fireEvent.click(within(footerOf('newest-turn')).getByRole('button', { name: 'Copy message' }));
+    expect(writeText).toHaveBeenCalledWith('Answer for newest-turn');
+    expect(await screen.findByText('Message copied')).toHaveAttribute('role', 'status');
+    vi.unstubAllGlobals();
   });
 
   it('gives no turn the workspace’s actions while the next one runs', () => {
@@ -222,14 +290,71 @@ describe('the footer every turn ends with', () => {
     expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
   });
 
+  it('keeps Copy and Fork from here on the page, focus and tick too, when the turn is stored', async () => {
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+    });
+    const events = [{ kind: 'message' as const, text: 'The first answer.', attemptNo: 1 }];
+    const newest = displayJob({
+      id: 'first',
+      prompt: 'First question',
+      sandboxId: 'asbx_1',
+      workspaceShared: true,
+      nativeForkAvailable: true,
+      events,
+    });
+    const { rerender } = render(<JobDetail job={newest} />);
+    const action = (name: string) => within(footerOf('first')).getByRole('button', { name });
+    const [copy, fork] = [action('Copy message'), action('Fork from here')];
+    copy.focus();
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy.querySelector('[data-copied]')).not.toBeNull());
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+
+    rerender(
+      <JobDetail
+        job={displayJob({
+          ...newest,
+          id: 'second',
+          turnNo: 2,
+          prompt: 'Second question',
+          state: 'running',
+          events: [],
+          nativeForkAvailable: false,
+          nativeForkUnavailable: 'running',
+          historyTurns: [
+            {
+              jobId: 'first',
+              turnNo: 1,
+              state: 'done',
+              forkable: false,
+              forkUnavailable: 'running',
+              messages: [{ id: 1, role: 'user', content: 'First question', jobId: 'first' }],
+              events,
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Run 1' })).toContainElement(footerOf('first'));
+    expect(names('first')).toEqual(['Copy message', 'Fork from here', 'View execution']);
+    expect(action('Copy message')).toBe(copy);
+    expect(action('Fork from here')).toBe(fork);
+    expect(copy.querySelector('[data-copied]')).not.toBeNull();
+    expect(copy).toHaveFocus();
+    for (const call of focus.mock.calls) expect(call).toEqual([{ preventScroll: true }]);
+    focus.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
   it('leaves the workspace’s actions to the newest turn while the page still shows an earlier one', () => {
     render(<JobDetail {...conversation({}, { openAt: 'earlier' })} />);
     expect(document.querySelector('[data-block-key="newest-turn:footer"]')).toBeNull();
-    const buttons = within(footerOf('earlier-turn')).getAllByRole('button');
-    expect(buttons.map((button) => button.textContent)).toEqual(['View execution']);
+    expect(names('earlier-turn')).toEqual(['Copy message', 'View execution']);
   });
 
-  it('keeps a stopped turn’s actions in its footer, under the card that says why', () => {
+  it('offers View changes once on a stopped turn, in the card that says why above its footer', () => {
     render(
       <JobDetail
         {...conversation({
@@ -241,9 +366,10 @@ describe('the footer every turn ends with', () => {
       />,
     );
     const turn = screen.getByRole('region', { name: 'Run 2' });
-    const card = within(turn).getByText('Run stopped');
+    const card = within(turn).getByText('Run stopped').parentElement!;
     const footer = footerOf('newest-turn');
-    expect(within(footer).getByRole('button', { name: 'View changes' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'View changes' })).toBeInTheDocument();
+    expect(within(turn).getAllByRole('button', { name: 'View changes' })).toHaveLength(1);
     expect(within(footer).getByRole('button', { name: 'Download workspace' })).toBeInTheDocument();
     expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
     expect(card.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
