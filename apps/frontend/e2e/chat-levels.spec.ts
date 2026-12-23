@@ -436,7 +436,7 @@ for (const level of LEVELS) {
     await emitEvents(request, AGAIN_ENDS);
     await expect(status).toHaveText('Thinking…');
     if (level === 'Compact') {
-      await expect(workLines(page)).toHaveText(['Thinking…, after 5 steps']);
+      await expect(workLines(page)).toHaveText(['Thinking, after 5 steps']);
     } else {
       expect((await box(status)).width).toBeGreaterThan(40);
     }
