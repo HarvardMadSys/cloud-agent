@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, TypeVar
 
 from cloud_agent.api.errors import typed_error
+from cloud_agent.settings import SETTINGS_BY_KEY, integer_setting
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -16,15 +17,13 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 
 #: Unless ``streams.max_per_user`` says otherwise; room for about a dozen tabs.
-DEFAULT_MAX_STREAMS_PER_USER = 24
+DEFAULT_MAX_STREAMS_PER_USER = int(SETTINGS_BY_KEY["streams.max_per_user"].default)
 
 _RETRY_AFTER_S = 5
 
 
 def max_streams_per_user() -> int:
     """The saved ceiling, or the default for an environment value it cannot use."""
-    from cloud_agent.settings import integer_setting
-
     try:
         configured = integer_setting("streams.max_per_user")
     except ValueError:

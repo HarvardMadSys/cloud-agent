@@ -227,3 +227,53 @@ async def test_an_unknown_smtp_security_mode_never_sends_in_plain_text(monkeypat
     for mode in ("starttls", "TLS", "none"):
         monkeypatch.setenv("AGENT_SMTP_SECURITY", mode)
         assert mailer.configured
+
+
+@pytest.mark.parametrize(
+    ("security", "saved", "port"),
+    [("tls", 0, 465), ("starttls", 0, 587), ("none", 0, 587), ("tls", 2525, 2525)],
+)
+async def test_the_smtp_port_is_the_saved_one_or_the_security_modes_own(
+    monkeypatch, security, saved, port
+):
+    import smtplib
+
+    from cloud_agent import settings
+
+    dialled: list[int] = []
+
+    class Relay:
+        def __init__(self, _host, chosen, **_kwargs):
+            dialled.append(chosen)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def starttls(self, **_kwargs):
+            pass
+
+        def send_message(self, _message):
+            pass
+
+    monkeypatch.setattr(smtplib, "SMTP", Relay)
+    monkeypatch.setattr(smtplib, "SMTP_SSL", Relay)
+    settings.reset_settings()
+    settings.apply_settings(
+        1,
+        settings.encode_changes(
+            {
+                "accounts.smtp_host": "smtp.example",
+                "accounts.smtp_from": "no-reply@example.org",
+                "accounts.smtp_security": security,
+                "accounts.smtp_port": saved,
+            }
+        ),
+    )
+    try:
+        SmtpAccountMailer()._deliver(AccountMail(kind="verify_email", to="p@example.org", link="L"))
+    finally:
+        settings.reset_settings()
+    assert dialled == [port]
