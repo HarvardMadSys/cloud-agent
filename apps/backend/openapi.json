@@ -21878,6 +21878,11 @@
               }
             ],
             "title": "Default"
+          },
+          "truncated": {
+            "default": false,
+            "title": "Truncated",
+            "type": "boolean"
           }
         },
         "title": "RepoBranchesResponse",

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { getAgentConfig } from '@/lib/api/agents';
+import { getAgentConfig, listRepoBranches } from '@/lib/api/agents';
 import { listEnvironments } from '@/lib/api/environments';
 import { getInsights } from '@/lib/api/insights';
 import { listMcpConnections } from '@/lib/api/mcp';
@@ -86,10 +86,10 @@ afterEach(() => {
   localStorage.clear();
 });
 
-function view() {
+function view(initialRepo?: string) {
   return render(
     <LocaleProvider>
-      <TaskComposer />
+      <TaskComposer initialRepo={initialRepo} />
     </LocaleProvider>,
   );
 }
@@ -104,4 +104,15 @@ it('says in Chinese that skills did not load, and offers to load them again', as
   expect(notice.textContent!.replace(/Skills/g, '')).not.toMatch(/[A-Za-z]/);
   fireEvent.click(screen.getByRole('button', { name: '重新加载 Skills' }));
   await waitFor(() => expect(screen.queryByText(/^无法加载你的 Skills。/)).toBeNull());
+});
+
+it.each([
+  [true, 1],
+  [false, 0],
+])('says under the branches whether some are left out (%s)', async (truncated, notes) => {
+  vi.mocked(listRepoBranches).mockResolvedValue({ default: 'dev', branches: ['dev'], truncated });
+  view('owner/repository');
+  fireEvent.click(await screen.findByRole('button', { name: '分支' }));
+  await screen.findByRole('option', { name: 'dev' });
+  expect(screen.queryAllByText('这个仓库的分支没有全部列在这里。')).toHaveLength(notes);
 });
