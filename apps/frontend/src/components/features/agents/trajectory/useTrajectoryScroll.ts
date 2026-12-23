@@ -14,15 +14,21 @@ import {
   type MutableRefObject,
 } from 'react';
 
-import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
 import { scrollerOf } from '@/lib/geometry';
 import { finishGlides, glideShift } from '@/lib/glide';
+import {
+  isAtEnd,
+  READER_SCROLL_MS,
+  scrollEndOf,
+  scrollToOffset,
+  watchReaderScroll,
+  type ScrollEnd,
+} from '@/lib/scroll';
 import { fadeIn } from '../conversation/useArrivals';
 import { dockOf, headerBottom, placeOf, viewOf } from './listGeometry';
 import type { TodoSection } from './planSections';
 import {
   arrivedStepKeys,
-  atListEnd,
   clampedToEnd,
   leftListEnd,
   newStepCount,
@@ -32,17 +38,10 @@ import {
   stepsArrived,
   stepsSeen,
   topRowIndex,
-  type ListEnd,
   type RowPlace,
   type StepNews,
 } from './trajectoryReading';
 import type { TrajectoryStep } from './trajectorySteps';
-
-/** How long after a wheel, touch, drag or scroll key a scroll still counts as the reader's. */
-const GESTURE_WINDOW_MS = 500;
-
-/** Keys the browser scrolls a focused region with. */
-const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
 
 /** What the list keeps clear of its header when it takes the focus. */
 const PLACED = '[data-step-key], [data-section-key], [data-call-group], [data-turn-job]';
@@ -75,10 +74,6 @@ function scrollToRow(row: HTMLElement) {
   if (header) row.style.scrollMarginTop = `calc(${header.offsetHeight}px + 0.5rem)`;
   row.scrollIntoView?.({ block: 'nearest' });
   row.style.scrollMarginTop = '';
-}
-
-function endOf(scroller: HTMLElement): ListEnd {
-  return { top: scroller.scrollTop, max: scroller.scrollHeight - scroller.clientHeight };
 }
 
 /**
@@ -117,11 +112,11 @@ interface Drawn {
 }
 
 /** Whether a list that was `following` its end still is, or starts to, now that it changed. */
-function follows(following: boolean, was: Drawn, now: Drawn, seen: ListEnd | null): boolean {
+function follows(following: boolean, was: Drawn, now: Drawn, seen: ScrollEnd | null): boolean {
   // Opening a step, from a link too, holds the list on it.
   if (now.selectedKey !== null) return following && now.selectedKey === was.selectedKey;
   // A run that starts while the reader is at the end is followed.
-  const starts = now.live && !was.live && seen !== null && atListEnd(seen);
+  const starts = now.live && !was.live && seen !== null && isAtEnd(seen);
   return following || starts;
 }
 
@@ -210,7 +205,7 @@ export function useTrajectoryScroll({
   /** Where they stood. A list without rows leaves the last places there were. */
   const places = useRef<Places>({ top: null, selected: null });
   /** The scroll offset and its limit when this hook last looked. */
-  const seen = useRef<ListEnd | null>(null);
+  const seen = useRef<ScrollEnd | null>(null);
   const before = useRef<Drawn>({ narrowed, live, selectedKey, source });
   const news = useRef<StepNews>(NO_NEWS);
   /** The sources whose list was read whole: from then on, a step that joins it is news. */
@@ -232,15 +227,13 @@ export function useTrajectoryScroll({
   latestReached.current = reached;
 
   const scrollTo = useCallback((scroller: HTMLElement, top: number) => {
-    const from = scroller.scrollTop;
-    scroller.scrollTo({ top, behavior: 'auto' });
     // Only a write that moved the list has a scroll event to come.
-    if (scroller.scrollTop !== from) wrote.current = true;
+    if (scrollToOffset(scroller, top)) wrote.current = true;
   }, []);
 
   /** Before anything here moves the list: whether it was scrolled since it was last looked at. */
   const noteMoved = useCallback((scroller: HTMLElement) => {
-    const now = endOf(scroller);
+    const now = scrollEndOf(scroller);
     if (clampedToEnd(seen.current, now)) clamped.current = true;
     else if (seen.current !== null && seen.current.top !== now.top) placed.current = true;
   }, []);
@@ -248,13 +241,13 @@ export function useTrajectoryScroll({
   /** Record where the list now stands. At its end, no step it shows is new any more. */
   const look = useCallback(
     (node: HTMLElement, scroller: HTMLElement) => {
-      const end = endOf(scroller);
+      const end = scrollEndOf(scroller);
       seen.current = end;
       // A search without a match says nothing about where the reader was.
       if (rows.current.all.length === 0) return;
       places.current = placesOf(rows.current, headerBottom(node, scroller));
       topKey.current = places.current.top?.key ?? null;
-      if (!atListEnd(end)) return;
+      if (!isAtEnd(end)) return;
       news.current = stepsSeen(news.current, latestReached.current);
       setNewSteps(0);
     },
@@ -264,9 +257,9 @@ export function useTrajectoryScroll({
   /** Go to the end if the list still follows it: something else may have scrolled away. */
   const keepEnd = useCallback(
     (scroller: HTMLElement) => {
-      const max = scroller.scrollHeight - scroller.clientHeight;
-      if (leftListEnd(seen.current, { top: scroller.scrollTop, max })) following.current = false;
-      else scrollTo(scroller, max);
+      const end = scrollEndOf(scroller);
+      if (leftListEnd(seen.current, end)) following.current = false;
+      else scrollTo(scroller, end.max);
     },
     [scrollTo],
   );
@@ -300,7 +293,7 @@ export function useTrajectoryScroll({
       }
       // Holding the row took the list away from its top: from here on it is held.
       if (scroller.scrollTop !== from) placed.current = true;
-      following.current &&= atListEnd(endOf(scroller));
+      following.current &&= isAtEnd(scrollEndOf(scroller));
     },
     [restore],
   );
@@ -314,8 +307,7 @@ export function useTrajectoryScroll({
       const pin = pinned.current;
       restore(node, scroller, pin?.place ?? top);
       if (!pin) return;
-      const max = scroller.scrollHeight - scroller.clientHeight;
-      following.current = pin.following && atListEnd({ top: scroller.scrollTop, max });
+      following.current = pin.following && isAtEnd(scrollEndOf(scroller));
     },
     [restore],
   );
@@ -329,10 +321,10 @@ export function useTrajectoryScroll({
       const held = toggled.current;
       toggled.current = null;
       if (!held?.node.isConnected) return false;
-      if (performance.now() - held.at >= GESTURE_WINDOW_MS) return false;
+      if (performance.now() - held.at >= READER_SCROLL_MS) return false;
       const moved = placeOf(held.node).top - headerBottom(node, scroller) - held.offset;
       if (Math.abs(moved) >= 1) scrollTo(scroller, scroller.scrollTop + moved);
-      following.current &&= atListEnd(endOf(scroller));
+      following.current &&= isAtEnd(scrollEndOf(scroller));
       placed.current = true;
       return true;
     },
@@ -423,16 +415,16 @@ export function useTrajectoryScroll({
     const noteGesture = () => {
       gestureAt.current = performance.now();
       wrote.current = false;
-      if (!atListEnd(endOf(scroller))) following.current = false;
+      if (!isAtEnd(scrollEndOf(scroller))) following.current = false;
     };
     const onScroll = () => {
       noteMoved(scroller);
       const byPage = wrote.current || clamped.current;
       wrote.current = false;
       clamped.current = false;
-      const now = endOf(scroller);
-      const byReader = !byPage && performance.now() - gestureAt.current < GESTURE_WINDOW_MS;
-      if (byReader && rows.current.all.length > 0) following.current = atListEnd(now);
+      const now = scrollEndOf(scroller);
+      const byReader = !byPage && performance.now() - gestureAt.current < READER_SCROLL_MS;
+      if (byReader && rows.current.all.length > 0) following.current = isAtEnd(now);
       // Something other than the reader's gesture scrolled the list: it stays there.
       else if (following.current && leftListEnd(seen.current, now)) following.current = false;
       look(section, scroller);
@@ -462,32 +454,14 @@ export function useTrajectoryScroll({
       if (!row || !target?.matches(':focus-visible')) return;
       if (placeOf(row).top < headerBottom(section, scroller)) scrollToRow(row);
     };
-    const onPointerDown = (event: PointerEvent) => {
-      // A press on the scrollbar lands on the scroller itself.
-      if (event.target === scroller) noteGesture();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest(KEYBOARD_INPUT_SELECTOR)) return;
-      if (SCROLL_KEYS.has(event.key)) noteGesture();
-    };
-    const passive = { passive: true };
-    scroller.addEventListener('scroll', onScroll, passive);
-    scroller.addEventListener('wheel', noteGesture, passive);
-    scroller.addEventListener('touchstart', noteGesture, passive);
-    scroller.addEventListener('touchmove', noteGesture, passive);
-    scroller.addEventListener('pointerdown', onPointerDown);
-    scroller.addEventListener('keydown', onKeyDown);
+    const unwatch = watchReaderScroll(scroller, noteGesture);
+    scroller.addEventListener('scroll', onScroll, { passive: true });
     section.addEventListener('click', onClick);
     section.addEventListener('focusout', onFocusOut);
     section.addEventListener('focusin', onFocusIn);
     return () => {
+      unwatch();
       scroller.removeEventListener('scroll', onScroll);
-      scroller.removeEventListener('wheel', noteGesture);
-      scroller.removeEventListener('touchstart', noteGesture);
-      scroller.removeEventListener('touchmove', noteGesture);
-      scroller.removeEventListener('pointerdown', onPointerDown);
-      scroller.removeEventListener('keydown', onKeyDown);
       section.removeEventListener('click', onClick);
       section.removeEventListener('focusout', onFocusOut);
       section.removeEventListener('focusin', onFocusIn);
@@ -498,7 +472,7 @@ export function useTrajectoryScroll({
     const scroller = section && scrollerOf(section);
     if (!section || !scroller) return;
     following.current = true;
-    scrollTo(scroller, scroller.scrollHeight - scroller.clientHeight);
+    scrollTo(scroller, scrollEndOf(scroller).max);
     look(section, scroller);
     // The button goes with the steps it counted, so focus moves to the region it scrolled.
     scroller.focus({ preventScroll: true });

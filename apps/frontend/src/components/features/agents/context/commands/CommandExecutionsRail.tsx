@@ -8,6 +8,7 @@ import { formatDuration } from '@/lib/metricFormat';
 import { formatShare } from '@/components/features/usage/usagePresent';
 import { CHIP_INK } from '@/components/features/agents/chipInks';
 import { SearchField } from '@/components/ui/SearchField';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { clip } from './commandsPresent';
 import { ForkParentLink } from '../../fork/ForkParent';
 
@@ -122,7 +123,7 @@ export function Programs({
         aria-label={t('executions.rail.programs', {
           count: page.programs.length.toLocaleString(locale),
         })}
-        className="grid max-h-40 min-h-0 flex-1 gap-px overflow-y-auto overscroll-contain lg:max-h-none"
+        className={`grid max-h-40 min-h-0 flex-1 gap-px lg:max-h-none ${SCROLL_AREA}`}
       >
         {programs.map((program) => (
           <li key={program.name}>

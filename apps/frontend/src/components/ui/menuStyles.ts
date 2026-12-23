@@ -1,5 +1,7 @@
 /** The shared look of every floating selection list and popup menu. */
 
+import { SCROLL_AREA } from './ScrollArea';
+
 export const MENU_SURFACE =
   'flex flex-col overflow-hidden rounded-xl border border-border bg-surface-raised text-foreground shadow-card';
 
@@ -7,14 +9,13 @@ export const MENU_SURFACE =
 export const MENU_POSITIONED = 'ui-pop fixed z-[100] m-0';
 
 /** A panel holding only action rows, which scrolls as a whole. */
-export const MENU_ACTIONS =
-  'flex flex-col overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface-raised p-1.5 text-foreground shadow-card';
+export const MENU_ACTIONS = `flex flex-col ${SCROLL_AREA} rounded-xl border border-border bg-surface-raised p-1.5 text-foreground shadow-card`;
 
 /** A panel hanging off the composer, laid out by `useComposerMenuLayout`. */
 export const MENU_COMPOSER =
   'flex flex-col overflow-hidden absolute bottom-[calc(100%+8px)] left-0 right-0 z-50 max-h-[min(28rem,60dvh)] rounded-xl border border-border bg-surface-raised text-foreground shadow-card';
 
-export const MENU_SCROLL = 'min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5 outline-none';
+export const MENU_SCROLL = `min-h-0 flex-1 ${SCROLL_AREA} p-1.5 outline-none`;
 
 export const MENU_HEADING = 'px-2.5 pb-1 pt-2 text-[12px] font-medium text-secondary';
 

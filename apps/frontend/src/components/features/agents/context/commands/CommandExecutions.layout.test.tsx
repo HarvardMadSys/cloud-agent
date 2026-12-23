@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { CommandExecutionApi, ThreadCommandsApi } from '@/lib/api/agents';
 import { getEventContent, getThreadContextCommands } from '@/lib/api/agents';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { CommandExecutions } from './CommandExecutions';
 
 vi.mock('@/lib/api/agents', async (importOriginal) => ({
@@ -121,8 +122,7 @@ describe('compact Command executions card', () => {
     const panel = card();
     expect(panel.className).toContain('max-h-[560px]');
     expect(panel.className).toContain('overflow-hidden');
-    expect(list.className).toContain('overflow-y-auto');
-    expect(list.className).toContain('overscroll-contain');
+    expect(list.className).toContain(SCROLL_AREA);
     expect(list.className).toContain('flex-1');
     expect(list.className).toContain('min-h-[120px]');
   });

@@ -4,6 +4,7 @@ import { useId, useRef, type FormEventHandler, type ReactNode, type RefObject } 
 import { createPortal } from 'react-dom';
 import { ExitGhost } from '@/lib/exitGhost';
 import { menuOpenIn } from '@/lib/geometry';
+import { SCROLL_AREA } from './ScrollArea';
 import { DialogCloseButton } from './DialogCloseButton';
 import { AfterLoadingDialog, LoadingDialogExit } from './dialogMotion';
 import { MODAL_POPUP, useModalDialog } from './useModalDialog';
@@ -179,7 +180,7 @@ export function DialogFrame({
     <>
       {toolbar ? <div className="shrink-0">{toolbar}</div> : null}
       {children ? (
-        <div id={`${id}-body`} className="min-h-0 flex-auto overflow-y-auto px-6 pb-5">
+        <div id={`${id}-body`} className={`min-h-0 flex-auto px-6 pb-5 ${SCROLL_AREA}`}>
           {children}
         </div>
       ) : null}

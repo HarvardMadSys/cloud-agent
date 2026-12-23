@@ -15,6 +15,7 @@ import type {
 } from '@/lib/api/agents';
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { DashCard } from '../dashboard/DashCard';
 import { FilterChip } from '../FilterChip';
@@ -129,7 +130,9 @@ export function CommandExecutions({
         data-command-panel=""
         className="mt-2 flex max-h-[560px] min-w-0 flex-col overflow-hidden rounded-lg border border-border"
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain p-2.5 lg:grid lg:grid-cols-[minmax(180px,1fr)_minmax(0,2fr)] lg:gap-3 lg:overflow-hidden">
+        <div
+          className={`flex min-h-0 flex-1 flex-col gap-2 p-2.5 lg:grid lg:grid-cols-[minmax(180px,1fr)_minmax(0,2fr)] lg:gap-3 lg:overflow-hidden ${SCROLL_AREA}`}
+        >
           <div
             id="command-executions-rail"
             className={`${railOpen ? 'flex' : 'hidden'} min-h-0 min-w-0 shrink-0 flex-col gap-2 lg:flex`}
@@ -254,10 +257,7 @@ function CommandList({
     );
   }
   return (
-    <ul
-      aria-label={t('executions.title')}
-      className="mt-1.5 min-h-[120px] flex-1 overflow-y-auto overscroll-contain"
-    >
+    <ul aria-label={t('executions.title')} className={`mt-1.5 min-h-[120px] flex-1 ${SCROLL_AREA}`}>
       {executions.map((execution) => (
         <CommandRow
           key={execution.id}

@@ -5,6 +5,7 @@ import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { AroundChange } from '@/lib/aroundChange';
 import { leaveGhost } from '@/lib/exitGhost';
 import { useComposerPlacement } from '../composer/composerFrame';
@@ -140,7 +141,7 @@ export function ComposerOptionsPanel({
         options.close();
       }}
       // Block, not flex, so `hidden` hides it.
-      className={`${MENU_POSITIONED} overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface-raised py-2 text-foreground shadow-card`}
+      className={`${MENU_POSITIONED} ${SCROLL_AREA} rounded-xl border border-border bg-surface-raised py-2 text-foreground shadow-card`}
     >
       {children}
       <AroundChange on={open} before={leave} />

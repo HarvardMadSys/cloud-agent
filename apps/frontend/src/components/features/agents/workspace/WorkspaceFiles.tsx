@@ -20,6 +20,7 @@ import { useWorkspaceChanges } from './useWorkspaceChanges';
 import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { BackIcon } from '@/components/ui/icons';
+import { SCROLL_AREA_BOTH, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
 
 /** Below this the tree and the file take turns instead of sharing the width. */
 const TWO_PANE_MIN_WIDTH = 560;
@@ -397,7 +398,7 @@ export function WorkspaceFiles({
                 role="tabpanel"
                 aria-labelledby={`${listId}-tab-files`}
                 hidden={mode !== 'files'}
-                className="min-h-0 flex-1 overflow-auto px-1 py-1"
+                className={`min-h-0 flex-1 p-1 ${SCROLL_AREA_BOTH}`}
               >
                 {mode === 'files' ? (
                   <TreeLevel
@@ -417,7 +418,7 @@ export function WorkspaceFiles({
                 role="tabpanel"
                 aria-labelledby={`${listId}-tab-changes`}
                 hidden={mode !== 'changes'}
-                className="min-h-0 flex-1 overflow-auto px-1 py-1"
+                className={`min-h-0 flex-1 p-1 ${SCROLL_AREA_BOTH}`}
               >
                 {mode === 'changes' ? (
                   <ChangedList
@@ -448,7 +449,7 @@ export function WorkspaceFiles({
                 returnToList();
               }
             }}
-            className={`ui-focus-ring min-w-0 flex-1 overflow-auto bg-surface -outline-offset-2 ${showTree && narrow ? 'hidden' : ''}`}
+            className={`min-w-0 flex-1 bg-surface ${SCROLL_AREA_BOTH} ${SCROLL_FOCUS} ${showTree && narrow ? 'hidden' : ''}`}
           >
             {fileLoading ? (
               <PaneMessage>{t('workspaceFiles.loadingFile')}</PaneMessage>

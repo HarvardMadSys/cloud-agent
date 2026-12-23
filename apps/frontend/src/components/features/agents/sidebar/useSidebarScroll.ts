@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef } from 'react';
+import { watchReaderScroll } from '@/lib/scroll';
 
 /** Restore the list after settings closes, including folders whose rows load later. */
 export function useSidebarScroll(visible: boolean, userId?: string) {
@@ -29,14 +30,13 @@ export function useSidebarScroll(visible: boolean, userId?: string) {
       restore();
     }
     node.addEventListener('scroll', remember);
-    node.addEventListener('wheel', stopRestoring, { passive: true });
-    node.addEventListener('touchstart', stopRestoring, { passive: true });
+    const unwatch = watchReaderScroll(node, stopRestoring);
+    // Tab scrolls to a row too.
     node.addEventListener('keydown', stopRestoring);
     return () => {
       observer.disconnect();
       node.removeEventListener('scroll', remember);
-      node.removeEventListener('wheel', stopRestoring);
-      node.removeEventListener('touchstart', stopRestoring);
+      unwatch();
       node.removeEventListener('keydown', stopRestoring);
     };
   }, [visible, userId]);
