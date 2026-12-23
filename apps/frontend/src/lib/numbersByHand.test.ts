@@ -9,10 +9,19 @@ const SOURCE = join(__dirname, '..');
 
 const FORMATS = {
   /** A size scaled to a unit. A limit in the unit it is set in is no size to scale. */
-  size: { pattern: /'KB', 'MB'|'KiB', 'MiB', 'GiB'|\} (?:KB|MB|KiB)`/, use: 'lib/metricFormat' },
-  count: { pattern: /notation: 'compact'/, use: 'compactCount of lib/metricFormat' },
-  age: { pattern: /\}\s?(?:s|m|min|h|d) ago/, use: 'ago or formatAge of admin/shared' },
+  size: {
+    pattern: /'KB', 'MB'|'KiB', 'MiB', 'GiB'|\}\s?(?:KB|MB|KiB)\b|\/\s*1024[^;\n]*\.toFixed\(/,
+    use: 'lib/metricFormat',
+  },
+  count: { pattern: /notation: 'compact'|\}\s?[KMB]\b/, use: 'compactCount of lib/metricFormat' },
+  age: {
+    pattern: /\}\s?(?:s|m|min|h|d|(?:second|minute|hour|day)s?) ago/,
+    use: 'ago or formatAge of admin/shared',
+  },
 } as const;
+
+/** An address written by a page. Going to another page is no filter. */
+const ADDRESS = /\.(?:push|replace)State\(|\brouter\.replace\(|\brouter\.push\([^)\n]*\?/;
 
 /** Files that write one themselves, and why. */
 const ALLOWED: Record<keyof typeof FORMATS, Record<string, string>> = {
@@ -27,6 +36,7 @@ const ALLOWED: Record<keyof typeof FORMATS, Record<string, string>> = {
   age: {
     'app/(agents)/admin/shared.tsx': 'the functions',
     'lib/i18n/dictionaries/sidebarTime.ts': "the task list's, in the reader's language",
+    'components/features/agents/skills/SkillRow.tsx': 'when a skill was added, in calendar days',
   },
 };
 
@@ -57,7 +67,7 @@ describe('numbers written for a reader', () => {
 
   it("keeps a list's filters in the address bar with useQueryFilters", () => {
     const writers = files
-      .filter(({ name, source }) => name.includes('admin/') && source.includes('.replaceState('))
+      .filter(({ name, source }) => name.includes('admin/') && ADDRESS.test(source))
       .map(({ name }) => name);
     expect(writers).toEqual([
       // The tab that is open, not a filter.
@@ -66,12 +76,45 @@ describe('numbers written for a reader', () => {
     ]);
   });
 
-  it('finds one written by hand', () => {
-    expect(FORMATS.size.pattern.test("const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];")).toBe(
-      true,
-    );
-    expect(FORMATS.size.pattern.test('return `${kilobytes} KB`;')).toBe(true);
-    expect(FORMATS.age.pattern.test('return `${minutes} min ago`;')).toBe(true);
-    expect(FORMATS.count.pattern.test("{ notation: 'compact' }")).toBe(true);
+  it.each<[string, RegExp, string[]]>([
+    [
+      'size',
+      FORMATS.size.pattern,
+      [
+        "const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];",
+        'return `${kilobytes} KB`;',
+        '`${(bytes / 1024).toFixed(1)}KB of ${name}`',
+        '{(bytes / 1024 ** 3).toFixed(1)}',
+      ],
+    ],
+    [
+      'count',
+      FORMATS.count.pattern,
+      ["{ notation: 'compact' }", '`${(count / 1000).toFixed(1)}K`', '{millions}M tokens'],
+    ],
+    [
+      'age',
+      FORMATS.age.pattern,
+      ['return `${minutes} min ago`;', '`${minutes} minutes ago`', '{hours}h ago'],
+    ],
+    [
+      'address',
+      ADDRESS,
+      [
+        "window.history.pushState(null, '', next);",
+        "window.history.replaceState(null, '', next);",
+        'router.replace(next, { scroll: false });',
+        'router.push(`${pathname}?${params}`);',
+      ],
+    ],
+  ])('finds a %s written by hand', (_kind, pattern, byHand) => {
+    expect(byHand.filter((line) => !pattern.test(line))).toEqual([]);
+  });
+
+  it('leaves other text alone', () => {
+    expect(FORMATS.size.pattern.test('`${free} GiB available`')).toBe(false);
+    expect(FORMATS.count.pattern.test('`${name}Backup`')).toBe(false);
+    expect(FORMATS.age.pattern.test('`started ${elapsed} ago`')).toBe(false);
+    expect(ADDRESS.test('router.push(back)')).toBe(false);
   });
 });
