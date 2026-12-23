@@ -297,7 +297,6 @@ async function chooseRepository(name = 'owner/repository') {
 
 describe('TaskComposer source-control onboarding', () => {
   it('applies the repository default without showing environment controls in the composer', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     const globals = {
       id: 'global',
       name: 'Global',
@@ -346,7 +345,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('keeps the chosen environment after closing and reopening the dialog', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(listEnvironments).mockResolvedValue({
       globals: globalEnvironment({ revision: 2 }),
       environments: [
@@ -424,7 +422,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('offers repository environments after switching from a scratch workspace', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'new-job' } as AgentJobApi);
     render(<TaskComposer initialRepo=":temporary" />);
     expect(await repositoryButton('Scratch')).toBeInTheDocument();
@@ -454,7 +451,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('keeps repository switching usable after environment loading fails and can retry', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(listEnvironments).mockRejectedValueOnce(new Error('Environment unavailable'));
     render(<TaskComposer />);
     await chooseRepository();
@@ -482,7 +478,6 @@ describe('TaskComposer source-control onboarding', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled());
   });
   it('submits without environment fields after an initial load failure so server defaults apply', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(listEnvironments).mockRejectedValue(new Error('Environment unavailable'));
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'new-job' } as AgentJobApi);
     render(<TaskComposer />);
@@ -528,7 +523,7 @@ describe('TaskComposer source-control onboarding', () => {
     navigation.push.mockReset();
     vi.mocked(createAgentJob).mockReset();
     vi.mocked(createGitHubRepository).mockReset();
-    vi.mocked(getAgentConfig).mockReset();
+    vi.mocked(getAgentConfig).mockReset().mockResolvedValue(config());
     vi.mocked(listAgentConversations).mockReset();
     vi.mocked(listRepoBranches).mockReset();
     vi.mocked(listRepoBranches).mockResolvedValue({ default: 'dev', branches: ['dev', 'main'] });
@@ -538,7 +533,6 @@ describe('TaskComposer source-control onboarding', () => {
 
   it('shows the avatar above the composer and user suggestions below it from one profile request', async () => {
     account.id = 'alice';
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     const profile = userProfile();
     vi.mocked(getInsights).mockResolvedValueOnce(profile);
     const rendered = render(<TaskComposer />);
@@ -563,7 +557,6 @@ describe('TaskComposer source-control onboarding', () => {
 
   it('removes the previous account suggestions and ignores its pending response on account changes', async () => {
     account.id = 'alice';
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     const alice = userProfile();
     vi.mocked(getInsights).mockResolvedValueOnce(alice);
     const rendered = render(<TaskComposer />);
@@ -639,8 +632,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('says what a temporary workspace keeps on its choice, and adds no line for it', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-
     render(<TaskComposer />);
     fireEvent.click(await repositoryButton());
     const dialog = await screen.findByRole('dialog', { name: 'Project' });
@@ -703,7 +694,6 @@ describe('TaskComposer source-control onboarding', () => {
 
   it('tells someone with no task yet what a task becomes', async () => {
     vi.mocked(listAgentConversations).mockResolvedValue({ conversations: [], next_cursor: null });
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
 
     composerInApp();
 
@@ -716,8 +706,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('asks nothing itself: the answer is the app’s', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-
     render(<TaskComposer />);
 
     expect(await screen.findByRole('heading', { name: 'What shall we build?' })).toBeVisible();
@@ -846,7 +834,6 @@ describe('TaskComposer source-control onboarding', () => {
         savedAt: Date.now() - 31 * 60 * 1000,
       }),
     );
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
 
     render(<TaskComposer />);
 
@@ -968,7 +955,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('keeps the connected composer interactive and submits its selected values', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
 
     render(<TaskComposer />);
@@ -1069,7 +1055,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('submits default skills and lets the conversation explicitly clear them', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     vi.mocked(listSkills).mockResolvedValue([
       {
@@ -1103,7 +1088,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('lets the server resolve unchanged account defaults for a new task', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     vi.mocked(listSkills).mockResolvedValue([
       {
@@ -1131,7 +1115,6 @@ describe('TaskComposer source-control onboarding', () => {
   it.each(['loading', 'failed'])(
     'allows starting with account defaults while skills are %s',
     async (state) => {
-      vi.mocked(getAgentConfig).mockResolvedValue(config());
       vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
       if (state === 'loading') {
         vi.mocked(listSkills).mockReturnValue(new Promise(() => {}));
@@ -1159,7 +1142,6 @@ describe('TaskComposer source-control onboarding', () => {
   );
 
   it('restores the skills picker after retrying a failed defaults load', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(listSkills)
       .mockRejectedValueOnce(new Error('Skills unavailable'))
       .mockResolvedValue([]);
@@ -1177,7 +1159,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('sends the uploads it staged, and shows them in the message rather than the control row', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     vi.mocked(uploadAttachment).mockResolvedValue({
       id: 41,
@@ -1202,7 +1183,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('pastes images synchronously and sends uploads with unique names across repeated pastes and remounts', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     let attachmentId = 41;
     vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: attachmentId++ }));
@@ -1264,7 +1244,6 @@ describe('TaskComposer source-control onboarding', () => {
   it.each(['non-image file'])(
     'leaves a %s paste to the browser without uploading it',
     async (kind) => {
-      vi.mocked(getAgentConfig).mockResolvedValue(config());
       render(<TaskComposer />);
       await chooseRepository();
       const box = screen.getByRole('textbox');
@@ -1288,7 +1267,6 @@ describe('TaskComposer source-control onboarding', () => {
   );
 
   it('does not upload pasted images while a task is being created', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockReturnValue(new Promise(() => {}));
     render(<TaskComposer />);
     await chooseRepository();
@@ -1306,7 +1284,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('keeps a folder’s structure and shows it as one chip', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(uploadAttachment).mockImplementation(async (_file, path) => ({
       id: path === 'specs/api.md' ? 1 : 2,
     }));
@@ -1325,7 +1302,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('refuses an oversized file next to the file, and attaches the rest', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(uploadAttachment).mockResolvedValue({
       id: 5,
     });
@@ -1344,7 +1320,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('will not start a task while a file is still on its way', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     let land: (value: never) => void = () => {};
     vi.mocked(uploadAttachment).mockReturnValue(
       new Promise((resolve) => {
@@ -1364,7 +1339,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('drops a removed upload from the request and from the server', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     vi.mocked(uploadAttachment).mockResolvedValue({
       id: 41,
@@ -1382,7 +1356,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('will not start a task while a dropped folder is still being read', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: 3 }));
     render(<TaskComposer />);
@@ -1423,7 +1396,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('waits for every dropped folder, not just the first one read', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(uploadAttachment).mockImplementation(async () => ({ id: 3 }));
     render(<TaskComposer />);
     await chooseRepository();
@@ -1493,7 +1465,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('lets a new chat reach only the checked SSH servers its owner turned on', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
     const server = (overrides: Partial<SshServerApi>): SshServerApi =>
       ({
@@ -1602,7 +1573,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('asks where to run on Enter, then sends once a repository is chosen', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
 
     render(<TaskComposer />);
@@ -1734,7 +1704,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('runs the task on Enter, and keeps Shift+Enter a newline and Enter to the IME while it composes', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
     vi.mocked(createAgentJob).mockResolvedValue({ id: 'ajob_1' } as never);
 
     render(<TaskComposer />);
@@ -1775,8 +1744,6 @@ describe('TaskComposer source-control onboarding', () => {
   });
 
   it('swallows Enter on an empty task rather than growing a blank line', async () => {
-    vi.mocked(getAgentConfig).mockResolvedValue(config());
-
     render(<TaskComposer />);
     await chooseRepository();
 
