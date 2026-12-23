@@ -33,10 +33,37 @@ it('shows an installation taken from a snapshot as such, then the update it ran'
 
 it('shows an installation kept through a restore without calling it a snapshot', () => {
   render(
-    <EnvironmentSteps steps={[{ phase: 'setup', state: 'succeeded', output: '', ran: false }]} />,
+    <EnvironmentSteps
+      steps={[
+        {
+          phase: 'setup',
+          state: 'succeeded',
+          output: '',
+          ran: false,
+          detail: 'Installed before a restore',
+        },
+      ]}
+    />,
   );
   expect(screen.getByText('environment.keptAfterRestore')).toBeInTheDocument();
   expect(screen.queryByText('environment.fromSnapshot')).toBeNull();
+});
+
+it('says that an empty script had nothing to run, not that a restore kept it', () => {
+  render(
+    <EnvironmentSteps
+      steps={['setup', 'update', 'start'].map((phase) => ({
+        phase,
+        state: 'succeeded',
+        output: '',
+        duration_seconds: 0,
+        ran: false,
+        detail: '',
+      }))}
+    />,
+  );
+  expect(screen.getAllByText('environment.nothingToRun')).toHaveLength(3);
+  expect(screen.queryByText('environment.keptAfterRestore')).toBeNull();
 });
 
 it('shows a phase and state it does not know as sent, even one named like a built-in', () => {
