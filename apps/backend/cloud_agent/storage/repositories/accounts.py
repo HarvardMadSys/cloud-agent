@@ -68,7 +68,7 @@ if TYPE_CHECKING:
     from cloud_agent.ports.accounts import IdentifierKind, ImportedIdentity
 
 #: Termination passes one process runs at once. Each holds one connection for
-#: its lock and borrows one more at a time, so two leave most of the pool free.
+#: its lock and borrows others only briefly, so two leave most of the pool free.
 TERMINATION_CONCURRENCY = 2
 
 
@@ -1030,17 +1030,19 @@ class PostgresLocalAccountRepository(
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT account_id, generation FROM agent_local_access_terminations "
-                "WHERE completed_at IS NULL ORDER BY created_at, account_id LIMIT $1",
+                "WHERE completed_at IS NULL "
+                "ORDER BY last_attempt_at NULLS FIRST, created_at, account_id LIMIT $1",
                 limit,
             )
         return [(row["account_id"], int(row["generation"])) for row in rows]
 
     @override
-    async def termination_revision(self, *, account_id: str, generation: int) -> int | None:
+    async def begin_termination_attempt(self, *, account_id: str, generation: int) -> int | None:
         async with self._pool.acquire() as conn:
             revision = await conn.fetchval(
-                "SELECT revision FROM agent_local_access_terminations "
-                "WHERE account_id = $1 AND generation = $2",
+                "UPDATE agent_local_access_terminations "
+                "SET attempts = attempts + 1, last_attempt_at = NOW() "
+                "WHERE account_id = $1 AND generation = $2 RETURNING revision",
                 account_id,
                 generation,
             )
@@ -1054,8 +1056,7 @@ class PostgresLocalAccountRepository(
             closed = await conn.fetchval(
                 """
                 UPDATE agent_local_access_terminations
-                SET attempts = attempts + 1, last_attempt_at = NOW(),
-                    last_outcome = CASE WHEN $4 AND revision <> $5 THEN 'reopened' ELSE $3 END,
+                SET last_outcome = CASE WHEN $4 AND revision <> $5 THEN 'reopened' ELSE $3 END,
                     completed_at = CASE WHEN $4 AND revision = $5 THEN NOW() ELSE NULL END
                 WHERE account_id = $1 AND generation = $2 AND completed_at IS NULL
                 RETURNING completed_at IS NOT NULL

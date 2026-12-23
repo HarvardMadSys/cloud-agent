@@ -801,14 +801,18 @@ terminals, kills them and lifts the freeze. Groups shared with another owner's
 chat are never touched.
 
 A background pass retries open records every 30 seconds, up to 50 accounts per
-pass, under a per-account advisory lock. It closes a record once terminal
-cleanup is acknowledged and none of the account's turns runs. Approving the
-account or granting it administration needs that lock and no open record
-(otherwise 409 `access_cleanup_pending`), so a late pass never stops work that
-a newer approval allows. Restoring access replays nothing: cancelled turns
-stay cancelled, and paused goals and queues wait for their owner. No step has
-a wall-clock deadline: a failing host or a backlog delays completion, and the
-open record keeps blocking re-approval.
+pass, under a per-account advisory lock. It takes the records never attempted
+first, then those waiting longest since their last attempt, and stops work left
+without a record alongside them. An attempt waits at most 10 seconds for hosts
+to close member processes and 10 seconds for each sandbox group's terminals, so
+a host that never answers does not keep the pass from other accounts. The pass
+closes a record once terminal cleanup is acknowledged and none of the account's
+turns runs. Approving the account or granting it administration needs that lock
+and no open record (otherwise 409 `access_cleanup_pending`), so a late pass
+never stops work that a newer approval allows. Restoring access replays nothing: cancelled turns
+stay cancelled, and paused goals and queues wait for their owner. Completion has
+no wall-clock deadline: a failing host or a backlog delays it, and the open
+record keeps blocking re-approval.
 
 | Work | When it is refused or checked (default settings) |
 |---|---|

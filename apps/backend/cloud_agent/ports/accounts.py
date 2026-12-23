@@ -816,17 +816,24 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ...
 
     async def open_terminations(self, *, limit: int) -> list[tuple[str, int]]:
-        """Revocations whose cleanup is not yet acknowledged, oldest first: ``(account, generation)``."""
+        """Revocations whose cleanup is not yet acknowledged, as ``(account, generation)``.
+
+        Never attempted first, then the longest since their last attempt, so one that
+        keeps failing takes its turn behind the others.
+        """
         ...
 
-    async def termination_revision(self, *, account_id: str, generation: int) -> int | None:
-        """The record's current revision, read by a pass before it starts its cleanup."""
+    async def begin_termination_attempt(self, *, account_id: str, generation: int) -> int | None:
+        """Count one cleanup attempt before it starts; the record's current revision.
+
+        Counted at the start, so an attempt that hangs, fails or is cut off counts too.
+        """
         ...
 
     async def record_termination_attempt(
         self, *, account_id: str, generation: int, revision: int, complete: bool, outcome: str
     ) -> bool:
-        """Count one cleanup attempt; close the record only at the revision the pass read.
+        """Record how an attempt ended; close the record only at the revision the pass read.
 
         The comparison is made under the row's lock in the UPDATE itself, so a
         reopen that commits first is seen here and a later one reopens a
