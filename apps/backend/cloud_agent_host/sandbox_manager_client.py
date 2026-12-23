@@ -30,6 +30,7 @@ from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTION_HEADER,
     CONTAINER_ACTIONS,
     LISTED_MODELS_HEADER,
+    LOADING_ACQUIRE_TIMEOUT_S,
     resident_start_timeout_s,
 )
 from cloud_agent_shared.environment import environment_payload
@@ -73,6 +74,11 @@ class SharedTurnStream:
         self._response.close()
 
 
+#: How long a request with minutes to wait for its answer has to reach the sandbox manager, which
+#: is on the same host.
+_CONNECT_TIMEOUT_S = 10.0
+
+
 @dataclass
 class SandboxManagerError(RuntimeError):
     """Bounded failure returned by the private host lifecycle service."""
@@ -85,6 +91,8 @@ class SandboxManagerError(RuntimeError):
     container_action: str | None = None
     #: The models a failed resident start's CLI had listed on its owner's sign-in.
     listed_models: tuple[str, ...] = ()
+    #: The request was sent and no answer came in time, so it may still be carried out.
+    timed_out: bool = False
 
     def __str__(self) -> str:
         return self.message
@@ -271,7 +279,7 @@ class SandboxManagerClient:
         *,
         refused: str,
         payload: dict[str, Any] | None = None,
-        timeout: float | None = None,
+        timeout: float | httpx.Timeout | None = None,
         service: str = "sandbox manager",
     ) -> dict[str, Any]:
         """Run one ordinary request and return its JSON object."""
@@ -283,6 +291,10 @@ class SandboxManagerClient:
                 json=payload,
                 timeout=self._client.timeout if timeout is None else timeout,
             )
+        except (httpx.ReadTimeout, httpx.WriteTimeout) as exc:
+            raise SandboxManagerError(
+                503, f"{service} did not answer in time", timed_out=True
+            ) from exc
         except httpx.HTTPError as exc:
             raise SandboxManagerError(503, f"{service} is unavailable") from exc
         if response.is_error:
@@ -307,7 +319,7 @@ class SandboxManagerClient:
         suffix: str,
         payload: dict[str, Any],
         *,
-        timeout: float | None = None,
+        timeout: float | httpx.Timeout | None = None,
     ) -> dict[str, Any]:
         return self._request_object(
             "POST",
@@ -393,7 +405,12 @@ class SandboxManagerClient:
         environment_snapshot: dict[str, Any] | None = None,
         conflict_wait_s: float | None = None,
     ) -> dict[str, Any]:
-        """Lease one member without excluding turns on sibling members."""
+        """Lease one member without excluding turns on sibling members.
+
+        An acquire that loads a checkpoint or an installation snapshot is waited for past the
+        sandbox manager's own deadline for the load, so the answer says how it ended.
+        """
+        loads = restore is not None or environment_snapshot is not None
         return self._shared_request(
             thread_id,
             "acquire",
@@ -410,6 +427,13 @@ class SandboxManagerClient:
                 "environment_snapshot": environment_snapshot,
                 **({"conflict_wait_s": conflict_wait_s} if conflict_wait_s is not None else {}),
             },
+            timeout=(
+                httpx.Timeout(
+                    LOADING_ACQUIRE_TIMEOUT_S, connect=_CONNECT_TIMEOUT_S, pool=_CONNECT_TIMEOUT_S
+                )
+                if loads
+                else None
+            ),
         )
 
     def _manager_post(

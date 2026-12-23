@@ -70,6 +70,13 @@ RESIDENT_PLUGIN_START_TIMEOUT_S = 960.0
 #: How much earlier the sandbox manager gives a start up, so the runner still reads why.
 _RESIDENT_START_ANSWER_S = 10.0
 
+#: How long the sandbox manager gives one archive operation, from its wait for a capture slot to
+#: the last Docker call. Loading a checkpoint or an installation snapshot is one.
+ARCHIVE_OPERATION_TIMEOUT_S = 12 * 60.0
+#: How long the runner waits for an acquire that loads one: the whole of that, then what any
+#: acquire gets to create and start the container.
+LOADING_ACQUIRE_TIMEOUT_S = ARCHIVE_OPERATION_TIMEOUT_S + 180.0
+
 
 def resident_start_timeout_s(*, plugins: bool) -> float:
     """How long the runner waits for a resident start."""

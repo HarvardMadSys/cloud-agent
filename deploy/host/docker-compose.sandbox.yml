@@ -258,7 +258,12 @@ services:
 
   runner:
     # Fallback for direct Compose operations. sandbox_host.sh drains the runner
-    # with `stop --time=-1`, so a deployment never SIGKILLs a turn.
+    # with `stop --time=-1`, so a deployment never SIGKILLs a turn. Otherwise a
+    # turn still running after this window is killed, and its lease runs out.
+    # Loading a sandbox archive alone can take 15 minutes: a turn killed while it
+    # restores a moved sandbox goes back to the queue and counts as a failed
+    # restore. Any other turn killed once its sandbox is reserved fails, and its
+    # chat loses the agent's context.
     stop_grace_period: ${AGENT_RUNNER_STOP_GRACE:-5m}
     # One container per host: it starts a process per turn up to its slot limit,
     # and scaling it would enroll the same host twice.
