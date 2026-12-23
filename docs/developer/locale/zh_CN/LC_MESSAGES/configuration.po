@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 19:46+0000\n"
+"POT-Creation-Date: 2026-12-23 01:27+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.19.0\n"
+"Generated-By: Babel 2.18.0\n"
 
 #: ../../ENVIRONMENT.md:2
 msgid "Environment inventory"
@@ -914,10 +914,11 @@ msgstr ""
 
 #: ../developer/configuration.md:1
 msgid ""
-"Mail administrators when a sign-up waits for approval (default on). "
-"Recipients are the comma-separated list, or every local administrator "
-"with a verified email when it is empty."
-msgstr "注册等待审批时通知管理员（默认开启）。收件人是逗号分隔的名单；名单为空时，是每个有已验证邮箱的本地管理员。"
+"Mail administrators when an application starts waiting for approval, sent"
+" at sign-up or later from the waiting list (default on). Recipients are "
+"the comma-separated list, or every local administrator with a verified "
+"email when it is empty."
+msgstr "申请开始等待审批时通知管理员，无论是注册时提出的，还是之后从等待名单提出的（默认开启）。收件人是逗号分隔的名单；名单为空时，是每个有已验证邮箱的本地管理员。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOCAL_TERMS_URL`"

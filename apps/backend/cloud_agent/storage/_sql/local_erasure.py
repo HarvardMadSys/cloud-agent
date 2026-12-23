@@ -1,15 +1,14 @@
 """Erasing a deleted account's Agent data: every owner row, children first.
 
-An account's data is every table that has a ``user_id`` column, and the rows
-that reference those through foreign keys. This module deletes all of it in the
+An account's data is every table that has a ``user_id`` column, the rows that
+reference those through foreign keys, and the rows of
+:data:`THREAD_KEYED_TABLES`, which only name its conversations. This module deletes all of it in the
 caller's transaction, walking the foreign keys from the catalog so a table
 added later is covered too:
 
 - A referencing row is deleted before the row it references. A reference
   that would close a cycle (a job pointing at its current attempt) is
   cleared first: its nullable columns are set to NULL.
-- Two tables name the account's rows without a foreign key, so the walk
-  cannot reach them; :data:`UNLINKED_ROWS` deletes theirs before it.
 - **Another owner's row is never touched.** If a row to delete is in a table
   with a ``user_id`` and belongs to someone else (a fork in another owner's
   sandbox, a team other members still use), the erasure stops with
@@ -19,15 +18,17 @@ What runs outside the database is the caller's precondition: the account is
 deleted, its termination acknowledged, none of its turns queued, running or
 resident, every sandbox it owns already deleted, and every environment run of
 it cleaned up by its host (:func:`require_hosts_clean`): a host learns what to
-clean only from those rows. Sandbox deletion archives are objects the control
-plane may not delete; their keys are returned for the operator.
+clean only from those rows. Sandbox deletion archives and environment snapshots
+are objects in the bucket whose rows go; their keys are returned for the operator.
 
 **Teams** (:func:`settle_teams`) are shared, so the walk does not reach them
 by ``user_id``. Before it runs, a team the account owns alone is deleted as
 its owner would delete it; one other members still use stops the erasure
 (``team_transfer_required``) until an administrator hands it to one of them;
 invitations the account issued stop working; and a team environment it
-created stays with its team, recorded as the team owner's. What stays are ids
+created stays with its team, recorded as the team owner's. One of a deleted
+team nobody may use again: it is erased, and the bindings and defaults of others
+that still name it let go of it, the one write to another owner's rows. What stays are ids
 in team, audit and invitation columns that name a person without owning a row.
 They name an erased account, which nothing can resolve to a person again.
 """
@@ -38,9 +39,16 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from cloud_agent.domain.sandbox_group import DeletionState
+from cloud_agent.storage._sql.environment_snapshots import (
+    discard_environment_snapshots,
+    lock_team_environment_snapshots,
+)
 
 #: Tables erased by the account flow itself, not by this walk.
 _SKIP_PREFIX = "agent_local_"
+#: Tables whose ``thread_id`` names a conversation with no foreign key for the
+#: walk to follow.
+THREAD_KEYED_TABLES = ("agent_goal_wakeups", "agent_operation_measurements")
 #: Walks over the owner tables before the erasure gives up on a moving target.
 _PASSES = 4
 
@@ -62,9 +70,13 @@ class _Reference:
     child: str
     child_cols: tuple[str, ...]
     parent_cols: tuple[str, ...]
-    #: The child columns that may be NULL. One is enough to clear the
-    #: reference: PostgreSQL does not check a key with a NULL column.
+    #: The child columns that may be NULL.
     nullable_cols: tuple[str, ...]
+
+    @property
+    def nullable(self) -> bool:
+        """Whether a row may hold no reference: PostgreSQL checks no key with a NULL in it."""
+        return bool(self.nullable_cols)
 
 
 @dataclass
@@ -141,7 +153,7 @@ async def _delete(
             f"FROM {_quote(table)} WHERE {where})"
         )
         if ref.child in path or ref.child == table:
-            if not ref.nullable_cols:
+            if not ref.nullable:
                 continue
             # A row of this table that goes in the same DELETE keeps its
             # reference: the key is checked after the statement, and clearing
@@ -153,26 +165,10 @@ async def _delete(
             )
             continue
         await _delete(conn, walk, ref.child, selected, args, (*path, table))
-    await _delete_rows(conn, walk, table, where, args)
-
-
-async def _delete_rows(conn: Any, walk: _Walk, table: str, where: str, args: list[Any]) -> None:
     status = await conn.execute(f"DELETE FROM {_quote(table)} WHERE {where}", *args)
     count = int(status.split()[-1])
     if count:
         walk.deleted[table] = walk.deleted.get(table, 0) + count
-
-
-#: The rows that name account ``$1``, or its conversations and turns, in a
-#: table no foreign key leads to. Deleted before the walk, which deletes what
-#: they are found by.
-UNLINKED_ROWS = {
-    "agent_goal_wakeups": "thread_id IN (SELECT id FROM agent_threads WHERE user_id = $1)",
-    "agent_operation_measurements": (
-        "owner_id = $1 OR thread_id IN (SELECT id FROM agent_threads WHERE user_id = $1) "
-        "OR job_id IN (SELECT id FROM agent_jobs WHERE user_id = $1)"
-    ),
-}
 
 
 #: Environment runs a host has not let go of yet: still queued or running, or
@@ -294,7 +290,46 @@ async def settle_teams(conn: Any, account_id: str) -> dict[str, list[str]]:
         "RETURNING e.id",
         account_id,
     )
+    await _release_team_environments(conn, account_id)
     return {"deleted_teams": deleted, "handed_environments": sorted(r["id"] for r in handed)}
+
+
+async def _release_team_environments(conn: Any, account_id: str) -> None:
+    """Free the account's environments of deleted teams from the people who used them.
+
+    The environments of active teams are handed over by now. A binding keeps
+    its ``team_id``, on which every read that hands its values out refuses, and
+    loses the pinned version with the copies of its values taken since.
+    """
+    rows = await conn.fetch(
+        "SELECT id FROM agent_environments WHERE user_id = $1 AND team_id IS NOT NULL "
+        "ORDER BY id FOR UPDATE",
+        account_id,
+    )
+    released = [row["id"] for row in rows]
+    if not released:
+        return
+    # Maintenance finds an archived environment's snapshots by its row, which goes.
+    owners = await lock_team_environment_snapshots(conn, released)
+    await discard_environment_snapshots(
+        conn, owners, released, "The team environment's owner was erased"
+    )
+    await conn.execute(
+        "UPDATE agent_environment_bindings SET environment_version_id = NULL, "
+        "setup_fingerprint = NULL, runtime_variables = NULL, "
+        "runtime_secret_history = '[]'::jsonb "
+        "WHERE user_id <> $1 AND environment_version_id IN ("
+        "SELECT id FROM agent_environment_versions WHERE environment_id = ANY($2::text[]))",
+        account_id,
+        released,
+    )
+    await conn.execute(
+        "UPDATE agent_repository_environment_defaults "
+        "SET environment_id = NULL, revision = revision + 1 "
+        "WHERE user_id <> $1 AND environment_id = ANY($2::text[])",
+        account_id,
+        released,
+    )
 
 
 #: The account's sandboxes not yet deleted: a host may still hold each one.
@@ -323,8 +358,15 @@ async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
     await conn.execute(
         "SELECT id FROM agent_threads WHERE user_id = $1 ORDER BY id FOR UPDATE", account_id
     )
-    for table, where in UNLINKED_ROWS.items():
-        await _delete_rows(conn, walk, table, where, [account_id])
+    for table in THREAD_KEYED_TABLES:
+        await _delete(
+            conn,
+            walk,
+            table,
+            "thread_id IN (SELECT id FROM agent_threads WHERE user_id = $1)",
+            [account_id],
+            (),
+        )
     # Deleting rows fires triggers that record the change for the owner (the
     # notification feed), which writes new owner rows. The walk repeats until
     # a pass finds nothing left: the erasure is its own write fence.
@@ -360,3 +402,20 @@ async def retained_archives(conn: Any, account_id: str) -> list[str]:
     """The archive object keys of the account's deleted sandboxes, which stay in the bucket."""
     rows = await conn.fetch(RETAINED_ARCHIVES_SQL, account_id)
     return [row["deletion_archive_key"] for row in rows]
+
+
+#: The installation snapshot objects of the account that no host has deleted.
+RETAINED_SNAPSHOTS_SQL = (
+    "SELECT object_key FROM agent_environment_snapshots "
+    "WHERE user_id = $1 AND object_key IS NOT NULL AND state <> 'deleted' ORDER BY id"
+)
+
+
+async def retained_snapshots(conn: Any, account_id: str) -> list[str]:
+    """The object keys of the account's environment snapshots, which stay in the bucket.
+
+    A host learns what to delete only from their rows, and erasure does not
+    wait for one that may be offline or lack the permission to delete.
+    """
+    rows = await conn.fetch(RETAINED_SNAPSHOTS_SQL, account_id)
+    return [row["object_key"] for row in rows]

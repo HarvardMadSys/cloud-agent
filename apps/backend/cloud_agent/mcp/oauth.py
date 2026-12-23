@@ -75,7 +75,12 @@ def protected_resource_metadata_urls(resource_url: str) -> tuple[str, ...]:
 
 def authorization_server_metadata_urls(issuer: str) -> tuple[str, ...]:
     """Candidate metadata URLs for an issuer, keeping its path (RFC 8414)."""
-    parts = urlsplit(issuer)
+    try:
+        parts = urlsplit(issuer)
+    except ValueError as exc:
+        raise OAuthError(
+            "the authorization server's address is not a valid URL", kind="protocol_incompatible"
+        ) from exc
     base = f"{parts.scheme}://{parts.netloc}"
     path = parts.path.rstrip("/")
     return (
@@ -399,18 +404,29 @@ def parse_token_response(payload: Mapping[str, Any]) -> TokenSet:
     access_token = str(payload.get("access_token") or "")
     if not access_token:
         raise OAuthError("the token response did not contain an access token")
-    expires_in = payload.get("expires_in")
-    expires_at: datetime | None = None
-    if isinstance(expires_in, (int, float)) and expires_in > 0:
-        expires_at = datetime.now(UTC) + timedelta(seconds=float(expires_in))
     refresh = payload.get("refresh_token")
     scope = payload.get("scope")
     return TokenSet(
         access_token=access_token,
         refresh_token=str(refresh) if refresh else None,
-        expires_at=expires_at,
+        expires_at=_expiry(payload.get("expires_in")),
         scopes=tuple(scope.split()) if isinstance(scope, str) else (),
     )
+
+
+def _expiry(expires_in: Any) -> datetime | None:
+    """When a token that lasts ``expires_in`` seconds expires; ``None`` if that names no date.
+
+    Never a failure: the issuer may already have replaced the refresh token this answer holds.
+    Some issuers send the number as text.
+    """
+    if not isinstance(expires_in, (int, float, str)):
+        return None
+    try:
+        seconds = float(expires_in)
+        return datetime.now(UTC) + timedelta(seconds=seconds) if seconds > 0 else None
+    except (ValueError, OverflowError):
+        return None
 
 
 def apply_refresh(previous: str, response: TokenSet, *, rotates: bool) -> tuple[str, bool]:

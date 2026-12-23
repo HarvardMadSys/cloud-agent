@@ -1340,23 +1340,20 @@ def test_member_permission_normalization_prunes_platform_and_sibling_provider_ho
         user_gid=manager.backend.gid,
     )
 
-    script = calls[0][0][2]
-    # One walk of /agent-state, and it prunes every one of these.
-    walks = script.count("find /agent-state ")
-    assert walks == 1
-    assert script.count("-path /agent-state/.platform") == walks
-    assert script.count("-path /agent-state/claude ") == walks
-    assert "normalize /agent-state/claude/projects" in script
-    assert "/home/agent-member-" not in script
-    # The trusted collections hold other members' 0700 homes; a traversal into
-    # them would fail on the first one it cannot open.
-    for runtime_id in ("codex", "opencode", "kilo"):
-        assert script.count(f"-path /agent-state/{runtime_id}-homes ") == walks
-    # A member's provider home is never widened, not even by its owner: the
-    # pass no longer enters the collections at all.
-    assert "-homes/" not in script
-    assert '"$member"' not in script
-    assert calls[0][1]["user_uid"] == MEMBER_UID_BASE
+    argv, options = calls[0]
+    walks = {walk["root"]: walk for walk in json.loads(argv[-1])}
+    # One walk of /agent-state, and it skips every one of these: a member's provider home is never
+    # widened, not even by its owner.
+    assert list(walks) == ["/workspace", "/agent-state", "/agent-state/claude/projects"]
+    assert set(walks["/agent-state"]["skip"]) == {
+        ".platform",
+        "claude",
+        "codex-homes",
+        "opencode-homes",
+        "kilo-homes",
+    }
+    assert "/home/agent-member-" not in " ".join(argv)
+    assert options["user_uid"] == MEMBER_UID_BASE
 
 
 def _running(spec: ChatSandboxSpec) -> ChatSandboxInspection:

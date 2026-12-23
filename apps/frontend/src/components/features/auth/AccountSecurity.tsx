@@ -3,6 +3,7 @@
 // the verified phone). Closing a row's form unmounts it, so nothing typed into it is kept.
 import { useCallback, useEffect, useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { accountDisplayName } from '@/components/features/profile/accountName';
@@ -23,6 +24,7 @@ import {
 } from '@/lib/api/accountSelf';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { clearAccountDrafts } from './accountDrafts';
 import { AccountNotice } from './AccountFrame';
 import { AccountRow, OwnerForm, type FormProps, type RowProps } from './AccountRowParts';
 import { PhoneRow, ProviderRow } from './AccountSignInRows';
@@ -114,6 +116,7 @@ function EmailForm({
 
 function DeleteForm({ account, options, onCancel }: FormProps & Omit<RowProps, 'onChanged'>) {
   const t = useT();
+  const userId = useSignedInAccount();
   const [confirm, setConfirm] = useState('');
   return (
     <OwnerForm
@@ -125,6 +128,7 @@ function DeleteForm({ account, options, onCancel }: FormProps & Omit<RowProps, '
       disabled={confirm.trim().toLowerCase() !== account.label.toLowerCase()}
       send={async (proof) => {
         await deleteOwnAccount(confirm.trim(), proof);
+        clearAccountDrafts(userId);
         announceSession(null);
         window.location.assign('/login');
       }}

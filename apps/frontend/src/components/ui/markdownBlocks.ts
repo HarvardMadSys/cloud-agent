@@ -3,11 +3,14 @@
 // What renders is exactly what parsing the whole text renders: a block settles only behind a
 // boundary no appended text can move (`settledLine`). A text that defines a link reference or
 // footnote is rendered whole, since those change rendering anywhere in it; so is one holding
-// U+FEFF, which the parser drops only at the start of what it parses.
+// U+FEFF, which the parser drops only at the start of what it parses, and one that nests too deeply
+// to parse.
 
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified, type PluggableList, type Processor } from 'unified';
+
+import { nestsTooDeep } from './markdownNesting';
 
 /** The remark plugins all Markdown renders with, blocks included. */
 export const REMARK_PLUGINS: PluggableList = [remarkGfm];
@@ -158,7 +161,7 @@ export function outlineMarkdown(
   if (!grew || previous.whole) return wholeText(text, grew);
   const offset = previous.settledLength;
   const tail = text.slice(offset);
-  if (tail.includes('\uFEFF')) return wholeText(text, true);
+  if (tail.includes('\uFEFF') || nestsTooDeep(tail)) return wholeText(text, true);
   const tree = parser.parse(tail);
   const starts = tree.children.map((node) => node.position?.start.offset);
   if (definesReferences(tree) || starts.includes(undefined)) return wholeText(text, true);

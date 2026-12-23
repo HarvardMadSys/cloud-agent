@@ -177,7 +177,9 @@ each claim carries. Each claimed turn runs in a child process,
 `claimed_job.py` defines claim payloads and lease errors.
 `control_plane_client.py` owns attempt-scoped worker HTTP calls, deadlines and
 event replay; it queues a turn's events on the ordered sender in
-`event_sender.py`, which uploads them in batches.
+`event_sender.py`, which uploads them in batches. `stream_redaction.py` masks
+the pieces of a streamed text together, so a secret split across two rows is
+stored in neither.
 
 ### Containers and the group lifecycle
 

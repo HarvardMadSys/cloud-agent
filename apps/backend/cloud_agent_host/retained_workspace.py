@@ -146,7 +146,10 @@ try:
         })
     else:
         try:
-            file_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent_fd)
+            # A FIFO swapped in since the check would block this open without O_NONBLOCK.
+            file_fd = os.open(
+                name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd
+            )
         except OSError:
             fail(49, "workspace file cannot be read")
         opened.append(file_fd)

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.model_urls import connection_url
+from tests.support.native_answers import answer_question
 from tests.support.sandbox_manager_stand_ins import SharedSupervisor, manager_app
 from tests.unit.test_agent_runner import _run_shared_boundary_case
 
@@ -258,7 +259,7 @@ def test_nonsettling_notification_result_preserves_claude_activation_io(resident
     old_question = next(item for item in pending if item["request_id"] == stale_request_id)
     assert old_question["questions"]
     old_choice = old_question["questions"][0]["id"]
-    assert turn.answer_question(stale_request_id, {old_choice: ["A"]}).accepted
+    assert answer_question(turn, stale_request_id, {old_choice: ["A"]}).accepted
     assert any(
         json.loads(line).get("type") == "control_response"
         and json.loads(line).get("response", {}).get("request_id") == "stale-question"
@@ -270,7 +271,7 @@ def test_nonsettling_notification_result_preserves_claude_activation_io(resident
 
     assert turn.inject("release this held message", message_id="held-after-notice").accepted
     question_id = pending[0]["questions"][0]["id"]
-    assert turn.answer_question(pending[0]["request_id"], {question_id: ["A"]}).accepted
+    assert answer_question(turn, pending[0]["request_id"], {question_id: ["A"]}).accepted
     process.emit(
         _call("tool-after-notice", "run the held message"),
         _read("release this held message"),
@@ -367,7 +368,7 @@ def test_canceled_question_waiting_for_native_writer_admission_is_not_delivered(
     turn.forget_question = forget_and_signal
     outcomes: queue.Queue[InputOutcome] = queue.Queue()
     answer = threading.Thread(
-        target=lambda: outcomes.put(turn.answer_question(old_request_id, {"0": ["A"]})),
+        target=lambda: outcomes.put(answer_question(turn, old_request_id, {"0": ["A"]})),
         daemon=True,
     )
     start = len(process.sent)
@@ -393,7 +394,7 @@ def test_canceled_question_waiting_for_native_writer_admission_is_not_delivered(
     assert len(process.sent) == start
 
     question_id = replacement["questions"][0]["id"]
-    assert turn.answer_question(replacement["request_id"], {question_id: ["B"]}).accepted
+    assert answer_question(turn, replacement["request_id"], {question_id: ["B"]}).accepted
     sent = [json.loads(line) for line in process.sent[start:]]
     assert [
         row["response"]["request_id"] for row in sent if row.get("type") == "control_response"
@@ -427,7 +428,7 @@ def test_nonsettling_result_preserves_queued_question_answer_authority(resident)
     assert observed.acquire()
     outcomes: queue.Queue[InputOutcome] = queue.Queue()
     answer = threading.Thread(
-        target=lambda: outcomes.put(turn.answer_question(request_id, {"0": ["A"]})),
+        target=lambda: outcomes.put(answer_question(turn, request_id, {"0": ["A"]})),
         daemon=True,
     )
     answer.start()
@@ -483,7 +484,7 @@ def test_terminal_result_fences_question_waiting_for_native_admission(resident):
     turn._clear_questions = clear_and_signal
     outcomes: queue.Queue[InputOutcome] = queue.Queue()
     answer = threading.Thread(
-        target=lambda: outcomes.put(turn.answer_question(request_id, {"0": ["A"]})),
+        target=lambda: outcomes.put(answer_question(turn, request_id, {"0": ["A"]})),
         daemon=True,
     )
     start = len(process.sent)
@@ -540,7 +541,7 @@ def test_cancel_after_question_transport_admission_does_not_restore_answer(resid
     turn.forget_question = forget_and_signal
     outcomes: queue.Queue[InputOutcome] = queue.Queue()
     answer = threading.Thread(
-        target=lambda: outcomes.put(turn.answer_question(request_id, {"0": ["A"]})),
+        target=lambda: outcomes.put(answer_question(turn, request_id, {"0": ["A"]})),
         daemon=True,
     )
     answer.start()

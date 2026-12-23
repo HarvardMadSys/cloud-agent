@@ -32,6 +32,7 @@ _COUNTS: dict[str, Any] = {
     "sandboxes": 2,
     "unsettled_environment_runs": 0,
     "retained_archives": 4,
+    "retained_snapshots": 3,
     "team_environments": 1,
     "termination_open": False,
 }

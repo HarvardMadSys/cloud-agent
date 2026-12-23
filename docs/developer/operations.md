@@ -1063,6 +1063,16 @@ it was authenticated with, and the relay checks both again after waiting for
 OAuth, an approval or an upstream session. Memory writes, Web Search admission
 and approval claims also check the residency inside their transactions.
 
+What a sandbox can make the relay hold at once is bounded (`_LIMITS` in
+`api/mcp_relay.py`). Once its credential is accepted, and before any of its body
+is read, a request takes one of 64 places per residency and 1,000 in all, and
+keeps it until it is answered. How long a tool runs is not bounded here. A
+body is at most 4 MiB, and counts toward 64 MiB per residency and 512 MiB in all
+until its request is answered. A request past a bound is answered `429` with
+`Retry-After: 5`, and a body that does not arrive within two minutes `408`. The
+bounds are per process: run one `mcp-relay` replica, or expect each to keep its
+own.
+
 ### Listeners and connections
 
 The MCP listener is a separate FastAPI app on port 8001 that serves only the MCP
@@ -1598,7 +1608,10 @@ refuses:
   secret-scanning alerts, and its unpublished vulnerability data: security
   advisories, code scanning, Dependabot and vulnerability alerts, also when
   whitespace or a `;` parameter sits beside the name;
-- comparing with a branch of another repository (`main...user:branch`);
+- comparing with a branch of another repository (`main...user:branch`), and
+  opening a pull request from one: a `head` of `owner:branch` whose owner is not
+  this repository's, or any `head_repo`. `branch`, and `owner:branch` with this
+  repository's owner, are accepted;
 - an API path with an empty or a dot segment, also when whitespace or a `;`
   parameter sits beside it, or with a backslash, and anything but git's smart
   HTTP protocol at the repository's Git address.
@@ -4085,7 +4098,8 @@ connection, forwards only the inference and model-listing paths an agent CLI
 calls to the connection's Base URL with the deployment's key, and records what
 the answer says it used. A request that names a model, a token count as well as
 an inference call, goes on only for a listed model an agent can use, and is
-otherwise answered `403 model_not_allowed`. Of a request's query it forwards
+otherwise answered `403 model_not_allowed`, as is one with an entry in `tools` that
+names another model for the provider to run. Of a request's query it forwards
 only what the CLIs send there (`beta=true`, and a listing's `limit`,
 `after_id` and `before_id`), written out again from the values it checked, and
 answers any other parameter with `400 query_not_allowed`: a gateway may read a

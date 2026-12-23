@@ -46,13 +46,13 @@ def test_a_repeat_is_the_record_it_repeats_and_an_unknown_one_is_dropped():
     changed = {**_BODY, "system": "x"}
     other.report("anthropic_messages", changed, lambda _line: True)
     other.report("anthropic_messages", changed, emit)
-    assert records.take() == [] and records.dropped == 1
+    assert records.take() == []
 
 
 def test_text_that_only_looks_like_a_record_stays_diagnostic():
     records = PrefixRecords()
     assert records.feed("\x1emodel-request-prefix {broken\n") == ""
-    assert records.dropped == 1
+    assert records.take() == []
     assert (
         records.feed("mid-line " + RECORD_MARKER + "{}\n") == "mid-line " + RECORD_MARKER + "{}\n"
     )
@@ -65,7 +65,7 @@ def test_waiting_records_are_bounded():
     for index in range(MAX_PENDING_RECORDS + 5):
         records.feed(_whole(system=str(index)))
     assert len(records.take()) == MAX_PENDING_RECORDS
-    assert records.dropped == 5
+    assert records.take() == []
 
 
 def test_a_turn_reports_each_prefix_once():

@@ -13,6 +13,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -32,12 +33,9 @@ from cloud_agent_host.container.sandbox import ContainerBackend
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.skipif(shutil.which("find") is None, reason="needs find(1)")
-
-
-def _gnu_find() -> bool:
-    found = subprocess.run(["find", "--version"], capture_output=True, text=True, check=False)
-    return "GNU findutils" in found.stdout
+pytestmark = pytest.mark.skipif(
+    not sys.platform.startswith("linux"), reason="needs O_PATH and /proc/self/fd"
+)
 
 
 #: Root's override of file modes, which a sandbox's user never has.
@@ -45,15 +43,17 @@ _DAC_OVERRIDES = "--bounding-set=-dac_override,-dac_read_search"
 _MODES_BIND = os.geteuid() != 0 or shutil.which("setpriv") is not None
 
 
-def _walk(script: str, *args: str) -> subprocess.CompletedProcess[str]:
-    """Run ``script`` so that file modes bind it, as they bind the sandbox's users."""
-    argv = ["/bin/sh", "-c", script, "sh", *args]
+def _walk(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    """Run ``argv`` so that file modes bind it, as they bind the sandbox's users."""
     if os.geteuid() == 0:
         argv = ["setpriv", _DAC_OVERRIDES, *argv]
     return subprocess.run(argv, capture_output=True, text=True, check=False)
 
 
-def _member_script(monkeypatch: pytest.MonkeyPatch) -> str:
+def _member_pass(
+    monkeypatch: pytest.MonkeyPatch, root: Path, *, uid: int | None = None, prefix: str = ""
+) -> list[str]:
+    """The member pass's command, for ``uid`` and ``root``'s trees, after ``prefix`` has run."""
     spec = ChatSandboxSpec(
         thread_id="athr_shared",
         sandbox_id="asbx_shared",
@@ -62,17 +62,27 @@ def _member_script(monkeypatch: pytest.MonkeyPatch) -> str:
         resident_slot_capacity=2,
     )
     manager = ChatSandboxManager(ContainerBackend(image="img"))
-    scripts: list[str] = []
+    commands: list[list[str]] = []
 
     def capture(_spec, argv, **_kwargs):
-        scripts.append(argv[2])
+        commands.append(argv)
         return SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
 
     monkeypatch.setattr(manager, "exec_capture", capture)
     manager.normalize_member_files(
         spec, slot_id=0, user_uid=MEMBER_UID_BASE, user_gid=manager.backend.gid
     )
-    return scripts[0]
+    ((*python, program, member, walks),) = commands
+    assert python == ["python3", "-I", "-c"]
+    assert member == str(MEMBER_UID_BASE)
+    return [
+        sys.executable,
+        "-I",
+        "-c",
+        prefix + program,
+        str(os.getuid() if uid is None else uid),
+        _relocated(walks, root),
+    ]
 
 
 def _relocated(script: str, root: Path) -> str:
@@ -84,10 +94,8 @@ def _relocated(script: str, root: Path) -> str:
     )
 
 
-def _run(script: str, *args: str) -> None:
-    result = subprocess.run(
-        ["/bin/sh", "-c", script, "sh", *args], capture_output=True, text=True, check=False
-    )
+def _run(argv: list[str]) -> None:
+    result = subprocess.run(argv, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
 
 
@@ -131,11 +139,11 @@ def test_the_member_pass_opens_what_the_turn_left_and_nothing_else(monkeypatch, 
     settings = _make(state / "claude" / "settings.json", 0o600)
     history = _make(state / "claude" / "projects" / "project", 0o700, directory=True)
     transcript = _make(state / "claude" / "projects" / "project" / "child.jsonl", 0o600)
-    script = _relocated(_member_script(monkeypatch), tmp_path)
+    command = _member_pass(monkeypatch, tmp_path)
     untouched = {path: path.lstat().st_ctime_ns for path in (opened, kept)}
     _settle()
 
-    _run(script, str(os.getuid()))
+    _run(command)
 
     for directory in (package, history):
         assert _mode(directory) & 0o2070 == 0o2070, directory
@@ -151,13 +159,13 @@ def test_the_member_pass_opens_what_the_turn_left_and_nothing_else(monkeypatch, 
 
     before = _ctimes(tmp_path)
     _settle()
-    _run(script, str(os.getuid()))
+    _run(command)
     assert _ctimes(tmp_path) == before, "a pass over an unchanged tree changes nothing"
 
 
 @pytest.mark.skipif(os.geteuid() != 0, reason="needs root to own files as another user")
 def test_the_member_pass_leaves_every_other_users_entry_alone(monkeypatch, tmp_path):
-    """``-uid`` covers both branches: another user's directory and file are skipped."""
+    """Another user's directory and file are both skipped."""
     workspace = tmp_path / "workspace"
     _make(tmp_path / "agent-state", 0o2775, directory=True)
     _make(workspace, 0o2775, directory=True)
@@ -166,9 +174,9 @@ def test_the_member_pass_leaves_every_other_users_entry_alone(monkeypatch, tmp_p
     for path in (theirs_dir, theirs_file):
         os.chown(path, 54321, 54321)
     mine = _make(workspace / "mine.txt", 0o644)
-    script = _relocated(_member_script(monkeypatch), tmp_path)
+    command = _member_pass(monkeypatch, tmp_path)
 
-    _run(script, str(os.getuid()))
+    _run(command)
 
     assert _mode(theirs_dir) == 0o755
     assert _mode(theirs_file) == 0o644
@@ -176,8 +184,8 @@ def test_the_member_pass_leaves_every_other_users_entry_alone(monkeypatch, tmp_p
 
 
 @pytest.mark.skipif(not _MODES_BIND, reason="needs setpriv to run as root without its override")
-def test_the_member_pass_prints_nothing_of_what_find_cannot_reach(monkeypatch, tmp_path):
-    """A turn can leave a tree find reports an error for at every entry, at a path's length.
+def test_the_member_pass_prints_nothing_of_what_it_cannot_reach(monkeypatch, tmp_path):
+    """A turn can leave a tree with an error to report at every entry, at a path's length.
 
     The sandbox manager would hold every one of them. The pass fails, and says
     only where.
@@ -188,12 +196,12 @@ def test_the_member_pass_prints_nothing_of_what_find_cannot_reach(monkeypatch, t
     sealed = _make(workspace / "sealed", 0o755, directory=True)
     for index in range(2000):
         (sealed / f"{index:04d}-{'x' * 200}").touch()
-    # Readable but not searchable: find lists every name, then reaches none.
+    # Readable but not searchable: the pass lists every name, then reaches none.
     os.chmod(sealed, 0o644)
-    script = _relocated(_member_script(monkeypatch), tmp_path)
+    command = _member_pass(monkeypatch, tmp_path)
 
     try:
-        result = _walk(script, str(os.getuid()))
+        result = _walk(command)
     finally:
         os.chmod(sealed, 0o755)
 
@@ -201,7 +209,6 @@ def test_the_member_pass_prints_nothing_of_what_find_cannot_reach(monkeypatch, t
     assert result.stderr == f"files under {workspace} could not be opened to the group\n"
 
 
-@pytest.mark.skipif(not _gnu_find(), reason="the script uses GNU find's -readable")
 @pytest.mark.skipif(not _MODES_BIND, reason="needs setpriv to run as root without its override")
 def test_the_member_pass_skips_a_directory_a_sibling_keeps_to_itself(monkeypatch, tmp_path):
     """A sibling's ``mkdir -m 700`` failed every other member's pass, and with it the turn.
@@ -220,10 +227,10 @@ def test_the_member_pass_skips_a_directory_a_sibling_keeps_to_itself(monkeypatch
     for directory in kept:
         _make(directory / "inside.txt", 0o600)
         os.chmod(directory, 0o000)
-    script = _relocated(_member_script(monkeypatch), tmp_path)
+    command = _member_pass(monkeypatch, tmp_path, uid=os.getuid() + 1)
 
     try:
-        result = _walk(script, str(os.getuid() + 1))
+        result = _walk(command)
     finally:
         for directory in kept:
             os.chmod(directory, 0o700)
@@ -232,7 +239,6 @@ def test_the_member_pass_skips_a_directory_a_sibling_keeps_to_itself(monkeypatch
     assert all(_mode(directory / "inside.txt") == 0o600 for directory in kept)
 
 
-@pytest.mark.skipif(not _gnu_find(), reason="the script uses GNU find's -readable")
 @pytest.mark.skipif(not _MODES_BIND, reason="needs setpriv to run as root without its override")
 def test_the_member_pass_still_fails_on_shared_history_it_cannot_search(monkeypatch, tmp_path):
     """In Claude's shared ``projects/``, a sibling's directory is conversation history.
@@ -247,10 +253,10 @@ def test_the_member_pass_still_fails_on_shared_history_it_cannot_search(monkeypa
     history = _make(projects / "project" / "theirs", 0o700, directory=True)
     _make(history / "parent.jsonl", 0o600)
     os.chmod(history, 0o000)
-    script = _relocated(_member_script(monkeypatch), tmp_path)
+    command = _member_pass(monkeypatch, tmp_path, uid=os.getuid() + 1)
 
     try:
-        result = _walk(script, str(os.getuid() + 1))
+        result = _walk(command)
     finally:
         os.chmod(history, 0o700)
 
@@ -258,7 +264,88 @@ def test_the_member_pass_still_fails_on_shared_history_it_cannot_search(monkeypa
     assert result.stderr == f"files under {projects} could not be opened to the group\n"
 
 
-@pytest.mark.skipif(not _gnu_find(), reason="the script uses GNU find's -readable")
+#: A sibling's swap at one exact step of the pass: ``STEP`` names the call it comes just before.
+_SWAP_BEFORE = """
+import os
+_calls = {"pin": os.open, "chmod": os.chmod, "enter": os.open}
+_real = _calls[STEP]
+_swapped = []
+def _swap_first(path, *args, **kwargs):
+    due = path == "victim" and bool(args[0] & os.O_PATH) == (STEP == "pin")
+    if not _swapped and (STEP == "chmod" or due):
+        _swapped.append(path)
+        os.rename(VICTIM, VICTIM + ".aside")
+        os.symlink(PRIVATE, VICTIM)
+    return _real(path, *args, **kwargs)
+setattr(os, "chmod" if STEP == "chmod" else "open", _swap_first)
+"""
+
+
+@pytest.mark.parametrize(
+    ("step", "kind"),
+    [
+        ("pin", "directory"),
+        ("pin", "file"),
+        ("chmod", "directory"),
+        ("chmod", "file"),
+        ("enter", "directory"),
+    ],
+)
+def test_the_member_pass_never_follows_a_symlink_swapped_in_under_it(
+    monkeypatch, tmp_path, step, kind
+):
+    """A sibling could have the member's own pass open its private directory to the group.
+
+    The workspace is shared, so a sibling can replace an entry with a symlink after the pass has
+    looked at it, and the member owns the private directory the symlink names.
+    """
+    directory = kind == "directory"
+    workspace = _make(tmp_path / "workspace", 0o2775, directory=True)
+    _make(tmp_path / "agent-state", 0o2775, directory=True)
+    private = _make(tmp_path / "private", 0o700, directory=True)
+    credential = _make(private / "credential", 0o600)
+    victim = _make(workspace / "victim", 0o755 if directory else 0o644, directory=directory)
+    target = private if directory else credential
+    prefix = f"STEP, VICTIM, PRIVATE = {step!r}, {str(victim)!r}, {str(target)!r}\n{_SWAP_BEFORE}"
+
+    result = subprocess.run(
+        _member_pass(monkeypatch, tmp_path, prefix=prefix),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert victim.is_symlink(), "the swap never happened"
+    assert _mode(private) == 0o700
+    assert _mode(credential) == 0o600
+    # A directory gone by the time it is entered was not walked, so the pass says so.
+    assert result.returncode == (1 if directory else 0), result.stderr
+    if step != "pin":
+        aside = _mode(workspace / "victim.aside")
+        wanted = 0o2070 if directory else 0o060
+        assert aside & wanted == wanted, "the entry it had pinned is the one it opens"
+
+
+@pytest.mark.skipif(os.geteuid() != 0, reason="needs root to mount")
+def test_the_member_pass_opens_a_mount_point_but_nothing_on_the_mount(monkeypatch, tmp_path):
+    _make(tmp_path / "agent-state", 0o2775, directory=True)
+    mounted = _make(tmp_path / "workspace" / "mounted", 0o755, directory=True)
+    mount = subprocess.run(
+        ["mount", "-t", "tmpfs", "-o", "mode=0755", "tmpfs", str(mounted)],
+        capture_output=True,
+        check=False,
+    )
+    if mount.returncode != 0:
+        pytest.skip("this machine does not let root mount")
+    try:
+        inside = _make(mounted / "inside.txt", 0o600)
+        _run(_member_pass(monkeypatch, tmp_path))
+        assert _mode(mounted) & 0o2070 == 0o2070
+        assert _mode(inside) == 0o600
+    finally:
+        subprocess.run(["umount", str(mounted)], check=True)
+
+
 def test_the_new_chat_pass_opens_the_imported_tree_once(tmp_path):
     workspace = tmp_path / "workspace"
     state = tmp_path / "agent-state"
@@ -274,7 +361,7 @@ def test_the_new_chat_pass_opens_the_imported_tree_once(tmp_path):
     untouched = {path: path.lstat().st_ctime_ns for path in (opened, kept)}
     _settle()
 
-    _run(script)
+    _run(["/bin/sh", "-c", script])
 
     assert _mode(source) & 0o2070 == 0o2070
     assert _mode(code) & 0o060 == 0o060

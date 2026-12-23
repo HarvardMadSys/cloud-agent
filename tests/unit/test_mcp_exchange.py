@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
+from typing import TYPE_CHECKING
+
 import httpx
 import pytest
 
 from cloud_agent.mcp.net_policy import EgressPolicy, validate_endpoint
 from cloud_agent.mcp.transports import MAX_RESPONSE_BYTES, Reply, TransportError, exchange
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 _ENDPOINT = validate_endpoint("https://127.0.0.1:9/token", EgressPolicy(allow_private=True))
 
@@ -67,3 +73,37 @@ def test_a_body_that_is_not_a_json_object(payload: bytes, reason: str) -> None:
 
 def test_an_empty_body_reads_as_an_empty_object() -> None:
     assert Reply(200, b"").document() == {}
+
+
+async def test_a_connection_never_made_still_says_that_nothing_was_sent() -> None:
+    """The refresh path retries at once only when it knows no token was used."""
+
+    class _Unreachable(httpx.AsyncBaseTransport):
+        async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+            await asyncio.sleep(request.extensions["timeout"]["connect"])
+            raise httpx.ConnectTimeout("no connection", request=request)
+
+    async with httpx.AsyncClient(transport=_Unreachable()) as client:
+        with pytest.raises(httpx.ConnectTimeout):
+            await exchange(_ENDPOINT, "GET", timeout=httpx.Timeout(0.05), headers={}, client=client)
+
+
+async def test_an_answer_that_trickles_is_ended_at_the_deadline_and_closed() -> None:
+    """Each read of a slow answer is in time; the whole of it is not."""
+
+    class _Trickle(httpx.AsyncByteStream):
+        closed = False
+
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            while True:
+                await asyncio.sleep(0.01)
+                yield b" "
+
+        async def aclose(self) -> None:
+            self.closed = True
+
+    trickle = _Trickle()
+    async with asyncio.timeout(5), _client(httpx.Response(200, stream=trickle), []) as client:
+        with pytest.raises(httpx.ReadTimeout):
+            await exchange(_ENDPOINT, "GET", timeout=httpx.Timeout(0.1), headers={}, client=client)
+    assert trickle.closed

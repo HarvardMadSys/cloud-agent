@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -38,6 +39,7 @@ def test_document_preserves_instructions_and_reads_multiline_description():
         "---\nname: review\n---\nInstructions",
         "---\nname: review\ndescription: review\n---\n  ",
         "---\nname: !!python/object/apply:os.system [echo BAD]\ndescription: review\n---\nInstructions",
+        pytest.param("---\nname: " + "[" * 3000 + "\n---\nInstructions", id="nested too deep"),
         DOCUMENT + "\x00",
         DOCUMENT + "字" * 22000,
     ],
@@ -45,6 +47,35 @@ def test_document_preserves_instructions_and_reads_multiline_description():
 def test_rejects_invalid_or_oversized_documents(document):
     with pytest.raises(SkillError):
         parse_skill_document(document)
+
+
+@pytest.mark.parametrize("value", ["2020-13-45", "9" * 1000, "yes"])
+def test_a_value_yaml_would_type_stays_the_text_it_is(value):
+    """An impossible date or an oversized integer is a description, not a server error."""
+    content = parse_skill_document(f"---\nname: review\ndescription: {value}\n---\nInstructions")
+    assert content.description == value
+
+
+def test_merged_aliases_are_not_expanded():
+    """Each level would hold ten times the one before: 500 bytes took 34 seconds and 1.7 GB."""
+    levels = ["a0: &a0 {k: v}"]
+    for level in range(1, 30):
+        merged = ",".join([f"*a{level - 1}"] * 10)
+        levels.append(f"a{level}: &a{level} {{<<: [{merged}]}}")
+    document = "\n".join(
+        ["---", "name: review", "description: Review.", *levels, "---", "Read it."]
+    )
+    started = time.perf_counter()
+    assert parse_skill_document(document).name == "review"
+    assert time.perf_counter() - started < 2
+
+
+def test_a_document_of_blank_lines_is_refused_in_linear_time():
+    """It is parsed on the API's event loop, where a quadratic match took 20 seconds."""
+    started = time.perf_counter()
+    with pytest.raises(SkillError):
+        parse_skill_document("---" + "\n" * 65_000 + "x")
+    assert time.perf_counter() - started < 2
 
 
 @pytest.mark.parametrize(

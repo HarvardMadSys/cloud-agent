@@ -28,7 +28,11 @@ matter most:
   other, not hostile code from the host. Do not offer it to untrusted users.
 - The sandbox never holds a platform or administration credential. It holds
   the owner's own provider key for the turn it runs, and short-lived scoped
-  tokens. On a model the deployment provides it holds no provider key at all,
+  tokens. It also holds what the owner chose to give the chat: the Secrets of its
+  environment, the private keys of the SSH servers enabled for it, and, on the
+  owner's own subscription, their sign-in at the agent's vendor. Code that runs
+  there can read all of these.
+  On a model the deployment provides it holds no provider key at all,
   only a placeholder that the control plane's model relay accepts while that
   turn runs. Putting an admin token, or the deployment's own provider key, into
   a sandbox removes the security property this design rests on.

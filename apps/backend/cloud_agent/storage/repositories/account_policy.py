@@ -9,28 +9,18 @@ keyed hashes.
 from __future__ import annotations
 
 import hmac
+import math
 from typing import TYPE_CHECKING, Any, override
 
-from cloud_agent.domain.accounts import AccountRecord, IdentifierTaken
+from cloud_agent.domain.accounts import PHONE_ACCOUNT_PURPOSES, AccountRecord, IdentifierTaken
 from cloud_agent.ports.accounts import LocalAccountRepository, SignupDomain
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
-from cloud_agent.storage._sql.local_accounts import read_account, write_audit
+from cloud_agent.storage._sql.local_accounts import count_hit, read_account, write_audit
 
 if TYPE_CHECKING:
-    import asyncpg
+    from collections.abc import Sequence
 
-#: Purposes only a signed-in account may spend a code on, which must still be active then.
-ACCOUNT_PURPOSES = frozenset(
-    {
-        "bind",
-        "delete_account",
-        "bind_email",
-        "set_password",
-        "link_provider",
-        "unlink_provider",
-        "remove_phone",
-    }
-)
+    import asyncpg
 
 
 async def _owner_eligible(conn: Any, account_id: str | None, purpose: str) -> bool:
@@ -41,7 +31,7 @@ async def _owner_eligible(conn: Any, account_id: str | None, purpose: str) -> bo
     )
     if status is None or status == "deleted":
         return False
-    return purpose not in ACCOUNT_PURPOSES or status == "active"
+    return purpose not in PHONE_ACCOUNT_PURPOSES or status == "active"
 
 
 class PolicyMixin(LocalAccountRepository):
@@ -60,6 +50,7 @@ class PolicyMixin(LocalAccountRepository):
         code_hash: bytes,
         expire_s: int,
         cooldown_s: int,
+        limits: Sequence[tuple[str, int, int]],
     ) -> int | None:
         async with self._pool.acquire() as conn, conn.transaction():
             if not await _owner_eligible(conn, account_id, purpose):
@@ -76,6 +67,12 @@ class PolicyMixin(LocalAccountRepository):
             )
             if since is not None and float(since) < cooldown_s:
                 return max(1, int(cooldown_s - float(since)) + 1)
+            for bucket, window_s, limit in limits:
+                hits, remaining = await count_hit(
+                    conn, bucket=bucket, key_hash=phone_hash, window_s=window_s
+                )
+                if hits > limit:
+                    return math.ceil(remaining)
             await conn.execute(
                 "DELETE FROM agent_local_phone_codes WHERE expires_at < NOW() - INTERVAL '1 day'"
             )
@@ -115,6 +112,15 @@ class PolicyMixin(LocalAccountRepository):
                 "UPDATE agent_local_phone_codes SET active = FALSE, consumed_at = NOW() "
                 "WHERE challenge_id = $1",
                 challenge_id,
+            )
+
+    @override
+    async def phone_code_requested(self, phone_hash: bytes) -> bool:
+        async with self._pool.acquire() as conn:
+            return await conn.fetchval(
+                "SELECT EXISTS (SELECT 1 FROM agent_local_phone_codes "
+                "WHERE phone_hash = $1 AND expires_at > NOW())",
+                phone_hash,
             )
 
     @override

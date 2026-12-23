@@ -49,8 +49,15 @@ def owner_stream_closes_at(
 LOCAL_STREAM_RECHECK_S = 30.0
 
 
-def owner_stream_guard(request: Request, user_id: str) -> Callable[[], Awaitable[bool]]:
-    """A check an owner stream calls between frames; ``False`` ends it. Fails closed."""
+def owner_stream_guard(
+    request: Request,
+    user_id: str,
+    still_allowed: Callable[[], Awaitable[bool]] | None = None,
+) -> Callable[[], Awaitable[bool]]:
+    """A check an owner stream calls between frames; ``False`` ends it. Fails closed.
+
+    ``still_allowed`` is what else this stream depends on, asked after the owner's admission.
+    """
     checked = time.monotonic()
 
     async def admitted() -> bool:
@@ -66,7 +73,9 @@ def owner_stream_guard(request: Request, user_id: str) -> Callable[[], Awaitable
             decision = await resolve_agent_access(app_owner_directory(request), user_id)
         except HTTPException:
             return False
-        return decision.permits("agent.use")
+        if not decision.permits("agent.use"):
+            return False
+        return still_allowed is None or await still_allowed()
 
     return admitted
 

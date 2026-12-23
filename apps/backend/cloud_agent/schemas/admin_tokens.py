@@ -13,9 +13,8 @@ from cloud_agent.domain.admin_tokens import (
     MAX_NAME_CHARS,
     MAX_PURPOSE_CHARS,
     NAME_PATTERN,
+    AdminTokenScope,
 )
-
-AdminTokenScopeName = Literal["read", "deploy", "servers"]
 
 
 class AdminTokenOwner(BaseModel):
@@ -34,7 +33,7 @@ class AdminTokenEntry(BaseModel):
     id: str
     name: str
     purpose: str
-    scope: AdminTokenScopeName = Field(
+    scope: AdminTokenScope = Field(
         description="``read`` excludes accounts, tokens, pgAdmin and chats; ``deploy`` adds drains."
     )
     owner: AdminTokenOwner
@@ -65,7 +64,7 @@ class AdminTokenCreateRequest(BaseModel):
 
     name: str = Field(min_length=1, max_length=MAX_NAME_CHARS, pattern=NAME_PATTERN)
     purpose: str = Field(min_length=1, max_length=MAX_PURPOSE_CHARS)
-    scope: AdminTokenScopeName
+    scope: AdminTokenScope
     expires_in_days: int = Field(DEFAULT_EXPIRY_DAYS, ge=1, le=MAX_EXPIRY_DAYS)
     owner_account_id: str | None = Field(
         None,

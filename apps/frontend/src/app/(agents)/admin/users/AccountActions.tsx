@@ -94,16 +94,37 @@ function counted(
   return count === 0 ? '' : t(count === 1 ? one : other, { count });
 }
 
-/** What an erasure removed and what it left for the operator, archive keys included. */
+/** The objects of one kind left in the bucket, by key. */
+function RetainedKeys({ label, keys }: { label: string; keys: string[] }) {
+  if (keys.length === 0) return null;
+  return (
+    <ul className="list-disc pl-5 font-mono text-xs" aria-label={label}>
+      {keys.map((key) => (
+        <li key={key} className="break-all">
+          {key}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What an erasure removed and what it left for the operator, object keys included. */
 export function ErasureSummary({ result }: { result: ErasureResult }) {
   const t = useT();
   const rows = Object.values(result.deleted).reduce((sum, count) => sum + count, 0);
   const teams = result.deleted_teams ?? [];
   const environments = result.handed_environments ?? [];
   const archives = result.retained_archives;
+  const snapshots = result.retained_snapshots;
   const parts = [
     t(rows === 1 ? 'adminAccounts.erase.rowsOne' : 'adminAccounts.erase.rows', { count: rows }),
     counted(t, archives.length, 'adminAccounts.erase.archivesOne', 'adminAccounts.erase.archives'),
+    counted(
+      t,
+      snapshots.length,
+      'adminAccounts.erase.snapshotsOne',
+      'adminAccounts.erase.snapshots',
+    ),
     counted(t, teams.length, 'adminAccounts.erase.teamsOne', 'adminAccounts.erase.teams'),
     counted(
       t,
@@ -115,18 +136,8 @@ export function ErasureSummary({ result }: { result: ErasureResult }) {
   return (
     <div className="space-y-1">
       <p>{parts.join(' ')}</p>
-      {archives.length > 0 && (
-        <ul
-          className="list-disc pl-5 font-mono text-xs"
-          aria-label={t('adminAccounts.erase.archiveList')}
-        >
-          {archives.map((key) => (
-            <li key={key} className="break-all">
-              {key}
-            </li>
-          ))}
-        </ul>
-      )}
+      <RetainedKeys label={t('adminAccounts.erase.archiveList')} keys={archives} />
+      <RetainedKeys label={t('adminAccounts.erase.snapshotList')} keys={snapshots} />
     </div>
   );
 }

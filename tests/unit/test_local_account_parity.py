@@ -15,7 +15,7 @@ from argon2 import PasswordHasher
 from starlette.responses import Response
 
 from cloud_agent.accounts import captcha, config, device_cookie, passwords, policy, tokens
-from cloud_agent.accounts.mail import CREDENTIAL_KINDS, AccountMail, render
+from cloud_agent.accounts.mail import AccountMail, render
 from cloud_agent.accounts.sms_tencent import TencentSms
 from cloud_agent.accounts.tencent_cloud import signed_headers
 from cloud_agent.application import accounts as flows_module
@@ -672,4 +672,4 @@ async def test_every_notice_renders_and_hides_its_details_from_repr(kind, detail
     assert expected in subject + text
     assert "<p>" in html
     assert "SECRET" not in repr(mail) and "p@example.edu" not in repr(mail)
-    assert ("token=SECRET" in text) is (kind in CREDENTIAL_KINDS | {"approved", "new_application"})
+    assert ("token=SECRET" in text) is (kind in {"bind_email", "approved", "new_application"})
