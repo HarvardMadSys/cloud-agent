@@ -19,7 +19,7 @@ import { SandboxFilterRow } from './SandboxFilterRow';
 import { useSandboxInventory } from './useSandboxInventory';
 import { FleetSummary, LiveBatchSandboxManagement } from './SandboxLiveValues';
 import { defaultSortDirection, selectSandboxes, type SandboxSortKey } from './inventory';
-import { useAccountNames } from '../accountNames';
+import { useShownNames } from '../accountNames';
 import type { ServerName } from '@/lib/api/serverNames';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useServerNames } from '../serverNames';
@@ -339,12 +339,12 @@ export function hostOptions(hosts: string[], servers: Map<string, ServerName>, c
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
-/** The names a sandbox search matches besides ids: its host's server and its owner. */
+/** The names the table shows in place of ids: the server of a host, and an owner. */
 function useSandboxNames(
   sandboxes: SandboxObservation[] | undefined,
   servers: Map<string, ServerName>,
 ) {
-  const ownerName = useAccountNames((sandboxes ?? []).map(({ sandbox }) => sandbox.user_id));
+  const ownerName = useShownNames((sandboxes ?? []).map(({ sandbox }) => sandbox.user_id));
   const hostName = useCallback((host: string) => servers.get(host)?.name, [servers]);
   return { hostName, ownerName };
 }
