@@ -693,11 +693,15 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self._live_turn = turn
         return turn
 
-    def ensure_started(self, *, model: str, reasoning_effort: str | None) -> None:
+    def ensure_started(
+        self, *, model: str, reasoning_effort: str | None, deadline: float | None = None
+    ) -> None:
         """Spawn and probe the resident transport without injecting a prompt.
 
-        The CLI reads its model and effort once, so another needs another process.
+        The CLI reads its model and effort once, so another needs another process. Nothing
+        here waits on the CLI past :data:`CLAUDE_MODELS_S`, so ``deadline`` is not needed.
         """
+        del deadline
         if self._closed:
             raise DriverError("session is closed")
         if self._process is None:

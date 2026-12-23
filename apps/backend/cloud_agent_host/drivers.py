@@ -14,6 +14,7 @@ import contextlib
 import copy
 import json
 import threading
+import time
 import uuid
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
@@ -644,8 +645,13 @@ class HarnessSession(Generic[_RuntimeT]):
         """Return a resident process status when this session owns one."""
         return None
 
-    def ensure_started(self, *, model: str, reasoning_effort: str | None) -> None:
-        """Start the resident process and prove it is ready for a turn."""
+    def ensure_started(
+        self, *, model: str, reasoning_effort: str | None, deadline: float | None = None
+    ) -> None:
+        """Start the resident process and prove it is ready for a turn.
+
+        A process that has not answered by ``deadline``, on the monotonic clock, is killed.
+        """
         raise NotImplementedError
 
     def process_alive(self) -> bool:
@@ -1018,16 +1024,52 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             return next(self._lines)
         except StopIteration as exc:
             code = self._process.wait() if self._process is not None else 1
-            # This crosses the sandbox manager boundary: bounded, one line, secrets masked.
-            diagnostic = (
-                stderr_diagnostic(self._process.stderr_text(), self._context.secrets)
-                if self._process is not None
-                else ""
-            )
-            detail = f"resident process exited unexpectedly ({code})"
-            if diagnostic:
-                detail += f": {diagnostic}"
-            raise DriverError(detail) from exc
+            raise self._process_error(f"resident process exited unexpectedly ({code})") from exc
+
+    def _process_error(self, detail: str) -> DriverError:
+        """``detail`` and what the process last wrote to stderr.
+
+        It crosses the sandbox manager boundary: bounded, one line, secrets masked.
+        """
+        diagnostic = stderr_diagnostic(self.stderr_text(), self._context.secrets)
+        return DriverError(f"{detail}: {diagnostic}" if diagnostic else detail)
+
+    @contextlib.contextmanager
+    def _killed_at(self, deadline: float | None) -> Iterator[None]:
+        """Kill the process if the block still runs at ``deadline``, and fail with that reason.
+
+        The kill ends whichever read or write of the process the block waits in.
+        """
+        process = self._process
+        if deadline is None or process is None:
+            yield
+            return
+        settled = threading.Lock()
+        killed = threading.Event()
+
+        def kill() -> None:
+            # Never taken by a block that is over: the process then belongs to its turns.
+            if settled.acquire(blocking=False):
+                killed.set()
+                with contextlib.suppress(Exception):
+                    process.kill()
+
+        timer = threading.Timer(max(0.0, deadline - time.monotonic()), kill)
+        timer.daemon = True
+        timer.start()
+        try:
+            yield
+        except Exception as exc:
+            if killed.is_set():
+                raise self._late_start() from exc
+            raise
+        finally:
+            timer.cancel()
+        if not settled.acquire(blocking=False):
+            raise self._late_start()
+
+    def _late_start(self) -> DriverError:
+        return self._process_error(f"{self.runtime.name} did not answer in time as it started")
 
     @staticmethod
     def _object(line: str) -> dict[str, Any] | None:
@@ -1066,7 +1108,9 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             activation_dir=self._context.activation_dir,
         )
 
-    def ensure_started(self, *, model: str, reasoning_effort: str | None) -> None:
+    def ensure_started(
+        self, *, model: str, reasoning_effort: str | None, deadline: float | None = None
+    ) -> None:
         """Spawn and initialize the resident process unless it is already running."""
         if self._closed:
             raise DriverError("session is closed")
@@ -1085,7 +1129,8 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
             self._reasoning_effort = reasoning_effort
             if self._process.poll() is not None:
                 raise DriverError("resident process exited during initialization")
-            self._initialize_protocol()
+            with self._killed_at(deadline):
+                self._initialize_protocol()
         elif model != self._model or reasoning_effort != self._reasoning_effort:
             raise DriverError("resident model/reasoning change takes a member-only restart")
 

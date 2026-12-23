@@ -1058,8 +1058,8 @@ def test_missing_launch_locator_restores_the_known_member_instead_of_starting_fr
 @pytest.mark.parametrize("runtime", ["claude-code"])
 def test_wrong_native_resume_is_rejected_without_replacing_the_saved_locator(runtime):
     class WrongResumeFactory(_TransportFactory):
-        def open(self, spec, launch):
-            transport = super().open(spec, launch)
+        def open(self, spec, launch, *, deadline=None):
+            transport = super().open(spec, launch, deadline=deadline)
             transport.native_session_id = "unexpected-new-session"
             return transport
 
@@ -1577,7 +1577,7 @@ def test_a_turn_detached_by_complete_turn_releases_its_lock_even_if_it_then_fail
             return
 
     class Factory(_TransportFactory):
-        def open(self, spec, launch):
+        def open(self, spec, launch, *, deadline=None):
             transport = FlakyTransport(launch)
             self.transports.append(transport)
             return transport
@@ -1616,10 +1616,10 @@ def test_abandon_leaves_a_resident_start_its_own_member_lock():
     proceed = threading.Event()
 
     class SlowFactory(_TransportFactory):
-        def open(self, spec, launch):
+        def open(self, spec, launch, *, deadline=None):
             entered.set()
             assert proceed.wait(5)
-            return super().open(spec, launch)
+            return super().open(spec, launch, deadline=deadline)
 
     factory = SlowFactory()
     supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=factory)

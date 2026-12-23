@@ -84,6 +84,12 @@ does, and if the sender gives up, the turn fails before it settles. `finish`,
 the release and terminal suspend and resume wait for the events queued before
 them.
 
+The runner waits 180 seconds for the Agent CLI to start, or 960 when its plugin
+packages are installed first. Ten seconds before that, the sandbox manager kills
+a CLI that has not answered and reports why. A start that still waits then for
+another call of the same chat, such as an earlier start, is refused as busy
+(HTTP 409).
+
 A failure in post-claim preparation, such as image inspection or manifest
 validation, still attempts a terminal failure before heartbeat renewal stops,
 unless the lease was rejected. A failed upload of the final
