@@ -727,7 +727,7 @@ class ComputeRotation:
             await self.steps.checkpoint(operation, "staging")
             staged = await self.bootstrap.stage(node, profile, intent)
             if not staged.ready:
-                await self.reconciler._bootstrap_blocked(operation, staged.blocked_reasons)
+                await self.reconciler.bootstrap_blocked(operation, staged.blocked_reasons)
                 return
             await self.steps.checkpoint(operation, "copying", {"staged": True})
         source = await self.steps.allocation(allocation["predecessor_id"])
@@ -735,7 +735,7 @@ class ComputeRotation:
         if first:
             await self.steps.checkpoint(operation, "copying", {"copy_started": True})
         copied = await self.bootstrap.transfer(
-            self.reconciler._node(source["nodes"][0]),
+            self.reconciler.node_observation(source["nodes"][0]),
             node,
             profile,
             intent,
@@ -1288,7 +1288,7 @@ class ComputeRotation:
                 result={"external_pending": True},
             )
             return
-        await self.reconciler._save_observation(operation, allocation, observation)
+        await self.reconciler.save_observation(operation, allocation, observation)
         await self.reconciler.release.released(
             operation,
             release_evidence(operation, observation),
@@ -1302,9 +1302,9 @@ class ComputeRotation:
     ) -> tuple[NodeObservation, DeploymentProfile, BootstrapIntent]:
         node = next(n for n in allocation["nodes"] if n["id"] == slot["node_id"])
         return (
-            self.reconciler._node(node),
+            self.reconciler.node_observation(node),
             DeploymentProfile.model_validate(allocation["deployment_profile"]),
-            self.reconciler._bootstrap_intent(operation, allocation, node),
+            self.reconciler.bootstrap_intent(operation, allocation, node),
         )
 
     def _target(
@@ -1312,9 +1312,9 @@ class ComputeRotation:
     ) -> tuple[NodeObservation, DeploymentProfile, BootstrapIntent]:
         node = candidate["nodes"][0]
         return (
-            self.reconciler._node(node),
+            self.reconciler.node_observation(node),
             DeploymentProfile.model_validate(candidate["deployment_profile"]),
-            self.reconciler._bootstrap_intent(operation, candidate, node),
+            self.reconciler.bootstrap_intent(operation, candidate, node),
         )
 
     async def _block(

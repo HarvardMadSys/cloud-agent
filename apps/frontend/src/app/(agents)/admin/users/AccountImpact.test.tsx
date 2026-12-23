@@ -16,6 +16,7 @@ import { STATES, stateLabel } from './options';
 
 vi.mock('@/components/providers/AuthProvider', () => ({
   useAuth: () => ({ state: { user: { id: 'admin' } } }),
+  useSignedInAccount: () => undefined,
 }));
 vi.mock('@/lib/api/accounts', () => ({ updateAccount: vi.fn() }));
 vi.mock('@/lib/api/accountAdmin', () => ({

@@ -12,7 +12,11 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from cloud_agent.application.compute_clock import now as _now
-from cloud_agent.ports.external.compute_provider import safe_diagnostic_label
+from cloud_agent.ports.external.compute_provider import (
+    DIAGNOSTIC_OPERATIONS,
+    DIAGNOSTIC_REASONS,
+    safe_diagnostic_label,
+)
 
 if TYPE_CHECKING:
     from cloud_agent.ports.external.compute_provider import ProviderReceipt
@@ -48,95 +52,18 @@ def _safe_observed_at(observed_at: Any) -> str | None:
     return None
 
 
-_SAFE_PROVIDER_OPERATIONS = {
-    "experiments.create",
-    "experiments.delete",
-    "experiments.list",
-    "experiments.manifests.read",
-    "experiments.read",
-    "experiments.update",
-    "profiles.read",
-    "profiles.request",
-    "provider.request",
-    # Chameleon: each OpenStack service, the resource and the HTTP method. A new
-    # Chameleon request needs its name here, or diagnostics drop it:
-    # test_every_request_has_an_operation_name_diagnostics_keep fails until then.
-    "compute.flavors.get",
-    "compute.servers.get",
-    "compute.servers.post",
-    "identity.tokens.post",
-    "image.images.get",
-    "network.floatingips.delete",
-    "network.floatingips.get",
-    "network.floatingips.post",
-    "network.floatingips.put",
-    "network.networks.get",
-    "network.ports.get",
-    "reservation.leases.delete",
-    "reservation.leases.get",
-    "reservation.leases.post",
-    "reservation.leases.put",
-}
-_SAFE_PROVIDER_REASONS = {
-    "account_not_found",
-    "allocation_exhausted",
-    "allocation_expired",
-    "authorization_denied",
-    "boot_timeout",
-    "capacity_unavailable",
-    "connect_failed",
-    "experiment_failed_no_provider_reason",
-    "experiment_ready",
-    "floating_ip_unavailable",
-    "http_rejected",
-    "invalid_create_response",
-    "invalid_expiry_timestamp",
-    "invalid_json_response",
-    "invalid_manifest",
-    "invalid_parameter",
-    "invalid_profile_binding",
-    "invalid_request",
-    "invalid_response_shape",
-    "invalid_ssh_destination",
-    "invalid_ssh_manifest",
-    "incomplete_resource_scope",
-    "lease_extension_window",
-    "lease_too_long",
-    "missing_or_invalid_experiment_id",
-    "permission_denied",
-    "preferred_types_refused",
-    "profile_not_found",
-    "profile_rejected",
-    "project_access_denied",
-    "provider_server_error",
-    "rate_limited",
-    "rate_limited_or_capacity",
-    "registration_expired",
-    "request_accepted",
-    "request_failed",
-    "request_outcome_unknown",
-    "reservation_conflict",
-    "reservation_not_permitted",
-    "resource_identity_mismatch",
-    "resource_not_found",
-    "response_too_large",
-    "tls_verification_failed",
-    "unsupported_node_count",
-}
-
-
 def _safe_provider_fields(source: dict[str, Any]) -> dict[str, str | int | bool]:
     """Validate provider diagnostic values as well as their field names."""
     details: dict[str, str | int | bool] = {}
     operation = source.get("provider_operation")
-    if isinstance(operation, str) and operation in _SAFE_PROVIDER_OPERATIONS:
+    if isinstance(operation, str) and operation in DIAGNOSTIC_OPERATIONS:
         details["provider_operation"] = operation
     for key in ("http_status", "submission_http_status"):
         status = _safe_status(source.get(key))
         if status is not None:
             details[key] = status
     reason = source.get("provider_reason_code")
-    if isinstance(reason, str) and reason in _SAFE_PROVIDER_REASONS:
+    if isinstance(reason, str) and reason in DIAGNOSTIC_REASONS:
         details["provider_reason_code"] = reason
     details.update(_safe_uuid_fields(source))
     for key in (

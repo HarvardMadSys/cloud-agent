@@ -27,6 +27,10 @@ import { APIError } from '@/lib/utils/errors';
 vi.mock('next/navigation', async () =>
   (await import('../searchParamsTestFixtures')).navigationMock(),
 );
+vi.mock('@/components/providers/AuthProvider', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => 'admin-1',
+}));
 vi.mock('@/lib/api/adminUsage', () => ({ getAdminUsage: vi.fn() }));
 vi.mock('@/lib/saveFile', () => ({ saveFile: vi.fn() }));
 
@@ -35,6 +39,7 @@ import { getAdminUsage } from '@/lib/api/adminUsage';
 import { saveFile } from '@/lib/saveFile';
 import AdminUsagePageComponent from './page';
 import { chooseOption } from '@/components/ui/__tests__/select';
+import { deferred } from '@/test/deferred';
 import { search } from '../searchParamsTestFixtures';
 
 const DAY_MS = 86_400_000;
@@ -274,6 +279,36 @@ describe('admin usage page', () => {
       since: '2026-09-21T10:00:00.000Z',
       until: '2026-09-28T10:00:00.000Z',
     });
+  });
+
+  it('never compares new numbers with an older window before them', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-09-28T09:00:00.000Z'));
+    const asked = new Map<string, ReturnType<typeof deferred<AdminUsage>>>();
+    vi.mocked(getAdminUsage).mockImplementation((filters) => {
+      asked.set(filters.until!, deferred<AdminUsage>());
+      return asked.get(filters.until!)!.promise;
+    });
+    const answered = (until: string, input: number) =>
+      act(async () => asked.get(until)!.resolve(usage({ summary: reporting(input) })));
+    const shown = () => {
+      const value = headline('Input tokens');
+      return `${value.textContent} ${value.nextElementSibling?.textContent}`;
+    };
+    render(<AdminUsagePageComponent />);
+    await waitFor(() => expect(asked.size).toBe(2));
+    await answered('2026-09-28T09:00:00.000Z', 40_000);
+    expect(shown()).toMatch(/^40K/);
+    await answered('2026-09-21T09:00:00.000Z', 20_000);
+    expect(shown()).toMatch(/^40K.*\+100%/);
+
+    vi.setSystemTime(new Date('2026-09-28T10:00:00.000Z'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(asked.size).toBe(4));
+    await answered('2026-09-28T10:00:00.000Z', 80_000);
+    expect(shown()).toMatch(/^40K.*\+100%/);
+    await act(async () => asked.get('2026-09-21T10:00:00.000Z')!.reject(new Error('Out of reach')));
+    expect(shown()).toBe('80K 25% cached');
   });
 
   it('keeps a linked window exactly on Refresh, and its numbers when that read fails', async () => {

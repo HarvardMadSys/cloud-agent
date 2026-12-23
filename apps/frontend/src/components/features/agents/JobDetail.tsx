@@ -326,6 +326,7 @@ export function JobDetail({
                     recovery={recovery}
                     outgoing={outgoing.shown}
                     run={run}
+                    atEnd={scroll.mode === 'following'}
                   />
                 }
               />

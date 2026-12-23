@@ -24,6 +24,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import datetime
 
+    from cloud_agent.domain.sandbox_group import ThreadSandboxRow
+
 
 @dataclass(frozen=True, slots=True)
 class DeletionFailureDecision:
@@ -384,7 +386,7 @@ class SandboxRepository(Protocol):
         disk_limit_mib: int = DEFAULT_SANDBOX_DISK_MIB,
         stop_timeout_seconds: int = DEFAULT_SANDBOX_STOP_TIMEOUT_S,
         fork_helper_version: str | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Reserve/start one thread's durable sandbox under its attempt fence.
 
         Unlike HOT residency this mapping is never taken over by another host:
@@ -412,7 +414,7 @@ class SandboxRepository(Protocol):
         activation_generation: int,
         container_id: str,
         context_status: str,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Confirm Docker start under both attempt and sandbox generations."""
         ...
 
@@ -483,7 +485,7 @@ class SandboxRepository(Protocol):
         native_session_id: str | None,
         idle_timeout_seconds: float,
         base_sha: str | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Close one turn boundary and arm deactivation without deleting state."""
         ...
 
@@ -613,10 +615,10 @@ class SandboxRepository(Protocol):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Release a failed shared-member activation without replaying it."""
         ...
 
-    async def thread_sandbox(self, *, thread_id: str) -> dict[str, Any] | None:
+    async def thread_sandbox(self, *, thread_id: str) -> ThreadSandboxRow | None:
         """Return the durable local sandbox mapping, including STOPPED/LOST."""
         ...

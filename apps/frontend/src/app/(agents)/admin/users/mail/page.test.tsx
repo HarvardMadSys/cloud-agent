@@ -87,6 +87,18 @@ describe('mail to one account', () => {
     ).toBeInTheDocument();
   });
 
+  it('says that the messages are old when the next page of them cannot be read', async () => {
+    vi.mocked(admin.listMail).mockResolvedValue({ broadcasts: [entry()], total: 60 });
+    render(<AccountMailPage />);
+    await screen.findByText('Upgrade');
+    vi.mocked(admin.listMail).mockRejectedValue(new Error('Out of reach'));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(
+      await screen.findByText('Out of reach What follows is from the previous read.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Upgrade')).toBeInTheDocument();
+  });
+
   it('previews, confirms and queues a message to one account in the singular', async () => {
     vi.mocked(admin.createMail).mockResolvedValue(entry({ status: 'sending', scheduled_at: null }));
     await previewToOne();

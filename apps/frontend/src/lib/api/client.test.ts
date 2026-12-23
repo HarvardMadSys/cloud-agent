@@ -3,12 +3,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import {
+  ADMIN_REQUEST_EVENT,
   AUTH_EXPIRED_EVENT,
   RATE_LIMIT_RETRIES,
   fetchWithAuth,
   jsonOrThrow,
   resetRateLimitHold,
   safeFetch,
+  type AdminRequest,
 } from './client';
 
 vi.mock('@/config/env', () => ({ agentApiBase: 'https://api.example.org' }));
@@ -36,6 +38,30 @@ describe('fetchWithAuth', () => {
     expect(url).toBe('https://api.example.org/v1/agent/jobs');
     expect(init.credentials).toBe('include');
     expect(new Headers(init.headers ?? {}).get('Authorization')).toBeNull();
+  });
+
+  // `adminKept.ts` makes the admin pages' kept answers outdated on this word alone.
+  it('tells of each request of the admin console, and whether it changes anything', async () => {
+    const told: AdminRequest[] = [];
+    const listen = (event: Event) => told.push((event as CustomEvent<AdminRequest>).detail);
+    window.addEventListener(ADMIN_REQUEST_EVENT, listen);
+    try {
+      const reads = [
+        fetchWithAuth('/admin/agent/overview'),
+        fetchWithAuth('/admin/agent/database/query', { method: 'POST' }),
+        fetchWithAuth('/admin/agent/database-backup', { method: 'POST' }),
+      ];
+      const changes = [
+        fetchWithAuth('/v1/admin/accounts/one', { method: 'PATCH' }),
+        fetchWithAuth('/admin/agent/runner-hosts/one', { method: 'DELETE' }),
+      ];
+      const others = [fetchWithAuth('/v1/agent/jobs', { method: 'POST' })];
+      await Promise.all([...reads, ...changes, ...others]);
+      expect(told.map((request) => request.changes)).toEqual([false, false, false, true, true]);
+      expect((await told[0].answer).status).toBe(200);
+    } finally {
+      window.removeEventListener(ADMIN_REQUEST_EVENT, listen);
+    }
   });
 
   it('keeps credentials on a caller that supplied its own headers', async () => {
