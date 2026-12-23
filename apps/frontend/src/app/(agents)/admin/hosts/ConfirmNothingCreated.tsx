@@ -4,8 +4,9 @@ import { useState } from 'react';
 
 import { confirmComputeOperationAbsent, type ComputeOperation } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { Notice, SECTION_HEADING } from '../console';
+import { Notice } from '../console';
 import { buttonClass, CHECK_ROW } from './compute-ui';
 
 /**

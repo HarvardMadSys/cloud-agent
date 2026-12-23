@@ -5,8 +5,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { Notice, SECTION_HEADING } from '../console';
+import { Notice } from '../console';
 import { accessDenied, ADMIN_CONFIRM, BUTTON } from '../shared';
 
 import { sandboxQuestion } from './actionLabels';
@@ -176,9 +178,7 @@ export function SandboxManagement({
       <div className="flex flex-col gap-3 pt-3">
         {error && <Notice error>{error}</Notice>}
         {loading && !detail && (
-          <p role="status" className="text-xs text-muted">
-            Loading sandbox details…
-          </p>
+          <LoadingLine className="text-xs">Loading sandbox details…</LoadingLine>
         )}
         {detail && sandbox && (
           <>

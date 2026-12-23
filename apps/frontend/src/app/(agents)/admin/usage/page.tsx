@@ -13,11 +13,12 @@ import {
 } from '@/lib/api/adminUsage';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
-
+import { EmptyState } from '@/components/ui/EmptyState';
 import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { FILTER_ROW, FINE_PRINT, HEAD_ACTIONS, Notice, PAGE_HEAD, PAGE_STACK } from '../console';
+import { ADMIN_PAGE } from '../adminPage';
+import { FILTER_ROW, FINE_PRINT, Notice, PAGE_STACK } from '../console';
 import { accessDenied, AdminRequired, ICON_BUTTON, TOOLBAR_SELECT } from '../shared';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { DailyChart } from './DailyChart';
 import { IDENTITY_LABELS, notFinal, previousWindow, shortDay } from './dashboard';
 import { costHint, Headline, showsCost } from './Headline';
@@ -172,23 +173,22 @@ function UsageView({
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <div className={PAGE_HEAD}>
-          <div className="min-w-0 flex-1 basis-80">
-            <AdminPageHeader
-              section="Usage"
-              description="Review the token usage agents reported across users, sessions, and agent turns."
-              details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
+        <PageHeader
+          oneLine
+          title="Usage"
+          description="Review the token usage agents reported across users, sessions, and agent turns."
+          details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
+          actions={
+            <HeadActions
+              filters={filters}
+              windowKey={windowKey}
+              broken={Boolean(linkError)}
+              loading={loading}
+              onWindow={chooseWindow}
+              onRefresh={refresh}
             />
-          </div>
-          <HeadActions
-            filters={filters}
-            windowKey={windowKey}
-            broken={Boolean(linkError)}
-            loading={loading}
-            onWindow={chooseWindow}
-            onRefresh={refresh}
-          />
-        </div>
+          }
+        />
         <AdminNavigation current="usage" />
 
         <h2 className="sr-only">Usage</h2>
@@ -241,7 +241,7 @@ function HeadActions({
   onRefresh: () => void;
 }) {
   return (
-    <div className={HEAD_ACTIONS}>
+    <>
       {!broken && (
         <Link href={activityHref(filters)} prefetch={false} className="ui-button ui-button-ghost">
           Open in Activity
@@ -287,7 +287,7 @@ function HeadActions({
           />
         </svg>
       </button>
-    </div>
+    </>
   );
 }
 
@@ -337,7 +337,7 @@ function Dashboard({
 }) {
   const summary = usage.summary;
   if (summary.run_count === 0) {
-    return <p className="text-sm text-secondary">No turns were created in this window.</p>;
+    return <EmptyState>No turns were created in this window.</EmptyState>;
   }
   const cost = usage.provided_cost;
   const priced = showsCost(cost);

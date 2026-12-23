@@ -8,7 +8,7 @@ import { useLocale } from '@/components/providers';
 import type { ThreadContextApi } from '@/lib/api/agents';
 import { formatTokens } from '@/lib/metricFormat';
 
-function Fact({ label, value }: { label: string; value: string }) {
+function Figure({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
       <dt className="text-[13px] leading-5 text-secondary">{label}</dt>
@@ -36,9 +36,9 @@ export function ContextOverview({ view }: { view: ThreadContextApi }) {
   return (
     <div data-context-section="" className="text-xs">
       <dl className="flex flex-wrap gap-x-12 gap-y-3">
-        {live ? <Fact label={t('context.latestRequest')} value={size(live.point)} /> : null}
-        <Fact label={t('context.requests')} value={requests} />
-        <Fact label={t('context.peak')} value={size(view.peak)} />
+        {live ? <Figure label={t('context.latestRequest')} value={size(live.point)} /> : null}
+        <Figure label={t('context.requests')} value={requests} />
+        <Figure label={t('context.peak')} value={size(view.peak)} />
       </dl>
       {live ? (
         <p role="status" className="mt-1 text-secondary">

@@ -12,9 +12,13 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import { getAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { BackLink } from '@/components/ui/BackLink';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../AdminPageHeader';
-import { DETAIL_COLUMN, PAGE_STACK, BackLink, DetailHead, NAME_MARK, Notice } from '../../console';
+import { ADMIN_PAGE } from '../../adminPage';
+import { DETAIL_COLUMN, PAGE_STACK, DetailLines, Notice } from '../../console';
 import { ErasureSummary, SUMMARY } from '../AccountActions';
 import { AccountPanel } from '../AccountPanel';
 import { ConnectedCredentials } from '../ConnectedCredentials';
@@ -69,15 +73,13 @@ function AccountView() {
   return (
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <DetailHead
+        <PageHeader
           back={<BackLink href={back}>{t('adminAccounts.back')}</BackLink>}
-          name={title}
-          mark={
-            account?.is_admin && <span className={NAME_MARK}>{t('adminAccounts.adminBadge')}</span>
-          }
-          states={account && <AccountStates account={account} />}
-          id={detail}
-        />
+          title={title}
+          mark={account?.is_admin && t('adminAccounts.adminBadge')}
+        >
+          <DetailLines states={account && <AccountStates account={account} />} id={detail} />
+        </PageHeader>
         <AdminNavigation current="users" />
         {erasure && (
           <div role="status" className={SUMMARY}>
@@ -88,11 +90,9 @@ function AccountView() {
           </div>
         )}
         {error && <Notice error>{error}</Notice>}
-        {missing && <p className="text-sm text-secondary">{t('adminAccounts.missing')}</p>}
+        {missing && <EmptyState>{t('adminAccounts.missing')}</EmptyState>}
         {!account && !missing && !error && (
-          <p role="status" className="text-sm text-muted">
-            {t('adminAccounts.loadingAccount')}
-          </p>
+          <LoadingLine>{t('adminAccounts.loadingAccount')}</LoadingLine>
         )}
         {account && (
           <div className={DETAIL_COLUMN}>

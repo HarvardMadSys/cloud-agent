@@ -6,6 +6,7 @@
 import { Fragment, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
+import { Fact, Facts } from '@/components/ui/Facts';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 
@@ -17,7 +18,7 @@ import {
   type SetupScript,
   type SetupState,
 } from './sandboxSetup';
-import { DetailRow, DetailRows, recordedAt, STATUS_LABEL, TabPanel } from './StepDetailParts';
+import { recordedAt, STATUS_LABEL, TabPanel } from './StepDetailParts';
 import type { TrajectoryStep } from './trajectorySteps';
 
 type SetupStep = TrajectoryStep & { setup: SandboxSetup };
@@ -49,7 +50,7 @@ const STATE_LABEL: Partial<Record<SetupState, TranslationKey>> = {
   unfinished: 'stepDetails.setup.unfinished',
 };
 
-const FAILED = 'text-rose-600 dark:text-rose-400';
+const FAILED = 'text-status-error';
 const FIGURE = 'py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300';
 
 /** The setup row's duration in the step list, as Chat's setup row counts it. */
@@ -210,30 +211,21 @@ export function SetupStepDetails({
   const scripts = setup.stages.some((stage) => stage.scripts.length > 0);
   return (
     <TabPanel idPrefix={idPrefix} tab="summary">
-      <DetailRows>
-        <DetailRow
-          label={t('stepDetails.status')}
-          tone={step.status === 'failed' ? 'error' : 'muted'}
-        >
+      <Facts look="small">
+        <Fact label={t('stepDetails.status')} tone={step.status === 'failed' ? 'error' : 'muted'}>
           {t(STATE_LABEL[setup.state] ?? STATUS_LABEL[step.status])}
-        </DetailRow>
+        </Fact>
         {container !== undefined ? (
-          <DetailRow label={t('stepDetails.setup.container')}>
-            {formatDuration(container)}
-          </DetailRow>
+          <Fact label={t('stepDetails.setup.container')}>{formatDuration(container)}</Fact>
         ) : null}
         {workspace !== undefined ? (
-          <DetailRow label={t('stepDetails.setup.workspace')}>
-            {formatDuration(workspace)}
-          </DetailRow>
+          <Fact label={t('stepDetails.setup.workspace')}>{formatDuration(workspace)}</Fact>
         ) : null}
-        <DetailRow label={t('stepDetails.recordedAt')}>{recordedAt(step.at, t)}</DetailRow>
-        <DetailRow
-          label={t(attemptNo === undefined ? 'stepDetails.attemptId' : 'stepDetails.attempt')}
-        >
+        <Fact label={t('stepDetails.recordedAt')}>{recordedAt(step.at, t)}</Fact>
+        <Fact label={t(attemptNo === undefined ? 'stepDetails.attemptId' : 'stepDetails.attempt')}>
           {attemptNo ?? step.attemptId}
-        </DetailRow>
-      </DetailRows>
+        </Fact>
+      </Facts>
       <SetupStages {...{ setup, claimedAt, failureNote }} />
       <p className="text-[12px] text-secondary">
         {t(claimedAt == null ? 'stepDetails.setup.fromFirst' : 'stepDetails.setup.fromClaim')}

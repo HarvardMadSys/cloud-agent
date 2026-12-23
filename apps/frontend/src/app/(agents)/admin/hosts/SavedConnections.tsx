@@ -18,6 +18,9 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
 import ComputeConnectionForm from './ComputeConnectionForm';
 import {
@@ -27,7 +30,7 @@ import {
   saveNewCredential,
 } from './ComputeCredentials';
 import { buttonClass, Field, inputClass, primaryClass, Reasons, WARNING_TEXT } from './compute-ui';
-import { Notice, SECTION_HEADING, Status } from '../console';
+import { Notice, Status } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
@@ -287,7 +290,7 @@ function ConnectionList({
           {loadError}
         </Notice>
       );
-    return <p className="text-sm text-secondary">Loading accounts and SSH keys…</p>;
+    return <LoadingLine>Loading accounts and SSH keys…</LoadingLine>;
   }
   // Accounts, then keys, each in the order the control plane lists them.
   const accounts = saved.connections.filter((item) => item.provider_id !== SSH);
@@ -417,7 +420,7 @@ function ConnectionList({
         ))}
       </ul>
     ) : (
-      <p className="text-sm text-secondary">{empty}</p>
+      <EmptyState>{empty}</EmptyState>
     );
 
   return (

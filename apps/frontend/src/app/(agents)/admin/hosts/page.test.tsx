@@ -77,8 +77,8 @@ import { answerConfirmations } from '@/test/dialogs';
 // ComputeResources.test verifies the real drawer selection and navigation.
 vi.mock('./ComputeResources', async () => {
   const { useEffect } = await vi.importActual<typeof import('react')>('react');
-
-  type Props = Partial<Record<'header' | 'banners' | 'footer' | 'placementControl', ReactNode>> & {
+  type Props = Partial<Record<'banners' | 'footer' | 'placementControl', ReactNode>> & {
+    header?: (actions: ReactNode) => ReactNode;
     renderHostControls: (hosts: string[]) => ReactNode;
     serverGroups?: { members: { host: string }[] }[];
     onInventory?: (snapshot: Record<string, unknown>) => void;
@@ -91,7 +91,7 @@ vi.mock('./ComputeResources', async () => {
     }, [inventorySnapshot, onInventory]);
     return (
       <section aria-label="Servers">
-        {props.header}
+        {props.header?.(null)}
         {props.banners}
         {props.placementControl}
         {renderHostControls(

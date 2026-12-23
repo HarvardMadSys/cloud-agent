@@ -14,6 +14,7 @@ import { announce } from '@/lib/announce';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatBytes } from '@/lib/metricFormat';
 import { saveFile } from '@/lib/saveFile';
+import { Callout } from '@/components/ui/Callout';
 import { isTruncatedPayload } from './payload';
 import type { StepStatus } from './trajectorySteps';
 
@@ -100,38 +101,6 @@ export function DetailSection({
   );
 }
 
-export function DetailRows({ children }: { children: ReactNode }) {
-  return <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 text-[12px]">{children}</dl>;
-}
-
-export function DetailRow({
-  label,
-  children,
-  tone = 'default',
-  tip,
-}: {
-  label: string;
-  children: ReactNode;
-  tone?: 'default' | 'muted' | 'error';
-  /** What the value counts, on hover over its label. */
-  tip?: string;
-}) {
-  const value =
-    tone === 'error'
-      ? 'text-rose-600 dark:text-rose-400'
-      : tone === 'muted'
-        ? 'text-muted'
-        : 'text-gray-800 dark:text-gray-200';
-  return (
-    <>
-      <dt className="text-secondary" title={tip}>
-        {label}
-      </dt>
-      <dd className={`min-w-0 [overflow-wrap:anywhere] ${value}`}>{children}</dd>
-    </>
-  );
-}
-
 export function EmptyNote({ children }: { children: ReactNode }) {
   return <p className="text-[12px] text-secondary">{children}</p>;
 }
@@ -149,12 +118,9 @@ export function TruncationNote({
   const bytes = payload.original_payload_bytes;
   const size = typeof bytes === 'number' ? formatBytes(bytes) : null;
   return (
-    <p
-      role="note"
-      className={`rounded bg-amber-50 px-2 py-1 text-[12px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-300 ${className}`}
-    >
+    <Callout as="p" role="note" className={`text-[12px] ${className}`}>
       {size ? t('stepDetails.truncatedAt', { size }) : t('stepDetails.truncated')}
-    </p>
+    </Callout>
   );
 }
 

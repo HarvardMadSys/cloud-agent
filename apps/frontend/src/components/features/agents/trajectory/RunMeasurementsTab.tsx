@@ -80,7 +80,7 @@ function AttemptUsage({
         <RunFigures figures={usageFigures(stats, t)} />
       </p>
       {partialCoverage(resources, stats.length) ? (
-        <p role="note" className="text-[12px] text-amber-700 dark:text-amber-400">
+        <p role="note" className="text-[12px] text-status-warning">
           {t('turnFooter.partialDetail', { percent: coveredPercent(resources) })}
         </p>
       ) : null}

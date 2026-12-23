@@ -7,9 +7,10 @@ import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { say, type Message } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 
-import { DetailRow, DetailRows, DetailSection, recordedAt } from './StepDetailParts';
+import { DetailSection, recordedAt } from './StepDetailParts';
 import { elapsedLabel, type RunFacts } from './runFacts';
 import { ErrorIcon, ErrorText } from '@/components/ui/ErrorText';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 const STATE_LABEL: Record<AgentJobApiState, TranslationKey> = {
   queued: 'turnNavigation.state.queued',
@@ -120,19 +121,19 @@ export function RunOverviewTab({
         restartError={restartError}
         onRestart={onRestart}
       />
-      <DetailRows>
-        <DetailRow label={t('stepDetails.started')}>{recordedAt(startedAt, t)}</DetailRow>
-        <DetailRow label={t('stepDetails.finished')}>{recordedAt(finishedAt, t)}</DetailRow>
-        <DetailRow label={t('runDetails.runtime')}>
+      <Facts look="small">
+        <Fact label={t('stepDetails.started')}>{recordedAt(startedAt, t)}</Fact>
+        <Fact label={t('stepDetails.finished')}>{recordedAt(finishedAt, t)}</Fact>
+        <Fact label={t('runDetails.runtime')}>
           {job?.runtime ?? turnFallback?.runtime ?? t('stepDetails.notRecorded')}
-        </DetailRow>
-        <DetailRow label={t('stepDetails.model')}>
+        </Fact>
+        <Fact label={t('stepDetails.model')}>
           {job?.model ?? turnFallback?.model ?? t('stepDetails.notRecorded')}
-        </DetailRow>
-        <DetailRow label={t('runDetails.reasoning')}>
+        </Fact>
+        <Fact label={t('runDetails.reasoning')}>
           {job?.reasoning_effort ?? turnFallback?.reasoningEffort ?? t('effort.auto')}
-        </DetailRow>
-      </DetailRows>
+        </Fact>
+      </Facts>
 
       {attemptRows.length ? (
         <DetailSection title={t('runDetails.attempts')}>

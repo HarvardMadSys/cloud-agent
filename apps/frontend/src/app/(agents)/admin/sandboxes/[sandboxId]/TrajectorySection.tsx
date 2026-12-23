@@ -1,7 +1,8 @@
 import type { AdminSandboxTrajectoryEvent } from '@/lib/api/adminSandboxes';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Section } from '@/components/ui/Section';
 
 import { AccountName } from '../../accountNames';
-import { Section } from '../../console';
 import { LoadMore, Time } from '../../shared';
 
 function eventLabel(value: string): string {
@@ -43,7 +44,7 @@ export function TrajectorySection({
     <Section
       id="sandbox-trajectory-heading"
       title="Trajectory"
-      note="Recorded lifecycle, ordered from earliest to latest."
+      description="Recorded lifecycle, ordered from earliest to latest."
       actions={
         <p className="text-xs text-muted">
           Observed <Time value={observedAt} />
@@ -57,7 +58,7 @@ export function TrajectorySection({
           ))}
         </ol>
       ) : (
-        <p className="text-sm text-secondary">No lifecycle events are recorded for this sandbox.</p>
+        <EmptyState>No lifecycle events are recorded for this sandbox.</EmptyState>
       )}
       {more && (
         <div className="mt-4">

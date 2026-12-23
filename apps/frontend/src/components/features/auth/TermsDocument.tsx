@@ -30,7 +30,7 @@ export function TermsDates({ model, lang }: { model: TermsDocumentModel; lang?: 
   );
 }
 
-function Section({ section }: { section: TermsSection }) {
+function TermsPart({ section }: { section: TermsSection }) {
   const [first, ...rest] = section.paragraphs;
   const body = section.title ? section.paragraphs : rest;
   return (
@@ -87,7 +87,7 @@ export function TermsBody({ terms, model }: { terms: TextTerms; model: TermsDocu
           </p>
         ))}
         {model.sections.map((section, index) => (
-          <Section key={index} section={section} />
+          <TermsPart key={index} section={section} />
         ))}
       </div>
       {terms.url && (

@@ -35,6 +35,7 @@ import { GitHubMark } from './composer/GitHubMark';
 import { forgetComposerConfig } from './composer/keptComposerConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { Bone } from '@/components/ui/Bone';
 import '@/lib/i18n/dictionaries/integrations';
 import '@/lib/i18n/dictionaries/settings';
 
@@ -447,8 +448,8 @@ export function IntegrationsView({
                 }
               >
                 {loading ? (
-                  <span
-                    className="h-5 w-20 animate-pulse rounded-md bg-surface-hover"
+                  <Bone
+                    className="h-5 w-20"
                     aria-label={t('integrations.loadingProvider', { name: copy.name })}
                   />
                 ) : statusUnavailable ? (

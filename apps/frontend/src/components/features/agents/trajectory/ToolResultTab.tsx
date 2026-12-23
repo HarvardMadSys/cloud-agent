@@ -1,8 +1,9 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { Fact, Facts } from '@/components/ui/Facts';
 
-import { DetailRow, DetailRows, EmptyNote, TextBlock, TruncationNote } from './StepDetailParts';
+import { EmptyNote, TextBlock, TruncationNote } from './StepDetailParts';
 import { resultEmptyText, stripAnsi } from './toolStepResult';
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 
@@ -52,14 +53,14 @@ export function ToolResultTab({
       <TruncationNote payload={resultEvents[0]?.payload ?? {}} />
       <ResultState step={step} />
       {step.result.exitCode !== null ? (
-        <DetailRows>
-          <DetailRow
+        <Facts look="small">
+          <Fact
             label={t('stepDetails.exitCode')}
             tone={step.result.exitCode === 0 ? 'default' : 'error'}
           >
             {step.result.exitCode}
-          </DetailRow>
-        </DetailRows>
+          </Fact>
+        </Facts>
       ) : null}
       {step.ambiguity === 'duplicate_result' ? (
         <p role="note" className="text-[12px] text-amber-700 dark:text-amber-300">

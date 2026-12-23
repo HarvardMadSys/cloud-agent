@@ -10,6 +10,7 @@ import { ArrowIcon } from './EnvironmentActions';
 import { variableCount } from './EnvironmentStatus';
 import { kindOptions, VariableEditor } from './VariableEditor';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { Callout } from '@/components/ui/Callout';
 
 /** A variable a .env import would add or replace. */
 export type ImportPreview = {
@@ -70,10 +71,10 @@ export function VariablesTab({
         inherited={global || team ? [] : globals.variables}
       />
       {team ? (
-        <div className="space-y-1 rounded-lg border border-status-warning/40 bg-status-warning/5 px-3 py-2 text-xs leading-5">
-          <p className="text-foreground">{t('environment.teamSecrets', { team: team.name })}</p>
+        <Callout className="space-y-1 text-xs leading-5">
+          <p>{t('environment.teamSecrets', { team: team.name })}</p>
           <p className="text-secondary">{t('environment.teamGlobals')}</p>
-        </div>
+        </Callout>
       ) : null}
       <Disclosing open={importing} className="rounded-lg border border-border">
         <button

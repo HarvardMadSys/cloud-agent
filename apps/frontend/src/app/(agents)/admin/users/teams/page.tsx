@@ -21,22 +21,16 @@ import {
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AccountName } from '../../accountNames';
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../../AdminPageHeader';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  FILTER_ROW,
-  NUMERIC,
-  PAGE_HEAD,
-  PAGE_STACK,
-  Status,
-  TABLE_SCROLL,
-} from '../../console';
+import { ADMIN_PAGE } from '../../adminPage';
+import { FILTER_ROW, PAGE_STACK, Status } from '../../console';
 import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
 import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
@@ -154,15 +148,12 @@ function AdminTeams() {
     // The list is drawn on the page, so the page is the surface a card used to be.
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <div className={PAGE_HEAD}>
-          <div className="min-w-0 flex-1 basis-80">
-            <AdminPageHeader
-              section="Users"
-              description="Every team on the platform, who is in it, and what changed."
-              details="Owners and admins manage their teams from Settings."
-            />
-          </div>
-        </div>
+        <PageHeader
+          oneLine
+          title="Users"
+          description="Every team on the platform, who is in it, and what changed."
+          details="Owners and admins manage their teams from Settings."
+        />
         <AdminNavigation current="users" />
         <UsersTabs current="teams" />
 
@@ -211,13 +202,11 @@ function AdminTeams() {
         )}
 
         {teams === null ? (
-          <p role="status" className="text-sm text-muted">
-            Loading…
-          </p>
+          <LoadingLine>Loading…</LoadingLine>
         ) : teams.length === 0 ? (
-          !error && <p className="text-sm text-secondary">{nothingFound(state, query)}</p>
+          !error && <EmptyState>{nothingFound(state, query)}</EmptyState>
         ) : (
-          <div className={TABLE_SCROLL}>
+          <TableScroll label="Teams table">
             <table className={`${DATA_TABLE} min-w-[720px]`}>
               <thead>
                 <tr>
@@ -281,7 +270,7 @@ function AdminTeams() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         )}
 
         {teams !== null && nextBefore !== null && (

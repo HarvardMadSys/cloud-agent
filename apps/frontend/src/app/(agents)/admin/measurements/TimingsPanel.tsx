@@ -4,18 +4,12 @@ import { useCallback } from 'react';
 
 import { Select } from '@/components/ui/Select';
 import { summarizeProfilingRun, type ProfilingRun } from '@/lib/api/adminMeasurements';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Bone } from '@/components/ui/Bone';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  FILTER_ROW,
-  FINE_PRINT,
-  Notice,
-  NUMERIC,
-  TABLE_SCROLL,
-} from '../console';
+import { FILTER_ROW, FINE_PRINT, Notice } from '../console';
 import { INPUT, number } from '../shared';
 import {
   LISTED_OPERATIONS,
@@ -86,9 +80,9 @@ export function TimingsPanel({
         data && (
           <>
             {rows.length === 0 ? (
-              <p className="text-sm text-secondary">No samples stored for this run yet.</p>
+              <EmptyState>No samples stored for this run yet.</EmptyState>
             ) : (
-              <div className={TABLE_SCROLL}>
+              <TableScroll label="Timings table">
                 <table className={`${DATA_TABLE} min-w-[680px]`}>
                   <thead>
                     <tr>
@@ -148,7 +142,7 @@ export function TimingsPanel({
                     ))}
                   </tbody>
                 </table>
-              </div>
+              </TableScroll>
             )}
             {rows.some((row) => row.few) && (
               <p className={FINE_PRINT}>
@@ -170,7 +164,7 @@ function RowsOutline() {
       <div className="h-9 border-b border-border" />
       {LISTED_OPERATIONS.map((operation) => (
         <div key={operation} className={`${DATA_TD} last:border-b-0`}>
-          <div className="h-5 animate-pulse rounded-lg bg-surface-muted" />
+          <Bone className="h-5" />
         </div>
       ))}
     </div>

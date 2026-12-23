@@ -11,8 +11,10 @@ import {
 
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { FINE_PRINT, SECTION_HEADING } from '../console';
+import { FINE_PRINT } from '../console';
 import { providerSettingsSection } from '../hosts/ComputeCredentials';
 import { parseStringList } from '../hosts/compute-ui';
 import { accessDenied } from '../shared';
@@ -177,11 +179,7 @@ export function ProviderDefaults<Defaults extends { duration: number; node_types
           {notice}
         </p>
       )}
-      {!draft && !error && (
-        <p role="status" className={NOTICE_MUTED}>
-          Loading {title}…
-        </p>
-      )}
+      {!draft && !error && <LoadingLine className={NOTICE}>Loading {title}…</LoadingLine>}
       {draft && (
         <form
           ref={form}

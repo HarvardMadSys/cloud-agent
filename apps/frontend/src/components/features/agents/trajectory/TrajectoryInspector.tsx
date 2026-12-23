@@ -12,8 +12,6 @@ import { AssistantStepDetails } from './AssistantStepDetails';
 import { HarnessDetails } from './HarnessDetails';
 import { HiddenStepNotes } from './HiddenStepNotes';
 import {
-  DetailRow,
-  DetailRows,
   EmptyNote,
   STATUS_LABEL,
   StoredRecord,
@@ -47,6 +45,7 @@ import { stepLabel } from './trajectoryStepText';
 import type { StepFilter } from './trajectoryNavigation';
 import type { AgentJob } from '../types';
 import { Markdown } from '@/components/ui/Markdown';
+import { Fact, Facts } from '@/components/ui/Facts';
 import '@/lib/i18n/dictionaries/trajectory';
 
 /**
@@ -184,34 +183,31 @@ function EventStepDetails({
   }
   return (
     <TabPanel idPrefix={idPrefix} tab="summary">
-      <DetailRows>
-        <DetailRow label={t('stepDetails.eventType')}>
+      <Facts look="small">
+        <Fact label={t('stepDetails.eventType')}>
           <span className="font-mono">
             {step.kind === 'user'
               ? t('stepDetails.userInput')
               : (step.sourceEvents[0]?.event_type ?? stepLabel(t, step))}
           </span>
-        </DetailRow>
-        <DetailRow
-          label={t('stepDetails.status')}
-          tone={step.status === 'failed' ? 'error' : 'muted'}
-        >
+        </Fact>
+        <Fact label={t('stepDetails.status')} tone={step.status === 'failed' ? 'error' : 'muted'}>
           {t(STATUS_LABEL[step.status])}
-        </DetailRow>
-        <DetailRow label={t('stepDetails.recordedAt')}>{recordedAt(step.at, t)}</DetailRow>
+        </Fact>
+        <Fact label={t('stepDetails.recordedAt')}>{recordedAt(step.at, t)}</Fact>
         {step.kind !== 'user' ? (
           <>
-            <DetailRow label={t('stepDetails.seq')}>
+            <Fact label={t('stepDetails.seq')}>
               {step.sourceEvents[0]?.seq ?? t('stepDetails.notRecorded')}
-            </DetailRow>
+            </Fact>
             {run.attemptNo === undefined ? (
-              <DetailRow label={t('stepDetails.attemptId')}>{step.attemptId}</DetailRow>
+              <Fact label={t('stepDetails.attemptId')}>{step.attemptId}</Fact>
             ) : (
-              <DetailRow label={t('stepDetails.attempt')}>{run.attemptNo}</DetailRow>
+              <Fact label={t('stepDetails.attempt')}>{run.attemptNo}</Fact>
             )}
           </>
         ) : null}
-      </DetailRows>
+      </Facts>
       <TruncationNote payload={payload} />
       {reportsNoHarness(step) ? (
         <p className="text-[12px] text-secondary">{t('stepDetails.initWithoutHarness')}</p>

@@ -4,9 +4,10 @@ import { Suspense, useCallback, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
+import { ADMIN_PAGE } from '../adminPage';
 import { AdminRequired } from '../shared';
 import { useQueryFilters } from '../users/filters';
 import { queryFromSandboxFilters, sandboxFiltersFromQuery } from './filters';
@@ -38,12 +39,14 @@ function SandboxesView() {
           onDenied={onDenied}
           filters={filters}
           onFiltersChange={setFilters}
-          head={
-            <AdminPageHeader
-              section="Sandboxes"
+          head={(actions) => (
+            <PageHeader
+              oneLine
+              title="Sandboxes"
               description="Inspect retained environments, workload, and resource usage across servers."
+              actions={actions}
             />
-          }
+          )}
           notices={<AdminNavigation current="sandboxes" />}
         />
       </section>

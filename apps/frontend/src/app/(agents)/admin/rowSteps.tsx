@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-import { DATA_TD } from './console';
+import { DATA_TD } from '@/components/ui/dataTable';
 
 /** About as many rows as a tall screen shows. */
 const FIRST_ROWS = 20;

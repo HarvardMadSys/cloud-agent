@@ -45,6 +45,7 @@ export const providedModelsZhCN: Record<keyof typeof providedModelsEn, string> =
   'adminModels.accounts.account': '账号',
   'adminModels.accounts.model': '模型',
   'adminModels.usage.title': '用量',
+  'adminModels.usage.table': '按日期、账号和模型统计的用量',
   'adminModels.usage.description':
     '每个账号在每个 UTC 日、每个模型上的用量，数据来自服务商的应答。费用是每次应答报告的 token 数，按服务商当时给这个模型标的价格算出来的估计值，不是服务商的账单，也不用来限制使用。输入 token 包含缓存的部分。',
   'adminModels.usage.showSection': '按天显示用量',

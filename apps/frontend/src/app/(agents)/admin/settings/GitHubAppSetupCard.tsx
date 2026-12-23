@@ -1,7 +1,6 @@
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { GITHUB_APP_SETUP_PATH } from '@/lib/api/adminGitHubApp';
-
-import { SECTION_HEADING } from '../console';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
 export const GITHUB_APP_CATEGORY = 'Integrations';
 

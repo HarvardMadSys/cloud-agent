@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
-import { PAGE_HEAD, SECTION_HEADING } from '../console';
+import { SECTION_HEADING } from '@/components/ui/Section';
+
 import { InventoryActions } from './InventoryActions';
 
 /**
@@ -15,7 +16,7 @@ export default function ServersHead({
   onActivity,
   onAdd,
 }: {
-  header?: ReactNode;
+  header?: (actions: ReactNode) => ReactNode;
   /** Operations still running or waiting on the administrator. */
   active: number;
   /** Why no server can be added now, as `addServerBlocked` answers. */
@@ -23,10 +24,14 @@ export default function ServersHead({
   onActivity: () => void;
   onAdd: () => void;
 }) {
+  const actions = (
+    <InventoryActions active={active} blocked={blocked} onActivity={onActivity} onAdd={onAdd} />
+  );
+  if (header) return <div>{header(actions)}</div>;
   return (
-    <div className={PAGE_HEAD}>
-      {header ?? <h2 className={SECTION_HEADING}>Server inventory</h2>}
-      <InventoryActions active={active} blocked={blocked} onActivity={onActivity} onAdd={onAdd} />
+    <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+      <h2 className={SECTION_HEADING}>Server inventory</h2>
+      {actions}
     </div>
   );
 }

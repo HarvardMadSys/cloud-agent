@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent.mcp.models import (
     Capability,
@@ -135,3 +135,23 @@ def binding_from_selection(
         resource_rules=dict(resources or {}),
         prompt_rules=dict(prompts or {}),
     )
+
+
+def binding_row(binding: ThreadBinding) -> dict[str, Any]:
+    """A binding as the store saves it: from a new session's admission or a selection change."""
+    return {
+        "connection_id": int(binding.connection_id),
+        "alias": binding.alias,
+        "enabled": binding.enabled,
+        "selection_pending": binding.selection_pending,
+        "config_revision": binding.config_revision,
+        "authorization_epoch": binding.authorization_epoch,
+        "capability_revision": binding.capability_revision,
+        "policy_revision": binding.policy_revision,
+        "rules": {
+            name: {"policy": rule.policy.value, "fingerprint": rule.fingerprint}
+            for name, rule in binding.rules.items()
+        },
+        "resource_rules": {name: policy.value for name, policy in binding.resource_rules.items()},
+        "prompt_rules": {name: policy.value for name, policy in binding.prompt_rules.items()},
+    }

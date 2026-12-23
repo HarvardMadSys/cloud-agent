@@ -1,6 +1,7 @@
 import type { AdminRunFailure, AdminRunFailureReason } from '@/lib/api/adminRuns';
+import { Section } from '@/components/ui/Section';
 
-import { FINE_PRINT, Section } from '../console';
+import { FINE_PRINT } from '../console';
 
 /** Each reason the turn API can give, in the words an admin reads it in. */
 const REASONS: Record<AdminRunFailureReason, string> = {

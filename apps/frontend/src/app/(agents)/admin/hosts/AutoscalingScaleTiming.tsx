@@ -1,6 +1,7 @@
 import type { CloudLabAutoscalingPolicy } from '@/lib/api/compute';
+import { Section } from '@/components/ui/Section';
 
-import { NumericField, Section } from './autoscaling-ui';
+import { NumericField } from './autoscaling-ui';
 import { CHECK_ROW } from './compute-ui';
 
 /** How long pressure or idleness must last before the pool grows or shrinks. */
@@ -12,7 +13,7 @@ export default function AutoscalingScaleTiming({
   changePolicy: (change: (policy: CloudLabAutoscalingPolicy) => CloudLabAutoscalingPolicy) => void;
 }) {
   return (
-    <Section title="Scale timing">
+    <Section level={3} title="Scale timing">
       <>
         <NumericField
           label="Scale-up sustain (seconds)"

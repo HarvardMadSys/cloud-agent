@@ -29,6 +29,7 @@ import {
   type StatusTone,
 } from '@/components/features/settings/layout';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 interface CapabilityCounts {
   tool_count: number;
@@ -98,36 +99,25 @@ function ServerDetails({
 }) {
   return (
     <div id={id}>
-      <dl className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-5">
-        <dt className="text-secondary">{connection.transport === 'stdio' ? 'Command' : 'URL'}</dt>
-        <dd className="break-all font-mono text-foreground">
-          {connection.url ?? connection.argv.join(' ')}
-        </dd>
-        <dt className="text-secondary">Connection</dt>
-        <dd className="break-words text-foreground">{connectionKind(connection.location)}</dd>
+      <Facts look="plain">
+        <Fact label={connection.transport === 'stdio' ? 'Command' : 'URL'}>
+          <span className="break-all font-mono">{connection.url ?? connection.argv.join(' ')}</span>
+        </Fact>
+        <Fact label="Connection">{connectionKind(connection.location)}</Fact>
         {connection.server_name ? (
-          <>
-            <dt className="text-secondary">Server</dt>
-            <dd className="break-words text-foreground">
-              {connection.server_name} {connection.server_version}
-            </dd>
-          </>
+          <Fact label="Server">
+            {connection.server_name} {connection.server_version}
+          </Fact>
         ) : null}
         {connection.protocol_version ? (
-          <>
-            <dt className="text-secondary">Protocol</dt>
-            <dd className="break-words text-foreground">{connection.protocol_version}</dd>
-          </>
+          <Fact label="Protocol">{connection.protocol_version}</Fact>
         ) : null}
         {connection.has_credential ? (
-          <>
-            <dt className="text-secondary">Credential stored</dt>
-            <dd className="break-words text-foreground">
-              {connection.account_label ?? connection.secret_hint}
-            </dd>
-          </>
+          <Fact label="Credential stored">
+            {connection.account_label ?? connection.secret_hint}
+          </Fact>
         ) : null}
-      </dl>
+      </Facts>
       {connection.status !== 'disabled' ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {connection.auth_kind === 'oauth' && connection.has_credential ? (

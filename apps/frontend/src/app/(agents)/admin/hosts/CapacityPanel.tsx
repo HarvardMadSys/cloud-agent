@@ -18,8 +18,12 @@ import type { AgentHostCapacityHistory, CapacityRange } from '@/lib/api/admin';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { Bone } from '@/components/ui/Bone';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { FINE_PRINT, SECTION_HEADING, Status } from '../console';
+import { FINE_PRINT, Status } from '../console';
 import CapacityChart from './CapacityChart';
 import { CAPACITY_RANGES, formatUtcTimestamp, rangeLabel } from './capacity';
 import { type SandboxSummary, reasonLabel } from './sandboxCapacity';
@@ -171,16 +175,16 @@ export default function CapacityPanel({
         // One or two lines, in the shape of the charts that are coming: the
         // table above it keeps its numbers while this loads.
         <>
-          <div className="mt-4 h-32 animate-pulse rounded-lg bg-surface-muted" aria-hidden />
-          <p className="mt-2 text-xs text-muted" aria-live="polite">
-            Loading history…
-          </p>
+          <Bone className="mt-4 h-32" aria-hidden />
+          <LoadingLine className="mt-2 text-xs">Loading history…</LoadingLine>
         </>
       ) : history === null ? (
         // Nothing to draw. When the read failed, the error above already says
         // so and this would only be a second, vaguer telling of it.
         error === null ? (
-          <p className={`mt-4 ${FINE_PRINT}`}>No history is available for this server yet.</p>
+          <EmptyState className="mt-4 text-xs leading-5">
+            No history is available for this server yet.
+          </EmptyState>
         ) : null
       ) : (
         <>

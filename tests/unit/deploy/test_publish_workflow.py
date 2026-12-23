@@ -6,12 +6,15 @@ CI cannot show any of this, because CI is what it governs.
 from __future__ import annotations
 
 import functools
+import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 from deploy.release import (
     artifact_catalog,
@@ -128,7 +131,10 @@ def test_a_published_release_is_never_rebuilt_or_rewritten() -> None:
     assert "getReleaseByTag" in script
     assert "core.setOutput('existing', 'true')" in script
     assert "error.status !== 404" in script
-    for name in ("artifacts", "acceptance", "ci"):
+    assert job("artifacts")["if"] == (
+        "needs.commit.outputs.existing == '' && needs.commit.outputs.dropped == ''"
+    )
+    for name in ("acceptance", "ci"):
         assert job(name)["if"] == "needs.commit.outputs.existing == ''", name
     assert job("publish")["if"] == (
         "needs.commit.outputs.existing == '' && needs.ci.outputs.green == 'true'"
@@ -162,6 +168,76 @@ def test_nothing_is_published_until_ci_passed_this_exact_commit() -> None:
         assert fragment in joined, fragment
     assert "status: 'success'" not in joined, "the wait must see a run that is still going"
     assert wait["env"]["SHA"] == "${{ needs.commit.outputs.sha }}"
+
+
+#: Runs a step's script as actions/github-script does, on a clock its own waits advance. The last
+#: poll's answer repeats, and a null one is an API error.
+_SCRIPT_HARNESS = """
+const [script, polls] = [process.argv[1], JSON.parse(process.argv[2])];
+let now = 0;
+let polled = 0;
+const seen = { outputs: {}, queries: [] };
+Date.now = () => now;
+globalThis.setTimeout = (resume, wait) => { now += wait; queueMicrotask(resume); };
+const listWorkflowRuns = async (query) => {
+  seen.queries.push(query);
+  const runs = polls[Math.min(polled++, polls.length - 1)];
+  if (runs === null) throw new Error('API rate limit exceeded');
+  return { data: { workflow_runs: runs.map(([id, status, conclusion]) => ({ id, status, conclusion })) } };
+};
+const github = { rest: { actions: { listWorkflowRuns } } };
+const context = { repo: { owner: 'o', repo: 'r' } };
+const say = () => {};
+const core = { setOutput: (k, v) => { seen.outputs[k] = v; }, notice: say, info: say, warning: say };
+const AsyncFunction = (async () => {}).constructor;
+new AsyncFunction('github', 'context', 'core', script)(github, context, core).then(() => {
+  console.log(JSON.stringify({ ...seen, minutes: now / 60000 }));
+});
+"""
+_PENDING = [7, "pending", None]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+@pytest.mark.parametrize(
+    ("polls", "builds", "polled"),
+    [
+        pytest.param([[_PENDING], [_PENDING], [[7, "queued", None]]], True, 3, id="gets-its-turn"),
+        pytest.param([[], [[7, "in_progress", None]]], True, 2, id="not-created-yet"),
+        pytest.param([[[7, "completed", "success"]]], True, 1, id="already-green"),
+        pytest.param([[_PENDING], [[7, "completed", "cancelled"]]], False, 2, id="replaced"),
+        pytest.param([[[7, "completed", "failure"]]], False, 1, id="already-failed"),
+        pytest.param(
+            [[[3, "completed", "cancelled"], [7, "in_progress", None]]], True, 1, id="newest-run"
+        ),
+        pytest.param([None, [_PENDING], [[7, "queued", None]]], True, 3, id="api-error"),
+        pytest.param([[_PENDING]], True, 180, id="no-turn-within-the-hour"),
+    ],
+)
+def test_a_push_builds_only_once_its_ci_run_has_its_turn(
+    polls: list[Any], builds: bool, polled: int
+) -> None:
+    """A newer push cancels a run still waiting its turn, and nothing publishes that commit."""
+    wait = step("Wait until the commit's CI has its turn", "commit")
+    assert wait["if"] == "github.event_name == 'push' && steps.existing.outputs.existing == ''"
+    assert wait["env"] == {"SHA": "${{ steps.target.outputs.sha }}"}
+    assert job("commit")["outputs"]["dropped"] == "${{ steps.turn.outputs.dropped }}"
+    assert wait["id"] == "turn"
+
+    ran = subprocess.run(
+        ["node", "-e", _SCRIPT_HARNESS, wait["with"]["script"], json.dumps(polls)],
+        env={**os.environ, "SHA": "c0ffee"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=True,
+    )
+
+    seen = json.loads(ran.stdout)
+    assert seen["outputs"] == ({} if builds else {"dropped": "true"})
+    # The whole query: a `status` in it would hide the runs that are waiting or cancelled.
+    query = {"owner": "o", "repo": "r", "workflow_id": "ci.yml", "head_sha": "c0ffee"}
+    assert seen["queries"] == [{**query, "event": "push", "per_page": 20}] * polled
+    assert seen["minutes"] < job("commit")["timeout-minutes"]
 
 
 # --------------------------------------------------------------------- matrix

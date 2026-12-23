@@ -3,6 +3,7 @@
 import type { ReactNode, RefObject } from 'react';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 /** Own focus and Escape while an optional dialog's code is downloading. */
 export function ComposerDialogLoading({
@@ -26,11 +27,7 @@ export function ComposerDialogLoading({
       onClose={onClose}
       returnFocus={returnFocus}
     >
-      {children ?? (
-        <p role="status" className="text-sm text-secondary">
-          {t('common.loading')}
-        </p>
-      )}
+      {children ?? <LoadingLine className="text-sm">{t('common.loading')}</LoadingLine>}
     </DialogFrame>
   );
 }

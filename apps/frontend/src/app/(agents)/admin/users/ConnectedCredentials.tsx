@@ -15,7 +15,10 @@ import {
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { EMPTY_VALUE, Section, Status, Notice } from '../console';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { EMPTY_VALUE, Status, Notice } from '../console';
+import { Section } from '@/components/ui/Section';
 
 /** The kinds in the order the page lists them, each under its own heading. */
 const KINDS: { kind: CredentialKind; label: TranslationKey }[] = [
@@ -147,7 +150,7 @@ export function ConnectedCredentials({ accountId }: { accountId: string }) {
     <Section
       id={headingId}
       title={t('adminAccounts.credentials.title')}
-      note={t('adminAccounts.credentials.description')}
+      description={t('adminAccounts.credentials.description')}
     >
       <p className="text-sm leading-5 text-foreground">
         {t('adminAccounts.credentials.lifecycle')}
@@ -158,12 +161,10 @@ export function ConnectedCredentials({ accountId }: { accountId: string }) {
         </div>
       )}
       {!credentials && !error && (
-        <p role="status" className="mt-3 text-sm text-muted">
-          {t('adminAccounts.credentials.loading')}
-        </p>
+        <LoadingLine className="mt-3 text-sm">{t('adminAccounts.credentials.loading')}</LoadingLine>
       )}
       {credentials?.length === 0 && (
-        <p className="mt-3 text-sm text-secondary">{t('adminAccounts.credentials.none')}</p>
+        <EmptyState className="mt-3 text-sm">{t('adminAccounts.credentials.none')}</EmptyState>
       )}
       {groups.map(({ kind, label, items }) => (
         <div key={kind} className="mt-5">
