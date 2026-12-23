@@ -28,7 +28,10 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.census_channel import CensusChannels
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.observe.guest_observer_locks import GuestObserverLocks
+    from cloud_agent_host.observe.guest_observer_locks import (
+        GuestObserverLocks,
+        GuestObserverState,
+    )
 
 
 #: A warning here is an operator's only record of a partially capable guest.
@@ -352,8 +355,8 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
 
         ``argv`` is one of the sampler's fixed verbs, never job input. A census (``sample``, once a
         second for every running member) goes to the container's long-lived ``serve`` helper,
-        answered with the exit status an exec would have returned; ``register`` and ``close`` take
-        one exec each.
+        answered with the exit status an exec would have returned; ``close`` takes an exec of its
+        own. A window opens in :meth:`begin_guest_turn`.
         """
         if argv[1:2] == ["sample"]:
             current, _ = self.exact.exec_target(spec)
@@ -433,11 +436,56 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
             cursor = self._guest_observer_controller(spec).begin(
                 user_uid=user_uid, idle=not observers.active, measurement_id=measurement_id
             )
-            observers.admit(cursor)
-            if observers.active:
-                # A census may start this container's channel only while a cursor is open here.
-                self._census_channels.open(spec.container_name)
+            self._admit_cursor(spec, observers, cursor)
             return cursor
+
+    def _admit_cursor(
+        self,
+        spec: ChatSandboxSpec,
+        observers: GuestObserverState,
+        cursor: guest_observer.GuestObserverCursor,
+    ) -> None:
+        """Record an opened cursor, under the container's observer lock."""
+        observers.admit(cursor)
+        if observers.active:
+            # A census may start this container's channel only while a cursor is open here.
+            self._census_channels.open(spec.container_name)
+
+    def begin_guest_turn(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        slot_id: int,
+        user_uid: int,
+        measurement_id: str,
+    ) -> tuple[guest_observer.MemberProcesses, guest_observer.GuestTurnStart]:
+        """Take the census, the fence and the member window of one prompt into a Kata guest.
+
+        All in one exec as guest root, in that order
+        (:meth:`~guest_observer.GuestObserverController.begin_turn`). The census is what the turn's
+        end reaps against, so this raises without one. An observer that cannot answer costs only
+        the observation: the census is then taken as outside Kata, with no fence it could trail.
+        """
+        self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
+        # The turn's end reaps with it.
+        self.ensure_member_process_reaper(spec)
+        try:
+            with self._guest_observers.container(spec.container_name) as observers:
+                start = self._guest_observer_controller(spec).begin_turn(
+                    user_uid=user_uid,
+                    idle=not observers.active,
+                    measurement_id=measurement_id,
+                    parse_processes=self._parse_member_processes,
+                )
+                self._admit_cursor(spec, observers, start.cursor)
+        except guest_observer.MemberCensusError as exc:
+            raise SandboxError(f"member process census failed: {exc}") from exc
+        processes = start.processes
+        if processes is None:
+            processes = self.capture_member_processes(
+                spec, slot_id=slot_id, user_uid=user_uid, user_gid=self.backend.gid
+            )
+        return processes, start
 
     def finish_guest_observation(
         self,

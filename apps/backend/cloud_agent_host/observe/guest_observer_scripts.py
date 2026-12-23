@@ -1,7 +1,7 @@
 """The fixed scripts the guest observer's host side runs inside a Kata guest.
 
-Each is a constant, given only the observer's own fixed paths and the cursor's integers as
-arguments, never job input.
+Each is a constant, given only fixed paths, the cursor's integers, and a member's UID with its
+window's identifier as arguments, never job input.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ SNAPSHOT_SCRIPT = STATUS_READER + (
 #: the fence, read once the helper has published two more polls. The opening one is printed before
 #: the wait, so the host can tell a failed opening read, which a restart answers, from a failed
 #: fence, which it would not.
-BEGIN_SCRIPT = STATUS_READER + (
+_BEGIN_STEPS = (
     "status_path, events_path, expected_binary = sys.argv[1:4]\n"
     "opening = published(status_path, events_path, expected_binary, -1, float(sys.argv[4]))\n"
     "try:\n"
@@ -66,8 +66,58 @@ BEGIN_SCRIPT = STATUS_READER + (
     "print(json.dumps(opening, separators=(',', ':')), flush=True)\n"
     "fence = published(status_path, events_path, expected_binary, "
     "int(opening['status'].get('poll_seq', -1)) + 1, float(sys.argv[5]))\n"
-    "print(json.dumps(fence, separators=(',', ':')))\n"
+    "print(json.dumps(fence, separators=(',', ':')), flush=True)\n"
 )
+BEGIN_SCRIPT = STATUS_READER + _BEGIN_STEPS
+
+#: Name every process of member UID ``argv[7]`` as the reaper's ``capture`` does
+#: (``deploy/sandbox/member-process-reaper``): PID and start time, one process a line. Read as guest
+#: root, so the reader is no process of the member's: neither its own census nor the member's window
+#: can count it. A process that cannot be read fails the census rather than being left out.
+_MEMBER_CENSUS = (
+    "def member_processes(uid):\n"
+    "    for name in os.listdir('/proc'):\n"
+    "        if not name.isascii() or not name.isdigit() or name == '1':\n"
+    "            continue\n"
+    "        try:\n"
+    "            if os.stat(f'/proc/{name}').st_uid != uid:\n"
+    "                continue\n"
+    "            with open(f'/proc/{name}/stat', 'rb') as handle:\n"
+    "                raw = handle.read()\n"
+    "        except (FileNotFoundError, ProcessLookupError):\n"
+    "            continue\n"
+    "        yield f\"{name} {int(raw.rsplit(b') ', 1)[1].split()[19])}\\n\"\n"
+    "census = {'guest_mono_ns': time.monotonic_ns()}\n"
+    "try:\n"
+    "    census['processes'] = ''.join(member_processes(int(sys.argv[7])))\n"
+    "except Exception as exc:\n"
+    "    census['error'] = str(exc)[:300]\n"
+    "print(json.dumps(census, separators=(',', ':')), flush=True)\n"
+    "if 'error' in census:\n"
+    "    sys.exit(0)\n"
+)
+
+#: Open member window ``argv[9]`` through the window helper ``argv[8]``, the only program the
+#: observer takes such a request from. Reached only once the fence is printed.
+_OPEN_WINDOW = (
+    "opened = False\n"
+    "started_ns = time.monotonic_ns()\n"
+    "if fence['status']['pid'] == opening['status']['pid']:\n"
+    "    import subprocess\n"
+    "    try:\n"
+    "        opened = subprocess.run([sys.argv[8], 'register', sys.argv[7], sys.argv[9]], "
+    "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, "
+    "timeout=float(sys.argv[10])).returncode == 0\n"
+    "    except (OSError, subprocess.SubprocessError):\n"
+    "        pass\n"
+    "print(json.dumps({'window_opened': opened, 'started_ns': started_ns, "
+    "'guest_mono_ns': time.monotonic_ns()}, separators=(',', ':')))\n"
+)
+
+#: Everything a member's prompt waits for in a Kata guest, in one exec and in this order: the
+#: member's processes, the begin script's two reads, and the member window. A failed census ends the
+#: script before it asks the observer for anything.
+TURN_SCRIPT = STATUS_READER + _MEMBER_CENSUS + _BEGIN_STEPS + _OPEN_WINDOW
 
 #: A member window's unread journal bytes, at most ``limit``, read only from a journal file whose
 #: device and inode are still the cursor's, and never from behind its offset.

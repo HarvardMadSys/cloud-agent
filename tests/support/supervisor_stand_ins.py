@@ -23,7 +23,12 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import CommandsLeft, InputOutcome
-from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
+from cloud_agent_host.observe.guest_observer import (
+    GuestObservation,
+    GuestObserverCursor,
+    GuestTurnStart,
+)
+from cloud_agent_host.observe.member_resources import MEMBER_WINDOW_DRIVER
 from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_shared import operation_profiling
 
@@ -287,6 +292,26 @@ class StandInManager:
             available=True,
             measurement_id=measurement_id,
         )
+
+    def begin_guest_turn(
+        self, spec: ChatSandboxSpec, *, slot_id: int, user_uid: int, measurement_id: str
+    ) -> tuple[Any, GuestTurnStart]:
+        """The guest's one exec before a prompt, as the steps it takes, in their order."""
+        processes = self.capture_member_processes(
+            spec, slot_id=slot_id, user_uid=user_uid, user_gid=self.backend.gid
+        )
+        cursor = self.begin_guest_observation(
+            spec, user_uid=user_uid, measurement_id=measurement_id
+        )
+        opened = cursor.available and (
+            self.member_window_request(
+                spec,
+                [MEMBER_WINDOW_DRIVER, "register", str(user_uid), measurement_id],
+                timeout_s=2.0,
+            ).returncode
+            == 0
+        )
+        return processes, GuestTurnStart(cursor=cursor, processes=processes, window_opened=opened)
 
     def member_window_request(self, spec: ChatSandboxSpec, argv: list[str], *, timeout_s: float):
         """Accept the fixed window verbs without a real guest helper."""
