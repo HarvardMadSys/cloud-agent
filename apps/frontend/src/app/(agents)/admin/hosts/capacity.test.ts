@@ -17,6 +17,7 @@ import {
   formatUtcAxisTick,
   formatUtcTimestamp,
   groupCapacityFacts,
+  lastExpiryMs,
   liveAgeSeconds,
   memoryCell,
   missingReasonLabel,
@@ -555,6 +556,25 @@ describe('one physical server', () => {
     expect(facts.capacity).toBeNull();
     expect(facts.oldestSampleAgeSeconds).toBeNull();
     expect(facts.stale).toBe(false);
+  });
+});
+
+describe('the time of the last expiry', () => {
+  it('calls the same readings stale as the time it stands for, and moves only when one expires', () => {
+    const ages = [12, 40.5, 95];
+    const members = ages.map((age, index) =>
+      host({ host: `h${index}`, capacity: capacity({ sample_age_seconds: age }) }),
+    );
+    const steps = new Set<number>();
+    for (let elapsed = 0; elapsed <= 120_000; elapsed += 500) {
+      const step = lastExpiryMs(members, elapsed);
+      steps.add(step);
+      for (const member of members)
+        expect(groupCapacityFacts([member], step).stale).toBe(
+          groupCapacityFacts([member], elapsed).stale,
+        );
+    }
+    expect([...steps]).toEqual([0, 49_501, 78_001]);
   });
 });
 
