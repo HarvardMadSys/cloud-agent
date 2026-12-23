@@ -1,0 +1,10 @@
+[Unit]
+Description=Rebuild the CI virtual machine image every week, for its security updates
+
+[Timer]
+OnCalendar=Sun 08:00 UTC
+RandomizedDelaySec=2h
+Persistent=yes
+
+[Install]
+WantedBy=timers.target
