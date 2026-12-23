@@ -190,6 +190,17 @@ class SelectedSessionForking(Refused):
         )
 
 
+class TurnNotSettled(Refused):
+    """A host reported success for a turn it never settled, so its context has no place yet."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "conflict",
+            "turn_not_settled",
+            "A succeeded turn must settle its native context before it finishes.",
+        )
+
+
 class TurnAlreadyWaiting(Exception):
     """The conversation has a queued or running turn, so a yielding one is not appended.
 
