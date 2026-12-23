@@ -547,15 +547,17 @@ def _write_files(root: Path, deny: str, *extra: str) -> subprocess.CompletedProc
     (root / "settings/deny").write_text(deny)
     (root / "key").write_text("key")
     # An administrator's shell may give what it writes to no one else.
-    script = f"""umask 077
+    script = root / "write-files.sh"
+    script.write_text(f"""umask 077
 {functions}
 HERE={VM} LIBEXEC={root}/libexec SETTINGS={root}/settings UNITS={root}/units
 TMPFILES={root}/tmpfiles IMAGES={root}/images APP_KEY={root}/key
 ORG=o APP_ID=1 LABEL=ci-vm ACCEL=kvm CPU=host SLOTS=1 EXTRA_DENIED=({" ".join(extra)})
 write_files
-"""
+""")
+    # From a file, as the installer finds its own directory; `bash -c` has none to give.
     return subprocess.run(
-        ["bash", "-c", script],
+        ["bash", str(script)],
         env={"PATH": f"{fakes}:{os.environ['PATH']}"},
         capture_output=True,
         text=True,

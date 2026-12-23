@@ -69,6 +69,8 @@ class FakeCloud:
         self.repository = repository
         self.experiments: dict[str, ResourceObservation] = {}
         self.failing_types: set[str] = set()
+        #: Types whose node is placed and then fails, as with a disk image that does not load.
+        self.broken_types: set[str] = set()
         #: Types whose node is placed but never shown ready, until ``finish_boot``.
         self.stuck_types: set[str] = set()
         self._booting: dict[str, str] = {}
@@ -126,7 +128,12 @@ class FakeCloud:
                 scope_complete=False,
             )
             assert request.registration is not None
-            self._booting[external_id] = request.registration.token.get_secret_value()
+            if node_type in self.broken_types:
+                observation = observation.model_copy(
+                    update={"state": "failed", "raw_state": "failed"}
+                )
+            else:
+                self._booting[external_id] = request.registration.token.get_secret_value()
         self.experiments[external_id] = observation
         if external_id in self._booting and node_type not in self.stuck_types:
             await self.finish_boot(external_id)

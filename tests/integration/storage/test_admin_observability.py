@@ -173,6 +173,7 @@ async def _failed(ledger_db, ledger_store, detail, *, state="failed"):
         ("agent exited 137: PRIVATE-TAIL of the agent's output", "failed", "agent_exited", 137),
         ("setup failed (2): PRIVATE-SETUP output", "failed", "setup_failed", 2),
         ("Environment start failed (3): PRIVATE-START output", "failed", "setup_failed", 3),
+        ("agent server failed: PRIVATE-BRIDGE", "failed", "agent_server_failed", None),
         ("agent reported an error: PRIVATE-PROVIDER message", "failed", "agent_error", None),
         ("agent exited 12345678901: PRIVATE-OVERFLOW", "failed", "agent_exited", None),
         ("exhausted 3 attempts (lease expired)", "failed", "server_lost", None),
