@@ -10,7 +10,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.compute_clock import moment, now
-from cloud_agent.domain.compute import SOURCE_ENDED_COPY_KEPT, SOURCE_SILENT_COPY_KEPT
+from cloud_agent.domain.compute import (
+    SOURCE_ENDED_COPY_KEPT,
+    SOURCE_SILENT_COPY_KEPT,
+    LastCopyReason,
+)
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 
 if TYPE_CHECKING:
@@ -31,6 +35,11 @@ def has_left(server: dict[str, Any]) -> bool:
 def _copy_started(acquire: dict[str, Any] | None) -> bool:
     """Whether a replacement may hold files of the Host, even an incomplete copy."""
     return bool(((acquire or {}).get("result") or {}).get("copy_started"))
+
+
+def _last_copy(current: dict[str, Any], reason: LastCopyReason) -> dict[str, str]:
+    """The move's record of the replacement that may hold the last copy (``last_copy_reason``)."""
+    return {"candidate": current["id"], "reason": reason}
 
 
 class EndedSource:
@@ -69,6 +78,7 @@ class EndedSource:
                         "Unless renewal is on, its lease ends and the copy ends with it. "
                         "Cancelling the move releases it and deletes that copy.",
                         critical=True,
+                        last_copy=_last_copy(current, SOURCE_ENDED_COPY_KEPT),
                     )
                     return
             if acquire is not None and acquire["state"] == "unknown":
@@ -119,14 +129,9 @@ class EndedSource:
         if source.get("observed_state") in ENDED:
             await self.settle(operation)
             return True
-        acquire = await self.rotation.repository.get_operation(current["operation_id"])
-        if not _copy_started(acquire):
-            return False
-        row = await self.rotation.host_pool.get_host(host=slot["host"]) or {}
-        heartbeat = moment(row.get("last_heartbeat_at"))
-        if heartbeat is not None and (now() - heartbeat).total_seconds() <= FRESH_AFTER_SECONDS:
-            return False
         # The provider reports the end of a server minutes after its machine stops answering.
+        if not await self._only_copy_left(slot, current):
+            return False
         await self.rotation._block(
             operation,
             slot,
@@ -135,24 +140,64 @@ class EndedSource:
             "replacement may hold the last copy of its files. Retry once the Host answers. "
             "Unless renewal is on, the replacement's lease ends and the copy ends with it. "
             "Cancelling the move releases the replacement and deletes that copy.",
+            last_copy=_last_copy(current, SOURCE_SILENT_COPY_KEPT),
         )
         return True
+
+    async def _only_copy_left(self, slot: dict[str, Any], current: dict[str, Any]) -> bool:
+        """Whether a replacement holds files of a Host that does not answer on its old server."""
+        acquire = await self.rotation.repository.get_operation(current["operation_id"])
+        if not _copy_started(acquire) or has_left(await self.steps.allocation(current["id"])):
+            return False
+        return not await self._host_answers(slot)
+
+    async def _host_answers(self, slot: dict[str, Any]) -> bool:
+        row = await self.rotation.host_pool.get_host(host=slot["host"]) or {}
+        heartbeat = moment(row.get("last_heartbeat_at"))
+        return heartbeat is not None and (now() - heartbeat).total_seconds() <= FRESH_AFTER_SECONDS
+
+    async def unsaid_last_copy(self, operation: dict[str, Any]) -> dict[str, str] | None:
+        """The last copy at stake in a move that stops for another reason, if it is not saved yet.
+
+        None once the old Host was stopped: such a move cannot be cancelled.
+        """
+        result = operation.get("result") or {}
+        slot, current = result.get("slot"), result.get("candidate")
+        settled = ("last_copy", "source_stopping", "source_stopped", "rebound")
+        if not slot or not current or any(result.get(key) for key in settled):
+            return None
+        if await self.rotation._queued_release(current) or not await self._only_copy_left(
+            slot, current
+        ):
+            return None
+        return _last_copy(current, SOURCE_SILENT_COPY_KEPT)
+
+    async def forget_last_copy(self, operation: dict[str, Any], slot: dict[str, Any]) -> None:
+        """Forget the last copy once the old server's Host answers: it holds everything itself."""
+        if operation["result"].get("last_copy") and await self._host_answers(slot):
+            await self.steps.checkpoint(operation, operation["step"], {"last_copy": None})
 
     async def keep_old_copy(
         self, operation: dict[str, Any], slot: dict[str, Any], candidate: dict[str, Any]
     ) -> None:
         """End a move whose replacement ended by itself before the old copy was deleted.
 
-        The old server then holds the last copy of the Host's files, as the move copied them. It
-        is neither wiped nor released.
+        The old server then holds the last copy of the Host's files, as the move copied them, or
+        what is left of it when its deletion had begun. It is neither wiped nor released.
         """
         await self.rotation._alert(
             operation, "compute_rotation_failed", host=slot["host"], reason="replacement_ended"
         )
+        left = (
+            "The deletion of the Host's files there had begun, so they may be gone."
+            if operation["result"].get("wipe_started")
+            else "It holds the Host's files as they were at the move."
+        )
         message = (
             f"The Host moved to {candidate['name']}, which ended before the old server was "
-            "cleaned up. The old server is kept: it holds the Host's files as they were at the "
-            "move. Take what you need from it, then release it."
+            f"cleaned up. The old server is kept. {left} Take what you need from it. To release it "
+            "afterwards, start Docker on it if it is stopped, and remove the sandboxes and the "
+            "Host's files there first."
         )
         await self.steps.finish(
             operation,

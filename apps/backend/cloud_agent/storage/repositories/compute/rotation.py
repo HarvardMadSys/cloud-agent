@@ -108,26 +108,33 @@ class RotationMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
             if candidate is None or candidate["predecessor_id"] != rotation:
                 raise StorageConflict(ConflictCode.CANDIDATE_MISMATCH)
-            existing = await self._existing_request(conn, request_id, fingerprint)
-            if existing is not None:
-                return existing
-            if not await candidate_work_stoppable(conn, allocation_id, refused_acquisition_id):
-                return None
+            discard = await self._existing_request(conn, request_id, fingerprint)
+            if discard is None:
+                if not await candidate_work_stoppable(conn, allocation_id, refused_acquisition_id):
+                    return None
+                await conn.execute(
+                    """UPDATE agent_compute_operations
+                    SET state='cancelled',message='candidate_abandoned',completed_at=NOW(),updated_at=NOW()
+                    WHERE allocation_id=$1 AND state IN ('pending','waiting','blocked')""",
+                    allocation_id,
+                )
+                discard = await self._insert_operation(
+                    conn,
+                    request_id=request_id,
+                    fingerprint=fingerprint,
+                    kind="discard",
+                    allocation_id=allocation_id,
+                    parameters={"allocation_id": allocation_id},
+                    requested_by="compute-rotation",
+                )
+            # With the release, so that no cancel is asked to acknowledge a copy that is given up.
             await conn.execute(
-                """UPDATE agent_compute_operations
-                SET state='cancelled',message='candidate_abandoned',completed_at=NOW(),updated_at=NOW()
-                WHERE allocation_id=$1 AND state IN ('pending','waiting','blocked')""",
+                """UPDATE agent_compute_operations SET result=result-'last_copy'
+                WHERE id=$1 AND result->'last_copy'->>'candidate'=$2""",
+                operation_id,
                 allocation_id,
             )
-            return await self._insert_operation(
-                conn,
-                request_id=request_id,
-                fingerprint=fingerprint,
-                kind="discard",
-                allocation_id=allocation_id,
-                parameters={"allocation_id": allocation_id},
-                requested_by="compute-rotation",
-            )
+            return discard
 
     @override
     async def commit_candidate_release(

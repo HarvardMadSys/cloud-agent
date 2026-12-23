@@ -96,9 +96,8 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
         "holds the last copy of the Host's files."
     ),
     ConflictCode.ROTATION_COPY_UNACKNOWLEDGED: (
-        "The move stopped because its replacement may hold the last copy of the Host's files. "
-        "Cancelling the move deletes that copy. Read why the move stopped, then cancel it again "
-        "and confirm the deletion."
+        "This move's replacement may hold the last copy of the Host's files. Cancelling the move "
+        "deletes that copy. Read the move again, then cancel it and confirm the deletion."
     ),
     ConflictCode.DEPLOYMENT_PROFILE_RESERVED: "The deployment profile is reserved for autoscaling.",
     ConflictCode.AUTOSCALING_PROFILE_IN_USE: (

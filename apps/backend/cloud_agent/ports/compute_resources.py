@@ -714,7 +714,8 @@ class ComputeResourceRepository(Protocol):
         executing or its outcome is unknown and it cannot be stopped safely.
         Naming ``refused_acquisition_id`` stops it only while that acquisition,
         locked and read in the same transaction, still shows a capacity refusal
-        that created nothing.
+        that created nothing. The move's ``last_copy``, if it names this node, is
+        dropped with it.
         """
         ...
 

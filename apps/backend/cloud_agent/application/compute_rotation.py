@@ -400,6 +400,7 @@ class ComputeRotation:
         if slot is None:
             return
         if not result.get("source_stopped"):
+            await self.ended_source.forget_last_copy(operation, slot)
             # Drain by the deadline even while the replacement is still being acquired.
             expires = _moment(allocation.get("expires_at"))
             if (
@@ -741,6 +742,11 @@ class ComputeRotation:
             **self.steps.fence(operation),
         )
 
+    async def _queued_release(self, current: dict[str, Any]) -> dict[str, Any] | None:
+        """The operation that releases a given-up replacement, if one is queued."""
+        queued = await self.repository.list_operations(request_id=discard_request_id(current["id"]))
+        return queued[0] if queued else None
+
     async def _with_queued_release(
         self, operation: dict[str, Any], current: dict[str, Any]
     ) -> dict[str, Any]:
@@ -750,10 +756,10 @@ class ComputeRotation:
         """
         if current.get("discard_id"):
             return current
-        queued = await self.repository.list_operations(request_id=discard_request_id(current["id"]))
-        if not queued:
+        queued = await self._queued_release(current)
+        if queued is None:
             return current
-        current = {**current, "discard_id": queued[0]["id"]}
+        current = {**current, "discard_id": queued["id"]}
         await self.steps.checkpoint(operation, "releasing_candidate", {"candidate": current})
         return current
 
@@ -1076,6 +1082,8 @@ class ComputeRotation:
         source, profile, intent = self._source(operation, allocation, slot)
         try:
             if not result.get("source_wiped"):
+                # The deletion may take effect even when this run cannot save that it ended.
+                await self.steps.checkpoint(operation, "cleaning_up", {"wipe_started": True})
                 await self.bootstrap.wipe(source, profile, intent)
                 await self.steps.checkpoint(operation, "cleaning_up", {"source_wiped": True})
             current = await self.steps.allocation(allocation["id"])
@@ -1238,7 +1246,10 @@ class ComputeRotation:
                     retry=15,
                 )
                 return
+        stopped = result.get("source_stopping") or result.get("source_stopped")
         undone = {
+            # It was started again and serves, so it holds everything itself.
+            **({"last_copy": None} if stopped else {}),
             "hold_set": False,
             "source_stopping": False,
             "source_stopped": False,
@@ -1378,8 +1389,16 @@ class ComputeRotation:
         message: str,
         *,
         critical: bool = False,
+        last_copy: dict[str, str] | None = None,
     ) -> None:
-        """Stop for an administrator, first letting the original node serve again."""
+        """Stop for an administrator, first letting the original node serve again.
+
+        ``last_copy`` is what a cancel has to acknowledge. It is saved first, and also when the move
+        stops for another reason, or an error on the way would let a cancel delete that copy unseen.
+        """
+        last_copy = last_copy or await self.ended_source.unsaid_last_copy(operation)
+        if last_copy is not None:
+            await self.steps.checkpoint(operation, operation["step"], {"last_copy": last_copy})
         result = operation.get("result") or {}
         if (
             slot is not None

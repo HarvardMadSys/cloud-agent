@@ -145,18 +145,23 @@ def fingerprint(kind: str, parameters: dict[str, Any]) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
-#: Why a move stopped with a replacement that may hold the last copy of the Host's files: its old
-#: server has ended, or the Host there no longer answers. Cancelling the move deletes that copy.
+#: Why a move's replacement may hold the last copy of the Host's files: the old server has ended, or
+#: the Host there no longer answers. Cancelling the move deletes that copy.
 LastCopyReason = Literal["source_ended_copy_kept", "source_silent_copy_kept"]
 SOURCE_ENDED_COPY_KEPT: LastCopyReason = "source_ended_copy_kept"
 SOURCE_SILENT_COPY_KEPT: LastCopyReason = "source_silent_copy_kept"
 
 
 def last_copy_reason(result: dict[str, Any]) -> LastCopyReason | None:
-    """Why a move stopped to keep the last copy: what a cancel has to acknowledge, if anything."""
-    codes = {reason.get("code") for reason in result.get("blocked_reasons") or []}
+    """Why a move's replacement may hold the last copy: what a cancel has to acknowledge, if anything.
+
+    ``last_copy`` names that replacement and the reason. The reasons for which the move is blocked
+    change with each stop. This one stays until the replacement is given up or the old server's Host
+    answers again.
+    """
+    kept = (result.get("last_copy") or {}).get("reason")
     for reason in (SOURCE_ENDED_COPY_KEPT, SOURCE_SILENT_COPY_KEPT):
-        if reason in codes:
+        if kept == reason:
             return reason
     return None
 

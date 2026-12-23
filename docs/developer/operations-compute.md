@@ -1071,13 +1071,23 @@ its copy.
 For both codes the operation carries the reason as `cancel_acknowledgement`,
 and the API accepts a cancel only with that value as `acknowledged_reason`. A
 cancel from a page read before the move blocked is refused with
-`rotation_copy_unacknowledged`, and the copy stays.
+`rotation_copy_unacknowledged`, and the copy stays. The operation keeps the
+reason when the move blocks again with another code. A move that blocks with
+another code while the source Host is silent carries it too. The reason goes
+away when the replacement is given up, or when the move runs again and the
+source Host answers.
 
 A replacement that its provider ends after the takeover, before the old copy is
 deleted, leaves the old server with the last copy of the Host's files. That
 server is then neither wiped nor released: the move ends as `failed`
-(`replacement_ended`) with a `compute_rotation_failed` alert. Take what you
-need from the old server, then release it.
+(`replacement_ended`) with a `compute_rotation_failed` alert. If the deletion
+of the old copy had begun, the move's message says so, and the files may be
+gone. Take what you need from the old server. Its release needs a running
+Docker and an empty node, and the move stopped Docker there. Start it with
+`systemctl start docker`, then remove the sandbox containers with their
+networks and volumes, and the Host's files under `/var/lib/cloud-agent`. Then
+release the server. The records of the ended replacement can be removed only
+after that release has begun.
 
 A move that is still open when its old server has been released cannot go on,
 unless only its cleanup is left. Once that release is finished, **Cancel** ends

@@ -224,7 +224,12 @@ async def test_cancelling_a_move_that_kept_the_last_copy_names_the_reason_shown(
     _, operation = await allocation(client)
     reason = {"code": "source_ended_copy_kept", "message": "The old server ended."}
     repo.operations[operation["id"]].update(
-        kind="rotate", state="blocked", result={"blocked_reasons": [reason]}
+        kind="rotate",
+        state="blocked",
+        result={
+            "blocked_reasons": [reason],
+            "last_copy": {"candidate": "replacement-a", "reason": reason["code"]},
+        },
     )
     path = f"/admin/agent/compute-operations/{operation['id']}"
     shown = (await client.get(path, headers=ADMIN)).json()["operation"]
