@@ -74,6 +74,13 @@ class ConversationQueries(Protocol):
         """
         ...
 
+    async def job_thread_id(self, job_id: str) -> str | None:
+        """The conversation a job belongs to, deleted or not; ``None`` for no such job.
+
+        No ownership check: its callers are workers, whose lease the write they make next checks.
+        """
+        ...
+
     async def at_running_turn_cap(
         self, *, user_id: str, default_cap: int, except_job_id: str | None = None
     ) -> bool:

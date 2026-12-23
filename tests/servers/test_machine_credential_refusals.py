@@ -169,6 +169,7 @@ class _LostLease:
     _ANSWERS: ClassVar[dict[str, Any]] = {
         "heartbeat": {"ok": False},
         "get_job": {"id": _JOB, "thread_id": "athr_1"},
+        "job_thread_id": "athr_1",
         "host_for_job": {"host": _HOST},
         "record_attempt_turn_summary": "lease_lost",
     }

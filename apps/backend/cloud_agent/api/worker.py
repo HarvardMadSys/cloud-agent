@@ -556,11 +556,10 @@ async def worker_report_continuity(
 
 async def _worker_thread_id(job_store: ConversationQueries, job_id: str) -> str:
     """Resolve the claimed job's thread for restartable-sandbox writes."""
-    job = await job_store.get_job(job_id)
-    thread_id = None if job is None else job.get("thread_id")
+    thread_id = await job_store.job_thread_id(job_id)
     if not thread_id:
         raise HTTPException(status_code=409, detail="this job has no chat thread")
-    return str(thread_id)
+    return thread_id
 
 
 @router.post(

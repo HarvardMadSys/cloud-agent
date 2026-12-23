@@ -166,6 +166,14 @@ class PostgresConversationQueries(ConversationQueries):
         return bool(owned)
 
     @override
+    async def job_thread_id(self, job_id: str) -> str | None:
+        async with self._pool.acquire() as conn:
+            thread_id = await conn.fetchval(
+                "SELECT thread_id FROM agent_jobs WHERE id = $1", job_id
+            )
+        return None if thread_id is None else str(thread_id)
+
+    @override
     async def at_running_turn_cap(
         self, *, user_id: str, default_cap: int, except_job_id: str | None = None
     ) -> bool:
