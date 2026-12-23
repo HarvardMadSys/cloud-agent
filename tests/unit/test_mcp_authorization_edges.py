@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from cloud_agent.mcp import authorization, invocations
+from cloud_agent.mcp import authorization
 from cloud_agent.mcp.models import (
     Capability,
     CapabilityKind,
@@ -193,55 +193,16 @@ class TestSelecting:
         assert binding.rules == {}
 
 
-class TestWhatTheOwnerIsTold:
-    """The sentence beside a call that is not waiting any more."""
-
-    @pytest.mark.parametrize(
-        ("status", "expected"),
-        [
-            (invocations.InvocationStatus.PENDING, ""),
-            (invocations.InvocationStatus.OUTCOME_UNKNOWN, invocations.RECOVERY_GUIDANCE),
-        ],
-    )
-    def test_a_call_with_nothing_to_explain_says_nothing(
-        self, status: invocations.InvocationStatus, expected: str
-    ) -> None:
-        """An empty string, not a sentence that means "fine"."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=1,
-            thread_id="t",
-            connection_id="7",
-            capability_name="search",
-            arguments_digest="d",
-            status=status,
-        )
-        assert invocations.recovery_note(invocation) == expected
-
-    def test_an_expired_approval_tells_the_owner_to_ask_again(self) -> None:
-        """The call is gone, so the action is to re-request it."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=1,
-            thread_id="t",
-            connection_id="7",
-            capability_name="search",
-            arguments_digest="d",
-            status=invocations.InvocationStatus.EXPIRED,
-        )
-        assert "expired" in invocations.recovery_note(invocation)
-
-
-@pytest.mark.parametrize("kind", list(CapabilityKind))
-@pytest.mark.parametrize("revision", ["config_revision"])
-@pytest.mark.parametrize("scope", ["denied", "unselected", "unknown"])
-def test_a_stale_binding_never_prompts_for_an_out_of_scope_capability(kind, revision, scope):
+@pytest.mark.parametrize(
+    ("kind", "scope"),
+    [
+        *((kind, scope) for kind in CapabilityKind for scope in ("denied", "unselected")),
+        (CapabilityKind.TOOL, "unknown"),
+    ],
+)
+def test_a_stale_binding_never_prompts_for_an_out_of_scope_capability(kind, scope):
     """Connection changes must not turn a refusal into a one-call approval."""
-    connection = _connection(**{revision: 2})
+    connection = _connection(config_revision=2)
     old = _connection()
     policy = ToolPolicy.DENY if scope == "denied" else ToolPolicy.ALLOW
     rules = {} if scope == "unselected" else {"search": policy}

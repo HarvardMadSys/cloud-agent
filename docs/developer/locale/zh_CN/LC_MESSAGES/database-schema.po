@@ -324,12 +324,13 @@ msgid ""
 "of them announce changes on four `pg_notify` channels. A notification "
 "carries identifiers only, and the listener reads the rows: the channel "
 "names are in `apps/backend/cloud_agent/ports/change_wakes.py`, and "
-"`apps/backend/cloud_agent/workers/notifications.py` listens."
+"`apps/backend/cloud_agent/workers/notifications.py` listens, on every "
+"channel but `agent_mcp_decisions`, which is unused."
 msgstr ""
 "无论哪条代码路径写入数据，触发器都能保证几件事始终成立。其中六个触发器通过四个 `pg_notify` "
 "频道通告变化。通知只携带标识，由监听方自己去读行：频道名定义在 "
-"`apps/backend/cloud_agent/ports/change_wakes.py`，监听在 "
-"`apps/backend/cloud_agent/workers/notifications.py` 里进行。"
+"`apps/backend/cloud_agent/ports/change_wakes.py`，`apps/backend/cloud_agent/workers/notifications.py`"
+" 监听除 `agent_mcp_decisions` 以外的每个频道，后者未使用。"
 
 #: ../developer/database-schema.md
 msgid "Trigger function"
@@ -390,28 +391,28 @@ msgid ""
 msgstr "把变化记入 `agent_notification_changes`，并通过 `agent_owner_changes` 唤醒所有者打开的标签页。"
 
 #: ../developer/database-schema.md
-msgid "`agent_notify_queue_changed`, `agent_notify_mcp_changed`"
+msgid "`agent_notify_queue_changed`"
+msgstr "`agent_notify_queue_changed`"
+
+#: ../developer/database-schema.md
+msgid "`agent_pending_messages`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid "`agent_pending_messages`, `agent_mcp_invocations`"
-msgstr ""
-
-#: ../developer/database-schema.md
-msgid "Wake the owner's open tabs on `agent_owner_changes`."
+msgid "Wakes the owner's open tabs on `agent_owner_changes`."
 msgstr "通过 `agent_owner_changes` 唤醒所有者打开的标签页。"
 
 #: ../developer/database-schema.md
-msgid "`agent_notify_mcp_decided`"
+msgid "`agent_notify_mcp_changed`, `agent_notify_mcp_decided`"
+msgstr "`agent_notify_mcp_changed`、`agent_notify_mcp_decided`"
+
+#: ../developer/database-schema.md
+msgid "`agent_mcp_invocations`"
 msgstr ""
 
 #: ../developer/database-schema.md
-msgid "`agent_mcp_invocations`: a call leaving `pending`"
-msgstr "`agent_mcp_invocations`：调用离开 `pending` 状态"
-
-#: ../developer/database-schema.md
-msgid "Notifies `agent_mcp_decisions` with the call's id."
-msgstr "在 `agent_mcp_decisions` 上发出通知，载荷是该调用的 id。"
+msgid "Unused: nothing writes the table."
+msgstr "未使用：没有代码写入这张表。"
 
 #: ../developer/database-schema.md
 msgid "`agent_bump_revision`"
@@ -570,21 +571,21 @@ msgid ""
 "`agent_operation_measurement_counts`, in 64 shards."
 msgstr "在 `agent_operation_measurement_counts` 中按 64 个分片维护每次性能剖析运行的记录数。"
 
-#: ../developer/database-schema.md:180
+#: ../developer/database-schema.md:181
 msgid "Tables by area"
 msgstr "按领域划分的表"
 
-#: ../developer/database-schema.md:182
+#: ../developer/database-schema.md:183
 msgid ""
 "Each table appears once, in the area that writes it. The last column "
 "names the file under `apps/backend/migrations/versions/` that creates it."
 msgstr "每张表只出现一次，归在写入它的那个领域下。最后一列写着 `apps/backend/migrations/versions/` 下创建它的文件。"
 
-#: ../developer/database-schema.md:185
+#: ../developer/database-schema.md:186
 msgid "Accounts and sign-in"
 msgstr "账号与登录"
 
-#: ../developer/database-schema.md:187
+#: ../developer/database-schema.md:188
 msgid ""
 "Accounts are this service's own ([Accounts and the waiting list](local-"
 "accounts.md)). Sign-up creates, in one transaction, the account, its "
@@ -815,11 +816,11 @@ msgstr ""
 msgid "`baseline/connections.py`"
 msgstr ""
 
-#: ../developer/database-schema.md:220
+#: ../developer/database-schema.md:221
 msgid "Teams"
 msgstr "团队"
 
-#: ../developer/database-schema.md:222
+#: ../developer/database-schema.md:223
 msgid ""
 "A team shares environments among its members ([AGENTS.md "
 "§7](../../AGENTS.md#team-environments)). People join only by claiming a "
@@ -885,11 +886,11 @@ msgid ""
 " to the team's owner and to administrators."
 msgstr "团队及其成员、邀请链接、申请或环境的一次变更，团队所有者和管理员可以看到。"
 
-#: ../developer/database-schema.md:238
+#: ../developer/database-schema.md:239
 msgid "Conversations and turns"
 msgstr "对话与轮次"
 
-#: ../developer/database-schema.md:240
+#: ../developer/database-schema.md:241
 msgid ""
 "A conversation is an `agent_threads` row, and its turns are `agent_jobs` "
 "rows numbered from 1, each follow-up naming the turn before it. A "
@@ -986,10 +987,6 @@ msgid ""
 "mirrored from its event, or a message sent into a running turn "
 "(`mid_turn`). Append-only."
 msgstr "对话记录中的一条消息：一轮的提示词、从事件镜像而来的助手回答，或者发进正在运行的轮次的消息（`mid_turn`）。只允许追加。"
-
-#: ../developer/database-schema.md
-msgid "`agent_pending_messages`"
-msgstr ""
 
 #: ../developer/database-schema.md
 msgid ""
@@ -1113,11 +1110,11 @@ msgid ""
 " tab whose cursor is older reloads."
 msgstr "某个所有者的标记上次清理到的事务 id。游标比它更旧的标签页会重新加载。"
 
-#: ../developer/database-schema.md:271
+#: ../developer/database-schema.md:272
 msgid "What attempts record"
 msgstr "attempt 记录的内容"
 
-#: ../developer/database-schema.md:273
+#: ../developer/database-schema.md:274
 msgid ""
 "Rows that belong to one attempt record what it measured, what its agent "
 "was told and what it was admitted to do, and go with the attempt. The "
@@ -1218,11 +1215,11 @@ msgid ""
 "limits on searches at once and per minute, and is deleted a minute later."
 msgstr "一个仍然有效的 attempt 获准发起的一次内置网页搜索调用。它不保存查询内容；它计入部署固定的并发搜索数和每分钟搜索数上限，一分钟后删除。"
 
-#: ../developer/database-schema.md:292
+#: ../developer/database-schema.md:293
 msgid "Sandbox groups"
 msgstr "沙箱组"
 
-#: ../developer/database-schema.md:294
+#: ../developer/database-schema.md:295
 msgid ""
 "A sandbox group is one retained container and its workspace on one host, "
 "shared by the conversations that are its members: the chat that created "
@@ -1320,11 +1317,11 @@ msgid ""
 " a host being released, and when it was removed."
 msgstr "一项授权：允许移除已迁走的组留在待释放主机上的容器，并记录移除的时间。"
 
-#: ../developer/database-schema.md:316
+#: ../developer/database-schema.md:317
 msgid "Hosts"
 msgstr "主机"
 
-#: ../developer/database-schema.md:318
+#: ../developer/database-schema.md:319
 msgid ""
 "A host is a machine that runs the sandbox manager. It enrolls with a "
 "single-use token, and the control plane keeps only the hash of the "
@@ -1410,11 +1407,11 @@ msgid ""
 "Kept 24 hours."
 msgstr "一台主机某一分钟的 CPU 和内存数据，供管理后台的容量图表使用。保留 24 小时。"
 
-#: ../developer/database-schema.md:336
+#: ../developer/database-schema.md:337
 msgid "Managed servers"
 msgstr "托管的服务器"
 
-#: ../developer/database-schema.md:338
+#: ../developer/database-schema.md:339
 msgid ""
 "The control plane provisions servers at a provider such as CloudLab, or "
 "attaches existing machines over SSH, and deploys hosts onto them "
@@ -1542,11 +1539,11 @@ msgid ""
 "`released`."
 msgstr "自动扩缩容器创建的一台服务器，从 `provisioning` 直到 `released`。"
 
-#: ../developer/database-schema.md:359
+#: ../developer/database-schema.md:360
 msgid "Environments"
 msgstr "环境"
 
-#: ../developer/database-schema.md:361
+#: ../developer/database-schema.md:362
 msgid ""
 "An environment is what a sandbox starts from: setup and start scripts, "
 "saved actions, variables and Secrets ([operations](operations.md"
@@ -1665,11 +1662,11 @@ msgstr ""
 msgid "The environment an owner's new tasks in a repository use, or none."
 msgstr "所有者在某个仓库中新建任务时使用的环境，或者不使用环境。"
 
-#: ../developer/database-schema.md:385
+#: ../developer/database-schema.md:386
 msgid "Source control"
 msgstr "源代码管理"
 
-#: ../developer/database-schema.md:387
+#: ../developer/database-schema.md:388
 msgid ""
 "An owner connects GitHub through the deployment's GitHub App, and GitLab "
 "with OAuth. Each token pair is encrypted and refreshed under a lease and "
@@ -1713,11 +1710,11 @@ msgstr ""
 msgid "An owner's GitLab connection: the GitLab user and its token pair."
 msgstr "所有者的 GitLab 连接：GitLab 用户及其令牌对。"
 
-#: ../developer/database-schema.md:400
+#: ../developer/database-schema.md:401
 msgid "Owner SSH servers"
 msgstr "所有者的 SSH 服务器"
 
-#: ../developer/database-schema.md:402
+#: ../developer/database-schema.md:403
 msgid ""
 "An owner registers SSH servers and turns them on per chat "
 "([operations](operations.md#ssh-servers)). The platform generates each "
@@ -1763,11 +1760,11 @@ msgid ""
 " row, and a Fork copies its source's rows."
 msgstr "所有者的某台 SSH 服务器在某个对话中是否开启。关闭时保留这一行，Fork 会复制源对话的这些行。"
 
-#: ../developer/database-schema.md:414
+#: ../developer/database-schema.md:415
 msgid "MCP servers"
 msgstr "MCP 服务器"
 
-#: ../developer/database-schema.md:416
+#: ../developer/database-schema.md:417
 msgid ""
 "An owner connects MCP servers, remote or started in the sandbox, and "
 "chooses per conversation which ones its turns may use and how "
@@ -1834,15 +1831,10 @@ msgid ""
 msgstr "一个对话对一个连接的使用方式：别名、是否开启，以及每个工具、资源和提示词的规则。Fork 会复制源对话的这些行。"
 
 #: ../developer/database-schema.md
-msgid "`agent_mcp_invocations`"
-msgstr ""
-
-#: ../developer/database-schema.md
 msgid ""
-"One MCP call held for the owner's approval: its encrypted arguments, the "
-"revisions it was held under, the decision (due within 10 minutes by "
-"default) and how the call ended. Settled calls are kept."
-msgstr "等待所有者审批的一次 MCP 调用：加密的参数、扣留它时所依据的版本号、审批决定（默认须在 10 分钟内作出）以及调用的结局。已了结的调用会保留。"
+"Unused: nothing writes or reads it. It recorded the MCP calls held for "
+"the owner's approval, before agents ran without tool approvals."
+msgstr "未使用：没有代码写入或读取它。在 agent 不再需要工具审批之前，它记录等待所有者批准的 MCP 调用。"
 
 #: ../developer/database-schema.md
 msgid "`agent_mcp_catalog_snapshots`"

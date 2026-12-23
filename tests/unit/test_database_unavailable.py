@@ -474,7 +474,10 @@ class _RestartingHostPool:
 @pytest.mark.parametrize(
     ("path", "body"),
     [
-        ("/v1/agent/worker/claim", {"worker_id": "worker-1", "lease_ttl_seconds": 60}),
+        (
+            "/v1/agent/worker/claim",
+            {"worker_id": "worker-1", "lease_ttl_seconds": 60, "attestation": {}},
+        ),
     ],
 )
 @pytest.mark.parametrize(

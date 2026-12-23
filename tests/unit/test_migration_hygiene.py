@@ -40,7 +40,9 @@ KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {}
 
 #: Tables the chain leaves standing that no Python code reads. Each needs a
 #: reason, because "nobody got to it" is how the next one gets added.
-KNOWN_ORPHANS: dict[str, str] = {}
+KNOWN_ORPHANS: dict[str, str] = {
+    "agent_mcp_invocations": "it held calls for the owner's approval, which agents no longer wait for; dropping it needs a migration",
+}
 
 
 def _revision_pair(path: Path) -> tuple[str, tuple[str, ...]]:

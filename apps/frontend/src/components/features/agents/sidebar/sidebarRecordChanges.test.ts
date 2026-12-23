@@ -11,7 +11,6 @@ function change(update: Partial<AgentRecordsChange>): AgentRecordsChange {
     usage: [],
     usageValues: {},
     queues: [],
-    mcp: [],
     questionThreads: [],
     resync: false,
     ...update,

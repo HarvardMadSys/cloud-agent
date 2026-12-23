@@ -6,11 +6,6 @@ import asyncio
 import json
 
 import pytest
-from tests.servers import test_mcp_approval_resume as approval_fixtures
-from tests.servers.test_mcp_approval_resume import (
-    upstream as upstream,
-    waiting_store as waiting_store,
-)
 from tests.servers.test_mcp_relay_host import (
     _HOST_URL,
     _RESIDENCY,
@@ -26,37 +21,6 @@ from tests.servers.test_mcp_relay_host import (
 from cloud_agent.api import _mcp_relay_callers, mcp_relay
 
 pytestmark = pytest.mark.asyncio
-approval_client = approval_fixtures.client
-
-
-@pytest.mark.parametrize("revoke", [False, True])
-async def test_resident_approval_rechecks_the_residency(
-    approval_client, waiting_store, upstream, revoke
-):
-    task = asyncio.create_task(
-        approval_client.post(
-            _HOST_URL,
-            json=_rpc("tools/call", name="github__get_issue", arguments={"id": 7}),
-            headers=_residency_auth(),
-        )
-    )
-    await asyncio.wait_for(waiting_store.invocation_created.wait(), 2)
-    invocation = waiting_store.created_invocations[0]
-    assert invocation["residency_generation"] == _RESIDENCY
-    if revoke:
-        # The attempt is still live, but the process no longer owns its residency.
-        waiting_store.residency_turn = None
-    waiting_store.approved = {**invocation, "status": "approved"}
-    response = await asyncio.wait_for(task, 3)
-    if revoke:
-        assert "error" in response.json()
-        assert upstream.called == []
-        assert waiting_store.claimed == []
-        assert invocation["status"] == "expired"
-    else:
-        assert "result" in response.json()
-        assert len(upstream.called) == 1
-        assert waiting_store.finished[-1]["status"] == "completed"
 
 
 async def test_residency_is_rechecked_after_oauth_refresh(client, store, host, monkeypatch):
@@ -150,35 +114,6 @@ async def test_residency_is_rechecked_after_opening_upstream(
     response = await asyncio.wait_for(task, 3)
     assert "error" in response.json()
     assert host.called == host.read == host.prompts == []
-
-
-async def test_revocation_after_claim_records_an_unsent_approval_as_failed(
-    approval_client, waiting_store, upstream, monkeypatch
-):
-    original = upstream.open
-
-    async def revoke_on_open(*args, **kwargs):
-        waiting_store.residency_turn = None
-        return await original(*args, **kwargs)
-
-    monkeypatch.setattr(upstream, "open", revoke_on_open)
-    task = asyncio.create_task(
-        approval_client.post(
-            _HOST_URL,
-            json=_rpc("tools/call", name="github__get_issue", arguments={"id": 7}),
-            headers=_residency_auth(),
-        )
-    )
-    await asyncio.wait_for(waiting_store.invocation_created.wait(), 2)
-    invocation = waiting_store.created_invocations[0]
-    waiting_store.approved = {**invocation, "status": "approved"}
-    response = await asyncio.wait_for(task, 3)
-    assert "error" in response.json()
-    assert upstream.called == []
-    assert waiting_store.claimed == [invocation["id"]]
-    assert waiting_store.finished == [
-        {"invocation_id": invocation["id"], "dispatch_generation": 1, "status": "failed"}
-    ]
 
 
 @pytest.mark.parametrize("revoke", [False, True])

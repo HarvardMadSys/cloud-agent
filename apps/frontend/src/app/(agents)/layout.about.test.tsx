@@ -4,7 +4,6 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { listMcpInvocations } from '@/lib/api/mcp';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
 import { sidebarFoldStorageKey } from '@/components/features/agents/sidebar/sidebarFoldPreference';
@@ -20,10 +19,6 @@ const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock('@/lib/api/agents', async (original) => ({
   ...(await original<typeof import('@/lib/api/agents')>()),
   cancelAgentJob: vi.fn(),
-}));
-vi.mock('@/lib/api/mcp', async (original) => ({
-  ...(await original<typeof import('@/lib/api/mcp')>()),
-  listMcpInvocations: vi.fn(),
 }));
 vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn() }));
 vi.mock('next/navigation', () => ({
@@ -83,11 +78,6 @@ beforeEach(() => {
   localStorage.clear();
   media.phone = false;
   media.listeners.clear();
-  vi.mocked(listMcpInvocations).mockResolvedValue({
-    invocations: [],
-    has_more: false,
-    next_before_id: null,
-  });
   vi.mocked(getUserProfile).mockResolvedValue({
     email: 'ada@example.com',
     first_name: 'Ada',

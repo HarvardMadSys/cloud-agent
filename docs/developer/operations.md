@@ -1096,8 +1096,8 @@ group bridge.
 
 **Keep the tool relay off the public main API.** The public edge forwards
 `/api/*` to port 8000, where no tool route is mounted, so a leaked MCP credential
-cannot be replayed there. Connection management, OAuth callbacks and approvals
-also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
+cannot be replayed there. Connection management, OAuth callbacks and a
+conversation's server selection also use the `/v1/agent/mcp` prefix and must stay on 8000, so do not block the
 whole prefix at the edge. Point the sandbox MCP tunnel at 8001.
 
 Users add connections through `/v1/agent/mcp`: a remote URL, an imported
@@ -4535,6 +4535,7 @@ recorded in the team's audit log.
   member can still close a terminal they had open, and its shell keeps what it
   already read until then. Rejoining does not revive old conversations, and a repository default
   naming a team environment the member can no longer use is cleared at their
-  next task.
+  next task, or when they create an environment of their own there, which then
+  becomes the default.
 - **Removal.** Removing a team environment clears every member's default that
   names it; conversations already bound keep their fixed configuration.

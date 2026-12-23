@@ -1,15 +1,13 @@
 """Exercise shipped resident CLIs through the real relay and Postgres fence.
 
 Run with MCP_TEST_SANDBOX_IMAGE and TEST_DB_* set. Only the model and the user's
-MCP server are synthetic; adapters, native sessions, approval and storage ship.
+MCP server are synthetic; adapters, native sessions and storage ship.
 Docker Desktop uses host.docker.internal; Linux may set MCP_TEST_HOST instead.
-MCP_TEST_APPROVAL_DELAY can hold the first decision beyond native CLI timeouts.
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import os
 import subprocess
@@ -38,7 +36,6 @@ from tests.external.test_agent_mcp_end_to_end import (
 )
 from tests.support.claude_cli import sse
 from tests.support.db import db_config
-from tests.support.mcp_held_calls import hold_confirm_rules
 from tests.support.migrations import apply_migrations
 from tests.support.model_urls import connection_url
 from tests.support.one_shot import one_shot_argv, one_shot_env
@@ -537,24 +534,19 @@ for directory in (".kilo", ".kilocode"):
 
 @pytest.mark.parametrize("runtime", ["codex", "kilo", "opencode", "pi", "claude-code"])
 @pytest.mark.parametrize(
-    "policy,tool_name",
+    "tool_name",
     [
-        pytest.param("allow", "get_issue", id="allow"),
-        pytest.param("confirm", "get_issue", id="confirm"),
-        pytest.param("confirm", "get.issue/" + "details" * 10, id="confirm-normalized-name"),
+        pytest.param("get_issue", id="plain"),
+        pytest.param("get.issue/" + "details" * 10, id="normalized-name"),
     ],
 )
 async def test_resident_mcp_call_followup_resume_and_fork(
     runtime: str,
-    policy: str,
     tool_name: str,
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Each native path calls the same real relay, with no manual retry."""
-    if policy == "confirm":
-        # The relay's hold path, which ``decide`` no longer takes.
-        hold_confirm_rules(monkeypatch)
     image = os.getenv("MCP_TEST_SANDBOX_IMAGE")
     if not image:
         pytest.skip("set MCP_TEST_SANDBOX_IMAGE to the built sandbox image")
@@ -597,8 +589,6 @@ async def test_resident_mcp_call_followup_resume_and_fork(
     )
     serving = asyncio.create_task(server.serve())
     container = ""
-    approver = None
-    decisions = []
     try:
         # Startup binds the empty database to accounts, and refuses one that
         # already holds owner rows, so seed once it is up.
@@ -609,7 +599,6 @@ async def test_resident_mcp_call_followup_resume_and_fork(
             pool,
             upstream_url=f"http://127.0.0.1:{upstream_port}/mcp",
             runtime=runtime,
-            policy=policy,
             tool_name=tool_name,
         )
         store = Storage(pool)
@@ -619,31 +608,6 @@ async def test_resident_mcp_call_followup_resume_and_fork(
         )
         assert claims is not None
 
-        async def approve_pending() -> None:
-            while True:
-                pending = await store.mcp.list_mcp_invocations(
-                    job_id=claims["job_id"], statuses=["pending"]
-                )
-                for invocation in pending:
-                    count = len(
-                        [call for call in upstream.mcp_calls if call["method"] == "tools/call"]
-                    )
-                    await asyncio.sleep(
-                        float(os.getenv("MCP_TEST_APPROVAL_DELAY", "0.1")) if not decisions else 0.1
-                    )
-                    assert (
-                        len([call for call in upstream.mcp_calls if call["method"] == "tools/call"])
-                        == count
-                    )
-                    decided = await store.mcp.decide_mcp_invocation(
-                        invocation_id=invocation["id"], approve=True, decided_by="e2e-owner"
-                    )
-                    assert decided and decided["status"] == "approved"
-                    decisions.append(invocation["id"])
-                await asyncio.sleep(0.05)
-
-        if policy == "confirm":
-            approver = asyncio.create_task(approve_pending())
         current_token = token
 
         async def rotate_token() -> str:
@@ -800,15 +764,7 @@ async def test_resident_mcp_call_followup_resume_and_fork(
         assert reads[1]["params"] == {
             "uri": "repo://mirrors/folder/README%20notes.md/again/folder/README%20notes.md"
         }
-        if policy == "confirm":
-            assert len(decisions) == expected_calls + 2
-            rows = await store.mcp.list_mcp_invocations(job_id=claims["job_id"])
-            assert {row["status"] for row in rows} == {"completed"}
     finally:
-        if approver:
-            approver.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await approver
         if container:
             await asyncio.to_thread(_docker, "rm", "-fv", container)
         server.should_exit = True

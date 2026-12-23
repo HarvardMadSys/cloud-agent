@@ -1,8 +1,6 @@
-"""Concrete resource reads retain their connection, template and approval scope."""
+"""Concrete resource reads retain their connection and template scope."""
 
 from __future__ import annotations
-
-import asyncio
 
 import pytest
 from fastapi import FastAPI
@@ -16,13 +14,10 @@ from tests.servers.test_mcp_relay_host import (
     _secrets as _secrets,
     _snapshot,
 )
-from tests.support.mcp_held_calls import held_confirm_rules as held_confirm_rules
 
 from cloud_agent.api import mcp_relay
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import runtime as mcp_runtime
-from cloud_agent.mcp.host import arguments_digest, decode_arguments
-from cloud_agent.mcp.registry import invocation_cipher
 
 pytestmark = pytest.mark.asyncio
 _TEMPLATE = "repo://files/{path}"
@@ -128,56 +123,6 @@ async def test_resource_scopes_are_enforced_before_templates_dispatch(client, st
     response = await _read(client, "mcp-resource://7/repo://files/secret")
     assert "error" in response.json()
     assert client[1].opened == []
-
-
-@pytest.mark.usefixtures("held_confirm_rules")
-async def test_approval_describes_and_resumes_only_the_concrete_uri(client, store):
-    store.bindings[0]["resource_rules"][_TEMPLATE] = "confirm"
-    store.wait_action = "pending"
-    uri = "repo://files/a%2Fb"
-    task = asyncio.create_task(_read(client, "mcp-resource://7/" + uri))
-    await asyncio.wait_for(store.invocation_created.wait(), 2)
-    invocation = store.created_invocations[0]
-    assert client[1].read == []
-    assert invocation["capability_kind"] == "resource_template"
-    assert invocation["capability_name"] == _TEMPLATE
-    args = {"uri": uri, "method": "resources/read"}
-    assert invocation["arguments_digest"] == arguments_digest(args)
-    assert decode_arguments(invocation_cipher().decrypt(invocation["arguments_ciphertext"])) == args
-    store.approved = {**invocation, "status": "approved"}
-    response = await asyncio.wait_for(task, 3)
-    assert "result" in response.json()
-    assert client[1].read == [{"uri": uri}]
-    assert store.finished[-1]["status"] == "completed"
-    store.approved = None
-    store.wait_action = "expired"
-    await _read(client, "mcp-resource://7/repo://files/other")
-    assert store.created_invocations[1]["arguments_digest"] != invocation["arguments_digest"]
-    assert len(client[1].read) == 1
-
-
-@pytest.mark.parametrize("change", ["policy", "lease", "deny", "cancel"])
-@pytest.mark.usefixtures("held_confirm_rules")
-async def test_pending_resource_approval_cannot_outlive_authority(client, store, change):
-    store.bindings[0]["resource_rules"][_TEMPLATE] = "confirm"
-    store.wait_action = "pending"
-    task = asyncio.create_task(_read(client, "mcp-resource://7/repo://files/secret"))
-    await asyncio.wait_for(store.invocation_created.wait(), 2)
-    if change == "policy":
-        store.bindings[0]["policy_revision"] += 1
-    elif change == "lease":
-        store.live = False
-    elif change == "deny":
-        store.wait_action = "denied"
-    else:
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
-        assert client[1].read == []
-        return
-    response = await asyncio.wait_for(task, 3)
-    assert "error" in response.json()
-    assert client[1].read == []
 
 
 async def test_indeterminate_denied_template_cannot_fall_through_to_an_allow_rule(
