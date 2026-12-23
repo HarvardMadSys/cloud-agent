@@ -89,6 +89,21 @@ describe('the selected request’s numbers', () => {
     expect(card()).toBeNull();
   });
 
+  it('take Escape before the page does, whose own Escape stops the run', () => {
+    const page = vi.fn();
+    window.addEventListener('keydown', page);
+    render(<Trend />);
+    fireEvent.keyDown(chart(), { key: 'ArrowLeft' });
+    page.mockClear();
+    fireEvent.keyDown(chart(), { key: 'Escape' });
+    expect(card()).toBeNull();
+    expect(page).not.toHaveBeenCalled();
+    // With no card to put away, the key is the page's again.
+    fireEvent.keyDown(chart(), { key: 'Escape' });
+    expect(page).toHaveBeenCalledOnce();
+    window.removeEventListener('keydown', page);
+  });
+
   it('stay after a tap, which leaves nothing resting on the chart, and not after a click', () => {
     render(<Trend />);
     press('mouse');

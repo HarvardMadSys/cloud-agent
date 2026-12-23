@@ -1671,7 +1671,8 @@ one above the other where the page is narrower than `TWO_COLUMNS_PX`.
 
 A category has one color in every card
 ([`palette.ts`](../../apps/frontend/src/components/features/agents/context/dashboard/palette.ts)).
-Pointing at one, in the bar, a legend or a row, dims the others in all of them.
+Pointing at one in the bar, the trend's legend or a row of the browser dims the
+others in the bar, the trend and the browser.
 
 Each card shows at most one short caption. The (i) beside a card's title opens
 its notes: how each number is made and what it does not cover. A click, a tap

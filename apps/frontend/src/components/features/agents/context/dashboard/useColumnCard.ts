@@ -4,6 +4,7 @@
 // once the arrow keys or a finger chose it, since neither rests on the chart.
 
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
+import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 
 export function useColumnCard(
   chart: RefObject<HTMLElement>,
@@ -13,21 +14,16 @@ export function useColumnCard(
   const [hover, setHover] = useState<number | null>(null);
   const [held, setHeld] = useState(false);
   const mouse = useRef(true);
-  // Escape and a press elsewhere put the selected column's card away.
+  // Escape puts the selected column's card away, and does not also stop the run behind it.
+  useTopLayerEscape(held && selected !== null, () => setHeld(false), chart);
+  // So does a press elsewhere.
   useEffect(() => {
     if (!held) return;
     const press = (event: Event) => {
       if (!chart.current?.contains(event.target as Node)) setHeld(false);
     };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setHeld(false);
-    };
     document.addEventListener('pointerdown', press);
-    document.addEventListener('keydown', escape);
-    return () => {
-      document.removeEventListener('pointerdown', press);
-      document.removeEventListener('keydown', escape);
-    };
+    return () => document.removeEventListener('pointerdown', press);
   }, [chart, held]);
   // A range that has moved under the pointer may be shorter than the last one.
   const hovered = hover !== null && hover < columns ? hover : null;

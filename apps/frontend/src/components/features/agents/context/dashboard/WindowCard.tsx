@@ -320,7 +320,8 @@ function keepToOneLine(list: HTMLElement | null) {
   };
   for (const part of parts.reverse()) {
     if (!wraps()) return;
-    part.hidden = true;
+    // Hiding the part in focus would drop the focus to the page.
+    part.hidden = !part.contains(document.activeElement);
   }
 }
 
