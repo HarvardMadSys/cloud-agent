@@ -14,7 +14,10 @@ and only the second one is consumed.
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 
 class GoalWakeupRepository(Protocol):
@@ -46,8 +49,10 @@ class GoalWakeupRepository(Protocol):
         *,
         thread_id: str | None = None,
         max_queued_turns_per_user: int = 0,
+        limit: int = 8,
+        unchanged_since: datetime | None = None,
     ) -> list[dict[str, Any]]:
-        """Lease up to eight due wakeups, oldest first, and return them.
+        """Lease up to ``limit`` due wakeups, oldest first, and return them.
 
         ``thread_id`` takes only that conversation's, which is what a finished
         turn drains; ``None`` takes the deployment's, which is the reaper's
@@ -62,6 +67,10 @@ class GoalWakeupRepository(Protocol):
         and none of an owner's at the limit. The rest wait where they are, so
         they never take the place of another owner's. Those taken are the
         longest due, one put back by a backoff counting from its retry time.
+
+        ``unchanged_since`` leaves out what was armed or put back after it. A pass
+        that claims one at a time gives its first claim's ``updated_at``, so it
+        takes only what was already due when it began.
         """
         ...
 

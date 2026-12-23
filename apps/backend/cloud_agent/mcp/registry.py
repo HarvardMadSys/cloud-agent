@@ -337,8 +337,12 @@ async def resolve_for_thread(
     *,
     thread_id: str,
     cipher: CredentialCipher | None = None,
+    load_snapshot: bool = True,
 ) -> list[tuple[ResolvedConnection, ThreadBinding]]:
-    """Every connection one conversation is bound to, with its state, in the bindings' order."""
+    """Every connection one conversation is bound to, with its state, in the bindings' order.
+
+    ``load_snapshot`` reads what each server offers; without it ``snapshot`` is ``None``.
+    """
     binding_rows = await store.list_mcp_bindings(thread_id=thread_id)
     resolved: list[tuple[ResolvedConnection, ThreadBinding]] = []
     for binding_row in binding_rows:
@@ -349,7 +353,9 @@ async def resolve_for_thread(
             continue
         resolved.append(
             (
-                await resolve_connection(store, row=connection_row, cipher=cipher),
+                await resolve_connection(
+                    store, row=connection_row, cipher=cipher, load_snapshot=load_snapshot
+                ),
                 binding_from_row(binding_row),
             )
         )

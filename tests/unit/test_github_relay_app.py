@@ -217,3 +217,24 @@ async def test_the_relay_holds_every_running_turn_s_clone_open_at_once(monkeypat
         # Of the 150 whose requests ended it keeps twenty: keeping all of them
         # made the next 150 take seconds to dispatch (``_UPSTREAM_LIMITS``).
         assert await github.open_connections(at_most=20) == 20
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("proxied", [False, True])
+async def test_a_request_reuses_its_connection_beside_many_held_clones(monkeypatch, proxied):
+    """More answers streaming than idle connections kept: each request dialled again.
+
+    A proxy the environment names has a pool of its own.
+    """
+    for name in ("http_proxy", "https_proxy", "all_proxy", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.upper(), raising=False)
+    async with HeldUpstream() as upstream:
+        address = f"127.0.0.1:{upstream.port}"
+        if proxied:
+            monkeypatch.setenv("http_proxy", f"http://{address}")
+            monkeypatch.setenv("no_proxy", "exempt.test")
+        host = "github.test" if proxied else address
+        async with github_relay.relay_client() as client:
+            url = f"http://{host}/owner/repo.git/git-upload-pack"
+            assert await upstream.dialled_while_holding(client, url, held=25, calls=10) == 1

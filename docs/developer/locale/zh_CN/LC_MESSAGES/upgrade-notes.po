@@ -388,6 +388,23 @@ msgstr ""
 "方式构建：期间轮次照常写入，构建会等待已在运行的事务结束。如果构建中断，重新应用该修订即可，它会删除无效的索引并重新构建。被替换的控制平面可以在这个修订上继续服务，降级会删除该索引。"
 
 #: ../developer/upgrade-notes.md:199
+msgid "Erasing an account checks its foreign keys through indexes"
+msgstr "清除账号时通过索引检查外键"
+
+#: ../developer/upgrade-notes.md:201
+msgid ""
+"`0172_foreign_key_indexes` adds four indexes, which erasing an account "
+"with many turns needs to finish in seconds, and drops thirteen that no "
+"query needs. It changes no row. Every index is built and dropped "
+"`CONCURRENTLY`: writes go on, and each step waits for the transactions "
+"already running to finish. When it is interrupted, apply the revision "
+"again, which drops an invalid index and builds it anew. The control plane"
+" being replaced serves on this revision. The downgrade refuses nothing: "
+"it builds the thirteen again and drops the four."
+msgstr ""
+"`0172_foreign_key_indexes` 新增四个索引，清除一个有很多轮次的账号需要它们才能在几秒内完成；同时删除十三个没有查询需要的索引。它不修改任何行。每个索引都以 `CONCURRENTLY` 方式构建和删除：期间照常写入，每一步会等待已在运行的事务结束。如果中断，重新应用该修订即可，它会删除无效的索引并重新构建。被替换的控制平面可以在这个修订上继续服务。降级不会拒绝任何情况：它会重新构建那十三个索引，并删除这四个。"
+
+#: ../developer/upgrade-notes.md:199
 msgid "Imported notes wait for their owner's approval"
 msgstr "导入的笔记等待所有者批准"
 

@@ -6,6 +6,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 from tests.support.process_state import forget_profiling
+from tests.support.supervisor_stand_ins import sample_and_checkpoint
 from tests.unit.test_shared_session_supervisor import (
     SharedChatSessionSupervisor,
     SharedMemberManifest,
@@ -181,7 +182,7 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
     group = supervisor.state.members["athr_source"]
     group.spec = replace(group.spec, cpu_limit="4")
     assert supervisor.take_reported_checkpoint("athr_source", turn) is None
-    supervisor.sample_open_windows()
+    sample_and_checkpoint(supervisor)
     pending = supervisor.take_reported_checkpoint("athr_source", turn)
     assert pending is not None and pending["state"] == "collecting"
     assert pending["cpu"]["capacity_cores"] == 0.5
@@ -189,7 +190,7 @@ def test_the_final_report_sequence_stays_above_every_checkpoint():
     assert supervisor.take_reported_checkpoint("athr_source", turn) is None
     sequences = [pending["report_seq"]]
     for _ in range(2):
-        supervisor.sample_open_windows()
+        sample_and_checkpoint(supervisor)
         checkpoint = supervisor.take_reported_checkpoint("athr_source", turn)
         if checkpoint is not None:
             sequences.append(checkpoint["report_seq"])

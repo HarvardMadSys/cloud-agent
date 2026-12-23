@@ -41,6 +41,10 @@ _SHARED_TURN_INTERRUPT_DRAIN_S = 180.0
 #: within a second, during an API retry's backoff too.
 _SHARED_TURN_INTERRUPT_RETRY_S = 5.0
 
+#: The relay waits while a running turn's checkpoint is posted: a slow control plane costs that
+#: checkpoint, not the turn's output.
+_CHECKPOINT_TIMEOUT_S = 2.0
+
 logger = get_logger("cloud_agent_host.runner")
 
 
@@ -246,7 +250,7 @@ class _TurnRelay:
             checkpoint = _reportable_turn_resources(frame.get("turn_resources"))
             if checkpoint is not None:
                 with contextlib.suppress(Exception):
-                    self._control.report_turn_resources(checkpoint)
+                    self._control.report_turn_resources(checkpoint, timeout=_CHECKPOINT_TIMEOUT_S)
             return None
         if kind == "result":
             self._result_frame = frame

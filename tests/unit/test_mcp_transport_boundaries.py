@@ -301,7 +301,6 @@ async def test_approved_dispatch_records_unknown_outcome_after_a_malformed_reply
             request_id="request",
             identity={"attempt_id": 1, "lease_generation": 1},
             store=store,
-            authorization=None,
             stateless=True,
         )
     assert "error" in reply

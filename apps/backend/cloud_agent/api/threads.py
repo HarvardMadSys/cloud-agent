@@ -26,7 +26,6 @@ from cloud_agent.api._job_views import (
 )
 from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
-    _owned_job,
     _require_owned_job,
     owner_stream_closes_at,
     owner_stream_guard,
@@ -362,7 +361,7 @@ async def stream_agent_job_events(
     streams.
     """
     job_store = require_store(store)
-    await _owned_job(job_store.conversation_queries, job_id, user)
+    await _require_owned_job(job_store.conversation_queries, job_id, user)
     slot = STREAM_SLOTS.acquire(str(user["user_id"]))
 
     cursor = after
