@@ -17,10 +17,10 @@ if TYPE_CHECKING:
 async def read_view(pool: asyncpg.Pool) -> AsyncIterator[asyncpg.Connection]:
     """One read-only, repeatable-read view whose statements run five seconds at most.
 
-    Its statements bind every filter an administrator may set as ``$n IS NULL OR column = $n``.
-    The plan PostgreSQL caches for any values estimates one row for that, and reads a whole
-    window to sort it; planned for the values bound, the same statement follows an index and
-    stops at its limit.
+    Most of its statements bind each filter an administrator may set as
+    ``$n IS NULL OR column = $n``. The plan PostgreSQL caches for any values estimates one row
+    for that, and reads a whole window to sort it; planned for the values bound, the same
+    statement follows an index and stops at its limit.
     """
     async with (
         pool.acquire() as conn,

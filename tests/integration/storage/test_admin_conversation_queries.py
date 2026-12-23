@@ -1,5 +1,6 @@
 """Real Postgres checks for distinct conversations and complete turn history."""
 
+from contextlib import asynccontextmanager
 from datetime import timedelta
 
 import pytest
@@ -67,17 +68,32 @@ async def details(store, thread_id, filters=RunFilters(), cursor=None, limit=50)
     )
 
 
+class _HeldConnection:
+    """A pool of one connection, which is not reset when it is given back."""
+
+    def __init__(self, conn):
+        self.conn = conn
+
+    @asynccontextmanager
+    async def acquire(self):
+        yield self.conn
+
+
 async def test_a_read_view_plans_for_the_values_bound_and_leaves_nothing_behind(ledger_db):
+    async def settings(conn):
+        names = ("plan_cache_mode", "statement_timeout", "transaction_read_only")
+        return [await conn.fetchval(f"SHOW {name}") for name in names]
+
     async with ledger_db.acquire() as conn:
-        before = await conn.fetchval("SHOW plan_cache_mode")
-        assert before != "force_custom_plan"
-    async with read_view(ledger_db) as conn:
-        assert await conn.fetchval("SHOW plan_cache_mode") == "force_custom_plan"
-        assert await conn.fetchval("SHOW statement_timeout") == "5s"
-        assert await conn.fetchval("SHOW transaction_read_only") == "on"
-    async with ledger_db.acquire() as conn:
-        assert await conn.fetchval("SHOW plan_cache_mode") == before
-        assert await conn.fetchval("SHOW statement_timeout") == "0"
+        before = await settings(conn)
+        async with read_view(_HeldConnection(conn)) as view:
+            assert await settings(view) == ["force_custom_plan", "5s", "on"]
+        # A pool resets what a session set, so this is read before the connection goes back.
+        assert await settings(conn) == before
+        with pytest.raises(RuntimeError):
+            async with read_view(_HeldConnection(conn)):
+                raise RuntimeError("the reader failed")
+        assert await settings(conn) == before
 
 
 async def test_multiple_turns_form_one_conversation_with_global_state_and_safe_title(
