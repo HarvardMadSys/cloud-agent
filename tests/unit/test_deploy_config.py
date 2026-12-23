@@ -1320,7 +1320,7 @@ def test_opencode_starts_where_it_cannot_set_the_audit(tmp_path):
 
 
 def test_opencode_leaves_an_npmrc_of_another_account_alone(tmp_path, monkeypatch):
-    loader = SourceFileLoader("opencode_freeinference", str(_OPENCODE_WRAPPER))
+    loader = SourceFileLoader("opencode_wrapper", str(_OPENCODE_WRAPPER))
     wrapper = ModuleType(loader.name)
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
     loader.exec_module(wrapper)
