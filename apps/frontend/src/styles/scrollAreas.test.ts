@@ -6,9 +6,15 @@ import { read, sources } from './colorTestSupport';
  * springs back and keeps its scroll to itself in the same way.
  */
 
-/** Scrolls up and down, but is neither a box of limited height inside a page nor sideways only. */
-const BY_HAND = /\boverflow-(?:y-)?(?:auto|scroll)\b(?!.*\bmax-h-)/;
-const LIMITED = /\bmax-h-.*\boverflow-(?:y-)?auto\b/;
+/** Scrolls up and down. */
+const SCROLLS = /\boverflow-(?:y-)?(?:auto|scroll)\b/;
+/** A box of limited height inside a page. `max-h-full` and `max-h-none` are no limit. */
+const LIMITED = /\bmax-h-(?!full\b|none\b)/;
+const UNLIMITED = /\bmax-h-(?:full|none)\b/;
+const COMMENT = /^\s*(?:\/\/|\/?\*|\{\/\*)/;
+
+const byHand = (line: string) =>
+  SCROLLS.test(line) && !COMMENT.test(line) && (!LIMITED.test(line) || UNLIMITED.test(line));
 
 const ALLOWED: Record<string, string> = {
   'app/(agents)/OpeningShell.tsx': 'the outline of the page',
@@ -32,8 +38,20 @@ describe('what scrolls on its own', () => {
   it('has the shared classes', () => {
     const found = sources()
       .filter((name) => !ADMIN_PAGE.test(name))
-      .filter((name) => lines(name).some((line) => BY_HAND.test(line) && !LIMITED.test(line)));
+      .filter((name) => lines(name).some(byHand));
     expect(found.sort()).toEqual(Object.keys(ALLOWED).sort());
+  });
+
+  it.each([
+    ['<div className="min-h-0 flex-1 overflow-y-auto">', true],
+    ['<div className="max-h-full overflow-y-auto">', true],
+    ['<div className="max-h-80 overflow-auto lg:max-h-none">', true],
+    ['<div className="max-h-80 overflow-y-auto">', false],
+    ['<div className="overflow-y-auto max-h-[12rem]">', false],
+    ['<div className="overflow-x-auto">', false],
+    [' * `overflow-y-auto` in a comment', false],
+  ])('knows one by its line: %s', (line, expected) => {
+    expect(byHand(line)).toBe(expected);
   });
 
   it('is never kept from stretching past its ends', () => {
