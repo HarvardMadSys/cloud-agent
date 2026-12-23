@@ -24,6 +24,7 @@ from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.service import host_capabilities, host_service, local_settings, turn_launch
 from cloud_agent_host.service.host_runtime import LAUNCH_STARTED, LaunchResult, encode_turn
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, turn_child
+from cloud_agent_host.turn.run_failure import SANDBOX_NOT_PREPARED
 from cloud_agent_shared import shared_protocol
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
@@ -474,7 +475,7 @@ def test_an_initial_receipt_that_is_neither_stored_nor_pending_stops_the_turn(mo
     )
 
     assert run.result != 0
-    assert "invalid initial archive receipt" in str(run.failure)
+    assert run.failure == SANDBOX_NOT_PREPARED
     run.supervisor.ensure_shared_resident.assert_not_called()
     assert _initial_archive_events(run) == []
 

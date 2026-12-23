@@ -51,6 +51,11 @@ class UsageQueryUnavailable(Exception):
     """The selection could not be read within its bounds."""
 
 
+#: Owners' sums, then a batch of runs left out of them and those runs' attempt rows; see
+#: :meth:`AdminUsageQueries.owner_sums`.
+OwnerSumsPart = tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]
+
+
 class AdminConversationQueries(Protocol):
     """Conversations whose turns match a run cohort, and one conversation's turns."""
 
@@ -315,16 +320,13 @@ class AdminUsageQueries(Protocol):
         *,
         since: datetime,
         until: datetime,
-        user_id: str | None,
+        user_id: str,
         thread_ids: list[str] | None,
         max_runs: int,
         max_attempts: int,
         deadline: float,
     ) -> AsyncIterator[tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
-        """Yield one owner's selection, or every owner's, as consecutive bounded batches.
-
-        ``user_id`` ``None`` selects every owner's runs, as :meth:`selection`
-        does without a user filter.
+        """Yield one owner's selection as consecutive bounded batches.
 
         Every batch is read in the same read-only repeatable-read transaction,
         so the batches together describe one instant exactly as a single
@@ -337,6 +339,30 @@ class AdminUsageQueries(Protocol):
         Yields:
             Each batch's cohort rows and their attempt rows, shaped as
             :meth:`selection` returns them.
+
+        Raises:
+            UsageQueryTooLarge: If even the smallest batch exceeds a budget.
+            UsageQueryUnavailable: If a statement fails, times out, or the
+                whole read passes ``deadline`` (a ``time.monotonic`` instant).
+        """
+        ...
+
+    def owner_sums(
+        self,
+        *,
+        since: datetime,
+        until: datetime,
+        max_runs: int,
+        max_attempts: int,
+        deadline: float,
+    ) -> AsyncIterator[OwnerSumsPart]:
+        """Yield every owner's runs created in ``[since, until)``, summed where they can be.
+
+        The first part holds one row per owner, summed by the database: ``user_id`` (``None``
+        when empty) and the fields of ``AdminUsageAggregate``. A run is in it only when every
+        attempt's stored usage covers its newest event. The runs that are not come after it as
+        batches shaped and bounded as :meth:`batched_selection` yields them, with no owner
+        rows. Every part is read in one view, no run is in two, and an owner may be in both.
 
         Raises:
             UsageQueryTooLarge: If even the smallest batch exceeds a budget.

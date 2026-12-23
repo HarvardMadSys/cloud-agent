@@ -98,7 +98,7 @@ describe('copying a message', () => {
 describe('an automatic round', () => {
   it('is a system marker, not a message somebody sent, and says nothing when it reliably made no report', () => {
     round({ round: 3, reportParse: 'absent' });
-    expect(screen.getByText('Round 3 · automatic')).toBeInTheDocument();
+    expect(screen.getByText('Goal round 3 · automatic')).toBeInTheDocument();
     // Nobody typed the generated body, so it gets no user bubble and none of a bubble's actions.
     expect(screen.getByText(ROUND.content).closest('details')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy message' })).not.toBeInTheDocument();
@@ -115,7 +115,22 @@ describe('an automatic round', () => {
       reportDetail: 'which environment should this deploy to?',
     });
     expect(screen.getByText('needs input')).toBeInTheDocument();
-    expect(screen.getByText('which environment should this deploy to?')).toBeInTheDocument();
+    // On the note's line, which cuts it, and whole inside.
+    const [line, whole] = screen.getAllByText('which environment should this deploy to?');
+    expect(line.closest('summary')).not.toBeNull();
+    expect(whole.closest('summary')).toBeNull();
+  });
+
+  it('opens to the evidence of its report, which its reply is shown without', () => {
+    round({ round: 3, reportParse: 'valid', evidence: ['cat hello.txt: hello'] });
+    expect(screen.getByText('cat hello.txt: hello').closest('details')).not.toBeNull();
+    expect(screen.getByText('What the agent reported')).toBeInTheDocument();
+  });
+
+  it('leaves a message its owner sent into it a message', () => {
+    render(<ThreadTurn message={{ ...ROUND, midTurn: true }} goalTurn={{ round: 3 }} />);
+    expect(screen.queryByText(/Goal round/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
   });
 
   it.each(['invalid'] as const)(

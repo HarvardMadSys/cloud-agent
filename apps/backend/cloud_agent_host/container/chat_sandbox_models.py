@@ -158,10 +158,17 @@ IMAGE_REPLACED_BEFORE_CREATE = (
 
 
 class SandboxImageReplaced(SandboxError):
-    """The group's pinned local image is gone, so its container cannot be created."""
+    """The group's pinned local image is gone, so its container cannot be created.
+
+    The message is written for the chat's owner.
+    """
 
     def __init__(self) -> None:
         super().__init__(IMAGE_REPLACED_BEFORE_CREATE)
+
+
+class RuntimeNotDownloaded(SandboxError):
+    """This host holds no copy of the chat's agent version; the message is for its owner."""
 
 
 class SandboxRestoreFailed(SandboxError):

@@ -141,10 +141,14 @@ export function snapshotStatus(
   return { key: 'environment.snapshot.building', tone: 'info' };
 }
 
-/** A step satisfied without running: installed from a snapshot, or before a restore. */
+/**
+ * A step that ended well without running: its script is empty, or the installation came from a
+ * snapshot or was there before a restore. The host gives a reason only for an installation it kept.
+ */
 function satisfiedLabel(step: EnvironmentStep): TranslationKey | null {
-  if (step.state !== 'succeeded' || step.ran !== false || step.phase !== 'setup') return null;
-  return step.snapshot_id ? 'environment.fromSnapshot' : 'environment.keptAfterRestore';
+  if (step.state !== 'succeeded' || step.ran !== false) return null;
+  if (step.snapshot_id) return 'environment.fromSnapshot';
+  return step.detail ? 'environment.keptAfterRestore' : 'environment.nothingToRun';
 }
 
 /** Install, start and verify steps, with a failed step's output already open. */

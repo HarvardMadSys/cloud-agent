@@ -93,6 +93,9 @@ MAX_WORKSPACE_COMMANDS_PER_WORKSPACE = 4
 MAX_ENVIRONMENT_PREPARATIONS = 64
 #: Requested group stops at once. The host has one capture slot for the final archives they store.
 MAX_REQUESTED_STOPS = 8
+#: How long an ending sandbox manager waits for open requests before it cuts them. A terminal's
+#: stream has no end of its own, and the running sandboxes are stopped only after this wait.
+OPEN_REQUESTS_TIMEOUT_S = 5
 
 
 def _local_value(definition: HostSetting, raw: str) -> float | None:
@@ -268,6 +271,9 @@ async def _shut_down(
             # cause chain visible again.
             cleanup_failures.append((name, error_type))
 
+    if context.archive_controller is not None:
+        # The next manager takes them from their records; until then only their chats wait.
+        cleanup("checkpoints_left", context.archive_controller.leave_checkpoints)
     # A canceled request still owns its executor call: drain every admitted mutation first.
     await context.endpoint_calls.seal_and_wait()
     cleanup("command_pool", lambda: context.command_pool.shutdown(wait=False))
@@ -283,6 +289,8 @@ async def _shut_down(
     if context.supervisor_start.ready:
         supervisor = context.supervisor
         if context.archive_controller is not None:
+            # Before any upload: the time this process has can end during one.
+            cleanup("shared_sandbox_stop_running", supervisor.stop_running_for_shutdown)
             cleanup("shared_supervisor_quiesce", supervisor.quiesce)
             cleanup(
                 "shared_sandbox_stop_all",
@@ -414,7 +422,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--port", type=int, default=8092)
     args = parser.parse_args(argv)
     app = create_app()
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info", proxy_headers=False)
+    uvicorn.run(
+        app,
+        host=args.host,
+        port=args.port,
+        log_level="info",
+        proxy_headers=False,
+        timeout_graceful_shutdown=OPEN_REQUESTS_TIMEOUT_S,
+    )
     return 0
 
 

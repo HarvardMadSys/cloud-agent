@@ -12,9 +12,13 @@ from typing import TYPE_CHECKING, Annotated, Any
 from fastapi import Depends, Header, HTTPException, Request
 
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedChatLost
-from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
+from cloud_agent_host.container.chat_sandbox_models import (
+    RuntimeNotDownloaded,
+    SandboxImageReplaced,
+    SandboxRestoreFailed,
+)
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.driver_errors import DriverError
+from cloud_agent_host.driver_errors import AgentChoiceRefused, DriverError
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.operation_call import SandboxManagerCall
@@ -23,6 +27,7 @@ from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
+    OWNER_READABLE_HEADER,
     SessionBusy,
     SessionLeaseLost,
     conflict_kind,
@@ -61,10 +66,14 @@ _OWNER_READABLE = (
     EnvironmentScriptFailed,
     RetainedChatLost,
     RetainedWorkspaceError,
+    RuntimeNotDownloaded,
+    SandboxImageReplaced,
     SessionBusy,
     SessionLeaseLost,
     SubscriptionSignInRequired,
 )
+#: A run also records why the agent refused what the owner chose for it.
+_RUN_READABLE = (*_OWNER_READABLE, AgentChoiceRefused)
 #: The most of a hidden failure's text one log record holds.
 _LOGGED_REASON_CHARS = 2000
 
@@ -99,8 +108,23 @@ StartSeq = Annotated[int | None, Depends(_start_fence)]
 ProfilingContext = Annotated[str | None, Depends(_profiling_context)]
 
 
+def owner_readable(exc: Exception) -> bool:
+    """Whether the owner of a failed run may read a failure's whole message."""
+    return isinstance(exc, _RUN_READABLE)
+
+
 def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPException:
-    """The status a supervisor failure answers with, and its detail."""
+    """The status a supervisor failure answers with, its detail, and whether an owner may read it.
+
+    A turn's runner records only a detail the answer marks as written for the owner.
+    """
+    answer = _translated(exc, safe_detail)
+    if safe_detail is None and owner_readable(exc):
+        answer.headers = {**(answer.headers or {}), OWNER_READABLE_HEADER: "1"}
+    return answer
+
+
+def _translated(exc: Exception, safe_detail: str | None) -> HTTPException:
     detail = str(exc) if safe_detail is None else safe_detail
     brief = str(exc)[:300] if safe_detail is None else safe_detail
     if isinstance(exc, SandboxRestoreFailed):

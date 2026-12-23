@@ -45,6 +45,7 @@ from cloud_agent_shared.git.temporary_workspace import (
     TEMPORARY_WORKSPACE_IGNORES,
     temporary_workspace_commit_env,
 )
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     import threading
@@ -100,6 +101,17 @@ SANDBOX_GIT_ENV = {
 
 class WorktreeError(Exception):
     """Raised when the job's repository could not be materialized."""
+
+
+class CheckoutTooLarge(WorktreeError):
+    """The repository is over this host's import limit; the message is written for the owner."""
+
+
+class RepositoryNotFetched(WorktreeError):
+    """The repository could not be fetched; the message is written for the owner.
+
+    What Git said can name this deployment's own Git server, so it is only the ``__cause__``.
+    """
 
 
 class SandboxGitError(WorktreeError):
@@ -182,9 +194,38 @@ def _run_git(
     )
 
 
+#: What a failed fetch's output holds, in lower case, and what it tells the owner.
+_FETCH_FAILURES = (
+    (
+        ("not our ref", "couldn't find remote ref", "unadvertised object"),
+        "the repository does not have this commit",
+    ),
+    (
+        (
+            "repository not found",
+            "' not found",
+            "could not read username",
+            "authentication failed",
+            "does not appear to be a git repository",
+            "returned error: 403",
+        ),
+        "the repository does not exist, or this chat may not read it",
+    ),
+)
+
+
+def _fetch_failure_reason(said: str) -> str | None:
+    """Why Git could not fetch, in fixed words; ``None`` when the owner can do nothing about it."""
+    lowered = said.lower()
+    for marks, reason in _FETCH_FAILURES:
+        if any(mark in lowered for mark in marks):
+            return reason
+    return None
+
+
 def _refuse_a_large_checkout(workdir: str, max_bytes: int) -> None:
     if _checkout_bytes(workdir) > max_bytes:
-        raise WorktreeError(
+        raise CheckoutTooLarge(
             f"source checkout exceeds this host's {max_bytes / (1 << 20):g} MiB retained "
             "import size limit; the clone was stopped before it finished"
         )
@@ -285,6 +326,15 @@ def _basic_credential(clone_token: str) -> str:
     return base64.b64encode(f"x-access-token:{clone_token}".encode()).decode()
 
 
+def _without_clone_credential(said: str, clone_token: str | None) -> str:
+    """Git's output with the credential masked: a turn's own redactor does not hold it."""
+    if not clone_token:
+        return said
+    return SecretRedactor(
+        {"clone_token": clone_token, "clone_credential": _basic_credential(clone_token)}
+    ).text(said)
+
+
 def _assert_no_credential_on_disk(
     workdir: str, clone_token: str | None, *, stop: threading.Event | None = None
 ) -> None:
@@ -362,10 +412,12 @@ def prepare_worktree(
         max_bytes=max_bytes,
     )
     if fetch.returncode != 0:
-        detail = (fetch.stderr or fetch.stdout).strip().splitlines()
-        raise WorktreeError(
-            f"could not fetch {repo}@{ref}: {detail[-1] if detail else 'no output'}"
-        )
+        said = (fetch.stderr or fetch.stdout).strip()
+        reason = _fetch_failure_reason(said)
+        failed = f"could not fetch {repo}@{ref}"
+        raise RepositoryNotFetched(
+            failed if reason is None else f"{failed}: {reason}"
+        ) from WorktreeError(_without_clone_credential(said, clone_token) or "no output")
 
     checkout = _run_git(
         ["checkout", "--quiet", "--detach", "FETCH_HEAD"],

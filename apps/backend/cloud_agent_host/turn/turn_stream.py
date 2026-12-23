@@ -19,6 +19,7 @@ from cloud_agent_host.sandbox_manager_client import (
     SandboxManagerClient,
     SandboxManagerError,
 )
+from cloud_agent_host.turn.run_failure import SANDBOX_FAILED, log_hidden_text
 from cloud_agent_shared import operation_profiling
 
 if TYPE_CHECKING:
@@ -259,8 +260,17 @@ class _TurnRelay:
         if kind == "error":
             self._result_frame = frame
             detail = str(frame.get("detail") or "shared turn failed")
-            self._tail.append(self._control.redactor.tail(detail, 2000))
-            self._sandbox_error = detail
+            if frame.get("owner_readable") is True:
+                self._sandbox_error = f"sandbox failed: {self._control.redactor.head(detail, 900)}"
+            else:
+                self._sandbox_error = SANDBOX_FAILED
+                log_hidden_text(
+                    detail,
+                    error_type="turn_error",
+                    stage="turn_stream",
+                    job_id=self._control.job_id,
+                    redactor=self._control.redactor,
+                )
             return self._outcome(self._forced_exit_code or 1)
         if kind == "client_error":
             # The result may have crossed the wire before the transport failed.
@@ -326,7 +336,7 @@ class _TurnRelay:
             prefix = "" if error.startswith(SERVER_FAILED_PREFIX) else "agent reported an error: "
             reported = f"{prefix}{error}"
         elif self._sandbox_error:
-            reported = f"sandbox failed: {self._control.redactor.head(self._sandbox_error, 900)}"
+            reported = self._sandbox_error
         else:
             reported = None
         return _TurnOutcome(

@@ -257,7 +257,7 @@ describe('independent account forms', () => {
     fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }).closest('form')!);
     expect(
       await screen.findByText(
-        'Enter the 6-digit code from the verification email here, or open its link.',
+        'Open the link in the verification email or, if it shows a 6-digit code, enter the code here.',
       ),
     ).toBeInTheDocument();
     fill('Code from the email', '123456');

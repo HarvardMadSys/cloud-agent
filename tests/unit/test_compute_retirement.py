@@ -135,7 +135,7 @@ def alerts(monkeypatch) -> list[tuple[str, str]]:
     async def deliver(event, details):
         sent.append((event, details["reason"]))
 
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
     return sent
 
 
@@ -237,7 +237,7 @@ async def test_a_release_alerts_from_the_ninth_incomplete_list_until_somebody_wa
     h.operation["result"]["incomplete_reads"] = before
     h.provider.inspect.return_value = _UNLISTED
     deliver = AsyncMock(side_effect=[asyncio.CancelledError(), None])
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
 
     with pytest.raises(asyncio.CancelledError):
         await h.reconciler.execute(h.operation)

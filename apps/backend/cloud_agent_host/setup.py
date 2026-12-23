@@ -29,6 +29,16 @@ SCRIPT_OUTPUT_WAIT_S = 1.0
 REST_OUTPUT_S = 5.0
 
 
+#: What the Docker CLI writes when an exec fails, rather than the script in it. It shares the
+#: script's stderr.
+_EXEC_FAILURES = (
+    "Error response from daemon: ",
+    "OCI runtime exec failed: ",
+    "Cannot connect to the Docker daemon",
+    "error during connect: ",
+)
+
+
 @dataclass(frozen=True)
 class SetupResult:
     """What the retained-container setup phase did."""
@@ -41,6 +51,14 @@ class SetupResult:
     #: failed or its time ran out. None when only its exec failed: what Docker or the helper
     #: said of that is in ``detail`` and names the host's own parts.
     script_output: str | None = None
+
+    def quotes_docker(self) -> bool:
+        """Whether a failed script's ``detail`` ends with Docker's own words.
+
+        Docker writes them last; earlier in the output they are the script's own.
+        """
+        last = self.detail.rstrip().rpartition("\n")[2]
+        return self.exit_code != 0 and any(said in last for said in _EXEC_FAILURES)
 
 
 def _spawn(

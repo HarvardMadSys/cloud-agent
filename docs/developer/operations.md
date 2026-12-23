@@ -81,11 +81,11 @@ card links to the page where an administrator acts on it:
 the failed-turn count and the sensitive actions in one read. The servers come
 from the Servers routes. `GET /admin/agent/overview/top-users` returns the top
 token users with the week it counted, which ends when it is read. It gives the
-Usage page's numbers for that week, but sums them in bounded batches, as an
-owner's own usage is summed, so a week with more turns than one Usage read
-takes is counted rather than refused. Each card loads on its own, so a card
-whose read fails shows the error and **Retry** while the others still show
-their numbers.
+Usage page's numbers for that week, but the database sums them. Only turns whose
+stored token counts are missing or out of date are read themselves, in bounded
+batches, so a week with more turns than one Usage read takes is counted rather
+than refused. Each card loads on its own, so a card whose read fails shows the
+error and **Retry** while the others still show their numbers.
 
 ### The security checklist
 
@@ -2265,6 +2265,29 @@ Sandbox Manager that exited, a `docker stop` behind its back) has no final
 archive. It records a `skipped` final marker (`sandbox_final_archive_skipped`)
 and the chat continues through the ordinary native-resume checks.
 
+**The end of a Sandbox Manager.** A Sandbox Manager that is told to end, as in a
+deploy, works in this order:
+
+1. It cuts the requests that are still open after 5 seconds, such as an open
+   terminal or a running turn. The step that such a request is in is finished, and
+   its later steps are not begun, so a fork or the opening of a terminal can end
+   between two of its steps.
+2. It stops the running sandboxes, up to eight at once, and tries once more those
+   that Docker refused to stop. It uploads no archive of these sandboxes yet; the
+   upload of archives queued earlier goes on meanwhile.
+3. It finishes the archives queued earlier, tries again to stop a sandbox that
+   still runs, and then stores the final archives of its own stops. The deploy
+   script gives it the time that takes.
+4. It leaves the checkpoints that it has not begun to the next Sandbox Manager
+   (`sandbox_checkpoint_left`), which takes them in the background.
+
+When a Sandbox Manager is killed during step 3, as by the shorter window of a
+direct Compose operation, nothing of the sandboxes it had stopped is lost: the
+next one finishes their archives and checkpoints. A sandbox that it had not begun
+to stop gets no clean stop. That can happen when a step that is still being
+finished, such as a deletion's backup or the preparation of an environment, takes
+longer than the window.
+
 **Workspaces too large to archive.** The maximum archive size counts compressed
 bytes. Docker hands the workspace over uncompressed, so a host also limits those
 bytes, to four times the maximum archive size (8 GiB at the default of 2 GiB). A
@@ -2411,14 +2434,18 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
-- A Sandbox Manager that is killed during a clean stop leaves a record of the
-  checkpoint. The next one takes it (`sandbox_checkpoint_resumed`), unless the
-  container has started again, and gives up after two more managers were killed
-  during it. One killed in the instant before it writes the record leaves a stop
-  whose checkpoint covers nothing.
-- It takes such checkpoints in the background, one at a time. Each sandbox's chats
-  wait for its own and for those ahead of it, other background recoveries queue
-  behind them, and a final archive can wait for the one being taken.
+- A Sandbox Manager that ends or is killed before it has taken the checkpoint of a
+  clean stop leaves a record of it. The next one takes it
+  (`sandbox_checkpoint_resumed`), unless the container has started again, and
+  gives up after two more managers were killed during it. One killed in the
+  instant before it writes the record leaves a stop whose checkpoint covers
+  nothing.
+- It takes such checkpoints in the background, one at a time, together with the
+  final archives that a killed Sandbox Manager left of stopped sandboxes. Each
+  sandbox's chats wait for its own and for those ahead of it: a new turn goes back
+  to the queue after 30 seconds, and a stop, an archive or a deletion of the
+  sandbox is refused as in progress. Other background recoveries queue behind
+  them, and a final archive can wait for the one being taken.
 - At its start a Sandbox Manager removes the checkpoint images of its deployment
   that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
   finishes for a killed manager after that is removed at the start after.
@@ -4485,9 +4512,18 @@ or runs out of time, the run's recorded reason is
 script's output, as plain text with known Secrets masked. A script out of time
 has exit code 124. Chat and the run's details in the Trajectory show it; admin
 pages show only that the script failed, and its exit code. Any other failure of
-a preparation, such as one of Docker's, records only
-`sandbox manager failed unexpectedly` with the error's type and the route. Its
-message stays in the sandbox manager's log.
+a preparation, such as one of Docker's, is recorded as the next paragraph says.
+
+When a sandbox or the start of its agent fails for another reason, the error's
+text may quote Docker, the host or the agent's CLI, so the run does not record
+it. Before the agent has the message, such a failure is recorded as
+`sandbox could not be prepared for this message` or
+`agent could not be started for this message`. Later ones are recorded as
+`sandbox failed: the response could not be finished` or
+`shared live chat failed unexpectedly`. Admin pages name each kind. The host
+logs the cause as `run failed`, with the stage, the job's ID and known Secrets
+masked. Reasons written for the owner keep their text, such as a sign-in the
+agent needs or a repository over the import limit.
 
 A terminal's owner sees the same script message when the script runs because
 they opened a terminal, and never the text of a Docker or host error. When the

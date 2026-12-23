@@ -385,7 +385,7 @@ class ComputeAcquisition:
             await self._give_up(operation, allocation, observation, BOOT_TIMEOUT)
         if not (operation.get("parameters") or {}).get("rotation_operation_id"):
             # The move that asked for a replacement node has its own limit and alert.
-            await self.reconciler.rotation.notify_server(
+            await self.steps.notify(
                 "compute_server_boot_timeout", allocation, "not ready after 2 hours"
             )
         # Release needs the complete node scope, which a provider shows only once it is ready.

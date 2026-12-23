@@ -12,12 +12,12 @@ import anyio.to_thread
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.sandbox_manager_stand_ins import (
+    ArchiveController,
     QuestionlessTurn,
     SharedSupervisor,
     deliver_archive_policy,
     manager_app,
 )
-from tests.unit.test_agent_sandbox_manager import _ArchiveController
 
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.manager_api.models import SharedTurnRequest
@@ -233,7 +233,7 @@ async def test_archive_and_restore_calls_leave_the_default_executor_to_turn_star
     """Calls waiting for the archive service's capture slot hold none of the loop's executor."""
     default_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="loop-default")
     asyncio.get_running_loop().set_default_executor(default_executor)
-    archive = _ArchiveController([])
+    archive = ArchiveController([])
     supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     slot = threading.Event()
     waited_on: list[str] = []

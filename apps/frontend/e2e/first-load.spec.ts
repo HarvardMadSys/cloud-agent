@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { expect, test } from './network-change';
+import { NO_SESSION } from './session';
 
 // What a page downloads before it can be used, read from the build that the specs run against. A
 // step up is most often one import that brings a whole feature with it: put the feature behind
@@ -125,4 +126,58 @@ test('the environment editor says that its download failed, over the page, and t
   await expect(page.getByRole('dialog', { name: 'New environment' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(opener).toBeFocused();
+});
+
+test.describe('an account that waits for access', () => {
+  test.use({ storageState: NO_SESSION });
+
+  test('leaves the home page of visitors while its own page downloads, and may try that again', async ({
+    page,
+  }) => {
+    const form = part('WaitlistPanel');
+    const waitlist = {
+      status: 'pending',
+      purpose: 'Research tooling',
+      review_reason: null,
+      version: 1,
+      submitted_at: '2026-10-28T00:00:00Z',
+      reviewed_at: null,
+    };
+    const applicant = {
+      id: 'local-applicant',
+      email: 'applicant@example.test',
+      agent_access: { allowed: false, permissions: [] },
+      waitlist,
+    };
+    let signIn = () => {};
+    const signedIn = new Promise<void>((resolve) => (signIn = resolve));
+    await page.route('**/api/v1/session/me', async (route) => {
+      await signedIn;
+      await route.fulfill({ json: applicant });
+    });
+    await page.route('**/api/v1/waitlist', (route) => route.fulfill({ json: waitlist }));
+    let offline = true;
+    let fail = () => {};
+    const failed = new Promise<void>((resolve) => (fail = resolve));
+    await page.route('**/_next/static/chunks/**', async (route) => {
+      if (!offline || !form.some((file) => route.request().url().endsWith(file))) {
+        return route.fallback();
+      }
+      await failed;
+      return route.abort('internetdisconnected');
+    });
+
+    await page.goto('/');
+    const visitors = page.getByRole('link', { name: 'Sign in' }).first();
+    await expect(visitors).toBeVisible();
+    signIn();
+    await expect(page.getByRole('status').filter({ hasText: 'Loading' })).toBeVisible();
+    await expect(visitors).toBeHidden();
+
+    fail();
+    await expect(page.getByRole('alert').filter({ hasText: 'could not be loaded' })).toBeVisible();
+    offline = false;
+    await page.getByRole('button', { name: 'Retry', exact: true }).click();
+    await expect(page.getByText('Waiting for review', { exact: true })).toBeVisible();
+  });
 });

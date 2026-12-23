@@ -184,8 +184,10 @@ describe('sign-up', () => {
     fill('Password', 'Goodpass123');
     fill('Confirm password', 'Goodpass123');
     fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
+    // Mail to an address that only its link proves shows no code, and the page cannot say which
+    // addresses those are.
     expect(
-      await screen.findByText(/a verification email with a link and a 6-digit code/),
+      await screen.findByText(/Open its link or, if it shows a 6-digit code, enter the code below/),
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
     expect(currentStep()).toBe('Verify email');

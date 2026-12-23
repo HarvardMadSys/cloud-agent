@@ -25,6 +25,7 @@ from cloud_agent_host.manager_api import turns
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_host.turn import shared_live_attempt, turn_stream
+from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
 
 
 class _Factory(StandInTransportFactory):
@@ -221,4 +222,4 @@ def test_a_line_of_unreadable_kind_fails_the_turn_at_once(
         host.acquire(4)
     control.settle_chat_sandbox.assert_not_called()
     assert (code, finish.call_args.args[0]) == (1, "failed")
-    assert "could not be read" in finish.call_args.args[1]
+    assert finish.call_args.args[1] == SANDBOX_FAILED

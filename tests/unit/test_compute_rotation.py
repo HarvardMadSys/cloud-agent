@@ -16,6 +16,7 @@ from cloud_agent.application.compute_rotation import (
     classify_candidate_failure,
     next_node_type,
 )
+from cloud_agent.application.compute_steps import OperationSteps
 from cloud_agent.domain.compute import refused_for_capacity
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
@@ -68,7 +69,7 @@ def rotation() -> ComputeRotation:
         host_pool=SimpleNamespace(),
         bootstrap=None,
         commands=None,
-        steps=SimpleNamespace(),
+        steps=OperationSteps(SimpleNamespace()),  # type: ignore[arg-type]
     )
     return ComputeRotation(reconciler)  # type: ignore[arg-type]
 
@@ -357,7 +358,7 @@ async def test_an_unfinished_move_alerts_once_in_the_final_hour(monkeypatch):
     async def deliver(event, details):
         delivered.append((event, details))
 
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
     active = {"id": "rotate-1", "kind": "rotate", "state": "waiting", "step": "draining"}
     mover = rotation()
     late = NOW + timedelta(minutes=50)

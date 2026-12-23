@@ -236,6 +236,17 @@ function attemptSupersededRow({ sourceEventId }: RowSource): AgentEvent {
   return { kind: 'lifecycle', text: 'attempt_superseded', sourceEventId };
 }
 
+/**
+ * Whether a run's `started` record says that the platform added the conversation's goal to its
+ * prompt, and with it the request to end with a report (`prompt_injections.py`). Undefined for any
+ * other record.
+ */
+export function startedUnderGoal({ event_type, payload }: AgentJobEventApi): boolean | undefined {
+  if (event_type !== 'lifecycle' || payload?.phase !== 'started') return undefined;
+  const added = payload.context_injections;
+  return Array.isArray(added) && added.some((one) => asRecord(one).producer === 'goal');
+}
+
 function lifecycleRow({ event, payload, owner, sourceEventId }: RowSource): AgentEvent | null {
   // A subagent finishing its own turn is not this conversation's milestone.
   if (owner) return null;
