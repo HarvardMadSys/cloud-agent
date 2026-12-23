@@ -445,7 +445,7 @@ def test_only_a_base_git_says_is_missing_after_its_import_loses_the_chat(
                 workdir, job, sandbox
             ),
         )
-        monkeypatch.setattr(shared_live_attempt, "_import_retained_base", lambda **_kwargs: _BASE)
+        monkeypatch.setattr(shared_live_attempt, "import_retained_base", lambda **_kwargs: _BASE)
 
     turn = _run_turn(
         monkeypatch,

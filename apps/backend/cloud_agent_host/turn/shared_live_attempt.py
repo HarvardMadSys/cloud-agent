@@ -77,9 +77,9 @@ from cloud_agent_host.turn.source_preparation import (
     SourceRequest,
     WorktreeError,
     _choose_environment_snapshot,
-    _import_retained_base,
     _resident_base_ready,
     _retained_head,
+    import_retained_base,
 )
 from cloud_agent_host.turn.startup_requests import (
     SNAPSHOT_LOAD_UNANSWERED,
@@ -676,8 +676,11 @@ class _SharedLiveAttempt:
             self.context_invalid = True
             raise SandboxError("shared chat has no native Agent CLI session locator")
         if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
-            self.imported_base = _import_retained_base(
-                job=job, manager=self.manager, spec=self.spec, backend=self.retained
+            self.imported_base = import_retained_base(
+                request=SourceRequest.for_job(job),
+                manager=self.manager,
+                spec=self.spec,
+                backend=self.retained,
             )
             if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
                 self.context_invalid = True

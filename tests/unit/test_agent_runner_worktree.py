@@ -27,8 +27,8 @@ from cloud_agent_host.turn.source_preparation import (
     WorktreeError,
     _assert_no_credential_on_disk,
     _auth_env,
-    _import_retained_base,
     checkout_output_branch,
+    import_retained_base,
     pin_base_branch,
     prepare_worktree,
     repo_clone_base_url,
@@ -519,9 +519,9 @@ def test_a_missing_follow_up_base_ships_only_what_it_adds_to_a_held_parent(
 
     monkeypatch.setattr(source_preparation, "repo_clone_base_url", lambda **_: base)
     monkeypatch.setattr(source_preparation, "_sandbox_has_commit", has_commit)
-    job = SimpleNamespace(repo=repo, base_sha=head, clone_token=None)
+    request = SourceRequest(repo=repo, base_sha=head, thread_id="thread")
 
-    resolved = _import_retained_base(job=job, manager=Manager(), spec=None, backend=None)
+    resolved = import_retained_base(request=request, manager=Manager(), spec=None, backend=None)
 
     assert resolved == imported["commit"] == head
     assert probed == [first]
