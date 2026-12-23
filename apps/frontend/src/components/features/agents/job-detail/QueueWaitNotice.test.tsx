@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getQueueStatus } from '@/lib/api/queueStatus';
+import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 
 import { QUEUE_STATUS_POLL_MS, QueueWaitNotice } from './QueueWaitNotice';
 
