@@ -347,3 +347,20 @@ def test_a_lease_already_known_lost_is_not_renewed_to_look_for_a_stop(monkeypatc
     assert result == 3
     control.heartbeat.assert_not_called()
     finish.assert_not_called()
+
+
+def test_a_stop_refused_before_the_workspace_has_a_base_still_ends_the_turn(monkeypatch):
+    """Deleting a chat stops its turn too, and refuses the group its running mark."""
+    heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0)
+
+    def configure(control, _supervisor, _finish):
+        control.mark_chat_sandbox_running.side_effect = LeaseLost("409 lease_lost")
+        control.heartbeat.return_value = {"cancel_requested": True}
+
+    result, control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure, heart=heart
+    )
+
+    assert result == 0
+    finish.assert_called_once_with("cancelled", "cancelled by owner", base_sha=None)
+    assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is False

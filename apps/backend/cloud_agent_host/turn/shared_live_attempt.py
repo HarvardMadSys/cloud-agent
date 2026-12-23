@@ -264,7 +264,6 @@ class _SharedLiveAttempt:
     startup_container_action: str
     running: dict[str, Any]
     retained: RetainedChatBackend
-    base_sha: str
     reused_workspace: bool
     launch: ResidentLaunch
     stage: str
@@ -321,6 +320,7 @@ class _SharedLiveAttempt:
         self.terminals_suspended = False
         self.context_invalid = False
         self.failure_detail: str | None = None
+        self.base_sha: str | None = None  # until the workspace is prepared or resumed
         self.imported_base: str | None = None
         self.recovered_initial = False
         self.kept_prepared = False  # found the tree an unadmitted earlier turn prepared
@@ -686,6 +686,7 @@ class _SharedLiveAttempt:
     def _capture_initial_archive(self) -> None:
         # The workspace is complete, and no resident CLI or prompt exists yet.
         # The sandbox manager owns S3 access; the runner never holds cloud credentials.
+        assert self.base_sha is not None  # the workspace is prepared
         supervisor, token = self._acquired()
         self.stage = _stage(self.measurement, "initial_archive")
         initial_archive = supervisor.capture_initial_archive(
