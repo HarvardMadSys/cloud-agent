@@ -113,6 +113,8 @@ export type AgentEvent =
        * does not mean it still runs.
        */
       backgroundEnd?: string;
+      /** From this call to that task's end; `durationMs` is only what starting it took. */
+      backgroundMs?: number;
       outputIsError?: boolean;
       outputTruncated?: boolean;
       attemptNo?: number;
