@@ -162,6 +162,18 @@ def _compose_environment_keys() -> set[str]:
     return keys
 
 
+def _hand_written(inventory: str) -> str:
+    """The inventory without its generated saved settings table.
+
+    That table lists every saved setting with an environment name, so it would document each one
+    by itself; a variable still needs a row of its own that says what it does.
+    """
+    start = inventory.find(render_environment_settings.SAVED_BEGIN)
+    end = inventory.find(render_environment_settings.SAVED_END)
+    assert 0 <= start < end, f"{INVENTORY.name} has no saved settings markers"
+    return inventory[:start] + inventory[end:]
+
+
 def test_control_plane_variables_are_wired_into_compose() -> None:
     """A variable the control plane reads can be set on the deployed stack."""
     sources = _sources(_CONTROL_PLANE_SOURCES)
@@ -265,7 +277,7 @@ def test_every_variable_read_has_an_inventory_row() -> None:
         _vars_read(_sources(*_PYTHON_SOURCES)) | _vars_read(_sources(*_WEB_SOURCES), _PUBLIC_VAR)
     ) - _NOT_VARIABLES
     assert read, "no variable reads found — regex drift?"
-    inventory = INVENTORY.read_text()
+    inventory = _hand_written(INVENTORY.read_text())
     families = set(_FAMILY_ROW.findall(inventory))
     # Backticked, which is how every row writes them — and how a grouped row
     # like ``AGENT_SANDBOX_UID`` / ``AGENT_SANDBOX_GID`` still matches both. A
@@ -307,10 +319,10 @@ def test_a_host_env_writer_still_counts_its_own_reads() -> None:
     }
 
 
-def test_the_host_settings_table_matches_the_registry() -> None:
-    """ENVIRONMENT.md's host settings table is rendered from the registry, not kept by hand."""
+def test_the_settings_tables_match_the_registries() -> None:
+    """ENVIRONMENT.md's saved and host settings tables are rendered from the registries."""
     inventory = INVENTORY.read_text(encoding="utf-8")
     assert render_environment_settings.rendered(inventory) == inventory, (
-        f"the host settings table in {INVENTORY.name} is out of date; run "
+        f"a settings table in {INVENTORY.name} is out of date; run "
         "`uv run python scripts/render_environment_settings.py`"
     )
