@@ -22,6 +22,7 @@ from cloud_agent.storage._sql.goals import (
     ROUNDS_USED_SQL,
     SET_GOAL_SQL,
     SPENT_ROUNDS_SQL,
+    insert_goal_wakeup,
     void_goal_wakeups,
 )
 from cloud_agent.storage._sql.rows import thread_goal
@@ -185,7 +186,7 @@ class PostgresGoalRepository(GoalRepository):
                 thread_id,
             )
             if state == "active" and written is not None:
-                await _arm(
+                await insert_goal_wakeup(
                     conn,
                     thread_id=thread_id,
                     goal_id=str(written["goal_id"]),
@@ -260,7 +261,7 @@ class PostgresGoalRepository(GoalRepository):
             if written is None:
                 return None
             await void_goal_wakeups(conn, thread_id, "superseded by resume")
-            await _arm(
+            await insert_goal_wakeup(
                 conn,
                 thread_id=thread_id,
                 goal_id=str(written["goal_id"]),
@@ -400,7 +401,7 @@ class PostgresGoalRepository(GoalRepository):
             rearmed: list[str] = [str(row["id"]) for row in unparked]
             for row in rearm:
                 # Idempotent: racing a live consumer costs one INSERT that does nothing.
-                await _arm(
+                await insert_goal_wakeup(
                     conn,
                     thread_id=str(row["thread_id"]),
                     goal_id=str(row["goal_id"]),
@@ -439,7 +440,7 @@ class PostgresGoalRepository(GoalRepository):
                 if row["goal_state"] != "active" or row["goal_id"] is None:
                     continue
                 # Only the round was stale: the goal still needs a decision.
-                await _arm(
+                await insert_goal_wakeup(
                     conn,
                     thread_id=str(row["thread_id"]),
                     goal_id=str(row["goal_id"]),
@@ -524,36 +525,3 @@ def _action_columns(
             completed_by_job_id,
         )
     return None, None, None, None, None
-
-
-#: One obligation, inserted once: the unique index covers ``pending`` rows only, so a processed
-#: one does not block a new event of the same name.
-_ARM_SQL = """
-INSERT INTO agent_goal_wakeups
-    (id, thread_id, goal_id, revision, trigger, trigger_ref)
-VALUES ($1, $2, $3, $4, $5, $6)
-ON CONFLICT (thread_id, trigger, trigger_ref) WHERE state = 'pending'
-DO NOTHING
-RETURNING id
-"""
-
-
-async def _arm(
-    conn: Any,
-    *,
-    thread_id: str,
-    goal_id: str | None,
-    revision: int,
-    trigger: str,
-    trigger_ref: str,
-) -> str | None:
-    """Insert one scheduling obligation, or nothing when it already exists."""
-    return await conn.fetchval(
-        _ARM_SQL,
-        uuid.uuid4().hex,
-        thread_id,
-        goal_id,
-        revision,
-        trigger,
-        trigger_ref,
-    )

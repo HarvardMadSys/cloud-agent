@@ -24,8 +24,7 @@ from cloud_agent.domain.goals import GoalAction, GoalReportEnvelope
 from cloud_agent.goals.models import GoalConflict
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.settings import integer_setting, number_setting
-from cloud_agent.storage._sql.goals import arm_finish_wakeup
-from cloud_agent.storage.repositories.goals import _arm
+from cloud_agent.storage._sql.goals import arm_finish_wakeup, insert_goal_wakeup
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -694,13 +693,13 @@ async def test_arming_an_owner_event_twice_makes_one_obligation(job_store, job_p
         return {row["id"]: row["state"] for row in rows}
 
     async with job_pool.acquire() as conn:
-        first = await _arm(conn, **obligation)
+        first = await insert_goal_wakeup(conn, **obligation)
         assert first is not None
-        assert await _arm(conn, **obligation) is None
+        assert await insert_goal_wakeup(conn, **obligation) is None
         assert await states(conn) == {first: "pending"}
 
         await job_store.goal_wakeups.finish_wakeup(wakeup_id=first, detail="done", conn=conn)
-        again = await _arm(conn, **obligation)
+        again = await insert_goal_wakeup(conn, **obligation)
 
         assert again is not None and again != first
         assert await states(conn) == {first: "processed", again: "pending"}
