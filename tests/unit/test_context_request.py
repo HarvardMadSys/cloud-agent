@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
+
 from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.context.context_request import (
     RequestComposition,
@@ -374,16 +376,22 @@ def _codex_usage(total: int, size: int) -> dict:
     }
 
 
-def test_codex_output_between_reports_is_the_requests_own_but_tool_results_are_input():
+def _codex_call(total: int, size: int) -> dict:
+    """The same call as the host stores one it counted."""
+    return {"input_tokens": size, "output_tokens": 1, "usage_id": f"codex:main:{total}"}
+
+
+@pytest.mark.parametrize(("kind", "report"), [("raw", _codex_usage), ("usage", _codex_call)])
+def test_codex_output_between_reports_is_the_requests_own_but_tool_results_are_input(kind, report):
     profile = _profile(
         1,
         "j1",
         [
             (10, "message", {"text": "first reply"}),
-            (11, "raw", _codex_usage(100, 90)),
+            (11, kind, report(100, 90)),
             (12, "tool_result", {"tool_use_id": "c1"}),
             (13, "message", {"text": "second reply"}),
-            (14, "raw", _codex_usage(300, 190)),
+            (14, kind, report(300, 190)),
         ],
     )
     jobs = [_job("j1", 1, runtime="codex")]

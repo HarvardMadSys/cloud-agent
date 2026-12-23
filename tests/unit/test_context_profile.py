@@ -309,6 +309,113 @@ def test_codex_input_already_holds_its_cache_writes():
     assert profile["requests"][0][3:7] == [10_000, 8_000, 500, 1_500]
 
 
+def _codex_call(
+    total: int, last_input: int, cached: int, out: int, *, thread: str = "main", **extra: Any
+) -> dict[str, Any]:
+    """The ``usage`` event the host stores for a Codex call it counted."""
+    return {
+        "input_tokens": last_input,
+        "output_tokens": out,
+        "cache_read_tokens": cached,
+        "cache_write_tokens": 0,
+        "reasoning_output_tokens": 0,
+        "usage_id": f"codex:{thread}:{total}",
+        **extra,
+    }
+
+
+def test_a_counted_codex_call_holds_its_cache_and_names_its_window():
+    profile = _profile(
+        _events(
+            ("usage", _codex_call(1500, 1200, 1000, 300, context_window=272_000)),
+            ("usage", _codex_call(3200, 1500, 1200, 200, context_window=272_000)),
+        )
+    )
+    # Prompt, cache read, cache write, uncached: the cache is part of the input.
+    assert [point[3:7] for point in profile["requests"]] == [
+        [1200, 1000, 0, 200],
+        [1500, 1200, 0, 300],
+    ]
+    assert [point[8] for point in profile["requests"]] == [272_000, 272_000]
+    assert profile["summary"]["peak_prompt_tokens"] == 1500
+    assert profile["summary"]["context_window"] == 272_000
+    assert profile["totals"]["main"]["prompt_tokens"] == 2700
+    # Codex reports a call after its answer, unlike pi.
+    assert profile["sources"] == ["codex_token_usage"]
+
+
+def test_a_codex_call_recorded_without_its_window_keeps_its_size():
+    profile = _profile(_events(("usage", _codex_call(1500, 1200, 1000, 300))))
+    assert profile["requests"][0][3] == 1200
+    assert profile["summary"]["context_window"] is None
+
+
+def test_a_codex_call_reported_again_is_one_request():
+    call = _codex_call(1500, 1200, 1000, 300, context_window=272_000)
+    child = _codex_call(340, 300, 0, 40, thread="sub-1", agent_thread_id="sub-1")
+    profile = _profile(
+        _events(
+            ("usage", call),
+            ("usage", child),
+            # Again, with another agent's call between, and as the host once stored Codex's
+            # estimate after compacting.
+            ("usage", call),
+            ("usage", child),
+            ("usage", {**call, "input_tokens": 0, "cache_read_tokens": 0, "output_tokens": 0}),
+        )
+    )
+    assert [point[3] for point in profile["requests"]] == [1200]
+    assert profile["subagent_requests"] == 1
+
+
+def test_a_codex_subagents_calls_are_not_the_conversations():
+    owner = {"thread": "sub-1", "agent_thread_id": "sub-1", "parent_tool_use_id": "call-1"}
+    unowned = _codex("thread/tokenUsage/updated", _codex_usage(340, 300, 0, 40, None))
+    profile = _profile(
+        _events(
+            ("usage", _codex_call(1500, 1200, 1000, 300)),
+            # Read before its spawn was, so the host counted it only as it came again.
+            ("raw", {**unowned, "agent_thread_id": "sub-1"}),
+            ("usage", _codex_call(340, 300, 0, 40, **owner)),
+            ("usage", _codex_call(90_000, 80_000, 70_000, 9, **owner)),
+        )
+    )
+    assert [point[3] for point in profile["requests"]] == [1200]
+    assert (profile["subagent_requests"], profile["subagent_peak"]) == (2, 80_000)
+
+
+def test_a_codex_call_replayed_on_resume_is_the_earlier_runs():
+    replayed = _codex_usage(1500, 1200, 1000, 300, 272_000)  # names turn t1
+    started = _codex("turn/started", {"turn": {"id": "t2"}})
+    refreshed = _codex_call(1500, 1200, 1000, 300)
+    own = _codex_call(3200, 1500, 1200, 200)
+    replay = ("raw", _codex("thread/tokenUsage/updated", replayed))
+    profile = _profile(
+        _events(
+            replay,
+            ("raw", started),
+            # The earlier call's total under the new turn is still that call.
+            ("usage", refreshed),
+            replay,
+            ("usage", own),
+        )
+    )
+    assert [point[3] for point in profile["requests"]] == [1500]
+    # A run that ends before its first call made no request.
+    assert _profile(_events(replay, ("raw", started)))["summary"]["main_requests"] == 0
+
+
+def test_codex_calls_recorded_before_the_host_counted_them_are_requests():
+    child_turn = _codex("turn/started", {"turn": {"id": "c1"}}, agent_thread_id="sub-1")
+    rows = _events(
+        ("raw", _codex("turn/started", {"turn": {"id": "t1"}})),
+        ("raw", child_turn),
+        ("raw", _codex("thread/tokenUsage/updated", _codex_usage(1500, 1200, 1000, 300, 272_000))),
+        ("raw", _codex("thread/tokenUsage/updated", _codex_usage(3200, 1500, 1200, 200, 272_000))),
+    )
+    assert [point[3] for point in _profile(rows)["requests"]] == [1200, 1500]
+
+
 def test_codex_compaction_item_and_deprecated_notification_count_once():
     profile = _profile(
         _events(

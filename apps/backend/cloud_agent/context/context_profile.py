@@ -14,9 +14,12 @@ What each runtime reports:
 - Claude Code: ``usage`` + ``usage_id`` on assistant block events (repeated on each
   block of a response), ``compact_boundary``, and ``context_windows`` on the result. Where
   the call began without its input size, a ``usage`` event of the same id may name it.
-- Codex: ``thread/tokenUsage/updated`` raw events, whose ``last`` is the latest
-  request and which name the window; ``contextCompaction`` items. Codex's own estimate
-  of the context, sent after compacting, is no request.
+- Codex: one ``usage`` event per call the host counted, whose ``usage_id`` starts with
+  ``codex:`` and whose input already includes the cache. A call it did not count is a
+  ``thread/tokenUsage/updated`` raw event, as every call was before the host counted them:
+  a subagent's from an earlier turn, or one of an earlier turn that Codex replays as it
+  resumes, which is no request of this attempt. Codex's own estimate of the context, sent
+  after compacting, is no request either. ``contextCompaction`` items.
 - pi: one ``usage`` event per assistant message, and ``compact_boundary``.
 - OpenCode and Kilo: ``step-finish`` parts and ``session.compacted`` raw events.
 """
@@ -39,7 +42,7 @@ from cloud_agent_shared.event_payloads import codex_usage_is_estimate
 from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
 
 #: A semantic change bumps this so every stored profile is rebuilt from the ledger.
-CONTEXT_PROFILE_VERSION = 8
+CONTEXT_PROFILE_VERSION = 9
 #: Request points one attempt keeps: past it, the first and last halves. Peaks and
 #: counts still see every request.
 MAX_ATTEMPT_POINTS = 2_000
@@ -99,6 +102,8 @@ CompactionSource = Literal[
 ]
 
 _CODEX_COMPACTION_ITEM = "contextCompaction"
+#: Starts the ``usage_id`` of a Codex call, which ends with its thread's running total.
+_CODEX_USAGE_ID = "codex:"
 
 
 def _count(value: Any) -> int | None:
@@ -246,7 +251,12 @@ class ContextProfileAccumulator:
         self._by_usage_id: dict[str, _Request] = {}
         #: The newest Claude request while its size is unknown and its answer still streams.
         self._streaming: _Request | None = None
-        self._last_codex: Any = None
+        #: Each Codex thread's running total at its newest call ("" is the conversation's own).
+        self._codex_totals: dict[str, str] = {}
+        #: The turns the conversation's own Codex thread started in this attempt.
+        self._codex_turns: set[str] = set()
+        #: The turn that a raw report named for a request, by the request's sequence number.
+        self._codex_request_turns: dict[int, str] = {}
         self._seen_parts: set[str] = set()
         self._compactions: list[_Compaction] = []
         self._compaction_items: set[str] = set()
@@ -302,10 +312,9 @@ class ContextProfileAccumulator:
         elif event_type == "error":
             self._windows(payload.get("context_windows"))
         elif event_type == "usage":
-            self._pi_usage(payload, meta)
-            self._claude_size(payload)
+            self._usage(payload, meta)
         elif event_type == "raw":
-            self._raw(payload, meta, subagent=subagent)
+            self._raw(payload, meta)
         if event_type in _CONTENT_EVENT:
             self._claude_usage(payload, meta, subagent=subagent)
             if not subagent:
@@ -382,6 +391,21 @@ class ContextProfileAccumulator:
         parts = _anthropic_request(usage) or _UNSIZED
         known.prompt, known.cache_read, known.cache_write, known.uncached = parts
 
+    def _usage(self, payload: Mapping[str, Any], meta: tuple[int, int | None, str | None]) -> None:
+        """Read a ``usage`` event by the rule of the runtime that sent it."""
+        usage_id = payload.get("usage_id")
+        if isinstance(usage_id, str) and usage_id.startswith(_CODEX_USAGE_ID):
+            self._codex_call(
+                payload,
+                meta,
+                thread=payload.get("agent_thread_id"),
+                total=usage_id.rpartition(":")[2],
+                window=payload.get("context_window"),
+            )
+            return
+        self._pi_usage(payload, meta)
+        self._claude_size(payload)
+
     def _pi_usage(
         self, payload: Mapping[str, Any], meta: tuple[int, int | None, str | None]
     ) -> None:
@@ -404,48 +428,79 @@ class ContextProfileAccumulator:
             subagent=False,
         )
 
-    def _codex_usage(
+    def _codex_report(
+        self, params: Mapping[str, Any], meta: tuple[int, int | None, str | None], *, thread: Any
+    ) -> None:
+        """Read a call from Codex's own notification, unless it is of an earlier turn."""
+        usage = params.get("tokenUsage")
+        last = usage.get("last") if isinstance(usage, Mapping) else None
+        if not isinstance(usage, Mapping) or not isinstance(last, Mapping):
+            return
+        if codex_usage_is_estimate(usage):
+            return
+        total = usage.get("total")
+        named = _count(total.get("totalTokens")) if isinstance(total, Mapping) else None
+        self._codex_call(
+            {
+                "input_tokens": last.get("inputTokens"),
+                "cache_read_tokens": last.get("cachedInputTokens"),
+                "cache_write_tokens": last.get("cacheWriteInputTokens"),
+                "output_tokens": last.get("outputTokens"),
+            },
+            meta,
+            thread=thread,
+            total=str(named) if named is not None else json.dumps([total, last], sort_keys=True),
+            window=usage.get("modelContextWindow"),
+            turn=str(params.get("turnId") or ""),
+        )
+
+    def _codex_call(
         self,
-        params: Mapping[str, Any],
+        counts: Mapping[str, Any],
         meta: tuple[int, int | None, str | None],
         *,
-        subagent: bool,
+        thread: Any,
+        total: str,
+        window: Any,
+        turn: str = "",
     ) -> None:
-        usage = params.get("tokenUsage")
-        if not isinstance(usage, Mapping):
+        """Record one Codex call, whose input already includes cache reads and writes.
+
+        Codex reports a call again, with its thread's same total, on a rate-limit update. An
+        estimate the host once stored as a call repeats the total too, with an input of 0.
+        """
+        agent = str(thread or "")
+        prompt = _count(counts.get("input_tokens"))
+        if prompt is None or self._codex_totals.get(agent) == total:
             return
-        last = usage.get("last")
-        if not isinstance(last, Mapping):
-            return
-        identity = (
-            subagent,
-            json.dumps(usage.get("total"), sort_keys=True),
-            json.dumps(last, sort_keys=True),
-        )
-        if identity == self._last_codex:
-            # Codex resends the same totals without a new request (on a rate-limit update).
-            return
-        self._last_codex = identity
-        prompt = _count(last.get("inputTokens"))
-        if prompt is None or codex_usage_is_estimate(usage):
+        self._codex_totals[agent] = total
+        if not agent and self._of_earlier_turn(turn):
             return
         self.sources.add("codex_token_usage")
-        read = _count(last.get("cachedInputTokens"))
-        write = _count(last.get("cacheWriteInputTokens"))
-        window = _count(usage.get("modelContextWindow")) or None
-        # Codex's input already includes cache reads and writes.
+        read = _count(counts.get("cache_read_tokens"))
+        write = _count(counts.get("cache_write_tokens"))
         cache_parts = (read or 0) + (write or 0)
         uncached = prompt - cache_parts if read is not None and cache_parts <= prompt else None
         parts = (prompt, read, write, uncached) if prompt else _UNSIZED
+        output = _count(counts.get("output_tokens"))
+        if turn and not agent:
+            self._codex_request_turns[meta[0]] = turn
         self._record(
-            _Request(
-                *meta,
-                *parts,
-                _count(last.get("outputTokens")),
-                window=window,
-            ),
-            subagent=subagent,
+            _Request(*meta, *parts, output, window=_count(window) or None), subagent=bool(agent)
         )
+
+    def _of_earlier_turn(self, turn: str) -> bool:
+        """Whether a report names a turn that did not start in this attempt, once one has."""
+        return bool(turn and self._codex_turns and turn not in self._codex_turns)
+
+    def _codex_turn_started(self, turn: str) -> None:
+        """Drop what Codex replayed of earlier turns before this attempt's turn started."""
+        self._codex_turns.add(turn)
+        self._requests = [
+            request
+            for request in self._requests
+            if not self._of_earlier_turn(self._codex_request_turns.get(request.seq, ""))
+        ]
 
     def _opencode_step(
         self, part: Mapping[str, Any], meta: tuple[int, int | None, str | None]
@@ -601,16 +656,10 @@ class ContextProfileAccumulator:
             }
         )
 
-    def _raw(
-        self,
-        payload: Mapping[str, Any],
-        meta: tuple[int, int | None, str | None],
-        *,
-        subagent: bool,
-    ) -> None:
+    def _raw(self, payload: Mapping[str, Any], meta: tuple[int, int | None, str | None]) -> None:
         notification = payload.get("notification")
         if isinstance(notification, Mapping):
-            self._codex(notification, meta, subagent=subagent)
+            self._codex(notification, meta, thread=payload.get("agent_thread_id"))
             return
         text = payload.get("raw_text")
         if isinstance(text, str):
@@ -621,15 +670,20 @@ class ContextProfileAccumulator:
         notification: Mapping[str, Any],
         meta: tuple[int, int | None, str | None],
         *,
-        subagent: bool,
+        thread: Any,
     ) -> None:
         method = notification.get("method")
         params = notification.get("params")
         params = params if isinstance(params, Mapping) else {}
         if method == "thread/tokenUsage/updated":
-            self._codex_usage(params, meta, subagent=subagent)
+            self._codex_report(params, meta, thread=thread)
             return
-        if subagent:
+        if thread:
+            return
+        if method == "turn/started":
+            started = params.get("turn")
+            if isinstance(started, Mapping) and started.get("id"):
+                self._codex_turn_started(str(started["id"]))
             return
         turn = str(params.get("turnId") or "")
         item = params.get("item")
