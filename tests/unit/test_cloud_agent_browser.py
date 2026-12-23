@@ -902,7 +902,9 @@ def test_one_start_waits_for_chromium_once_sandbox_fallback_included(
     fake_paths, monkeypatch, tmp_path, aborts
 ):
     """A sandboxed start that failed fell back with a wait of its own: two waits in one."""
-    monkeypatch.setattr(browser, "READY_TIMEOUT_S", 2.5)
+    # Either way a second wait would end past LATE_S.
+    ready_s = 2.5 if aborts else 1.5
+    monkeypatch.setattr(browser, "READY_TIMEOUT_S", ready_s)
     launches = tmp_path / "launches"
     monkeypatch.setenv("FAKE_LAUNCHES", str(launches))
     monkeypatch.setenv("FAKE_SILENT", "1")
@@ -915,7 +917,7 @@ def test_one_start_waits_for_chromium_once_sandbox_fallback_included(
     async def scenario():
         async with _running(fake_paths, sandboxed=True) as (daemon, url):
             waited, reason = await _refused(url)
-            assert "Chromium did not answer within 2.5 s" in reason
+            assert f"Chromium did not answer within {ready_s} s" in reason
             assert waited < browser.READY_TIMEOUT_S + LATE_S
             unsandboxed = ["--no-sandbox" in line for line in launches.read_text().splitlines()]
             assert unsandboxed == ([False, True] if aborts else [False])
