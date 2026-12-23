@@ -585,11 +585,12 @@ function BlockedMove({ rotation }: { rotation?: ComputeRotation }) {
   if (rotation?.last?.state !== 'blocked') return null;
   return (
     <p className="text-sm leading-6 text-secondary">
-      The move of this server’s Host to a replacement node is blocked and cannot go on after this
-      release. Retry the move first if you can. Once this server is released, cancel the move in
-      Activity: the replacement then stays as a server of its own. The move stopped Docker on this
-      node. The release waits until you start Docker there, save the files you need and remove the
-      sandboxes.
+      The move of this server’s Host to a replacement node is blocked. Retry the move first if you
+      can. Once the release has started on this node, it cannot be taken back, and the move can no
+      longer be retried. When the release has finished, cancel the move in Activity: the replacement
+      then stays as a server of its own. The move may have stopped Docker on this node. The release
+      then waits until you start Docker there. It needs an empty node, so save the files you need
+      and remove the sandboxes.
     </p>
   );
 }

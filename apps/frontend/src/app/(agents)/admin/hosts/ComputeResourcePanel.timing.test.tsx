@@ -72,9 +72,13 @@ describe('releasing a server whose Host was moving', () => {
         onOperation={vi.fn()}
       />,
     );
-    expect(screen.queryAllByText(/replacement then stays as a server of its own/)).toHaveLength(
-      notes,
-    );
+    const told = screen.queryAllByText(/replacement then stays as a server of its own/);
+    expect(told).toHaveLength(notes);
+    // A rollback that failed may have started Docker there again.
+    for (const note of told) {
+      expect(note).toHaveTextContent('Once the release has started on this node, it cannot be');
+      expect(note).toHaveTextContent('The move may have stopped Docker on this node.');
+    }
   });
 });
 
