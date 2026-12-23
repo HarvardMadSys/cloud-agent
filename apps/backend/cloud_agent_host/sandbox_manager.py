@@ -80,7 +80,7 @@ logger = get_logger(__name__)
 
 _DEFAULT_SETTINGS = default_values(SANDBOX_MANAGER_SETTING_KEYS)
 #: Clocks whose local value may be any positive number of seconds, also one an admin could not
-#: set: a local stack idles its sandboxes after seconds.
+#: set. It applies only until the runner pushes the host's saved settings.
 _LOCAL_CLOCKS = frozenset({"terminal_idle_ttl_s", "terminal_hard_ttl_s", "chat_idle_timeout_s"})
 #: A local value of these that is out of bounds stops the sandbox manager instead of falling back.
 _CHECKED_LOCAL_COUNTS = frozenset({"terminal_max_sessions"})
