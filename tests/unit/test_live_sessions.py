@@ -23,8 +23,10 @@ from cloud_agent_host.runtimes import (
     ERROR,
     ClaudeCodeRuntime,
     CodexRuntime,
+    GrokRuntime,
     OpencodeRuntime,
     PiRuntime,
+    SubscriptionBaseUrl,
     registered_runtimes,
 )
 from cloud_agent_host.runtimes.acp.session import AcpSession
@@ -554,8 +556,15 @@ def _protocol_context(process: _LiveProcess, tmp_path):
 
 def _json_runtime_turn(runtime_id: str, process: _LiveProcess, tmp_path):
     context, _ = _protocol_context(process, tmp_path)
+    if runtime_id == "grok":
+        context = replace(
+            context,
+            model_base_url=SubscriptionBaseUrl("https://grok.test"),
+            member_config_dir="/member-home",
+        )
     runtime = {
         "codex": CodexRuntime(),
+        "grok": GrokRuntime(),
         "opencode": OpencodeRuntime(),
         "pi": PiRuntime(),
     }[runtime_id]
@@ -565,6 +574,11 @@ def _json_runtime_turn(runtime_id: str, process: _LiveProcess, tmp_path):
             {"id": "initialize-1", "result": {"userAgent": "codex"}},
             {"id": "thread-2", "result": {"thread": {"id": "thread-a"}}},
             {"id": "turn-3", "result": {"turn": {"id": "turn-a"}}},
+        )
+    elif runtime_id == "grok":
+        process.feed = _turn_lines(
+            {"id": "initialize-1", "result": {"protocolVersion": 1}},
+            {"id": "session-new-2", "result": {"sessionId": "session-a"}},
         )
     elif runtime_id == "opencode":
         process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
@@ -587,6 +601,8 @@ def _json_settlement(runtime_id: str) -> dict:
             "method": "turn/completed",
             "params": {"turn": {"id": "turn-a", "status": "completed"}},
         }
+    if runtime_id == "grok":
+        return {"id": "prompt-3", "result": {"stopReason": "end_turn"}}
     if runtime_id == "opencode":
         return {"bridge": "settled", "turn_id": "turn-1", "status": "completed"}
     return {"type": "agent_end", "willRetry": False}
@@ -616,7 +632,7 @@ def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(tmp_path,
     session.close()
 
 
-@pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
+@pytest.mark.parametrize("runtime_id", ["codex", "grok", "opencode", "pi"])
 def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, runtime_id):
     process = _LiveProcess()
     session, first = _json_runtime_turn(runtime_id, process, tmp_path)
