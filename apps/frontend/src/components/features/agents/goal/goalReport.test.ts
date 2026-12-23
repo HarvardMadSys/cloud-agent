@@ -73,6 +73,18 @@ describe('a goal round’s message while it is written', () => {
     }
   });
 
+  it.each(
+    shared.cases
+      .filter(({ text, report }) => report && writtenOut(text).length < 500)
+      .map((one) => [one.name, writtenOut(one.text)] as const),
+  )('never shows a part of a report that the platform reads: %s', (_, whole) => {
+    const words = whole.slice(0, whole.indexOf('```'));
+    for (let end = words.length; end <= whole.length; end += 1) {
+      expect(goalReply(whole.slice(0, end), ROUND, true).text).toBe(words);
+      expect(goalReply(whole.slice(0, end), { stopped: true }).text).not.toMatch(/version|{/);
+    }
+  });
+
   it('shows another code block as soon as its fence cannot be the report’s', () => {
     expect(goalReply('Run:\n```', ROUND, true).text).toBe('Run:\n');
     expect(goalReply('Run:\n```b', ROUND, true).text).toBe('Run:\n```b');
@@ -105,6 +117,23 @@ describe('a message whose turn was stopped', () => {
     for (const end of [words.length + 4, words.length + 20, words.length + 60, whole.length - 3]) {
       expect(goalReply(whole.slice(0, end), reading)).toEqual({ text: words });
     }
+  });
+
+  // What the agent wrote for the reader must not vanish with a block that is no report.
+  it.each([
+    ['words follow what stands for one', '{...}\nThen I will delete the branch. Confirm?'],
+    ['words follow a whole one', `${JSON.stringify(REPORT)}\nThen I will go on. Confirm?`],
+    ['words stand in it', 'Then I will delete the branch. Confirm?'],
+    ['words stand in its braces', '{ Then I will delete the branch. Confirm?'],
+    ['a line ends inside a text of it', '{"version":1,"reason":"It says\nhello. Confirm?'],
+    ['it holds another object', '{"version":1,"reason":{"text":"It says hel'],
+    ['it closes with too many backticks', `${JSON.stringify(REPORT)}\n\`\`\`\``],
+  ])('shows a block without its end that is no report: %s', (_, body) => {
+    const text = `Use this:\n\`\`\`cloud-agent-goal-report\n${body}`;
+    expect(goalReply(text, { stopped: true }, true)).toEqual({ text });
+    expect(goalReply(text, { stopped: true })).toEqual({ text });
+    expect(goalReply(text, { reportParse: 'absent' })).toEqual({ text });
+    expect(goalReply(text, ROUND, true)).toEqual({ text });
   });
 
   it('gives a report it still finished to the reader', () => {

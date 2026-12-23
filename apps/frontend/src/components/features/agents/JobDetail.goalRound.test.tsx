@@ -245,21 +245,21 @@ describe('a goal round in Chat', () => {
   });
 });
 
-describe('an owner’s turn under a goal in Chat', () => {
-  /** The owner's message as any other, and the reply with its report folded under it. */
-  function expectOwnTurn() {
-    expect(within(turn()).queryByText(/Goal round/)).not.toBeInTheDocument();
-    expect(within(turn()).getByText('Make hello.txt').closest('details')).toBeNull();
-    expect(within(turn()).getByRole('button', { name: 'Edit & rewind' })).toBeInTheDocument();
-    expect(chat()).toContain(REPLY);
-    expect(chat()).not.toMatch(PROTOCOL);
-    const report = within(turn()).getByText('What the agent reported').closest('details')!;
-    expect(report).not.toHaveAttribute('open');
-    expect(within(report).getByText('complete')).toBeInTheDocument();
-    expect(within(report).getAllByText('It says hello.').length).toBeGreaterThan(0);
-    expect(within(report).getByText('cat hello.txt: hello')).toBeInTheDocument();
-  }
+/** The owner's message as any other, and the reply with its report folded under it. */
+function expectOwnTurn() {
+  expect(within(turn()).queryByText(/Goal round/)).not.toBeInTheDocument();
+  expect(within(turn()).getByText('Make hello.txt').closest('details')).toBeNull();
+  expect(within(turn()).getByRole('button', { name: 'Edit & rewind' })).toBeInTheDocument();
+  expect(chat()).toContain(REPLY);
+  expect(chat()).not.toMatch(PROTOCOL);
+  const report = within(turn()).getByText('What the agent reported').closest('details')!;
+  expect(report).not.toHaveAttribute('open');
+  expect(within(report).getByText('complete')).toBeInTheDocument();
+  expect(within(report).getAllByText('It says hello.').length).toBeGreaterThan(0);
+  expect(within(report).getByText('cat hello.txt: hello')).toBeInTheDocument();
+}
 
+describe('an owner’s turn under a goal in Chat', () => {
   it('is answered without a trace of the report, which is folded under the reply', async () => {
     const events = [started('memory', 'goal')];
     const page = render(shown(OWN_RUNNING, events));
@@ -349,13 +349,27 @@ describe('an owner’s turn without a goal in Chat', () => {
     page.rerender(shown(human, [started()], [reply], true));
     expectWhole();
   });
+});
 
-  it('stays whole in a fork, whose copy of the turn has no record', async () => {
-    const copy: AgentJobApi = { ...OWN_FINISHED, forked_from_job_id: 'ajob_source' };
+describe('an owner’s turn in a fork, whose copy of it has no record', () => {
+  const copy: AgentJobApi = { ...OWN_FINISHED, forked_from_job_id: 'ajob_source' };
+
+  it('has the report that its reply ends with folded under it', async () => {
     const page = render(shown(copy, [], [`${REPLY}\n\n${REPORT}`], true));
     await waitFor(() => expect(getThreadQueue).toHaveBeenCalled());
-    expect(chat()).toContain('"outcome":"complete"');
+    expectOwnTurn();
     page.rerender(shown(copy, [], [`${REPLY}\n\n${REPORT}`]));
+    expectOwnTurn();
+  });
+
+  it.each([
+    ['other JSON', `${REPLY}\n\n\`\`\`json\n{"version":1,"outcome":"complete"}\n\`\`\``],
+    ['a report with words after it', `${REPLY}\n\n${REPORT}\n\nThis is how it looks.`],
+    ['a report the platform would refuse', `${REPLY}\n\n${FENCE}{"outcome":"complete"}\n\`\`\``],
+  ])('keeps a reply with %s whole', async (_, reply) => {
+    render(shown(copy, [], [reply]));
+    await waitFor(() => expect(getThreadQueue).toHaveBeenCalled());
     expect(chat()).toContain('"outcome":"complete"');
+    expect(within(turn()).queryByText('What the agent reported')).not.toBeInTheDocument();
   });
 });

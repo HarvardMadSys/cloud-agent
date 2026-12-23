@@ -80,8 +80,15 @@ function closingFence(body: string): number {
 }
 
 /**
+ * What of a report's block may still become one: nothing, or the beginning of a JSON object of
+ * texts, perhaps with a part of the closing fence. Its other values are a number and null.
+ */
+const UNFINISHED =
+  /^\s*(?:\{(?:[\s[\]:,\dnul]|"(?:[^"\\\n]|\\.)*")*(?:"(?:[^"\\\n]|\\.)*\\?|\}\s*`{0,2})?)?$/;
+
+/**
  * `text` without the report it ends with. Where the text is `cut` off, as while it is `growing`,
- * whatever it has of the block is left out too.
+ * the beginning of one is left out too. Anything else in the block was written for the reader.
  */
 function splitReport(
   text: string,
@@ -93,9 +100,9 @@ function splitReport(
   if (opening.trimEnd() !== FENCE || text.includes(FENCE, start + 1)) return { text };
   const words = text.slice(0, start);
   const body = text.slice(start + opening.length + 1);
+  if (cut && UNFINISHED.test(body)) return { text: words };
   const close = closingFence(body);
-  if (close === -1) return { text: cut ? words : text };
-  if (body.slice(close + 3).trim()) return { text };
+  if (close === -1 || body.slice(close + 3).trim()) return { text };
   if (growing) return { text: words };
   const report = reportOf(body.slice(0, close));
   return report ? { text: words.trimEnd(), report } : { text };

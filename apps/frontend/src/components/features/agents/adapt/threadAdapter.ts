@@ -43,8 +43,8 @@ export function extendsRecords<T>(next: readonly T[], previous: readonly T[]): b
 
 /**
  * The turn's stored messages. An owner's turn has its log say whether its last run was told to end
- * with a goal report; until that is read it may have been, except in a fork's copy, which has no
- * log. A goal round's job says so itself.
+ * with a goal report. Until that is read it may have been, and so may any turn that a fork copied,
+ * since a copy has no log. A goal round's job says so itself.
  */
 function storedMessages(
   job: AgentJobApi,
@@ -56,7 +56,9 @@ function storedMessages(
   const mapped = messages.map(mapThreadMessage);
   if (job.turn_source === 'goal') return mapped;
   const lastRun = events.findLast((event) => startedUnderGoal(event) !== undefined);
-  const underGoal = lastRun ? startedUnderGoal(lastRun) : historyLoading && !job.forked_from_job_id;
+  const underGoal = lastRun
+    ? startedUnderGoal(lastRun)
+    : historyLoading || Boolean(job.forked_from_job_id);
   if (!underGoal) return mapped;
   return mapped.map((message) =>
     message.role === 'assistant' ? { ...message, underGoal } : message,
