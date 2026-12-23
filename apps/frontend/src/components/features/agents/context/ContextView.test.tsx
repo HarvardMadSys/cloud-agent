@@ -280,7 +280,7 @@ function strip(): HTMLElement {
 }
 
 describe('ContextView', () => {
-  it('reads top to bottom: counts, window and trend, browser, tokens and time, Diagnostics', async () => {
+  it('reads top to bottom: window, counts, trend and browser, tokens and time, Diagnostics', async () => {
     show();
     await screen.findByText('Context browser');
     const order = [
@@ -295,8 +295,9 @@ describe('ContextView', () => {
       expect(order[i - 1].compareDocumentPosition(order[i])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     }
     const requests = await fact('Model requests');
-    expect(requests.compareDocumentPosition(order[0])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(within(requests.parentElement!).getAllByRole('term')).toHaveLength(2);
+    expect(order[0].compareDocumentPosition(requests)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(requests.compareDocumentPosition(order[1])).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(requests.parentElement!).getAllByRole('term')).toHaveLength(4);
     expect(screen.queryByRole('heading', { name: 'Context events' })).not.toBeInTheDocument();
     expect(getThreadContextCommands).not.toHaveBeenCalled();
     expect(getAgentFileActivity).not.toHaveBeenCalled();
@@ -308,12 +309,13 @@ describe('ContextView', () => {
     expect(within(latest).getByText('Window not reported')).toBeInTheDocument();
     expect(within(latest).getByText('2K').closest('p')).not.toHaveTextContent('%');
     expect(screen.queryByText('Latest request', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(within(requests).getByText('4')).toBeInTheDocument();
     expect(
-      within(await fact('Model requests')).getByText(
-        '4 · 3 more by subagents, in their own contexts',
-      ),
+      within(requests).getByText('3 more by subagents, in their own contexts'),
     ).toBeInTheDocument();
-    expect(within(await fact('Largest request')).getByText('60K · Run 1')).toBeInTheDocument();
+    const largest = await fact('Largest request');
+    expect(within(largest).getByText('60K')).toBeInTheDocument();
+    expect(within(largest).getByText('Run 1')).toBeInTheDocument();
 
     expect(await screen.findByText(/Reported input: 2K/)).toBeInTheDocument();
     expect(screen.getByText(/not more content/)).toBeInTheDocument();
@@ -324,16 +326,19 @@ describe('ContextView', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('MCP servers: github (connected)')).toBeInTheDocument();
     expect(screen.getByText('2 named')).toBeInTheDocument();
-    // Named by the CLI as not exposed, and listed by the browser and the window
-    // card as not recorded.
-    expect(screen.getAllByText('System prompt')).toHaveLength(3);
+    // Named by the CLI as not exposed, and listed by the browser as not recorded.
+    expect(screen.getAllByText('System prompt')).toHaveLength(2);
     expect(screen.getByText('Not exposed by this CLI')).toBeInTheDocument();
     expect(screen.queryByText(/in context, per the CLI/)).not.toBeInTheDocument();
     expect(screen.getByText(/It is not the assembled request/)).toBeInTheDocument();
     expect(screen.getByText('Starts after the compaction in run 2.')).toBeInTheDocument();
     expect(screen.getByText('Before the compaction: 6')).toBeInTheDocument();
     expect(screen.getByText('In subagents’ own contexts: 1')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Tool results/ })).toHaveTextContent('1 clipped');
+    // An open part says which of its items were stored clipped.
+    fireEvent.click(
+      within(card('Context browser')).getAllByRole('button', { name: /^Tool results/ })[0],
+    );
+    expect(within(card('Context browser')).getByText('1 stored clipped')).toBeInTheDocument();
   });
 
   it('shows a reported window as a share of it', async () => {

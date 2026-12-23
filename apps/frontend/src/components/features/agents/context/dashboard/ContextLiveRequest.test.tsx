@@ -330,8 +330,8 @@ describe('what the Context dashboard says and offers', () => {
     ['that lost its context', { contextStatus: 'lost' }],
   ] as const)('offers no Tool permissions on a task %s', async (_name, state) => {
     render(page(view(first(2)), { ...JOB, ...state } as AgentJob));
-    const now = card('What the agent sees now');
-    expect(await within(now).findByText('Tool schemas')).toBeInTheDocument();
+    const browser = card('Context browser');
+    expect(await within(browser).findByText('Tool schemas')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tool permissions' })).not.toBeInTheDocument();
   });
 });

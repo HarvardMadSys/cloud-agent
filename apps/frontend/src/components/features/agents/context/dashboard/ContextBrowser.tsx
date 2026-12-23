@@ -1,44 +1,32 @@
 'use client';
 
-// What the selected request carried, category by category. Adapted from bowenliang123/dsh-context
+// What the selected request carried, part by part. Adapted from bowenliang123/dsh-context
 // `src/client/components/browser.tsx` (Apache-2.0, commit
 // 32982aa6aa2c70fbda6b81281de98a72ea625001). The items are the platform's reconstruction from
-// stored events: estimates. The totals, bar and rows are the request's ledger, which the window
-// card draws too, and a change is counted by item identity.
+// stored events: estimates. The total and the rows are the request's ledger, which the bar at the
+// top of the view draws too, and a change is counted by item identity.
 
+import { useState, type ComponentProps, type ReactNode } from 'react';
+import { useLocale } from '@/components/providers';
 import { BackIcon, ForwardIcon } from '@/components/ui/icons';
 import { Disclosure } from '@/components/ui/Disclosure';
-import { useState } from 'react';
-import { useLocale } from '@/components/providers';
-import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import type { CompositionEntryApi, ContextPointApi, RequestCompositionApi } from '@/lib/api/agents';
+import type { ContextPointApi, RequestCompositionApi } from '@/lib/api/agents';
+import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
-import type { Translator } from '@/lib/i18n/translate';
 import type { CardNote } from '../CardInfo';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
-import {
-  BoundaryNote,
-  EntryControls,
-  EntryRow,
-  Excluded,
-  NativeSection,
-  Note,
-  ProviderInput,
-} from '../RequestComposition';
-import { filterEntries, type EntryOrder } from '../requestPresent';
 import { useLateContent } from '../lateContent';
-import { DashCard, shareText } from './DashCard';
-import { labelOf, swatchOf } from './palette';
-import { PrefixRows } from './PrefixRows';
-import { requestLedger, type LedgerCategory } from './requestLedger';
+import { BoundaryNote, Excluded, NativeSection, Note, ProviderInput } from '../RequestComposition';
+import { DashCard, TOOLBAR } from './DashCard';
+import { ItemsStrip } from './ItemsStrip';
+import { LargestItems } from './LargestItems';
+import { PartsTable, type OpenPart } from './PartsTable';
+import { OtherPrefixes, type PermissionsLink } from './PrefixRows';
+import { requestLedger } from './requestLedger';
 import { useComposition, type CompositionCache, type LoadedComposition } from './useComposition';
 
 type Base = 'step' | 'turn';
-
-export function itemKey(entry: CompositionEntryApi): string {
-  return entry.event_id !== null ? `e${entry.event_id}` : `p${entry.job_id}`;
-}
 
 /** The request a delta compares with: the previous one, or the previous turn's last. */
 export function basePoint(
@@ -58,6 +46,9 @@ export function ContextBrowser({
   points,
   selected,
   onSelect,
+  part,
+  onPart,
+  permissions,
   onOpenPoint,
   onOpenTurn,
 }: {
@@ -69,6 +60,10 @@ export function ContextBrowser({
   points: ContextPointApi[];
   selected: number | null;
   onSelect: (index: number) => void;
+  part: OpenPart;
+  onPart: (key: string | null) => void;
+  /** Opens the task's tool permissions; absent with none to set. */
+  permissions?: PermissionsLink;
   onOpenPoint: OpenPoint;
   onOpenTurn: OpenTurn;
 }) {
@@ -88,39 +83,95 @@ export function ContextBrowser({
     );
   }
   const at = points.indexOf(point);
-  const nav = (
-    <BrowserNav
-      base={base}
-      onBase={setBase}
-      onStep={(step) => onSelect(points[at + step].index)}
-      canPrevious={at > 0}
-      canNext={at < points.length - 1}
-    />
-  );
   const composition = current.value;
+  const ledger = composition ? requestLedger(composition) : null;
   const title = t('dashboard.browser.request', {
     index: (shown.index + 1).toLocaleString(locale),
     turn: shown.turn_no,
   });
   return (
-    <DashCard title={t('dashboard.browser.title')} notes={browserNotes(composition, t)} aside={nav}>
-      <p className="text-xs font-medium text-foreground">{title}</p>
-      {current.loading && !composition ? <Note>{t('contextRequest.loading')}</Note> : null}
-      {current.error ? <Note>{t('contextRequest.error')}</Note> : null}
-      {point.event_id === null ? <Note>{t('contextRequest.noEvent')}</Note> : null}
-      {composition ? (
-        <div ref={late}>
+    <DashCard
+      title={t('dashboard.browser.title')}
+      notes={browserNotes(composition, t)}
+      aside={<CompareControl base={base} onBase={setBase} />}
+    >
+      <div className={`${TOOLBAR} mb-3`}>
+        <Pager points={points} at={at} onSelect={onSelect}>
+          {title}
+        </Pager>
+        {ledger ? (
+          <p className="text-[12px] text-secondary">
+            {t('dashboard.window.parts')}{' '}
+            <span className="font-medium tabular-nums text-foreground">
+              {formatTokens(ledger.estimate)}
+            </span>
+          </p>
+        ) : null}
+      </div>
+      {readState(current, point).map((key) => (
+        <Note key={key}>{t(key)}</Note>
+      ))}
+      <div ref={late}>
+        {composition && ledger ? (
           <Carried
             composition={composition}
             base={before.loading ? null : before.value}
+            ledger={ledger}
             jobId={jobId}
+            part={part}
+            onPart={onPart}
+            permissions={permissions}
             onOpenPoint={onOpenPoint}
             onOpenTurn={onOpenTurn}
           />
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </DashCard>
   );
+}
+
+/** All that the request carried: in order, by part, its largest items, and where it was read. */
+function Carried({ composition, ...table }: ComponentProps<typeof PartsTable>) {
+  const { t } = useLocale();
+  const { ledger, jobId, onOpenPoint, onOpenTurn } = table;
+  const rebuilt = composition.reconstructed;
+  return (
+    <>
+      <ItemsStrip entries={rebuilt.entries} />
+      <PartsTable composition={composition} {...table} />
+      <OtherPrefixes prefix={composition.prefix} />
+      <LargestItems
+        entries={rebuilt.entries}
+        total={ledger.estimate}
+        jobId={jobId}
+        onOpenPoint={onOpenPoint}
+        onOpenTurn={onOpenTurn}
+      />
+      <BoundaryNote rebuilt={rebuilt} />
+      <Disclosure
+        className="mt-3 text-[13px]"
+        summary={t('dashboard.browser.sources')}
+        summaryClassName="text-secondary"
+      >
+        <ProviderInput request={composition.request} />
+        <Note>{t('contextRequest.reconstructed.note')}</Note>
+        {rebuilt.entries_omitted > 0 ? (
+          <Note>{t('contextRequest.native.omitted', { count: rebuilt.entries_omitted })}</Note>
+        ) : null}
+        <Excluded rebuilt={rebuilt} />
+        <NativeSection composition={composition} />
+      </Disclosure>
+    </>
+  );
+}
+
+/** What stands in for the parts, or beside those of the request before. */
+function readState(current: LoadedComposition, point: ContextPointApi): TranslationKey[] {
+  const states: TranslationKey[] = [];
+  if (current.loading && !current.value) states.push('contextRequest.loading');
+  if (current.error) states.push('contextRequest.error');
+  if (point.event_id === null) states.push('contextRequest.noEvent');
+  return states;
 }
 
 function browserNotes(composition: RequestCompositionApi | null, t: Translator): CardNote[] {
@@ -141,111 +192,14 @@ function browserNotes(composition: RequestCompositionApi | null, t: Translator):
   return notes;
 }
 
-function Carried({
-  composition,
-  base,
-  jobId,
-  onOpenPoint,
-  onOpenTurn,
-}: {
-  composition: RequestCompositionApi;
-  base: RequestCompositionApi | null;
-  jobId: string;
-  onOpenPoint: OpenPoint;
-  onOpenTurn: OpenTurn;
-}) {
+/** Which request the Change column compares with. */
+function CompareControl({ base, onBase }: { base: Base; onBase: (base: Base) => void }) {
   const { t } = useLocale();
-  const [open, setOpen] = useState<string | null>(null);
-  const [query, setQuery] = useState('');
-  const [order, setOrder] = useState<EntryOrder>('largest');
-  const rebuilt = composition.reconstructed;
-  const ledger = requestLedger(composition);
-  const baseCategories = base ? requestLedger(base).categories : null;
-  const baseKeys = base ? new Set(base.reconstructed.entries.map(itemKey)) : null;
   return (
-    <>
-      <p className="mt-1 text-[12px] text-secondary">
-        {t('dashboard.window.parts')}{' '}
-        <span className="font-medium tabular-nums text-foreground">
-          {formatTokens(ledger.estimate)}
-        </span>
-      </p>
-      <div
-        role="img"
-        aria-label={t('dashboard.browser.bar')}
-        className="mt-1 flex h-2.5 overflow-hidden rounded-full bg-surface-muted"
-      >
-        {ledger.parts.map((part) => (
-          <span
-            key={part.key}
-            className={`h-full ${swatchOf(part.key).bg}`}
-            style={{ width: `${(part.tokens / Math.max(1, ledger.estimate)) * 100}%` }}
-          />
-        ))}
-      </div>
-      <DnaStrip entries={rebuilt.entries} />
-      <ul className="mt-2 divide-y divide-border rounded-lg border border-border text-xs">
-        {ledger.categories.map((category) => (
-          <CategoryRow
-            key={category.key}
-            category={category}
-            entries={rebuilt.entries}
-            total={ledger.estimate}
-            baseCategory={
-              baseCategories
-                ? (baseCategories.find((known) => known.key === category.key) ?? null)
-                : undefined
-            }
-            baseKeys={baseKeys}
-            expanded={open === category.key}
-            onToggle={() => setOpen(open === category.key ? null : category.key)}
-            query={query}
-            onQuery={setQuery}
-            order={order}
-            onOrder={setOrder}
-            jobId={jobId}
-            onOpenPoint={onOpenPoint}
-            onOpenTurn={onOpenTurn}
-          />
-        ))}
-        <PrefixRows prefix={composition.prefix} total={ledger.estimate} />
-      </ul>
-      <BoundaryNote rebuilt={rebuilt} />
-      <Disclosure
-        className="mt-2 text-xs"
-        summary={t('dashboard.browser.sources')}
-        summaryClassName="text-secondary"
-      >
-        <ProviderInput request={composition.request} />
-        <Note>{t('contextRequest.reconstructed.note')}</Note>
-        {rebuilt.entries_omitted > 0 ? (
-          <Note>{t('contextRequest.native.omitted', { count: rebuilt.entries_omitted })}</Note>
-        ) : null}
-        <Excluded rebuilt={rebuilt} />
-        <NativeSection composition={composition} />
-      </Disclosure>
-    </>
-  );
-}
-
-function BrowserNav({
-  base,
-  onBase,
-  onStep,
-  canPrevious,
-  canNext,
-}: {
-  base: Base;
-  onBase: (base: Base) => void;
-  onStep: (step: 1 | -1) => void;
-  canPrevious: boolean;
-  canNext: boolean;
-}) {
-  const { t } = useLocale();
-  const button =
-    'ui-focus-ring rounded px-1.5 text-sm disabled:opacity-40 [@media(pointer:coarse)]:min-h-11';
-  return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-2">
+      <span aria-hidden="true" className="text-[12px] text-secondary">
+        {t('dashboard.browser.versus')}
+      </span>
       <SegmentedControl
         kind="pressed"
         size="sm"
@@ -258,11 +212,32 @@ function BrowserNav({
           { value: 'turn', label: t('dashboard.trend.turn') },
         ]}
       />
+    </div>
+  );
+}
+
+/** The request shown, between the ways to the one before it and the one after. */
+function Pager({
+  points,
+  at,
+  onSelect,
+  children,
+}: {
+  points: ContextPointApi[];
+  at: number;
+  onSelect: (index: number) => void;
+  children: ReactNode;
+}) {
+  const { t } = useLocale();
+  const button =
+    'ui-icon-button ui-button-ghost [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
+  return (
+    <div className="-ml-2 flex items-center">
       <button
         type="button"
         aria-label={t('dashboard.browser.previous')}
-        disabled={!canPrevious}
-        onClick={() => onStep(-1)}
+        disabled={at <= 0}
+        onClick={() => onSelect(points[at - 1].index)}
         className={button}
       >
         <BackIcon size={14} />
@@ -270,164 +245,13 @@ function BrowserNav({
       <button
         type="button"
         aria-label={t('dashboard.browser.next')}
-        disabled={!canNext}
-        onClick={() => onStep(1)}
+        disabled={at >= points.length - 1}
+        onClick={() => onSelect(points[at + 1].index)}
         className={button}
       >
         <ForwardIcon size={14} />
       </button>
-    </div>
-  );
-}
-
-function Change({ value, text }: { value: number | null; text: (value: number) => string }) {
-  if (!value) return null;
-  const sign = value > 0 ? '+' : '';
-  return (
-    <span className={`ml-1 ${value > 0 ? 'text-status-success' : 'text-status-error'}`}>
-      {`${sign}${text(value)}`}
-    </span>
-  );
-}
-
-/** A category's item count and its change; none for text the platform added and did not store. */
-function ItemCount({ category, delta }: { category: LedgerCategory; delta: number | null }) {
-  const { locale } = useLocale();
-  if (category.entries === 0 && category.platform > 0) return null;
-  return (
-    <span className="tabular-nums text-foreground">
-      {category.entries.toLocaleString(locale)}
-      <Change value={delta} text={String} />
-    </span>
-  );
-}
-
-function CategoryRow({
-  category,
-  entries,
-  total,
-  baseCategory,
-  baseKeys,
-  expanded,
-  onToggle,
-  query,
-  onQuery,
-  order,
-  onOrder,
-  jobId,
-  onOpenPoint,
-  onOpenTurn,
-}: {
-  category: LedgerCategory;
-  entries: CompositionEntryApi[];
-  total: number;
-  /** The compared request's same category: null when it had none, undefined until read. */
-  baseCategory: LedgerCategory | null | undefined;
-  baseKeys: ReadonlySet<string> | null;
-  expanded: boolean;
-  onToggle: () => void;
-  query: string;
-  onQuery: (query: string) => void;
-  order: EntryOrder;
-  onOrder: (order: EntryOrder) => void;
-  jobId: string;
-  onOpenPoint: OpenPoint;
-  onOpenTurn: OpenTurn;
-}) {
-  const { t } = useLocale();
-  const own = entries.filter((entry) => entry.category === category.key);
-  const compared = baseCategory !== undefined;
-  const countDelta = compared ? category.entries - (baseCategory?.entries ?? 0) : null;
-  const tokenDelta = compared ? category.tokens - (baseCategory?.tokens ?? 0) : null;
-  const isNew = (entry: CompositionEntryApi) => baseKeys !== null && !baseKeys.has(itemKey(entry));
-  const added = own.filter(isNew).length;
-  const shown = expanded ? filterEntries(entries, category.key, query, order) : [];
-  return (
-    <li>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={onToggle}
-        className="ui-focus-ring flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left [@media(pointer:coarse)]:min-h-11"
-      >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <DisclosureChevron open={expanded} className="text-muted" />
-          <span
-            aria-hidden="true"
-            className={`h-2 w-2 shrink-0 rounded-full ${swatchOf(category.key).bg}`}
-          />
-          <span className="truncate text-foreground">{t(labelOf(category.key))}</span>
-          <ItemCount category={category} delta={countDelta} />
-        </span>
-        <span className="shrink-0 tabular-nums text-foreground">
-          {formatTokens(category.tokens)}
-          <Change value={tokenDelta} text={formatTokens} />
-          {category.truncated_entries > 0 ? (
-            <span className="ml-1 text-muted">
-              {`${category.truncated_entries} ${t('contextRequest.entry.clipped')}`}
-            </span>
-          ) : null}
-          <span className="ml-1.5">{shareText(category.tokens, total)}</span>
-        </span>
-      </button>
-      {expanded ? (
-        <div className="border-t border-border px-2 pb-2">
-          {category.entries > 0 ? (
-            <EntryControls query={query} onQuery={onQuery} order={order} onOrder={onOrder} />
-          ) : null}
-          {category.platform > 0 ? (
-            <p className="mt-1 text-[12px] text-muted">
-              {t('dashboard.browser.platform', {
-                tokens: formatTokens(category.platform),
-              })}
-            </p>
-          ) : null}
-          {added > 0 ? (
-            <p className="mt-1 text-[12px] text-muted">
-              {t('dashboard.browser.added', { count: added })}
-            </p>
-          ) : null}
-          {shown.length === 0 && category.entries > 0 ? (
-            <p className="mt-1 text-[12px] text-secondary">{t('dashboard.browser.noMatch')}</p>
-          ) : null}
-          <ul className="mt-1 divide-y divide-border rounded border border-border empty:hidden">
-            {shown.map((entry) => (
-              <EntryRow
-                key={itemKey(entry)}
-                entry={entry}
-                jobId={jobId}
-                onOpenPoint={onOpenPoint}
-                onOpenTurn={onOpenTurn}
-                isNew={isNew(entry)}
-              />
-            ))}
-          </ul>
-        </div>
-      ) : null}
-    </li>
-  );
-}
-
-/** The selected request's items in order, as one strip (its DNA). */
-function DnaStrip({ entries }: { entries: CompositionEntryApi[] }) {
-  const { t } = useLocale();
-  const total = entries.reduce((sum, entry) => sum + entry.tokens, 0);
-  if (total <= 0) return null;
-  return (
-    <div className="mt-1" title={t('dashboard.browser.dnaTip')}>
-      <div
-        role="img"
-        aria-label={t('dashboard.browser.dna')}
-        className="flex h-1.5 overflow-hidden rounded-full"
-      >
-        {entries.map((entry) => (
-          <span
-            key={itemKey(entry)}
-            className={`h-full ${swatchOf(entry.category).bg}`}
-            style={{ width: `${(entry.tokens / total) * 100}%` }}
-          />
-        ))}
-      </div>
+      <p className="ml-1.5 text-[13px] font-medium tabular-nums text-foreground">{children}</p>
     </div>
   );
 }

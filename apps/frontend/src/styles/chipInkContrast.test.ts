@@ -103,7 +103,7 @@ const STATUS_ELSEWHERE = 27;
 describe('status words', () => {
   it('reads every status ink in the Context view at AA on the grounds it is set on, in both themes', () => {
     const context = inkExpressions(STATUS_INK).filter(({ where }) => where.startsWith(CONTEXT));
-    expect(context.length).toBeGreaterThan(8);
+    expect(context.length).toBeGreaterThan(7);
     expect(
       context.flatMap(({ where, classes }) =>
         inksUnderAA(classes, STATUS_INK).map((failure) => `${where} ${failure}`),

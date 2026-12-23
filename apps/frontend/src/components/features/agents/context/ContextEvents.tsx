@@ -92,11 +92,7 @@ export function ContextEvents({
   const total = CONTEXT_EVENT_KINDS.reduce((sum, key) => sum + counts[key], 0);
   return (
     <DashCard title={t('context.events')} notes={[{ text: t('context.events.note') }]}>
-      <div
-        role="group"
-        aria-label={t('context.events.filter')}
-        className="flex flex-wrap gap-1 text-xs"
-      >
+      <div role="group" aria-label={t('context.events.filter')} className="flex flex-wrap gap-1">
         <FilterChip active={kind === null} onClick={() => setKind(null)}>
           {t('context.events.all')} {total.toLocaleString(locale)}
         </FilterChip>

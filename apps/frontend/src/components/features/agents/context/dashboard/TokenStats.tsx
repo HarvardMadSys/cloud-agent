@@ -6,7 +6,7 @@
 // their denominators: the tokens the agents reported (exact), or each stored item once, priced from
 // its characters (estimate). A count an agent did not report is never drawn as 0.
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentThreadStatsApi, SessionTokensApi } from '@/lib/api/agents';
@@ -16,7 +16,8 @@ import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import type { CardNote } from '../CardInfo';
 import { useLateContent } from '../lateContent';
 import { DashCard, shareText } from './DashCard';
-import { ShareBar, type ShareSegment } from './ShareBar';
+import type { BarPart } from './PartsBar';
+import { ShareBar } from './ShareBar';
 import { SliceList, type SliceRow } from './SliceList';
 import { BILLING_SWATCH, labelOf, swatchOf } from './palette';
 
@@ -43,7 +44,7 @@ const PART_TIP: Record<string, TranslationKey> = {
 };
 
 interface ShareView {
-  segments: ShareSegment[];
+  segments: BarPart[];
   rows: SliceRow[];
   center: string;
   sub: string;
@@ -149,27 +150,20 @@ function ReportedRates({ stats }: { stats: AgentThreadStatsApi | null }) {
   const rate = stats?.output_tokens_per_second;
   const lateHit = useLateContent<HTMLSpanElement>(typeof hit === 'number');
   const lateRate = useLateContent<HTMLSpanElement>(typeof rate === 'number');
+  if (typeof hit !== 'number' && typeof rate !== 'number') return null;
   return (
-    <>
+    <p className="flex flex-wrap gap-x-4 text-[13px] text-secondary">
       {typeof hit === 'number' ? (
-        <span
-          ref={lateHit}
-          className="text-[12px] tabular-nums text-foreground"
-          title={t('dashboard.tokens.cacheHitTip')}
-        >
+        <span ref={lateHit} className="tabular-nums" title={t('dashboard.tokens.cacheHitTip')}>
           {t('dashboard.tokens.cacheHit', { pct: shareText(hit, 1) })}
         </span>
       ) : null}
       {typeof rate === 'number' ? (
-        <span
-          ref={lateRate}
-          className="text-[12px] tabular-nums text-foreground"
-          title={t('dashboard.tokens.speedTip')}
-        >
+        <span ref={lateRate} className="tabular-nums" title={t('dashboard.tokens.speedTip')}>
           {t('dashboard.tokens.speed', { rate: Math.round(rate) })}
         </span>
       ) : null}
-    </>
+    </p>
   );
 }
 
@@ -202,10 +196,13 @@ export function TokenStats({
   tokens,
   stats,
   status,
+  footer,
 }: {
   tokens: SessionTokensApi | null;
   stats: AgentThreadStatsApi | null;
   status: ThreadStatsStatus;
+  /** The latest run's own count, under the conversation's. */
+  footer?: ReactNode;
 }) {
   const { t, locale } = useLocale();
   const [basis, setBasis] = useState<Basis>('provider');
@@ -213,31 +210,28 @@ export function TokenStats({
   const notes = tokenNotes(tokens, stats, t);
   const late = useLateContent<HTMLDivElement>(status === 'ready');
   const aside = (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-      <ReportedRates stats={stats} />
-      <SegmentedControl
-        kind="pressed"
-        size="sm"
-        className="-my-1"
-        label={t('dashboard.tokens.basis')}
-        value={basis}
-        onChange={setBasis}
-        items={[
-          {
-            value: 'provider',
-            label: t('dashboard.tokens.provider'),
-            term: true,
-            title: t('dashboard.tokens.providerTip'),
-          },
-          {
-            value: 'recorded',
-            label: t('dashboard.tokens.recorded'),
-            term: true,
-            title: t('dashboard.tokens.recordedTip'),
-          },
-        ]}
-      />
-    </div>
+    <SegmentedControl
+      kind="pressed"
+      size="sm"
+      className="-my-1"
+      label={t('dashboard.tokens.basis')}
+      value={basis}
+      onChange={setBasis}
+      items={[
+        {
+          value: 'provider',
+          label: t('dashboard.tokens.provider'),
+          term: true,
+          title: t('dashboard.tokens.providerTip'),
+        },
+        {
+          value: 'recorded',
+          label: t('dashboard.tokens.recorded'),
+          term: true,
+          title: t('dashboard.tokens.recordedTip'),
+        },
+      ]}
+    />
   );
   // Not read yet, or not at all: never "nothing recorded".
   const unread = basis === 'provider' && status !== 'ready';
@@ -246,7 +240,11 @@ export function TokenStats({
     if (unread) words = status === 'loading' ? 'context.loading' : 'dashboard.tokens.failed';
     return (
       <DashCard title={t('dashboard.tokens.title')} notes={notes} aside={aside}>
-        <p className="text-xs text-secondary">{t(words)}</p>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-5">
+          <p className="text-[13px] text-secondary">{t(words)}</p>
+          <ReportedRates stats={stats} />
+        </div>
+        {footer}
       </DashCard>
     );
   }
@@ -261,6 +259,7 @@ export function TokenStats({
           segments={view.segments}
           total={empty ? '—' : view.center}
           sub={view.sub}
+          aside={<ReportedRates stats={stats} />}
           hoverKey={hover}
           onHoverKey={setHover}
         />
@@ -270,8 +269,9 @@ export function TokenStats({
           onHoverKey={setHover}
           label={t('dashboard.tokens.title')}
         />
-        <p className="mt-3 text-[12px] tabular-nums text-secondary">{view.note}</p>
+        <p className="mt-3 text-[12px] leading-5 tabular-nums text-secondary">{view.note}</p>
       </div>
+      {footer}
     </DashCard>
   );
 }
