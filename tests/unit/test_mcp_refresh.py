@@ -101,7 +101,6 @@ class FakeStore:
                 return False
             if generation not in self.leased:
                 return False
-            self.leased.discard(generation)
         for key, column in (
             ("expected_oauth_generation", "oauth_generation"),
             ("expected_config_revision", "config_revision"),
@@ -110,6 +109,8 @@ class FakeStore:
             expected = kwargs.get(key)
             if expected is not None and int(self.row.get(column) or 0) != expected:
                 return False
+        if generation is not None:
+            self.leased.discard(generation)
         self.row["access_token_ciphertext"] = kwargs.get("access_token_ciphertext")
         if kwargs.get("refresh_token_ciphertext"):
             self.row["refresh_token_ciphertext"] = kwargs["refresh_token_ciphertext"]
@@ -313,6 +314,8 @@ class TestRefresh:
         async def post_that_reauthorizes(request: Any, *, policy: Any) -> dict[str, Any]:
             # A newer flow finishes while this refresh is still on the network.
             store.row["oauth_generation"] = 4
+            store.row["access_token_ciphertext"] = cipher.encrypt("callback-access")
+            store.row["credential_version"] = int(store.row["credential_version"]) + 1
             return {"access_token": "stale-access", "expires_in": 3600}
 
         monkeypatch.setattr(refresh, "_post", post_that_reauthorizes)
@@ -322,7 +325,7 @@ class TestRefresh:
                 row=store.row,
                 policy=EgressPolicy(),  # type: ignore[arg-type]
             )
-        assert cipher.decrypt(store.row["access_token_ciphertext"]) == "old-access"
+        assert cipher.decrypt(store.row["access_token_ciphertext"]) == "callback-access"
 
     @pytest.mark.asyncio
     async def test_a_refresh_does_not_overwrite_a_callback_that_lands_first(
@@ -756,6 +759,33 @@ class TestARefreshIsNotItsCallers:
         assert raised.value.kind == "unreachable"
 
     @pytest.mark.asyncio
+    async def test_a_refused_grant_is_reported_while_the_stored_token_still_serves(
+        self, monkeypatch
+    ) -> None:
+        """Only its owner can mend it, so a Test that passed would hide it until the token ends."""
+        store = FakeStore(_row(token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
+        _client_that_answers(monkeypatch, status_code=400, text='{"error": "invalid_grant"}')
+        row = dict(store.row)
+        with pytest.raises(refresh.RefreshRefused, match="invalid_grant"):
+            await refresh.ensure_fresh(store, row=row, policy=_ALLOW_LOOPBACK)
+
+        # Unless the grant refused is one its owner has replaced since.
+        store.row.update(
+            access_token_ciphertext=mcp_cipher(_KEY).encrypt("callback-access"),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+        claim = store.claim_mcp_refresh
+
+        async def claim_then_sign_in(**kwargs: Any) -> dict[str, Any] | None:
+            claimed = await claim(**kwargs)
+            store.row["credential_version"] += 1
+            return claimed
+
+        monkeypatch.setattr(store, "claim_mcp_refresh", claim_then_sign_in)
+        current = await refresh.ensure_fresh(store, row=row, policy=_ALLOW_LOOPBACK)
+        assert mcp_cipher(_KEY).decrypt(current["access_token_ciphertext"]) == "callback-access"
+
+    @pytest.mark.asyncio
     async def test_a_disconnect_during_a_refresh_refuses_every_caller(self, monkeypatch) -> None:
         """The old token's remaining time is not a reason to use it."""
         issuer = RotatingIssuer(monkeypatch)
@@ -774,10 +804,10 @@ class TestARefreshIsNotItsCallers:
         assert [type(outcome) for outcome in outcomes] == [refresh.RefreshRefused] * 2
 
     @pytest.mark.asyncio
-    async def test_shutdown_waits_a_request_timeout_and_no_longer(self, monkeypatch) -> None:
-        """A refresh the issuer never answers is left as it is, for its lease to end."""
+    async def test_shutdown_waits_a_lease_and_no_longer(self, monkeypatch) -> None:
+        """No write of a refresh succeeds after its lease, so waiting on would keep nothing."""
         issuer = RotatingIssuer(monkeypatch)
-        monkeypatch.setattr(refresh, "REFRESH_REQUEST_SECONDS", 0.05)
+        monkeypatch.setattr(refresh, "REFRESH_LEASE_SECONDS", 0.05)
         store = FakeStore(_row(expires_at=datetime.now(UTC)))
         call = asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row)))
         await asyncio.wait_for(issuer.spent.wait(), 1)
@@ -791,3 +821,98 @@ class TestARefreshIsNotItsCallers:
             await call
         assert raised.value.uncertain
         assert store.leased == {1}
+
+
+class TestTheWriteAfterTheExchange:
+    """The issuer has replaced the refresh token by then, so only this write can keep it."""
+
+    @pytest.fixture(autouse=True)
+    def _short_pauses(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(refresh, "_WRITE_PAUSE_SECONDS", (0.001, 0.002))
+
+    @staticmethod
+    def _issue(monkeypatch: pytest.MonkeyPatch) -> None:
+        _patch_token_response(
+            monkeypatch,
+            {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600},
+        )
+
+    @pytest.mark.asyncio
+    async def test_a_write_that_fails_is_tried_again(self, monkeypatch, caplog) -> None:
+        self._issue(monkeypatch)
+        store = FakeStore(_row())
+        write, failures = (
+            store.set_mcp_credential,
+            [ConnectionResetError("db-host"), TimeoutError()],
+        )
+
+        async def fail_then_write(**kwargs: Any) -> bool:
+            if failures:
+                raise failures.pop(0)
+            return await write(**kwargs)
+
+        monkeypatch.setattr(store, "set_mcp_credential", fail_then_write)
+        outcome = await refresh.refresh_credential(store, row=dict(store.row))
+
+        assert outcome.refreshed
+        assert _stored(store, "refresh_token_ciphertext") == "new-refresh"
+        logged = [r for r in caplog.records if r.message == "agent_mcp_refresh_write_failed"]
+        assert [(r.connection_id, r.error_type, r.gives_up) for r in logged] == [
+            (7, "ConnectionResetError", False),
+            (7, "TimeoutError", False),
+        ]
+        # Neither the failure's own text nor a token.
+        assert not any(text in str(vars(r)) for r in logged for text in ("db-host", "new-"))
+
+    @pytest.mark.asyncio
+    async def test_a_write_whose_answer_was_lost_counts(self, monkeypatch) -> None:
+        self._issue(monkeypatch)
+        store = FakeStore(_row())
+        write = store.set_mcp_credential
+
+        async def write_then_fail(**kwargs: Any) -> bool:
+            if await write(**kwargs):
+                raise ConnectionResetError
+            return False
+
+        monkeypatch.setattr(store, "set_mcp_credential", write_then_fail)
+        assert (await refresh.refresh_credential(store, row=dict(store.row))).refreshed
+        assert _stored(store, "refresh_token_ciphertext") == "new-refresh"
+
+    @pytest.mark.asyncio
+    async def test_a_write_that_keeps_failing_ends_with_the_lease(
+        self, monkeypatch, caplog
+    ) -> None:
+        self._issue(monkeypatch)
+        monkeypatch.setattr(refresh, "REFRESH_LEASE_SECONDS", 0.05)
+        store = FakeStore(_row())
+
+        async def fail(**kwargs: Any) -> bool:
+            raise ConnectionResetError
+
+        monkeypatch.setattr(store, "set_mcp_credential", fail)
+        with pytest.raises(refresh.RefreshRefused) as raised:
+            await asyncio.wait_for(refresh.refresh_credential(store, row=dict(store.row)), 1)
+        assert raised.value.uncertain
+        assert store.released == []
+        assert [
+            r.gives_up for r in caplog.records if r.message == "agent_mcp_refresh_write_failed"
+        ][-2:] == [False, True]
+
+    @pytest.mark.parametrize(
+        "revision", ["oauth_generation", "authorization_epoch", "config_revision"]
+    )
+    @pytest.mark.asyncio
+    async def test_an_owner_who_keeps_the_credential_does_not_lose_it(
+        self, monkeypatch, revision: str
+    ) -> None:
+        """A sign-in started and left, the connection turned off, the same address saved again."""
+        issuer = RotatingIssuer(monkeypatch)
+        store = FakeStore(_row())
+        call = asyncio.create_task(refresh.refresh_credential(store, row=dict(store.row)))
+        await asyncio.wait_for(issuer.spent.wait(), 1)
+        store.row[revision] += 1
+        issuer.answer.set()
+
+        assert (await asyncio.wait_for(call, 1)).refreshed
+        assert _stored(store, "refresh_token_ciphertext") == issuer.valid

@@ -2,8 +2,8 @@
 
 One refresher runs at a time, holding a fenced lease that expires if it dies.
 The lease is given back early only when the refresh token was certainly not
-spent: a rotating issuer reads a replayed one as a stolen grant. The write is
-conditional on the authorization epoch, so a disconnect wins.
+spent: a rotating issuer reads a replayed one as a stolen grant. The write needs
+the credential the refresh claimed, so a disconnect and a finished sign-in win.
 
 A refresh runs in a task of its own, shared by this process's callers: one that
 goes away must not cancel an exchange whose replacement token only the write
@@ -53,8 +53,8 @@ REFRESH_LEASE_SECONDS = 60.0
 #: The token exchange as a whole; ``httpx``'s timeout bounds each operation.
 REFRESH_EXCHANGE_SECONDS = REFRESH_LEASE_SECONDS - 10.0
 
-#: Each operation of the token request, and how long shutdown waits for the refreshes in flight.
-REFRESH_REQUEST_SECONDS = 20.0
+#: The first and the longest pause before a write that failed is tried again.
+_WRITE_PAUSE_SECONDS = (0.5, 8.0)
 
 
 class RefreshRefused(RuntimeError):
@@ -68,6 +68,11 @@ class RefreshRefused(RuntimeError):
         super().__init__(message)
         self.kind = kind
         self.uncertain = uncertain
+
+    @property
+    def may_pass(self) -> bool:
+        """Whether a later attempt may succeed without its owner signing in again."""
+        return self.uncertain or self.kind == ConnectionErrorKind.UNREACHABLE.value
 
 
 @dataclass(frozen=True)
@@ -91,13 +96,15 @@ _refreshes: SharedRotations[RefreshOutcome] = SharedRotations(
 
 
 async def drain_refreshes() -> None:
-    """Wait, for at most a request timeout, for the refreshes in flight here.
+    """Wait, for at most a lease, for the refreshes in flight here.
 
     Shutdown calls this before it closes the database pool: an issuer may already
     have replaced a refresh token, and only the refresh's write keeps the new one.
+    No write succeeds after its lease. ``stop_grace_period`` in
+    deploy/control-plane/docker-compose.yml covers this wait.
     """
     started = time.monotonic()
-    drained, abandoned = await _refreshes.drain(timeout_s=REFRESH_REQUEST_SECONDS)
+    drained, abandoned = await _refreshes.drain(timeout_s=REFRESH_LEASE_SECONDS)
     if not (drained or abandoned):
         return
     log = logger.warning if abandoned else logger.info
@@ -142,6 +149,8 @@ async def refresh_credential(
             "this deployment has no MCP encryption key, so a credential cannot be read"
         ) from exc
 
+    # Measured before the claim, so that it is never later than the lease's end.
+    deadline = asyncio.get_running_loop().time() + REFRESH_LEASE_SECONDS
     claimed = await store.claim_mcp_refresh(
         connection_id=int(row["id"]),
         expected_credential_version=int(row.get("credential_version") or 1),
@@ -182,39 +191,109 @@ async def refresh_credential(
             f"this connection could not be refreshed: {exc}", uncertain=True
         ) from exc
 
-    written = await store.set_mcp_credential(
-        connection_id=int(claimed["id"]),
-        expected_authorization_epoch=int(claimed["authorization_epoch"]),
-        access_token_ciphertext=credential_cipher.encrypt(tokens.access_token),
-        refresh_token_ciphertext=credential_cipher.encrypt(refresh_token),
-        expires_at=tokens.expires_at,
-        scopes=list(tokens.scopes) or None,
-        issuer=claimed.get("issuer"),
-        resource=claimed.get("resource"),
-        refresh_rotates=rotates,
-        clear_refresh=False,
-        # A superseding claim has its own refresh token; a slow holder must not overwrite its
-        # result.
-        expected_refresh_generation=int(claimed["refresh_generation"]),
-        # An authorization started meanwhile keeps the epoch and moves this generation.
-        expected_oauth_generation=int(claimed.get("oauth_generation") or 0),
-        expected_config_revision=int(claimed.get("config_revision") or 1),
-        # A callback of an earlier flow moves only the credential version.
-        expected_credential_version=int(claimed.get("credential_version") or 1),
-    )
-    if not written:
+    credential = {
+        "access_token_ciphertext": credential_cipher.encrypt(tokens.access_token),
+        "refresh_token_ciphertext": credential_cipher.encrypt(refresh_token),
+        "expires_at": tokens.expires_at,
+        "scopes": list(tokens.scopes) or None,
+        "issuer": claimed.get("issuer"),
+        "resource": claimed.get("resource"),
+        "refresh_rotates": rotates,
+    }
+    if not await _store_credential(store, claimed, credential, deadline=deadline):
         # The release is fenced too, so it cannot clear a successor's lease.
         await _release(store, claimed)
+        logger.warning(
+            "agent_mcp_refresh_superseded",
+            extra={"event": "agent_mcp_refresh_superseded", "connection_id": claimed["id"]},
+        )
         raise RefreshRefused(
             "this connection moved while its credential was refreshing -- "
             "disconnected, re-authorized, or refreshed by another worker -- "
-            "so the credential this attempt obtained was not written"
+            "so the credential this attempt obtained was not written",
+            uncertain=True,
         )
     logger.info(
         "agent_mcp_refreshed",
         extra={"event": "agent_mcp_refreshed", "connection_id": claimed["id"]},
     )
     return RefreshOutcome(refreshed=True)
+
+
+async def _store_credential(
+    store: McpConnectionRepository,
+    claimed: Mapping[str, Any],
+    credential: Mapping[str, Any],
+    *,
+    deadline: float,
+) -> bool:
+    """Store what the issuer answered, or return False when another credential has taken its place.
+
+    The refresh token it was asked with is spent, so this write is all that keeps the connection
+    signed in. One that fails is tried again until the lease ends. One refused because the owner
+    started a sign-in, turned the connection off or saved the same address is made again on the
+    revisions they left. A disconnect, a new address and a finished sign-in replace the
+    credential itself, and win.
+    """
+    loop = asyncio.get_running_loop()
+    pause, longest = _WRITE_PAUSE_SECONDS
+    row = claimed
+    while True:
+        try:
+            async with asyncio.timeout_at(deadline):
+                if await store.set_mcp_credential(
+                    connection_id=int(claimed["id"]), **credential, **_write_fences(row)
+                ):
+                    return True
+                current = await store.get_mcp_connection(connection_id=int(claimed["id"]))
+        except Exception as exc:
+            gives_up = loop.time() + pause >= deadline
+            logger.warning(
+                "agent_mcp_refresh_write_failed",
+                extra={
+                    "event": "agent_mcp_refresh_write_failed",
+                    "connection_id": claimed["id"],
+                    "error_type": type(exc).__name__,
+                    "gives_up": gives_up,
+                },
+            )
+            if gives_up:
+                raise RefreshRefused(
+                    "this connection's new credential could not be stored", uncertain=True
+                ) from exc
+            await asyncio.sleep(pause)
+            pause = min(pause * 2, longest)
+            continue
+        if current is None:
+            return False
+        if current.get("access_token_ciphertext") == credential["access_token_ciphertext"]:
+            # An earlier try was committed, and only its answer was lost.
+            return True
+        if not _same_grant(current, claimed) or _write_fences(current) == _write_fences(row):
+            return False
+        row = current
+
+
+def _write_fences(row: Mapping[str, Any]) -> dict[str, Any]:
+    """The revisions a refresh's write needs unchanged since ``row`` was read."""
+    return {
+        "expected_authorization_epoch": int(row["authorization_epoch"]),
+        # A superseding claim has its own refresh token; a slow holder must not overwrite its
+        # result.
+        "expected_refresh_generation": int(row["refresh_generation"]),
+        "expected_oauth_generation": int(row.get("oauth_generation") or 0),
+        "expected_config_revision": int(row.get("config_revision") or 1),
+        # A callback of an earlier flow moves only the credential version.
+        "expected_credential_version": int(row.get("credential_version") or 1),
+    }
+
+
+def _same_grant(row: Mapping[str, Any], claimed: Mapping[str, Any]) -> bool:
+    """Whether the row still holds the refresh token this refresh spent, under its own claim."""
+    return row.get("deleted_at") is None and all(
+        row.get(column) == claimed.get(column)
+        for column in ("credential_version", "refresh_generation", "refresh_token_ciphertext")
+    )
 
 
 async def _release(store: McpConnectionRepository, claimed: Mapping[str, Any]) -> None:
@@ -251,8 +330,13 @@ async def ensure_fresh(
         )
     except RefreshRefused as exc:
         # A refresh starts ahead of the stored token's end, and until then the token still serves.
+        # That covers a failure that may pass, and a credential stored since. A refused grant is
+        # reported at once: its owner has to sign in again.
         current = await store.get_mcp_connection(connection_id=connection_id)
         if current is None or _unusable(current) or expiry_is_near(current.get("expires_at")):
+            raise
+        same = current.get("credential_version") == row.get("credential_version")
+        if same and not exc.may_pass:
             raise
         logger.warning(
             "agent_mcp_refresh_put_off",
@@ -416,7 +500,7 @@ async def _post(
             reply = await exchange(
                 endpoint,
                 "POST",
-                timeout=httpx.Timeout(REFRESH_REQUEST_SECONDS),
+                timeout=httpx.Timeout(20.0),
                 headers=request.headers(),
                 form=request.form(),
             )

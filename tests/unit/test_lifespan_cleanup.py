@@ -603,7 +603,7 @@ async def test_shutdown_waits_for_mcp_token_refreshes_before_closing_the_pool(
     caplog.set_level("INFO", logger="cloud_agent.mcp.refresh")
     prepared = _prepare(monkeypatch)
     events = prepared.events
-    monkeypatch.setattr(mcp_refresh, "REFRESH_REQUEST_SECONDS", 5.0 if issuer_answers else 0.05)
+    monkeypatch.setattr(mcp_refresh, "REFRESH_LEASE_SECONDS", 5.0 if issuer_answers else 0.05)
     answered = asyncio.Event()
 
     async def refresh() -> None:
