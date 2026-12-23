@@ -4,6 +4,7 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { appQueryClient } from '@/lib/query/appQueryClient';
+import { agentConfigKey } from './lastAgentConfig';
 
 /**
  * What this deployment accepts (`/config`), read once for every view that
@@ -13,7 +14,7 @@ import { appQueryClient } from '@/lib/query/appQueryClient';
 export function useAgentConfig(): UseQueryResult<AgentConfigApi> {
   const account = useSignedInAccount();
   return useQuery(
-    { queryKey: ['agent-config', account ?? null], queryFn: () => getAgentConfig() },
+    { queryKey: agentConfigKey(account), queryFn: () => getAgentConfig() },
     appQueryClient,
   );
 }

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   createInvitation,
@@ -21,6 +22,7 @@ import {
   type TeamMember,
 } from '@/lib/api/teams';
 import { APIError } from '@/lib/utils/errors';
+import { deferred } from '@/test/deferred';
 import { TeamsSettingsView } from './TeamsSettingsView';
 
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -96,6 +98,7 @@ describe('TeamsSettingsView', () => {
     expect(sole).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByRole('region', { name: 'Members' })).toBeVisible();
     cleanup();
+    clearAccountResources();
 
     vi.mocked(listTeams).mockResolvedValue([
       owned,
@@ -112,6 +115,37 @@ describe('TeamsSettingsView', () => {
     expect(document.querySelector('.ui-card')).toBeNull();
     fireEvent.click(data);
     expect(screen.queryByRole('region', { name: 'Members' })).not.toBeInTheDocument();
+  });
+
+  it('opens with the last answers, and leaves a team closed that was closed meanwhile', async () => {
+    view();
+    expect(await screen.findByRole('region', { name: 'Members' })).toBeVisible();
+    cleanup();
+
+    const teams = deferred<Team[]>();
+    vi.mocked(listTeams).mockReturnValue(teams.promise);
+    vi.mocked(listMembers).mockReturnValue(new Promise(() => undefined));
+    view();
+    expect(screen.getByRole('region', { name: 'Members' })).toHaveTextContent('Alice');
+    fireEvent.click(screen.getByRole('button', { name: /^Platform/ }));
+
+    await act(async () => teams.resolve([{ ...owned, name: 'Platform tools' }]));
+    expect(screen.getByRole('button', { name: /^Platform tools/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  it('keeps the last teams on screen when reading them again fails', async () => {
+    view();
+    expect(await screen.findByRole('region', { name: 'Members' })).toBeVisible();
+    cleanup();
+
+    vi.mocked(listTeams).mockRejectedValue(new Error('offline'));
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Platform/ })).toBeVisible();
   });
 
   it('lists your own requests that wait for approval', async () => {

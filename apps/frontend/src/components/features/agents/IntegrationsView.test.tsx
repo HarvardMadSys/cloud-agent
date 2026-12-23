@@ -650,18 +650,24 @@ describe('IntegrationsView', () => {
     // The disconnect's answer is the page's state: the reload sent before it is dropped, and its
     // skeleton goes too.
     const held = deferred<AgentIntegrationsApi>();
-    mockedGetIntegrations.mockResolvedValueOnce(integrations).mockReturnValueOnce(held.promise);
+    mockedGetIntegrations
+      .mockResolvedValueOnce(integrations)
+      .mockRejectedValueOnce(new Error('GitHub did not answer in time.'))
+      .mockReturnValueOnce(held.promise);
     vi.mocked(disconnectGitHubAccount).mockResolvedValue({
       providers: [
         { ...integrations.providers[0], connected: false, accounts: [], repositories: [] },
         integrations.providers[1],
       ],
     });
-    const view = render(<IntegrationsView />);
+    const first = render(<IntegrationsView />);
     await screen.findByText('Connected as HarvardMadSys · 2 repositories');
+    first.unmount();
+    // The next visit shows the last answer, and offers Retry once its own read has failed.
+    render(<IntegrationsView />);
     fireEvent.click(screen.getByRole('button', { name: 'Manage GitHub' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Disconnect GitHub' }));
-    view.rerender(<IntegrationsView connectedProvider="github" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     expect(screen.getByLabelText('Loading GitHub')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
@@ -671,6 +677,32 @@ describe('IntegrationsView', () => {
     expect(screen.queryByLabelText('Loading GitHub')).not.toBeInTheDocument();
     expect(screen.queryByText('Loading connection status…')).not.toBeInTheDocument();
     expect(screen.queryByText(/Connected as/)).not.toBeInTheDocument();
+  });
+
+  it('opens with the last answer, but not with links that may have run out', async () => {
+    mockedGetIntegrations.mockResolvedValueOnce(integrations);
+    const first = render(<IntegrationsView />);
+    await screen.findByText('Connected as HarvardMadSys · 2 repositories');
+    first.unmount();
+
+    mockedGetIntegrations.mockReturnValueOnce(new Promise(() => undefined));
+    const second = render(<IntegrationsView />);
+    expect(screen.getByText('Connected as HarvardMadSys · 2 repositories')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Manage GitHub' })).toBeInTheDocument();
+    second.unmount();
+
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 9 * 60_000 });
+    try {
+      const held = deferred<AgentIntegrationsApi>();
+      mockedGetIntegrations.mockReturnValueOnce(held.promise);
+      render(<IntegrationsView />);
+      expect(screen.getByText('Connected as HarvardMadSys · 2 repositories')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Manage GitHub' })).not.toBeInTheDocument();
+      await act(async () => held.resolve(integrations));
+      expect(screen.getByRole('button', { name: 'Manage GitHub' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('tries a failed disconnect again from its confirmation, not by reading the page again', async () => {

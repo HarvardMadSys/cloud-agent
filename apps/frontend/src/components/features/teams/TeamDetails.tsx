@@ -8,6 +8,7 @@ import { announce } from '@/lib/announce';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
+import { manages, teamDetails } from '@/components/features/settings/settingsReads';
 import { Badge } from '@/components/ui/Badge';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import { RowMenu } from '@/components/ui/RowMenu';
@@ -17,9 +18,6 @@ import {
   deleteTeam,
   invitationLink,
   leaveTeam,
-  listInvitations,
-  listJoinRequests,
-  listMembers,
   newRequestKey,
   removeMember,
   renameTeam,
@@ -45,17 +43,32 @@ import {
   teamErrorMessage,
 } from './teamUi';
 
+interface Details {
+  members: TeamMember[] | null;
+  requests: TeamJoinRequest[];
+  invitations: TeamInvitation[];
+}
+const UNREAD: Details = { members: null, requests: [], invitations: [] };
+
 type MemberAction = 'remove' | 'transfer' | 'promote' | 'demote';
 
 type Confirming = { kind: MemberAction; userId: string } | { kind: 'leave' | 'delete' } | null;
 
-export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => void }) {
+export function TeamDetails({
+  account,
+  team,
+  onChanged,
+}: {
+  account: string;
+  team: Team;
+  onChanged: () => void;
+}) {
   const t = useT();
   const owner = team.role === 'owner';
-  const manager = owner || team.role === 'admin';
-  const [members, setMembers] = useState<TeamMember[] | null>(null);
-  const [requests, setRequests] = useState<TeamJoinRequest[]>([]);
-  const [invitations, setInvitations] = useState<TeamInvitation[]>([]);
+  const manager = manages(team);
+  const [{ members, requests, invitations }, setDetails] = useState<Details>(
+    () => teamDetails.last(account, team.id, manager) ?? UNREAD,
+  );
   const [loadFailed, setLoadFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -66,21 +79,15 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
   const inviteKey = useRef(newRequestKey());
 
   useEffect(() => {
-    const controller = new AbortController();
+    let current = true;
     setLoadFailed(false);
-    void Promise.all([
-      listMembers(team.id, controller.signal),
-      manager ? listJoinRequests(team.id, controller.signal) : Promise.resolve([]),
-      manager ? listInvitations(team.id, controller.signal) : Promise.resolve([]),
-    ])
-      .then(([nextMembers, nextRequests, nextInvitations]) => {
-        if (controller.signal.aborted) return;
-        setMembers(nextMembers);
-        setRequests(nextRequests);
-        setInvitations(nextInvitations);
+    void (reload === 0 ? teamDetails.read : teamDetails.reread)(account, team.id, manager)
+      .then((answer) => {
+        if (!current) return;
+        setDetails(answer);
       })
       .catch((cause) => {
-        if (controller.signal.aborted) return;
+        if (!current) return;
         setLoadFailed(true);
         // The role or membership this team was opened with is out of date: re-read the list, since
         // a retry here would ask again as that role.
@@ -91,8 +98,10 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
           onChanged();
         }
       });
-    return () => controller.abort();
-  }, [team.id, manager, reload, onChanged]);
+    return () => {
+      current = false;
+    };
+  }, [account, team.id, manager, reload, onChanged]);
 
   /**
    * Run one change, then re-read this team and, when asked, the team list. A change that ends the

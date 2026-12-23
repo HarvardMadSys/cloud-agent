@@ -22,6 +22,7 @@ import {
 } from '@/lib/api/agentMemory';
 import { APIError } from '@/lib/utils/errors';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { memoryScope } from './settingsReads';
 import {
   AddMemoryForm,
   BUSY,
@@ -55,16 +56,19 @@ type Change = (signal: AbortSignal) => Promise<unknown>;
  * for a parent that draws the first section itself: the element Clear goes in.
  */
 export function MemoryScopePanel({
+  account,
   repo,
   title,
   headerSlot,
 }: {
+  /** Whose they are; the last ones read are kept under it. */
+  account?: string;
   repo: string | null;
   title?: React.ReactNode;
   headerSlot?: HTMLElement | null;
 }) {
   const { t, locale } = useLocale();
-  const [scope, setScope] = useState<AgentMemoryScope | null>(null);
+  const [scope, setScope] = useState(() => memoryScope.last(account, repo));
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
@@ -74,13 +78,16 @@ export function MemoryScopePanel({
   const request = useRef<AbortController | null>(null);
   const addId = useId();
 
-  /** Run one change, then show the scope as stored; a failure keeps drafts. */
+  /**
+   * Run one change, then show the scope as stored; a failure keeps drafts. `behind` the last
+   * answer, a read holds nothing up, and the next change ends it.
+   */
   const run = useCallback(
-    async (change?: Change, returnsScope = false): Promise<boolean> => {
+    async (change?: Change, returnsScope = false, behind = false): Promise<boolean> => {
       request.current?.abort();
       const controller = new AbortController();
       request.current = controller;
-      setPending(true);
+      setPending(!behind);
       setProblem(null);
       let succeeded = true;
       let result: unknown;
@@ -95,7 +102,7 @@ export function MemoryScopePanel({
         const next =
           returnsScope && succeeded
             ? (result as AgentMemoryScope)
-            : await getMemories(repo, controller.signal);
+            : await (change ? memoryScope.reread : memoryScope.read)(account, repo);
         if (controller.signal.aborted || !mounted.current) return false;
         setScope(next);
       } catch {
@@ -107,17 +114,17 @@ export function MemoryScopePanel({
       }
       return succeeded;
     },
-    [repo],
+    [account, repo],
   );
 
   useEffect(() => {
     mounted.current = true;
-    void run();
+    void run(undefined, false, memoryScope.last(account, repo) !== null);
     return () => {
       mounted.current = false;
       request.current?.abort();
     };
-  }, [run]);
+  }, [run, account, repo]);
 
   // The `data-focus` of the control to focus once the one pressed has gone ('add': the new-memory
   // field; 'clear': the Clear button, which may be outside the panel). Focus moved elsewhere
@@ -209,7 +216,13 @@ export function MemoryScopePanel({
             scope={scope}
             repo={repo}
             pending={pending}
-            onChange={(send) => void run(send, true)}
+            onChange={(send) =>
+              void run(async (signal) => {
+                const next = (await send(signal)) as AgentMemoryScope;
+                memoryScope.keep(account, next, repo);
+                return next;
+              }, true)
+            }
           />
           <AddMemoryForm
             id={addId}

@@ -1,7 +1,7 @@
 'use client';
 // The signed-in local account's own settings. Each change is proven again (password, or a code to
 // the verified phone). Closing a row's form unmounts it, so nothing typed into it is kept.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -13,15 +13,11 @@ import {
   SettingsLoading,
   SettingsSection,
 } from '@/components/features/settings/layout';
+import { authOptions, ownAccount } from '@/components/features/settings/settingsReads';
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
-import type { AccountIdentity } from '@/lib/api/accounts';
-import {
-  changePassword,
-  deleteOwnAccount,
-  getOwnAccount,
-  requestEmailBind,
-} from '@/lib/api/accountSelf';
+import type { AccountIdentity, AuthOptions } from '@/lib/api/accounts';
+import { changePassword, deleteOwnAccount, requestEmailBind } from '@/lib/api/accountSelf';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { clearAccountDrafts } from './accountDrafts';
@@ -30,7 +26,6 @@ import { AccountRow, OwnerForm, type FormProps, type RowProps } from './AccountR
 import { PhoneRow, ProviderRow } from './AccountSignInRows';
 import { NewPasswordFields } from './NewPasswordFields';
 import { validNewPassword } from './passwordPolicy';
-import { useAuthOptions } from './useAuthOptions';
 import '@/lib/i18n/dictionaries/accountParity';
 
 function PasswordForm({ account, options, onChanged, onDone, onCancel }: FormProps & RowProps) {
@@ -254,6 +249,23 @@ function PasswordRow({ account, options, onChanged }: RowProps) {
   );
 }
 
+/** What this deployment's account pages offer; null until read, or when it cannot be. */
+function useOwnAuthOptions(userId: string | undefined): AuthOptions | null {
+  const [options, setOptions] = useState(() => authOptions.last(userId));
+  useEffect(() => {
+    let current = true;
+    // A read that fails leaves the page on what it has, or on its defaults.
+    authOptions.read(userId).then(
+      (answer) => current && setOptions(answer),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [userId]);
+  return options;
+}
+
 export function AccountSecurity({
   isAdmin = false,
   userId,
@@ -263,34 +275,45 @@ export function AccountSecurity({
   userId?: string;
 }) {
   const t = useT();
-  const options = useAuthOptions();
-  const [account, setAccount] = useState<AccountIdentity | null>(null);
+  const options = useOwnAuthOptions(userId);
+  const [account, setAccount] = useState<AccountIdentity | null>(() => ownAccount.last(userId));
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(async () => {
-    try {
-      setAccount(await getOwnAccount());
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    }
-  }, []);
+  // Only the read sent last may land: one from before a change would undo it on screen.
+  const latest = useRef(0);
+  const load = useCallback(
+    async ({ opening = false }: { opening?: boolean } = {}) => {
+      const request = ++latest.current;
+      try {
+        const answer = await (opening ? ownAccount.read(userId) : ownAccount.reread(userId));
+        if (request !== latest.current) return;
+        setAccount(answer);
+        setError(null);
+      } catch (cause) {
+        if (request === latest.current) setError(getErrorMessage(cause));
+      }
+    },
+    [userId],
+  );
   useEffect(() => {
-    void load();
+    void load({ opening: true });
   }, [load]);
   const reload = () => void load();
-  if (error)
-    return (
-      <div className="mt-8">
-        <AccountNotice error>{error}</AccountNotice>
-      </div>
-    );
+  const notice = error ? (
+    <div className="mt-8">
+      <AccountNotice error>{error}</AccountNotice>
+    </div>
+  ) : null;
   if (!account)
     return (
-      <SettingsSection>
-        <SettingsLoading>{t('common.loading')}</SettingsLoading>
-      </SettingsSection>
+      notice ?? (
+        <SettingsSection>
+          <SettingsLoading>{t('common.loading')}</SettingsLoading>
+        </SettingsSection>
+      )
     );
   return (
     <>
+      {notice}
       <AccountSummary account={account} isAdmin={isAdmin} userId={userId} />
       <SettingsSection title={t('security.signIn')}>
         <SettingsGroup>

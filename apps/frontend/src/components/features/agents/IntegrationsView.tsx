@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import {
   MENU_ACTIONS,
@@ -11,13 +12,10 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
+import { integrations } from '@/components/features/settings/settingsReads';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { StatusText } from '@/components/ui/StatusText';
-import {
-  disconnectAgentIntegration,
-  disconnectGitHubAccount,
-  getAgentIntegrations,
-} from '@/lib/api/agents';
+import { disconnectAgentIntegration, disconnectGitHubAccount } from '@/lib/api/agents';
 import type { AgentIntegrationProvider, AgentIntegrationProviderApi } from '@/lib/api/agents';
 import type { Locale } from '@/lib/i18n/locales';
 import {
@@ -39,6 +37,12 @@ const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
 
 const COARSE = '[@media(pointer:coarse)]:min-h-11';
 const ACTION = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
+
+/**
+ * How long the links of an answer are followed: the authorization each one starts is refused after
+ * ten minutes (`OAUTH_STATE_TTL` in the backend's `source_control.py`).
+ */
+const LINKS_LAST_MS = 8 * 60_000;
 
 /** What `disconnecting` holds while the whole GitHub connection is going. */
 const GITHUB_ACCOUNT = 'github-account';
@@ -251,8 +255,14 @@ export function IntegrationsView({
   connectedProvider?: AgentIntegrationProvider | null;
 }) {
   const { t, locale } = useLocale();
-  const [providers, setProviders] = useState<AgentIntegrationProviderApi[]>([]);
-  const [loading, setLoading] = useState(true);
+  const account = useSignedInAccount();
+  const [kept] = useState(() => integrations.last(account));
+  const [providers, setProviders] = useState<AgentIntegrationProviderApi[]>(kept?.providers ?? []);
+  const [loading, setLoading] = useState(kept === null);
+  // What is kept from too long ago is shown without its links until it is read again.
+  const [linksOld, setLinksOld] = useState(
+    () => kept !== null && integrations.age(account) > LINKS_LAST_MS,
+  );
   // `reload`: reading the page failed, so offer to read again. A failed disconnect is retried from
   // its confirmation instead.
   const [error, setError] = useState<{ message: Message; reload: boolean } | null>(null);
@@ -270,18 +280,22 @@ export function IntegrationsView({
   // could put the removed account back.
   const latestLoad = useRef(0);
 
-  // `quiet` is the background re-check below: it shows no skeleton and no error.
+  // `quiet` is the background re-check below: it shows no skeleton and no error. `opening` is the
+  // read as the page opens, behind the last answer where there is one.
   const load = useCallback(
-    async ({ quiet = false }: { quiet?: boolean } = {}) => {
+    async ({ quiet = false, opening = false }: { quiet?: boolean; opening?: boolean } = {}) => {
       const request = ++latestLoad.current;
-      if (!quiet) {
+      if (!quiet && !opening) {
         setLoading(true);
         setError(null);
       }
       try {
-        const response = await getAgentIntegrations();
+        const response = await (opening
+          ? integrations.read(account)
+          : integrations.reread(account));
         if (request !== latestLoad.current) return;
         setProviders(response.providers);
+        setLinksOld(false);
         if (!connectedNoticeChecked.current && connectedProvider) {
           connectedNoticeChecked.current = true;
           const verified = response.providers.find(
@@ -301,11 +315,11 @@ export function IntegrationsView({
         if (request === latestLoad.current) setLoading(false);
       }
     },
-    [connectedProvider],
+    [account, connectedProvider],
   );
 
   useEffect(() => {
-    void load();
+    void load({ opening: true });
   }, [load]);
 
   // The control plane reloads a GitHub App that failed to load, so look again until it is back. It
@@ -331,7 +345,11 @@ export function IntegrationsView({
     try {
       const response = await disconnectGitHubAccount();
       forgetComposerConfig();
-      if (request === latestLoad.current) setProviders(response.providers);
+      if (request === latestLoad.current) {
+        setProviders(response.providers);
+        setLinksOld(false);
+        integrations.keep(account, response);
+      }
       setConfirming((current) => (current?.id === GITHUB_ACCOUNT ? null : current));
       setNotice({
         key: 'integrations.disconnectedNotice',
@@ -439,7 +457,7 @@ export function IntegrationsView({
                   ) : undefined
                 }
               >
-                {loading ? (
+                {loading || (linksOld && !error) ? (
                   <Bone
                     className="h-5 w-20"
                     aria-label={t('integrations.loadingProvider', { name: copy.name })}
