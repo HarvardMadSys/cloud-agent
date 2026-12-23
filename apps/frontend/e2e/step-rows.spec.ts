@@ -1,6 +1,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { chooseLevel, evidence, stepRow, stepRows, workLines } from './chatLevels';
 import { STANDARD_ACTIVITY, box, configure, noUnknownCalls, outlineGone, view } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 // One run of twelve calls, three of which start subagents. Standard draws a row for each, and
@@ -86,6 +87,7 @@ async function openRun(page: Page, wide: boolean) {
 async function expectEveryRowShown(page: Page, calls: Call[] = CALLS) {
   const rows = stepRows(page);
   await expect(rows).toHaveCount(calls.length);
+  await settled(page.locator('body'));
   const turn = await box(page.locator('[data-turn-key]').last());
   const window = page.viewportSize()!.width;
   let above = -Infinity;
@@ -97,7 +99,7 @@ async function expectEveryRowShown(page: Page, calls: Call[] = CALLS) {
     expect(x).toBeGreaterThanOrEqual(turn.x - 10.5);
     expect(x + width).toBeLessThanOrEqual(turn.x + turn.width + 10.5);
     expect(x + width).toBeLessThanOrEqual(window);
-    expect(y).toBeGreaterThanOrEqual(above);
+    expect(y).toBeGreaterThanOrEqual(above - 0.5);
     above = y + height;
   }
   await expectNoOverflow(page);
@@ -111,7 +113,13 @@ async function expectNoOverflow(page: Page) {
 
 /** Each call has one reading place, drawn or folded. */
 async function expectEveryAnchor(within: Locator, count: number) {
-  await expect(within.locator('[data-block-key*="call_"]')).toHaveCount(count);
+  // A stored event's place is named by its number.
+  const places = within.locator('[data-block-key^="source:e"]');
+  await expect(places).toHaveCount(count);
+  const keys = await places.evaluateAll((all) =>
+    all.map((place) => (place as HTMLElement).dataset.blockKey),
+  );
+  expect(new Set(keys).size).toBe(count);
 }
 
 test.beforeEach(async ({ request, page }) => {

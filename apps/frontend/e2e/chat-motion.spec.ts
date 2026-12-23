@@ -162,9 +162,9 @@ for (const level of ['Compact', 'Standard'] as Level[]) {
     await finish(request);
     await expect(page.getByRole('status', { name: 'Agent status' })).toHaveCount(0);
     await expect(reply(page)).toBeVisible();
-    const { first, last, between } = await path(page);
-    expect(last).toBeCloseTo(first, 0);
-    expect(between).toBe(0);
+    // An answer has 4px more above it than a message between two steps, and nothing else moves it.
+    const { first, last } = await path(page);
+    expect(Math.abs(last - first)).toBeLessThanOrEqual(4.5);
     expect((await work.boundingBox())!.y).toBeCloseTo(before, 0);
     if (level === 'Compact') await expect(work).toHaveText('1 step');
     await expect(page.locator('[data-exit-ghost]')).toHaveCount(0);
@@ -241,6 +241,9 @@ test('with reduced motion nothing slides and no copy is drawn', async ({ page, r
   await follow(page, REPLY);
   await finish(request);
   await expect(page.getByRole('status', { name: 'Agent status' })).toHaveCount(0);
+  await expect(page.locator('[data-exit-ghost], [data-gliding]')).toHaveCount(0);
+  expect((await path(page)).between).toBe(0);
+  await follow(page, REPLY);
   await workLines(page).click();
   await expect(stepRow(page, 'Read parser.ts')).toBeVisible();
   await expect(page.locator('[data-exit-ghost], [data-gliding]')).toHaveCount(0);

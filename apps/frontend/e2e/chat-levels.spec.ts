@@ -50,7 +50,7 @@ const PASSED_TESTS = [...numbered('passing', 29), '7 passed in 0.31s'];
 const said = (id: number, text: string) => event(id, 'message', { text }, 600 - id * 10);
 const thought = (id: number, text: string) => event(id, 'thinking', { text }, 600 - id * 10);
 
-/** The run's setup, which took 3 seconds. */
+/** The run's setup: the workspace took 2 seconds. */
 const SETUP = [
   event(1, 'lifecycle', { phase: 'started' }, 610),
   event(2, 'lifecycle', { phase: 'workspace_ready' }, 608),
@@ -212,6 +212,7 @@ test('each level shows its share of one finished run', async ({ page, request })
   await expect(words(FIRST_WORDS)).toBeVisible();
   await expect(words(LATER_WORDS)).toBeVisible();
   await expect(words('Sandbox ready')).toHaveCount(1);
+  await expect(words('workspace prepared in 2s')).toBeVisible();
   await expect(stepRows(page)).toHaveCount(STEPS.length);
   for (const [index, [title, result]] of STEPS.entries()) {
     const row = stepRows(page).nth(index);
@@ -234,6 +235,7 @@ test('each level shows its share of one finished run', async ({ page, request })
   await expect(words(FIRST_WORDS)).toBeVisible();
   await expect(words(LATER_WORDS)).toBeVisible();
   await expect(words('Sandbox ready')).toHaveCount(1);
+  await expect(words('workspace prepared in 2s')).toBeVisible();
   await expect(stepRows(page)).toHaveCount(STEPS.length);
   for (const [index, [title, result]] of STEPS.entries()) {
     const row = stepRows(page).nth(index);
