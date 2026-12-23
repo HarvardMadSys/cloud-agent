@@ -1,8 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getAgentJob, listAllAgentThreadEvents, streamAgentJob } from '@/lib/api/agents';
-import type { AgentJobApi, AgentThreadApi, AgentThreadEventApi } from '@/lib/api/agents';
+import {
+  endsEvents,
+  getAgentJob,
+  listAllAgentThreadEvents,
+  streamAgentJob,
+} from '@/lib/api/agents';
+import type {
+  AgentJobApi,
+  AgentThreadApi,
+  AgentThreadEventApi,
+  AgentThreadEventsPage,
+} from '@/lib/api/agents';
 import { createDisplayJobAdapter } from './adapt/jobAdapter';
 import { useStreamLog } from './conversation/useStreamLog';
 import { resumeAfter, withWholePrompts, type HeldThreadLog } from './conversation/threadHistory';
@@ -11,6 +21,7 @@ import { useAgentReads } from './AgentReadProvider';
 import { announceAgentSessionsChanged, onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { reconnectDelay, StreamRefusedError } from '@/lib/api/reconnect';
 import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
+import { earlyEvents } from './earlyEvents';
 import { jobReadError } from './readFailures';
 import { takesTaskAway, useKeepShownTask, useTaskStart } from './shownTaskState';
 import type { AgentJob } from './types';
@@ -216,6 +227,7 @@ export function useAgentJob(
     let cancelled = false;
     const controller = new AbortController();
     const requestGeneration = generation.current;
+    const stale = () => cancelled || requestGeneration !== generation.current;
     if (seenScope.current.jobId !== jobId || seenScope.current.reads !== reads) {
       if (seenScope.current.reads !== reads) {
         setApi(null);
@@ -236,15 +248,29 @@ export function useAgentJob(
     unanswered.current = false;
     historyRead.current = read;
     setLoading(true);
-    const progressive =
+    let progressive =
       loadedStreamCursor.current?.jobId !== jobId || loadedStreamCursor.current.reads !== reads;
     const publishPage = (page: AgentThreadEventApi[]) => {
       // A refresh keeps the complete transcript and its live appends visible until the replacement
       // snapshot is complete.
-      if (!progressive || cancelled || requestGeneration !== generation.current) return;
+      if (!progressive || stale()) return;
       const own = page.filter((event) => event.job_id === jobId);
       stream.merge({ live: own, thread: page });
       own.forEach((event) => seen.current.set(event.id, event));
+    };
+
+    // Nothing of the conversation is here yet, so its first events are asked for with it.
+    const unread = progressive && seen.current.size === 0 && !heldLog.current;
+    const early = unread ? earlyEvents(reads, jobId, controller.signal) : undefined;
+    /** Shows an ended turn whole, as a kept task is shown: the read after its row stands behind. */
+    const showEarly = (page: AgentThreadEventsPage) => {
+      if (stale()) return;
+      publishPage(page.events);
+      if (!endsEvents(page)) return;
+      const cursor = page.events.findLast((event) => event.job_id === jobId)?.id ?? 0;
+      loadedStreamCursor.current = { jobId, reads, cursor, ended: true };
+      standing.current = 'kept';
+      progressive = false;
     };
 
     // The turn's row is read before its events: a turn stores every event before it ends, so events
@@ -252,7 +278,23 @@ export function useAgentJob(
     const openings = taskOpeningSeq();
     Promise.all([reads.getAgentJob(jobId), readThread(jobId, Boolean(moveToNewer.current))])
       .then(async ([job, foundThread]) => {
-        if (cancelled || requestGeneration !== generation.current) return null;
+        if (stale()) return null;
+        const newest = foundThread?.current_job_id;
+        if (moveToNewer.current && newest && newest !== jobId) {
+          movedOn = true;
+          moveToNewer.current(newest);
+          return null;
+        }
+        const kept =
+          foundThread &&
+          heldLog.current?.reads === reads &&
+          heldLog.current.threadId === foundThread.thread_id
+            ? heldLog.current
+            : null;
+        const after = kept?.after ?? 0;
+        const first = reads.takeEvents(job, after);
+        await early?.beside(job, first);
+        if (stale()) return null;
         // The owner has clicked another task and the route has not moved yet.
         // This page draws that task's opening until it does, so the events and
         // everything the row would start here (git metadata, the stream) would
@@ -261,24 +303,12 @@ export function useAgentJob(
           movedOn = true;
           return null;
         }
-        const newest = foundThread?.current_job_id;
-        if (moveToNewer.current && newest && newest !== jobId) {
-          movedOn = true;
-          moveToNewer.current(newest);
-          return null;
-        }
         prompts.current.set(job.id, job.task_prompt);
         // Keep a live same-turn row until the complete snapshot below can end it with all of its
         // final events.
         setApi((current) =>
           current?.id === jobId ? current : preserveResolvedTaskTitle(current, overlayPushed(job)),
         );
-        const kept =
-          foundThread &&
-          heldLog.current?.reads === reads &&
-          heldLog.current.threadId === foundThread.thread_id
-            ? heldLog.current
-            : null;
         const held = kept?.events ?? [];
         // The turn's row, its conversation and its log reach the page in one commit, so the turn
         // before it goes from the live view to the history once.
@@ -286,18 +316,20 @@ export function useAgentJob(
           stream.open(held, new Set(foundThread?.jobs.map((row) => row.id)));
         } else stream.focus();
         setThread(foundThread);
-        const after = kept?.after ?? 0;
-        const first = reads.takeEvents(job, after);
+        const start = early?.show(showEarly);
         const added = await listAllAgentThreadEvents(jobId, {
           after,
           signal: controller.signal,
-          onPage: publishPage,
-          ...(first ? { first } : {}),
+          onPage: (page) => {
+            early?.drop();
+            publishPage(page);
+          },
+          first: first ?? start,
         });
         return [job, foundThread, [...held, ...added]] as const;
       })
       .then((snapshot) => {
-        if (!snapshot || cancelled || requestGeneration !== generation.current) return;
+        if (!snapshot || stale()) return;
         const [job, foundThread, foundEvents] = snapshot;
         // The stream stays open during a same-turn reload and its cursor has already advanced past
         // events the snapshot may lack, so keep them.
@@ -339,13 +371,14 @@ export function useAgentJob(
         readAnswered();
       })
       .catch((cause: unknown) => {
-        if (cancelled || requestGeneration !== generation.current) return;
+        if (stale()) return;
         unanswered.current = readFailed(cause);
         if (unanswered.current) return;
         if (takesTaskAway(cause, { jobId, reads, standing })) setApi(null);
         setError(jobReadError(cause));
       })
       .finally(() => {
+        early?.drop();
         if (historyRead.current === read) historyRead.current = null;
         if (cancelled || movedOn || unanswered.current) return;
         if (requestGeneration === generation.current) setLoading(false);
