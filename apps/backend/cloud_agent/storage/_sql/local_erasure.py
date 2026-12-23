@@ -1,7 +1,8 @@
 """Erasing a deleted account's Agent data: every owner row, children first.
 
-An account's data is every table that has a ``user_id`` column, and the rows
-that reference those through foreign keys. This module deletes all of it in the
+An account's data is every table that has a ``user_id`` column, the rows that
+reference those through foreign keys, and the rows of
+:data:`THREAD_KEYED_TABLES`, which only name its conversations. This module deletes all of it in the
 caller's transaction, walking the foreign keys from the catalog so a table
 added later is covered too:
 
@@ -45,6 +46,9 @@ from cloud_agent.storage._sql.environment_snapshots import (
 
 #: Tables erased by the account flow itself, not by this walk.
 _SKIP_PREFIX = "agent_local_"
+#: Tables whose ``thread_id`` names a conversation with no foreign key for the
+#: walk to follow.
+THREAD_KEYED_TABLES = ("agent_goal_wakeups", "agent_operation_measurements")
 #: Walks over the owner tables before the erasure gives up on a moving target.
 _PASSES = 4
 
@@ -343,6 +347,15 @@ async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
     await conn.execute(
         "SELECT id FROM agent_threads WHERE user_id = $1 ORDER BY id FOR UPDATE", account_id
     )
+    for table in THREAD_KEYED_TABLES:
+        await _delete(
+            conn,
+            walk,
+            table,
+            "thread_id IN (SELECT id FROM agent_threads WHERE user_id = $1)",
+            [account_id],
+            (),
+        )
     # Deleting rows fires triggers that record the change for the owner (the
     # notification feed), which writes new owner rows. The walk repeats until
     # a pass finds nothing left: the erasure is its own write fence.

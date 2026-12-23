@@ -1,19 +1,27 @@
 """What erasing an account reaches beyond its own rows, on real Postgres.
 
-A deleted team's environment another person's conversation still names, and
-the stored objects of its installation snapshots.
+A deleted team's environment another person's conversation still names, the
+stored objects of its installation snapshots, and the rows that name its
+conversations without a foreign key.
 """
 
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
+from tests.support.goal_wakeups import arm_test_wakeup
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, make_account
 from tests.support.teams import join, new_team
 
 from cloud_agent.accounts import config
 from cloud_agent.environments.environments import EnvironmentAccessRevoked
+from cloud_agent.storage._sql.local_erasure import (
+    THREAD_KEYED_TABLES,
+    _references,
+    owner_tables,
+)
 from cloud_agent_shared.environment import EnvironmentScripts
 from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object_key
 
@@ -187,3 +195,60 @@ async def test_erasing_reports_the_snapshot_objects_left_in_the_bucket(storage, 
         owners = await conn.fetch("SELECT user_id FROM agent_environment_snapshots")
     assert json.loads(audited) == left
     assert [row["user_id"] for row in owners] == [other]
+
+
+async def test_erasing_takes_the_rows_that_name_its_conversations_without_a_key(storage, pool):
+    account = await make_account(storage, "goals@lab.edu", admission="approved")
+    other = await make_account(storage, "other@lab.edu", admission="approved")
+    jobs = {owner: (await _turn(storage, pool, owner))[0] for owner in (account, other)}
+    async with pool.acquire() as conn:
+        for owner, job in jobs.items():
+            await conn.execute(
+                "INSERT INTO agent_operation_measurements (measurement_id, interaction_id, "
+                "profiling_run_id, schema_version, owner_id, job_id, thread_id, operation, "
+                "boundary_version, producer, duration_us, outcome, collection_complete, "
+                "observed_at, record, payload_hash) VALUES ($1, 'i', 'run', 1, $1, $2, $3, "
+                "'file.read', 1, 'api', 1, 'ok', TRUE, NOW(), '{}', 'h')",
+                owner,
+                job["id"],
+                job["thread_id"],
+            )
+    for job in jobs.values():
+        await arm_test_wakeup(pool, job=job)
+
+    result = await _erase(storage, account)
+
+    for table in ("agent_goal_wakeups", "agent_operation_measurements"):
+        assert result.deleted[table] == 1
+        async with pool.acquire() as conn:
+            threads = await conn.fetch(f"SELECT thread_id FROM {table}")
+        assert [row["thread_id"] for row in threads] == [jobs[other]["thread_id"]], table
+
+
+async def test_every_table_that_names_a_conversation_or_a_turn_is_reached(pool):
+    """A table with a ``thread_id`` or ``job_id`` and no way to its owner would outlive them.
+
+    Reached is a ``user_id`` of its own, or a chain of required foreign keys to a
+    table with one: a row whose reference may be null can be missed. A table that
+    can have neither goes in ``THREAD_KEYED_TABLES``, which erasure deletes by
+    ``thread_id``.
+    """
+    async with pool.acquire() as conn:
+        references = await _references(conn)
+        reached = await owner_tables(conn)
+        columns = await conn.fetch(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema()"
+        )
+    frontier = list(reached)
+    while frontier:
+        for ref in references.get(frontier.pop(), []):
+            if not ref.nullable and ref.child not in reached:
+                reached.add(ref.child)
+                frontier.append(ref.child)
+    naming = {
+        row["table_name"]
+        for row in columns
+        if re.search(r"(^|_)(thread|job)_ids?$", row["column_name"])
+    }
+    assert naming - reached == set(THREAD_KEYED_TABLES)
