@@ -1,16 +1,17 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { BrandMark } from '@/components/BrandMark';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { AgentMark } from './AgentMarks';
 import {
   AGENT_IDS,
   AGENT_MODELS,
   AGENT_NAMES,
   MEMORY_RULE,
+  changedFiles,
+  isLive,
   type DemoExample,
   type DemoFrame,
   type AgentId,
@@ -18,45 +19,43 @@ import {
 } from './demoScript';
 import {
   ArchiveIcon,
-  CheckIcon,
   CheckMark,
   ChevronIcon,
   DotsIcon,
   EnterIcon,
   GitHubIcon,
+  ListPanelIcon,
   NewProjectIcon,
+  OptionsIcon,
   PanelIcon,
   PencilIcon,
   PlusIcon,
-  PullRequestIcon,
   SearchIcon,
   SendIcon,
   SlidersIcon,
-  StepIcon,
+  TaskMark,
+  TodosIcon,
 } from './ProductWindowIcons';
-import {
-  NewTaskScreen,
-  PromptText,
-  RewriteRow,
-  Suggestion,
-  useFollowLatest,
-} from './ProductWindowParts';
-import { Diffstat, Workspace } from './ProductWindowWorkspace';
+import { NewTaskScreen, PromptText, RewriteRow, Suggestion } from './ProductWindowParts';
+import { Thread } from './ProductWindowThread';
+import { Workspace } from './ProductWindowWorkspace';
 import styles from './ProductDemo.module.css';
+
+const RESULTS: Record<string, TranslationKey> = {
+  failed: 'landing.demo.stepFailed',
+  passed: 'landing.demo.stepPassed',
+  lines: 'landing.demo.stepLines',
+};
 
 function localizeResult(result: string | undefined, t: Translator): string | undefined {
   if (result === 'saved') return t('landing.learnMemorySaved');
-  const failed = result && /^(\d+) failed$/.exec(result);
-  if (failed) return t('landing.demo.stepFailed', { count: Number(failed[1]) });
-  const passed = result && /^(\d+) passed$/.exec(result);
-  if (passed) return t('landing.demo.stepPassed', { count: Number(passed[1]) });
-  return result;
+  const [, count, what] = /^(\d+) (\w+)$/.exec(result ?? '') ?? [];
+  return what in RESULTS ? t(RESULTS[what], { count: Number(count) }) : result;
 }
 
 function localizeStep(step: DemoStep, t: Translator): DemoStep {
-  const path = step.path === '3 callers' ? t('landing.demo.callers', { count: 3 }) : step.path;
   const note = step.note === MEMORY_RULE ? t('landing.learnMemoryRule1') : step.note;
-  return { ...step, path, note, result: localizeResult(step.result, t) };
+  return { ...step, note, result: localizeResult(step.result, t) };
 }
 
 const DRAFTS: Partial<Record<DemoExample['id'], TranslationKey>> = {
@@ -125,15 +124,6 @@ function Crossfade({ value, instant }: { value: string; instant: boolean }) {
   );
 }
 
-function withCode(text: string): ReactNode[] {
-  return text.split('`').map((part, index) => (index % 2 ? <code key={index}>{part}</code> : part));
-}
-
-/** How a task in the list stands: at work, or finished. */
-function TaskGlyph({ running }: { running: boolean }) {
-  return running ? <i className={styles.taskSpin} /> : <CheckMark className={styles.taskDone} />;
-}
-
 type ListedTask = { title: TranslationKey; unread?: boolean };
 
 const WEB_TASKS: ListedTask[] = [
@@ -152,7 +142,7 @@ function ListedTasks({ tasks }: { tasks: ListedTask[] }) {
       {tasks.map((task) => (
         <span key={task.title} className={styles.task}>
           <span>{t(task.title)}</span>
-          <TaskGlyph running={false} />
+          <TaskMark running={false} className={styles.taskDone} />
           <span className={styles.dot} data-on={task.unread === true} />
         </span>
       ))}
@@ -177,12 +167,13 @@ function Project({ name }: { name: string }) {
 function Sidebar({ frame, example }: WindowProps) {
   const t = useT();
   const { branding } = useSiteConfig();
+  const running = isLive(frame);
   return (
     <aside aria-hidden="true" className={styles.sidebar}>
       <span className={styles.brand}>
         <BrandMark className="h-[18px] w-[18px]" />
         <b>{branding.appName}</b>
-        <PanelIcon />
+        <ListPanelIcon />
       </span>
       <span className={styles.newTask}>
         <PencilIcon />
@@ -196,8 +187,7 @@ function Sidebar({ frame, example }: WindowProps) {
       <Project name="web" />
       <span className={`${styles.task} ${styles.taskHere}`} data-in={frame.sent}>
         <span>{example.title}</span>
-        <TaskGlyph running={frame.dot === 'running'} />
-        <span className={styles.dot} data-on={frame.dot === 'review'} />
+        <TaskMark running={running} className={running ? styles.taskRunning : styles.taskDone} />
       </span>
       <ListedTasks tasks={WEB_TASKS} />
       <Project name="simulator" />
@@ -217,151 +207,15 @@ function Sidebar({ frame, example }: WindowProps) {
   );
 }
 
-/** A tool call is named by its path. */
-const STEP_TOOLS: Record<DemoStep['kind'], string> = {
-  read: 'Read',
-  edit: 'Edit',
-  run: 'Bash',
-  tool: '',
-};
-
-function StepRow({ step, started, done }: { step: DemoStep; started: boolean; done: boolean }) {
-  const tone = step.tone === 'ok' ? styles.ok : step.tone === 'bad' ? styles.bad : '';
-  return (
-    <li
-      className={styles.step}
-      data-started={started}
-      data-done={done}
-      data-shown={started}
-      data-failed={step.tone === 'bad'}
-    >
-      <span className={styles.stepChip}>
-        <StepIcon kind={step.kind} />
-        {STEP_TOOLS[step.kind] ? <b>{STEP_TOOLS[step.kind]}</b> : null}
-        <span className={step.kind === 'tool' ? styles.stepTool : styles.stepPath}>
-          {step.path}
-        </span>
-        <span className={styles.stepResult}>
-          <i className={styles.stepSpin} />
-          <span className={`${styles.stepValue} ${tone}`}>
-            {step.diff ? <Diffstat {...step.diff} /> : step.result}
-          </span>
-        </span>
-      </span>
-      {step.note ? <span className={styles.stepNote}>{step.note}</span> : null}
-    </li>
-  );
-}
-
-/** What a run left: the way to its changes and to what it ran. */
-function RunFooter({ frame }: WindowProps) {
+/** How much the agent has done, on the top edge of a task's box. */
+function ToolCalls({ frame }: { frame: DemoFrame }) {
   const t = useT();
+  const count = frame.stepsStarted;
   return (
-    <div
-      className={styles.row}
-      data-state={frame.row}
-      data-shown={frame.row !== 'hidden'}
-      data-demo="pr-row"
-    >
-      <span className={styles.rowActions}>
-        <span className={styles.button}>{t('landing.demo.viewChanges')}</span>
-        <span className={styles.rowLink}>{t('landing.demo.viewExecution')}</span>
-      </span>
-    </div>
-  );
-}
-
-/** The pull request: its owner asks for it, and the agent opens it. */
-function PullRequestTurn({ frame, example }: WindowProps) {
-  const t = useT();
-  const asked = frame.row === 'busy' || frame.row === 'opened';
-  return (
-    <>
-      <p className={styles.message} data-in={asked} data-shown={asked} data-demo="ask">
-        {t('landing.demo.askPr')}
-      </p>
-      <div className={styles.opened} data-state={frame.row} data-shown={asked} data-demo="pr">
-        <span className={styles.openedBusy}>
-          <span className={styles.spin} />
-          {t('landing.demo.working')}
-        </span>
-        <span className={styles.openedDone}>
-          <span className={styles.prLine}>
-            <PullRequestIcon />
-            {t('landing.demo.prOpened', { number: example.pr.number })}
-            <span className={styles.checks} data-passed={frame.checksPassed}>
-              <span className={styles.checksRunning}>
-                <i className={styles.checksSpin} />
-                {t('landing.demo.checksRunning')}
-              </span>
-              <span className={styles.checksPassed}>
-                <CheckIcon />
-                {t('landing.demo.checksPassed')}
-              </span>
-            </span>
-          </span>
-          <span className={styles.rowActions}>
-            <span className={`${styles.button} ${styles.buttonDark}`}>
-              {t('landing.demo.openPr')}
-            </span>
-            <span className={styles.button}>{t('landing.demo.review')}</span>
-            <span className={styles.button}>{t('landing.demo.watchMerge')}</span>
-          </span>
-        </span>
-      </div>
-    </>
-  );
-}
-
-function Thread(props: WindowProps) {
-  const { frame, example } = props;
-  const t = useT();
-  const shown = [frame.sent, frame.worked, frame.stepsStarted, frame.answer, frame.row];
-  const [thread, shift] = useFollowLatest([example.prompt, ...shown].join('|'));
-  // What has moved above the top edge fades out, as in a scrolled chat.
-  const fade = `linear-gradient(to bottom, transparent ${shift - 16}px, #000 ${shift + 8}px)`;
-  return (
-    <div
-      ref={thread}
-      className={styles.thread}
-      style={
-        shift
-          ? { transform: `translateY(-${shift}px)`, maskImage: fade, WebkitMaskImage: fade }
-          : undefined
-      }
-    >
-      <p
-        className={styles.message}
-        data-in={frame.sent}
-        data-shown={frame.sent}
-        data-demo="message"
-      >
-        <PromptText text={example.prompt} sections={example.draft !== undefined} />
-      </p>
-      <ol className={styles.steps}>
-        {example.steps.map((step, index) => (
-          <StepRow
-            key={index}
-            step={step}
-            started={index < frame.stepsStarted}
-            done={index < frame.stepsDone}
-          />
-        ))}
-      </ol>
-      <span
-        className={styles.worked}
-        data-state={frame.worked}
-        data-shown={frame.worked === 'running'}
-      >
-        <span className={styles.spin} />
-        {t('landing.demo.working')}
-      </span>
-      <p className={styles.answer} data-in={frame.answer} data-shown={frame.answer}>
-        {withCode(example.answer)}
-      </p>
-      <RunFooter {...props} />
-      <PullRequestTurn {...props} />
-    </div>
+    <span className={styles.calls} data-on={count > 0}>
+      {isLive(frame) ? <i className={styles.statusDot} /> : null}
+      {t(count === 1 ? 'landing.demo.toolCalls.one' : 'landing.demo.toolCalls.other', { count })}
+    </span>
   );
 }
 
@@ -376,6 +230,7 @@ function Composer({ frame, instant }: WindowProps) {
   const ready = frame.typed.length > 0;
   return (
     <div className={styles.dock} data-task={frame.sent}>
+      <ToolCalls frame={frame} />
       <div className={styles.composer} data-focus={frame.focus} data-rewrite={frame.rewrite}>
         <p className={styles.composerText} data-demo="composer">
           {frame.focus ? (
@@ -394,7 +249,7 @@ function Composer({ frame, instant }: WindowProps) {
             <PlusIcon />
           </span>
           <span className={styles.barIcon} data-on={frame.rewrite !== 'idle'}>
-            <SlidersIcon />
+            <OptionsIcon />
           </span>
           <span className={`${styles.pill} ${styles.barNew} ${styles.barExtra}`}>
             <GitHubIcon />
@@ -417,7 +272,7 @@ function Composer({ frame, instant }: WindowProps) {
             {AGENT_MODELS[frame.agent]}
             <ChevronIcon />
           </span>
-          <span className={`${styles.pill} ${styles.barTask}`}>
+          <span className={`${styles.pill} ${styles.barTask} ${styles.barEffort}`}>
             {t('landing.demo.effortAuto')}
             <ChevronIcon />
           </span>
@@ -432,9 +287,10 @@ function Composer({ frame, instant }: WindowProps) {
           <span
             className={`${styles.send} ${styles.barTask}`}
             data-ready={ready}
+            data-queue={isLive(frame)}
             data-pressed={frame.sendPressed}
           >
-            <SendIcon />
+            {isLive(frame) ? t('landing.demo.queue') : <SendIcon />}
           </span>
         </div>
       </div>
@@ -455,17 +311,21 @@ function AgentPill({ agent, instant }: { agent: AgentId; instant: boolean }) {
   );
 }
 
-/** The agent, model and reasoning list: the agents, and beside them the chosen one's model. */
+const PICKER_ROW = 26;
+
+/**
+ * The agent, model and reasoning list: the agents, beside them the chosen one's model, and the
+ * reasoning under both.
+ */
 function Picker({ frame }: { frame: DemoFrame }) {
   const t = useT();
-  const offset = AGENT_IDS.indexOf(frame.highlight) * 30;
+  const offset = AGENT_IDS.indexOf(frame.highlight) * PICKER_ROW;
   return (
     <div className={`${styles.float} ${styles.picker}`} data-show={frame.picker}>
       <div className={styles.pickerList}>
         <i className={styles.pickerHighlight} style={{ transform: `translateY(${offset}px)` }} />
         {AGENT_IDS.map((agent) => (
           <span key={agent} className={styles.pickerItem} aria-pressed={agent === frame.agent}>
-            <AgentMark agent={agent} className="h-3.5 w-3.5" />
             {AGENT_NAMES[agent]}
             <CheckMark className={styles.check} />
           </span>
@@ -478,6 +338,10 @@ function Picker({ frame }: { frame: DemoFrame }) {
           <CheckMark />
         </span>
       </div>
+      <div className={styles.pickerReasoning}>
+        {t('landing.demo.reasoning')}
+        <span>{t('landing.demo.effortAuto')}</span>
+      </div>
     </div>
   );
 }
@@ -488,22 +352,31 @@ interface WindowProps {
   instant: boolean;
 }
 
+/** How the task stands, in the words of the app's own pill. */
+function stateWord(frame: DemoFrame): TranslationKey {
+  if (!isLive(frame)) return 'landing.demo.done';
+  return frame.stepsStarted > frame.stepsDone
+    ? 'landing.demo.runningTool'
+    : 'landing.demo.thinking';
+}
+
 /**
  * The task's two bars over the chat and the workspace: its name, project and
- * state, then its views and its changes. The new-task page has neither.
+ * state, then its views, Stop while it runs, its to-dos and its changes. The
+ * new-task page has neither.
  */
 function TaskHeader({ frame, example }: WindowProps) {
   const t = useT();
-  const done = frame.worked === 'done';
+  const live = isLive(frame);
   return (
     <div aria-hidden="true" className={styles.head} data-task={frame.sent}>
       <div className={styles.headRow}>
         <b className={styles.headTitle}>{example.title}</b>
         <span className={styles.headRepo}>your-org/web</span>
         <span className={styles.headEnd}>
-          <span className={styles.state} data-state={done ? 'done' : 'running'}>
-            <i />
-            {t(done ? 'landing.demo.done' : 'landing.demo.running')}
+          <span className={styles.state}>
+            <i className={styles.statusDot} data-done={!live} />
+            {t(stateWord(frame))}
           </span>
           <DotsIcon />
         </span>
@@ -515,10 +388,21 @@ function TaskHeader({ frame, example }: WindowProps) {
           <span>{t('landing.demo.context')}</span>
         </span>
         <span className={styles.headEnd}>
+          {live ? (
+            <span className={styles.stop}>
+              <i />
+              {t('landing.demo.stop')}
+              <kbd>Esc</kbd>
+            </span>
+          ) : null}
+          <span className={styles.headTodos}>
+            <TodosIcon />
+            0/0
+          </span>
           <SlidersIcon />
-          <span className={styles.headChanges} data-on={done}>
+          <span className={styles.headChanges}>
             {t('landing.demo.changes')}
-            <i>{example.pr.files}</i>
+            <i>{changedFiles(example, frame)}</i>
           </span>
           <span className={styles.panelButton}>
             <PanelIcon />
@@ -557,7 +441,7 @@ export function ProductWindow({ example, frame, instant }: WindowProps) {
               <section aria-hidden="true" className={styles.conversation}>
                 <div className={styles.body}>
                   <NewTaskScreen frame={frame} />
-                  <Thread {...props} />
+                  <Thread frame={localizedFrame} example={localized} />
                 </div>
                 <Composer {...props} />
                 <div

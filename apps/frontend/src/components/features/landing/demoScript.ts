@@ -38,19 +38,23 @@ export const MEMORY_RULE = 'Run make check before every commit';
 export const RULE_COMMAND = 'make check';
 
 type DiffKind = 'context' | 'added' | 'removed';
-type ResultTone = 'ok' | 'bad' | 'plain';
 export type TermTone = 'command' | 'ok' | 'bad' | 'dim';
 
 export interface DemoStep {
   /** `tool` is a call to an MCP tool, such as the memory tools every task is given. */
-  kind: 'read' | 'edit' | 'run' | 'tool';
+  kind: 'read' | 'create' | 'edit' | 'run' | 'tool';
+  /** The file by its name alone, the command, or the tool. */
   path: string;
   diff?: { added?: number; removed?: number };
+  /** How many files the step is the first to change. */
+  changes?: number;
   result?: string;
-  tone?: ResultTone;
+  failed?: boolean;
   /** What a tool call was given, shown under it. */
   note?: string;
-  /** How long the step runs before its result shows. */
+  /** The seconds its row says it took. The app names none under a second. */
+  took?: number;
+  /** How long the demo takes over it before its result shows. */
   ms: number;
   /** The first line prints when the step starts, the rest when it ends. */
   terminal?: { tone: TermTone; text: string }[];
@@ -75,8 +79,6 @@ export interface DemoExample {
   draft?: string;
   /** The new-task screen's suggestion lights up while the prompt is asked. */
   followsSuggestion?: boolean;
-  /** How long the agent "worked", in seconds. */
-  seconds: number;
   steps: DemoStep[];
   /** `code` spans are wrapped in backticks. */
   answer: string;
@@ -93,22 +95,28 @@ export const EXAMPLES: DemoExample[] = [
     branch: 'agent/csv-export-tests',
     prompt:
       'Add tests for the CSV export, including empty files. Always run make check before you commit.',
-    seconds: 31,
     steps: [
       {
         kind: 'tool',
         path: 'memory_save',
         result: 'saved',
-        tone: 'ok',
         note: MEMORY_RULE,
         ms: 700,
       },
-      { kind: 'edit', path: 'tests/export/csv.test.ts', diff: { added: 48 }, ms: 560 },
+      {
+        kind: 'create',
+        path: 'csv.test.ts',
+        diff: { added: 48 },
+        changes: 1,
+        took: 2,
+        ms: 560,
+      },
       {
         kind: 'run',
         path: 'npm test -- csv',
         result: '1 failed',
-        tone: 'bad',
+        failed: true,
+        took: 5,
         ms: 950,
         terminal: [
           { tone: 'command', text: '$ npm test -- csv' },
@@ -116,12 +124,12 @@ export const EXAMPLES: DemoExample[] = [
           { tone: 'dim', text: "  expected 'id,name,email\\n', got ''" },
         ],
       },
-      { kind: 'edit', path: 'src/export/csv.ts', diff: { added: 3, removed: 1 }, ms: 520 },
+      { kind: 'edit', path: 'csv.ts', diff: { added: 3, removed: 1 }, changes: 1, ms: 520 },
       {
         kind: 'run',
         path: RULE_COMMAND,
         result: '12 passed',
-        tone: 'ok',
+        took: 9,
         ms: 1050,
         terminal: [
           { tone: 'command', text: `$ ${RULE_COMMAND}` },
@@ -177,16 +185,22 @@ export const EXAMPLES: DemoExample[] = [
     prompt:
       'Objective: pull the duplicated retry logic into one shared helper.\nRequirements: every caller keeps its current behavior.\nSuccess criteria: tests show the helper gives up after 3 attempts.',
     followsSuggestion: true,
-    seconds: 72,
     steps: [
-      { kind: 'read', path: 'src/client/request.ts', ms: 420 },
-      { kind: 'edit', path: 'src/client/retry.ts', diff: { added: 31 }, ms: 560 },
-      { kind: 'edit', path: '3 callers', diff: { added: 12, removed: 46 }, ms: 560 },
+      { kind: 'read', path: 'request.ts', result: '84 lines', ms: 420 },
+      { kind: 'create', path: 'retry.ts', diff: { added: 31 }, changes: 1, took: 2, ms: 560 },
+      {
+        kind: 'edit',
+        path: 'request.ts, upload.ts, download.ts',
+        diff: { added: 12, removed: 46 },
+        changes: 3,
+        took: 3,
+        ms: 620,
+      },
       {
         kind: 'run',
         path: RULE_COMMAND,
         result: '16 passed',
-        tone: 'ok',
+        took: 8,
         ms: 1050,
         terminal: [
           { tone: 'command', text: `$ ${RULE_COMMAND}` },
@@ -254,7 +268,6 @@ export interface DemoFrame {
   answer: boolean;
   row: 'hidden' | 'shown' | 'pressed' | 'busy' | 'opened';
   checksPassed: boolean;
-  dot: 'none' | 'running' | 'review';
   rewrite: 'idle' | 'pressed' | 'busy' | 'done';
   /** The suggestion on the new-task screen is the one being followed. */
   suggestion: boolean;
@@ -283,7 +296,6 @@ export function initialFrame(agent: AgentId): DemoFrame {
     answer: false,
     row: 'hidden',
     checksPassed: false,
-    dot: 'none',
     rewrite: 'idle',
     suggestion: false,
   };
@@ -334,7 +346,6 @@ function followWork(example: DemoExample): Beat[] {
         focus: false,
         typed: '',
         sent: true,
-        dot: 'running',
         rewrite: 'idle',
         suggestion: false,
       },
@@ -342,10 +353,11 @@ function followWork(example: DemoExample): Beat[] {
     { wait: 440, patch: { worked: 'running', pane: 'terminal' } },
   ];
   example.steps.forEach((step, index) => {
-    beats.push({ wait: 240, patch: { stepsStarted: index + 1 } });
+    // Long enough to read that the agent is thinking between two calls.
+    beats.push({ wait: 420, patch: { stepsStarted: index + 1 } });
     beats.push({ wait: step.ms, patch: { stepsDone: index + 1 } });
   });
-  beats.push({ wait: 380, patch: { worked: 'done', dot: 'review' } });
+  beats.push({ wait: 380, patch: { worked: 'done' } });
   return beats;
 }
 
@@ -379,6 +391,18 @@ export function frameAfter(example: DemoExample, stage: DemoStage | -1, from: Ag
     for (const beat of stageBeats(example, each)) frame = { ...frame, ...beat.patch };
   }
   return frame;
+}
+
+/** Whether the agent is at work: on the task, or on the pull request it was asked for. */
+export function isLive(frame: DemoFrame): boolean {
+  return frame.sent && (frame.worked !== 'done' || frame.row === 'busy');
+}
+
+/** How many files the finished steps have changed. */
+export function changedFiles(example: DemoExample, frame: DemoFrame): number {
+  return example.steps
+    .slice(0, frame.stepsDone)
+    .reduce((total, step) => total + (step.changes ?? 0), 0);
 }
 
 export function visibleTerminal(example: DemoExample, frame: DemoFrame) {
