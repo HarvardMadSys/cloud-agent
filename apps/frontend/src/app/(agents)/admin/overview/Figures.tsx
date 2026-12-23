@@ -3,6 +3,7 @@
 // The Overview's headline figures, one strip: each is a count an area below
 // shows, and opens the page that area opens.
 
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
@@ -12,7 +13,7 @@ import type {
   AdminSecurityChecks,
 } from '@/lib/api/adminOverview';
 
-import { EMPTY_VALUE, Stat, StatStrip } from '../console';
+import { EMPTY_VALUE } from '../console';
 import type { ServerSummary } from '../hosts/serverStatus';
 import { number } from '../shared';
 import { compactCount, reportedTokens } from '../usage/dashboard';

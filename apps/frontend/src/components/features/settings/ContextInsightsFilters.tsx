@@ -3,8 +3,9 @@
 import { Switch } from '@/components/ui/Switch';
 import { useEffect, useId, useState } from 'react';
 import { useLocale } from '@/components/providers';
-import { CloseIcon } from '@/components/ui/DialogCloseButton';
 import { Select } from '@/components/ui/Select';
+import { CloseIcon } from '@/components/ui/icons';
+import { SearchField } from '@/components/ui/SearchField';
 import type { ContextInsightsFilters, ContextProject } from '@/lib/api/ownerUsage';
 import {
   hasFilters,
@@ -69,24 +70,23 @@ export function ContextInsightsFilterBar({
     <div className="mt-3 flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         {sort}
-        <input
-          type="search"
+        <SearchField
           value={text}
           maxLength={200}
-          onChange={(event) => setText(event.target.value)}
+          onChange={setText}
           onKeyDown={(event) => {
             if (event.key === 'Enter') onChange({ ...filters, q: text });
           }}
-          aria-label={t('contextInsights.search')}
+          label={t('contextInsights.search')}
           placeholder={t('contextInsights.searchPlaceholder')}
-          className="ui-input min-h-8 w-full text-[13px] sm:w-auto sm:min-w-[10rem] sm:flex-1 [@media(pointer:coarse)]:min-h-11"
+          className="w-full sm:w-auto sm:min-w-[10rem] sm:flex-1"
         />
         <Select
           id="settings-context-project"
           value={chosen}
           onValueChange={(value) => onChange({ ...filters, ...projectFilters(value) })}
           aria-label={t('contextInsights.project')}
-          className="ui-input min-h-8 w-full text-[13px] sm:w-44 [@media(pointer:coarse)]:min-h-11"
+          className="ui-input w-full sm:w-44"
           options={options}
         />
         <span className="flex items-center gap-2 sm:pl-1">

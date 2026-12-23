@@ -4,6 +4,7 @@
 // administrator, with a link to where it is resolved, or one line saying that
 // nothing does. It is the only block on the page that uses colour.
 
+import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 
 import type { AdminOverview, AdminSecurityChecks } from '@/lib/api/adminOverview';
@@ -11,7 +12,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { Section } from '@/components/ui/Section';
 
-import { DETAIL_LINK, FINE_PRINT, Status } from '../console';
+import { DETAIL_LINK, FINE_PRINT } from '../console';
 import type { ServerSummary } from '../hosts/serverStatus';
 import { attentionItems, type AttentionItem } from './attention';
 import { type AreaRead } from './OverviewSection';
@@ -68,7 +69,7 @@ function Item({ item }: { item: AttentionItem }) {
   return (
     <li className="flex flex-wrap items-baseline gap-x-6 gap-y-0.5 border-b border-border/60 py-2.5 text-sm leading-5 last:border-b-0">
       <span className="min-w-0 flex-1 basis-full break-words text-foreground sm:basis-64">
-        <Status tone={item.tone}>{item.text}</Status>
+        <StatusText tone={item.tone}>{item.text}</StatusText>
       </span>
       {item.href.startsWith('#') ? (
         <a href={item.href} aria-label={name} className={link}>

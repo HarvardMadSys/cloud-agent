@@ -14,6 +14,7 @@ import { sameChoice, turnChoice } from './modelSource';
 import { QueueTrayMotion } from './queueTrayMotion';
 import type { PendingQueue } from './usePendingMessages';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { PencilIcon, TrashIcon } from '@/components/ui/icons';
 
 type Translate = ReturnType<typeof useT>;
 
@@ -35,7 +36,7 @@ function QueueIcon({
   name,
   className = 'h-3 w-3',
 }: {
-  name: 'edit' | 'delete' | 'attachment' | 'send';
+  name: 'attachment' | 'send';
   className?: string;
 }) {
   return (
@@ -49,13 +50,6 @@ function QueueIcon({
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {name === 'edit' ? (
-        <>
-          <path d="M4 20h4L18.5 9.5a2.12 2.12 0 0 0-3-3L5 17v3Z" />
-          <path d="m13.5 8.5 3 3" />
-        </>
-      ) : null}
-      {name === 'delete' ? <path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v5M14 11v5" /> : null}
       {name === 'send' ? <path d="M12 19V5M6 11l6-6 6 6" /> : null}
       {name === 'attachment' ? (
         <path d="m20 11.5-8.2 8.2a5 5 0 0 1-7.1-7.1l8.6-8.6a3.3 3.3 0 0 1 4.7 4.7l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9" />
@@ -169,7 +163,11 @@ const TEXT_BUTTON = 'ui-button ui-button-ghost ui-button-compact';
 const PRIMARY_BUTTON = 'ui-button ui-button-primary ui-button-compact';
 const OUTLINE_BUTTON = 'ui-button ui-button-secondary ui-button-compact';
 
-const ACTION_ICONS = { edit: 'edit', delete: 'delete', 'send-now': 'send' } as const;
+const ACTION_ICONS = {
+  edit: <PencilIcon size={12} />,
+  delete: <TrashIcon size={12} />,
+  'send-now': <QueueIcon name="send" />,
+} as const;
 
 function ActionButton({
   action,
@@ -196,7 +194,7 @@ function ActionButton({
       onClick={onClick}
       className={ACTION_BUTTON}
     >
-      <QueueIcon name={ACTION_ICONS[action]} />
+      {ACTION_ICONS[action]}
       <span aria-hidden="true" className={ACTION_WORD}>
         {word}
       </span>

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import type { CSSProperties, Ref } from 'react';
 import { useCopy } from '@/components/ui/CopyFeedback';
 import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
+import { WarningIcon } from '@/components/ui/icons';
 import type { Translator } from '@/lib/i18n/translate';
 import { shortId } from '@/lib/shortId';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -25,23 +26,11 @@ function otherLabel(other: SameName['accounts'][number]): string {
   return other.label === other.id ? shortId(other.id) : other.label;
 }
 
-function WarningIcon({ className }: { className: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className={className}>
-      <path
-        fillRule="evenodd"
-        d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 6a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 6zm0 9a1 1 0 100-2 1 1 0 000 2z"
-        clipRule="evenodd"
-      />
-    </svg>
-  );
-}
-
 export function SameNameMark({ t }: { t: Translator }) {
   const label = t('adminAccounts.identity.sameName');
   return (
     <span role="img" aria-label={label} className="inline-flex shrink-0 text-status-warning">
-      <WarningIcon className="h-3.5 w-3.5" />
+      <WarningIcon size={14} />
     </span>
   );
 }
@@ -134,7 +123,7 @@ export function AccountCard({
       {same && (
         <Callout as="span" className="mt-2 block">
           <span className="flex items-center gap-1.5 font-medium">
-            <WarningIcon className="h-3.5 w-3.5 shrink-0 text-status-warning" />
+            <WarningIcon size={14} className="text-status-warning" />
             {t('adminAccounts.identity.sameNameAs')}
           </span>
           {same.accounts.map((other) => (

@@ -25,12 +25,6 @@ export const MENU_DIVIDER = 'my-1 h-px shrink-0 bg-border';
 export const MENU_FOOTER =
   'flex shrink-0 flex-wrap items-center gap-1 border-t border-border p-1.5';
 
-export const MENU_SEARCH =
-  'm-1.5 mb-1 flex shrink-0 items-center gap-2 rounded-lg border border-border bg-surface-muted px-2.5 focus-within:border-focus';
-
-export const MENU_SEARCH_INPUT =
-  'h-8 min-w-0 flex-1 bg-transparent text-base text-foreground outline-none placeholder:text-muted sm:text-[13px]';
-
 export const MENU_EMPTY = 'px-2.5 py-5 text-center text-[13px] text-secondary';
 
 export const MENU_EMPTY_START = 'px-2.5 py-5 text-left text-[13px] text-secondary';

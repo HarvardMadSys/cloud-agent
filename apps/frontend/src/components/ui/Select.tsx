@@ -17,19 +17,14 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocale, useT } from '@/components/providers/LocaleProvider';
+import { useLocale } from '@/components/providers/LocaleProvider';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import { CheckIcon } from '@/components/ui/icons';
 import { keepInView, pageLanguage, popoverContainer, useAnchoredPopover } from './anchoredPopover';
+import { SearchField } from './SearchField';
 import { useTopLayerEscape } from './useTopLayerEscape';
-import {
-  MENU_EMPTY,
-  MENU_HEADING,
-  MENU_SCROLL,
-  MENU_SEARCH,
-  MENU_SEARCH_INPUT,
-  menuOptionClass,
-} from './menuStyles';
-import { assignRef, Check, menuName, POPUP_CLASS } from './menuParts';
+import { MENU_EMPTY, MENU_HEADING, MENU_SCROLL, menuOptionClass } from './menuStyles';
+import { assignRef, menuName, POPUP_CLASS } from './menuParts';
 import {
   flatten,
   menuView,
@@ -106,52 +101,6 @@ function TriggerValue({
   );
 }
 
-function SearchField({
-  inputRef,
-  listId,
-  activeId,
-  query,
-  onQuery,
-}: {
-  inputRef: RefObject<HTMLInputElement>;
-  listId: string;
-  activeId?: string;
-  query: string;
-  onQuery: (query: string) => void;
-}) {
-  const t = useT();
-  return (
-    <div className={MENU_SEARCH}>
-      <svg
-        aria-hidden
-        viewBox="0 0 20 20"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.6}
-        className="h-3.5 w-3.5 shrink-0 text-muted"
-      >
-        <circle cx="8.5" cy="8.5" r="5.5" />
-        <path strokeLinecap="round" d="m13 13 4 4" />
-      </svg>
-      <input
-        ref={inputRef}
-        role="combobox"
-        aria-label={t('picker.search')}
-        aria-expanded="true"
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-activedescendant={activeId}
-        autoComplete="off"
-        spellCheck={false}
-        placeholder={t('picker.search')}
-        value={query}
-        onChange={(event) => onQuery(event.target.value)}
-        className={MENU_SEARCH_INPUT}
-      />
-    </div>
-  );
-}
-
 interface MenuProps<T extends string> {
   ids: { base: string; trigger: string; list: string };
   refs: {
@@ -209,11 +158,19 @@ function SelectMenu<T extends string>({
     >
       {searchable ? (
         <SearchField
-          inputRef={refs.search}
-          listId={ids.list}
-          activeId={activeId}
-          query={query}
-          onQuery={onQuery}
+          ref={refs.search}
+          size="menu"
+          type="text"
+          role="combobox"
+          label={t('picker.search')}
+          aria-expanded="true"
+          aria-controls={ids.list}
+          aria-autocomplete="list"
+          aria-activedescendant={activeId}
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onChange={onQuery}
         />
       ) : null}
       <div
@@ -242,7 +199,7 @@ function SelectMenu<T extends string>({
               className={menuOptionClass(entry.value === value, entry === current, entry.disabled)}
             >
               <span className="min-w-0 flex-1 break-words">{entry.label}</span>
-              {entry.value === value ? <Check /> : null}
+              {entry.value === value ? <CheckIcon /> : null}
             </div>
           ));
           if (section.group === undefined) return rows;

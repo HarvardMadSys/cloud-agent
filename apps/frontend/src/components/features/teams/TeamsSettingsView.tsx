@@ -6,13 +6,13 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale, useT } from '@/components/providers';
 import {
-  SettingsBadge,
   SettingsGroup,
   SettingsLoading,
   SettingsRow,
   SettingsSection,
-  StatusText,
 } from '@/components/features/settings/layout';
+import { Badge } from '@/components/ui/Badge';
+import { StatusText } from '@/components/ui/StatusText';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import {
   createTeam,
@@ -160,8 +160,8 @@ function Teams() {
                   <span className="min-w-0 break-words text-[15px] font-semibold leading-6 text-foreground">
                     {team.name}
                   </span>
-                  <SettingsBadge>{t(`teams.role.${team.role}`)}</SettingsBadge>
-                  <StatusText dot={false}>
+                  <Badge>{t(`teams.role.${team.role}`)}</Badge>
+                  <StatusText dot={false} className="text-[13px] leading-5">
                     {t(team.member_count === 1 ? 'teams.memberCountOne' : 'teams.memberCount', {
                       count: team.member_count,
                     })}

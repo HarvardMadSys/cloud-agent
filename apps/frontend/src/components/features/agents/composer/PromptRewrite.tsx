@@ -2,6 +2,7 @@
 
 import { Spinner } from '@/components/ui/Spinner';
 import { useId, type ReactNode } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { say, type TranslationKey } from '@/lib/i18n/translate';
 import { usePromptRewrite, type RewriteSource } from './usePromptRewrite';
@@ -195,8 +196,7 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
         <p className="mt-1 text-xs text-secondary">{t('rewrite.questionsHint')}</p>
       </div>
       {rewrite.questions.map((question, index) => (
-        <label key={`${index}-${question}`} className="block text-xs font-medium text-foreground">
-          {question}
+        <FormField key={`${index}-${question}`} label={question}>
           <textarea
             ref={index === 0 ? rewrite.firstAnswer : undefined}
             value={rewrite.answers[index]}
@@ -204,9 +204,9 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
             rows={2}
             maxLength={5_000}
             onChange={(event) => rewrite.setAnswer(index, event.target.value)}
-            className="mt-1.5 block w-full resize-y rounded-lg border border-border bg-surface px-3 py-2 text-sm font-normal text-foreground focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus disabled:opacity-50 [@media(pointer:coarse)]:text-base"
+            className="ui-input w-full [@media(pointer:coarse)]:text-base"
           />
-        </label>
+        </FormField>
       ))}
       <div className="flex items-center justify-end gap-3">
         <button

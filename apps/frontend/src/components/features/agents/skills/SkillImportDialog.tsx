@@ -1,6 +1,7 @@
 'use client';
 
 import { TabStrip } from '@/components/ui/TabStrip';
+import { FormField } from '@/components/ui/FormField';
 import { formatBytes } from '@/lib/attachmentLimits';
 
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -21,7 +22,6 @@ import {
   SkillErrorMessage,
   SKILL_BUSY,
   SKILL_BUTTON,
-  SKILL_FIELD,
   SKILL_PRIMARY,
 } from './SkillDialog';
 
@@ -173,16 +173,15 @@ export function SkillImportDialog({
     >
       {preview ? (
         <>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-            Name
+          <FormField label="Name">
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={limits?.max_name_length}
               disabled={busy}
-              className={SKILL_FIELD}
+              className="ui-input w-full"
             />
-          </label>
+          </FormField>
           <p className="mt-3 whitespace-pre-wrap text-sm text-secondary">{preview.description}</p>
           {preview.source_url ? (
             <a
@@ -223,36 +222,37 @@ export function SkillImportDialog({
             className="mb-5"
           />
           {mode === 'github' ? (
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-              GitHub URL
+            <FormField
+              label="GitHub URL"
+              hint="Link to a skill folder or SKILL.md. Private repositories need access through your connected GitHub account."
+            >
               <input
                 type="url"
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
                 disabled={busy}
                 placeholder="https://github.com/your-org/skills/tree/main/code-review"
-                className={SKILL_FIELD}
+                className="ui-input w-full"
               />
-              <span className="mt-2 block text-xs font-normal text-secondary">
-                Link to a skill folder or SKILL.md. Private repositories need access through your
-                connected GitHub account.
-              </span>
-            </label>
+            </FormField>
           ) : (
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-              Skill file
+            <FormField
+              label="Skill file"
+              hint={
+                <>
+                  {limits ? `Up to ${formatBytes(limits.max_skill_bytes)}. ` : ''}Include YAML
+                  frontmatter with name and description, followed by Markdown instructions.
+                </>
+              }
+            >
               <input
                 type="file"
                 accept=".md,text/markdown,text/plain"
                 disabled={busy}
                 onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                className={SKILL_FIELD}
+                className="ui-input w-full"
               />
-              <span className="mt-2 block text-xs font-normal text-secondary">
-                {limits ? `Up to ${formatBytes(limits.max_skill_bytes)}. ` : ''}Include YAML
-                frontmatter with name and description, followed by Markdown instructions.
-              </span>
-            </label>
+            </FormField>
           )}
         </>
       )}

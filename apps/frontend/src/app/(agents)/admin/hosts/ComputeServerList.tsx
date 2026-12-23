@@ -1,15 +1,18 @@
 'use client';
 
+import { StatusText } from '@/components/ui/StatusText';
 import { useState, type ReactNode } from 'react';
 
 import { Select } from '@/components/ui/Select';
+import { MoreIcon } from '@/components/ui/icons';
+import { SearchField } from '@/components/ui/SearchField';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
-import { FILTER_ROW, FINE_PRINT, Meter, Status } from '../console';
+import { FILTER_ROW, FINE_PRINT, Meter } from '../console';
 import { Outlined, TableOutline } from '../outlines';
 import { timeTitle } from '../shared';
 import { buttonClass, inputClass, remainingTime } from './compute-ui';
@@ -30,9 +33,9 @@ export function State({ label }: { label: string }) {
   const ready = label === 'Online' || label === 'online';
   const inactive = ['Disconnected', 'Not created', 'Released', 'disabled'].includes(label);
   return (
-    <Status tone={ready ? 'good' : inactive ? 'off' : 'warning'}>
+    <StatusText tone={ready ? 'success' : inactive ? 'neutral' : 'warning'}>
       {label.charAt(0).toUpperCase() + label.slice(1)}
-    </Status>
+    </StatusText>
   );
 }
 
@@ -145,11 +148,7 @@ function ServerRow({
             className="ui-icon-button ui-button-ghost shrink-0 text-muted"
             onClick={onManage}
           >
-            <svg aria-hidden viewBox="0 0 20 20" fill="currentColor" className="h-5 w-5">
-              <circle cx="4" cy="10" r="1.4" />
-              <circle cx="10" cy="10" r="1.4" />
-              <circle cx="16" cy="10" r="1.4" />
-            </svg>
+            <MoreIcon size={20} />
           </button>
         )}
       </td>
@@ -332,13 +331,12 @@ export default function ComputeServerList({
       <ListControls placement={placement}>
         {filtered && (
           <>
-            <input
-              aria-label="Search servers"
-              className={`${inputClass} sm:!w-52`}
-              type="search"
+            <SearchField
+              label="Search servers"
               placeholder="Find a server…"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={setSearch}
+              className="w-full sm:w-52"
             />
             <Select
               aria-label="Filter server source"

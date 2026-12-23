@@ -16,7 +16,8 @@ import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import { UsageChart } from './UsageChart';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import { ByModelOutline } from './UsageOutlines';
-import { FOOTNOTE, LoadError, RangeNote, StatStrip, Tile, errorKey } from './UsageParts';
+import { FOOTNOTE, LoadError, RangeNote, errorKey } from './UsageParts';
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import {
   cachedShare,
   chartDays,
@@ -180,32 +181,32 @@ function HistoryTiles({
   }
   const dash = (value: string | null) => value ?? '—';
   return (
-    <StatStrip busy={loading}>
+    <StatStrip framed busy={loading}>
       {/* What each agent reported: its provider keeps the bill and the limits. */}
-      <Tile
+      <Stat
         label={t('settings.usage.cost')}
         value={t('settings.usage.costProvider')}
-        detail={t('settings.usage.costProviderDetail')}
+        note={t('settings.usage.costProviderDetail')}
         words
       />
-      <Tile
+      <Stat
         label={t('settings.usage.tokens')}
         value={dash(summary ? compactCount(tokenTotal(summary)) : null)}
-        detail={tokenDetail ?? t('settings.usage.tokensReported')}
+        note={tokenDetail ?? t('settings.usage.tokensReported')}
       />
       <CacheTile usage={summary} waiting={loading && !summary} />
       <ReasoningTile usage={summary} />
-      <Tile
+      <Stat
         label={t('settings.usage.runningTime')}
         value={dash(running ? running.value : null)}
         unit={running ? t(DURATION_UNIT[running.unit]) : undefined}
       />
-      <Tile
+      <Stat
         label={t('settings.usage.cpuTime')}
         value={dash(totals ? decimal(coreHours(totals)) : null)}
         unit={totals ? t('settings.usage.coreHours') : undefined}
       />
-      <Tile
+      <Stat
         label={t('settings.usage.memoryTime')}
         value={dash(totals ? decimal(gibHours(totals)) : null)}
         unit={totals ? t('settings.usage.gbHours') : undefined}
@@ -252,9 +253,7 @@ function CacheTile({
       in: compactCount(usage.totals.tokens_in),
     });
   }
-  return (
-    <Tile label={t('settings.usage.cacheHitRate')} value={formatShare(share)} detail={detail} />
-  );
+  return <Stat label={t('settings.usage.cacheHitRate')} value={formatShare(share)} note={detail} />;
 }
 
 /** Reasoning tokens are part of output tokens, so they are never added to the total. */
@@ -263,10 +262,10 @@ function ReasoningTile({ usage }: { usage: AdminUsageAggregate | undefined }) {
   const partly = usage ? reasoningPartly(usage) : false;
   const reported = usage?.totals?.reasoning != null;
   return (
-    <Tile
+    <Stat
       label={t('settings.usage.reasoning')}
       value={compactCount(usage?.totals?.reasoning)}
-      detail={t(
+      note={t(
         !reported
           ? 'settings.usage.reasoningNotReported'
           : partly

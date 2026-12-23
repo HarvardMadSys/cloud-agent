@@ -1,3 +1,4 @@
+import { FormField } from '@/components/ui/FormField';
 import type {
   CloudLabAutoscalingPolicy,
   CloudLabAutoscalingSnapshot,
@@ -14,7 +15,7 @@ import {
 } from './autoscaling-ui';
 import { storagePlaceholder } from './autoscalingPolicy';
 import { OneSshKeyNote } from './OneSshKey';
-import { Field, FORM_ROW, inputClass } from './compute-ui';
+import { FORM_ROW, inputClass } from './compute-ui';
 
 /** The pool's provider, account, SSH key, storage path and the deployment profiles it may use. */
 export default function AutoscalingCredentials({
@@ -51,7 +52,7 @@ export default function AutoscalingCredentials({
   const profileSet = new Set(policy.deployment_profiles);
   return (
     <Section level={3} title="Credentials and deployment profiles">
-      <Field label="Provider">
+      <FormField layout="setting" label="Provider">
         <Select
           className={inputClass}
           value={providerId}
@@ -63,13 +64,13 @@ export default function AutoscalingCredentials({
             disabled: !catalog.providers.some((entry) => entry.id === id),
           }))}
         />
-      </Field>
+      </FormField>
       {providerLocked && (
         <p className={`${FORM_ROW} text-xs leading-5 text-secondary`}>
           Release every auto-scaled Host before the pool grows with another provider.
         </p>
       )}
-      <Field label={`Verified ${providerLabel} account`}>
+      <FormField layout="setting" label={`Verified ${providerLabel} account`}>
         <Select
           className={inputClass}
           required={configurationStarted && !isPausing}
@@ -82,9 +83,9 @@ export default function AutoscalingCredentials({
           }
           options={connectionOptions(accountConnections)}
         />
-      </Field>
+      </FormField>
       <OneSshKeyNote sshKey={ssh} who="Autoscaled servers" />
-      <Field label="Sandbox storage path (optional)">
+      <FormField layout="setting" label="Sandbox storage path (optional)">
         <input
           className={inputClass}
           maxLength={4096}
@@ -98,7 +99,7 @@ export default function AutoscalingCredentials({
             }))
           }
         />
-      </Field>
+      </FormField>
       <fieldset className={`${FORM_ROW} min-w-0 space-y-1`}>
         <legend className="float-left w-full text-sm font-medium text-foreground">
           Deployment profiles

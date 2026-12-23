@@ -10,11 +10,14 @@ import {
 
 const BAR = 'data-active-row-bar';
 
+/** Marks what scrolls the rows, where that is not a `nav`. */
+export const ROW_VIEW = { 'data-active-row-view': '' };
+
 /**
- * The short crimson bar at the leading edge of the open task's row, or of the
- * current page's in the settings and admin menus. It is part of that row, so it
- * goes wherever the row goes: pinned, moved up by an archive, faded with its
- * project, scrolled. `ActiveRowSlide` draws it coming from the row that was
+ * The short crimson bar at the leading edge of the open task's row, of Archived,
+ * or of the current page's in the settings and admin menus. It is part of that
+ * row, so it goes wherever the row goes: pinned, moved up by an archive, faded
+ * with its project, scrolled. `ActiveRowSlide` draws it coming from the row that was
  * open before.
  */
 export function ActiveRowBar() {
@@ -42,11 +45,12 @@ interface Place {
 
 /**
  * `place` as seen in what `bar`'s row scrolls in: a row out of view is at the edge it left by. That
- * is the `nav`, which in the settings menu is only part of the list. The lower edge is a bar's
- * height inside, since below it the bar would give rows that fit something to scroll.
+ * is the `nav` or `ROW_VIEW`; the row at the foot is outside it, and does not scroll. The lower
+ * edge is a bar's height inside, since below it the bar would give rows that fit something to
+ * scroll.
  */
 function inView(place: Place, bar: HTMLElement, list: HTMLElement): Place {
-  const view = (bar.closest('nav') ?? list).getBoundingClientRect();
+  const view = (bar.closest('nav, [data-active-row-view]') ?? list).getBoundingClientRect();
   const lowest = view.bottom - place.height;
   const top = Math.max(view.top - place.height, Math.min(place.top, lowest));
   return { top, height: place.height };

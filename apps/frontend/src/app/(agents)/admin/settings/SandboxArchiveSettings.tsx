@@ -69,7 +69,7 @@ const STALE_REVIEW =
   'These settings changed after this review. Go back to editing, load the latest settings, then review your changes again.';
 
 const INPUT =
-  'ui-input w-full disabled:opacity-50 read-only:border-transparent read-only:bg-transparent read-only:px-0 read-only:shadow-none aria-[invalid=true]:border-status-error';
+  'ui-input w-full disabled:opacity-50 read-only:border-transparent read-only:bg-transparent read-only:px-0 read-only:shadow-none';
 
 const CHECK_ROW = 'flex items-start gap-3 border-t border-border/60 py-3.5 first:border-t-0';
 
@@ -77,10 +77,6 @@ function secretState(configured: boolean): string {
   return configured ? 'Configured · value hidden' : 'Not configured';
 }
 
-/**
- * The input's accessible description names the note; an error is named beside it when
- * `keptBesideError` is set, and in its place otherwise.
- */
 function ArchiveField({
   id,
   label,
@@ -113,18 +109,11 @@ function ArchiveField({
   placeholder?: string;
   empty?: string;
   onChange: (value: string) => void;
-  note?: { id: string; text: ReactNode; keptBesideError: boolean };
+  note?: ReactNode;
   error: string | undefined;
 }) {
-  const errorId = `${id}-error`;
-  let describedBy = note?.id;
-  if (error) describedBy = note?.keptBesideError ? `${note.id} ${errorId}` : errorId;
   return (
-    <FieldRow
-      label={label}
-      was={was}
-      hint={note ? <span id={note.id}>{note.text}</span> : undefined}
-    >
+    <FieldRow label={label} was={was} hint={note} error={error} announceError>
       <input
         id={id}
         type={type}
@@ -135,19 +124,11 @@ function ArchiveField({
         readOnly={readOnly}
         autoComplete={autoComplete}
         spellCheck={spellCheck}
-        aria-label={label}
-        aria-invalid={error !== undefined}
-        aria-describedby={describedBy}
         onChange={(event) => onChange(event.target.value)}
         // An example is for typing over. Until Edit, an empty field says it is empty.
         placeholder={readOnly ? empty : placeholder}
         className={INPUT}
       />
-      {error && (
-        <ErrorText id={errorId} role="alert" className="mt-1 text-xs leading-5">
-          {error}
-        </ErrorText>
-      )}
     </FieldRow>
   );
 }
@@ -390,18 +371,14 @@ export default function SandboxArchiveSettingsCard({
                 {...field('bucket', 'S3 bucket')}
                 type="text"
                 placeholder="my-archive-bucket"
-                note={{
-                  id: 'archive-destination-description',
-                  keptBesideError: true,
-                  text: (
-                    <>
-                      Archives go to s3://{draft.bucket || '<bucket>'}/{SANDBOX_ARCHIVE_PREFIX}.
-                      Choose the bucket once: it cannot be changed after the first checkpoint or
-                      environment snapshot is stored there, and moving a deployment to another
-                      bucket is not supported.
-                    </>
-                  ),
-                }}
+                note={
+                  <>
+                    Archives go to s3://{draft.bucket || '<bucket>'}/{SANDBOX_ARCHIVE_PREFIX}.
+                    Choose the bucket once: it cannot be changed after the first checkpoint or
+                    environment snapshot is stored there, and moving a deployment to another bucket
+                    is not supported.
+                  </>
+                }
                 error={bucketError}
               />
 
@@ -419,11 +396,7 @@ export default function SandboxArchiveSettingsCard({
                 autoComplete="off"
                 spellCheck={false}
                 placeholder="AKIAIOSFODNN7EXAMPLE"
-                note={{
-                  id: 'archive-access-key-hint',
-                  keptBesideError: false,
-                  text: 'Optional. Without one, the control plane uses its own workload identity, which needs the bucket owner and KMS key.',
-                }}
+                note="Optional. Without one, the control plane uses its own workload identity, which needs the bucket owner and KMS key."
               />
 
               <ArchiveField
@@ -438,11 +411,7 @@ export default function SandboxArchiveSettingsCard({
                     ? 'Leave blank to keep the saved secret'
                     : 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
                 }
-                note={{
-                  id: 'archive-secret-key-hint',
-                  keptBesideError: false,
-                  text: 'Write-only. It is not shown again after saving.',
-                }}
+                note="Write-only. It is not shown again after saving."
               />
 
               <ArchiveField
@@ -480,16 +449,12 @@ export default function SandboxArchiveSettingsCard({
                   type="number"
                   inputMode="numeric"
                   step="1"
-                  note={{
-                    id: `archive-${key}-description`,
-                    keptBesideError: true,
-                    text: (
-                      <>
-                        {description}{' '}
-                        {formatBytes(draft[key]) && `Current: ${formatBytes(draft[key])}.`}
-                      </>
-                    ),
-                  }}
+                  note={
+                    <>
+                      {description}{' '}
+                      {formatBytes(draft[key]) && `Current: ${formatBytes(draft[key])}.`}
+                    </>
+                  }
                 />
               ))}
             </div>

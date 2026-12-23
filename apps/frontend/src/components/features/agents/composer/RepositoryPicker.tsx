@@ -21,14 +21,13 @@ import {
   MENU_ROW,
   MENU_ROW_SELECTED,
   MENU_SCROLL,
-  MENU_SEARCH,
-  MENU_SEARCH_INPUT,
   MENU_SURFACE,
 } from '@/components/ui/menuStyles';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
+import { CheckIcon, GitHubMark, PlusIcon } from '@/components/ui/icons';
+import { SearchField } from '@/components/ui/SearchField';
 import { useComposerPlacement } from './composerFrame';
-import { GitHubMark } from './GitHubMark';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
 
 // Which repository a new task works on: chosen, never assumed, since a task edits real code and
@@ -44,7 +43,7 @@ function splitRepository(repo: string): [string, string] {
   return slash < 0 ? ['', repo] : [repo.slice(0, slash + 1), repo.slice(slash + 1)];
 }
 
-const PROJECT_MARK = 'h-4 w-4 shrink-0 group-data-[chosen=true]:text-muted';
+const PROJECT_INK = 'group-data-[chosen=true]:text-muted';
 
 function TemporaryMark({ className }: { className: string }) {
   return (
@@ -59,21 +58,6 @@ function TemporaryMark({ className }: { className: string }) {
     >
       <path d="M8 1.75 13.5 4.9v6.2L8 14.25 2.5 11.1V4.9L8 1.75Z" />
       <path d="M2.5 4.9 8 8l5.5-3.1M8 8v6.25" />
-    </svg>
-  );
-}
-
-function Check() {
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      className="h-4 w-4 shrink-0 text-accent"
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="m5 10.5 3.2 3L15 6.5" />
     </svg>
   );
 }
@@ -217,21 +201,12 @@ export function RepositoryPicker({
           {t('temporaryWorkspace.optionHint')}
         </span>
       </span>
-      {temporary ? <Check /> : null}
+      {temporary ? <CheckIcon className="text-accent" /> : null}
     </button>
   ) : null;
   const configure = (
     <>
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.8}
-        aria-hidden="true"
-        className="h-4 w-4 shrink-0"
-      >
-        <path strokeLinecap="round" d="M12 5v14M5 12h14" />
-      </svg>
+      <PlusIcon />
       <span className="truncate">{t('composer.repositoryConfigure')}</span>
     </>
   );
@@ -257,9 +232,9 @@ export function RepositoryPicker({
         } ${value ? 'text-foreground' : 'text-accent'}`}
       >
         {temporary ? (
-          <TemporaryMark className={PROJECT_MARK} />
+          <TemporaryMark className={`h-4 w-4 shrink-0 ${PROJECT_INK}`} />
         ) : (
-          <GitHubMark className={PROJECT_MARK} />
+          <GitHubMark className={PROJECT_INK} />
         )}
         {/* The name alone: the owner repeats across most rows and would take the room the name
             needs. */}
@@ -298,33 +273,18 @@ export function RepositoryPicker({
             }
           }}
         >
-          <div className={MENU_SEARCH}>
-            <svg
-              aria-hidden
-              viewBox="0 0 20 20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.6}
-              className="h-3.5 w-3.5 shrink-0 text-muted"
-            >
-              <circle cx="8.5" cy="8.5" r="5.5" />
-              <path strokeLinecap="round" d="m13 13 4 4" />
-            </svg>
-            <input
-              ref={search}
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
-                event.preventDefault();
-                if (first) choose(first);
-              }}
-              aria-label={t('composer.repositorySearch')}
-              placeholder={t('composer.repositorySearch')}
-              className={MENU_SEARCH_INPUT}
-            />
-          </div>
+          <SearchField
+            ref={search}
+            size="menu"
+            value={query}
+            onChange={setQuery}
+            onKeyDown={(event) => {
+              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              if (first) choose(first);
+            }}
+            label={t('composer.repositorySearch')}
+          />
           <div className={`${MENU_SCROLL} border-t border-border pt-1`}>
             {needle ? null : temporaryRow}
             {matches.map((repo) => {
@@ -340,12 +300,12 @@ export function RepositoryPicker({
                   onClick={() => choose(repo)}
                   className={rowClass(repo === value)}
                 >
-                  <GitHubMark className="h-4 w-4 shrink-0 text-muted" />
+                  <GitHubMark className="text-muted" />
                   <span className="min-w-0 flex-1 truncate">
                     <span className="text-secondary">{repoOwner}</span>
                     {repoName}
                   </span>
-                  {repo === value ? <Check /> : null}
+                  {repo === value ? <CheckIcon className="text-accent" /> : null}
                 </button>
               );
             })}
@@ -369,7 +329,7 @@ export function RepositoryPicker({
                 }}
                 className={MENU_FOOTER_ACTION}
               >
-                <GitHubMark className="h-4 w-4 shrink-0" />
+                <GitHubMark />
                 <span className="truncate">{t('temporaryWorkspace.connect')}</span>
               </button>
             </div>
@@ -401,7 +361,7 @@ export function RepositoryPicker({
                 rel="noreferrer"
                 className={MENU_FOOTER_ACTION}
               >
-                <GitHubMark className="h-4 w-4 shrink-0" />
+                <GitHubMark />
                 <span className="truncate">{t('composer.repositoryCreate')}</span>
                 <span aria-hidden="true" className="shrink-0">
                   ↗

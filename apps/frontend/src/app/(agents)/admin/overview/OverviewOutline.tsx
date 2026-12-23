@@ -1,7 +1,7 @@
 import { Bone } from '@/components/ui/Bone';
-
-import { DETAIL_COLUMN, Stat, StatStrip } from '../console';
+import { DETAIL_COLUMN } from '../console';
 import { GroupOutline } from '../outlines';
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
 
 const AREAS = 'grid gap-x-12 gap-y-9 sm:grid-cols-2';
 
@@ -15,8 +15,8 @@ export function OverviewOutline() {
           <Stat
             key={figure}
             label={<Bone className="my-1 h-3 w-24" />}
-            value={<Bone className="h-6 w-12" />}
-            note={<Bone className="mt-2 h-2.5 w-16" />}
+            value={<Bone className="my-0.5 h-6 w-12" />}
+            note={<Bone className="my-[5px] h-2.5 w-16" />}
           />
         ))}
       </StatStrip>

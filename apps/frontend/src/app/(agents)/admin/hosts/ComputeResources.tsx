@@ -1,7 +1,9 @@
 'use client';
 
+import { StatusText } from '@/components/ui/StatusText';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import {
   actOnComputeOperation,
   getComputeConnections,
@@ -27,9 +29,9 @@ import ServersHead from './ServersHead';
 import { OperationList } from './ServerOperations';
 import ComputeServerList, { State, type ComputeServerGroup } from './ComputeServerList';
 import { addServerBlocked, NO_SECRET_STORE } from './InventoryActions';
-import { buttonClass, Field, inputClass, OperationDetails, Panel } from './compute-ui';
+import { buttonClass, inputClass, OperationDetails, Panel } from './compute-ui';
 import { allocationHosts, serverStatus } from './serverStatus';
-import { FINE_PRINT, Notice, PAGE_STACK, Status } from '../console';
+import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
 import { useDrawn } from '../outlines';
 import { accessDenied, Time } from '../shared';
 import type { ServerLoad } from './serverLoad';
@@ -264,7 +266,7 @@ export default function ComputeResources({
   const hostFeedback = <HostFeedback notice={hostNotice} />;
   function placementControls(hosts: string[]) {
     if (selectedHost && hosts.includes(selectedHost))
-      return <Status tone="active">Default location for new sandboxes</Status>;
+      return <StatusText tone="info">Default location for new sandboxes</StatusText>;
     const ready = [...new Set(hosts)].filter((host) => eligibleHosts.includes(host));
     return (
       onUseHost &&
@@ -514,14 +516,14 @@ export default function ComputeResources({
                 identity to reconcile this existing operation; this does not request another
                 machine.
               </p>
-              <Field label="Existing experiment UUID">
+              <FormField layout="setting" label="Existing experiment UUID">
                 <input
                   className={inputClass}
                   required
                   value={resolveExternalId}
                   onChange={(event) => setResolveExternalId(event.target.value)}
                 />
-              </Field>
+              </FormField>
               <button className={buttonClass} type="submit" disabled={busy === currentOperation.id}>
                 Adopt this experiment and continue
               </button>

@@ -37,7 +37,7 @@ describe('inks on a tint', () => {
   it('reads every ink on a tint of a colour at AA, in both themes', () => {
     const expressions = inkExpressions(ANY_INK).filter(({ classes }) => tints(classes).length);
     // An empty pass means a broken walk.
-    expect(expressions.length).toBeGreaterThan(30);
+    expect(expressions.length).toBeGreaterThan(28);
     expect(
       expressions.flatMap(({ where, classes }) =>
         underAA(classes).map((failure) => `${where} ${failure}`),
@@ -56,6 +56,14 @@ describe('inks on a tint', () => {
     expect(Object.keys(CHIP_INK)).toEqual(Object.keys(CHIP));
     // Slate's 500 at 15% hardly shows on a dark ground.
     expect(CHIP.slate.split(' ')).toContain('dark:bg-slate-400/20');
+  });
+
+  it('keeps every tone of the shared badge at AA on every surface', () => {
+    const file = 'components/ui/Badge.tsx';
+    const ink = /^text-((?:accent|secondary|status-[a-z]+)(?:\/.+)?)$/;
+    const tones = inkExpressions(ink).filter(({ where }) => where.startsWith(`${file}:`));
+    expect(tones).toHaveLength(6);
+    expect(tones.flatMap(({ classes }) => inksUnderAA(classes, ink))).toEqual([]);
   });
 
   it('finds the chips that fell short before', () => {

@@ -11,7 +11,8 @@ import {
 } from '@/components/features/agents/GettingStartedSteps';
 import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
-import { SettingsGroup, SettingsRow, StatusText } from './layout';
+import { SettingsGroup, SettingsRow } from './layout';
+import { StatusText } from '@/components/ui/StatusText';
 import '@/lib/i18n/dictionaries/settings';
 
 /** Every step, before `/config` has said which apply and which are done. */
