@@ -8,7 +8,7 @@ computes that in ``agent_local_account_access``, never derive it again here.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, get_args
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -28,6 +28,21 @@ AdminAction = Literal[
     "delete",
     "resume",
 ]
+
+#: Changes a signed-in owner confirms with a code, sent only to the account's own number.
+PhoneOwnerPurpose = Literal[
+    "delete_account",
+    "bind_email",
+    "set_password",
+    "link_provider",
+    "unlink_provider",
+    "remove_phone",
+]
+#: What a phone code may be asked for.
+PhonePurpose = Literal["signup", "login", "bind", PhoneOwnerPurpose]
+PHONE_OWNER_PURPOSES: frozenset[str] = frozenset(get_args(PhoneOwnerPurpose))
+#: Purposes only a signed-in account may spend a code on, which must still be active then.
+PHONE_ACCOUNT_PURPOSES = PHONE_OWNER_PURPOSES | {"bind"}
 
 #: The columns enforce these.
 MAX_PURPOSE_CHARS = 2000

@@ -12,6 +12,7 @@ from cloud_agent.domain.accounts import (
     MAX_REASON_CHARS,
     MAX_RUNNING_TURNS,
     AdminAction,
+    PhonePurpose,
 )
 from cloud_agent.schemas._datetimes import (
     UtcDatetime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -131,17 +132,7 @@ class PhoneCodeRequest(_Request):
     """Ask for a code for one purpose."""
 
     phone: str = Field(min_length=1, max_length=_PHONE_MAX_CHARS)
-    purpose: Literal[
-        "signup",
-        "login",
-        "bind",
-        "delete_account",
-        "bind_email",
-        "set_password",
-        "link_provider",
-        "unlink_provider",
-        "remove_phone",
-    ]
+    purpose: PhonePurpose
     turnstile_token: str | None = Field(default=None, max_length=4096)
 
 

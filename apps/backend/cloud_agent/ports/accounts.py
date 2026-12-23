@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from contextlib import AbstractAsyncContextManager
     from datetime import datetime
     from typing import Any
@@ -855,8 +856,14 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         code_hash: bytes,
         expire_s: int,
         cooldown_s: int,
+        limits: Sequence[tuple[str, int, int]],
     ) -> int | None:
-        """Reserve an inactive code; seconds to wait if the number is cooling down.
+        """Reserve an inactive code; seconds to wait if the number may not be sent one yet.
+
+        ``limits`` are the number's own ``(bucket, window_s, limit)`` counters. Only a
+        request past the cooldown counts, in the reservation's transaction, and it counts
+        whether or not the code will be sent, so a limit never tells who has an account.
+        One over a limit leaves the open code usable.
 
         ``None`` refuses the request outright: the account it names is gone,
         deleted or (for an account purpose) not active. Any earlier open code
@@ -875,6 +882,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         number's cooldown: a request answers the same whether or not the
         number has an account, as HybridInference's attempts table makes it.
         """
+        ...
+
+    async def phone_code_requested(self, phone_hash: bytes) -> bool:
+        """Whether a code asked for this number, sent or not, has not expired yet."""
         ...
 
     async def consume_phone_code(

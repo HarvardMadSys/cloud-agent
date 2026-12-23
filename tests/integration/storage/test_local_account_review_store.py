@@ -454,6 +454,7 @@ async def test_deleting_an_account_forgets_its_phone_codes(storage, pool):
                 code_hash=tokens.phone_code_hash(phone, purpose, account_id, "123456"),
                 expire_s=300,
                 cooldown_s=0,
+                limits=(),
             )
             == 0
         )

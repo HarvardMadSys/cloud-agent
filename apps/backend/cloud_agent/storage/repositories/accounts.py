@@ -42,6 +42,7 @@ from cloud_agent.storage._sql.local_accounts import (
     BUMP_VERSION_SQL,
     REVOKE_SESSIONS_SQL,
     TERMINATION_OPEN_SQL,
+    count_hit,
     locked_account,
     read_account,
     record,
@@ -959,31 +960,16 @@ class PostgresLocalAccountRepository(
         self, *, bucket: str, key_hash: bytes, window_s: int, limit: int
     ) -> float:
         async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                WITH w AS (
-                    SELECT to_timestamp(floor(extract(epoch FROM NOW()) / $3) * $3) AS start
-                )
-                INSERT INTO agent_local_auth_rate_limits
-                    (bucket, key_hash, window_start, window_end, hits)
-                SELECT $1, $2, w.start, w.start + make_interval(secs => $3), 1 FROM w
-                ON CONFLICT (bucket, key_hash, window_start)
-                DO UPDATE SET hits = agent_local_auth_rate_limits.hits + 1
-                RETURNING hits, extract(epoch FROM window_end - NOW()) AS remaining
-                """,
-                bucket,
-                key_hash,
-                int(window_s),
+            hits, remaining = await count_hit(
+                conn, bucket=bucket, key_hash=key_hash, window_s=window_s
             )
-            if int(row["hits"]) == 1:
+            if hits == 1:
                 await conn.execute(
                     "DELETE FROM agent_local_auth_rate_limits WHERE ctid IN ("
                     "SELECT ctid FROM agent_local_auth_rate_limits "
                     "WHERE window_end < NOW() LIMIT 200)"
                 )
-        if int(row["hits"]) <= limit:
-            return 0.0
-        return max(1.0, float(row["remaining"]))
+        return 0.0 if hits <= limit else remaining
 
     @override
     @contextlib.asynccontextmanager

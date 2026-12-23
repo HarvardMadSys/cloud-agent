@@ -136,6 +136,27 @@ async def locked_account(conn: Any, account_id: str) -> AccountRecord:
     return await read_account(conn, account_id)
 
 
+async def count_hit(conn: Any, *, bucket: str, key_hash: bytes, window_s: int) -> tuple[int, float]:
+    """Count one hit in the current fixed window: its hits so far, and the seconds it has left."""
+    row = await conn.fetchrow(
+        """
+        WITH w AS (
+            SELECT to_timestamp(floor(extract(epoch FROM NOW()) / $3) * $3) AS start
+        )
+        INSERT INTO agent_local_auth_rate_limits
+            (bucket, key_hash, window_start, window_end, hits)
+        SELECT $1, $2, w.start, w.start + make_interval(secs => $3), 1 FROM w
+        ON CONFLICT (bucket, key_hash, window_start)
+        DO UPDATE SET hits = agent_local_auth_rate_limits.hits + 1
+        RETURNING hits, extract(epoch FROM window_end - NOW()) AS remaining
+        """,
+        bucket,
+        key_hash,
+        int(window_s),
+    )
+    return int(row["hits"]), max(1.0, float(row["remaining"]))
+
+
 async def write_audit(
     conn: Any,
     *,

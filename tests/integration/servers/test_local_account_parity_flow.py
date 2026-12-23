@@ -15,12 +15,13 @@ from tests.support.local_accounts import (
     make_account,
 )
 
-from cloud_agent.accounts import config
+from cloud_agent.accounts import config, tokens
 from cloud_agent.accounts.bootstrap_admin import create_account
 from cloud_agent.accounts.directory import (
     LocalOwnerDirectory,
 )
-from cloud_agent.api import _owner_auth
+from cloud_agent.api import _owner_auth, auth, auth_phone
+from cloud_agent.application import phone_accounts
 from cloud_agent.application.account_broadcasts import send_due_broadcasts
 from cloud_agent.application.owner_termination import enforce_ended_access
 from cloud_agent.storage.assembly import Storage
@@ -416,6 +417,144 @@ async def test_phone_sign_up_sign_in_and_binding_through_a_fake_provider(env, po
             json={"phone": other, "code": texts.code_for(other), "password": PASSWORD},
         )
         assert bound.status_code == 200 and bound.json()["phone"] == other
+
+
+_NUMBER = "+8613800138000"
+_NOBODY = "+8613800138999"
+
+
+async def _phone_account(env, phone: str = _NUMBER) -> str:
+    account_id = tokens.new_account_id()
+    assert await env.state.storage.local_accounts.create_phone_account(
+        account_id=account_id, phone=phone, user_name=None, tos_accepted=True, purpose=None
+    )
+    return account_id
+
+
+async def _ask(http: AsyncClient, phone: str, purpose: str = "login") -> Any:
+    return await http.post("/v1/auth/phone/code", json={"phone": phone, "purpose": purpose})
+
+
+async def _phone_login(http: AsyncClient, phone: str, code: str) -> Any:
+    return await http.post("/v1/auth/phone/login", json={"phone": phone, "code": code})
+
+
+async def _cool_down(pool) -> None:
+    """Move past the wait between two codes to one number."""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_local_phone_codes SET created_at = NOW() - INTERVAL '2 minutes'"
+        )
+
+
+async def _phone_events(pool) -> list[tuple[str | None, str | None]]:
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT account_id, failure_reason FROM agent_local_login_events "
+            "WHERE method = 'phone' ORDER BY id"
+        )
+    return [(row["account_id"], row["failure_reason"]) for row in rows]
+
+
+@pytest.fixture
+def phone_on(monkeypatch):
+    monkeypatch.setenv("AGENT_LOCAL_SMS_ENABLED", "true")
+    # Windows of months, so no test straddles the edge of one.
+    monkeypatch.setattr(auth, "FIFTEEN_MIN", 10**7)
+    monkeypatch.setattr(auth_phone, "FIFTEEN_MIN", 10**7)
+    monkeypatch.setattr(phone_accounts, "HOUR_S", 10**7)
+    monkeypatch.setattr(phone_accounts, "DAY_S", 10**7)
+
+
+@pytest.mark.usefixtures("phone_on")
+async def test_code_requests_refused_by_the_cooldown_use_up_no_send_limit(env, pool):
+    await _phone_account(env)
+    async with _client(env) as http:
+        assert (await _ask(http, _NUMBER)).status_code == 200
+        # More refusals than the number may be sent codes in a day.
+        assert [(await _ask(http, _NUMBER)).status_code for _ in range(11)] == [429] * 11
+        await _cool_down(pool)
+        assert (await _ask(http, _NUMBER)).status_code == 200
+    assert len(env.state.sms_sender.sent) == 2
+
+
+@pytest.mark.usefixtures("phone_on")
+async def test_a_number_over_its_send_limit_answers_alike_and_keeps_its_open_code(env, pool):
+    await _phone_account(env)
+    answers = []
+    async with _client(env) as http:
+        for number in (_NUMBER, _NOBODY):
+            statuses = []
+            for _ in range(6):
+                asked = await _ask(http, number)
+                statuses.append(asked.status_code)
+                await _cool_down(pool)
+            answers.append((statuses, asked.json()))
+        assert answers[0] == answers[1]
+        assert answers[0][0] == [200] * 5 + [429]
+        code = env.state.sms_sender.code_for(_NUMBER)
+        assert (await _phone_login(http, _NUMBER, code)).status_code == 200
+
+
+@pytest.mark.usefixtures("phone_on")
+async def test_guesses_before_any_code_was_asked_for_do_not_lock_the_number_out(env, pool):
+    account_id = await _phone_account(env)
+    async with _client(env) as http:
+        guesses = [(await _phone_login(http, _NUMBER, "000000")).status_code for _ in range(12)]
+        assert guesses == [400] * 12
+        # Nor does each leave a row in the sign-in history.
+        assert await _phone_events(pool) == [(account_id, "invalid_code")]
+        assert (await _ask(http, _NUMBER)).status_code == 200
+        code = env.state.sms_sender.code_for(_NUMBER)
+        assert (await _phone_login(http, _NUMBER, code)).status_code == 200
+
+
+@pytest.mark.usefixtures("phone_on")
+async def test_guesses_once_a_code_was_asked_for_are_limited_alike_for_every_number(env):
+    await _phone_account(env)
+    answers = []
+    async with _client(env) as http:
+        for number in (_NUMBER, _NOBODY):
+            assert (await _ask(http, number)).status_code == 200
+            sent = [code for to, code in env.state.sms_sender.sent if to == number]
+            wrong = "000000" if "000000" not in sent else "111111"
+            answers.append(
+                [(await _phone_login(http, number, wrong)).status_code for _ in range(12)]
+            )
+    assert answers == [[400] * 10 + [429] * 2] * 2
+
+
+@pytest.mark.usefixtures("phone_on")
+async def test_a_closed_accounts_number_answers_as_one_nobody_has(env):
+    account_id = await _phone_account(env)
+    async with _client(env) as http:
+        assert (await _admin(http, env, account_id, "delete")).status_code == 200
+        closed, unknown = await _ask(http, _NUMBER), await _ask(http, _NOBODY)
+        assert (closed.status_code, closed.json()) == (unknown.status_code, unknown.json())
+        assert closed.status_code == 200
+        closed, unknown = await _ask(http, _NUMBER), await _ask(http, _NOBODY)
+        assert closed.status_code == unknown.status_code == 429
+        assert int(closed.headers["retry-after"]) <= 61
+        guessed = [await _phone_login(http, number, "000000") for number in (_NUMBER, _NOBODY)]
+        assert guessed[0].json() == guessed[1].json()
+    assert env.state.sms_sender.sent == []
+
+
+@pytest.mark.usefixtures("phone_on")
+async def test_failed_phone_sign_ins_are_in_the_accounts_history(env, pool):
+    account_id = await _phone_account(env)
+    async with _client(env) as http:
+        assert (await _ask(http, _NUMBER)).status_code == 200
+        code = env.state.sms_sender.code_for(_NUMBER)
+        wrong = "000000" if code != "000000" else "111111"
+        assert (await _phone_login(http, _NUMBER, wrong)).status_code == 400
+        assert (await _admin(http, env, account_id, "suspend")).status_code == 200
+        refused = await _phone_login(http, _NUMBER, code)
+        assert refused.json()["detail"]["error"]["type"] == "account_suspended"
+    assert await _phone_events(pool) == [
+        (account_id, "invalid_code"),
+        (account_id, "account_inactive"),
+    ]
 
 
 async def test_phone_sign_in_is_refused_until_switched_on(env):

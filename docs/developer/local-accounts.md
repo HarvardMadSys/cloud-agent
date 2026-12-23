@@ -624,6 +624,17 @@ phone-code checks and the sign-in provider count them in none: their tokens
 and codes cannot be guessed, or are limited per number, and a shared window
 would only let one caller lock everyone out.
 
+A code request refused by its 60-second wait uses up nothing of the number's
+hourly and daily limits. One past the wait counts whether or not a code is
+sent, and a closed account's number is answered as one without an account, so
+the limits tell nothing about who has one. A number's checks count only while a
+code asked for it is unexpired, so guesses made before then cannot lock its
+owner out.
+
+The sign-in history keeps the first refused sign-in from an address in each 15
+minutes, not every one, and likewise the first phone code tried when none was
+outstanding.
+
 ## The HTTP surface
 
 Errors use the usual envelope, `{"detail": {"error": {"type", "message"}}}`.
