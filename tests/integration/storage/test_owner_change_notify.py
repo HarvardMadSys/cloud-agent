@@ -15,16 +15,22 @@ from urllib.parse import quote
 
 import asyncpg
 import pytest
-from tests.support.agent_jobs import claim_job as _claim, create_job as _create_job
+from tests.support.agent_jobs import (
+    SHARED_HOST_CAPABILITIES,
+    claim_job as _claim,
+    create_job as _create_job,
+)
 from tests.support.db import db_config
 
 from cloud_agent.api import changes
+from cloud_agent.api._job_views import mid_turn_input_supported
 from cloud_agent.domain.goals import GoalAction
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.workers.notifications import listen
 from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
+from cloud_agent_shared.shared_protocol import mid_turn_input_capability
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -280,6 +286,52 @@ async def test_the_queue_resumed_while_a_turn_runs_shows_only_in_the_revision(jo
     assert merged["updated_at"] != shown["updated_at"]
     assert not _beyond_activity(shown, merged)
     assert merged["revision"] == shown["revision"] + 2, "only the revision tells it apart"
+
+
+async def test_a_first_turn_that_can_take_a_message_wakes_its_queue(job_store, job_pool):
+    """A new conversation's turn can take a waiting message once its sandbox is reserved.
+
+    That is seconds after the claim, whose push a tab reads the queue for. No row a trigger
+    watches changes then, so without a hint an open tab keeps the answer it read too early.
+    """
+    job = await _create_job(job_store)
+    claim = await _claim(job_store, worker_id="w1", lease_ttl_seconds=60)
+    assert claim is not None
+    await job_store.host_pool.record_host_heartbeat(
+        host="runner-a",
+        capabilities=[*SHARED_HOST_CAPABILITIES, mid_turn_input_capability("claude-code")],
+        sandbox_image_digest="sha256:shared-image",
+    )
+
+    async def takes_a_message() -> bool:
+        read = await job_store.conversation_queries.get_job(job["id"])
+        assert read is not None and read["state"] == "running"
+        return mid_turn_input_supported(read)
+
+    assert not await takes_a_message(), "the turn runs, but has no sandbox yet"
+    heard = await _listen()
+    try:
+        assert await job_store.sandbox.reserve_thread_sandbox(
+            thread_id=job["thread_id"],
+            attempt_id=claim["attempt_id"],
+            lease_generation=claim["lease_generation"],
+            host="runner-a",
+            sandbox_id="asbx_first",
+            container_name="chat-first",
+            runtime_id="claude-code",
+            runtime_version=claim["runtime_version"],
+            sandbox_image_digest=claim["sandbox_image_digest"],
+            execution_profile=job["execution_profile"],
+        )
+        assert await takes_a_message()
+        assert await heard.next() == {
+            "user": job["user_id"],
+            "kind": "queue",
+            "id": job["thread_id"],
+        }
+        assert await heard.quiet(job_pool)
+    finally:
+        await heard.connection.close()
 
 
 async def test_a_change_reaches_the_owners_subscription_through_the_shared_listener(job_store):
