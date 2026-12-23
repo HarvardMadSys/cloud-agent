@@ -34,7 +34,7 @@ drops it and builds it again. That control plane serves on this revision.
 
 The downgrade drops the four, builds the thirteen again, and refuses nothing.
 
-Revision ID: 0171_foreign_key_indexes
+Revision ID: 0172_foreign_key_indexes
 Revises: 0170_drop_mcp_sessions
 """
 
@@ -42,7 +42,7 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0171_foreign_key_indexes"
+revision = "0172_foreign_key_indexes"
 down_revision = "0170_drop_mcp_sessions"
 branch_labels = None
 depends_on = None

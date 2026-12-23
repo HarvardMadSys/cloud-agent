@@ -198,7 +198,7 @@ downgrade drops the index.
 
 ### Erasing an account checks its foreign keys through indexes
 
-`0171_foreign_key_indexes` adds four indexes, which erasing an account with
+`0172_foreign_key_indexes` adds four indexes, which erasing an account with
 many turns needs to finish in seconds, and drops thirteen that no query needs.
 It changes no row. Every index is built and dropped `CONCURRENTLY`: writes go
 on, and each step waits for the transactions already running to finish. When it
