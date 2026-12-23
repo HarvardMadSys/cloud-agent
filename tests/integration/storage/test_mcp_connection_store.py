@@ -613,8 +613,7 @@ async def test_saving_capabilities_moves_the_revision_it_is_fenced_against(
     assert stored["capability_revision"] == revision
     assert [tool["name"] for tool in stored["tools"]] == ["get_issue"]
 
-    # A second discovery replaces the snapshot and moves the revision again,
-    # so an approval of the first catalogue cannot survive it.
+    # A second discovery replaces the snapshot and moves the revision again.
     second = await mcp_store.mcp.save_mcp_capabilities(
         connection_id=row["id"],
         config_revision=row["config_revision"],

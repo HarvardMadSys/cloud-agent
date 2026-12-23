@@ -35,8 +35,8 @@ export interface AgentThreadChangeApi {
 }
 
 /**
- * `usage` and `mcp` name a job, `queue` and `question` a conversation. Each means "read that
- * again", except a `usage` that comes with its value.
+ * `usage` names a job, `queue` and `question` a conversation. Each means "read that again",
+ * except a `usage` that comes with its value.
  */
 const AGENT_CHANGE_HINTS = ['usage', 'queue', 'question'] as const;
 export type AgentChangeHint = (typeof AGENT_CHANGE_HINTS)[number];

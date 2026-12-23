@@ -201,3 +201,20 @@ async def test_an_upstream_failure_is_a_protocol_error_and_is_not_retried(
     assert response.status_code == 200
     assert response.json()["error"]["message"] == str(failure)
     assert calls == ["tools/call"]
+
+
+async def test_a_tool_denied_after_the_catalogue_was_read_is_not_called(
+    client, store, upstream, monkeypatch
+):
+    """The catalogue leaves a denied tool out, but the rule can change before the call does."""
+    refresh = mcp_relay.refresh_catalogue_entry
+
+    async def denied_meanwhile(entry, identity, current_store):
+        store.bindings[0]["rules"]["get_issue"]["policy"] = "deny"
+        return await refresh(entry, identity, current_store)
+
+    monkeypatch.setattr(mcp_relay, "refresh_catalogue_entry", denied_meanwhile)
+    upstream.answer.set()
+    response = await client.post("/v1/agent/mcp", json=_CALL, headers=_auth())
+    assert "error" in response.json() and "result" not in response.json()
+    assert upstream.called == []
