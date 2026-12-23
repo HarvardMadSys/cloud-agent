@@ -1,5 +1,6 @@
 'use client';
 
+import { Badge } from '@/components/ui/Badge';
 import { CancelledError, QueryClient, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -300,10 +301,10 @@ function ApplicationSettingsHeader({ settings }: { settings: ApplicationSettings
           <h2 className="text-lg font-semibold tracking-tight text-foreground">
             Application settings
           </h2>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-muted/60 px-2.5 py-1 text-[12px] font-medium text-muted">
+          <Badge>
             <SettingsIcon kind="lock" className="h-3 w-3" />
             Changes require review
-          </span>
+          </Badge>
         </div>
         <RefreshSettingsButton settings={settings} />
       </div>

@@ -1,8 +1,8 @@
 'use client';
 
+import { StatusText } from '@/components/ui/StatusText';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
-import { MoreIcon } from '@/components/features/settings/icons';
 import { Select } from '@/components/ui/Select';
 import {
   MENU_ACTIONS,
@@ -11,11 +11,11 @@ import {
   menuRowClass,
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
+import { MoreIcon } from '@/components/ui/icons';
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { Status } from '../console';
 import { useReportPending } from '../AdvancedSettings';
 import type { ApplicationSettingsState } from './ApplicationSettings';
 import {
@@ -50,8 +50,7 @@ import { secretsToEnterAgain } from './settingSecrets';
 import { namedOptions, parseValue, valueLabel } from './settingValues';
 import { WEB_APP_URL, webAppUrlWarning } from './webAppUrl';
 
-const INPUT_CLASS =
-  'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-status-error';
+const INPUT_CLASS = 'ui-input w-full disabled:cursor-not-allowed disabled:opacity-50';
 const BUTTON_CLASS = 'ui-button ui-button-secondary';
 const GITHUB_APP_PRIVATE_KEY = 'github_app_private_key';
 const NOT_READ =
@@ -518,9 +517,9 @@ export function ApplicationSettingGroup({
                         className={SAVED_VALUE}
                       >
                         {field.secret ? (
-                          <Status tone={configured ? 'good' : 'off'}>
+                          <StatusText tone={configured ? 'success' : 'neutral'}>
                             {configured ? 'Configured · value hidden' : 'Not configured'}
-                          </Status>
+                          </StatusText>
                         ) : (
                           valueLabel(key, snapshot?.values[key] ?? field.default) || (
                             <span className="text-muted">Not set</span>

@@ -2,18 +2,13 @@
 // First-run setup: the one-time code from the control plane's startup log creates the first
 // administrator, who then confirms the site address and adds the first server.
 import { useState, type FormEvent } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import { createSetupAdmin, type AuthOptions } from '@/lib/api/accounts';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { getErrorMessage } from '@/lib/utils/errors';
-import {
-  AccountField,
-  AccountFrame,
-  AccountNotice,
-  AccountSteps,
-  BackToLogin,
-} from './AccountFrame';
+import { AccountFrame, AccountNotice, AccountSteps, BackToLogin } from './AccountFrame';
 import { NewPasswordFields } from './NewPasswordFields';
 import { validNewPassword } from './passwordPolicy';
 import { SiteAddressStep } from './SiteAddressStep';
@@ -99,7 +94,7 @@ function AdministratorStep({
     >
       <form className="space-y-4" onSubmit={submit}>
         {error && <AccountNotice error>{error}</AccountNotice>}
-        <AccountField id="setup-code" label={t('setup.code')}>
+        <FormField label={t('setup.code')}>
           <input
             id="setup-code"
             className="ui-input w-full font-mono"
@@ -109,8 +104,8 @@ function AdministratorStep({
             value={code}
             onChange={(e) => setCode(e.target.value)}
           />
-        </AccountField>
-        <AccountField id="login-name" label={t('setup.loginName')}>
+        </FormField>
+        <FormField label={t('setup.loginName')}>
           <input
             id="login-name"
             className="ui-input w-full"
@@ -122,8 +117,8 @@ function AdministratorStep({
             value={loginName}
             onChange={(e) => setLoginName(e.target.value)}
           />
-        </AccountField>
-        <AccountField id="display-name" label={t('signup.name')}>
+        </FormField>
+        <FormField label={t('signup.name')}>
           <input
             id="display-name"
             className="ui-input w-full"
@@ -131,7 +126,7 @@ function AdministratorStep({
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
           />
-        </AccountField>
+        </FormField>
         <NewPasswordFields
           password={password}
           confirm={confirm}

@@ -5,6 +5,7 @@
 // each one is named by what tells it apart (an MCP key's hint, an SSH key's
 // fingerprint). A line says what withdrawing, suspending or closing the
 // account does to them, since none of those actions removes one.
+import { StatusText } from '@/components/ui/StatusText';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import {
@@ -17,7 +18,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { EMPTY_VALUE, Status, Notice } from '../console';
+import { EMPTY_VALUE, Notice } from '../console';
 import { Section } from '@/components/ui/Section';
 
 /** The kinds in the order the page lists them, each under its own heading. */
@@ -84,11 +85,11 @@ function Entry({ item }: { item: ConnectedCredential }) {
           <span className="break-words font-medium text-foreground">{item.name}</span>
           {!item.enabled && (
             <span className="text-xs">
-              <Status tone="off">
+              <StatusText tone="neutral">
                 <span title={t('adminAccounts.credentials.offHint')}>
                   {t('adminAccounts.credentials.off')}
                 </span>
-              </Status>
+              </StatusText>
             </span>
           )}
         </p>

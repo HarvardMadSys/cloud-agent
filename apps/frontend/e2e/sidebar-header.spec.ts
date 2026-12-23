@@ -86,7 +86,9 @@ test('the sidebar’s rows share their edges and marks, and a row stays tinted u
 
   // The search row is as wide as New task above it.
   await sidebar.getByRole('button', { name: 'Search and filter tasks', exact: true }).click();
-  const field = sidebar.getByRole('textbox', { name: 'Search tasks' }).locator('..');
+  const field = sidebar.locator('[data-search-field]', {
+    has: page.getByRole('textbox', { name: 'Search tasks' }),
+  });
   const newTask = (await sidebar
     .getByRole('link', { name: 'New task', exact: true })
     .boundingBox())!;

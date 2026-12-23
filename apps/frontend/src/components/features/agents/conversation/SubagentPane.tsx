@@ -9,6 +9,7 @@ import { useId, useLayoutEffect, useRef, type CSSProperties } from 'react';
 import { useT } from '@/components/providers';
 import { Markdown } from '@/components/ui/Markdown';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { CloseIcon } from '@/components/ui/icons';
 import { PaneResizer } from '../PaneResizer';
 import type { ResizablePane } from '../useResizablePane';
 import type { AgentEvent } from '../types';
@@ -225,16 +226,7 @@ export function SubagentPane({
             aria-label={t('subagentPane.close')}
             className="ui-focus-ring ui-press ml-auto rounded-md p-1 text-muted hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/5 dark:hover:text-gray-200"
           >
-            <svg
-              aria-hidden="true"
-              className="h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={1.8}
-            >
-              <path strokeLinecap="round" d="m6 6 12 12M18 6 6 18" />
-            </svg>
+            <CloseIcon />
           </button>
         </header>
         <ul

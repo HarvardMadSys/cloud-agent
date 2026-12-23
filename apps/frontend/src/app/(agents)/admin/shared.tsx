@@ -51,56 +51,6 @@ export function LoadMore({
   );
 }
 
-const RUN_STATE_STYLES: Record<string, { badge: string; dot: string }> = {
-  succeeded: {
-    badge:
-      'bg-emerald-50 text-status-success ring-emerald-600/20 dark:bg-emerald-500/10 dark:ring-emerald-500/25',
-    dot: 'bg-emerald-500',
-  },
-  failed: {
-    badge:
-      'bg-red-50 text-red-700 ring-red-600/20 dark:bg-red-500/10 dark:text-red-400 dark:ring-red-500/25',
-    dot: 'bg-red-500',
-  },
-  running: {
-    badge:
-      'bg-blue-50 text-blue-700 ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-400 dark:ring-blue-500/25',
-    dot: 'bg-blue-500',
-  },
-  queued: {
-    badge:
-      'bg-gray-100 text-gray-600 ring-gray-500/20 dark:bg-white/5 dark:text-gray-400 dark:ring-white/15',
-    dot: 'bg-gray-500 dark:bg-gray-400',
-  },
-  cancelled: {
-    badge:
-      'bg-gray-100 text-gray-600 ring-gray-500/20 dark:bg-white/5 dark:text-gray-400 dark:ring-white/15',
-    dot: 'bg-gray-500 dark:bg-gray-400',
-  },
-};
-
-const RUN_STATE_FALLBACK = RUN_STATE_STYLES.queued;
-
-export function RunState({ state, quiet = false }: { state: string; quiet?: boolean }) {
-  const style = RUN_STATE_STYLES[state] ?? RUN_STATE_FALLBACK;
-  if (quiet) {
-    return (
-      <span className="inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-        <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${style.dot}`} />
-        {state}
-      </span>
-    );
-  }
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${style.badge}`}
-    >
-      <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${style.dot}`} />
-      {state}
-    </span>
-  );
-}
-
 const DATE_FORMS = {
   // The long time style names the zone.
   exact: { dateStyle: 'medium', timeStyle: 'long' },

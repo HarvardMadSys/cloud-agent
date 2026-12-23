@@ -1,8 +1,10 @@
 'use client';
 
 import { Disclosure } from '@/components/ui/Disclosure';
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { useRef, useState } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import {
   extendComputeAllocation,
   getComputeOperations,
@@ -20,14 +22,13 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 
-import { EMPTY_VALUE, FINE_PRINT, Notice, Stat, StatStrip } from '../console';
+import { EMPTY_VALUE, FINE_PRINT, Notice } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import { Time } from '../shared';
 import {
   buttonClass,
   CHECK_ROW,
   confirmDangerClass,
-  Field,
   inputClass,
   neverCreated,
   primaryClass,
@@ -242,7 +243,7 @@ export default function ComputeResourcePanel({
                 onChange={setPolicy}
               />
             ))}
-            <Field label="Renewal reason">
+            <FormField layout="setting" label="Renewal reason">
               <textarea
                 className={inputClass}
                 required={policy.enabled}
@@ -250,7 +251,7 @@ export default function ComputeResourcePanel({
                 value={policy.reason}
                 onChange={(event) => setPolicy({ ...policy, reason: event.target.value })}
               />
-            </Field>
+            </FormField>
             <label className={CHECK_ROW}>
               <input
                 type="checkbox"
@@ -274,7 +275,7 @@ export default function ComputeResourcePanel({
             </label>
             {policy.rotation_enabled && (
               <>
-                <Field label="Replace a node after (days)">
+                <FormField layout="setting" label="Replace a node after (days)">
                   <input
                     className={inputClass}
                     type="number"
@@ -290,8 +291,8 @@ export default function ComputeResourcePanel({
                       })
                     }
                   />
-                </Field>
-                <Field label="Node types to use, newest first">
+                </FormField>
+                <FormField layout="setting" label="Node types to use, newest first">
                   <input
                     className={inputClass}
                     required
@@ -305,7 +306,7 @@ export default function ComputeResourcePanel({
                       });
                     }}
                   />
-                </Field>
+                </FormField>
               </>
             )}
             {policy.rotation_enabled && (
@@ -332,7 +333,10 @@ export default function ComputeResourcePanel({
                   onChange={setPolicy}
                 />
                 {!policy.rotation_enabled && (
-                  <Field label="Move sandboxes to other servers before expiry (minutes, 0 = never)">
+                  <FormField
+                    layout="setting"
+                    label="Move sandboxes to other servers before expiry (minutes, 0 = never)"
+                  >
                     <input
                       className={inputClass}
                       type="number"
@@ -347,9 +351,9 @@ export default function ComputeResourcePanel({
                         })
                       }
                     />
-                  </Field>
+                  </FormField>
                 )}
-                <Field label="Node type parameter of the provider profile">
+                <FormField layout="setting" label="Node type parameter of the provider profile">
                   <input
                     className={inputClass}
                     required
@@ -358,7 +362,7 @@ export default function ComputeResourcePanel({
                       setPolicy({ ...policy, node_type_binding: event.target.value })
                     }
                   />
-                </Field>
+                </FormField>
               </div>
               <p className={FINE_PRINT}>
                 Renewal starts before sandbox admission closes. The extension horizon must exceed
@@ -409,7 +413,7 @@ export default function ComputeResourcePanel({
               void intent('extend');
             }}
           >
-            <Field label="Requested expiry (your local time)">
+            <FormField layout="setting" label="Requested expiry (your local time)">
               <input
                 className={inputClass}
                 type="datetime-local"
@@ -420,8 +424,8 @@ export default function ComputeResourcePanel({
                   delete requestIds.current.extend;
                 }}
               />
-            </Field>
-            <Field label="Extension reason">
+            </FormField>
+            <FormField layout="setting" label="Extension reason">
               <textarea
                 className={inputClass}
                 maxLength={2000}
@@ -432,7 +436,7 @@ export default function ComputeResourcePanel({
                   delete requestIds.current.extend;
                 }}
               />
-            </Field>
+            </FormField>
             <div className="mt-3 flex justify-end">
               <button className={buttonClass} type="submit" disabled={busy !== null}>
                 Request extension
@@ -616,7 +620,7 @@ function PolicyNumber({
   onChange: (policy: RenewalPolicy) => void;
 }) {
   return (
-    <Field label={label}>
+    <FormField layout="setting" label={label}>
       <input
         className={inputClass}
         type="number"
@@ -626,6 +630,6 @@ function PolicyNumber({
         value={policy[field] / 60}
         onChange={(event) => onChange({ ...policy, [field]: Number(event.target.value) * 60 })}
       />
-    </Field>
+    </FormField>
   );
 }

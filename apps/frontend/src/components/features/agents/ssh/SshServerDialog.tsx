@@ -10,7 +10,8 @@ import {
 } from '@/lib/api/sshServers';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { DialogFrame } from '@/components/ui/DialogFrame';
-import { BUTTON, FIELD, PRIMARY } from './sshStyles';
+import { FormField } from '@/components/ui/FormField';
+import { BUTTON, PRIMARY } from './sshStyles';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 /** Changing how to reach a server sends it back to checking. */
@@ -88,8 +89,7 @@ export function SshServerDialog({
       }
     >
       <div className="space-y-4">
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-          {t('ssh.name')}
+        <FormField label={t('ssh.name')} hint={t('ssh.nameHint')}>
           <input
             name="name"
             value={name}
@@ -100,13 +100,11 @@ export function SshServerDialog({
             autoComplete="off"
             spellCheck={false}
             disabled={busy}
-            className={FIELD}
+            className="ui-input w-full"
           />
-          <span className="mt-1 block text-xs font-normal text-secondary">{t('ssh.nameHint')}</span>
-        </label>
+        </FormField>
         <div className="grid grid-cols-[1fr_6rem] gap-3">
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-            {t('ssh.address')}
+          <FormField label={t('ssh.address')}>
             <input
               name="address"
               value={address}
@@ -117,11 +115,10 @@ export function SshServerDialog({
               spellCheck={false}
               placeholder={t('ssh.addressHint')}
               disabled={busy}
-              className={FIELD}
+              className="ui-input w-full"
             />
-          </label>
-          <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-            {t('ssh.port')}
+          </FormField>
+          <FormField label={t('ssh.port')}>
             <input
               name="port"
               type="number"
@@ -131,12 +128,11 @@ export function SshServerDialog({
               onChange={(event) => setPort(event.target.value)}
               required
               disabled={busy}
-              className={FIELD}
+              className="ui-input w-full"
             />
-          </label>
+          </FormField>
         </div>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-          {t('ssh.username')}
+        <FormField label={t('ssh.username')}>
           <input
             name="username"
             value={username}
@@ -147,11 +143,10 @@ export function SshServerDialog({
             autoComplete="off"
             spellCheck={false}
             disabled={busy}
-            className={FIELD}
+            className="ui-input w-full"
           />
-        </label>
-        <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
-          {t('ssh.note')}
+        </FormField>
+        <FormField label={t('ssh.note')}>
           <input
             name="description"
             value={description}
@@ -159,9 +154,9 @@ export function SshServerDialog({
             maxLength={200}
             placeholder={t('ssh.notePlaceholder')}
             disabled={busy}
-            className={FIELD}
+            className="ui-input w-full"
           />
-        </label>
+        </FormField>
         {server ? <p className="text-xs text-secondary">{t('ssh.reachChanged')}</p> : null}
         {error ? (
           <ErrorText role="alert" className="text-sm">

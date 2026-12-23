@@ -4,6 +4,7 @@
 // use.
 import Link from 'next/link';
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
@@ -15,7 +16,7 @@ import {
   type SignupDetails,
 } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { AccountField, AccountNotice, AccountSteps, BackToLogin } from './AccountFrame';
+import { AccountNotice, AccountSteps, BackToLogin } from './AccountFrame';
 import { AuthFormFrame } from './AuthFormFrame';
 import { EmailCodeForm } from './EmailCodeForm';
 import { NewPasswordFields } from './NewPasswordFields';
@@ -195,7 +196,7 @@ function EmailCredentialFields({
   const t = useT();
   return (
     <>
-      <AccountField id="email" label={t('account.email')}>
+      <FormField label={t('account.email')}>
         <input
           id="email"
           className="ui-input w-full"
@@ -207,7 +208,7 @@ function EmailCredentialFields({
           value={email}
           onChange={(e) => onEmail(e.target.value)}
         />
-      </AccountField>
+      </FormField>
       <NewPasswordFields
         password={password}
         confirm={confirm}
@@ -233,7 +234,7 @@ function ProfileFields({
   const { branding } = useSiteConfig();
   return (
     <>
-      <AccountField id="user-name" label={t('signup.name')}>
+      <FormField label={t('signup.name')}>
         <input
           id="user-name"
           className="ui-input w-full"
@@ -243,8 +244,8 @@ function ProfileFields({
           value={userName}
           onChange={(e) => onUserName(e.target.value)}
         />
-      </AccountField>
-      <AccountField id="use-case" label={t('waitlist.purpose', { app_name: branding.appName })}>
+      </FormField>
+      <FormField label={t('waitlist.purpose', { app_name: branding.appName })}>
         <textarea
           id="use-case"
           className="ui-input w-full"
@@ -253,7 +254,7 @@ function ProfileFields({
           value={useCase}
           onChange={(e) => onUseCase(e.target.value)}
         />
-      </AccountField>
+      </FormField>
     </>
   );
 }

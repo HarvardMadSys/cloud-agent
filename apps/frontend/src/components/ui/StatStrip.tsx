@@ -1,0 +1,82 @@
+import { Children, type ReactNode } from 'react';
+
+import styles from './StatStrip.module.css';
+
+/**
+ * A strip of headline figures (`Stat`), divided by hairlines. On a page it has no frame and starts
+ * in line with the text; `framed` fills a settings card, cell by cell. `busy` dims figures that
+ * are being read again. An outline's strip has no label.
+ */
+export function StatStrip({
+  label,
+  framed = false,
+  busy,
+  children,
+}: {
+  label?: string;
+  framed?: boolean;
+  busy?: boolean;
+  children: ReactNode;
+}) {
+  const figures = (
+    <dl
+      aria-label={label}
+      aria-busy={busy}
+      data-count={Children.toArray(children).length}
+      className={`${framed ? styles.framed : styles.figures} transition-opacity motion-reduce:transition-none ${busy ? 'opacity-60' : ''}`}
+    >
+      {children}
+    </dl>
+  );
+  return framed ? figures : <div className={styles.strip}>{figures}</div>;
+}
+
+/**
+ * One headline figure: what it counts, the figure, and a note under it. `unit` is set small beside
+ * its number and never broken inside; `words` marks a value that is a phrase, set smaller than a
+ * number.
+ */
+export function Stat({
+  label,
+  value,
+  unit,
+  note,
+  words = false,
+}: {
+  label: ReactNode;
+  value: ReactNode;
+  unit?: ReactNode;
+  note?: ReactNode;
+  words?: boolean;
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-pretty text-[13px] leading-5 text-secondary">{label}</dt>
+      <dd
+        className={`mt-0.5 break-words leading-7 text-foreground ${
+          words
+            ? 'text-[15px] font-medium'
+            : 'text-[1.375rem] font-semibold tracking-[-0.02em] tabular-nums'
+        }`}
+      >
+        {value}
+        {unit ? (
+          <>
+            {' '}
+            <span className="whitespace-nowrap text-[13px] font-medium leading-none tracking-normal text-secondary">
+              {unit}
+            </span>
+          </>
+        ) : null}
+      </dd>
+      {note ? (
+        <dd
+          title={typeof note === 'string' ? note : undefined}
+          className="mt-0.5 text-pretty text-[13px] leading-5 text-secondary"
+        >
+          {note}
+        </dd>
+      ) : null}
+    </div>
+  );
+}

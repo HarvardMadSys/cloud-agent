@@ -3,11 +3,10 @@
 // team whose owner cannot use Agent is flagged, since only the owner can
 // appoint or remove admins, transfer the team or delete it.
 
+import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 
 import type { AccountStanding, AdminTeamDetail, AdminTeamSummary } from '@/lib/api/adminTeams';
-
-import { Status } from '../../console';
 
 type Unusable = Exclude<AccountStanding, 'active'>;
 
@@ -47,7 +46,7 @@ export function StandingPill({
   if (!cannotAct(standing)) return null;
   return (
     <span title={title} className="inline-flex shrink-0 text-foreground">
-      <Status tone="warning">{STANDING_LABELS[standing]}</Status>
+      <StatusText tone="warning">{STANDING_LABELS[standing]}</StatusText>
     </span>
   );
 }

@@ -1,7 +1,9 @@
 'use client';
 
+import { Badge } from '@/components/ui/Badge';
 import { Fragment } from 'react';
 import { menuOptionClass } from '@/components/ui/menuStyles';
+import { CheckIcon } from '@/components/ui/icons';
 
 const GROUP_LABEL =
   'flex min-w-0 items-baseline gap-1.5 px-2.5 pb-1 pt-2 text-[12px] font-medium leading-4 text-secondary';
@@ -39,21 +41,6 @@ interface OptionsProps {
   groupNotes: Record<string, string>;
   onHover: (option: string) => void;
   onChoose: (option: string) => void;
-}
-
-export function Checkmark() {
-  return (
-    <svg
-      aria-hidden
-      viewBox="0 0 20 20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      className="h-4 w-4 shrink-0"
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="m5 10 3 3 7-7" />
-    </svg>
-  );
 }
 
 function RowFacts({ id, facts }: { id: string; facts: string | undefined }) {
@@ -132,14 +119,11 @@ function PickerOption({
       </span>
       {tag ? ' ' : null}
       {tag ? (
-        <span
-          id={`${rowId}-tag`}
-          className="shrink-0 rounded-full bg-accent-subtle px-1.5 py-px text-[12px] font-medium leading-4 text-accent"
-        >
+        <Badge id={`${rowId}-tag`} tone="accent">
           {tag}
-        </span>
+        </Badge>
       ) : null}
-      {selected ? <Checkmark /> : null}
+      {selected ? <CheckIcon /> : null}
       <RowFacts id={`${rowId}-facts`} facts={facts} />
     </div>
   );

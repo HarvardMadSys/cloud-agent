@@ -1,7 +1,6 @@
 'use client';
 
 import { Disclosure } from '@/components/ui/Disclosure';
-import type { ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
@@ -10,14 +9,14 @@ import type {
   EnvironmentSnapshotSummary,
   EnvironmentStep,
 } from '@/lib/api/environments';
+import { Badge } from '@/components/ui/Badge';
+import type { StatusTone } from '@/components/ui/StatusText';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-type Tone = 'success' | 'error' | 'progress' | 'neutral' | 'warning';
-
-const STATES: Record<string, { key: TranslationKey; tone: Tone }> = {
-  queued: { key: 'environment.state.queued', tone: 'progress' },
-  starting: { key: 'environment.state.starting', tone: 'progress' },
-  running: { key: 'environment.state.running', tone: 'progress' },
+const STATES: Record<string, { key: TranslationKey; tone: StatusTone }> = {
+  queued: { key: 'environment.state.queued', tone: 'info' },
+  starting: { key: 'environment.state.starting', tone: 'info' },
+  running: { key: 'environment.state.running', tone: 'info' },
   paused: { key: 'environment.state.paused', tone: 'neutral' },
   suspended: { key: 'environment.state.suspended', tone: 'neutral' },
   succeeded: { key: 'environment.state.succeeded', tone: 'success' },
@@ -34,14 +33,6 @@ const PHASES: Record<string, TranslationKey> = {
   update: 'environment.phase.update',
   start: 'environment.phase.start',
   verify: 'environment.phase.verify',
-};
-
-const TONES: Record<Tone, string> = {
-  success: 'bg-status-success/10 text-status-success',
-  error: 'bg-status-error/10 text-status-error',
-  progress: 'bg-status-info/10 text-status-info',
-  warning: 'bg-status-warning/10 text-status-warning',
-  neutral: 'bg-surface-muted text-muted',
 };
 
 export const ACTIVE_STATES = ['queued', 'starting', 'running', 'paused', 'suspended'];
@@ -61,31 +52,11 @@ export function variableCount(
   return t(count === 1 ? one : many, { count });
 }
 
-/** A state carries a dot; a plain label such as Default does not. */
-export function Badge({
-  tone,
-  dot = true,
-  children,
-}: {
-  tone: Tone;
-  dot?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <span
-      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium ${TONES[tone]}`}
-    >
-      {dot ? <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-current" /> : null}
-      {children}
-    </span>
-  );
-}
-
 export function TeamBadge({ name }: { name: string }) {
   const t = useT();
   const label = t('environment.teamBadge', { team: name });
   return (
-    <Badge tone="neutral" dot={false}>
+    <Badge>
       <span className="max-w-[14rem] truncate" title={label}>
         {label}
       </span>
@@ -98,7 +69,11 @@ export function StateBadge({ state }: { state: string }) {
   const t = useT();
   // Own entries only, here and for phases: `__proto__` must not find Object.prototype's.
   const known = Object.hasOwn(STATES, state) ? STATES[state] : undefined;
-  return <Badge tone={known?.tone ?? 'neutral'}>{known ? t(known.key) : state}</Badge>;
+  return (
+    <Badge dot tone={known?.tone ?? 'neutral'}>
+      {known ? t(known.key) : state}
+    </Badge>
+  );
 }
 
 export function usePhaseLabel(): (phase: string) => string {
@@ -110,11 +85,10 @@ export function usePhaseLabel(): (phase: string) => string {
 export function testStatus(
   environment: EnvironmentConfig,
   globalRevision: number,
-): { key: TranslationKey; tone: Tone } {
+): { key: TranslationKey; tone: StatusTone } {
   const test = environment.latest_test;
   if (!test) return { key: 'environment.test.never', tone: 'neutral' };
-  if (ACTIVE_STATES.includes(test.state))
-    return { key: 'environment.test.running', tone: 'progress' };
+  if (ACTIVE_STATES.includes(test.state)) return { key: 'environment.test.running', tone: 'info' };
   // A pass for another version, or other global variables, says nothing about this one.
   if (test.revision !== environment.revision || test.global_revision !== globalRevision)
     return { key: 'environment.test.outdated', tone: 'warning' };
@@ -132,7 +106,11 @@ export function TestBadge({
 }) {
   const t = useT();
   const { key, tone } = testStatus(environment, globalRevision);
-  return <Badge tone={tone}>{t(key)}</Badge>;
+  return (
+    <Badge dot tone={tone}>
+      {t(key)}
+    </Badge>
+  );
 }
 
 /**
@@ -141,7 +119,7 @@ export function TestBadge({
  */
 export function snapshotStatus(snapshot?: EnvironmentSnapshotSummary | null): {
   key: TranslationKey;
-  tone: Tone;
+  tone: StatusTone;
   title?: string;
 } {
   if (!snapshot) return { key: 'environment.snapshot.none', tone: 'neutral' };
@@ -157,7 +135,7 @@ export function snapshotStatus(snapshot?: EnvironmentSnapshotSummary | null): {
       tone: 'error',
       title: snapshot.detail ?? undefined,
     };
-  return { key: 'environment.snapshot.building', tone: 'progress' };
+  return { key: 'environment.snapshot.building', tone: 'info' };
 }
 
 /** A step satisfied without running: installed from a snapshot, or before a restore. */
@@ -183,7 +161,9 @@ export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
               <>
                 <span className="font-medium text-foreground">{phase(step.phase)}</span>
                 {satisfiedLabel(step) ? (
-                  <Badge tone="success">{t(satisfiedLabel(step)!)}</Badge>
+                  <Badge dot tone="success">
+                    {t(satisfiedLabel(step)!)}
+                  </Badge>
                 ) : (
                   <StateBadge state={step.state} />
                 )}

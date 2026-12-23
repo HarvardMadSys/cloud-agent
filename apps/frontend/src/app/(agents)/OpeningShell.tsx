@@ -7,15 +7,15 @@ import { OpeningContext } from '@/components/features/agents/opening';
 import { PaneSeam } from '@/components/features/agents/PaneResizer';
 import { AccountMenuOutline } from '@/components/features/agents/sidebar/AccountMenu';
 import { AddWorkspaceIcon } from '@/components/features/agents/sidebar/AddWorkspace';
-import { NewTaskIcon, SidebarBrand } from '@/components/features/agents/sidebar/SidebarBrand';
+import { SidebarBrand } from '@/components/features/agents/sidebar/SidebarBrand';
 import {
   ArchivedTasksLink,
   NewTaskLink,
   ProjectsHeading,
 } from '@/components/features/agents/sidebar/sidebarParts';
-import { SearchIcon } from '@/components/features/agents/sidebar/SidebarSearchButton';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
 import { OPENING_SIDEBAR_WIDTH } from '@/lib/sidebarPlace';
+import { PencilIcon, SearchIcon } from '@/components/ui/icons';
 import { ShellHeader, SidebarToggleGhost } from './shellChrome';
 
 // The frame of the app as the server draws it for a signed-in request: what is the same for every
@@ -74,7 +74,7 @@ function RailFrame() {
         <SidebarToggleGhost />
       </div>
       <span aria-hidden="true" className={SIDEBAR_ICON_BUTTON}>
-        <NewTaskIcon />
+        <PencilIcon className="text-accent" />
       </span>
       <span className="flex-1" />
       <AccountMenuOutline variant="header" />

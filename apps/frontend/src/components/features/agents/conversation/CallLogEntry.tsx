@@ -25,7 +25,7 @@ export const RESULT_PREVIEW_LINES = 8;
 const DOT_TONES = {
   received: 'bg-gray-400 dark:bg-gray-500',
   failed: 'bg-rose-600 dark:bg-rose-400',
-  waiting: 'bg-amber-500 ui-pulse motion-reduce:animate-none',
+  waiting: 'bg-status-info ui-pulse motion-reduce:animate-none',
   hollow: 'border border-gray-400 dark:border-gray-500',
 } as const;
 

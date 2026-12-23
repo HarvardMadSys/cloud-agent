@@ -8,8 +8,14 @@ from types import SimpleNamespace
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from tests.unit.test_agent_runner import _JOB, _Control, _run_shared_boundary_case
+from tests.unit.test_agent_runner import (
+    _JOB,
+    _Control,
+    _probe_then_replace,
+    _run_shared_boundary_case,
+)
 
+from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.container.sandbox import ProcessBackend
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
@@ -285,3 +291,76 @@ def test_a_stop_without_a_native_boundary_is_still_lost(monkeypatch, frame):
     control.settle_chat_sandbox.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
     assert finish.call_args.args[0] == "cancelled"
+
+
+# ── a Stop the control plane answers by opening no residency ───────────────
+
+
+def _refused_residency(monkeypatch, renewal, *, lease_lost=False):
+    """A turn whose new CLI process is refused its residency, and what the next renewal says."""
+    heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0)
+
+    def configure(control, supervisor, _finish):
+        _probe_then_replace(control, supervisor, residency={})
+
+        def refuse(**_kwargs):
+            heart.lease_lost = lease_lost
+            raise LeaseLost("409 lease_lost")
+
+        control.establish_shared_residency.side_effect = refuse
+        control.heartbeat.side_effect = [renewal]
+
+    result, control, supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure, heart=heart
+    )
+    control.establish_shared_residency.assert_called_once()
+    control.admit_chat_turn.assert_not_called()
+    assert control.abandon_chat_sandbox.call_count == 1
+    assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+    assert supervisor.abandon_shared.call_args.kwargs["lost"] is False
+    return result, control, finish
+
+
+def test_a_stop_during_preparation_ends_the_turn_when_its_residency_is_refused(monkeypatch):
+    """The runner has not heard of the Stop yet: left there, the turn waits out its lease."""
+    result, control, finish = _refused_residency(monkeypatch, {"cancel_requested": True})
+
+    assert result == 0
+    control.heartbeat.assert_called_once_with(120.0)
+    finish.assert_called_once()
+    assert finish.call_args.args[:2] == ("cancelled", "cancelled by owner")
+
+
+@pytest.mark.parametrize("renewal", [{"cancel_requested": False}, LeaseLost("superseded")])
+def test_a_residency_refused_without_a_stop_is_still_a_lost_lease(monkeypatch, renewal):
+    result, _control, finish = _refused_residency(monkeypatch, renewal)
+
+    assert result == 3
+    finish.assert_not_called()
+
+
+def test_a_lease_already_known_lost_is_not_renewed_to_look_for_a_stop(monkeypatch):
+    result, control, finish = _refused_residency(
+        monkeypatch, {"cancel_requested": True}, lease_lost=True
+    )
+
+    assert result == 3
+    control.heartbeat.assert_not_called()
+    finish.assert_not_called()
+
+
+def test_a_stop_refused_before_the_workspace_has_a_base_still_ends_the_turn(monkeypatch):
+    """Deleting a chat stops its turn too, and refuses the group its running mark."""
+    heart = SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0)
+
+    def configure(control, _supervisor, _finish):
+        control.mark_chat_sandbox_running.side_effect = LeaseLost("409 lease_lost")
+        control.heartbeat.return_value = {"cancel_requested": True}
+
+    result, control, _supervisor, finish = _run_shared_boundary_case(
+        monkeypatch, 0, None, "claude-code", configure=configure, heart=heart
+    )
+
+    assert result == 0
+    finish.assert_called_once_with("cancelled", "cancelled by owner", base_sha=None)
+    assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is False

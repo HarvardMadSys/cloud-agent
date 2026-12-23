@@ -4,6 +4,8 @@ import { forwardRef, type ForwardedRef, type ReactNode } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
+import { FolderIcon } from '@/components/ui/icons';
+import { SearchField } from '@/components/ui/SearchField';
 import { AGENT_SESSION_SEARCH_MAX_CHARS } from '@/lib/api/agents';
 import { FLIP_KEY } from '@/lib/useFlipRows';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -15,7 +17,7 @@ import { CONVERSATION_STATE_KEYS } from './conversationState';
 // What Archived shows whatever is archived: its heading and its filters. The page and its outline
 // (`ArchiveOutline.tsx`) both draw them.
 
-const FILTER_SELECT = 'ui-input flex min-w-0 text-xs';
+const FILTER_SELECT = 'ui-input flex min-w-0';
 
 function ArchivePageImpl(
   { action, children }: { action?: ReactNode; children: ReactNode },
@@ -68,20 +70,15 @@ export function ArchiveFilters({
       {...{ [FLIP_KEY]: 'filters' }}
       className="my-7 grid grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(130px,auto)_minmax(140px,auto)]"
     >
-      <label className="col-span-2 flex min-h-8 min-w-0 items-center gap-2 rounded-lg border border-border bg-surface px-3 text-secondary focus-within:border-focus focus-within:ring-1 focus-within:ring-focus sm:col-span-1 [@media(pointer:coarse)]:min-h-11">
-        <ArchiveIcon name="search" className="h-4 w-4 shrink-0" />
-        <span className="sr-only">{t('archive.search')}</span>
-        <input
-          type="search"
-          value={search}
-          // The API refuses a longer search.
-          maxLength={AGENT_SESSION_SEARCH_MAX_CHARS}
-          disabled={disabled}
-          onChange={(event) => onSearch(event.target.value)}
-          placeholder={t('archive.search')}
-          className="min-w-0 flex-1 bg-transparent py-1 text-xs text-foreground outline-none placeholder:text-muted disabled:opacity-50"
-        />
-      </label>
+      <SearchField
+        value={search}
+        // The API refuses a longer search.
+        maxLength={AGENT_SESSION_SEARCH_MAX_CHARS}
+        disabled={disabled}
+        onChange={onSearch}
+        label={t('archive.search')}
+        className="col-span-2 sm:col-span-1"
+      />
       <Select
         aria-label={t('archive.statusFilter')}
         icon={<ArchiveIcon name="filter" className="h-4 w-4" />}
@@ -99,7 +96,7 @@ export function ArchiveFilters({
       />
       <Select
         aria-label={t('archive.projectFilter')}
-        icon={<ArchiveIcon name="folder" className="h-4 w-4" />}
+        icon={<FolderIcon />}
         value={repo}
         disabled={disabled}
         onValueChange={onRepo}

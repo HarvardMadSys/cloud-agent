@@ -68,19 +68,7 @@ export const InfoIcon = outline(
   </>,
 );
 
-export const CheckIcon = outline(<path d="m6 12 4 4 8-9" />, 2.5);
-
-export const PencilIcon = outline(
-  <path d="M4 20h4L18.5 9.5a2.1 2.1 0 0 0-4-4L4 16v4ZM13.5 6.5l4 4" />,
-);
-
-export const TrashIcon = outline(
-  <path d="M4 7h16M9 7V4.8c0-.4.4-.8.8-.8h4.4c.4 0 .8.4.8.8V7m-9 0 .8 12.2c.1.9.8 1.8 1.8 1.8h6.8c1 0 1.7-.9 1.8-1.8L18 7" />,
-);
-
 export const RefreshIcon = outline(<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v3.8h-3.8" />);
-
-export const ChevronIcon = outline(<path d="m9 6 6 6-6 6" />);
 
 export const ContrastIcon = outline(
   <>
@@ -119,13 +107,3 @@ export const ShieldIcon = outline(
 );
 
 export const PulseIcon = outline(<path d="M3 12h4l2.5-6 5 12 2.5-6h4" />);
-
-export function MoreIcon({ className = BASE }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <circle cx="5.5" cy="12" r="1.6" />
-      <circle cx="12" cy="12" r="1.6" />
-      <circle cx="18.5" cy="12" r="1.6" />
-    </svg>
-  );
-}

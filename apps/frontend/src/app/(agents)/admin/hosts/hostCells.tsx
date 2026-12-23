@@ -4,22 +4,24 @@
 // measured reading with its bar, and the toggle that opens the host's details.
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import type { AgentRunnerHost } from '@/lib/api/admin';
 
-import { Status, type StatusTone } from '../console';
 import type { CapacityCell } from './capacity';
 import { hostStatusLabel } from './format';
 
 const STATUS_TONES: Record<string, StatusTone> = {
-  online: 'good',
+  online: 'success',
   draining: 'warning',
-  enrolling: 'active',
-  disabled: 'off',
+  enrolling: 'info',
+  disabled: 'neutral',
 };
 
 /** The host's status in words, with a dot that repeats it in colour. */
 export function StatusBadge({ host }: { host: AgentRunnerHost }) {
-  return <Status tone={STATUS_TONES[host.status] ?? 'off'}>{hostStatusLabel(host)}</Status>;
+  return (
+    <StatusText tone={STATUS_TONES[host.status] ?? 'neutral'}>{hostStatusLabel(host)}</StatusText>
+  );
 }
 
 /**

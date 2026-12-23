@@ -27,13 +27,13 @@ import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { showsAdminSections, sidebarNavigation } from './sidebarNavigation';
 import { AboutProvider } from '@/components/AboutDialog';
 import { AccountMenu } from '@/components/features/agents/sidebar/AccountMenu';
-import { NewTaskIcon } from '@/components/features/agents/sidebar/SidebarBrand';
 import { SIDEBAR_ICON_BUTTON } from '@/components/features/agents/sidebar/sidebarIconButton';
 import { useKeyboardShortcuts } from '@/components/features/settings/keyboardShortcutPreferences';
 import { isChatPath, isSettingsPath } from '@/components/features/settings/navigation';
 import { matchesShortcut } from '@/lib/keyboardShortcuts';
 import { quietPointerFocus } from '@/lib/pointerFocus';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { PencilIcon } from '@/components/ui/icons';
 
 import { AdminSessionOutage } from './admin/AdminSessionOutage';
 import { OpeningShell } from './OpeningShell';
@@ -163,7 +163,7 @@ function CollapsedRail({
               aria-current={pathname === '/' ? 'page' : undefined}
               className={SIDEBAR_ICON_BUTTON}
             >
-              <NewTaskIcon />
+              <PencilIcon className="text-accent" />
             </Link>
           </Tooltip>
           <span className="flex-1" />

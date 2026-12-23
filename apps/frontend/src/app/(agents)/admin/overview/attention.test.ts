@@ -57,9 +57,9 @@ describe('what needs attention', () => {
     );
     expect(lines(items)).toEqual([
       'warning | 3 applications waiting for review, the oldest for 10 days | Review -> /admin/users?status=pending',
-      `bad | 1 turn created in the last 24 hours failed | Open in Activity -> /admin/activity?level=turns&since=${encodeURIComponent(iso(NOW - DAY))}&until=${encodeURIComponent(iso(NOW))}&state=failed`,
+      `error | 1 turn created in the last 24 hours failed | Open in Activity -> /admin/activity?level=turns&since=${encodeURIComponent(iso(NOW - DAY))}&until=${encodeURIComponent(iso(NOW))}&state=failed`,
       'warning | 2 of 3 servers not online: b (Offline), c (Not created) | Open Servers -> /admin/hosts',
-      'bad | 2 security checks failed: Public sign-up, Captcha | See the checks -> #overview-security',
+      'error | 2 security checks failed: Public sign-up, Captcha | See the checks -> #overview-security',
       'warning | 1 security check has a warning: Alert webhook | See the checks -> #overview-security',
     ]);
   });

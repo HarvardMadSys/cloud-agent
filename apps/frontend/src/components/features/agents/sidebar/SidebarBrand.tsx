@@ -62,20 +62,3 @@ export function SidebarBrand({ action }: { action: React.ReactNode }) {
     </div>
   );
 }
-
-export function NewTaskIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-[15px] w-[15px] shrink-0 text-accent"
-      fill="none"
-      viewBox="0 0 16 16"
-      stroke="currentColor"
-      strokeWidth={1.4}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M11 2.5 13.5 5 5.5 13H3v-2.5l8-8Z" />
-    </svg>
-  );
-}

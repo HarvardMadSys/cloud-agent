@@ -251,7 +251,7 @@ class HostPool:
         running_turn_exceptions: bool = False,
     ) -> dict[str, Any]:
         assert expected_deployment_sha == "deployment-sha"
-        assert max_running_turns_per_user == 0
+        assert max_running_turns_per_user == 4  # the setting's default
         observation: dict[str, Any] = {
             "observed_at": NOW,
             "active_host": self.active_host,

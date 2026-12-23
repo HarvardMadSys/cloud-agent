@@ -7,6 +7,7 @@ import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { SearchField } from '@/components/ui/SearchField';
 import {
   getEventContent,
   type CompositionEntryApi,
@@ -235,13 +236,13 @@ export function EntryControls({
   const { t } = useLocale();
   return (
     <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
-      <input
-        type="search"
+      <SearchField
+        size="sm"
         value={query}
-        onChange={(event) => onQuery(event.target.value)}
-        aria-label={t('contextRequest.search')}
+        onChange={onQuery}
+        label={t('contextRequest.search')}
         placeholder={t('contextRequest.searchPlaceholder')}
-        className="ui-input min-h-8 w-full text-xs sm:w-56 [@media(pointer:coarse)]:min-h-11"
+        className="w-full sm:w-56"
       />
       <SegmentedControl
         kind="pressed"

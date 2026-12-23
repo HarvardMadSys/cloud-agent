@@ -7,6 +7,7 @@
 // suspending, closing and erasing say what they reach before they apply.
 import { useId, useRef, useState } from 'react';
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { useT } from '@/components/providers/LocaleProvider';
 import { updateAccount, type AccountAction, type AccountEntry } from '@/lib/api/accounts';
@@ -14,7 +15,7 @@ import { eraseAccount, type ErasureResult } from '@/lib/api/accountAdmin';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { DETAIL_COLUMN, FORM_HELP, FORM_STACK, STACK_LABEL, Notice } from '../console';
+import { DETAIL_COLUMN, Notice } from '../console';
 import { SECTION_HEADING, Section } from '@/components/ui/Section';
 import { ENDS_ACCESS, ImpactList, stillStopping, useAccountImpact } from './AccountImpact';
 import { ActionComparison } from './ActionComparison';
@@ -135,7 +136,7 @@ function Explanation({ action }: { action: AccountAction }) {
   const key = EXPLANATIONS[action];
   if (!key) return null;
   const listed = UNDONE_BY_ADMIN_LIST.has(action) ? ` ${t('adminAccounts.explain.listed')}` : '';
-  return <p className={FORM_HELP}>{`${t(key)}${listed}`}</p>;
+  return <>{`${t(key)}${listed}`}</>;
 }
 
 export function ActionEditor({
@@ -199,27 +200,22 @@ export function ActionEditor({
             <EmptyState>{t('adminAccounts.erasedNothing')}</EmptyState>
           ) : (
             <div>
-              <div className={FORM_STACK}>
-                <label className={STACK_LABEL} htmlFor="account-action">
-                  {t('adminAccounts.actionLabel')}
-                </label>
-                <div className="min-w-0 space-y-2">
-                  <Select<AccountAction | ''>
-                    id="account-action"
-                    value={action}
-                    onValueChange={choose}
-                    placeholder={t('adminAccounts.chooseAction')}
-                    options={actions.map((value) => ({ value, label: t(LABELS[value]) }))}
-                    disabled={busy || stale}
-                  />
-                  {action && <Explanation action={action} />}
-                </div>
-              </div>
+              <FormField
+                layout="divided"
+                label={t('adminAccounts.actionLabel')}
+                hint={action ? <Explanation action={action} /> : undefined}
+              >
+                <Select<AccountAction | ''>
+                  id="account-action"
+                  value={action}
+                  onValueChange={choose}
+                  placeholder={t('adminAccounts.chooseAction')}
+                  options={actions.map((value) => ({ value, label: t(LABELS[value]) }))}
+                  disabled={busy || stale}
+                />
+              </FormField>
               {(action === 'reject' || action === 'revoke') && (
-                <div className={FORM_STACK}>
-                  <label className={STACK_LABEL} htmlFor="review-reason">
-                    {t('adminAccounts.reasonLabel')}
-                  </label>
+                <FormField layout="divided" label={t('adminAccounts.reasonLabel')}>
                   <textarea
                     id="review-reason"
                     className="ui-input w-full"
@@ -229,7 +225,7 @@ export function ActionEditor({
                     onChange={(e) => setReason(e.target.value)}
                     disabled={busy || stale}
                   />
-                </div>
+                </FormField>
               )}
             </div>
           )}

@@ -120,7 +120,7 @@ async function asAdministrator(page: Page, asked: URL[]) {
 const filterHeights = (page: Page) =>
   page
     .getByRole('search', { name: 'Filter the audit log' })
-    .locator('.ui-input, .ui-button, label:has(input[type="checkbox"])')
+    .locator('[data-search-field], .ui-input, .ui-button, label:has(input[type="checkbox"])')
     .evaluateAll((controls) => controls.map((control) => control.getBoundingClientRect().height));
 
 test.describe('at the width an administrator reads it', () => {

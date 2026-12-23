@@ -10,16 +10,14 @@ import {
   MENU_POSITIONED,
   MENU_ROW,
   MENU_SCROLL,
-  MENU_SEARCH,
-  MENU_SEARCH_INPUT,
   MENU_SURFACE,
 } from '@/components/ui/menuStyles';
-import { Check } from '@/components/ui/menuParts';
-import { CloseIcon } from '@/components/ui/DialogCloseButton';
 import { useAnchoredPopover, popoverContainer } from '@/components/ui/anchoredPopover';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { CheckIcon, CloseIcon } from '@/components/ui/icons';
+import { SearchField } from '@/components/ui/SearchField';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
@@ -34,12 +32,12 @@ function tabStops(panel: HTMLElement): HTMLElement[] {
 export function AddWorkspaceIcon() {
   return (
     <svg
-      width="15"
-      height="15"
+      width="16"
+      height="16"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth="2.1"
+      strokeWidth="1.8"
       aria-hidden="true"
     >
       <path
@@ -185,16 +183,14 @@ export function AddWorkspace({
                 <CloseIcon />
               </button>
             </div>
-            <div className={MENU_SEARCH}>
-              <input
-                ref={input}
-                value={query}
-                aria-label={t('sidebar.searchRepositories')}
-                placeholder={t('sidebar.searchRepositories')}
-                onChange={(event) => setQuery(event.target.value)}
-                className={MENU_SEARCH_INPUT}
-              />
-            </div>
+            <SearchField
+              ref={input}
+              size="menu"
+              type="text"
+              value={query}
+              label={t('sidebar.searchRepositories')}
+              onChange={setQuery}
+            />
             <div className={`${MENU_SCROLL} border-t border-border pt-1`}>
               {!config && error === undefined && (
                 <p role="status" className={MENU_EMPTY}>
@@ -230,7 +226,7 @@ export function AddWorkspace({
                     }}
                   >
                     <span className="truncate">{repo}</span>
-                    {existing.includes(repo) && <Check />}
+                    {existing.includes(repo) && <CheckIcon />}
                   </button>
                 ))}
               {config && (!config.github_connected || !matches.length) && (

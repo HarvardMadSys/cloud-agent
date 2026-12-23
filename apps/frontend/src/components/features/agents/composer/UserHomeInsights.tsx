@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { useT } from '@/components/providers';
 import { SwapFade } from '@/components/ui/SwapFade';
+import { PlusIcon } from '@/components/ui/icons';
 import type { WorkInsights, WorkSuggestion } from '@/lib/api/insights';
 import type { Translator } from '@/lib/i18n/translate';
 import { motionAllowed } from '@/lib/motion';
@@ -53,21 +54,6 @@ function useSettledNote(note: string): string {
     return () => clearTimeout(timer);
   }, [paced, said, note]);
   return paced ? said : note;
-}
-
-function InsertIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 12 12"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.3}
-      className="h-3 w-3 shrink-0 text-accent"
-    >
-      <path strokeLinecap="round" d="M6 2.5v7M2.5 6h7" />
-    </svg>
-  );
 }
 
 /**
@@ -164,7 +150,7 @@ export function UserHomeInsights({
                   }}
                   className="ui-focus-ring inline-flex h-8 max-w-full items-center gap-1.5 rounded-full border border-border bg-surface pl-2.5 pr-3 text-[13px] text-foreground/80 ui-press-wide hover:border-border-control hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:h-11"
                 >
-                  <InsertIcon />
+                  <PlusIcon size={12} className="text-accent" />
                   <span className="truncate">{title}</span>
                 </button>
                 <span id={`${tipId}-${index}`} hidden>

@@ -25,8 +25,8 @@ import {
 
 /**
  * Fails on text or a placeholder in a gray under AA on its theme's surface, one class expression or
- * `@apply` at a time. Exempt are a list that paints its own fill against its theme (a code well,
- * the inverted button) and the marks `DECORATIVE` names.
+ * `@apply` at a time. Exempt is a list that paints its own fill against its theme (a code well,
+ * the inverted button).
  *
  * `text-muted` has little to spare on the light hover ground (4.6:1), so it takes no opacity. Text
  * is no smaller than 12px, but for the glyphs `SMALL` names and the home page's scaled pictures of
@@ -55,18 +55,6 @@ const OWN_FILL: Record<Theme, RegExp> = {
   light: /^bg-(?:black|(?:gray|zinc)-(?:800|900|950))$/,
   dark: /^dark:bg-(?:white|crimson-light|(?!opacity-)[a-z]+-(?:50|100|200|300|400))$/,
 };
-
-/**
- * Marks hidden from assistive technology that add nothing to the text beside them (WCAG 1.4.3),
- * each named by its file and whole class list.
- */
-const DECORATIVE = [
-  {
-    path: 'components/features/agents/sidebar/ArchiveMessages.tsx',
-    classes: 'mx-auto mb-4 h-7 w-7 text-gray-300 dark:text-gray-600',
-    mark: "the empty archive's icon, above the heading that says so",
-  },
-];
 
 function classLines(source: string, match: (classes: string[]) => boolean): number[] {
   const lines = classExpressions(source)
@@ -112,12 +100,9 @@ function appliedLines(css: string, match: (classes: string[]) => boolean): numbe
   return [...new Set(lines)];
 }
 
-const isDecorative = (path: string, classes: string[]) =>
-  DECORATIVE.some((mark) => mark.path === path && mark.classes === classes.join(' '));
-
 function offenders(
   match: (classes: string[]) => boolean,
-  exempt: (path: string, classes: string[]) => boolean = isDecorative,
+  exempt: (path: string, classes: string[]) => boolean = () => false,
 ): string[] {
   return sources(/\.(?:tsx?|css)$/).flatMap((path) => {
     const found = (classes: string[]) => match(classes) && !exempt(path, classes);
@@ -318,17 +303,6 @@ describe('muted text contrast', () => {
     ].join('\n');
     expect(appliedLines(css, inLight)).toEqual([2]);
     expect(appliedLines(css, inDark)).toEqual([5]);
-  });
-
-  it('exempts only the decorative marks it names, each still in place and under AA', () => {
-    for (const { path, classes, mark } of DECORATIVE) {
-      const source = read(path);
-      expect(
-        classLines(source, (found) => found.join(' ') === classes),
-        mark,
-      ).toHaveLength(1);
-      expect(lightLines(`'${classes}'`), mark).toEqual([1]);
-    }
   });
 
   it('gives a placeholder with no class the muted ink, at AA on every field ground', async () => {
