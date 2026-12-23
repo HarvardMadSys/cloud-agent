@@ -60,8 +60,9 @@ TASK_STATE_SCRIPT = (
 )
 
 
-#: The owner of every process, a line each. One that ends meanwhile fails ``stat`` for itself alone.
-_PROCESS_OWNERS = "stat -c %u /proc/[0-9]* 2>/dev/null || :"
+#: The owner of every process, a line each. ``stat`` exits 1 when one ended meanwhile, having listed
+#: the others; any other failure, such as being killed part-way, may have cut the list short.
+_PROCESS_OWNERS = "stat -c %u /proc/[0-9]* 2>/dev/null; [ $? -le 1 ]"
 
 #: How many of a sandbox's identities are frozen or resumed at once: each is a ``docker exec``.
 IDENTITIES_AT_ONCE = 4
@@ -110,7 +111,7 @@ def operation_writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec) -> li
         owners = {int(value) for value in result.stdout.decode().split()}
     except ValueError:
         raise SandboxError("Invalid environment writer census") from None
-    # The census's own process is always there: without it, the list is not one.
+    # The sandbox's own first process is always there: a list without it is not one.
     if result.returncode or manager.backend.uid not in owners:
         raise SandboxError("Environment writer census could not be verified")
     return sorted(owners.intersection((*ENVIRONMENT_UIDS, *ACTION_UIDS)))

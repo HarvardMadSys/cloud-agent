@@ -164,11 +164,34 @@ def test_operation_identities_are_found_among_every_process_owner(owners, found)
 
 @pytest.mark.parametrize("owners", ["", "0\n30001\n"])
 def test_a_list_without_the_census_itself_is_refused(owners):
-    """``stat`` missing or cut short must not read as a sandbox with nothing running."""
+    """An empty answer must not read as a sandbox with nothing running."""
     guest = _Guest()
     guest.owners = owners
     with pytest.raises(SandboxError, match="could not be verified"):
         writers.operation_writer_uids(guest.manager, _SPEC)
+
+
+@pytest.mark.parametrize(
+    ("ending", "accepted"), [("exit 1", True), ("kill -KILL $$", False), ("exit 127", False)]
+)
+def test_a_list_cut_short_is_refused_and_an_ended_process_is_not(tmp_path, ending, accepted):
+    """A writer missing from a cut list would go on writing during the capture."""
+    stat = tmp_path / "stat"
+    stat.write_text(f"#!/bin/sh\necho 10001\n{ending}\n")
+    stat.chmod(0o755)
+    guest = _Guest()
+    guest.manager.exec_capture = lambda _spec, argv, **_kwargs: subprocess.run(
+        argv,
+        env={"PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        capture_output=True,
+        check=False,
+        timeout=20,
+    )
+    if accepted:
+        assert writers.operation_writer_uids(guest.manager, _SPEC) == []
+    else:
+        with pytest.raises(SandboxError, match="could not be verified"):
+            writers.operation_writer_uids(guest.manager, _SPEC)
 
 
 def test_the_owners_script_lists_this_process():
