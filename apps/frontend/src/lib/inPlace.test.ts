@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { arriveInPlace, leaveInPlace } from '@/lib/inPlace';
+import { arriveInPlace, leaveAsCopy } from '@/lib/inPlace';
 import { UI_DURATION_ENTER_MS, UI_DURATION_EXIT_MS, UI_DURATION_FAST_MS } from '@/lib/motion';
 
 interface Started {
@@ -58,7 +58,7 @@ describe('inPlace', () => {
     started[0].progress = started[1].progress = 1;
     started = [];
     panel.remove();
-    const copy = leaveInPlace(panel, host, 'p', { place, shift: -4 })!;
+    const copy = leaveAsCopy(panel, host, 'p', { place, shift: -4 })!;
     expect(copy.hasAttribute('inert')).toBe(true);
     expect(copy.style.top).toBe('30px');
     expect(started.map(({ frames }) => frames)).toEqual([
@@ -74,7 +74,7 @@ describe('inPlace', () => {
     started[1].progress = 0.25;
     started = [];
     panel.remove();
-    leaveInPlace(panel, host, 'p', { place, shift: -4 });
+    leaveAsCopy(panel, host, 'p', { place, shift: -4 });
     expect(started[0].frames[0]).toEqual({ opacity: 0.5 });
     expect(started[1].frames[0]).toEqual({ transform: 'translateY(-6px)' });
 
@@ -92,7 +92,7 @@ describe('inPlace', () => {
     reduced = true;
     arriveInPlace(panel, host, 'p', -8);
     panel.remove();
-    leaveInPlace(panel, host, 'p', { place, shift: -4 });
+    leaveAsCopy(panel, host, 'p', { place, shift: -4 });
     expect(started.every(({ duration }) => duration === UI_DURATION_FAST_MS)).toBe(true);
     const moved = started
       .flatMap(({ frames }) => frames)

@@ -92,7 +92,7 @@ function regionOf(toggle: Element, controls: string | null): Element | null {
  * they now are, and what it closes fades out where it was. Called at the
  * press, before the toggle's own handler changes the page.
  */
-export function glideDisclosure(toggle: Element): void {
+export function glideToggle(toggle: Element): void {
   const region = regionOf(toggle, toggle.getAttribute('aria-controls'));
   const around = region ?? toggle.closest('[data-block-key]') ?? toggle.closest('[data-turn-key]');
   if (!(around instanceof HTMLElement)) return;

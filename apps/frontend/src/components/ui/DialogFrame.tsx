@@ -3,6 +3,7 @@
 import { useId, useRef, type FormEventHandler, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ExitGhost } from '@/lib/exitGhost';
+import { menuOpenIn } from '@/lib/geometry';
 import { DialogCloseButton } from './DialogCloseButton';
 import { AfterLoadingDialog, LoadingDialogExit } from './dialogMotion';
 import { MODAL_POPUP, useModalDialog } from './useModalDialog';
@@ -15,9 +16,6 @@ const SIZES = {
   '2xl': 'max-w-2xl',
   '3xl': 'max-w-3xl',
 };
-
-/** The button of a menu or list that is open. */
-const OPEN_MENU = '[aria-haspopup][aria-expanded="true"]';
 
 /** Whether `target` is a text field of the dialog itself, not a menu's search box. */
 function isTextField(target: EventTarget, panel: HTMLElement): boolean {
@@ -87,7 +85,7 @@ export function ModalLayer({
         aria-hidden="true"
         data-dialog-scrim=""
         onPointerDown={() => {
-          closesMenu.current = Boolean(panel.current?.querySelector(OPEN_MENU));
+          closesMenu.current = panel.current !== null && menuOpenIn(panel.current);
         }}
         onClick={() => {
           if (closesMenu.current) closesMenu.current = false;

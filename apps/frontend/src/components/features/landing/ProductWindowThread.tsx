@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
+import { placeIn } from '@/lib/geometry';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { ReasoningMark } from '../agents/conversation/ReasoningMark';
 import type { DemoExample, DemoFrame, DemoStep } from './demoScript';
@@ -185,12 +186,7 @@ function PullRequestTurn({ frame, example }: TurnProps) {
  * sliding in is its lines' offset parent, so the offsets are added up to the thread.
  */
 function bottomWithin(thread: HTMLElement, line: HTMLElement): number {
-  let bottom = line.offsetHeight;
-  for (let at: Element | null = line; at instanceof HTMLElement && at !== thread; ) {
-    bottom += at.offsetTop;
-    at = at.offsetParent;
-  }
-  return bottom;
+  return (placeIn(thread, line)?.top ?? 0) + line.offsetHeight;
 }
 
 /**

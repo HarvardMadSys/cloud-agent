@@ -2,7 +2,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { drawnNow, leaveInPlace } from './leaveInPlace';
+import { drawnNow, leaveItself } from './leaveItself';
 
 // jsdom lays nothing out and runs no animations, so both are stood in for:
 // what is checked is what the page is left with during an exit and after it.
@@ -34,14 +34,14 @@ afterEach(() => {
 
 const pane = () => document.querySelector<HTMLElement>('aside')!;
 
-describe('leaveInPlace', () => {
+describe('leaveItself', () => {
   it('draws a hidden element out of reach where it was, and leaves it as the page has it', async () => {
     const element = pane();
     const before = element.outerHTML;
     const seen = drawnNow(element)!;
     element.hidden = true;
     const ended = vi.fn();
-    const leaving = leaveInPlace(seen, { position: 'fixed', shift: 24, onEnd: ended });
+    const leaving = leaveItself(seen, { position: 'fixed', shift: 24, onEnd: ended });
 
     expect(leaving.putBack).toBe(false);
     expect(element.hidden).toBe(true);
@@ -62,7 +62,7 @@ describe('leaveInPlace', () => {
     const row = element.parentElement!;
     const seen = drawnNow(element, true)!;
     element.remove();
-    const leaving = leaveInPlace(seen, { position: 'fixed' });
+    const leaving = leaveItself(seen, { position: 'fixed' });
 
     expect(leaving.putBack).toBe(true);
     expect(element.parentElement).toBe(row);
@@ -81,7 +81,7 @@ describe('leaveInPlace', () => {
     const seen = drawnNow(element, true)!;
     held.remove();
     element.hidden = true;
-    const leaving = leaveInPlace(seen, { position: 'fixed' });
+    const leaving = leaveItself(seen, { position: 'fixed' });
 
     expect(element).toHaveTextContent('Held');
     expect(element).toHaveAttribute('id', 'pane');

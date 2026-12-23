@@ -4,20 +4,12 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
+import { scrollerOf } from '@/lib/geometry';
 import type { AgentDiffFile } from '../types';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 /** How far beyond the panel's visible part a file starts to be drawn. */
 const DRAW_AHEAD = '600px 0px';
-
-/** The element whose scrolling moves `node`, or null when only the page does. */
-function scrollParent(node: HTMLElement): HTMLElement | null {
-  for (let parent = node.parentElement; parent; parent = parent.parentElement) {
-    const { overflowY } = getComputedStyle(parent);
-    if (overflowY === 'auto' || overflowY === 'scroll') return parent;
-  }
-  return null;
-}
 
 /**
  * Whether the node's place has come near the visible part of what it scrolls in; once near, it
@@ -32,7 +24,7 @@ function useNearView(ref: RefObject<HTMLElement>): boolean {
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) setNear(true);
       },
-      { root: scrollParent(node), rootMargin: DRAW_AHEAD },
+      { root: scrollerOf(node), rootMargin: DRAW_AHEAD },
     );
     observer.observe(node);
     return () => observer.disconnect();

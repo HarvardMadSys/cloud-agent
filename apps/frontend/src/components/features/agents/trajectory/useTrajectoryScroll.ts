@@ -15,9 +15,10 @@ import {
 } from 'react';
 
 import { KEYBOARD_INPUT_SELECTOR } from '@/lib/keyboardShortcuts';
+import { scrollerOf } from '@/lib/geometry';
 import { finishGlides, glideShift } from '@/lib/glide';
 import { fadeIn } from '../conversation/useArrivals';
-import { dockOf, headerBottom, placeOf, scrollerOf, viewOf } from './listGeometry';
+import { dockOf, headerBottom, placeOf, viewOf } from './listGeometry';
 import type { TodoSection } from './planSections';
 import {
   arrivedStepKeys,

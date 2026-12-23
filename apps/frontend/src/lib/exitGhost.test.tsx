@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ExitGhost, inertCopy, leaveGhost } from '@/lib/exitGhost';
+import { correctPlace, ExitGhost, inertCopy, leaveGhost, placeCopy } from '@/lib/exitGhost';
 import { UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
 
 /** A browser that runs Web Animations and whose reader wants motion, or not. */
@@ -42,6 +42,32 @@ describe('inertCopy', () => {
     expect(copy.outerHTML).not.toMatch(/data-(step|section)-key|data-call-group|id="/);
     expect(copy.textContent).toBe('Step');
     expect(row.querySelector('[data-step-key]')).not.toBeNull();
+  });
+});
+
+describe('correctPlace', () => {
+  const drawnAt = (top: number, left: number) => {
+    const copy = document.createElement('div');
+    placeCopy(copy, 'fixed', { top: 100, left: 20, width: 300 });
+    vi.spyOn(copy, 'getBoundingClientRect').mockReturnValue({ top, left } as DOMRect);
+    return copy;
+  };
+
+  it('makes up for an ancestor the copy is placed against', () => {
+    const copy = drawnAt(140, 15);
+    correctPlace(copy, { top: 100, left: 20 });
+    expect(copy.style).toMatchObject({ top: '60px', left: '25px', width: '300px' });
+  });
+
+  it('leaves a copy drawn where it should be, and keeps the priority of the place', () => {
+    const still = drawnAt(100.01, 20);
+    correctPlace(still, { top: 100, left: 20 });
+    expect(still.style.top).toBe('100px');
+    const held = drawnAt(140, 20);
+    held.style.setProperty('top', '100px', 'important');
+    correctPlace(held, { top: 100, left: 20 });
+    expect(held.style.top).toBe('60px');
+    expect(held.style.getPropertyPriority('top')).toBe('important');
   });
 });
 

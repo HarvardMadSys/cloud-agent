@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { translationOf } from '@/lib/geometry';
 import { motionAllowed, UI_DURATION_SNAPPY_MS, UI_SPRING_SNAPPY } from '@/lib/motion';
 
 /**
@@ -75,10 +76,8 @@ function placeOf(segment: HTMLElement | null): Place | null {
 
 /** Where the pill is drawn now, on its way. */
 function drawnPlace(parts: HTMLElement[]): Place {
-  const [, start, end] = parts.map(
-    (part) => new DOMMatrixReadOnly(getComputedStyle(part).transform),
-  );
-  return { x: start.e, y: start.f, width: end.e + END - start.e };
+  const [, start, end] = parts.map(translationOf);
+  return { ...start, width: end.x + END - start.x };
 }
 
 /** Each part's transform for a pill at `place`. The middle goes a pixel under each end. */
