@@ -18,6 +18,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
 vi.mock('@/lib/api/accountAdmin', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/accountAdmin')>()),
   listMail: vi.fn(),
+  mailDetail: vi.fn(),
   previewMail: vi.fn(),
   createMail: vi.fn(),
 }));
@@ -114,6 +115,83 @@ describe('mail to one account', () => {
     await previewToOne('2026-12-01T11:00');
     fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
     expect(screen.getByText(/^Schedule this message to 1 account for .+\?$/)).toBeInTheDocument();
+  });
+});
+
+describe('Refresh on the list of messages', () => {
+  const sending = entry({ status: 'sending', scheduled_at: null });
+  function detail(status: admin.MailRecipient['status']) {
+    return {
+      broadcast: sending,
+      recipients: [
+        { account_id: 'a1', email: 'person@example.test', status, error: null, sent_at: null },
+      ],
+      total_recipients: 1,
+    };
+  }
+
+  it('reads the open recipients again', async () => {
+    vi.mocked(admin.listMail).mockResolvedValue({ broadcasts: [sending], total: 1 });
+    vi.mocked(admin.mailDetail).mockResolvedValue(detail('pending'));
+    render(<AccountMailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Recipients' }));
+    expect(await screen.findByText('person@example.test · Pending')).toBeInTheDocument();
+
+    vi.mocked(admin.listMail).mockResolvedValue({
+      broadcasts: [{ ...sending, status: 'sent' }],
+      total: 1,
+    });
+    vi.mocked(admin.mailDetail).mockResolvedValue(detail('sent'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/^Sent · 1 recipient · /)).toBeInTheDocument();
+    expect(await screen.findByText('person@example.test · Sent')).toBeInTheDocument();
+  });
+
+  it('drops the error of the recipients once a read of them succeeds', async () => {
+    vi.mocked(admin.listMail).mockResolvedValue({ broadcasts: [sending], total: 1 });
+    vi.mocked(admin.mailDetail).mockRejectedValue(new Error('Out of reach'));
+    render(<AccountMailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Recipients' }));
+    expect(await screen.findByText('Out of reach')).toBeInTheDocument();
+
+    vi.mocked(admin.mailDetail).mockResolvedValue(detail('sent'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('person@example.test · Sent')).toBeInTheDocument();
+    expect(screen.queryByText(/Out of reach/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the recipients read before under the error of a failed read', async () => {
+    vi.mocked(admin.listMail).mockResolvedValue({ broadcasts: [sending], total: 1 });
+    vi.mocked(admin.mailDetail).mockResolvedValue(detail('pending'));
+    render(<AccountMailPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Recipients' }));
+    expect(await screen.findByText('person@example.test · Pending')).toBeInTheDocument();
+
+    vi.mocked(admin.mailDetail).mockRejectedValue(new Error('Out of reach'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(
+      await screen.findByText('Out of reach What follows is from the previous read.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('person@example.test · Pending')).toBeInTheDocument();
+  });
+
+  it('drops the error of the list once a read of it succeeds', async () => {
+    vi.mocked(admin.listMail).mockResolvedValue({ broadcasts: [sending], total: 1 });
+    render(<AccountMailPage />);
+    await screen.findByText('Upgrade');
+    vi.mocked(admin.listMail).mockRejectedValue(new Error('Out of reach'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(
+      await screen.findByText('Out of reach What follows is from the previous read.'),
+    ).toBeInTheDocument();
+
+    vi.mocked(admin.listMail).mockResolvedValue({
+      broadcasts: [{ ...sending, status: 'sent' }],
+      total: 1,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText(/^Sent · 1 recipient · /)).toBeInTheDocument();
+    expect(screen.queryByText(/Out of reach/)).not.toBeInTheDocument();
   });
 });
 

@@ -86,7 +86,11 @@ function Pager({
   );
 }
 
-function Recipients({ id }: { id: string }) {
+/**
+ * The recipients of one message, a page at a time. `refresh` is the list's Refresh: each change
+ * reads them again. A failed read keeps the recipients read before, under its error.
+ */
+function Recipients({ id, refresh }: { id: string; refresh: number }) {
   const t = useT();
   const [rows, setRows] = useState<MailRecipient[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -98,17 +102,25 @@ function Recipients({ id }: { id: string }) {
       .then((detail) => {
         setRows(detail.recipients);
         setTotal(detail.total_recipients);
+        setError(null);
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setError(getErrorMessage(cause));
       });
     return () => controller.abort();
-  }, [id, offset]);
-  if (error) return <Notice error>{error}</Notice>;
+  }, [id, offset, refresh]);
+  const notice = error && (
+    <Notice error>
+      {error} {rows && t('adminAccounts.previousRead')}
+    </Notice>
+  );
   if (!rows)
-    return <p className="text-xs text-muted">{t('adminAccounts.mail.loadingRecipients')}</p>;
+    return (
+      notice || <p className="text-xs text-muted">{t('adminAccounts.mail.loadingRecipients')}</p>
+    );
   return (
     <div className="mt-2">
+      {notice}
       <ul className="text-xs leading-5">
         {rows.map((row) => (
           <li key={row.account_id} className="break-all py-0.5 text-foreground">
@@ -151,7 +163,8 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const { data, error } = useAdminRead(useAdminView(accountMail, offset), reload + tick, onDenied);
+  const refresh = reload + tick;
+  const { data, error } = useAdminRead(useAdminView(accountMail, offset), refresh, onDenied);
   // Another page takes the place of the one on screen once it is read.
   const [latest, setLatest] = useState(data);
   if (data && data !== latest) setLatest(data);
@@ -237,7 +250,7 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
                 onCancel={() => setCancelling(null)}
               />
             )}
-            {open === entry.id && <Recipients id={entry.id} />}
+            {open === entry.id && <Recipients id={entry.id} refresh={refresh} />}
           </li>
         ))}
       </ul>
