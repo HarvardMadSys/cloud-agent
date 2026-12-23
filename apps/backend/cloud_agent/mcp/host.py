@@ -11,7 +11,7 @@ import base64
 import contextlib
 import hashlib
 import json
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 from weakref import WeakValueDictionary
@@ -118,6 +118,15 @@ class ContentBlock:
         if self.truncated:
             payload["truncated"] = True
         return payload
+
+
+def _left_out(items: Sequence[Any], what: str) -> tuple[ContentBlock, ...]:
+    """The block that tells a reader how much of a long answer is missing, if any is."""
+    count = len(items) - MAX_CONTENT_BLOCKS
+    if count <= 0:
+        return ()
+    text = f"{count} of {len(items)} {what} left out: at most {MAX_CONTENT_BLOCKS} are passed on."
+    return (ContentBlock(type="text", text=text),)
 
 
 @dataclass(frozen=True)
@@ -546,6 +555,10 @@ class McpHost:
             "contents": [
                 self._render_resource(item, fallback_uri=uri)
                 for item in contents[:MAX_CONTENT_BLOCKS]
+            ]
+            + [
+                {"uri": uri, "text": block.text}
+                for block in _left_out(contents, "resource contents")
             ],
         }
 
@@ -571,6 +584,10 @@ class McpHost:
             if content is None:
                 raise HostError("the server returned unsupported prompt content")
             rendered.append({"role": message["role"], "content": content.as_dict()})
+        rendered.extend(
+            {"role": "user", "content": block.as_dict()}
+            for block in _left_out(messages, "prompt messages")
+        )
         return {
             "description": str(result.get("description") or ""),
             "messages": rendered,
@@ -605,9 +622,10 @@ class McpHost:
         if not isinstance(result, Mapping):
             return ToolResult(content=(ContentBlock(type="text", text=str(result or "")),))
         raw_content = result.get("content")
+        items = raw_content if isinstance(raw_content, list) else []
         blocks: list[ContentBlock] = []
         unsupported: list[str] = []
-        for item in raw_content[:MAX_CONTENT_BLOCKS] if isinstance(raw_content, list) else ():
+        for item in items[:MAX_CONTENT_BLOCKS]:
             block = self._render_content(item)
             if block is None:
                 if isinstance(item, Mapping):
@@ -628,6 +646,7 @@ class McpHost:
             # Some CLIs render only content.
             if not blocks:
                 blocks.append(ContentBlock(type="text", text=serialized))
+        blocks.extend(_left_out(items, "content blocks"))
         return ToolResult(
             content=tuple(blocks),
             structured=structured,

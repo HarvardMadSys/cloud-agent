@@ -161,6 +161,12 @@ def build(rows: list[dict[str, Any]], jobs: list[dict[str, Any]] | None = None, 
         ("if true; then echo hi; fi", "shell"),
         ("  ", "shell"),
         ("bash -c 'npm test'", "bash"),
+        ("# run the tests; quietly\npytest -q", "pytest"),
+        ("cd /work # it's the repository\nmake test", "make"),
+        ("# nothing here", "shell"),
+        ("FOO=a#b make", "make"),
+        ("FOO=''#b make", "make"),
+        ("#!/bin/bash\nls", "bash"),
     ],
 )
 def test_the_parsed_program_skips_setup_and_names_the_subject(command, expected):
