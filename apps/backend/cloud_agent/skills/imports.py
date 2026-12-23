@@ -83,7 +83,8 @@ def parse_skill_document(content: str) -> SkillContent:
         # Text only, which is all a name and a description are: the safe loader would also
         # expand merged aliases, where a few hundred bytes can fill the process's memory.
         metadata = yaml.load(match[1], Loader=yaml.BaseLoader)
-    except (yaml.YAMLError, RecursionError) as exc:
+    except (yaml.YAMLError, RecursionError, ValueError, OverflowError) as exc:
+        # The last two: a quoted escape past the last Unicode character.
         raise SkillError("SKILL.md has invalid YAML frontmatter.") from exc
     if not isinstance(metadata, dict):
         raise SkillError("SKILL.md needs name and description in its frontmatter.")
