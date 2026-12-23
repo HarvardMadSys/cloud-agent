@@ -14,10 +14,10 @@ import httpx
 
 from cloud_agent_host.claimed_job import LeaseLost
 from cloud_agent_host.control_plane_client import (
-    _EVENT_RETRY_MAX_DELAY_S,
     _HEARTBEAT_TIMEOUT_S,
     ControlPlane,
     _log_control_failure,
+    retry_with_backoff,
 )
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
@@ -94,31 +94,30 @@ def _retry_control_receipt[Answer](
     and so, with ``ends_on_stop``, is a request whose turn the owner stops
     meanwhile. Giving up raises the last failure.
     """
-    give_up_at: float | None = None
-    delay = 1.0
-    while True:
-        try:
-            return call()
-        except (httpx.TransportError, httpx.HTTPStatusError) as exc:
-            if (
-                isinstance(exc, httpx.HTTPStatusError)
-                and exc.response.status_code not in _RECEIPT_RETRY_STATUSES
-            ):
-                raise
-            if heart.lease_lost:
-                raise LeaseLost(f"lease lost while retrying {operation}") from exc
-            if give_up_at is None:
-                give_up_at = time.monotonic() + heart.ttl
-            if time.monotonic() + delay > give_up_at:
-                raise
-            _log_control_failure(operation, job_id, exc)
-            if not ends_on_stop:
-                time.sleep(delay)
-            elif not pause_unless(delay, lambda: heart.lease_lost or heart.cancel_requested):
-                if heart.lease_lost:
-                    raise LeaseLost(f"lease lost while retrying {operation}") from exc
-                raise
-        delay = min(delay * 2, _EVENT_RETRY_MAX_DELAY_S)
+
+    def lease_lost(exc: Exception) -> bool:
+        if heart.lease_lost:
+            raise LeaseLost(f"lease lost while retrying {operation}") from exc
+        return False
+
+    def pause(delay: float, exc: Exception) -> bool:
+        if not ends_on_stop:
+            time.sleep(delay)
+            return True
+        if pause_unless(delay, lambda: heart.lease_lost or heart.cancel_requested):
+            return True
+        lease_lost(exc)
+        return False
+
+    return retry_with_backoff(
+        operation,
+        job_id,
+        call,
+        statuses=_RECEIPT_RETRY_STATUSES,
+        give_up_at=lambda: time.monotonic() + heart.ttl,
+        give_up=lease_lost,
+        pause=pause,
+    )
 
 
 class Heartbeater:
