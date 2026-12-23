@@ -2091,6 +2091,11 @@ allocated at the provider, and Cloud Agent keeps no record of it: check there
 and delete it yourself. On Chameleon such an IP carries the description
 `cloud-agent allocation <server ID>`.
 
+When the provider's answer to a server's creation was lost, no machine is on
+record, but one may be running and billed. **Force removal** neither looks for
+it nor deletes it: find it at the provider and delete it there, with its
+address and its lease.
+
 Force removal changes nothing while one of the server's hosts reported in the
 last 10 minutes, an operation is running, the server is moving to a replacement
 node, or the default placement pin, a running attempt or a deployment drain
