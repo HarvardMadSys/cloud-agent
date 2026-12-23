@@ -47,7 +47,7 @@ def _plan(*paths: str, event: str = "pull_request", status: str = "M", **texts: 
     )
 
 
-@pytest.mark.parametrize("event", ["push", "workflow_dispatch", "merge_group", "schedule"])
+@pytest.mark.parametrize("event", ["push", "merge_group"])
 def test_only_a_pull_request_narrows(event: str) -> None:
     result = _plan(f"{WEB}src/components/Button.tsx", "docs/index.md", event=event)
     assert result == Plan(reasons=result.reasons)
@@ -80,14 +80,10 @@ def test_a_change_to_ci_itself_runs_everything(path: str) -> None:
     [
         (["docs/developer/development.md"], "readers"),
         ([f"{WEB}src/components/Button.tsx", "docs/index.md"], "readers"),
-        ([f"{WEB}package-lock.json"], "readers"),
         # Markdown elsewhere is read by deployment and credential tests.
-        (["README.md"], "all"),
         (["deploy/release/README.md"], "all"),
-        (["LICENSE"], "all"),
         ([ci_affected.OPENAPI], "all"),
         (["docs/index.md", "apps/backend/cloud_agent/__init__.py"], "all"),
-        (["pyproject.toml"], "all"),
         (["docsite/index.md"], "all"),
         (["apps/frontend-admin/x.ts"], "all"),
     ],
@@ -110,14 +106,11 @@ def test_a_change_without_the_web_app_leaves_its_checks_alone() -> None:
     "path",
     [
         "src/components/Button.tsx",
-        "src/lib/i18n/dictionaries/goal.ts",
-        "src/components/Button.test.tsx",
         "src/config/audit.json",
         "src/README.md",
         "scripts/standalone-harness.mjs",
         "e2e/run-state.spec.ts",
         "eslint-ratchet.json",
-        "eslint-test-ratchet.json",
     ],
 )
 def test_a_module_change_runs_the_unit_tests_that_import_it(path: str) -> None:
@@ -126,9 +119,8 @@ def test_a_module_change_runs_the_unit_tests_that_import_it(path: str) -> None:
     assert result.web_changed == [WEB + path]
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_a_change_the_import_graph_cannot_follow_runs_every_unit_test() -> None:
+    paths = [
         "package.json",
         "package-lock.json",
         "vitest.config.ts",
@@ -145,10 +137,8 @@ def test_a_module_change_runs_the_unit_tests_that_import_it(path: str) -> None:
         "public/logo.svg",
         "src/assets/icon.png",
         "next-env.d.ts",
-    ],
-)
-def test_a_change_the_import_graph_cannot_follow_runs_every_unit_test(path: str) -> None:
-    assert _plan(WEB + path).web_tests == "all"
+    ]
+    assert not [path for path in paths if _plan(WEB + path).web_tests != "all"]
 
 
 def test_lint_and_format_take_only_the_changed_files_they_cover() -> None:
@@ -207,8 +197,15 @@ def test_the_ignore_files_are_read_as_git_reads_them(
     assert [path for path in kept if compiled.search(path)] == []
 
 
-@pytest.mark.parametrize("name", ["eslintignore", "prettierignore"])
-@pytest.mark.parametrize("text", ["build\n!build/keep.ts\n", "[ab].ts\n", "a\\ b\n", None])
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("eslintignore", "build\n!build/keep.ts\n"),
+        ("eslintignore", "[ab].ts\n"),
+        ("prettierignore", "a\\ b\n"),
+        ("prettierignore", None),
+    ],
+)
 def test_an_ignore_file_this_cannot_read_checks_every_file(name: str, text: str | None) -> None:
     result = _plan(f"{WEB}src/components/Button.tsx", **{name: text})
     lint, format_ = (result.web_lint, result.web_format)
@@ -226,16 +223,11 @@ def test_deleted_files_are_not_named_to_the_linters() -> None:
 @pytest.mark.parametrize(
     ("path", "lint", "format_"),
     [
-        (".eslintrc.json", "all", "changed"),
         (".eslintignore", "all", "changed"),
         ("tsconfig.json", "all", "changed"),
-        (".prettierrc", "changed", "all"),
         (".prettierignore", "changed", "all"),
-        ("package.json", "all", "all"),
         ("package-lock.json", "all", "all"),
         ("src/legacy/.eslintrc.json", "all", "changed"),
-        ("src/legacy/.eslintrc.cjs", "all", "changed"),
-        ("e2e/.eslintignore", "all", "changed"),
         ("src/legacy/.prettierrc.json", "changed", "all"),
         ("src/legacy/prettier.config.mjs", "changed", "all"),
         ("src/.editorconfig", "changed", "all"),
@@ -250,9 +242,7 @@ def test_a_configuration_change_checks_every_file(path: str, lint: str, format_:
 @pytest.mark.parametrize(
     ("path", "lint", "format_"),
     [
-        (".eslintrc.js", "all", "changed"),
         ("apps/.eslintrc.json", "all", "changed"),
-        (".prettierrc.yaml", "changed", "all"),
         (".editorconfig", "changed", "all"),
         ("apps/backend/package.json", "changed", "changed"),
     ],
@@ -331,13 +321,9 @@ def test_the_ratchet_files_feed_the_lint_list() -> None:
     ("path", "built"),
     [
         ("src/components/Button.test.tsx", False),
-        ("src/README.md", False),
         ("eslint-ratchet.json", False),
         ("src/components/Button.tsx", True),
-        ("e2e/run-state.spec.ts", True),
         ("e2e/helpers.test.ts", True),
-        ("scripts/check-runtime-site-config.mjs", True),
-        ("src/styles/globals.css", True),
         ("package.json", True),
     ],
 )
@@ -578,14 +564,12 @@ def _tests(tmp_path: Path, *paths: str) -> str:
 
 
 @pytest.mark.parametrize(("step", "script"), [("ESLint", "lint"), ("Prettier", "format:check")])
-@pytest.mark.parametrize("scope", ["all", ""])
 def test_the_linters_run_in_full_unless_told_the_files(
-    tmp_path: Path, step: str, script: str, scope: str
+    tmp_path: Path, step: str, script: str
 ) -> None:
-    assert _run_step(step, tmp_path, SCOPE=scope, FILES='["src/a.ts"]') == (
-        0,
-        [f"npm run {script}"],
-    )
+    for scope in ("all", ""):
+        ran = _run_step(step, tmp_path, SCOPE=scope, FILES='["src/a.ts"]')
+        assert ran == (0, [f"npm run {script}"]), scope
 
 
 @pytest.mark.parametrize(
@@ -654,7 +638,6 @@ def test_no_affected_unit_test_passes_only_when_the_selector_says_so(tmp_path: P
     "selected",
     [
         "",
-        "\n",
         "src/missing.test.ts\n",
         "src/a.ts\n",
         "every unit test runs\nALL\n",

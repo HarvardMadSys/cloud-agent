@@ -317,12 +317,12 @@ def test_mcp_only_listener_receives_the_connection_decryption_key() -> None:
     assert "AGENT_SOURCE_CONTROL_ENCRYPTION_KEY" in relay_env["AGENT_SOURCE_CONTROL_ENCRYPTION_KEY"]
 
 
-@pytest.mark.parametrize("service", ["control-plane", "github-relay", "model-relay"])
-def test_a_service_holding_many_sockets_raises_its_descriptor_limit(service: str) -> None:
+def test_a_service_holding_many_sockets_raises_its_descriptor_limit() -> None:
     """A container can start with 1,024 descriptors, which a few hundred users exceed."""
     services = yaml.safe_load(_CONTROL_PLANE_COMPOSE.read_text())["services"]
 
-    assert services[service]["ulimits"]["nofile"] == {"soft": 65536, "hard": 65536}
+    for service in ("control-plane", "mcp-relay", "github-relay", "model-relay"):
+        assert services[service]["ulimits"]["nofile"] == {"soft": 65536, "hard": 65536}, service
 
 
 def test_complete_local_host_data_is_docker_owned(local_compose: dict):
@@ -1430,10 +1430,3 @@ def test_the_tunnel_forwards_one_fixed_destination():
     assert "-L " in script
     for proxy_flag in ("-D ", "DynamicForward", "ProxyCommand"):
         assert proxy_flag not in script, proxy_flag
-
-
-@pytest.mark.parametrize("relay", ["mcp-relay", "github-relay", "model-relay"])
-def test_every_relay_may_open_the_sockets_its_requests_in_flight_need(relay: str) -> None:
-    """Two sockets each for 1,000 requests pass a container's default of 1,024 descriptors."""
-    service = yaml.safe_load(_CONTROL_PLANE_COMPOSE.read_text())["services"][relay]
-    assert service["ulimits"]["nofile"] == {"soft": 65536, "hard": 65536}

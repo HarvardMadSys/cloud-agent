@@ -16,7 +16,6 @@ import re
 from pathlib import Path
 from typing import Any
 
-import pytest
 import yaml
 from deploy.release import artifact_compose as ac
 
@@ -43,20 +42,20 @@ def test_the_guard_sees_the_dockerfiles():
     } <= names
 
 
-@pytest.mark.parametrize("path", DOCKERFILES, ids=lambda path: path.name)
-def test_every_base_image_is_pinned_by_version_and_digest(path: Path) -> None:
-    stages: set[str] = set()
-    for line in _instructions(path):
-        if match := _FROM.match(line):
-            image = match["image"]
-            if image not in stages:
-                assert ac.is_pinned(image), f"{path.name}: {line} can move"
-            if match["stage"]:
-                stages.add(match["stage"])
-        elif match := _COPY_FROM.match(line):
-            assert match["source"] in stages, (
-                f"{path.name}: {line} copies from an image, not a stage Dependabot updates"
-            )
+def test_every_base_image_is_pinned_by_version_and_digest() -> None:
+    for path in DOCKERFILES:
+        stages: set[str] = set()
+        for line in _instructions(path):
+            if match := _FROM.match(line):
+                image = match["image"]
+                if image not in stages:
+                    assert ac.is_pinned(image), f"{path.name}: {line} can move"
+                if match["stage"]:
+                    stages.add(match["stage"])
+            elif match := _COPY_FROM.match(line):
+                assert match["source"] in stages, (
+                    f"{path.name}: {line} copies from an image, not a stage Dependabot updates"
+                )
 
 
 def test_dependabot_reads_this_repositorys_own_actions():

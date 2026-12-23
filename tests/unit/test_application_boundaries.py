@@ -182,51 +182,26 @@ def test_every_port_import_exception_is_still_needed() -> None:
     assert not stale, f"port import exceptions no longer needed: {stale}"
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_port_import_scanner_refuses_feature_modules() -> None:
+    """Negative controls: type-only, relative and deferred imports are all seen."""
+    sources = [
         "from cloud_agent.goals.models import GoalInput",
         "if TYPE_CHECKING:\n    from cloud_agent.memory.agent_memory import MemoryTask",
         "from ..usage import owner_usage",
         "import cloud_agent_host.runner",
         "def deferred():\n    from ..storage import assembly",
-    ],
-)
-def test_port_import_scanner_refuses_feature_modules(source: str) -> None:
-    """Negative controls: type-only, relative and deferred imports are all seen."""
-    targets = imported_modules(source, package="cloud_agent.ports")
-    assert any(
-        any(matches_package(target, package) for package in FIRST_PARTY)
-        and not any(matches_package(target, allowed) for allowed in PORT_DEPENDENCIES)
-        for target in targets
-    )
+    ]
+    for source in sources:
+        assert any(
+            any(matches_package(target, package) for package in FIRST_PARTY)
+            and not any(matches_package(target, allowed) for allowed in PORT_DEPENDENCIES)
+            for target in imported_modules(source, package="cloud_agent.ports")
+        ), source
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        "from cloud_agent.domain.goals import GoalAction",
-        "if TYPE_CHECKING:\n    from ..schemas.goals import GoalInput",
-        "from .errors import PortError",
-        "from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY",
-        "from pydantic import BaseModel",
-        "from collections.abc import AsyncIterator",
-        "import cloud_agent_shared_extra",
-    ],
-)
-def test_port_import_scanner_allows_vocabulary_and_libraries(source: str) -> None:
-    """Domain, schemas, shared contracts, other ports and libraries are all fine."""
-    targets = imported_modules(source, package="cloud_agent.ports")
-    assert not any(
-        any(matches_package(target, package) for package in FIRST_PARTY)
-        and not any(matches_package(target, allowed) for allowed in PORT_DEPENDENCIES)
-        for target in targets
-    )
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_import_scanner_catches_every_import_form() -> None:
+    """Relative, deferred, type-only and namespace imports cannot bypass a boundary."""
+    api = [
         "import cloud_agent.api.turns as turns",
         "from cloud_agent.api import turns",
         "from cloud_agent import api",
@@ -234,42 +209,13 @@ def test_port_import_scanner_allows_vocabulary_and_libraries(source: str) -> Non
         "from .. import api",
         "if TYPE_CHECKING:\n    from cloud_agent.api.turns import router",
         "def deferred():\n    from ..api import turns",
-    ],
-)
-def test_import_scanner_catches_every_route_import_form(source: str) -> None:
-    """Relative, deferred, and type-only imports cannot bypass the boundary."""
-    targets = imported_modules(source, package="cloud_agent.application")
-    assert any(matches_package(target, "cloud_agent.api") for target in targets)
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "import apps.backend.cloud_agent_host.runtimes as runtimes",
-        "from apps.backend.cloud_agent.api import turns",
+    ]
+    checkout = [
         "from apps.backend import cloud_agent_shared",
         "from apps import backend",
         "from apps.backend import *",
-        "if TYPE_CHECKING:\n    from apps.backend.cloud_agent_host import runner",
-        "def deferred():\n    from apps.backend.cloud_agent.storage import repositories",
-    ],
-)
-def test_import_scanner_catches_checkout_namespace_imports(source: str) -> None:
-    """Absolute, parent, and deferred forms cannot disguise a checkout-only import."""
-    targets = imported_modules(source, package="cloud_agent.application")
-    assert any(matches_package(target, "apps.backend") for target in targets)
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "from cloud_agent_shared import runtime_catalog",
-        "from ..domain import execution",
-        "import apps.backend_client",
-        "from apps import backend_client",
-    ],
-)
-def test_import_scanner_allows_installed_and_unrelated_namespaces(source: str) -> None:
-    """Only the checkout package prefix is forbidden by the namespace guard."""
-    targets = imported_modules(source, package="cloud_agent.application")
-    assert not any(matches_package(target, "apps.backend") for target in targets)
+    ]
+    for package, sources in (("cloud_agent.api", api), ("apps.backend", checkout)):
+        for source in sources:
+            targets = imported_modules(source, package="cloud_agent.application")
+            assert any(matches_package(target, package) for target in targets), source

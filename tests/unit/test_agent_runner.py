@@ -117,24 +117,24 @@ def test_shared_live_attestation_rejects_an_incomplete_host(monkeypatch, name, v
     )
 
 
-@pytest.mark.parametrize("helper_id", shared_protocol.SHARED_SANDBOX_HELPER_PINS)
-def test_shared_live_attestation_requires_every_pinned_runtime_and_helper(monkeypatch, helper_id):
+def test_shared_live_attestation_requires_every_pinned_runtime_and_helper(monkeypatch):
     _configure_host(monkeypatch)
-    stamp = _stamp()
-    stamp["runtime_versions"]["codex"] = "wrong"
-    assert (
-        host_capabilities._shared_live_host_capabilities(ContainerBackend(image="img"), stamp) == []
-    )
+
+    def attested(stamp: dict[str, Any]) -> list[str]:
+        return host_capabilities._shared_live_host_capabilities(
+            ContainerBackend(image="img"), stamp
+        )
 
     stamp = _stamp()
-    stamp["helper_versions"][helper_id] = "wrong"
-    assert (
-        host_capabilities._shared_live_host_capabilities(ContainerBackend(image="img"), stamp) == []
-    )
-    del stamp["helper_versions"][helper_id]
-    assert (
-        host_capabilities._shared_live_host_capabilities(ContainerBackend(image="img"), stamp) == []
-    )
+    stamp["runtime_versions"]["codex"] = "wrong"
+    assert attested(stamp) == []
+    for helper_id in shared_protocol.SHARED_SANDBOX_HELPER_PINS:
+        stamp = _stamp()
+        stamp["helper_versions"][helper_id] = "wrong"
+        assert attested(stamp) == [], helper_id
+        # Nor is a helper the image does not report at all.
+        del stamp["helper_versions"][helper_id]
+        assert attested(stamp) == [], helper_id
 
 
 def test_a_claim_without_the_fork_helper_attests_no_shared_capability(monkeypatch):

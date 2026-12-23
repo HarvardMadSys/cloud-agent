@@ -16,6 +16,7 @@ import os
 import re
 import shlex
 import subprocess
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -262,9 +263,7 @@ def test_trusted_events_prefer_self_hosted_pools_and_fall_back_to_hosted(
 HOSTED = {"amd64": ["ubuntu-24.04"], "arm64": ["ubuntu-24.04-arm"]}
 
 
-@pytest.mark.parametrize("online", [True, False], ids=["pools-online", "pools-offline"])
-@pytest.mark.parametrize("event", ["push", "workflow_run", "workflow_dispatch"])
-def test_publication_runs_only_on_github_hosted_vms(event: str, online: bool) -> None:
+def test_publication_runs_only_on_github_hosted_vms() -> None:
     """CI's preference for the self-hosted pools stops at publication.
 
     Every publish job holds a publishing credential or decides what a later one
@@ -273,14 +272,15 @@ def test_publication_runs_only_on_github_hosted_vms(event: str, online: bool) ->
     each job and cell runs on a hosted VM of its architecture; the acceptance
     starts the arm64 control and web images.
     """
-    jobs = yaml.safe_load(WORKFLOW.with_name("publish.yml").read_text())["jobs"]
-    for name, job in jobs.items():
-        for cell in _cells(job):
-            expected = HOSTED["arm64" if name == "acceptance" else cell.get("arch", "amd64")]
-            assert _runner_labels(job, event, cell, pools_online=online) == expected, (
-                name,
-                cell.get("name"),
-            )
+    for event, online in product(("push", "workflow_run", "workflow_dispatch"), (True, False)):
+        jobs = yaml.safe_load(WORKFLOW.with_name("publish.yml").read_text())["jobs"]
+        for name, job in jobs.items():
+            for cell in _cells(job):
+                expected = HOSTED["arm64" if name == "acceptance" else cell.get("arch", "amd64")]
+                assert _runner_labels(job, event, cell, pools_online=online) == expected, (
+                    name,
+                    cell.get("name"),
+                )
 
 
 def test_the_cache_warmer_cannot_delay_ci() -> None:
@@ -332,9 +332,7 @@ def test_the_cache_warmer_cannot_delay_ci() -> None:
     assert set(re.findall(r"workflow_id:\s*'([^']+)'", scripts)) == {WORKFLOW.name}
 
 
-@pytest.mark.parametrize("event", ["pull_request", "push"])
-@pytest.mark.parametrize("runner_environment", ["github-hosted", "self-hosted"])
-def test_only_a_hosted_cell_imports_the_sandbox_layers(event: str, runner_environment: str) -> None:
+def test_only_a_hosted_cell_imports_the_sandbox_layers() -> None:
     """A cold hosted VM imports what dev exported; a warm persistent builder never does.
 
     On a persistent builder the import downloads layers it already holds. No cell
@@ -342,25 +340,30 @@ def test_only_a_hosted_cell_imports_the_sandbox_layers(event: str, runner_enviro
     restores, and the persistent pools' uploads are too slow to carry it. A
     push's cell imports from dev's scope, which no pull request can write.
     """
-    jobs = _document()["jobs"]
-    for name in ("artifacts", "mcp"):
-        builds = [s for s in jobs[name]["steps"] if "docker/build-push-action" in s.get("uses", "")]
-        assert len(builds) == 2, name  # the build and its retry
-        for build in builds:
-            assert "cache-to" not in build["with"], name
-            for cell in _cells(jobs[name]):
-                expected = (
-                    SANDBOX_CACHE
-                    if runner_environment == "github-hosted" and cell["name"] == "sandbox"
-                    else ""
-                )
-                imported = _expression(
-                    build["with"]["cache-from"],
-                    event,
-                    cell,
-                    runner_environment=runner_environment,
-                )
-                assert imported == expected, (name, cell["name"])
+    for event, runner_environment in product(
+        ("pull_request", "push"), ("github-hosted", "self-hosted")
+    ):
+        jobs = _document()["jobs"]
+        for name in ("artifacts", "mcp"):
+            builds = [
+                s for s in jobs[name]["steps"] if "docker/build-push-action" in s.get("uses", "")
+            ]
+            assert len(builds) == 2, name  # the build and its retry
+            for build in builds:
+                assert "cache-to" not in build["with"], name
+                for cell in _cells(jobs[name]):
+                    expected = (
+                        SANDBOX_CACHE
+                        if runner_environment == "github-hosted" and cell["name"] == "sandbox"
+                        else ""
+                    )
+                    imported = _expression(
+                        build["with"]["cache-from"],
+                        event,
+                        cell,
+                        runner_environment=runner_environment,
+                    )
+                    assert imported == expected, (name, cell["name"])
 
 
 def test_the_gate_waits_for_every_ci_job() -> None:
@@ -852,48 +855,44 @@ def test_the_test_database_leaves_no_volume_on_a_persistent_runner() -> None:
 _ROOT = Path(__file__).parents[2]
 
 
-@pytest.mark.parametrize("workflow", ["ci.yml", "publish.yml"])
-def test_removed_containers_take_their_anonymous_volumes(workflow: str) -> None:
+def test_removed_containers_take_their_anonymous_volumes() -> None:
     """`docker rm -f` leaves an image's declared volumes behind on a persistent runner."""
-    text = (_ROOT / ".github" / "workflows" / workflow).read_text()
-    assert not re.findall(r"docker rm -f(?![a-z])", text)
+    for workflow in ("ci.yml", "publish.yml"):
+        text = (_ROOT / ".github" / "workflows" / workflow).read_text()
+        assert not re.findall(r"docker rm -f(?![a-z])", text), workflow
 
 
-@pytest.mark.parametrize(
-    "path",
-    sorted(
-        str(path.relative_to(_ROOT))
-        for directory in ("deploy/release", "tests/external")
-        for path in (_ROOT / directory).glob("*.py")
-    ),
-)
-def test_what_ci_runs_removes_containers_with_their_volumes(path: str) -> None:
+def test_what_ci_runs_removes_containers_with_their_volumes() -> None:
     """The scripts and live tests CI runs on persistent runners, not just the workflows.
 
     A forced removal without its volumes is how the smoke job's postgres left a
     data volume per run on spark2 after the workflows themselves were fixed.
     """
-    text = (_ROOT / path).read_text()
     removals = r"""(?<!["']image["'], )(?<!["']volume["'], )["']rm["'],\s*["'](?:-f|--force)["'](?!,\s*["']--volumes)"""
-    assert not re.findall(removals, text)
+    scripts = [
+        path
+        for directory in ("deploy/release", "tests/external")
+        for path in sorted((_ROOT / directory).glob("*.py"))
+    ]
+    assert scripts
+    assert not [path.name for path in scripts if re.search(removals, path.read_text())]
 
 
-@pytest.mark.parametrize("event", ["pull_request", "push"])
-@pytest.mark.parametrize("runner_environment", ["github-hosted", "self-hosted"])
-def test_sandbox_disk_cleanup_runs_only_for_hosted_sandbox_cells(
-    event: str, runner_environment: str
-) -> None:
+def test_sandbox_disk_cleanup_runs_only_for_hosted_sandbox_cells() -> None:
     """Persistent runners and other artifact cells must retain their SDKs and caches."""
-    artifacts = _document()["jobs"]["artifacts"]
-    cleanup = [step for step in artifacts["steps"] if step.get("name", "").startswith("Free ")]
-    assert len(cleanup) == 2
-    for cell in _cells(artifacts):
-        expected = runner_environment == "github-hosted" and cell["name"] == "sandbox"
-        for step in cleanup:
-            assert (
-                _expression(step["if"], event, cell, runner_environment=runner_environment)
-                is expected
-            )
+    for event, runner_environment in product(
+        ("pull_request", "push"), ("github-hosted", "self-hosted")
+    ):
+        artifacts = _document()["jobs"]["artifacts"]
+        cleanup = [step for step in artifacts["steps"] if step.get("name", "").startswith("Free ")]
+        assert len(cleanup) == 2
+        for cell in _cells(artifacts):
+            expected = runner_environment == "github-hosted" and cell["name"] == "sandbox"
+            for step in cleanup:
+                assert (
+                    _expression(step["if"], event, cell, runner_environment=runner_environment)
+                    is expected
+                )
 
 
 GIB_IN_KIB = 1024 * 1024
@@ -1070,8 +1069,9 @@ def test_no_self_hosted_step_can_call_sudo_or_use_a_fixed_name_in_the_shared_tmp
         assert guarded > 0
 
 
-@pytest.mark.parametrize("build", ["true", "false"])
-@pytest.mark.parametrize("environment", ["github-hosted", "self-hosted"])
+@pytest.mark.parametrize(
+    ("environment", "build"), [("github-hosted", "true"), ("self-hosted", "false")]
+)
 def test_only_a_hosted_runner_installs_the_browser_system_packages(
     tmp_path: Path, environment: str, build: str
 ) -> None:

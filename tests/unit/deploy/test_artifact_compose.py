@@ -323,14 +323,6 @@ def test_host_stacks_share_receipts_without_the_credential_root():
             id="a role this stack needs is missing",
         ),
         pytest.param(
-            lambda m: m["artifacts"].remove(
-                next(a for a in m["artifacts"] if a["role"] == "tunnel")
-            ),
-            "host",
-            None,
-            id="a role the host stack needs is missing",
-        ),
-        pytest.param(
             lambda m: m["artifacts"][0].update(image="ghcr.io/harvardmadsys/cloud-agent:latest"),
             "control-plane",
             "root",

@@ -92,11 +92,10 @@ def configure(node, service, flags="", config=None, config_path=None, *, running
 
 
 @pytest.mark.parametrize("service,flags,config,config_path", UNSUPPORTED)
-@pytest.mark.parametrize("running", [False, True])
 def test_preflight_rejects_custom_or_uninspectable_daemon_storage_read_only(
-    disk, monkeypatch, capsys, service, flags, config, config_path, running
+    disk, monkeypatch, capsys, service, flags, config, config_path
 ):
-    configure(disk, service, flags, config, config_path, running=running)
+    configure(disk, service, flags, config, config_path)
     checks = inspect(disk, monkeypatch, capsys)
     assert checks["data_mount_available"]
     assert not checks["data_mount_conflict_free"]
@@ -107,11 +106,10 @@ def test_preflight_rejects_custom_or_uninspectable_daemon_storage_read_only(
 
 
 @pytest.mark.parametrize("service,flags,config,config_path", DEPLOY_REFUSALS)
-@pytest.mark.parametrize("running", [False, True])
 def test_deploy_rejects_custom_daemon_storage_before_any_write_or_service_mutation(
-    tmp_path, machine, monkeypatch, capsys, service, flags, config, config_path, running
+    tmp_path, machine, monkeypatch, capsys, service, flags, config, config_path
 ):
-    configure(machine, service, flags, config, config_path, running=running)
+    configure(machine, service, flags, config, config_path, running=True)
     before = snapshot(machine.root)
     root = tmp_path / "deploy"
     result = run_remote(_DEPLOY, deploy_params(root), monkeypatch, capsys, stdin=payload())

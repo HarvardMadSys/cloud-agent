@@ -146,9 +146,8 @@ def build(rows: list[dict[str, Any]], jobs: list[dict[str, Any]] | None = None, 
     )
 
 
-@pytest.mark.parametrize(
-    ("command", "expected"),
-    [
+def test_the_parsed_program_skips_setup_and_names_the_subject():
+    expected = [
         ("pytest -q", "pytest"),
         ("/usr/bin/git status", "git"),
         ("cd /tmp && ls -la", "ls"),
@@ -167,10 +166,8 @@ def build(rows: list[dict[str, Any]], jobs: list[dict[str, Any]] | None = None, 
         ("FOO=a#b make", "make"),
         ("FOO=''#b make", "make"),
         ("#!/bin/bash\nls", "bash"),
-    ],
-)
-def test_the_parsed_program_skips_setup_and_names_the_subject(command, expected):
-    assert parse_program(command) == expected
+    ]
+    assert [(command, parse_program(command)) for command, _ in expected] == expected
 
 
 #: Shell fragments that reach every branch of the tokenizer and resolver, and

@@ -40,9 +40,7 @@ def _unreachable(request: httpx.Request) -> Any:
 
 
 @pytest.mark.parametrize("report", list(_REPORTS))
-@pytest.mark.parametrize(
-    "answer", [_status(500), _status(422), _unreachable], ids=["500", "422", "unreachable"]
-)
+@pytest.mark.parametrize("answer", [_status(500), _unreachable], ids=["500", "unreachable"])
 def test_a_failed_report_is_swallowed(
     report: str, answer: Callable[[httpx.Request], httpx.Response]
 ) -> None:

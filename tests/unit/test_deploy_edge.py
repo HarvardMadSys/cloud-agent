@@ -316,8 +316,7 @@ def test_the_listed_streams_are_every_stream_the_main_api_serves() -> None:
     assert _main_api_streams() == STREAMS
 
 
-@pytest.mark.parametrize("route", sorted(STREAMS))
-def test_every_stream_is_neither_buffered_nor_compressed(api: list, route: str) -> None:
+def test_every_stream_is_neither_buffered_nor_compressed(api: list) -> None:
     """Buffered and gzipped, a stream waits for gzip's buffer to fill.
 
     Measured through the edge: buffered and gzipped, events sent 0.3 s apart all
@@ -325,16 +324,17 @@ def test_every_stream_is_neither_buffered_nor_compressed(api: list, route: str) 
     stream location turns both off and strips the `/api` prefix, as
     `proxy_pass http://cloud_agent_api/` does for the rest.
     """
-    pattern, location = _stream_location(api)
-    concrete = re.sub(r"\{[^}]+\}", "0f3c2a9e-1b7d-4e6a-9c58-2d4b7a1e6f90", route)
-    assert pattern.fullmatch("/api" + concrete), f"{route} would be buffered and compressed"
-    assert not pattern.fullmatch("/api" + concrete + "/x"), (
-        "the location should match only the stream"
-    )
-    assert _directive(location, "proxy_buffering") == ["off"]
-    assert _directive(location, "gzip") == ["off"]
-    assert _directive(location, "rewrite") == ["^/api(/.*)$", "$1", "break"]
-    assert _directive(location, "proxy_pass") == ["http://cloud_agent_api"]
+    for route in sorted(STREAMS):
+        pattern, location = _stream_location(api)
+        concrete = re.sub(r"\{[^}]+\}", "0f3c2a9e-1b7d-4e6a-9c58-2d4b7a1e6f90", route)
+        assert pattern.fullmatch("/api" + concrete), f"{route} would be buffered and compressed"
+        assert not pattern.fullmatch("/api" + concrete + "/x"), (
+            "the location should match only the stream"
+        )
+        assert _directive(location, "proxy_buffering") == ["off"]
+        assert _directive(location, "gzip") == ["off"]
+        assert _directive(location, "rewrite") == ["^/api(/.*)$", "$1", "break"]
+        assert _directive(location, "proxy_pass") == ["http://cloud_agent_api"]
 
 
 class _Connected:

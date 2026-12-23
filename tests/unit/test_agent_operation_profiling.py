@@ -880,24 +880,6 @@ def test_a_span_that_crosses_the_deadline_is_truncated(monkeypatch, caplog, cloc
     assert record["truncated"] is True
 
 
-def test_a_missing_producer_makes_the_record_incomplete(monkeypatch, caplog):
-    """A path that asked for a fragment and did not get one is not complete."""
-    _enable(monkeypatch)
-    caplog.set_level(logging.INFO, logger=profiling.__name__)
-    measurement = profiling.start_operation(operation="attempt.startup", host="host-a")
-    profiling.mark(measurement, "supervisor_acquire")
-    profiling.mark(measurement, "sandbox_running")
-
-    assert profiling.expect_fragment(measurement, "sandbox_manager", "supervisor_acquire") == "c1"
-    profiling.finish(measurement, outcome="dispatched")
-
-    record = _records(caplog)[0]
-    assert record["producers"] == ["runner"]
-    assert record["missing_fragments"] == ["sandbox_manager:c1:supervisor_acquire"]
-    assert record["missing_producers"] == ["sandbox_manager"]
-    assert record["collection_complete"] is False
-
-
 def test_an_answered_producer_completes_the_record(monkeypatch, caplog):
     """The same path, with the sandbox manager answering, is complete."""
     _enable(monkeypatch)

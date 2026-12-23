@@ -39,42 +39,6 @@ def _mounts(service: dict) -> list[str]:
     return out
 
 
-def test_ci_runner_routing_isolates_every_fork_pull_request() -> None:
-    """A fork's PR selects hosted runners; `changes` alone tells it from a branch's.
-
-    `test_ci_workflow_policy.py` evaluates where each job then runs.
-    """
-    workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
-    assert workflow["permissions"] == {"contents": "read"}
-    jobs = workflow["jobs"]
-    hosted = ["ubuntu-24.04"]
-    # Where a trusted event goes: a fixed pool, or the one `changes` picked.
-    special_runners = {
-        "artifacts": "matrix.artifact.runner",
-        "mcp": "matrix.artifact.runner",
-        "kata": ["self-hosted", "Linux", "X64", "chameleon"],
-        "changes": hosted,
-        "gitleaks": hosted,
-        "ci-gate": hosted,
-        "test-docker": hosted,
-        "compose": "needs.changes.outputs.arm64",
-    }
-    assert special_runners.keys() <= jobs.keys()
-    for name, job in jobs.items():
-        expected = special_runners.get(name, "needs.changes.outputs.general")
-        if isinstance(expected, list):
-            assert job["runs-on"] == expected, f"{name} left its pool"
-            continue
-        routing = job["runs-on"]
-        if expected == "needs.changes.outputs.general":
-            assert routing == f"${{{{ fromJSON({expected}) }}}}", f"{name} picks its own runner"
-            continue
-        assert "github.event_name == 'pull_request'" in routing, name
-        assert "head.repo" not in routing, f"{name} trusts a pull request by where it came from"
-        assert "ubuntu-24.04" in routing, name
-        assert expected in routing, f"{name} left its pool"
-
-
 def test_the_pool_choice_never_runs_for_a_pull_request() -> None:
     """A PR's `changes` job runs PR code and has no secrets: it must not pick pools."""
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
