@@ -829,6 +829,9 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
                 text = str(event.payload.get("text", ""))
                 if text.strip():
                     self._final_messages.append(text)
+        ended = self._session.ended_item(self._session.read_line(line) or {})
+        if ended is not None:
+            events = self.deltas.end(ended, events)
         return [*flushed, *events]
 
     def flush_events(self) -> list[HarnessEvent]:
@@ -1138,6 +1141,10 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
 
     def stream_delta(self, line: str, turn: JsonResidentTurn[_LiveRuntimeT]) -> StreamDelta | None:
         """The per-token delta ``line`` is, if it is one to merge; see :class:`DeltaBatcher`."""
+        return None
+
+    def ended_item(self, value: dict[str, Any]) -> str | None:
+        """The :attr:`StreamDelta.item` that ``value`` completes, if any."""
         return None
 
     def events_for_protocol_line(

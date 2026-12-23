@@ -281,7 +281,22 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             properties["delta"],
             line,
             lambda _merged, merged_line: _raw_row(merged_line),
+            item=str(properties.get("partID") or ""),
+            channel=str(properties.get("field") or ""),
         )
+
+    def ended_item(self, value: dict[str, Any]) -> str | None:
+        """The part an update says is over: a timed part's end, or a tool call's result."""
+        event = value.get("event")
+        properties = event.get("properties") if isinstance(event, dict) else None
+        part = properties.get("part") if isinstance(properties, dict) else None
+        if not isinstance(part, dict):
+            return None
+        timing, state = part.get("time"), part.get("state")
+        ended = (isinstance(timing, dict) and bool(timing.get("end"))) or (
+            isinstance(state, dict) and one_of(state.get("status"), {"completed", "error"})
+        )
+        return str(part.get("id") or "") if ended else None
 
     def line_only_reports(self, value: dict[str, Any]) -> bool:
         """The bridge's context report, or an update of a tool or reasoning part."""
