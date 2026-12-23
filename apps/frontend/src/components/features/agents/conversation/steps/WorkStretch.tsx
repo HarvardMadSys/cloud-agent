@@ -8,7 +8,7 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import type { Translator } from '@/lib/i18n/translate';
 import { drawsSame } from '../drawsSame';
 import { ActivityTimer, type LiveStatus } from '../LiveAgentStatus';
-import { LiveMark } from '../ReasoningMark';
+import { LiveMark } from '../LiveMark';
 import { OverlaidAnchors } from '../StatusRows';
 import { useChanged } from '../useArrivals';
 import { useRowDisclosure, type RowDisclosure } from './rowDisclosure';
