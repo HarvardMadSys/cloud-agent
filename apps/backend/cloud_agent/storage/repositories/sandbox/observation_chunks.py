@@ -371,7 +371,11 @@ async def _record_lifecycles(
             continue
         if not item.running:
             if not turn_running:
-                answers[item.index] = await record_stopped_container(conn, group)
+                answers[item.index] = await record_stopped_container(
+                    conn,
+                    group,
+                    checkpoint_start_seq=item.observation.get("checkpoint_start_seq"),
+                )
             continue
         if not durable_activity and only_lost_members(members):
             # A stale sandbox-manager lease keeps nothing running.

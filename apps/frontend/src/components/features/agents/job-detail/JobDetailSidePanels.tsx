@@ -393,6 +393,8 @@ export function JobDetailSidePanels({
   userId,
   config,
   events,
+  eventsLoading,
+  eventsFailed,
   threadJobs,
   lineage = null,
   terminalWorkspaceReady,
@@ -405,6 +407,9 @@ export function JobDetailSidePanels({
   userId?: string;
   config: AgentConfigApi | null;
   events: StoredEvent[];
+  /** The page is still reading the events, or could not read them all. */
+  eventsLoading: boolean;
+  eventsFailed: boolean;
   threadJobs: AgentJobApi[];
   /** Where a fork came from: its inherited steps can be inspected too. */
   lineage?: ForkLineage | null;
@@ -543,7 +548,7 @@ export function JobDetailSidePanels({
           <TrajectoryInspector
             selection={inspector}
             steps={inspectorSteps}
-            events={events}
+            {...{ events, eventsLoading, eventsFailed }}
             jobs={threadJobs}
             currentJob={job}
             query={trajectoryQuery}

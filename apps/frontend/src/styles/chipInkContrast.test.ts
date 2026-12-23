@@ -37,7 +37,7 @@ describe('inks on a tint', () => {
   it('reads every ink on a tint of a colour at AA, in both themes', () => {
     const expressions = inkExpressions(ANY_INK).filter(({ classes }) => tints(classes).length);
     // An empty pass means a broken walk.
-    expect(expressions.length).toBeGreaterThan(28);
+    expect(expressions.length).toBeGreaterThan(27);
     expect(
       expressions.flatMap(({ where, classes }) =>
         underAA(classes).map((failure) => `${where} ${failure}`),

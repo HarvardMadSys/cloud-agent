@@ -21,6 +21,7 @@ export function Chevron({ className = '' }: { className?: string }) {
 /** Each kind's outline, drawn on a 24px grid. */
 const TOOL_PATHS: Record<ToolKind, string> = {
   read: 'M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7l-4-4Zm0 0v4h4M9.5 12h5m-5 4h5',
+  file: 'M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7l-4-4Zm0 0v4h4',
   search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm9 2-4.05-4.05',
   command:
     'm7 8 4 4-4 4m6 0h4M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z',
@@ -64,7 +65,7 @@ export type CallOutcome =
 // or skipped call is grey: none of them is a fault.
 const OUTCOME_TONES: Record<CallOutcome, string> = {
   received: 'text-muted',
-  failed: 'text-rose-700 dark:text-rose-400',
+  failed: 'text-status-error',
   skipped: 'text-muted',
   waiting: 'text-status-info',
   stopped: 'text-muted',

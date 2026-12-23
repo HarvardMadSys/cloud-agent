@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import type { Translator } from '@/lib/i18n/translate';
 
-import { delegationResultState, resultEmptyText, stripAnsi } from './toolStepResult';
+import { stripAnsi } from './ansi';
+import { delegationResultState, resultEmptyText } from './toolStepResult';
 import type { StepStatus, ToolResultView, TrajectoryStep } from './trajectorySteps';
 
 /** Says the key it is given, so a test names what the viewer would say. */

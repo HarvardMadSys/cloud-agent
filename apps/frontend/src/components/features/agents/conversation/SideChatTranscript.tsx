@@ -6,7 +6,6 @@ import { HistoryTurn } from './ChatMessages';
 import type { ConversationTurnDescription } from './conversationTurnNavigation';
 import { LiveAgentStatus } from './LiveAgentStatus';
 import { ThreadHistoryButton } from './ThreadHistoryButton';
-import { showsLiveStatus } from './transcriptStatus';
 import type { ThreadHistoryControl } from './useThreadHistory';
 
 export function SideChatTranscript({
@@ -32,19 +31,15 @@ export function SideChatTranscript({
             turn={turn}
             busy={false}
             live={turn === liveTurn}
+            running={turn === liveTurn && current ? { job: current } : undefined}
             startedAt={turn.jobId === current?.id ? current.startedAt : turn.startedAt}
           />
         ))}
       {turns.length && current && ownerRunNote(current) ? (
         <p className="py-2 text-xs text-secondary">{ownerRunNote(current!)}</p>
       ) : null}
-      {active && current ? (
-        <LiveAgentStatus
-          job={current}
-          inline
-          hidden={liveTurn !== undefined && !showsLiveStatus(true, liveTurn.events)}
-        />
-      ) : null}
+      {/* A running turn on the page says it itself. */}
+      {active && current && !liveTurn ? <LiveAgentStatus job={current} inline /> : null}
     </div>
   );
 }

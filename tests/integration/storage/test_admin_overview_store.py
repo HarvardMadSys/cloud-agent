@@ -94,6 +94,34 @@ async def test_failed_turns_are_those_the_runs_list_shows_for_the_window(
     assert {run.id for run in listed.runs} == {job["id"] for job in inside}
 
 
+async def test_a_forks_copied_failures_are_not_new_failures(
+    pool: asyncpg.Pool, storage: Storage
+) -> None:
+    since, until = NOW - timedelta(hours=24), NOW
+    source, copy, own = [await create_job(storage, user_id="owner") for _ in range(3)]
+    async with pool.acquire() as conn:
+        for job, created, copied_from in (
+            (source, NOW - timedelta(days=30), None),
+            # A Fork writes its copies with their final state and the time of the Fork.
+            (copy, NOW - timedelta(hours=2), source["id"]),
+            (own, NOW - timedelta(hours=1), None),
+        ):
+            await conn.execute(
+                "UPDATE agent_jobs SET state = 'failed', created_at = $2, "
+                "fork_source_job_id = $3 WHERE id = $1",
+                job["id"],
+                created,
+                copied_from,
+            )
+
+    assert await storage.admin_overview.failed_turns(since=since, until=until) == 1
+    for filters in (RunFilters(state="failed"), RunFilters()):
+        listed = await storage.admin_runs.list_runs(
+            filters=filters, since=since, until=until, cursor=None, limit=50
+        )
+        assert [run.id for run in listed.runs] == [own["id"]]
+
+
 async def test_shared_token_entries_are_counted_from_the_window_start(
     pool: asyncpg.Pool, storage: Storage
 ) -> None:

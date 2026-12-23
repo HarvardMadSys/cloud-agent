@@ -118,6 +118,7 @@ export function toolSummary(event: ToolUseEvent): string {
 /** What kind of work a call did, for its chip's icon; it never says how the call ended. */
 export type ToolKind =
   | 'read'
+  | 'file'
   | 'search'
   | 'command'
   | 'edit'
@@ -141,18 +142,4 @@ export function toolKind(event: Pick<ToolUseEvent, 'tool' | 'input' | 'mcpServer
   if (event.tool.startsWith('mcp__') || event.mcpServer) return 'mcp';
   const key = toolKey(event.tool);
   return KIND_NAMES.find(([, names]) => names.some((name) => key.includes(name)))?.[0] ?? 'other';
-}
-
-/** Keep unresolved, interrupted, and failed calls visible when completed activity folds. */
-export function toolNeedsAttention(event: ToolUseEvent): boolean {
-  if (event.outputIsError) return true;
-  if (
-    event.resultState &&
-    ['failed', 'cancelled', 'unknown', 'not_recorded', 'waiting'].includes(event.resultState)
-  ) {
-    return true;
-  }
-  // An empty recorded output still counts as a result, and so does an explicit received state
-  // without a body.
-  return event.resultState !== 'received' && event.output === undefined;
 }

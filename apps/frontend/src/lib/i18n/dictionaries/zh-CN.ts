@@ -13,6 +13,7 @@ import { countsZhCN } from './counts.zh-CN';
 import { environmentZhCN } from './environment.zh-CN';
 import { environmentActionsZhCN } from './environmentActions.zh-CN';
 import { conversationPageZhCN } from './conversationPage.zh-CN';
+import { chatStepsZhCN } from './chatSteps.zh-CN';
 import { conversationActivityZhCN } from './conversationActivity.zh-CN';
 import { metricsZhCN } from './metrics.zh-CN';
 import { trajectoryZhCN } from './trajectory.zh-CN';
@@ -89,6 +90,7 @@ export const zhCN: Record<TranslationKey, string> = {
   ...environmentZhCN,
   ...environmentActionsZhCN,
   ...conversationPageZhCN,
+  ...chatStepsZhCN,
   ...conversationActivityZhCN,
   ...metricsZhCN,
   ...trajectoryZhCN,

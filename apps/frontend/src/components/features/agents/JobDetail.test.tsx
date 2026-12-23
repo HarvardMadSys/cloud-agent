@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { navigation, pageConfig, threadQueue } from '@/test/jobDetailPage';
+import { stepRow, stepToggle, trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import { storedOnClock } from '@/test/storedEvents';
 import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
@@ -84,7 +85,7 @@ import { listSkills } from '@/lib/api/skills';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 
-/** Keeps Standard, which draws each step of a finished run; Compact, the default, folds them. */
+/** Keeps Standard, which draws each step of a finished run; Compact folds them. */
 const READER = 'reader';
 const showStandardActivity = () =>
   localStorage.setItem(transcriptPresentationDefaultKey(READER), 'standard');
@@ -1560,6 +1561,7 @@ describe('JobDetail', () => {
                   kind: 'tool_use',
                   tool: 'Read',
                   detail: 'src/router.py',
+                  input: { file_path: 'src/router.py' },
                   output: ['router source'],
                   attemptNo: 1,
                 },
@@ -1572,13 +1574,10 @@ describe('JobDetail', () => {
     );
 
     const turn = screen.getByLabelText('Run 1');
-    const showCall = within(turn).getByRole('button', { name: 'Show tool call' });
-    expect(showCall).toHaveAttribute('aria-expanded', 'false');
-    expect(within(turn).getByTitle(/^Read: src\/router\.py · /)).toBeVisible();
-    expect(within(turn).queryByText('src/router.py', { selector: 'pre' })).not.toBeInTheDocument();
+    const read = stepToggle('Read router.py', turn);
+    expect(read).toHaveAttribute('aria-expanded', 'false');
     expect(within(turn).queryByText('router source')).not.toBeInTheDocument();
-    fireEvent.click(showCall);
-    expect(within(turn).getByText('src/router.py', { selector: 'pre' })).toBeVisible();
+    fireEvent.click(read);
     expect(within(turn).getByText('router source')).toBeVisible();
     expect(within(turn).getByText('Earlier answer')).toBeInTheDocument();
     expect(screen.getAllByText('Earlier answer')).toHaveLength(1);
@@ -1614,7 +1613,8 @@ describe('JobDetail', () => {
       />,
     );
     expect(screen.queryByText('Continuing conversation…')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Agent reasoning')).toBeInTheDocument();
+    expect(screen.getAllByRole('status', { name: 'Agent status' })).toHaveLength(1);
+    expect(screen.queryByLabelText('Agent reasoning')).not.toBeInTheDocument();
     expect(screen.getByText('Approaching model usage limit')).toBeInTheDocument();
     expect(activity).not.toHaveTextContent(/workspace|Run started|Agent ready/i);
   });
@@ -2204,14 +2204,14 @@ describe('JobDetail', () => {
       };
     }
 
-    it('moves keyboard focus into the transcript tool inspector and restores the original chip', async () => {
+    it('moves keyboard focus into the transcript tool inspector and restores the control that opened it', async () => {
       viewport();
       const { job, stored } = transcriptInspectorFixture();
       render(<JobDetail job={job} events={stored} userId={READER} />);
-      const chip = screen.getByRole('button', { name: 'Inspect Bash: pytest -q' });
-      chip.focus();
+      const link = trajectoryLink('Run pytest -q');
+      link.focus();
       // A focused control's keyboard activation produces a click with detail 0.
-      fireEvent.click(chip, { detail: 0 });
+      fireEvent.click(link, { detail: 0 });
 
       const inspector = await screen.findByRole('region', { name: 'Step details' });
       const close = await within(inspector).findByRole('button', { name: 'Close details' });
@@ -2220,7 +2220,7 @@ describe('JobDetail', () => {
       expect(screen.queryByLabelText('Search steps')).not.toBeInTheDocument();
 
       fireEvent.keyDown(close, { key: 'Escape' });
-      await waitFor(() => expect(chip).toHaveFocus());
+      await waitFor(() => expect(link).toHaveFocus());
       expect(screen.queryByRole('region', { name: 'Step details' })).not.toBeInTheDocument();
       expect(cancelAgentJob).not.toHaveBeenCalled();
       expect(submitThreadMessage).not.toHaveBeenCalled();
@@ -2230,7 +2230,7 @@ describe('JobDetail', () => {
       viewport();
       const { job, stored } = transcriptInspectorFixture();
       render(<JobDetail job={job} events={stored} userId={READER} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: pytest -q' }));
+      fireEvent.click(trajectoryLink('Run pytest -q'));
       await screen.findByRole('region', { name: 'Step details' });
 
       const display = screen.getByRole('button', { name: 'Activity: Standard' });
@@ -2327,9 +2327,9 @@ describe('JobDetail', () => {
       region.scrollTop = 550;
       fireEvent.scroll(region);
       await settle();
-      const chip = screen.getByRole('button', { name: 'Inspect Bash: pytest -q' });
-      chip.focus();
-      fireEvent.click(chip, { detail: 0 });
+      const link = trajectoryLink('Run pytest -q');
+      link.focus();
+      fireEvent.click(link, { detail: 0 });
       const inspector = await screen.findByRole('dialog', { name: 'Step details' });
       expect(region.closest('[inert]')).not.toBeNull();
       expect(hidden()).toBe(false);
@@ -2337,7 +2337,7 @@ describe('JobDetail', () => {
       await settle();
       fireEvent.click(within(inspector).getByRole('button', { name: 'Close details' }));
       await settle();
-      await waitFor(() => expect(chip).toHaveFocus());
+      await waitFor(() => expect(link).toHaveFocus());
       expect(region.closest('[inert]')).toBeNull();
       expect(region.scrollTop).toBe(550);
       expect(cancelAgentJob).not.toHaveBeenCalled();
@@ -3899,20 +3899,18 @@ describe('conversation turn navigation', () => {
     const { rerender } = render(
       <JobDetail job={multiTurnJob({ historyTurns: [withoutOutput] })} userId={READER} />,
     );
-    const turn = within(screen.getByLabelText('Run 1'));
-    const show = turn.getByRole('button', { name: 'Show tool call' });
-    fireEvent.click(show);
-    const details = () => within(document.getElementById(show.getAttribute('aria-controls')!)!);
+    const turn = screen.getByLabelText('Run 1');
+    fireEvent.click(stepToggle(/pytest -q/, turn));
+    const row = stepRow(/pytest -q/, turn);
     // Only a call of the running turn is still running.
-    expect(details().getByText('Result not recorded')).toBeInTheDocument();
+    expect(within(row).getAllByText('Result not recorded')).not.toHaveLength(0);
 
     rerender(<JobDetail job={multiTurnJob({ historyTurns: [withOutput] })} userId={READER} />);
-    expect(turn.getByRole('button', { name: 'Hide tool call' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
+    expect(stepToggle(/pytest -q/, turn)).toHaveAttribute('aria-expanded', 'true');
+    expect(within(row).getByRole('group', { name: 'Result' })).toHaveTextContent(
+      '711 tests passed in the stored turn',
     );
-    expect(screen.getByText('711 tests passed in the stored turn')).toBeInTheDocument();
-    expect(details().queryByText('Result not recorded')).not.toBeInTheDocument();
+    expect(within(row).queryByText('Result not recorded')).not.toBeInTheDocument();
   });
 
   it('anchors every rendered turn and row, and jumps inside the chat without navigating, forking or switching attempts', async () => {

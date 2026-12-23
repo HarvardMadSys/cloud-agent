@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test';
-import { box, configure, noUnknownCalls, openTrajectory } from './fixture';
+import { chooseLevel, evidence, stepRow } from './chatLevels';
+import { box, configure, noUnknownCalls, openTrajectory, view } from './fixture';
 import { expect, test } from './network-change';
 
 const OUTPUT = [
@@ -208,10 +209,11 @@ test('a change’s details show it as a diff', async ({ page }) => {
   expect(await diff.textContent()).toContain('Added: +    return {}');
 });
 
-test('a tool call’s chip in Chat opens that call’s step, under its message', async ({ page }) => {
+test('Open in Trajectory in Chat opens that call’s step, under its message', async ({ page }) => {
   await page.setViewportSize({ width: 1046, height: 685 });
   await page.goto('/source');
-  await page.getByRole('button', { name: /^Inspect Bash: / }).click();
+  await stepRow(page, 'Run the handler tests').click();
+  await page.getByRole('button', { name: 'Open in Trajectory: Run the handler tests' }).click();
 
   const inspector = page.locator('#job-inspector-pane');
   await expect(inspector.getByRole('region', { name: 'Command' })).toContainText(
@@ -224,20 +226,21 @@ test('a tool call’s chip in Chat opens that call’s step, under its message',
 test('Detailed chat shows a command after `$`, and a change as a diff', async ({ page }) => {
   await page.setViewportSize({ width: 1046, height: 685 });
   await page.goto('/source');
-  await page.getByRole('button', { name: /^Activity/ }).click();
-  await page.getByRole('menuitemradio', { name: /^Detailed/ }).click();
-  await expect(page.getByRole('menu')).toHaveCount(0);
+  await chooseLevel(page, 'Detailed');
 
-  const transcript = page.getByRole('region', { name: 'Task progress', exact: true });
-  const command = transcript.locator('pre', { hasText: /^pytest -q tests\/test_handlers\.py$/ });
-  await expect(command).toBeVisible();
-  expect(await command.evaluate((pre) => getComputedStyle(pre, '::before').content)).toBe('"$"');
+  const tests = evidence(page, 'Run the handler tests');
+  await expect(tests.getByRole('group', { name: 'Command' })).toHaveText(
+    '$ pytest -q tests/test_handlers.py',
+  );
+  await expect(tests).toContainText('Exit code 1');
+  const transcript = view(page);
   await expect(transcript).not.toContainText('"command"');
-  await expect(transcript).toContainText('Exit code 1');
-  const diff = transcript.getByLabel('Change to apps/api/handlers.py');
+  const diff = transcript.getByRole('group', { name: 'Change to apps/api/handlers.py' });
   await expect(diff).toBeVisible();
   expect(await diff.textContent()).toContain('+    # An empty request has an empty answer.');
-  await expect(transcript.getByLabel('Change to tests/test_handlers.py')).toContainText(
-    'def test_empty():',
-  );
+  await expect(
+    transcript.getByRole('group', { name: 'Change to tests/test_handlers.py' }),
+  ).toContainText('def test_empty():');
+  // Each call is drawn once: the command, its output and the diffs are under their own rows.
+  await expect(transcript.getByText('pytest -q tests/test_handlers.py')).toHaveCount(1);
 });

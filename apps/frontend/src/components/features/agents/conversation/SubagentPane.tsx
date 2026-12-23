@@ -12,7 +12,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { CloseIcon } from '@/components/ui/icons';
 import { PaneResizer } from '../PaneResizer';
 import type { ResizablePane } from '../useResizablePane';
-import type { AgentEvent } from '../types';
+import type { AgentEvent, AgentJob } from '../types';
 import { Chevron, ToolIcon } from './activityIcons';
 import {
   subagentFinalMessage,
@@ -21,7 +21,8 @@ import {
   type OverviewSubagent,
 } from './activityOverview';
 import { EventList } from './ChatMessages';
-import type { InspectTranscriptEvent } from './ToolCallChip';
+import type { InspectEvent } from './steps/types';
+import { subagentNow } from './subagentNow';
 import type { DelegationReply } from './toolActivity';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
@@ -65,6 +66,7 @@ function useFollowEnd(events: readonly AgentEvent[], reply: DelegationReply | un
 function SubagentBox({
   record,
   jobId,
+  job,
   presentation,
   current,
   onOpen,
@@ -72,10 +74,11 @@ function SubagentBox({
 }: {
   record: SubagentRecord;
   jobId: string;
+  job?: AgentJob;
   presentation?: TranscriptPresentation;
   current: boolean;
   onOpen: () => void;
-  onInspectEvent?: InspectTranscriptEvent;
+  onInspectEvent?: InspectEvent;
 }) {
   const t = useT();
   const { agent, events } = record;
@@ -89,6 +92,7 @@ function SubagentBox({
   const returned = answered ? undefined : subagentReturn(agent);
   const calls = events.filter((event) => event.kind === 'tool_use').length;
   const body = useFollowEnd(events, returned);
+  const now = subagentNow(agent, events, jobId, job);
   const titleId = useId();
   // An article, not a region: the subagent's own conversation in Chat is the region that carries
   // its name.
@@ -161,6 +165,8 @@ function SubagentBox({
           jobId={jobId}
           presentation={presentation}
           completed={status === 'completed'}
+          live={now !== null}
+          now={now}
           onInspectEvent={onInspectEvent}
           finalMessage={subagentFinalMessage(agent, events)}
         />
@@ -182,6 +188,7 @@ export function SubagentPane({
   records,
   turnNo,
   jobId,
+  job,
   presentation,
   openKey,
   onOpen,
@@ -192,11 +199,13 @@ export function SubagentPane({
   records: SubagentRecord[];
   turnNo: number;
   jobId: string;
+  /** The conversation's newest turn, whose live attempt the subagents may be in. */
+  job?: AgentJob;
   presentation?: TranscriptPresentation;
   openKey: string | null;
   onOpen: (key: string) => void;
   onClose: () => void;
-  onInspectEvent?: InspectTranscriptEvent;
+  onInspectEvent?: InspectEvent;
 }) {
   const t = useT();
   return (
@@ -239,6 +248,7 @@ export function SubagentPane({
               <SubagentBox
                 record={record}
                 jobId={jobId}
+                job={job}
                 presentation={presentation}
                 current={record.agent.key === openKey}
                 onOpen={() => onOpen(record.agent.key)}

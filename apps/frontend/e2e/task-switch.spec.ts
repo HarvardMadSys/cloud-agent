@@ -150,6 +150,8 @@ test('Run keeps the message in view as the new task’s first bubble while it lo
   thread.release();
   await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeEnabled();
   await expect(opening).toHaveCount(0);
+  // Its fading copy (`lib/exitGhost.tsx`) holds the message too, for a moment more.
+  await expect(workspace.locator('p', { hasText: message })).toHaveCount(1);
   const after = (await bubble().boundingBox())!;
   expect(Math.abs(after.y - before.y)).toBeLessThan(2);
   expect(Math.abs(after.x - before.x)).toBeLessThan(2);

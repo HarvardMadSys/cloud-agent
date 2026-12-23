@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { answerQueue } from '@/test/jobDetailPage';
 import { deferred } from '@/test/deferred';
+import { trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
@@ -217,10 +218,10 @@ describe('Improve prompt in a conversation', () => {
         created_at: null,
       },
     ];
-    // Compact, the default, folds a finished run's calls.
+    // Compact folds a finished run's calls.
     localStorage.setItem(transcriptPresentationDefaultKey('alice'), 'standard');
     await optimizeDraft({ job, events, userId: 'alice' });
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: pytest -q' }));
+    fireEvent.click(trajectoryLink('Run pytest -q'));
     await screen.findByRole('region', { name: 'Step details' });
     preview()!.focus();
 
