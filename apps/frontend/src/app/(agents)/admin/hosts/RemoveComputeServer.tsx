@@ -190,13 +190,18 @@ export default function RemoveComputeServer({
       {forceOffered && allocation && (
         <ForceRemoval
           name={name}
-          statement={machineless(allocation) ? NO_MACHINE : MACHINE_GONE}
+          statement={removalStatement(allocation)}
           busy={busy}
           onForce={() => void forceRemove(allocation)}
         />
       )}
     </div>
   );
+}
+
+function removalStatement(allocation: ComputeAllocation): typeof MACHINE_GONE {
+  if (!machineless(allocation)) return MACHINE_GONE;
+  return allocation.state === 'absent' ? NEVER_CREATED : MAY_BE_CREATED;
 }
 
 // What the administrator states, and what that may cost.
@@ -208,9 +213,18 @@ const MACHINE_GONE = {
     'Their chats’ queued messages fail. A sandbox with a saved checkpoint continues on another server. Refused while one of this server’s Hosts reported in the last 10 minutes.',
   confirm: 'I confirm this server’s machine is gone.',
 };
-const NO_MACHINE = {
+// The provider confirmed nothing, or its answer to the request was lost.
+const MAY_BE_CREATED = {
   consequence:
-    'No machine is on record for this server. Cloud Agent may still be freeing what its acquisition set aside at the provider, which normally takes seconds. Use this only when that does not finish, for example because the provider no longer answers. Cloud Agent then stops trying and removes the server’s records.',
+    'No machine is on record for this server, but the provider may have created one: its answer to the request can have been lost. Such a machine keeps running, and is billed, until it is deleted at the provider. Cloud Agent does not look for it or delete it. It cancels the server’s waiting operations and removes its records.',
+  warning: 'A machine, a public IP address or a lease may stay at the provider.',
+  details:
+    'Cloud Agent keeps no record of them. Look for a machine created for this server at the provider, and delete it there yourself, with its address and its lease.',
+  confirm: 'I will look for this machine at the provider and delete what I find there.',
+};
+const NEVER_CREATED = {
+  consequence:
+    'No machine was created for this server. Cloud Agent may still be freeing what its acquisition set aside at the provider, which normally takes seconds. Use this only when that does not finish, for example because the provider no longer answers. Cloud Agent then stops trying and removes the server’s records.',
   warning: 'A public IP address or a lease may stay allocated at the provider.',
   details: 'Cloud Agent keeps no record of it. Check the provider, and delete it there yourself.',
   confirm: 'I will check the provider for a public IP address or a lease left there.',

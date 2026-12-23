@@ -144,10 +144,23 @@ describe('force removal', () => {
     expect(screen.queryByRole('region', { name: 'Force removal' })).not.toBeInTheDocument();
   });
 
-  // A replacement whose move was cancelled before it was created stays `unknown`.
-  it.each(['absent', 'unknown'])(
-    'says what may stay at the provider of an %s server that has no machine',
-    async (state) => {
+  // Any state but `absent` leaves open whether the provider made a machine and its answer was lost.
+  it.each([
+    [
+      'never created',
+      'absent',
+      /No machine was created.*A public IP address or a lease may stay allocated/,
+      'I will check the provider for a public IP address or a lease left there.',
+    ],
+    [
+      'without an answer to its creation',
+      'unknown',
+      /may have created one.* keeps running, and is billed.*A machine, a public IP address or a lease may stay/,
+      'I will look for this machine at the provider and delete what I find there.',
+    ],
+  ])(
+    'says what may stay at the provider of a server %s',
+    async (_, state, consequence, confirmation) => {
       const unresolved = new APIError(
         'external_operation_unresolved',
         'The external operation is unresolved; reconcile its result before continuing.',
@@ -157,13 +170,11 @@ describe('force removal', () => {
       await removeRefused(unresolved);
 
       const region = screen.getByRole('region', { name: 'Force removal' });
-      expect(region).toHaveTextContent(
-        'A public IP address or a lease may stay allocated at the provider.',
-      );
-      // It never had a machine, so nothing on one can be lost.
+      expect(region).toHaveTextContent(consequence);
+      // It has no Host, so nothing on a machine can be lost.
       expect(region).not.toHaveTextContent('Sandboxes');
       vi.mocked(api.removeComputeServer).mockResolvedValueOnce({ removed: true });
-      forceRemoval('I will check the provider for a public IP address or a lease left there.');
+      forceRemoval(confirmation);
 
       await vi.waitFor(() => expect(callbacks.onRemoved).toHaveBeenCalledOnce());
       expect(api.removeComputeServer).toHaveBeenLastCalledWith('resource-a', 3, { force: true });
