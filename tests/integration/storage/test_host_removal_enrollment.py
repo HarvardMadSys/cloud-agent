@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 import pytest
+from tests.support.db import settle_task, waiting_on
 from tests.support.host_pool import claim_job as _claim, create_job as _create_job
 
 from cloud_agent.domain.host_pool import (
@@ -17,6 +19,8 @@ from cloud_agent.domain.host_pool import (
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 
 if TYPE_CHECKING:
+    import asyncpg
+
     from cloud_agent.storage.assembly import Storage
     from cloud_agent.storage.repositories.host_pool import PostgresHostPoolRepository
 
@@ -184,3 +188,45 @@ async def test_a_token_spent_just_before_a_removal_cannot_undo_it(
 
     assert refused.value.code is ConflictCode.ENROLLMENT_TOKEN_REMOVED
     assert await hosts.get_host(host=_HOST) == before
+
+
+async def test_a_registration_cannot_overtake_a_removal_that_is_completing(
+    host_pool_db: asyncpg.Pool, host_pool_store: Storage, hosts: PostgresHostPoolRepository
+):
+    """The removal completes while a registration waits: the registration is refused."""
+    await _enrol(hosts)
+    claim = await _start_turn(host_pool_store)
+    assert await hosts.remove_host(host=_HOST) == "draining"
+    spent = await _issue(hosts, "while-waiting")
+    assert await hosts.consume_enroll_token(token_hash=spent, host=_HOST)
+    await _end_turn(host_pool_store, claim)
+
+    finishing = registering = None
+    try:
+        async with host_pool_db.acquire() as blocker, blocker.transaction():
+            # Holding the token stops the removal where it deletes the name's
+            # tokens, after it has disabled the host.
+            await blocker.execute(
+                "SELECT 1 FROM agent_host_enroll_tokens WHERE token_hash = $1 FOR UPDATE", spent
+            )
+            finishing = asyncio.create_task(hosts.finish_host_removals())
+            removal = await waiting_on(host_pool_db, blocker.get_server_pid())
+            registering = asyncio.create_task(
+                hosts.register_host(
+                    host=_HOST,
+                    credential_hash=hash_secret("cred-after-removal"),
+                    enrollment_token_hash=spent,
+                )
+            )
+            await waiting_on(host_pool_db, removal)
+        assert await finishing == [_HOST]
+        with pytest.raises(StorageConflict) as refused:
+            await registering
+    finally:
+        await settle_task(finishing)
+        await settle_task(registering)
+
+    assert refused.value.code is ConflictCode.ENROLLMENT_TOKEN_REMOVED
+    removed = await hosts.get_host(host=_HOST)
+    assert removed is not None
+    assert removed["status"] == HOST_DISABLED and removed["enrolled"] is False

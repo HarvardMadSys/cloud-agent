@@ -317,6 +317,9 @@ class HostAdminMixin(HostPoolBase, HostPoolRepository):
             for candidate in candidates:
                 host = candidate["host"]
                 async with conn.transaction():
+                    # Before any row: a registration that already checked its token finishes
+                    # first, and a later one finds it deleted.
+                    await lock_compute_entry(conn, exclusive=True)
                     await conn.execute(
                         "SELECT id FROM agent_attempts WHERE host_id = $1 AND status = 'running' "
                         "ORDER BY id FOR UPDATE",
