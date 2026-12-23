@@ -10,10 +10,7 @@ from __future__ import annotations
 
 import ast
 import re
-import unicodedata
 from pathlib import Path
-
-import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _PACKAGE_ROOTS = (
@@ -82,54 +79,6 @@ def _names_and_executable_strings(tree: ast.AST) -> tuple[set[str], list[str]]:
     return names, [text for text in strings if text not in docstrings]
 
 
-#: An escape that can put a character into a string that its source does not
-#: spell there: by its code or name, or a line break the string leaves out.
-_ESCAPE = re.compile(r"\\[xuUN0-7\r\n]")
-
-
-def _may_name(text: str, secret: str) -> bool:
-    """Whether a name or string in the Python source ``text`` could hold ``secret``.
-
-    Parsing every file takes seconds, and nearly none can. One that can either
-    spells the secret whole, once its characters are normalized as Python does
-    an identifier's; or escapes a character; or joins it from literals side by
-    side. The first of those ends in a beginning of the secret and a quote, and
-    the last starts with a quote and the rest of it.
-    """
-    if secret in text or _ESCAPE.search(text):
-        return True
-    if not text.isascii() and secret in unicodedata.normalize("NFKC", text):
-        return True
-    cuts = range(1, len(secret))
-    return any(secret[:cut] + quote in text for cut in cuts for quote in "\"'") and any(
-        quote + secret[cut:] in text for cut in cuts for quote in "\"'"
-    )
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "API_KEY_SECRET",
-        "settings.API_KEY_SECRET",
-        "x = 'the API_KEY_SECRET here'",
-        "x = 'the API_KEY' '_SECRET here'",
-        'x = (\'API_\' # one\n"KEY" """_SEC""" r\'RET\')',
-        "x = 'A' 'P' 'I_KEY_SECRE' 'T'",
-        "x = f'{y}API_KEY_' f'SECRET{y}'",
-        "x = 'API_KEY\\x5fSECRET'",
-        "x = 'API_KEY\\137SECRET'",
-        "x = 'API_KEY\\N{LOW LINE}SECRET'",
-        "x = 'API_KEY_\\\nSECRET'",
-        "x.\uff21PI_KEY_SECRET",
-    ],
-)
-def test_no_way_to_write_a_secret_escapes_the_check(source: str) -> None:
-    secret = _GATEWAY_SECRETS[0]
-    names, literals = _names_and_executable_strings(ast.parse(source))
-    assert secret in names or any(secret in text for text in literals)
-    assert _may_name(source, secret)
-
-
 def test_no_source_file_reads_a_gateway_signing_secret() -> None:
     """AGENTS.md rule 4, enforced rather than asserted in prose.
 
@@ -141,13 +90,10 @@ def test_no_source_file_reads_a_gateway_signing_secret() -> None:
         for path in root.rglob("*.py"):
             if path.name == Path(__file__).name:
                 continue
-            text = path.read_text(encoding="utf-8")
-            possible = [secret for secret in _GATEWAY_SECRETS if _may_name(text, secret)]
-            if not possible:
-                continue
-            names, literals = _names_and_executable_strings(ast.parse(text))
-            for secret in possible:
-                if secret in names or any(secret in literal for literal in literals):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            names, literals = _names_and_executable_strings(tree)
+            for secret in _GATEWAY_SECRETS:
+                if secret in names or any(secret in text for text in literals):
                     offenders.append(f"{path.relative_to(_REPO_ROOT)} -> {secret}")
     assert not offenders, f"gateway signing secret used in {offenders}"
 
