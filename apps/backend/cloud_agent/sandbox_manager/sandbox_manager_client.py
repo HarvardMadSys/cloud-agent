@@ -33,6 +33,8 @@ SHARED_SESSION_FORK_TIMEOUT_S = 180.0
 SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S = 960.0
 #: How long a shared-sandbox request that names no timeout waits, such as a registration.
 SHARED_SANDBOX_TIMEOUT_S = 60.0
+#: How long a host has to end a Fork that failed.
+SHARED_FORK_END_TIMEOUT_S = 20.0
 #: How long a request waits for a host to run an environment's scripts.
 ENVIRONMENT_PREPARATION_TIMEOUT_S = 1050.0
 
@@ -130,6 +132,8 @@ class SandboxManagerError(RuntimeError):
     #: Which manager did not answer and why. A log has it in place of the traceback, and an
     #: owner never sees it.
     log_reason: str | None = field(default=None, compare=False, repr=False)
+    #: False when no whole answer arrived: the manager may still work on the request.
+    answered: bool = field(default=True, compare=False, repr=False)
 
     def __str__(self) -> str:
         return self.message
@@ -224,7 +228,7 @@ class SandboxManagerClient:
         if isinstance(exc, httpx.TransportError):
             address = urlsplit(self._base_url).netloc.rpartition("@")[2]
             reason = f"{address} {type(exc).__name__}: {exc}"
-        return SandboxManagerError(503, message, log_reason=reason)
+        return SandboxManagerError(503, message, log_reason=reason, answered=False)
 
     async def _exchange(
         self,
@@ -812,3 +816,20 @@ class SandboxManagerClient:
                 else SHARED_SESSION_FORK_TIMEOUT_S
             ),
         )
+
+    async def end_shared_fork(
+        self, source_thread_id: str, *, operation_id: str, target_thread_id: str
+    ) -> bool:
+        """Have the host end a Fork that failed; False while a request of it still runs there.
+
+        Once it is ended, the host refuses every request of it, one that arrives late too, and
+        keeps no process of its child.
+        """
+        answer = await self._shared_sandbox_request(
+            "POST",
+            source_thread_id,
+            "fork/end",
+            json={"operation_id": operation_id, "target_thread_id": target_thread_id},
+            timeout=SHARED_FORK_END_TIMEOUT_S,
+        )
+        return answer.get("ended") is True

@@ -201,7 +201,7 @@ async def test_a_fork_retried_after_a_lost_host_answer_binds_both_members_again(
             tuple(kwargs[f"{role}_launch"]["credential"] for role in ("source", "target"))
         )
         if len(launches) == 1:
-            raise SandboxManagerError(503, "host response was lost")
+            raise SandboxManagerError(503, "host response was lost", answered=False)
         return {"operation_id": kwargs["operation_id"]}
 
     monkeypatch.setattr(
