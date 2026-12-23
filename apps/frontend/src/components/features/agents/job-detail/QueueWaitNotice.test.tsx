@@ -21,12 +21,16 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function renderNotice(waiting: boolean) {
-  return render(
+function notice(waiting: boolean, jobId = 'ajob_1') {
+  return (
     <LocaleProvider>
-      <QueueWaitNotice jobId="ajob_1" waiting={waiting} />
-    </LocaleProvider>,
+      <QueueWaitNotice jobId={jobId} waiting={waiting} />
+    </LocaleProvider>
   );
+}
+
+function renderNotice(waiting: boolean) {
+  return render(notice(waiting));
 }
 
 it('stays a plain waiting line while turns start', async () => {
@@ -77,6 +81,28 @@ it('says the server has no room for the files of the chat, before the owner limi
   expect(notice).toHaveAttribute('data-stall', 'disk_full');
   expect(notice).toHaveTextContent("no room right now to save this chat's files");
   expect(notice).toHaveTextContent('starts once they are saved');
+});
+
+it('keeps the reason of a turn that a server took and handed back, and not for another', async () => {
+  vi.mocked(getQueueStatus).mockResolvedValueOnce({
+    stalled: null,
+    at_running_turn_cap: false,
+    waits_for_disk_space: true,
+  });
+  const { rerender } = renderNotice(true);
+  await screen.findByRole('status');
+  // The next reads have not answered yet.
+  vi.mocked(getQueueStatus).mockReturnValue(new Promise(() => undefined));
+
+  rerender(notice(false));
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  rerender(notice(true));
+  expect(screen.getByRole('status')).toHaveAttribute('data-stall', 'disk_full');
+  expect(getQueueStatus).toHaveBeenCalledTimes(2);
+
+  rerender(notice(true, 'ajob_2'));
+  expect(screen.getByText('Waiting to start')).toBeInTheDocument();
+  expect(getQueueStatus).toHaveBeenLastCalledWith('ajob_2', expect.any(AbortSignal));
 });
 
 it('says in Chinese that the server has no room', async () => {

@@ -34,6 +34,12 @@ logger = logging.getLogger(__name__)
 #: How long a read about the owner's own turns may take before the answer goes without it.
 OWNER_READ_TIMEOUT_S = 5
 
+#: How long a hand-back for want of disk space says why the turn waits. A turn that a host still
+#: takes is handed back again sooner, within 135 s at the longest: it may be claimed after 30 s, a
+#: host asks for work every 5 s, the turn's process has 60 s to start, and its request for the
+#: sandbox waits at a conflict for 30 and 10 s. Past that nobody has tried it, for another reason.
+DISK_FULL_REASON_MAX_AGE_S = 150
+
 OwnerQueueStall = Literal["execution_unconfigured", "queued_without_host", "queue_not_starting"]
 
 
@@ -63,7 +69,9 @@ class OwnerQueueStatus(BaseModel):
         description=(
             "Whether the turn named by `job_id` waits because its server has no "
             "room to save the chat's files from its last run, which happens "
-            "before the chat runs again. Always false while `stalled` is set."
+            f"before the chat runs again. It says what the server found in the "
+            f"last {DISK_FULL_REASON_MAX_AGE_S} seconds, also while it tries "
+            "the turn again. Always false while `stalled` is set."
         )
     )
 
@@ -140,12 +148,14 @@ async def _at_running_turn_cap(
 async def _waits_for_disk_space(
     store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
 ) -> bool:
-    """Whether a host last handed this turn back for want of disk space; a failed read is no."""
+    """Whether a host has just handed this turn back for want of disk space; a failed read is no."""
     if store is None or waiting_job_id is None:
         return False
     reason = await _owner_read(
         "owner_release_reason_read_failed",
-        store.conversation_queries.last_release_reason(job_id=waiting_job_id, user_id=user_id),
+        store.conversation_queries.last_release_reason(
+            job_id=waiting_job_id, user_id=user_id, max_age_s=DISK_FULL_REASON_MAX_AGE_S
+        ),
     )
     return reason == DISK_FULL_RELEASE_REASON
 

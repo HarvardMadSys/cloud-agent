@@ -176,24 +176,30 @@ class PostgresConversationQueries(ConversationQueries):
             )
 
     @override
-    async def last_release_reason(self, *, job_id: str, user_id: str) -> str | None:
+    async def last_release_reason(
+        self, *, job_id: str, user_id: str, max_age_s: float
+    ) -> str | None:
         async with self._pool.acquire() as conn:
             return cast(
                 "str | None",
                 await conn.fetchval(
                     """
                     SELECT e.payload ->> 'reason'
-                    FROM agent_job_events e
-                    WHERE e.event_type = $3 AND e.attempt_id = (
-                        SELECT a.id FROM agent_attempts a
+                    FROM (
+                        SELECT a.id, a.finished_at FROM agent_attempts a
                         JOIN agent_jobs j ON j.id = a.job_id
-                        WHERE j.id = $1 AND j.user_id = $2 AND j.state = 'queued'
+                        WHERE j.id = $1 AND j.user_id = $2 AND j.state IN ('queued', 'running')
+                          AND a.finished_at IS NOT NULL
                         ORDER BY a.attempt_no DESC LIMIT 1
-                    )
+                    ) ended
+                    JOIN agent_job_events e ON e.attempt_id = ended.id
+                    WHERE e.event_type = $3
+                      AND ended.finished_at > NOW() - make_interval(secs => $4)
                     """,
                     job_id,
                     user_id,
                     EVENT_ATTEMPT_ABORTED,
+                    max_age_s,
                 ),
             )
 

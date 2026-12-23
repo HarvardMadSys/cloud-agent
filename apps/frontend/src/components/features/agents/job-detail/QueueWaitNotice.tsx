@@ -16,18 +16,18 @@ const NOTHING_KNOWN: OwnerQueueStatus = {
 
 /**
  * Why turn `jobId` is not starting, asked while `waiting`. A failed read keeps the last answer
- * rather than claiming an outage.
+ * rather than claiming an outage. When a server took the turn and hands it back, the last answer
+ * shows until the next one, which is asked for at once.
  */
 function useQueueStatus(jobId: string, waiting: boolean): OwnerQueueStatus {
-  const [status, setStatus] = useState(NOTHING_KNOWN);
+  const [last, setLast] = useState({ jobId, status: NOTHING_KNOWN });
   useEffect(() => {
-    setStatus(NOTHING_KNOWN);
     if (!waiting) return;
     const controller = new AbortController();
     const read = () => {
       getQueueStatus(jobId, controller.signal)
         .then((next) => {
-          if (!controller.signal.aborted) setStatus(next);
+          if (!controller.signal.aborted) setLast({ jobId, status: next });
         })
         .catch(() => undefined);
     };
@@ -38,7 +38,7 @@ function useQueueStatus(jobId: string, waiting: boolean): OwnerQueueStatus {
       clearInterval(timer);
     };
   }, [jobId, waiting]);
-  return status;
+  return last.jobId === jobId ? last.status : NOTHING_KNOWN;
 }
 
 const STALL_TEXT = {

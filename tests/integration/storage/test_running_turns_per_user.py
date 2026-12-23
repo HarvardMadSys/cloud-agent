@@ -109,24 +109,62 @@ async def test_a_claim_handed_back_frees_the_owners_place(job_pool, job_store):
     assert again is not None and again["id"] == first["id"]
 
 
-async def test_a_queued_turn_says_why_its_last_attempt_was_handed_back(job_pool, job_store):
+async def test_a_turn_says_why_it_was_just_handed_back(job_pool, job_store):
     turn = await _create_job(job_store)
     reads = job_store.conversation_queries
 
     async def reason(owner: str = "user-1") -> str | None:
-        return await reads.last_release_reason(job_id=turn["id"], user_id=owner)
+        return await reads.last_release_reason(job_id=turn["id"], user_id=owner, max_age_s=60)
 
-    assert await reason() is None
+    before = None
     for given in ("sandbox_disk_full", "sandbox_busy"):
         claim = await _claim(job_store, cap=0)
         assert claim is not None
-        # A host has it again, so it is not waiting.
-        assert await reason() is None
+        # A host tries it again, and has not said what it found.
+        assert await reason() == before
         assert await job_store.attempt_commands.release_claim(
             job_id=claim["id"], attempt_id=claim["attempt_id"], reason=given
         )
         assert await reason() == given
         assert await reason("user-2") is None
+        before = given
+
+    await job_pool.execute("UPDATE agent_jobs SET state = 'cancelled' WHERE id = $1", turn["id"])
+    assert await reason() is None
+
+
+async def test_a_turn_that_is_no_longer_offered_forgets_why_it_was_handed_back(job_pool, job_store):
+    """The disk has room again, and the owner's other turn keeps this one waiting."""
+    turn = await _create_job(job_store)
+    claim = await _claim(job_store, cap=1)
+    assert claim is not None and claim["id"] == turn["id"]
+    assert await job_store.attempt_commands.release_claim(
+        job_id=turn["id"],
+        attempt_id=claim["attempt_id"],
+        reason="sandbox_disk_full",
+        retry_after_seconds=30,
+    )
+    other = await _create_job(job_store)
+    running = await _claim(job_store, cap=1)
+    assert running is not None and running["id"] == other["id"]
+
+    async def waits_for() -> tuple[str | None, bool]:
+        reads = job_store.conversation_queries
+        return (
+            await reads.last_release_reason(job_id=turn["id"], user_id="user-1", max_age_s=60),
+            await reads.at_running_turn_cap(
+                user_id="user-1", default_cap=1, except_job_id=turn["id"]
+            ),
+        )
+
+    for age_s, expected in ((55, "sandbox_disk_full"), (65, None)):
+        await job_pool.execute(
+            "UPDATE agent_attempts SET finished_at = NOW() - make_interval(secs => $2) "
+            "WHERE id = $1",
+            claim["attempt_id"],
+            age_s,
+        )
+        assert await waits_for() == (expected, True)
 
 
 async def test_a_turn_asked_to_stop_counts_until_it_ends(job_pool, job_store):

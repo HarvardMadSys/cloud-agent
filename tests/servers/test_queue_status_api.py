@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -10,10 +11,14 @@ import pytest
 from fastapi import FastAPI
 from tests.support.owners import SESSIONS, use_session_secret
 
-from cloud_agent.api import queue_status
+from cloud_agent.api import queue_status, worker
 from cloud_agent.api.deps import get_owner_directory, get_storage, verify_admin_access
 from cloud_agent.deployment import operational_health as health
 from cloud_agent.tokens import ENV_SIGNING_SECRET
+from cloud_agent_host.service.host_runtime import HANDOVER_TIMEOUT_S
+from cloud_agent_host.service.host_service import run_forever
+from cloud_agent_host.session_lifecycle import CONFLICT_WAIT_S
+from cloud_agent_host.turn.acquire_retry import ACQUIRE_RETRY_BUDGET_S
 
 OWNER_PATH = "/v1/agent/queue-status"
 ADMIN_PATH = "/admin/agent/queue-status"
@@ -233,7 +238,9 @@ async def test_the_turn_asked_about_is_left_out_of_the_callers_own_count(app):
 
 async def test_a_turn_handed_back_for_disk_space_says_so_and_another_turn_does_not(app):
     reasons = {("ajob_1", "owner-1"): "sandbox_disk_full", ("ajob_2", "owner-1"): "sandbox_busy"}
-    app.state.release_reason.side_effect = lambda *, job_id, user_id: reasons.get((job_id, user_id))
+    app.state.release_reason.side_effect = lambda *, job_id, user_id, max_age_s: reasons.get(
+        (job_id, user_id)
+    )
 
     async def waits(job_id: str, owner: str) -> bool:
         answer = await _get(app, f"{OWNER_PATH}?job_id={job_id}", owner=owner)
@@ -242,6 +249,33 @@ async def test_a_turn_handed_back_for_disk_space_says_so_and_another_turn_does_n
     assert await waits("ajob_1", "owner-1") is True
     assert await waits("ajob_2", "owner-1") is False
     assert await waits("ajob_1", "owner-2") is False
+
+
+@pytest.mark.parametrize(("age_s", "waits"), [(140, True), (160, False)])
+async def test_a_turn_handed_back_long_ago_waits_for_the_cap_alone(app, age_s, waits):
+    app.state.saved["turns.max_running_per_user"] = 1
+    app.state.at_cap.return_value = True
+    app.state.release_reason.side_effect = lambda *, job_id, user_id, max_age_s: (
+        "sandbox_disk_full" if age_s <= max_age_s else None
+    )
+    assert (await _get(app, f"{OWNER_PATH}?job_id=ajob_1")).json() == {
+        "stalled": None,
+        "at_running_turn_cap": True,
+        "waits_for_disk_space": waits,
+    }
+
+
+def test_the_reason_lasts_until_a_host_that_takes_the_turn_hands_it_back_again():
+    asks_every_s = inspect.signature(run_forever).parameters["tick_s"].default
+    longest = (
+        worker.RELEASE_RETRY_DELAY_S
+        + asks_every_s
+        + HANDOVER_TIMEOUT_S
+        + CONFLICT_WAIT_S
+        + ACQUIRE_RETRY_BUDGET_S
+    )
+    assert longest == 135
+    assert longest < queue_status.DISK_FULL_REASON_MAX_AGE_S < longest + 30
 
 
 async def test_the_disk_is_not_asked_about_without_a_turn(app):

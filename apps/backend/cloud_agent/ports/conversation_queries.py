@@ -86,11 +86,13 @@ class ConversationQueries(Protocol):
         """
         ...
 
-    async def last_release_reason(self, *, job_id: str, user_id: str) -> str | None:
-        """Why the last attempt at this owner's queued turn was handed back.
+    async def last_release_reason(
+        self, *, job_id: str, user_id: str, max_age_s: float
+    ) -> str | None:
+        """Why this owner's turn was handed back, if that was at most ``max_age_s`` ago.
 
-        ``None`` for a turn no host has handed back, one that is not queued, and one that is
-        not this owner's.
+        This is about the last attempt that ended, also while a host tries the turn again.
+        ``None`` if it was not handed back, for a turn that has ended, and for another owner's.
         """
         ...
 

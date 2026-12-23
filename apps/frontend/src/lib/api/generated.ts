@@ -3497,7 +3497,7 @@ export interface ApiSchemas {
     at_running_turn_cap: boolean;
     /** Null when turns are starting. Otherwise why none can: `execution_unconfigured` (the deployment cannot hand turns to any server until an administrator finishes its setup), `queued_without_host` (no server that may run a waiting turn is online) or `queue_not_starting` (turns wait and none runs). */
     stalled: 'execution_unconfigured' | 'queued_without_host' | 'queue_not_starting' | null;
-    /** Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. Always false while `stalled` is set. */
+    /** Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set. */
     waits_for_disk_space: boolean;
   };
   /** One UTC day of the window; the last one ends now. */
