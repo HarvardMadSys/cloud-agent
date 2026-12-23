@@ -90,7 +90,7 @@ async def test_a_delete_receipt_survives_a_crash_and_its_retry_never_deletes_aga
     monkeypatch.setattr(r.repo, "observe_allocation", crash_once_after_delete)
     retire = await queue(r, "retire", allocation_id)
     interrupted = await run_next(r)
-    assert (interrupted["id"], interrupted["state"]) == (retire["id"], "unknown"), interrupted
+    assert (interrupted["id"], interrupted["state"]) == (retire["id"], "waiting"), interrupted
     receipt = interrupted["result"]["release_evidence"]
     assert receipt == {
         "source": "delete_acknowledged",
@@ -102,7 +102,10 @@ async def test_a_delete_receipt_survives_a_crash_and_its_retry_never_deletes_aga
     assert (await r.repo.get_allocation(allocation_id))["observed_state"] == "ready"
     reads = r.provider.inspect.await_count
 
-    await r.repo.retry_operation(retire["id"])
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE id=$1", retire["id"]
+        )
     retried = await run_next(r)
 
     assert (retried["id"], retried["state"]) == (retire["id"], "succeeded"), retried

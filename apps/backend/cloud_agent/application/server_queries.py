@@ -43,7 +43,7 @@ def _failed_read_reason(
         if age is not None and age.total_seconds() <= patience:
             return None
     ssh = row["provider_id"] == "existing_ssh"
-    if not observation_error_blocks(error):
+    if not observation_error_blocks(error) and error != "internal_error":
         message = f"{'This server' if ssh else provider} is not answering. Cloud Agent keeps " + (
             "retrying, and new sandboxes wait until it answers."
             if serving

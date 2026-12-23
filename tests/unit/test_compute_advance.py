@@ -13,6 +13,7 @@ from cloud_agent.ports.external.compute_provider import (
     ProviderError,
     ProviderReceipt,
 )
+from cloud_agent.workers.compute_resources import ComputeResourceWorker
 
 
 def _advancing(h) -> AsyncMock:
@@ -94,7 +95,7 @@ async def test_a_registering_node_mints_its_token_only_when_the_provider_asks(mo
     h.provider.inspect.return_value = pending
     minted: list[str] = []
 
-    async def boots_a_server(_ref, *, registration, unconfirmed_since):
+    async def boots_a_server(_ref, *, registration, unconfirmed_since, before_create):
         assert unconfirmed_since is None
         minted.append((await registration()).token.get_secret_value())
         return True
@@ -110,27 +111,64 @@ async def test_a_registering_node_mints_its_token_only_when_the_provider_asks(mo
     assert minted[-1] not in str(h.allocation) + str(h.operation)
 
 
-@pytest.mark.asyncio
-async def test_an_unanswered_step_is_remembered_so_the_next_poll_does_not_repeat_it(
-    monkeypatch,
-):
-    h = harness(monkeypatch)
-    advance = _advancing(h)
+def _creates(h, outcome: Exception | None) -> list[str | None]:
+    """The provider sends a create, which ends in ``outcome``; what was saved when it was sent."""
+    saved: list[str | None] = []
+
+    async def advance(_ref, *, registration, unconfirmed_since, before_create):
+        if unconfirmed_since is not None:
+            return False
+        await before_create()
+        written = h.repository.checkpoint_operation.await_args.kwargs["result"]
+        saved.append(written["advance_unconfirmed_at"])
+        if outcome is not None:
+            raise outcome
+        return True
+
     pending = observed(state="pending")
     h.provider.acquire.return_value = ProviderReceipt(
         outcome="pending", resource=REF, observation=pending
     )
     h.provider.inspect.return_value = pending
-    advance.side_effect = ProviderError("result_unknown", "Chameleon request outcome is unknown")
+    _advancing(h).side_effect = advance
+    return saved
 
-    await h.reconciler.execute(h.operation)
 
-    recorded = h.operation["result"]["advance_unconfirmed_at"]
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        None,
+        ProviderError("result_unknown", "Chameleon request outcome is unknown"),
+        RuntimeError("an error nobody expected"),
+    ],
+    ids=["answered", "unanswered", "unexpected-error"],
+)
+async def test_a_create_is_recorded_before_it_is_sent_and_never_repeated_blindly(
+    monkeypatch, outcome
+):
+    h = harness(monkeypatch)
+    saved = _creates(h, outcome)
+    worker = ComputeResourceWorker(h.reconciler, autoscaler=AsyncMock())
+
+    await worker.execute_claimed(h.operation)
     assert h.operation["state"] == "waiting"
-    advance.side_effect = None
-    advance.reset_mock()
+    assert h.operation["result"]["advance_unconfirmed_at"] == saved[0]
+    await worker.execute_claimed(h.operation)
+
+    since = h.provider.advance.await_args.kwargs["unconfirmed_since"]
+    assert since is not None and since.isoformat() == saved[0]
+    assert len(saved) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refused_create_may_be_sent_again(monkeypatch):
+    h = harness(monkeypatch)
+    saved = _creates(h, ProviderError("rate_limited", "Request limit reached", retryable=True))
 
     await h.reconciler.execute(h.operation)
+    dropped = h.repository.checkpoint_operation.await_args.kwargs["drop"]
+    assert dropped == ("advance_unconfirmed_at",)
+    await h.reconciler.execute(h.operation)
 
-    since = advance.await_args.kwargs["unconfirmed_since"]
-    assert since is not None and since.isoformat() == recorded
+    assert len(saved) == 2
