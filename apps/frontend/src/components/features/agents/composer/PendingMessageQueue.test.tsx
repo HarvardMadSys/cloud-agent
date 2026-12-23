@@ -24,6 +24,7 @@ import {
 } from '@/lib/api/pendingMessages';
 import { readAnswered } from '@/lib/api/serverReach';
 import { APIError } from '@/lib/utils/errors';
+import { deferred } from '@/test/deferred';
 
 import {
   PUSH_BATCH_MS,
@@ -625,6 +626,27 @@ describe('usePendingMessages', () => {
     await act(async () => {});
     expect(getThreadQueue).toHaveBeenCalledTimes(reads);
     expect(queue.refreshError).toBeNull();
+  });
+
+  it('does not stack its timer’s reads behind a slow one, but reads at once for news', async () => {
+    vi.useFakeTimers();
+    try {
+      renderHook(() => usePendingMessages({ threadId: 'athr_1', active: true }));
+      await act(async () => {});
+      const slow = deferred<ThreadQueueApi>();
+      vi.mocked(getThreadQueue).mockReset().mockReturnValue(slow.promise);
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(getThreadQueue).toHaveBeenCalledTimes(1);
+
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      expect(getThreadQueue).toHaveBeenCalledTimes(2);
+
+      await act(async () => slow.resolve(structuredClone(server)));
+      await act(async () => vi.advanceTimersByTimeAsync(2_000));
+      expect(getThreadQueue).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not poll a hidden tab and reads immediately when visible again', async () => {
