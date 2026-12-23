@@ -321,22 +321,54 @@ async def create_job_as(
     app_credentials: Any | None,
     client_request_id: str | None = None,
 ) -> JobRow:
-    """Create one job for ``user``, once every admission check passes."""
-    # A resend is answered before the checks below, whose answers can change between two
-    # sends of one submission: a lost response must not become a 4xx.
-    fingerprint = None
-    if client_request_id is not None:
-        sent = body.model_dump(mode="json")
-        if "environment_id" in body.model_fields_set:
-            sent["environment_id_provided"] = True
-        fingerprint = request_fingerprint("create", sent)
-        replayed = await job_store.conversation_commands.replayed_submission(
-            user_id=user["user_id"],
+    """Create one job for ``user``, once every admission check passes.
+
+    A resend under the same ``client_request_id`` is answered with the job the first send made,
+    whatever the checks would say of it now: a lost response must not become a 4xx.
+    """
+    if client_request_id is None:
+        return await _admit_and_create_job(
+            body, user, job_store=job_store, app_credentials=app_credentials
+        )
+    sent = body.model_dump(mode="json")
+    if "environment_id" in body.model_fields_set:
+        sent["environment_id_provided"] = True
+    fingerprint = request_fingerprint("create", sent)
+
+    async def made_before() -> JobRow | None:
+        return await job_store.conversation_commands.replayed_submission(
+            user_id=user["user_id"], client_request_id=client_request_id, fingerprint=fingerprint
+        )
+
+    replayed = await made_before()
+    if replayed is not None:
+        return replayed
+    try:
+        return await _admit_and_create_job(
+            body,
+            user,
+            job_store=job_store,
+            app_credentials=app_credentials,
             client_request_id=client_request_id,
             fingerprint=fingerprint,
         )
-        if replayed is not None:
-            return replayed
+    except Refused:
+        # The first send may have made its job since that look, and the job has the uploads.
+        replayed = await made_before()
+        if replayed is None:
+            raise
+        return replayed
+
+
+async def _admit_and_create_job(
+    body: AgentJobCreate,
+    user: dict[str, Any],
+    *,
+    job_store: _JobCreationStorage,
+    app_credentials: Any | None,
+    client_request_id: str | None = None,
+    fingerprint: str | None = None,
+) -> JobRow:
     require_registered_runtime(body.runtime)
     try:
         plugins = validate_sandbox_plugins(body.runtime, body.plugins or [])
