@@ -46,7 +46,6 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.profile.loading': '正在加载个人资料…',
   'settings.profile.reading': '正在读取图片…',
   'settings.profile.signIn': '登录后管理你的个人资料。',
-  'settings.profile.retry': '重试',
   'settings.profile.reload': '重新加载资料',
   'settings.profile.error.load': '无法加载个人资料，请重试。',
   'settings.profile.error.save': '保存失败，已保留你的修改，请重试。',

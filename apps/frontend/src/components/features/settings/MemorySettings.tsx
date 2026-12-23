@@ -1,7 +1,8 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { ProjectMemorySettings } from './ProjectMemorySettings';
 import { UserMemorySettings } from './UserMemorySettings';
 
@@ -15,51 +16,17 @@ type Tab = (typeof TABS)[number]['id'];
 export function MemorySettings() {
   const { t } = useLocale();
   const [selected, setSelected] = useState<Tab>('user');
-  const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
 
   return (
     <section aria-label={t('settings.memory.title')} className="mt-6">
-      <div
-        role="tablist"
-        aria-label={t('settings.memory.tabs')}
-        className="inline-flex rounded-[10px] bg-surface-hover p-0.5"
-      >
-        {TABS.map(({ id, label }, index) => (
-          <button
-            key={id}
-            ref={(element) => {
-              tabButtons.current[index] = element;
-            }}
-            type="button"
-            role="tab"
-            id={`settings-memory-tab-${id}`}
-            aria-controls={`settings-memory-panel-${id}`}
-            aria-selected={selected === id}
-            tabIndex={selected === id ? 0 : -1}
-            onClick={() => setSelected(id)}
-            onKeyDown={(event) => {
-              const nextTabs: Partial<Record<string, number>> = {
-                ArrowRight: (index + 1) % TABS.length,
-                ArrowLeft: (index - 1 + TABS.length) % TABS.length,
-                Home: 0,
-                End: TABS.length - 1,
-              };
-              const nextIndex = nextTabs[event.key];
-              if (nextIndex === undefined) return;
-              event.preventDefault();
-              setSelected(TABS[nextIndex].id);
-              tabButtons.current[nextIndex]?.focus();
-            }}
-            className={`ui-focus-ring ui-press min-h-8 rounded-lg px-3 text-[13px] font-medium motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11 ${
-              selected === id
-                ? 'bg-surface text-foreground shadow-xs'
-                : 'text-secondary hover:text-foreground'
-            }`}
-          >
-            {t(label)}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        kind="tab"
+        idPrefix="settings-memory"
+        label={t('settings.memory.tabs')}
+        items={TABS.map(({ id, label }) => ({ value: id, label: t(label) }))}
+        value={selected}
+        onChange={setSelected}
+      />
       {TABS.map(({ id }) => (
         <div
           key={id}

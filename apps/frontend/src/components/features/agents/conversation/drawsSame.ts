@@ -1,5 +1,5 @@
 import { isValidElement, type ReactNode } from 'react';
-import { isRecord } from '../trajectory/payload';
+import { isRecord } from '@/lib/record';
 
 function sameRecord(left: unknown, right: unknown): boolean {
   if (left === right) return true;

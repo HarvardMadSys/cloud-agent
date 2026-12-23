@@ -14,6 +14,7 @@ import {
 import { refusedModels, type ModelStatus } from '@/lib/api/modelConnections';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { useMountedRef } from '@/lib/useMountedRef';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import {
   initialFields,
@@ -254,9 +255,9 @@ export function ProvidedConnectionForm({
         ) : null}
       </div>
       {error ? (
-        <p role="alert" className="text-sm text-status-error">
+        <ErrorText role="alert" className="text-sm">
           {error}
-        </p>
+        </ErrorText>
       ) : null}
       {results.length ? (
         <ModelStatusList statuses={results} notUsable={t('adminModels.form.notVerified')} />

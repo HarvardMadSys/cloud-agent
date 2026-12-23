@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import { SECTION_HEADING, Status } from '../console';
 import { useReportPending } from '../SettingsSection';
@@ -606,22 +607,22 @@ export function ApplicationSettingGroup({
                 )}
                 <FieldWarning id={id} warning={warning} />
                 {error && (
-                  <p
+                  <ErrorText
                     id={`${id}-error`}
                     role="alert"
-                    className="mt-2 whitespace-pre-line text-sm text-status-error"
+                    className="mt-2 whitespace-pre-line text-sm"
                   >
                     {error}
-                  </p>
+                  </ErrorText>
                 )}
               </div>
             </div>
           );
         })}
         {groupRefusals.map(({ key, message }) => (
-          <p key={key} role="alert" className="break-words py-3 text-sm text-status-error">
+          <ErrorText key={key} role="alert" className="break-words py-3 text-sm">
             {message}
-          </p>
+          </ErrorText>
         ))}
         {editing && (
           <ReviewFooter

@@ -13,8 +13,9 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import ComputeConnectionForm from './ComputeConnectionForm';
 import { credentialLabel } from './ComputeCredentials';
-import { buttonClass, ErrorNotice, PanelSection, Reasons } from './compute-ui';
+import { buttonClass, PanelSection, Reasons } from './compute-ui';
 import SshKeyName from './SshKeyName';
+import { Notice } from '../console';
 
 /** Providers whose provisioned nodes register their SSH host key at first boot. */
 const REGISTERING_PROVIDERS = new Set(['cloudlab', 'chameleon']);
@@ -182,7 +183,9 @@ export default function ServerAccess({
           {notice}
         </p>
       )}
-      <ErrorNotice error={error} />
+      <Notice error className="my-3">
+        {error}
+      </Notice>
     </PanelSection>
   );
 }

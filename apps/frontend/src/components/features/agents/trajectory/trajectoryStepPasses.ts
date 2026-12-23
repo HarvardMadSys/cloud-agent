@@ -1,7 +1,8 @@
 // The passes of a read whole, in the order `buildTrajectoryStepsWhole` runs them; each relies on
 // the ones before it.
 
-import { asRecord, asText } from './payload';
+import { asText } from './payload';
+import { asRecord } from '@/lib/record';
 import type { StoredEvent, TrajectoryStep, TurnContext } from './trajectorySteps';
 import { stepName } from './trajectoryStepText';
 import {

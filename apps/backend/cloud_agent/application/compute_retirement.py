@@ -26,6 +26,7 @@ class ComputeRetirement:
 
     def __init__(self, reconciler: ComputeReconciler) -> None:
         self.reconciler = reconciler
+        self.steps = reconciler.steps
         self.commands = reconciler.commands
         self.repository = reconciler.repository
         self.bootstrap = reconciler.bootstrap
@@ -35,7 +36,7 @@ class ComputeRetirement:
     ) -> None:
         """Commit local fencing after the provider is already terminal."""
         await self.repository.commit_release(
-            allocation_id=allocation["id"], **self.reconciler._fence(operation)
+            allocation_id=allocation["id"], **self.steps.fence(operation)
         )
         await self.reconciler.release.released(operation, evidence)
 
@@ -52,10 +53,10 @@ class ComputeRetirement:
                 return
             self.commands._require_managed(allocation, "release")
             await self.repository.begin_retirement(
-                allocation_id=allocation["id"], **self.reconciler._fence(operation)
+                allocation_id=allocation["id"], **self.steps.fence(operation)
             )
-            allocation = await self.reconciler._allocation(allocation["id"])
-            await self.reconciler._checkpoint(
+            allocation = await self.steps.allocation(allocation["id"])
+            await self.steps.checkpoint(
                 operation, "checking_retention", {"external_pending": False}
             )
             if allocation.get("external_id"):
@@ -65,7 +66,7 @@ class ComputeRetirement:
                         operation, allocation, release_evidence(operation, observation)
                     )
                     return
-                allocation = await self.reconciler._allocation(allocation["id"])
+                allocation = await self.steps.allocation(allocation["id"])
             impact = await self.repository.retirement_impact(allocation["id"])
             meaningful = [
                 {"code": code, "message": code.replace("_", " ")}
@@ -73,7 +74,7 @@ class ComputeRetirement:
                 if code not in {"inventory_unverified", "host_observation_stale"}
             ]
             if meaningful:
-                await self.reconciler._wait(
+                await self.steps.wait(
                     operation,
                     "waiting_for_retention",
                     "Resource release is waiting for its dependencies to be cleared.",
@@ -84,21 +85,21 @@ class ComputeRetirement:
             if not provider_resource_absent(allocation):
                 await self.verify_empty_inventory(operation, allocation)
             committed = await self.repository.commit_release(
-                allocation_id=allocation["id"], **self.reconciler._fence(operation)
+                allocation_id=allocation["id"], **self.steps.fence(operation)
             )
             if committed.get("blocked_reasons"):
                 reasons = [
                     {"code": code, "message": code.replace("_", " ")}
                     for code in committed["blocked_reasons"]
                 ]
-                await self.reconciler._wait(
+                await self.steps.wait(
                     operation,
                     "waiting_for_retention",
                     "Resource dependencies changed during the release checks.",
                     result={"blocked_reasons": reasons, "external_pending": False},
                 )
                 return
-            allocation = await self.reconciler._allocation(allocation["id"])
+            allocation = await self.steps.allocation(allocation["id"])
         if provider_resource_absent(allocation):
             await self.reconciler.release.absent_resource(operation, allocation)
             return
@@ -181,7 +182,7 @@ class ComputeRetirement:
         hosts = [str(host["host"]) for host in allocation.get("hosts", [])]
         removed = await self.repository.superseded_removals(hosts=hosts)
         if removed and operation.get("result", {}).get("superseded_removed") != removed:
-            await self.reconciler._checkpoint(
+            await self.steps.checkpoint(
                 operation, "checking_retention", {"superseded_removed": removed}
             )
 
@@ -228,7 +229,7 @@ class ComputeRetirement:
             await quiesce_and_scan(
                 self.bootstrap,
                 lambda host: self.repository.recorded_host_state(host=host),
-                lambda result: self.reconciler._checkpoint(operation, operation["step"], result),
+                lambda result: self.steps.checkpoint(operation, operation["step"], result),
                 operation,
                 self.reconciler._node(node),
                 node["id"],
@@ -240,7 +241,7 @@ class ComputeRetirement:
             allocation_id=allocation["id"],
             hosts=[h["host"] for h in allocation.get("hosts", [])],
             verified_node_ids=[node["id"] for node in allocation["nodes"]],
-            **self.reconciler._fence(operation),
+            **self.steps.fence(operation),
         )
         if not recorded:
             raise ValueError("inventory_changed")

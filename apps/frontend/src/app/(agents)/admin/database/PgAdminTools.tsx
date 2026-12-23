@@ -4,11 +4,10 @@ import { ExternalIcon } from '@/components/features/settings/icons';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { settingsChanged, settingsChangeFailed } from '../adminReads';
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { accessDenied } from '../shared';
-
-const ERROR = 'text-sm text-status-error';
 
 export function usePgAdmin(onDenied: () => void) {
   const [tools, setTools] = useState<DatabaseTools | null>(null);
@@ -97,9 +96,9 @@ export function PgAdminNotes({
         </p>
       )}
       {error && (
-        <p role="alert" className={ERROR}>
+        <ErrorText role="alert" className="text-sm">
           {error}
-        </p>
+        </ErrorText>
       )}
       {tools?.enabled === false && <NotEnabled restoreUrl={tools.restore_url} />}
       {tools?.enabled && tools.setup_required && (
@@ -241,9 +240,9 @@ function SetupForm({
         />
       </label>
       {error && (
-        <p role="alert" className={ERROR}>
+        <ErrorText role="alert" className="text-sm">
           {error}
-        </p>
+        </ErrorText>
       )}
       <button type="submit" disabled={creating} className="ui-button ui-button-primary px-5">
         {creating ? 'Setting up pgAdmin…' : 'Set up pgAdmin'}

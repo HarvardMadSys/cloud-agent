@@ -4,37 +4,26 @@
 // one row per team. Each is its own address, so a link opens either directly.
 // They are underlined tabs under the page head, which holds a view's own tools.
 
-import Link from 'next/link';
 import { useLocale } from '@/components/providers/LocaleProvider';
+import { TabStrip } from '@/components/ui/TabStrip';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { VIEW_TAB, VIEW_TABS } from '../console';
 
-const VIEWS: { key: 'people' | 'teams'; label: TranslationKey; href: string }[] = [
-  { key: 'people', label: 'adminAccounts.view.people', href: '/admin/users' },
-  { key: 'teams', label: 'adminAccounts.view.teams', href: '/admin/users/teams' },
+const VIEWS: { value: 'people' | 'teams'; label: TranslationKey; href: string }[] = [
+  { value: 'people', label: 'adminAccounts.view.people', href: '/admin/users' },
+  { value: 'teams', label: 'adminAccounts.view.teams', href: '/admin/users/teams' },
 ];
 
-export function UsersTabs({ current }: { current: (typeof VIEWS)[number]['key'] }) {
+export function UsersTabs({ current }: { current: (typeof VIEWS)[number]['value'] }) {
   const { locale, t } = useLocale();
   // The tabs are in the console's language, also on the English-only Teams page.
   return (
-    <nav
+    <TabStrip
+      kind="link"
       lang={LOCALE_HTML_LANG[locale]}
-      aria-label={t('adminAccounts.views')}
-      className={VIEW_TABS}
-    >
-      {VIEWS.map((view) => (
-        <Link
-          key={view.key}
-          href={view.href}
-          prefetch
-          aria-current={view.key === current ? 'page' : undefined}
-          className={`ui-focus-ring rounded-sm ${VIEW_TAB}`}
-        >
-          {t(view.label)}
-        </Link>
-      ))}
-    </nav>
+      label={t('adminAccounts.views')}
+      items={VIEWS.map((view) => ({ ...view, label: t(view.label) }))}
+      current={current}
+    />
   );
 }

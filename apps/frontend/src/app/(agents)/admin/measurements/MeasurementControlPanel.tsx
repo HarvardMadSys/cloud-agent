@@ -27,8 +27,8 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { FINE_PRINT, Status, type StatusTone } from '../console';
-import { accessDenied, BUTTON, dateTime, ErrorNotice, INPUT, number, timeTitle } from '../shared';
+import { FINE_PRINT, Notice, Status, type StatusTone } from '../console';
+import { accessDenied, BUTTON, dateTime, INPUT, number, timeTitle } from '../shared';
 
 const LIVE_POLL_MS = 5000;
 const IDLE_POLL_MS = 30000;
@@ -403,7 +403,7 @@ export function MeasurementControlPanel({
       )}
 
       {/* A line is kept for the last or the current run, which is read after the page is drawn. */}
-      <div className="order-1 flex min-h-5 basis-full flex-col gap-2 [&>[role=alert]]:my-0">
+      <div className="order-1 flex min-h-5 basis-full flex-col gap-2">
         <RunLine
           control={control}
           active={activeRun}
@@ -411,7 +411,7 @@ export function MeasurementControlPanel({
           secondsLeft={secondsLeft}
         />
 
-        {readError !== null && <ErrorNotice>{readError}</ErrorNotice>}
+        {readError !== null && <Notice error>{readError}</Notice>}
 
         {refreshFailed && (
           <p className={WARNING}>Couldn’t refresh; showing the last successful read.</p>
@@ -430,7 +430,7 @@ export function MeasurementControlPanel({
           <p className={FINE_PRINT}>{sentence(control.sync_note)}</p>
         )}
 
-        {actionError !== null && <ErrorNotice>{actionError}</ErrorNotice>}
+        {actionError !== null && <Notice error>{actionError}</Notice>}
 
         {formOpen && control !== null && (
           <form

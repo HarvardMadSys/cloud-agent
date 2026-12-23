@@ -37,6 +37,8 @@ export interface StepRowProps {
   liveTool?: LiveTool;
   /** Drawn after the row's own words, outside its toggle. */
   actions?: ReactNode;
+  /** Drawn under the call that started its subagent. Elsewhere such a call says whose it is. */
+  nested?: boolean;
 }
 
 function StepMark({ reading: { running, failed, icon } }: { reading: StepReading }) {
@@ -110,6 +112,7 @@ function StepRowView({
   onInspectEvent,
   liveTool,
   actions,
+  nested = false,
 }: StepRowProps) {
   const t = useT();
   const id = useId();
@@ -118,6 +121,7 @@ function StepRowView({
   const reading = readStep(events, t);
   const running = events.findLast((event) => event.resultState === 'waiting');
   const startedAt = liveTool?.call.at ?? running?.at ?? undefined;
+  const starter = nested ? undefined : events[0].parentToolUseId;
   return (
     <div data-block-key={row.anchors[0]} className="relative min-w-0">
       <OverlaidAnchors anchors={row.anchors.slice(1)} />
@@ -125,9 +129,14 @@ function StepRowView({
         open={open}
         controls={id}
         onToggle={() => setOpen(!open)}
-        tooltip={reading.summary}
+        tooltip={
+          starter
+            ? `${reading.summary} · ${t('step.delegatedBy', { id: starter })}`
+            : reading.summary
+        }
         mark={<StepMark reading={reading} />}
         title={reading.title}
+        note={starter ? t('step.subagentTool') : undefined}
         result={
           reading.running || reading.result ? (
             <StepOutcome reading={reading} tool={liveTool} />
@@ -178,6 +187,7 @@ export const StepRow = memo(
     previous.jobId === next.jobId &&
     previous.onInspectEvent === next.onInspectEvent &&
     previous.liveTool === next.liveTool &&
+    previous.nested === next.nested &&
     sameRow(previous.row, next.row) &&
     drawsSame(previous.actions, next.actions),
 );

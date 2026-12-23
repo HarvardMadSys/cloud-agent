@@ -65,7 +65,7 @@ describe('TreeLevel', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('Folder could not be read.');
     const retry = screen.getByRole('button', { name: 'Retry loading folder src' });
-    expect(retry).toHaveTextContent('Try again');
+    expect(retry).toHaveTextContent('Retry');
     expect(retry.parentElement).toHaveStyle({ paddingLeft: '1.375rem' });
     fireEvent.click(retry);
     expect(onRetry).toHaveBeenCalledWith('src');

@@ -1,5 +1,6 @@
 'use client';
 
+import { TabStrip } from '@/components/ui/TabStrip';
 import { formatBytes } from '@/lib/attachmentLimits';
 
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -23,6 +24,11 @@ import {
   SKILL_FIELD,
   SKILL_PRIMARY,
 } from './SkillDialog';
+
+const IMPORT_SOURCES = [
+  { value: 'github', label: 'GitHub' },
+  { value: 'upload', label: 'Upload SKILL.md' },
+] as const;
 
 const NOT_TEXT = 'SKILL.md must be UTF-8 text without NUL characters.';
 
@@ -204,27 +210,18 @@ export function SkillImportDialog({
         </>
       ) : (
         <>
-          <div
-            className="mb-5 flex gap-5 border-b border-gray-200 dark:border-white/10"
-            role="group"
-            aria-label="Import source"
-          >
-            {(['github', 'upload'] as const).map((value) => (
-              <button
-                type="button"
-                key={value}
-                disabled={busy}
-                aria-pressed={mode === value}
-                onClick={() => {
-                  setMode(value);
-                  setError(null);
-                }}
-                className={`border-b-2 pb-3 text-sm ${mode === value ? 'border-accent font-medium text-foreground' : 'border-transparent text-secondary'}`}
-              >
-                {value === 'github' ? 'GitHub' : 'Upload SKILL.md'}
-              </button>
-            ))}
-          </div>
+          <TabStrip
+            kind="pressed"
+            label="Import source"
+            items={IMPORT_SOURCES}
+            current={mode}
+            onChange={(next) => {
+              setMode(next);
+              setError(null);
+            }}
+            disabled={busy}
+            className="mb-5"
+          />
           {mode === 'github' ? (
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200">
               GitHub URL

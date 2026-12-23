@@ -50,7 +50,6 @@ export const settingsEn = english({
   'settings.profile.loading': 'Loading profile…',
   'settings.profile.reading': 'Reading image…',
   'settings.profile.signIn': 'Sign in to manage your profile.',
-  'settings.profile.retry': 'Try again',
   'settings.profile.reload': 'Reload profile',
   'settings.profile.error.load': 'Could not load your profile. Please try again.',
   'settings.profile.error.save':

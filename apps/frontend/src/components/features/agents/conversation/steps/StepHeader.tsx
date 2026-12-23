@@ -15,7 +15,7 @@ export const FAILED_INK = 'text-rose-700 dark:text-rose-400';
 const COLUMNS =
   'grid-cols-[1rem_minmax(0,1fr)_auto] [@container(min-width:32rem)]:grid-cols-[1rem_fit-content(65%)_minmax(0,1fr)_auto]';
 export const STEP_RESULT =
-  'col-start-2 row-start-2 min-w-0 [@container(min-width:32rem)]:col-start-3 [@container(min-width:32rem)]:row-start-1';
+  'col-start-2 -col-end-1 row-start-2 min-w-0 [@container(min-width:32rem)]:col-start-3 [@container(min-width:32rem)]:col-end-4 [@container(min-width:32rem)]:row-start-1';
 const TIME =
   'col-start-3 row-start-1 whitespace-nowrap text-[13px] tabular-nums text-muted [@container(min-width:32rem)]:col-start-4';
 
@@ -28,6 +28,8 @@ export interface StepHeaderProps {
   tooltip: string;
   mark: ReactNode;
   title: string;
+  /** Read out after the title, and not drawn. */
+  note?: string;
   /** Drawn in `STEP_RESULT`'s place. */
   result?: ReactNode;
   time?: ReactNode;
@@ -42,6 +44,7 @@ export function StepHeader({
   tooltip,
   mark,
   title,
+  note,
   result,
   time,
   actions,
@@ -65,6 +68,12 @@ export function StepHeader({
         >
           {title}
         </span>
+        {note ? (
+          <>
+            {' '}
+            <span className="sr-only">{note}</span>{' '}
+          </>
+        ) : null}
         {result}
         {time ? <span className={TIME}>{time}</span> : null}
       </button>

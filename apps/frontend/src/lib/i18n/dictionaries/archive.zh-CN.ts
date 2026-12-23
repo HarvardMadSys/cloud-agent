@@ -70,7 +70,6 @@ export const archiveZhCN: Record<keyof typeof archiveEn, string> = {
   'archive.loading': '正在加载已归档任务…',
   'archive.loadFailed': '无法加载已归档任务。',
   'archive.refreshFailed': '无法刷新归档列表，当前显示的数量可能不是最新的。',
-  'archive.retry': '重试',
   'archive.noResults': '没有找到匹配的任务',
   'archive.noResultsHint': '试试其他关键词，或调整项目和状态筛选。',
   'archive.empty': '还没有已归档的任务',

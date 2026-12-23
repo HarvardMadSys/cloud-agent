@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-22 01:07+0000\n"
+"POT-Creation-Date: 2026-12-22 19:46+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -1895,56 +1895,44 @@ msgstr "在管理页面上设置的沙箱参数"
 
 #: ../../ENVIRONMENT.md:371
 msgid ""
-"These host settings are set from the admin pages, not in each host's "
-"`.env`: `AGENT_TIMEOUT_S`, `AGENT_LEASE_TTL`, "
-"`AGENT_CHAT_IDLE_TIMEOUT_S`, `AGENT_SOURCE_IMPORT_MAX_MIB`, "
-"`AGENT_SHARED_RESIDENT_CAPACITY`, `AGENT_STORAGE_MIN_AVAILABLE_MIB`, "
-"`AGENT_SANDBOX_CPU_MILLICORES`, `AGENT_SANDBOX_MEMORY_MIB`, "
-"`AGENT_SANDBOX_DISK_MIB`, `AGENT_TERMINAL_IDLE_TTL_SECONDS`, "
-"`AGENT_TERMINAL_HARD_TTL_SECONDS`, `AGENT_TERMINAL_MAX_SESSIONS` and the "
-"limits in the table below. **Admin → Settings → Sandbox** sets a value "
-"for every server (`PUT /admin/agent/host-settings`), with the terminal, "
+"The host settings in the table below are set from the admin pages, not in"
+" each host's `.env`. **Admin → Settings → Sandbox** sets a value for "
+"every server (`PUT /admin/agent/host-settings`), with the terminal, "
 "workspace and storage limits and **Turn lease** under Advanced, and a "
 "server's details on **Servers** set one for that server alone (`PUT "
 "/admin/agent/runner-hosts/<host>/settings`). A host uses, highest first:"
 msgstr ""
-"下面这些主机设置在管理页面中设置，而不是写在每台主机的 `.env` "
-"里：`AGENT_TIMEOUT_S`、`AGENT_LEASE_TTL`、`AGENT_CHAT_IDLE_TIMEOUT_S`、`AGENT_SOURCE_IMPORT_MAX_MIB`、`AGENT_SHARED_RESIDENT_CAPACITY`、`AGENT_STORAGE_MIN_AVAILABLE_MIB`、`AGENT_SANDBOX_CPU_MILLICORES`、`AGENT_SANDBOX_MEMORY_MIB`、`AGENT_SANDBOX_DISK_MIB`、`AGENT_TERMINAL_IDLE_TTL_SECONDS`、`AGENT_TERMINAL_HARD_TTL_SECONDS`、`AGENT_TERMINAL_MAX_SESSIONS`，以及下表中的各项限制。**Admin"
-" → Settings → Sandbox** 为所有服务器设置一个值（`PUT /admin/agent/host-"
-"settings`），其中终端、工作区和存储限制以及 **Turn lease** 在 Advanced 下；**Servers** "
-"中某台服务器的详情页只为这台服务器设置（`PUT /admin/agent/runner-"
-"hosts/<host>/settings`）。主机按以下优先级取值，从高到低："
+"下表中的主机设置在管理页面中设置，而不是写在每台主机的 `.env` 里。**Admin → Settings → Sandbox** "
+"为所有服务器设置一个值（`PUT /admin/agent/host-settings`），其中终端、工作区和存储限制以及 **Turn "
+"lease** 在 Advanced 下；**Servers** 中某台服务器的详情页只为这台服务器设置（`PUT /admin/agent"
+"/runner-hosts/<host>/settings`）。主机按以下优先级取值，从高到低："
 
-#: ../../ENVIRONMENT.md:383
+#: ../../ENVIRONMENT.md:378
 msgid "the value set for that server;"
 msgstr "单独给这台服务器设置的值；"
 
-#: ../../ENVIRONMENT.md:384
+#: ../../ENVIRONMENT.md:379
 msgid "the value set for every server;"
 msgstr "给所有服务器设置的值；"
 
-#: ../../ENVIRONMENT.md:385
+#: ../../ENVIRONMENT.md:380
 msgid "the built-in default."
 msgstr "内置默认值。"
 
-#: ../../ENVIRONMENT.md:387
+#: ../../ENVIRONMENT.md:382
 msgid ""
 "Each heartbeat answer carries the complete effective values, so a host "
 "applies a change within about 30 seconds, without a redeploy; clearing a "
 "value falls back to the next level. A host's environment values apply "
 "only until its first settings answer. Its first complete heartbeat also "
 "imports its non-default values once as that server's values, unless an "
-"administrator has already set or reset them. The registry, units and "
-"bounds are in "
-"[`cloud_agent_shared/host_settings.py`](apps/backend/cloud_agent_shared/host_settings.py);"
-" the bounds are typo guards, not capacity statements."
+"administrator has already set or reset them. The ranges are typo guards, "
+"not capacity statements."
 msgstr ""
 "每次心跳应答都携带完整的生效值，所以主机大约 30 "
-"秒内就会应用改动，无需重新部署；清除某个值后回落到下一级。主机自己的环境变量值只在它收到第一次设置应答之前生效。它的第一次完整心跳还会把其中的非默认值作为这台服务器的值导入一次，除非管理员已经设置或重置过这些值。设置清单、单位和取值范围见"
-" "
-"[`cloud_agent_shared/host_settings.py`](apps/backend/cloud_agent_shared/host_settings.py)；这些范围只是防止输错，并不代表机器的容量。"
+"秒内就会应用改动，无需重新部署；清除某个值后回落到下一级。主机自己的环境变量值只在它收到第一次设置应答之前生效。它的第一次完整心跳还会把其中的非默认值作为这台服务器的值导入一次，除非管理员已经设置或重置过这些值。取值范围只是防止输错，并不代表机器的容量。"
 
-#: ../../ENVIRONMENT.md:396
+#: ../../ENVIRONMENT.md:389
 msgid ""
 "Nothing running is interrupted. A turn keeps the time limit it started "
 "with, and a sandbox keeps the session capacity and CPU, memory and disk "
@@ -1955,18 +1943,13 @@ msgstr ""
 "改动不会打断任何正在运行的东西。轮次沿用开始时的时间限制，沙箱沿用创建时的会话容量以及 CPU、内存和磁盘限制，Fork "
 "出的成员共享这些限制。sandbox manager 从下一次巡检开始应用终端限制。在主机确认之前，页面会把值显示为 *applying*。"
 
-#: ../../ENVIRONMENT.md:402
+#: ../../ENVIRONMENT.md:395
 msgid ""
 "CPU is entered in vCPU and stored in millicores (1 vCPU = 1000); memory "
-"and disk take MiB or GiB. The defaults are "
-"`AGENT_SANDBOX_CPU_MILLICORES=2000`, `AGENT_SANDBOX_MEMORY_MIB=4096` and "
-"`AGENT_SANDBOX_DISK_MIB=0` (no disk quota)."
-msgstr ""
-"CPU 以 vCPU 为单位输入，以毫核存储（1 vCPU = 1000）；内存和磁盘可用 MiB 或 GiB。默认值为 "
-"`AGENT_SANDBOX_CPU_MILLICORES=2000`、`AGENT_SANDBOX_MEMORY_MIB=4096` 和 "
-"`AGENT_SANDBOX_DISK_MIB=0`（不设磁盘配额）。"
+"and disk take MiB or GiB."
+msgstr "CPU 以 vCPU 为单位输入，以毫核存储（1 vCPU = 1000）；内存和磁盘可用 MiB 或 GiB。"
 
-#: ../../ENVIRONMENT.md:406
+#: ../../ENVIRONMENT.md:398
 msgid ""
 "A positive disk limit sets Docker's `--storage-opt size=<MiB>M` on the "
 "writable layer: the workspace, caches and installed files, not the image "
@@ -1986,116 +1969,559 @@ msgstr ""
 "的服务器仍会接收不可信的工作，但会记录警告，Servers 页面会显示 **No container disk "
 "quota**。除这项限制外，磁盘只在准入时由 `AGENT_STORAGE_MIN_AVAILABLE_MIB` 把关。"
 
+#: ../../ENVIRONMENT.md:408
+msgid ""
+"`AGENT_KATA_GUEST_NETWORK_RESYNC_S` at 0 makes every activation of a "
+"running Kata sandbox rewrite `/etc/hosts` and `/etc/resolv.conf` inside "
+"its guest; above 0, the sandbox manager skips that while both files read "
+"back current. It is not yet qualified on a Kata host "
+"([#1056](https://github.com/HarvardMadSys/cloud-agent/issues/1056)): keep"
+" 0."
+msgstr ""
+"`AGENT_KATA_GUEST_NETWORK_RESYNC_S` 为 0 时，运行中的 Kata 沙箱每次激活都会在其客户机内重写 "
+"`/etc/hosts` 和 `/etc/resolv.conf`；大于 0 时，只要这两个文件读回来仍是最新的，sandbox manager "
+"就跳过这次重写。它尚未在 Kata 主机上通过验证（[#1056](https://github.com/HarvardMadSys/cloud-"
+"agent/issues/1056)）：请保持为 0。"
+
+#: ../../ENVIRONMENT.md:414
+msgid ""
+"The table is generated from "
+"[`cloud_agent_shared/host_settings.py`](apps/backend/cloud_agent_shared/host_settings.py),"
+" the registry the admin pages and the hosts check values against. After "
+"changing the registry, run `uv run python "
+"scripts/render_environment_settings.py`; "
+"`tests/unit/test_environment_inventory.py` fails while the table is out "
+"of date."
+msgstr ""
+"这张表由 "
+"[`cloud_agent_shared/host_settings.py`](apps/backend/cloud_agent_shared/host_settings.py)"
+" 生成，管理页面和主机都按这份设置清单检查取值。修改清单后，运行 `uv run python "
+"scripts/render_environment_settings.py`；表格过时时 "
+"`tests/unit/test_environment_inventory.py` 会失败。"
+
 #: ../developer/configuration.md:1
-msgid "Initial default / purpose"
-msgstr "初始默认值 / 作用"
+msgid "Admin label"
+msgstr "管理页面名称"
+
+#: ../developer/configuration.md:1
+msgid "Default"
+msgstr "默认值"
+
+#: ../developer/configuration.md:1
+msgid "Range"
+msgstr "取值范围"
+
+#: ../developer/configuration.md:1
+msgid "What it sets"
+msgstr "作用"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_SANDBOX_CPU_MILLICORES`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Container CPU"
+msgstr "容器 CPU"
+
+#: ../developer/configuration.md:1
+msgid "2,000 millicores"
+msgstr "2,000 毫核"
+
+#: ../developer/configuration.md:1
+msgid "100 to 256,000 millicores"
+msgstr "100 至 256,000 毫核"
+
+#: ../developer/configuration.md:1
+msgid ""
+"CPU limit shared by all sessions in one new sandbox. Existing sandboxes "
+"and their forks keep the limit they were created with."
+msgstr "一个新沙箱中所有会话共享的 CPU 上限。已有沙箱及其 fork 保留创建时的上限。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_SANDBOX_MEMORY_MIB`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Container memory"
+msgstr "容器内存"
+
+#: ../developer/configuration.md:1
+msgid "4,096 MiB"
+msgstr "4,096 MiB"
+
+#: ../developer/configuration.md:1
+msgid "128 to 1,048,576 MiB"
+msgstr "128 至 1,048,576 MiB"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Memory limit shared by all sessions in one new sandbox. Existing "
+"sandboxes and their forks keep the limit they were created with."
+msgstr "一个新沙箱中所有会话共享的内存上限。已有沙箱及其 fork 保留创建时的上限。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_SANDBOX_DISK_MIB`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Container disk"
+msgstr "容器磁盘"
+
+#: ../developer/configuration.md:1
+msgid "0 MiB"
+msgstr "0 MiB"
+
+#: ../developer/configuration.md:1
+msgid "0 to 16,777,216 MiB"
+msgstr "0 至 16,777,216 MiB"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Writable disk limit for one new sandbox; 0 means no quota. Needs XFS with"
+" project quotas. Existing sandboxes keep their limit."
+msgstr "一个新沙箱的可写磁盘上限；0 表示不设配额。需要启用项目配额的 XFS。已有沙箱保留原来的上限。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_TIMEOUT_S`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Turn time limit"
+msgstr "轮次时限"
+
+#: ../developer/configuration.md:1
+msgid "7,200 seconds"
+msgstr "7,200 秒"
+
+#: ../developer/configuration.md:1
+msgid "60 to 86,400 seconds"
+msgstr "60 至 86,400 秒"
+
+#: ../developer/configuration.md:1
+msgid ""
+"How long one agent turn may run before the host stops it. Applies to "
+"turns that start after the server picks the value up."
+msgstr "一个 agent 轮次在被主机停止前最多可运行多久。适用于服务器取到这个值之后开始的轮次。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_SOURCE_IMPORT_MAX_MIB`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Repository size limit"
+msgstr "仓库大小上限"
+
+#: ../developer/configuration.md:1
+msgid "1,024 MiB"
+msgstr "1,024 MiB"
+
+#: ../developer/configuration.md:1
+msgid "1 to 65,536 MiB"
+msgstr "1 至 65,536 MiB"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Largest repository a session's first turn may import, files and Git "
+"objects together. A larger one fails before the agent starts."
+msgstr "会话的第一个轮次可以导入的最大仓库，文件和 Git 对象合计。更大的仓库会在 agent 启动前失败。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_CHAT_IDLE_TIMEOUT_S`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Sandbox idle timeout"
+msgstr "沙箱空闲超时"
+
+#: ../developer/configuration.md:1
+msgid "1,800 seconds"
+msgstr "1,800 秒"
+
+#: ../developer/configuration.md:1
+msgid "60 to 604,800 seconds"
+msgstr "60 至 604,800 秒"
+
+#: ../developer/configuration.md:1
+msgid ""
+"How long an unused sandbox keeps running before it is stopped; it "
+"restarts on the next turn. Applies from each sandbox's next idle period."
+msgstr "未使用的沙箱在被停止前继续运行多久；下一个轮次会重新启动它。从每个沙箱的下一个空闲期开始生效。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_STORAGE_MIN_AVAILABLE_MIB`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Storage reserve for new sandboxes"
+msgstr "为新沙箱保留的存储"
+
+#: ../developer/configuration.md:1
+msgid "1 to 1,048,576 MiB"
+msgstr "1 至 1,048,576 MiB"
+
+#: ../developer/configuration.md:1
+msgid ""
+"New sandboxes are declined while the server's sandbox storage has less "
+"free space than this. Existing sessions can resume."
+msgstr "服务器的沙箱存储空闲空间少于这个值时，拒绝创建新沙箱。已有会话仍可恢复。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_SHARED_RESIDENT_CAPACITY`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Sessions per sandbox"
+msgstr "每个沙箱的会话数"
+
+#: ../developer/configuration.md:1
+msgid "8"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "2 to 128"
+msgstr "2 至 128"
+
+#: ../developer/configuration.md:1
+msgid ""
+"How many sessions, a conversation and its forks, one new sandbox can "
+"hold. Fork is refused once it is full. Existing sandboxes keep theirs."
+msgstr "一个新沙箱可容纳的会话数（一个对话及其 fork）。满了之后拒绝 Fork。已有沙箱保留原来的值。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_LEASE_TTL`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Turn lease"
+msgstr "轮次租约"
+
+#: ../developer/configuration.md:1
+msgid "120 seconds"
+msgstr "120 秒"
+
+#: ../developer/configuration.md:1
+msgid "41 to 900 seconds"
+msgstr "41 至 900 秒"
+
+#: ../developer/configuration.md:1
+msgid ""
+"How long a claimed turn stays with its server between renewals before "
+"another server may take it. Applies to turns claimed later."
+msgstr "已认领的轮次在两次续租之间留在其服务器上多久，超过后其他服务器可以接手。适用于之后认领的轮次。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_TERMINAL_IDLE_TTL_SECONDS`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Terminal idle timeout"
+msgstr "终端空闲超时"
+
+#: ../developer/configuration.md:1
+msgid ""
+"How long an interactive terminal may sit with no input or output before "
+"it is closed. Applies to open terminals too."
+msgstr "交互式终端没有输入或输出多久后关闭。对已打开的终端同样生效。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_TERMINAL_HARD_TTL_SECONDS`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Terminal max lifetime"
+msgstr "终端最长存活时间"
+
+#: ../developer/configuration.md:1
+msgid "28,800 seconds"
+msgstr "28,800 秒"
+
+#: ../developer/configuration.md:1
+msgid ""
+"The longest one terminal may stay open, even in use. A shorter value also"
+" closes open terminals already past it."
+msgstr "单个终端最长可以保持打开多久，即使仍在使用。改短后，已超过新值的已打开终端也会被关闭。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_TERMINAL_MAX_SESSIONS`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Terminals per server"
+msgstr "每台服务器的终端数"
+
+#: ../developer/configuration.md:1
+msgid "64"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "1 to 4,096"
+msgstr "1 至 4,096"
+
+#: ../developer/configuration.md:1
+msgid ""
+"How many interactive terminals one server may hold open at once, across "
+"all sessions. A lower value refuses new terminals and closes none."
+msgstr "一台服务器在所有会话中可同时保持打开的交互式终端数。改小后拒绝新终端，不关闭已有终端。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TERMINAL_MAX_SESSIONS_PER_WORKSPACE`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "4 open terminals per shared workspace."
-msgstr "每个共享工作区最多同时打开 4 个终端。"
+msgid "Terminals per workspace"
+msgstr "每个工作区的终端数"
+
+#: ../developer/configuration.md:1
+msgid "4"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "1 to 4"
+msgstr "1 至 4"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Maximum open terminals in one shared workspace. A lower value refuses new"
+" terminals and closes none."
+msgstr "一个共享工作区中最多打开的终端数。改小后拒绝新终端，不关闭已有终端。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WORKSPACE_COMMAND_TIMEOUT_S`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "60 seconds for workspace commands and Git inspection."
-msgstr "工作区命令和 Git 查看的超时时间，60 秒。"
+msgid "Workspace command timeout"
+msgstr "工作区命令超时"
+
+#: ../developer/configuration.md:1
+msgid "60 seconds"
+msgstr "60 秒"
+
+#: ../developer/configuration.md:1
+msgid "1 to 120 seconds"
+msgstr "1 至 120 秒"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Default time limit for commands and Git inspection in the workspace. "
+"Applies to new requests."
+msgstr "工作区中命令和 Git 检查的默认时限。适用于新请求。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WORKSPACE_FILE_WRITE_MAX_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "2 MiB for one workspace file replacement."
-msgstr "单次替换工作区文件，最大 2 MiB。"
+msgid "File write size limit"
+msgstr "文件写入大小上限"
+
+#: ../developer/configuration.md:1
+msgid "2 MiB"
+msgstr "2 MiB"
+
+#: ../developer/configuration.md:1
+msgid "1 to 2 MiB"
+msgstr "1 至 2 MiB"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Largest UTF-8 file replacement accepted by the workspace editor. Applies "
+"to new requests."
+msgstr "工作区编辑器接受的最大 UTF-8 文件替换。适用于新请求。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WORKSPACE_FILE_PREVIEW_MAX_KIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "512 KiB for one file preview."
-msgstr "单次预览文件，最大 512 KiB。"
+msgid "File preview size limit"
+msgstr "文件预览大小上限"
+
+#: ../developer/configuration.md:1
+msgid "512 KiB"
+msgstr "512 KiB"
+
+#: ../developer/configuration.md:1
+msgid "1 to 512 KiB"
+msgstr "1 至 512 KiB"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Largest file preview returned by the workspace browser. Applies to new "
+"requests."
+msgstr "工作区浏览器返回的最大文件预览。适用于新请求。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WORKSPACE_COMMAND_OUTPUT_MAX_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "2 MiB of workspace command output."
-msgstr "工作区命令的输出，最多 2 MiB。"
+msgid "Command output size limit"
+msgstr "命令输出大小上限"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Maximum output from a workspace command or Git inspection. Larger command"
+" output stops the command."
+msgstr "工作区命令或 Git 检查的最大输出。命令输出超过时，命令会被停止。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WORKSPACE_DIRECTORY_MAX_ENTRIES`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "5,000 entries per directory listing."
-msgstr "一次目录列表最多 5,000 项。"
+msgid "Directory listing limit"
+msgstr "目录列表条目上限"
+
+#: ../developer/configuration.md:1
+msgid "5,000"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "1 to 5,000"
+msgstr "1 至 5,000"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Maximum entries returned for one directory in the workspace browser. "
+"Applies to new requests."
+msgstr "工作区浏览器中一个目录最多返回的条目数。适用于新请求。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_WORKSPACE_DOWNLOAD_MAX_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "1,024 MiB for one whole-workspace download, measured before compression."
-msgstr "一次下载整个工作区，最大 1,024 MiB，按压缩前的大小算。"
+msgid "Workspace download size limit"
+msgstr "工作区下载大小上限"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_TERMINAL_BUFFER_MAX_MIB` / `AGENT_TERMINAL_BUFFER_MAX_EVENTS`"
+msgid "1 to 16,384 MiB"
+msgstr "1 至 16,384 MiB"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Largest workspace one archive download may hold, before compression; a "
+"larger one is refused. Applies to new requests."
+msgstr "一次归档下载可以包含的最大工作区（压缩前）；更大的会被拒绝。适用于新请求。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_TERMINAL_BUFFER_MAX_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "2 MiB / 4,096 events retained for terminal reconnects."
-msgstr "为终端断线重连保留的内容：2 MiB / 4,096 个事件。"
+msgid "Terminal output buffer size"
+msgstr "终端输出缓冲区大小"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Output history retained for reconnecting terminal viewers. Applies to "
+"open terminals too."
+msgstr "为重新连接的终端查看者保留的输出历史。对已打开的终端同样生效。"
+
+#: ../developer/configuration.md:1
+msgid "`AGENT_TERMINAL_BUFFER_MAX_EVENTS`"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "Terminal output buffer events"
+msgstr "终端输出缓冲区事件数"
+
+#: ../developer/configuration.md:1
+msgid "4,096"
+msgstr ""
+
+#: ../developer/configuration.md:1
+msgid "2 to 4,096"
+msgstr "2 至 4,096"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Maximum events retained in a terminal's output history. Applies to open "
+"terminals too."
+msgstr "终端输出历史中最多保留的事件数。对已打开的终端同样生效。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TERMINAL_OUTPUT_MAX_MIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "32 MiB of output over one terminal's lifetime."
-msgstr "一个终端从打开到关闭，最多输出 32 MiB。"
+msgid "Terminal total output limit"
+msgstr "终端总输出上限"
+
+#: ../developer/configuration.md:1
+msgid "32 MiB"
+msgstr "32 MiB"
+
+#: ../developer/configuration.md:1
+msgid "1 to 32 MiB"
+msgstr "1 至 32 MiB"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Total output allowed during one terminal's lifetime. An open terminal "
+"exceeding a lower limit stops on its next output."
+msgstr "单个终端在整个生命周期内允许的总输出。已打开的终端若超过改小后的上限，会在下一次输出时停止。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TERMINAL_INPUT_MAX_KIB`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "64 KiB of input per terminal request."
-msgstr "每次终端请求最多输入 64 KiB。"
+msgid "Terminal input size limit"
+msgstr "终端输入大小上限"
+
+#: ../developer/configuration.md:1
+msgid "64 KiB"
+msgstr "64 KiB"
+
+#: ../developer/configuration.md:1
+msgid "1 to 64 KiB"
+msgstr "1 至 64 KiB"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Maximum input accepted in one terminal request, including pasted text. "
+"Applies to new requests."
+msgstr "单次终端请求接受的最大输入，包括粘贴的文本。适用于新请求。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_TERMINAL_MAX_STREAMS_PER_SESSION`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid "4 concurrent viewers per terminal."
-msgstr "每个终端最多 4 人同时查看。"
+msgid "Viewers per terminal"
+msgstr "每个终端的查看者数"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Maximum concurrent streams viewing one terminal. A lower value refuses "
+"new viewers and disconnects none."
+msgstr "同时查看一个终端的最大流数。改小后拒绝新的查看者，不断开已有查看者。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_KATA_GUEST_NETWORK_RESYNC_S`"
 msgstr ""
 
 #: ../developer/configuration.md:1
-msgid ""
-"0 seconds: every activation of a running Kata sandbox rewrites "
-"`/etc/hosts` and `/etc/resolv.conf` inside its guest. Above 0, the "
-"sandbox manager skips that while both files read back current. Not yet "
-"qualified on a Kata host ([#1056](https://github.com/HarvardMadSys/cloud-"
-"agent/issues/1056)): keep 0."
-msgstr ""
-"0 秒：运行中的 Kata 沙箱每次激活都会在其客户机内重写 `/etc/hosts` 和 `/etc/resolv.conf`。大于 0 "
-"时，只要这两个文件读回来仍是最新的，sandbox manager 就跳过这次重写。尚未在 Kata "
-"主机上通过验证（[#1056](https://github.com/HarvardMadSys/cloud-"
-"agent/issues/1056)）：请保持为 0。"
+msgid "Kata guest network rewrite interval"
+msgstr "Kata 客户机网络重写间隔"
 
-#: ../../ENVIRONMENT.md:431
+#: ../developer/configuration.md:1
+msgid "0 seconds"
+msgstr "0 秒"
+
+#: ../developer/configuration.md:1
+msgid "0 to 600 seconds"
+msgstr "0 至 600 秒"
+
+#: ../developer/configuration.md:1
+msgid ""
+"Keep 0 until qualified on a Kata host. Above 0, a Kata sandbox's network "
+"files are rewritten less often. Applies from the next activation."
+msgstr "在 Kata 主机上通过验证之前请保持为 0。大于 0 时，Kata 沙箱的网络文件重写得更少。从下一次激活开始生效。"
+
+#: ../../ENVIRONMENT.md:452
 msgid ""
 "The Sandbox Manager runs at most 16 workspace commands and Git "
 "inspections at once per host and 4 per workspace; one more is refused "
@@ -2114,11 +2540,11 @@ msgstr ""
 "KiB，事件中嵌套超过 64 层的值会以其 JSON 文本存储，Postgres 无法存储的文本（NUL 或不成对的代理项）会替换为 "
 "U+FFFD。"
 
-#: ../../ENVIRONMENT.md:441
+#: ../../ENVIRONMENT.md:462
 msgid "Optional compute-resource management"
 msgstr "可选：计算资源管理"
 
-#: ../../ENVIRONMENT.md:443
+#: ../../ENVIRONMENT.md:464
 msgid ""
 "These values belong only to the stable main control plane, not its MCP-"
 "only listener, any Host or any sandbox. See [the compute "
@@ -2224,15 +2650,15 @@ msgstr ""
 "HTTPS，就用它加上这个路径。节点在发送一次性令牌之前会校验控制平面的证书。两者都没有时，新的 CloudLab "
 "实验无法注册自己的主机密钥，而这是它们的默认方式；这时请改用保存在 SSH 密钥上的已验证主机密钥。"
 
-#: ../../ENVIRONMENT.md:457
+#: ../../ENVIRONMENT.md:478
 msgid "Host agent (`cloud_agent_host`)"
 msgstr "主机 agent（`cloud_agent_host`）"
 
-#: ../../ENVIRONMENT.md:459
+#: ../../ENVIRONMENT.md:480
 msgid "The stack's own identity"
 msgstr "这套主机服务自己的身份"
 
-#: ../../ENVIRONMENT.md:461
+#: ../../ENVIRONMENT.md:482
 msgid ""
 "`deploy/host/deploy.sh` and `deploy/host/sandbox_host.sh` read these, not"
 " Compose: they name the stack rather than configure it."
@@ -2313,7 +2739,7 @@ msgstr ""
 "部署脚本等待并行上线的两半完成的秒数，默认 900：主机用它等待冷启动的 MCP 和控制端点，控制平面部署用它等待对应确切 SHA 的新心跳和反向"
 " sandbox manager 探测。这是上线的看门狗，不是对话超时。"
 
-#: ../../ENVIRONMENT.md:472
+#: ../../ENVIRONMENT.md:493
 msgid "Scheduling"
 msgstr "调度"
 
@@ -2337,34 +2763,28 @@ msgstr ""
 "通常改为读取持久化的文件（`AGENT_HOST_CREDENTIAL_FILE`）。"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_LEASE_TTL`"
-msgstr ""
-
-#: ../developer/configuration.md:1
 msgid ""
-"Attempt lease length, default 120 seconds. *Host bootstrap*: the admin "
-"**Turn lease** setting (41 to 900 seconds, for all servers or one) "
-"replaces it from the next heartbeat, and a host imports this value once "
-"as its own server setting. A turn renews with the lease it was claimed "
-"with. See [Runner lease failures](docs/developer/runner-lease-"
-"troubleshooting.md)."
+"Attempt lease length. *Host bootstrap*: the admin **Turn lease** setting "
+"(for all servers or one) replaces it from the next heartbeat, and a host "
+"imports this value once as its own server setting. Default and range: "
+"[admin pages](#sandbox-settings-from-the-admin-pages). A turn renews with"
+" the lease it was claimed with. See [Runner lease "
+"failures](docs/developer/runner-lease-troubleshooting.md)."
 msgstr ""
-"attempt 租约的时长，默认 120 秒。*主机初始化配置*：管理页面的 **Turn lease** 设置（41 到 900 "
-"秒，可针对所有服务器或单台）从下一次心跳起取代它，主机也会把这个值作为自己的服务器设置导入一次。轮次按认领时的租约续租。见 [runner "
+"attempt 租约的时长。*主机初始化配置*：管理页面的 **Turn lease** "
+"设置（可针对所有服务器或单台）从下一次心跳起取代它，主机也会把这个值作为自己的服务器设置导入一次。默认值和取值范围见[管理页面"
+"](#sandbox-settings-from-the-admin-pages)。轮次按认领时的租约续租。见 [runner "
 "租约故障](docs/developer/runner-lease-troubleshooting.md)。"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_TIMEOUT_S`"
-msgstr ""
-
-#: ../developer/configuration.md:1
 msgid ""
-"Hard limit on one running Agent CLI turn, default 7200 seconds (two "
-"hours). Reaching it fails and fences the turn; it has nothing to do with "
-"chat idleness or the sandbox lifecycle. The admin pages override it."
+"Hard limit on one running Agent CLI turn. Reaching it fails and fences "
+"the turn; it has nothing to do with chat idleness or the sandbox "
+"lifecycle. The [admin pages](#sandbox-settings-from-the-admin-pages) "
+"override it and give its default and range."
 msgstr ""
-"单个正在运行的 Agent CLI 轮次的硬性时限，默认 7200 "
-"秒（两小时）。到达时限会让该轮次失败并被栅栏隔离；它与对话空闲和沙箱生命周期无关。管理页面的设置优先于它。"
+"单个正在运行的 Agent CLI 轮次的硬性时限。到达时限会让该轮次失败并被栅栏隔离；它与对话空闲和沙箱生命周期无关。[管理页面"
+"](#sandbox-settings-from-the-admin-pages)的设置优先于它，并给出默认值和取值范围。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_RUNNER_HOST`"
@@ -2380,7 +2800,7 @@ msgstr ""
 "首次注册时用 `AGENT_ENROLL_TOKEN` 兑换的执行环境名称。注册之后由凭据决定身份，改这个值不会改名；要分组显示多个环境，请用 "
 "`AGENT_PHYSICAL_HOST`。"
 
-#: ../../ENVIRONMENT.md:481
+#: ../../ENVIRONMENT.md:502
 msgid "Sandbox Manager, runtime and reporting"
 msgstr "Sandbox Manager、运行时与上报"
 
@@ -2527,59 +2947,53 @@ msgstr ""
 "测试仓库。可信镜像可以使用 `http`、`https` 和 `git`，但克隆令牌只通过 HTTPS 发送。"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_SOURCE_IMPORT_MAX_MIB`"
-msgstr ""
-
-#: ../developer/configuration.md:1
 msgid ""
-"Largest repository a new chat's first turn may import, in MiB; default "
-"1024, accepted 1 to 65536. It counts the working tree **and** the fetched"
-" commit's Git objects, which store most content a second time, so 600 MB "
-"of files can already exceed 1024. Past it the turn fails before the agent"
-" starts with `source checkout … exceeds this host's … retained import "
-"size limit`, and a follow-up fails the same way: raise the limit or "
-"shrink the repository. The clone stops at the limit, so it never fills "
-"the disk. Each concurrent first turn spools the archive to the runner "
-"container's disk, not memory, and the `docker cp` timeout grows by two "
-"minutes per GiB. The admin pages override it."
+"Largest repository a new chat's first turn may import, in MiB. It counts "
+"the working tree **and** the fetched commit's Git objects, which store "
+"most content a second time, so 600 MB of files can already exceed the "
+"default. Past it the turn fails before the agent starts with `source "
+"checkout … exceeds this host's … retained import size limit`, and a "
+"follow-up fails the same way: raise the limit or shrink the repository. "
+"The clone stops at the limit, so it never fills the disk. Each concurrent"
+" first turn spools the archive to the runner container's disk, not "
+"memory, and the `docker cp` timeout grows by two minutes per GiB. The "
+"[admin pages](#sandbox-settings-from-the-admin-pages) override it and "
+"give its default and range."
 msgstr ""
-"新对话的第一个轮次可以导入的最大仓库，单位 MiB；默认 1024，允许 1 到 65536。它同时计入工作树**和**拉取的 commit 的 "
-"Git 对象，而后者会把大部分内容再存一遍，所以 600 MB 的文件就可能超过 1024。超过时，轮次在 agent 启动前失败，报错 "
-"`source checkout … exceeds this host's … retained import size "
+"新对话的第一个轮次可以导入的最大仓库，单位 MiB。它同时计入工作树**和**拉取的 commit 的 Git "
+"对象，而后者会把大部分内容再存一遍，所以 600 MB 的文件就可能超过默认值。超过时，轮次在 agent 启动前失败，报错 `source "
+"checkout … exceeds this host's … retained import size "
 "limit`，后续消息也会同样失败：请提高限制或缩小仓库。克隆到达限制就会停止，所以不会占满磁盘。每个并发的首轮都会把归档暂存在 runner "
-"容器的磁盘上，而不是内存里，`docker cp` 的超时按每 GiB 两分钟增加。管理页面的设置优先于它。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_TERMINAL_IDLE_TTL_SECONDS`"
-msgstr ""
+"容器的磁盘上，而不是内存里，`docker cp` 的超时按每 GiB 两分钟增加。[管理页面](#sandbox-settings-from-"
+"the-admin-pages)的设置优先于它，并给出默认值和取值范围。"
 
 #: ../developer/configuration.md:1
 msgid ""
-"Closes an interactive terminal after this long with no input or output, "
-"default 1800 seconds. It never stops the chat container. The admin pages "
-"override it."
-msgstr "交互式终端没有输入或输出达到这个时长后关闭，默认 1800 秒。它永远不会停止对话容器。管理页面的设置优先于它。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_TERMINAL_HARD_TTL_SECONDS`"
+"Closes an interactive terminal after this long with no input or output. "
+"It never stops the chat container. The [admin pages](#sandbox-settings-"
+"from-the-admin-pages) override it and give its default and range."
 msgstr ""
+"交互式终端没有输入或输出达到这个时长后关闭。它永远不会停止对话容器。[管理页面](#sandbox-settings-from-the-"
+"admin-pages)的设置优先于它，并给出默认值和取值范围。"
 
 #: ../developer/configuration.md:1
 msgid ""
-"Longest lifetime of one terminal, even while in use, default 8 hours; it "
-"bounds how long a terminal's credentials stay exposed. The admin pages "
-"override it."
-msgstr "单个终端的最长存活时间，即使仍在使用，默认 8 小时；它限制终端里的凭据暴露多久。管理页面的设置优先于它。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_TERMINAL_MAX_SESSIONS`"
+"Longest lifetime of one terminal, even while in use; it bounds how long a"
+" terminal's credentials stay exposed. The [admin pages](#sandbox-"
+"settings-from-the-admin-pages) override it and give its default and "
+"range."
 msgstr ""
+"单个终端的最长存活时间，即使仍在使用；它限制终端里的凭据暴露多久。[管理页面](#sandbox-settings-from-the-admin-"
+"pages)的设置优先于它，并给出默认值和取值范围。"
 
 #: ../developer/configuration.md:1
 msgid ""
 "Interactive terminals the sandbox manager holds open at once across all "
-"chats, default 64, accepted 1 to 4096. The admin pages override it."
-msgstr "sandbox manager 在所有对话中同时保持打开的交互式终端数，默认 64，允许 1 到 4096。管理页面的设置优先于它。"
+"chats. The [admin pages](#sandbox-settings-from-the-admin-pages) override"
+" it and give its default and range."
+msgstr ""
+"sandbox manager 在所有对话中同时保持打开的交互式终端数。[管理页面](#sandbox-settings-from-the-"
+"admin-pages)的设置优先于它，并给出默认值和取值范围。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_RETAINED_DOCKER_DATA_ROOT`"
@@ -2673,35 +3087,30 @@ msgstr ""
 "最多有四个请求同时持有待处理的归档。"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_SHARED_RESIDENT_CAPACITY`"
-msgstr ""
-
-#: ../developer/configuration.md:1
 msgid ""
 "Member slots (separate UIDs and private tmpfs) built into each new shared"
-" container, default 8, accepted 2 to 128. Fork reserves a free slot "
-"first. It bounds the chats in one group; `AGENT_HOST_SLOTS` bounds the "
-"turns a machine runs at once. The admin pages override it."
+" container. Fork reserves a free slot first. It bounds the chats in one "
+"group; `AGENT_HOST_SLOTS` bounds the turns a machine runs at once. The "
+"[admin pages](#sandbox-settings-from-the-admin-pages) override it and "
+"give its default and range."
 msgstr ""
-"每个新建的共享容器内置的成员槽位（各自的 UID 和私有 tmpfs），默认 8，允许 2 到 128。Fork "
-"会先预留一个空闲槽位。它限制一个组里的对话数；`AGENT_HOST_SLOTS` 限制一台机器同时运行的轮次数。管理页面的设置优先于它。"
-
-#: ../developer/configuration.md:1
-msgid "`AGENT_CHAT_IDLE_TIMEOUT_S`"
-msgstr ""
+"每个新建的共享容器内置的成员槽位（各自的 UID 和私有 tmpfs）。Fork "
+"会先预留一个空闲槽位。它限制一个组里的对话数；`AGENT_HOST_SLOTS` 限制一台机器同时运行的轮次数。[管理页面](#sandbox-"
+"settings-from-the-admin-pages)的设置优先于它，并给出默认值和取值范围。"
 
 #: ../developer/configuration.md:1
 msgid ""
-"The one inactivity clock for a retained chat group, default 1800 seconds."
-" Turns, file and Git operations and terminal activity all advance it. "
-"When it expires, the host runs `docker stop`, releases the group's bridge"
-" and keeps the container and its writable layer; it never removes them. "
-"Waking rebuilds the bridge and host rules before `docker start`. The "
-"admin pages override it."
+"The one inactivity clock for a retained chat group. Turns, file and Git "
+"operations and terminal activity all advance it. When it expires, the "
+"host runs `docker stop`, releases the group's bridge and keeps the "
+"container and its writable layer; it never removes them. Waking rebuilds "
+"the bridge and host rules before `docker start`. The [admin pages"
+"](#sandbox-settings-from-the-admin-pages) override it and give its "
+"default and range."
 msgstr ""
-"保留对话组唯一的空闲计时，默认 1800 秒。轮次、文件和 Git 操作以及终端活动都会推迟它。到期时，主机执行 `docker "
-"stop`，释放该组的网桥，保留容器及其可写层，绝不删除。唤醒时先重建网桥和主机规则，再执行 `docker "
-"start`。管理页面的设置优先于它。"
+"保留对话组唯一的空闲计时。轮次、文件和 Git 操作以及终端活动都会推迟它。到期时，主机执行 `docker "
+"stop`，释放该组的网桥，保留容器及其可写层，绝不删除。唤醒时先重建网桥和主机规则，再执行 `docker start`。[管理页面"
+"](#sandbox-settings-from-the-admin-pages)的设置优先于它，并给出默认值和取值范围。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_ENROLL_TOKEN`"
@@ -2827,23 +3236,21 @@ msgstr ""
 "`df` 结果比较。检查失败永远不会阻止部署：runner 报告 `unverified`。"
 
 #: ../developer/configuration.md:1
-msgid "`AGENT_STORAGE_MIN_AVAILABLE_MIB`"
-msgstr ""
-
-#: ../developer/configuration.md:1
 msgid ""
-"Free space a host keeps for new sandboxes, in MiB; default 1024, accepted"
-" 1 to 1048576. Before a turn creates a sandbox, the runner reads "
-"available space through the attested storage probe and declines the turn "
-"when less remains; its launch error suggests freeing storage or changing "
-"this setting. Existing sandboxes still resume. Unknown or unverified "
-"capacity never counts as pressure. An admission guard, not a quota "
-"([storage measurement](docs/developer/operations.md#how-full-is-the-"
-"sandbox-storage)). The admin pages override it."
+"Free space a host keeps for new sandboxes, in MiB. Before a turn creates "
+"a sandbox, the runner reads available space through the attested storage "
+"probe and declines the turn when less remains; its launch error suggests "
+"freeing storage or changing this setting. Existing sandboxes still "
+"resume. Unknown or unverified capacity never counts as pressure. An "
+"admission guard, not a quota ([storage "
+"measurement](docs/developer/operations.md#how-full-is-the-sandbox-"
+"storage)). The [admin pages](#sandbox-settings-from-the-admin-pages) "
+"override it and give its default and range."
 msgstr ""
-"主机为新沙箱保留的空闲空间，单位 MiB；默认 1024，允许 1 到 1048576。轮次创建沙箱之前，runner "
+"主机为新沙箱保留的空闲空间，单位 MiB。轮次创建沙箱之前，runner "
 "通过已证明的存储探针读取可用空间，不足时拒绝这个轮次，启动错误会建议释放存储或调整这项设置。已有沙箱仍可恢复。未知或未经证明的容量永远不算作空间紧张。这是准入检查，不是配额（见[存储测量](docs/developer/operations.md"
-"#how-full-is-the-sandbox-storage)）。管理页面的设置优先于它。"
+"#how-full-is-the-sandbox-storage)）。[管理页面](#sandbox-settings-from-the-"
+"admin-pages)的设置优先于它，并给出默认值和取值范围。"
 
 #: ../developer/configuration.md:1
 msgid "`AGENT_LOG_LEVEL`"
@@ -2952,7 +3359,7 @@ msgstr ""
 "`default`。多个部署共用一个数据库时（比如预发布和生产）要设置它，这样谁也看不到、停不了对方的实验。它来自配置，永远不来自请求；格式错误的值会回落到"
 " `default` 并记录警告。"
 
-#: ../../ENVIRONMENT.md:519
+#: ../../ENVIRONMENT.md:540
 msgid ""
 "The Compose files pass these through to each producer. Collection starts "
 "disabled on a fresh database. The **Turn on**/**Turn off** switch on "
@@ -2971,11 +3378,11 @@ msgstr ""
 " Admin API 开始的限时运行，每个进程最多测量 `max_operations` "
 "个操作（`budget_scope=producer_instance`）。"
 
-#: ../../ENVIRONMENT.md:530
+#: ../../ENVIRONMENT.md:551
 msgid "Tunnels and relays"
 msgstr "隧道与中继"
 
-#: ../../ENVIRONMENT.md:532
+#: ../../ENVIRONMENT.md:553
 msgid ""
 "A host reaches the control plane only through SSH tunnels, each with its "
 "own narrowly restricted key."
@@ -3145,11 +3552,11 @@ msgstr ""
 "会在控制平面机器上为它创建单独的账号和单独的密钥，并用 `permitopen` 只放行那个端口；只有不是由 Add server "
 "配置的主机才需要手动设置这些值。"
 
-#: ../../ENVIRONMENT.md:547
+#: ../../ENVIRONMENT.md:568
 msgid "Physical servers and execution environments"
 msgstr "物理服务器和执行环境"
 
-#: ../../ENVIRONMENT.md:549
+#: ../../ENVIRONMENT.md:570
 msgid ""
 "`AGENT_RUNNER_HOST` identifies one enrolled execution environment. Two "
 "stacks on one physical server that talk to one control plane need "
@@ -3161,7 +3568,7 @@ msgstr ""
 "标识一个已注册的执行环境。同一台物理服务器上连接同一个控制平面的两套服务，需要不同的名称、凭据、状态根目录和 sandbox manager "
 "URL。不要为了把保留的对话合并到另一个环境而给现有环境改名或重新注册。"
 
-#: ../../ENVIRONMENT.md:554
+#: ../../ENVIRONMENT.md:575
 msgid ""
 "`AGENT_PHYSICAL_HOST` names the physical server in the admin inventory: "
 "give every environment on it the same name, unique within the control "
@@ -3177,7 +3584,7 @@ msgstr ""
 "在注册和每次心跳时发送它（`labels.physical_host`）。请在主机激活之前设置，并按[滚动部署顺序](docs/developer/operations.md"
 "#rolling-deployment-order)操作。"
 
-#: ../../ENVIRONMENT.md:561
+#: ../../ENVIRONMENT.md:582
 msgid ""
 "The Servers table shows, for each physical server, the executor that "
 "matches the new-chat execution policy. Keep one placement executor per "
@@ -3190,7 +3597,7 @@ msgstr ""
 "表为每台物理服务器显示符合新对话执行策略的执行器。每台物理服务器只保留一个用于放置的执行器，多余的旧部署在其保留对话不再需要后退役。槽位是一个环境的并发上限，不是"
 " GPU 数量。全局沙箱位置见[计算资源](docs/developer/operations-compute.md)。"
 
-#: ../../ENVIRONMENT.md:568
+#: ../../ENVIRONMENT.md:589
 msgid "Sandbox isolation (host agent reads, sandbox inherits)"
 msgstr "沙箱隔离（由主机 agent 读取，沙箱沿用）"
 
@@ -3504,11 +3911,11 @@ msgstr ""
 "*内部使用。* sandbox manager "
 "传给运行单个仓库环境脚本的包装程序（`environment_process.py`）的两个值：要运行的脚本，以及把退出状态记在哪里。脚本开始运行之前，包装程序会把这两个值从环境里删掉。运维人员不要设置。"
 
-#: ../../ENVIRONMENT.md:592
+#: ../../ENVIRONMENT.md:613
 msgid "Kata runtime qualification generation"
 msgstr "Kata 运行时资格验证的代次"
 
-#: ../../ENVIRONMENT.md:594
+#: ../../ENVIRONMENT.md:615
 #, python-brace-format
 msgid ""
 "The supported host deployment mounts `/var/lib/freeinference/kata-"
@@ -3529,7 +3936,7 @@ msgstr ""
 "`updating`，安装和验证都成功之后才发布新的 ready 代号。更新失败会停在 "
 "`updating`；重新运行安装程序即可修复。`--check` 只做验证。同一台主机上的所有部署看到的是同一个代号。"
 
-#: ../../ENVIRONMENT.md:604
+#: ../../ENVIRONMENT.md:625
 msgid ""
 "Deployment never writes the marker; runners only read it. A missing epoch"
 " means full probes, and a malformed or `updating` one fails closed. "
@@ -3540,11 +3947,11 @@ msgstr ""
 "部署从不写入这个标记，runner 只读取它。缺少 epoch 意味着要做完整探测，格式错误或处于 `updating` 的 epoch "
 "会以安全方式失败。只通过受支持的安装程序修改运行时或其配置，这样每个 runner 都会在第一个文件被改动之前让资格判定失效。"
 
-#: ../../ENVIRONMENT.md:609
+#: ../../ENVIRONMENT.md:630
 msgid "Complete local stack database recovery"
 msgstr "完整本地环境的数据库恢复"
 
-#: ../../ENVIRONMENT.md:611
+#: ../../ENVIRONMENT.md:632
 msgid ""
 "`deploy/local/dev.sh` keeps the local Postgres password and matching "
 "`AGENT_DATABASE_URL` in the gitignored `deploy/local/.env.local`; back it"
@@ -3562,7 +3969,7 @@ msgstr ""
 "`POSTGRES_PASSWORD`，新值打不开旧卷。请恢复原来的 `AGENT_POSTGRES_PASSWORD` 和 "
 "`AGENT_DATABASE_URL`；脚本永远不会删除卷或重置其密码。"
 
-#: ../../ENVIRONMENT.md:620
+#: ../../ENVIRONMENT.md:641
 msgid ""
 "`up` builds the images first. `up` and `start` then start Postgres alone,"
 " wait for it, check the DSN from the control-plane image and run Alembic "
@@ -3571,11 +3978,11 @@ msgstr ""
 "`up` 会先构建镜像。随后 `up` 和 `start` 先单独启动 Postgres，等它就绪，用控制平面镜像检查 DSN 并运行 "
 "Alembic，然后才启动其余服务。"
 
-#: ../../ENVIRONMENT.md:624
+#: ../../ENVIRONMENT.md:645
 msgid "Claude inference retry policy"
 msgstr "Claude 推理请求的重试策略"
 
-#: ../../ENVIRONMENT.md:626
+#: ../../ENVIRONMENT.md:647
 msgid ""
 "For each resident Claude Code process the runtime adapter sets "
 "`CLAUDE_CODE_MAX_RETRIES=15` and `CLAUDE_CODE_RETRY_WATCHDOG=0`. These "
@@ -3591,11 +3998,11 @@ msgstr ""
 "限制，重试用尽时轮次失败，但保留其原生上下文。见[运行时边界](docs/developer/operations.md#runtime-"
 "boundaries)。"
 
-#: ../../ENVIRONMENT.md:634
+#: ../../ENVIRONMENT.md:655
 msgid "Agent CLI version pins (image build)"
 msgstr "Agent CLI 的版本固定（构建镜像时）"
 
-#: ../../ENVIRONMENT.md:636
+#: ../../ENVIRONMENT.md:657
 msgid ""
 "The five default versions are pinned in both `deploy/sandbox/Dockerfile"
 ".agent-sandbox` and `apps/backend/cloud_agent_shared/shared_protocol.py`."
@@ -3613,7 +4020,7 @@ msgstr ""
 "循环一致性测试。Dockerfile 会逐个核对安装的二进制文件是否为指定的确切版本；dist-"
 "tag（`latest`）或版本范围（`^2.1`）会让构建失败。"
 
-#: ../../ENVIRONMENT.md:645
+#: ../../ENVIRONMENT.md:666
 msgid ""
 "**Updating an agent without a rebuild.** Claude Code, Codex, OpenCode and"
 " pi can be updated from the admin Settings page (_Agent versions_ → "
@@ -3666,7 +4073,7 @@ msgstr ""
 "的默认运行时；这一步不运行任何软件包代码，所以可以这样做。软件包自己的脚本和检查之后在没有网络的环境里、以沙箱的运行时运行。只有主机默认的网桥访问不到"
 " npm 仓库时，才需要指定别的网络。"
 
-#: ../../ENVIRONMENT.md:661
+#: ../../ENVIRONMENT.md:682
 msgid ""
 "Changing a pin claims that the new version's event stream still fits its "
 "adapter in `cloud_agent_host/runtimes/`. "
@@ -3682,17 +4089,17 @@ msgstr ""
 "code` 检验这一点；另外四个运行时只有契约测试数据和适配器单元测试，所以修改它们的固定版本需要仔细审查。这套测试从 Dockerfile 的 "
 "`ARG` 行读取候选版本，用 `npx` 针对一个模拟的模型服务商运行这个确切版本，所以先**把版本写到 `ARG` 行上**："
 
-#: ../../ENVIRONMENT.md:677
+#: ../../ENVIRONMENT.md:698
 msgid ""
 "A pass shows that the normalizer understands the version's events. It "
 "does not exercise the deployed image, the sandbox or the dropdown."
 msgstr "通过只说明规整程序能理解这个版本的事件。它不会测试已部署的镜像、沙箱或下拉菜单。"
 
-#: ../../ENVIRONMENT.md:680
+#: ../../ENVIRONMENT.md:701
 msgid "Web (`apps/frontend/`)"
 msgstr "Web（`apps/frontend/`）"
 
-#: ../../ENVIRONMENT.md:682
+#: ../../ENVIRONMENT.md:703
 msgid ""
 "Frontend configuration is public and may not contain secrets. Build-time "
 "routing settings are baked into the bundle and need a rebuild. Appearance"
@@ -3702,11 +4109,11 @@ msgstr ""
 "前端配置是公开的，不能包含 secret。构建时的路由设置会打包进 bundle，修改需要重新构建。外观设置保存在 Admin → "
 "Settings 中，Web 服务器每次请求时读取。部署时间和版本标识是运行时元数据。"
 
-#: ../../ENVIRONMENT.md:687
+#: ../../ENVIRONMENT.md:708
 msgid "Build-time: the image variant"
 msgstr "构建时决定：镜像变体"
 
-#: ../../ENVIRONMENT.md:689
+#: ../../ENVIRONMENT.md:710
 msgid ""
 "A `NEXT_PUBLIC_*` variable is substituted into the bundle at `next "
 "build`, so it must be an `ARG` in `deploy/control-plane/Dockerfile.web` "
@@ -3718,7 +4125,7 @@ msgstr ""
 "plane/Dockerfile.web` 中的 `ARG`，*又*是 `web` 服务 `build.args` 下的键，否则 "
 "`test_web_build_arguments_are_wired` 会失败。修改它就要重新构建。"
 
-#: ../../ENVIRONMENT.md:694
+#: ../../ENVIRONMENT.md:715
 msgid ""
 "The web app is served at the root of its own hostname and calls the "
 "control plane at `/api` on the same origin, which the edge routes. Path-"
@@ -3773,11 +4180,11 @@ msgstr ""
 msgid "Optional build identity."
 msgstr "可选的构建版本信息。"
 
-#: ../../ENVIRONMENT.md:705
+#: ../../ENVIRONMENT.md:726
 msgid "Runtime: the deployment's identity"
 msgstr "运行时决定：部署的身份信息"
 
-#: ../../ENVIRONMENT.md:707
+#: ../../ENVIRONMENT.md:728
 msgid ""
 "The main control plane imports the first six variables below into Admin →"
 " Settings when it first initializes its settings: set them before the "
@@ -3869,7 +4276,7 @@ msgstr ""
 "设置，并记录在 `.deployed-at` 中；重新部署同一个版本时保持不变。手动启动 Compose 时，请提供真实的部署时间。留空时显示 "
 "`Not available`。"
 
-#: ../../ENVIRONMENT.md:724
+#: ../../ENVIRONMENT.md:745
 msgid ""
 "The web service also receives `AGENT_DEPLOYMENT_SHA`. About in the "
 "account menu and the footer of the public pages show its first seven "
@@ -3884,11 +4291,11 @@ msgstr ""
 "返回同一个值；打开着的页面发现它与渲染页面时的值不同时，会提示重新加载。已保存的 URL "
 "和布尔值在管理员的更新提交前校验；独立模式的回退在渲染时校验。"
 
-#: ../../ENVIRONMENT.md:731
+#: ../../ENVIRONMENT.md:752
 msgid "Site content files"
 msgstr "站点内容文件"
 
-#: ../../ENVIRONMENT.md:733
+#: ../../ENVIRONMENT.md:754
 msgid ""
 "A deployment's Terms of Service, Team page and source link are files in "
 "the deployment's own repository, not environment variables or Admin "
@@ -3939,7 +4346,7 @@ msgid ""
 "the Team page."
 msgstr "`source_url` 是 About 和页脚中的 GitHub 链接，`members` 是 Team 页的成员。"
 
-#: ../../ENVIRONMENT.md:746
+#: ../../ENVIRONMENT.md:767
 msgid ""
 "Any Terms file replaces the `AGENT_LOCAL_TERMS_URL` and "
 "`AGENT_LOCAL_TERMS_TEXT` settings, which Admin then shows read-only. "
@@ -3948,7 +4355,7 @@ msgstr ""
 "只要有任何一个条款文件，`AGENT_LOCAL_TERMS_URL` 和 `AGENT_LOCAL_TERMS_TEXT` "
 "这两项设置就以文件为准，Admin 里显示为只读。没有 `site.yaml` 时，About 和页脚都不显示 Team 和 GitHub 链接。"
 
-#: ../../ENVIRONMENT.md:761
+#: ../../ENVIRONMENT.md:782
 msgid ""
 "A label is either text or a mapping of `en` and `zh-CN` to text. URLs "
 "must be absolute http(s). An unknown key, an invalid value or a file over"
@@ -3958,15 +4365,15 @@ msgstr ""
 "标签可以是一段文本，也可以是 `en`、`zh-CN` 到文本的映射。URL 必须是绝对的 http(s) 地址。遇到未知的键、无效的值或超过 "
 "256 KiB 的文件，会记一条 `site_content_ignored` 日志，并把这个文件当作不存在，所以部署前要先检查这些文件。"
 
-#: ../../ENVIRONMENT.md:766
+#: ../../ENVIRONMENT.md:787
 msgid "Infrastructure (not environment variables)"
 msgstr "基础设施（不是环境变量）"
 
-#: ../../ENVIRONMENT.md:768
+#: ../../ENVIRONMENT.md:789
 msgid "Decide these per deployment; record the answers in the private overlay."
 msgstr "这些需要每个部署自行决定；把结论记录在私有 overlay 中。"
 
-#: ../../ENVIRONMENT.md:770
+#: ../../ENVIRONMENT.md:791
 msgid ""
 "**Domains**: one host for the web app and the control-plane API, the API "
 "under `/api`, for example `agents.example.org` and a staging sibling. The"
@@ -3975,7 +4382,7 @@ msgstr ""
 "**域名**：Web 应用和控制平面 API 共用一个主机名，API 在 `/api` 下，例如 `agents.example.org` "
 "和对应的预发布域名。这些名称填进 `AGENT_WEB_BASE_URL` 和 `AGENT_PUBLIC_API_URL`。"
 
-#: ../../ENVIRONMENT.md:773
+#: ../../ENVIRONMENT.md:794
 msgid ""
 "**What a sandbox reaches**: its MCP relay, the resolver in "
 "`AGENT_EGRESS_DNS_SERVER` and public IPv4 on TCP 80/443, the same during "
@@ -3990,27 +4397,27 @@ msgstr ""
 "监听进程。沙箱在运行轮次期间持有所有者的服务商密钥；这种暴露是[已接受的](docs/developer/operations.md#mcp-"
 "prerequisite-and-accepted-owner-key-exposure)，范围仅限所有者自己的密钥和额度。"
 
-#: ../../ENVIRONMENT.md:780
+#: ../../ENVIRONMENT.md:801
 msgid "**Sandbox image registry**: where hosts pull `AGENT_SANDBOX_IMAGE` from."
 msgstr "**沙箱镜像 registry**：主机从哪里拉取 `AGENT_SANDBOX_IMAGE`。"
 
-#: ../../ENVIRONMENT.md:782
+#: ../../ENVIRONMENT.md:803
 msgid "Adding a variable"
 msgstr "新增变量时"
 
-#: ../../ENVIRONMENT.md:784
+#: ../../ENVIRONMENT.md:805
 msgid "Add a row here, in the right section, marked NEW."
 msgstr "在本页合适的小节中添加一行，并标记 NEW。"
 
-#: ../../ENVIRONMENT.md:785
+#: ../../ENVIRONMENT.md:806
 msgid "Say who provisions it and whether it differs per environment."
 msgstr "说明由谁提供，以及不同环境的取值是否不同。"
 
-#: ../../ENVIRONMENT.md:786
+#: ../../ENVIRONMENT.md:807
 msgid "For a secret, say where it is stored, never the value."
 msgstr "如果是 secret，写明它存放在哪里，绝不写值本身。"
 
-#: ../../ENVIRONMENT.md:787
+#: ../../ENVIRONMENT.md:808
 msgid ""
 "Classify it in `tests/support/env_inventory.py`. "
 "`tests/unit/test_environment_inventory.py` and "
@@ -4020,4 +4427,15 @@ msgstr ""
 "在 `tests/support/env_inventory.py` "
 "中为它分类。代码读取的变量如果在本页没有对应行，或在那里没有条目，`tests/unit/test_environment_inventory.py`"
 " 和 `tests/unit/test_env_classification.py` 就会失败。"
+
+#: ../../ENVIRONMENT.md:813
+msgid ""
+"A host setting in `cloud_agent_shared/host_settings.py` gets its row in "
+"[Sandbox settings from the admin pages](#sandbox-settings-from-the-admin-"
+"pages) from the registry: run `uv run python "
+"scripts/render_environment_settings.py` instead of writing it."
+msgstr ""
+"`cloud_agent_shared/host_settings.py` 中的主机设置，其在[来自管理页面的沙箱设置](#sandbox-"
+"settings-from-the-admin-pages)中的行由设置清单生成：运行 `uv run python "
+"scripts/render_environment_settings.py`，不要手写。"
 

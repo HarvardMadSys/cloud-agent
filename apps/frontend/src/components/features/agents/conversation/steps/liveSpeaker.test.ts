@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { LiveTool } from '../../trajectory/agentLiveStatus';
 import type { AgentEvent, ToolUseEvent } from '../../types';
-import { isLiveCall, liveSpeaker } from './liveSpeaker';
+import { backgroundCaller, isLiveCall, liveSpeaker } from './liveSpeaker';
 import type {
   ChatBlock,
   ChatRow,
@@ -101,5 +101,24 @@ describe('the running call', () => {
     expect(isLiveCall(unnamed, tool(unnamed))).toBe(true);
     expect(isLiveCall(call(undefined, { sourceEventId: 8 }), tool(unnamed))).toBe(false);
     expect(isLiveCall(call(undefined), tool(call(undefined)))).toBe(false);
+  });
+});
+
+describe('a subagent that runs on after its start', () => {
+  const nested = step(call('b', { parentToolUseId: 'a' }));
+
+  it('is found by its own running call, and passed over while it is silent', () => {
+    const sent = subagent(call('a', { resultState: 'received' }), [nested]);
+    const blocks = [block(sent), MESSAGE];
+    expect(backgroundCaller(blocks, tool(call('b')))).toBe(sent);
+    expect(liveSpeaker(blocks, tool(call('b')))).toBe(blocks[0]);
+    expect(liveSpeaker(blocks, tool(call('b')), sent)).toBeUndefined();
+    expect(backgroundCaller(blocks, tool(call('c')))).toBeUndefined();
+  });
+
+  it('is none that its start still waits for', () => {
+    expect(
+      backgroundCaller([block(subagent(call('a'), [nested]))], tool(call('b'))),
+    ).toBeUndefined();
   });
 });

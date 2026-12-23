@@ -54,36 +54,6 @@ function previewOf(text: string): string {
   return '';
 }
 
-/** A four-pointed spark: the mark of reasoning, in the line's own ink. */
-function ThoughtIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0"
-      viewBox="0 0 16 16"
-      fill="currentColor"
-    >
-      <path d="M8 1.5c.3 3.4 1.6 5.2 5 6.5-3.4 1.3-4.7 3.1-5 6.5-.3-3.4-1.6-5.200-5-6.5 3.4-1.3 4.7-3.1 5-6.5Z" />
-    </svg>
-  );
-}
-
-/** No text yet: the line that says the agent is reasoning, swept by a band of light. */
-function ReasoningWithoutText() {
-  const t = useT();
-  return (
-    <div
-      aria-label={t('transcript.reasoningLabel')}
-      className="flex min-h-[38px] items-center gap-2.5 text-[14px] leading-5 text-reasoning"
-    >
-      <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-        <ThoughtIcon />
-      </span>
-      <span className="ui-reasoning-live">{t('transcript.reasoningLive')}</span>
-    </div>
-  );
-}
-
 function ReasoningLineView({ row }: { row: ReasoningChatRow }) {
   const t = useT();
   const { open, setOpen, arrive } = useRowDisclosure(row.key, false);
@@ -102,65 +72,61 @@ function ReasoningLineView({ row }: { row: ReasoningChatRow }) {
   return (
     <div data-block-key={row.anchors[0]} className="relative min-w-0">
       <OverlaidAnchors anchors={row.anchors.slice(1)} />
-      {blocks.length ? (
-        <details
-          open={open}
-          // The browser opens it by itself for a word found in the page.
-          onToggle={({ currentTarget }) => {
-            if (currentTarget.open !== open) setOpen(currentTarget.open);
+      <details
+        open={open}
+        // The browser opens it by itself for a word found in the page.
+        onToggle={({ currentTarget }) => {
+          if (currentTarget.open !== open) setOpen(currentTarget.open);
+        }}
+        aria-label={t('transcript.reasoningLabel')}
+      >
+        <summary
+          onClick={(event) => {
+            event.preventDefault();
+            setOpen(!open);
           }}
-          aria-label={t('transcript.reasoningLabel')}
+          aria-label={
+            open || !preview
+              ? t('transcript.reasoningLabel')
+              : t('reasoning.open', { line: preview })
+          }
+          className="ui-focus-ring ui-press-wide flex min-h-[38px] w-fit max-w-full cursor-pointer list-none items-center gap-2.5 rounded-md text-[14px] leading-5 text-reasoning hover:text-reasoning-strong [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11"
         >
-          <summary
-            onClick={(event) => {
-              event.preventDefault();
-              setOpen(!open);
-            }}
-            aria-label={
-              open || !preview
-                ? t('transcript.reasoningLabel')
-                : t('reasoning.open', { line: preview })
-            }
-            className="ui-focus-ring ui-press-wide flex min-h-[38px] w-fit max-w-full cursor-pointer list-none items-center gap-2.5 rounded-md text-[14px] leading-5 text-reasoning hover:text-reasoning-strong [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11"
-          >
-            <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-              <DisclosureChevron />
-            </span>
-            {/* Open, the text below starts with this line, so it is not said twice. */}
-            <span className={`min-w-0 truncate ${open ? '' : 'pr-0.5 italic'}`}>
-              {open ? t('transcript.reasoning') : closedWords}
-            </span>
-          </summary>
-          <div
-            className={`ui-reasoning-body mb-2 ml-2 mt-1 space-y-3 border-l border-reasoning-rule pl-[17px] text-reasoning ${
-              arrive ? 'ui-arrive' : ''
-            }`}
-          >
-            {blocks.map((block, index) => (
-              <div key={`${block.channel ?? 'text'}:${index}`}>
-                {blocks.length > 1 && block.channel ? (
-                  <p className="mb-1 text-xs font-semibold text-reasoning-strong">
-                    {t(
-                      block.channel === 'summary'
-                        ? 'transcript.reasoningSummary'
-                        : 'transcript.reasoningDetailed',
-                    )}
-                  </p>
-                ) : null}
-                {open ? (
-                  <Markdown text={block.text} />
-                ) : (
-                  <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
-                    {block.text}
-                  </p>
-                )}
-              </div>
-            ))}
-          </div>
-        </details>
-      ) : (
-        <ReasoningWithoutText />
-      )}
+          <span className="flex h-4 w-4 shrink-0 items-center justify-center">
+            <DisclosureChevron />
+          </span>
+          {/* Open, the text below starts with this line, so it is not said twice. */}
+          <span className={`min-w-0 truncate ${open ? '' : 'pr-0.5 italic'}`}>
+            {open ? t('transcript.reasoning') : closedWords}
+          </span>
+        </summary>
+        <div
+          className={`ui-reasoning-body mb-2 ml-2 mt-1 space-y-3 border-l border-reasoning-rule pl-[17px] text-reasoning ${
+            arrive ? 'ui-arrive' : ''
+          }`}
+        >
+          {blocks.map((block, index) => (
+            <div key={`${block.channel ?? 'text'}:${index}`}>
+              {blocks.length > 1 && block.channel ? (
+                <p className="mb-1 text-xs font-semibold text-reasoning-strong">
+                  {t(
+                    block.channel === 'summary'
+                      ? 'transcript.reasoningSummary'
+                      : 'transcript.reasoningDetailed',
+                  )}
+                </p>
+              ) : null}
+              {open ? (
+                <Markdown text={block.text} />
+              ) : (
+                <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">
+                  {block.text}
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      </details>
     </div>
   );
 }

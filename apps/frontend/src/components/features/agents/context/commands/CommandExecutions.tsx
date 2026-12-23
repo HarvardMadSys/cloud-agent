@@ -12,6 +12,7 @@ import type {
   ThreadCommandsApi,
 } from '@/lib/api/agents';
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { CardInfo } from '../CardInfo';
 import { CommandRow } from './CommandRow';
@@ -258,17 +259,12 @@ function CommandList({
     // A failure with no words of its own says the heading's sentence: say it once.
     const detail = say(t, error);
     return (
-      <div role="alert" className="mt-2 rounded-md border border-border px-2 py-1.5 text-[12px]">
-        <p className="text-foreground">{heading}</p>
-        {detail === heading ? null : <p className="mt-0.5 text-secondary">{detail}</p>}
-        <button
-          type="button"
-          onClick={onRetry}
-          className="ui-button ui-button-secondary mt-1.5 min-h-7 px-2 text-[12px]"
-        >
-          {t('executions.retry')}
-        </button>
-      </div>
+      <RetryNotice
+        className="mt-2 rounded-md border border-border px-2 py-1.5 text-[12px]"
+        message={heading}
+        detail={detail === heading ? undefined : detail}
+        onRetry={onRetry}
+      />
     );
   }
   if (!page) {

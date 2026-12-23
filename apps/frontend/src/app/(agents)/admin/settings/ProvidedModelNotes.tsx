@@ -9,6 +9,7 @@ import {
   setOperatorModelNotes,
   type OperatorModelConnection,
 } from '@/lib/api/adminOperatorModels';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import { isAccessDenied, providedFailure } from './providedModelsForm';
 
@@ -123,9 +124,9 @@ export function ProvidedModelNotes({
         </p>
       </div>
       {error ? (
-        <p role="alert" className="mt-2 text-sm text-status-error">
+        <ErrorText role="alert" className="mt-2 text-sm">
           {error}
-        </p>
+        </ErrorText>
       ) : null}
     </form>
   );

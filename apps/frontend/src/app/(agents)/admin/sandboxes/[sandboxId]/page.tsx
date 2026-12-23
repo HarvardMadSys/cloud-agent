@@ -9,9 +9,9 @@ import { hasAgentPermission } from '@/components/providers/AuthProvider';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
-import { BackLink, DETAIL_COLUMN, DetailHead, PAGE_STACK, Status } from '../../console';
+import { BackLink, DETAIL_COLUMN, DetailHead, Notice, PAGE_STACK, Status } from '../../console';
 import { useServerNames } from '../../serverNames';
-import { AdminRequired, BUTTON, ErrorNotice } from '../../shared';
+import { AdminRequired, BUTTON } from '../../shared';
 import { isDeletionPending, observedAt } from '../sandboxActions';
 
 import { DeleteSandboxSection } from './DeleteSandboxSection';
@@ -120,9 +120,9 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
         />
         <AdminNavigation current="sandboxes" />
 
-        <div className="flex flex-col gap-3 empty:hidden [&>[role=alert]]:my-0">
-          {loadError && <ErrorNotice>{loadError}</ErrorNotice>}
-          {actionError && <ErrorNotice>{actionError}</ErrorNotice>}
+        <div className="flex flex-col gap-3 empty:hidden">
+          {loadError && <Notice error>{loadError}</Notice>}
+          {actionError && <Notice error>{actionError}</Notice>}
           {loading && !trajectory && (
             <p role="status" className="text-sm text-muted">
               Loading sandbox trajectory…

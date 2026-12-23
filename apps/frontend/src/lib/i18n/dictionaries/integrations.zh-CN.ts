@@ -30,7 +30,6 @@ export const integrationsZhCN: Record<keyof typeof integrationsEn, string> = {
   'integrations.loadFailed': '无法加载集成。',
   'integrations.disconnectFailed': '无法断开 {name}。',
   'integrations.disconnectIntegrationFailed': '无法断开此集成。',
-  'integrations.tryAgain': '重试',
 
   'integrations.return.connecting': '正在连接 {name}…',
   'integrations.return.failedTitle': '无法连接 {name}',

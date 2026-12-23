@@ -754,7 +754,7 @@ describe('CommandExecutions through a change of language', () => {
     mocked.mockResolvedValue(page());
     renderSwitchable();
     expect((await screen.findByRole('alert')).textContent).toBe(
-      'Command executions could not be read.Try again',
+      'Command executions could not be read.Retry',
     );
 
     await switchToChinese();

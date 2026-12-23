@@ -25,6 +25,7 @@ import {
   SCOPES,
 } from './adminTokenText';
 import { ExitGhost } from '@/lib/exitGhost';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 const INPUT = 'ui-input mt-1 block w-full rounded-lg';
 const SECONDARY = 'ui-button ui-button-secondary';
@@ -220,9 +221,9 @@ export function CreateAdminTokenDialog({
           On {expiresOn(days)}. The longest is {daysLabel(maxDays)}.
         </p>
         {error && (
-          <p role="alert" className="mt-4 text-sm text-status-error">
+          <ErrorText role="alert" className="mt-4 text-sm">
             {error}
-          </p>
+          </ErrorText>
         )}
         <div className="mt-6 flex flex-wrap justify-end gap-2">
           <button type="button" className={SECONDARY} disabled={busy} onClick={onClose}>
@@ -286,9 +287,9 @@ export function AdminTokenSecretDialog({
         </button>
       </div>
       {copied === 'failed' && (
-        <p role="alert" className="mt-2 text-xs text-status-error">
+        <ErrorText role="alert" className="mt-2 text-xs">
           Could not copy. Select the token and copy it.
-        </p>
+        </ErrorText>
       )}
       <div className="mt-6 flex justify-end">
         <button type="button" className="ui-button ui-button-primary" onClick={onClose}>
@@ -332,9 +333,9 @@ export function RevokeAdminTokenDialog({
       onClose={onClose}
     >
       {error && (
-        <p role="alert" className="mt-4 text-sm text-status-error">
+        <ErrorText role="alert" className="mt-4 text-sm">
           {error}
-        </p>
+        </ErrorText>
       )}
       <div className="mt-6 flex flex-wrap justify-end gap-2">
         <button type="button" data-cancel className={SECONDARY} disabled={busy} onClick={onClose}>

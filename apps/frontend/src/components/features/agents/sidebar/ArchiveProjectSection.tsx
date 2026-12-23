@@ -4,7 +4,6 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
-import { ErrorText } from '@/components/ui/ErrorText';
 import { Disclosing } from '@/components/ui/Disclosing';
 import { FLIP_KEY } from '@/lib/useFlipRows';
 import { useSkeleton } from '@/lib/useSkeleton';
@@ -13,13 +12,13 @@ import {
   type AgentSessionApi,
   type AgentSessionListOptions,
 } from '@/lib/api/agents';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { ArchiveAutoLoad } from './ArchiveAutoLoad';
 import { toDisplayState } from '../adapt/jobState';
 import { isActiveConversationState } from '../conversationJob';
 import { projectLabel, projectTitle } from './conversations';
 import { CONVERSATION_STATE_KEYS } from './conversationState';
 import { ARCHIVE_FOCUS, ArchiveIcon, ArchiveProjectMenu } from './ArchiveControls';
-import { TEXT_BUTTON } from './ArchiveMessages';
 import { ARCHIVE_LOAD, ArchiveRowsSkeleton, SKELETON_ROWS } from './ArchiveSkeleton';
 import { SessionReviewBadge } from './SessionReviewBadge';
 import { useSessionReview } from './useSessionReview';
@@ -206,16 +205,12 @@ function ArchivedRows({
         </p>
       ) : null}
       {error ? (
-        <div role="alert" className="py-4 text-center">
-          <ErrorText className="text-xs">{t('archive.loadFailed')}</ErrorText>
-          <button
-            type="button"
-            onClick={() => (cursor ? onLoadMore() : onRetry())}
-            className={`mt-2 ${TEXT_BUTTON}`}
-          >
-            {t('archive.retry')}
-          </button>
-        </div>
+        <RetryNotice
+          layout="center"
+          className="py-4 text-xs"
+          message={t('archive.loadFailed')}
+          onRetry={() => (cursor ? onLoadMore() : onRetry())}
+        />
       ) : null}
       {!disabled && !loading && !error && cursor ? <ArchiveAutoLoad onLoad={onLoadMore} /> : null}
       {!loading && !error && !cursor && !sessions.length ? (

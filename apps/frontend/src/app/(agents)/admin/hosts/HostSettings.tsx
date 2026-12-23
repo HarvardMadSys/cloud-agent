@@ -16,6 +16,7 @@ import { useState } from 'react';
 import { Select } from '@/components/ui/Select';
 
 import type { AgentRunnerHost, HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import {
   DATA_ROW,
@@ -245,13 +246,9 @@ function SettingForm({
         </button>
       </form>
       {error !== null ? (
-        <p
-          id={errorId}
-          role="alert"
-          className="mt-2 text-xs leading-5 text-status-error sm:text-right"
-        >
+        <ErrorText id={errorId} role="alert" className="mt-2 text-xs leading-5 sm:text-right">
           {error}
-        </p>
+        </ErrorText>
       ) : (
         effect !== null && (
           <p className="mt-2 text-xs leading-5 text-status-warning sm:text-right">{effect}</p>

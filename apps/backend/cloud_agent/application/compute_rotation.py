@@ -189,6 +189,7 @@ class ComputeRotation:
 
     def __init__(self, reconciler: ComputeReconciler) -> None:
         self.reconciler = reconciler
+        self.steps = reconciler.steps
         self.repository = reconciler.repository
         self.host_pool = reconciler.host_pool
         self.bootstrap = reconciler.bootstrap
@@ -388,14 +389,12 @@ class ComputeRotation:
             try:
                 await self._refresh_copy(operation, allocation, slot, candidate)
                 # The stop may take effect even when SSH reports a failure.
-                await self.reconciler._checkpoint(
-                    operation, "stopping_source", {"source_stopping": True}
-                )
+                await self.steps.checkpoint(operation, "stopping_source", {"source_stopping": True})
                 await self.bootstrap.stop(*self._source(operation, allocation, slot))
             except ProviderError as exc:
                 await self._start_rollback(operation, allocation, "switch_failed", exc.code)
                 return
-            await self.reconciler._checkpoint(
+            await self.steps.checkpoint(
                 operation,
                 "copying_final",
                 {"source_stopped": True, "stopped_at": _now().isoformat()},
@@ -443,7 +442,7 @@ class ComputeRotation:
             "namespace": allocation.get("slot_namespace") or default_namespace(node["id"]),
             "node_id": node["id"],
         }
-        await self.reconciler._checkpoint(
+        await self.steps.checkpoint(
             operation,
             "selecting_candidate",
             {"slot": slot, "attempts": [], "started_at": _now().isoformat()},
@@ -469,19 +468,19 @@ class ComputeRotation:
                 )
                 return None
             if discard["state"] != "succeeded":
-                await self.reconciler._wait(
+                await self.steps.wait(
                     operation,
                     "releasing_candidate",
                     "Releasing a replacement node that could not be used.",
                 )
                 return None
-            await self.reconciler._checkpoint(operation, "selecting_candidate", {"candidate": None})
+            await self.steps.checkpoint(operation, "selecting_candidate", {"candidate": None})
             current = None
         if not current:
             current = await self._open_candidate(operation, allocation, slot)
             if current is None:
                 return None
-        candidate = await self.reconciler._allocation(current["id"])
+        candidate = await self.steps.allocation(current["id"])
         acquire = await self.repository.get_operation(current["operation_id"])
         state = acquire["state"] if acquire else "missing"
         if state == "succeeded" and acquire is not None and acquire.get("step") == "staged":
@@ -504,7 +503,7 @@ class ComputeRotation:
         else:
             unfinished = await self._unfinished_failure(operation, current, acquire, candidate)
             if unfinished is None:
-                await self.reconciler._wait(
+                await self.steps.wait(
                     operation,
                     "preparing_candidate",
                     f"Preparing a replacement node ({current['node_type']}).",
@@ -545,7 +544,7 @@ class ComputeRotation:
         existing = await self.repository.list_operations(request_id=request_id)
         if existing:
             acquire = existing[0]
-            candidate = await self.reconciler._allocation(acquire["allocation_id"])
+            candidate = await self.steps.allocation(acquire["allocation_id"])
             current = {
                 "id": candidate["id"],
                 "operation_id": acquire["id"],
@@ -553,9 +552,7 @@ class ComputeRotation:
                 "profile": candidate["deployment_profile"]["id"],
                 "created_at": candidate["created_at"].isoformat(),
             }
-            await self.reconciler._checkpoint(
-                operation, "preparing_candidate", {"candidate": current}
-            )
+            await self.steps.checkpoint(operation, "preparing_candidate", {"candidate": current})
             return current
         node_type, stop = next_node_type(policy, attempts[result.get("attempt_floor", 0) :])
         if node_type is None:
@@ -606,12 +603,12 @@ class ComputeRotation:
                 request_id=request_id,
                 fingerprint=fingerprint("acquire", parameters),
                 parameters=parameters,
-                **self.reconciler._fence(operation),
+                **self.steps.fence(operation),
             )
         except StorageConflict as exc:
             if exc.code is not ConflictCode.DEPLOYMENT_PROFILE_IN_USE:
                 raise
-            await self.reconciler._wait(
+            await self.steps.wait(
                 operation, "selecting_candidate", "Waiting for a free deployment profile."
             )
             return None
@@ -622,7 +619,7 @@ class ComputeRotation:
             "profile": profile.id,
             "created_at": _now().isoformat(),
         }
-        await self.reconciler._checkpoint(operation, "preparing_candidate", {"candidate": current})
+        await self.steps.checkpoint(operation, "preparing_candidate", {"candidate": current})
         return current
 
     async def _free_profile(self, *, exclude: dict[str, Any]) -> DeploymentProfile | None:
@@ -668,20 +665,18 @@ class ComputeRotation:
                     "at": _now().isoformat(),
                 }
             )
-            await self.reconciler._checkpoint(
-                operation, "releasing_candidate", {"attempts": attempts}
-            )
+            await self.steps.checkpoint(operation, "releasing_candidate", {"attempts": attempts})
             await self._alert(
                 operation, "compute_rotation_attempt_failed", host=slot["host"], reason=code
             )
         discard = await self._abandon(operation, current)
         if discard is not None:
-            await self.reconciler._checkpoint(
+            await self.steps.checkpoint(
                 operation,
                 "releasing_candidate",
                 {"candidate": {**current, "discard_id": discard["id"]}},
             )
-        await self.reconciler._wait(
+        await self.steps.wait(
             operation, "releasing_candidate", "Releasing a replacement node that could not be used."
         )
 
@@ -695,7 +690,7 @@ class ComputeRotation:
             request_id=discard_request_id(current["id"]),
             fingerprint=fingerprint("discard", parameters),
             refused_acquisition_id=current["operation_id"] if refused else None,
-            **self.reconciler._fence(operation),
+            **self.steps.fence(operation),
         )
 
     async def stage_candidate(
@@ -709,16 +704,16 @@ class ComputeRotation:
         """Install the recipe on a replacement node and copy its predecessor's state."""
         result = operation.setdefault("result", {})
         if not result.get("staged"):
-            await self.reconciler._checkpoint(operation, "staging")
+            await self.steps.checkpoint(operation, "staging")
             staged = await self.bootstrap.stage(node, profile, intent)
             if not staged.ready:
                 await self.reconciler._bootstrap_blocked(operation, staged.blocked_reasons)
                 return
-            await self.reconciler._checkpoint(operation, "copying", {"staged": True})
-        source = await self.reconciler._allocation(allocation["predecessor_id"])
+            await self.steps.checkpoint(operation, "copying", {"staged": True})
+        source = await self.steps.allocation(allocation["predecessor_id"])
         first = not result.get("copy_started")
         if first:
-            await self.reconciler._checkpoint(operation, "copying", {"copy_started": True})
+            await self.steps.checkpoint(operation, "copying", {"copy_started": True})
         copied = await self.bootstrap.transfer(
             self.reconciler._node(source["nodes"][0]),
             node,
@@ -727,7 +722,7 @@ class ComputeRotation:
             final=False,
             first=first,
         )
-        await self.reconciler._finish(
+        await self.steps.finish(
             operation,
             "succeeded",
             "staged",
@@ -766,7 +761,7 @@ class ComputeRotation:
         running = await self.repository.running_attempts(host=host)
         if not result.get("hold_set"):
             if running and now < deadline:
-                await self.reconciler._wait(
+                await self.steps.wait(
                     operation,
                     "waiting_for_idle",
                     f"Waiting for a moment with no running turn (until {deadline:%H:%M} UTC).",
@@ -783,7 +778,7 @@ class ComputeRotation:
                     host=host,
                     reason=f"{running}_running",
                 )
-            await self.reconciler._wait(
+            await self.steps.wait(
                 operation,
                 "draining",
                 f"New work is paused; waiting for {running} running "
@@ -816,9 +811,9 @@ class ComputeRotation:
             allocation_id=allocation["id"],
             source_id=operation["id"],
             scope="all_claims",
-            **self.reconciler._fence(operation),
+            **self.steps.fence(operation),
         )
-        await self.reconciler._checkpoint(
+        await self.steps.checkpoint(
             operation, "draining", {"hold_set": True, "hold_set_at": now.isoformat()}
         )
 
@@ -837,11 +832,11 @@ class ComputeRotation:
         )
         if copied_at is not None and _now() - copied_at <= _PRECOPY_FRESHNESS:
             return
-        await self.reconciler._checkpoint(operation, "refreshing_copy")
+        await self.steps.checkpoint(operation, "refreshing_copy")
         source, _, _ = self._source(operation, allocation, slot)
         target, profile, intent = self._target(operation, candidate)
         await self.bootstrap.transfer(source, target, profile, intent, final=False)
-        await self.reconciler._checkpoint(
+        await self.steps.checkpoint(
             operation, "refreshing_copy", {"refreshed_at": _now().isoformat()}
         )
 
@@ -850,12 +845,12 @@ class ComputeRotation:
     ) -> None:
         """Copy the stopped Host's last changes and give its name to the replacement."""
         result = operation["result"]
-        candidate = await self.reconciler._allocation(result["candidate"]["id"])
+        candidate = await self.steps.allocation(result["candidate"]["id"])
         target, profile, intent = self._target(operation, candidate)
         if not result.get("final_copied"):
             source, _, _ = self._source(operation, allocation, slot)
             copied = await self.bootstrap.transfer(source, target, profile, intent, final=True)
-            await self.reconciler._checkpoint(
+            await self.steps.checkpoint(
                 operation,
                 "handing_over",
                 {
@@ -868,15 +863,15 @@ class ComputeRotation:
             host=slot["host"],
             from_node_id=slot["node_id"],
             to_node_id=candidate["nodes"][0]["id"],
-            **self.reconciler._fence(operation),
+            **self.steps.fence(operation),
         )
-        await self.reconciler._checkpoint(operation, "starting_target", {"rebound": True})
+        await self.steps.checkpoint(operation, "starting_target", {"rebound": True})
 
     async def _take_over(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Start the Host on the replacement node and resume claims once it is verified."""
         result = operation["result"]
         slot = result["slot"]
-        candidate = await self.reconciler._allocation(result["candidate"]["id"])
+        candidate = await self.steps.allocation(result["candidate"]["id"])
         target, profile, intent = self._target(operation, candidate)
         if not result.get("target_started"):
             token, _ = await HostCommands(self.host_pool).enroll_token(
@@ -885,7 +880,7 @@ class ComputeRotation:
                 actor="compute-rotation",
             )
             issued = _now()
-            await self.reconciler._checkpoint(
+            await self.steps.checkpoint(
                 operation, "starting_target", {"token_issued_at": issued.isoformat()}
             )
             try:
@@ -899,15 +894,13 @@ class ComputeRotation:
                 code = deployed.blocked_reasons[0] if deployed.blocked_reasons else "not_ready"
                 await self._start_rollback(operation, allocation, "takeover_failed", code)
                 return
-            await self.reconciler._checkpoint(
-                operation, "verifying_target", {"target_started": True}
-            )
+            await self.steps.checkpoint(operation, "verifying_target", {"target_started": True})
         issued = _moment(result.get("token_issued_at")) or _now()
         if not await self._serving(slot["host"], target, profile, intent, since=issued):
             if _now() - issued > _VERIFY_TIMEOUT:
                 await self._start_rollback(operation, allocation, "takeover_failed", "not_verified")
                 return
-            await self.reconciler._wait(
+            await self.steps.wait(
                 operation,
                 "verifying_target",
                 "Waiting for the moved Host to come online.",
@@ -915,7 +908,7 @@ class ComputeRotation:
             )
             return
         # Point of no return, saved before claims resume: the new node may then write state.
-        await self.reconciler._checkpoint(
+        await self.steps.checkpoint(
             operation, "cleaning_up", {"verified": True, "verified_at": _now().isoformat()}
         )
         await self._clean_up(operation, allocation)
@@ -959,13 +952,13 @@ class ComputeRotation:
         """Remove the transfer key and the old copy, then release the old node."""
         result = operation["result"]
         slot = result["slot"]
-        candidate = await self.reconciler._allocation(result["candidate"]["id"])
+        candidate = await self.steps.allocation(result["candidate"]["id"])
         await self.repository.set_rotation_hold(
             host=slot["host"],
             allocation_id=candidate["id"],
             source_id=operation["id"],
             scope=None,
-            **self.reconciler._fence(operation),
+            **self.steps.fence(operation),
         )
         source, profile, intent = self._source(operation, allocation, slot)
         target, _, _ = self._target(operation, candidate)
@@ -975,15 +968,13 @@ class ComputeRotation:
             except ProviderError as exc:
                 await self._defer_cleanup(operation, slot["host"], exc.code)
                 return
-            await self.reconciler._checkpoint(operation, "cleaning_up", {"transfer_revoked": True})
+            await self.steps.checkpoint(operation, "cleaning_up", {"transfer_revoked": True})
         if not result.get("retire_requested"):
             try:
                 if not result.get("source_wiped"):
                     await self.bootstrap.wipe(source, profile, intent)
-                    await self.reconciler._checkpoint(
-                        operation, "cleaning_up", {"source_wiped": True}
-                    )
-                current = await self.reconciler._allocation(allocation["id"])
+                    await self.steps.checkpoint(operation, "cleaning_up", {"source_wiped": True})
+                current = await self.steps.allocation(allocation["id"])
                 request_id = f"retire:{operation['id']}"
                 existing = await self.repository.list_operations(request_id=request_id)
                 # Retirement may be stored without our checkpoint: replay its revision.
@@ -1000,9 +991,7 @@ class ComputeRotation:
                     ),
                     actor="compute-rotation",
                 )
-                await self.reconciler._checkpoint(
-                    operation, "cleaning_up", {"retire_requested": True}
-                )
+                await self.steps.checkpoint(operation, "cleaning_up", {"retire_requested": True})
             except (ProviderError, ComputeRefusal, ValueError) as exc:
                 if (
                     isinstance(exc, StorageConflict)
@@ -1012,7 +1001,7 @@ class ComputeRotation:
                 code = getattr(exc, "code", None) or str(exc)
                 await self._defer_cleanup(operation, slot["host"], code)
                 return
-        await self.reconciler._finish(
+        await self.steps.finish(
             operation,
             "succeeded",
             "rotated",
@@ -1027,7 +1016,7 @@ class ComputeRotation:
     async def _defer_cleanup(self, operation: dict[str, Any], host: str, code: str) -> None:
         """Keep serving on the new node while cleanup retries from its checkpoint."""
         await self._alert(operation, "compute_rotation_cleanup_failed", host=host, reason=code)
-        await self.reconciler._wait(
+        await self.steps.wait(
             operation,
             "cleaning_up",
             "The Host is serving on its new node; retrying cleanup of the old node.",
@@ -1039,7 +1028,7 @@ class ComputeRotation:
     async def _start_rollback(
         self, operation: dict[str, Any], allocation: dict[str, Any], failure_class: str, code: str
     ) -> None:
-        await self.reconciler._checkpoint(
+        await self.steps.checkpoint(
             operation,
             "rolling_back",
             {"rollback": {"class": failure_class, "code": code, "at": _now().isoformat()}},
@@ -1057,7 +1046,7 @@ class ComputeRotation:
         result = operation["result"]
         rollback = dict(result["rollback"])
         slot = result["slot"]
-        candidate = await self.reconciler._allocation(result["candidate"]["id"])
+        candidate = await self.steps.allocation(result["candidate"]["id"])
         source, source_profile, source_intent = self._source(operation, allocation, slot)
         if result.get("rebound"):
             # The replacement may have enrolled: the original node needs a new credential.
@@ -1078,10 +1067,10 @@ class ComputeRotation:
                 host=slot["host"],
                 from_node_id=candidate["nodes"][0]["id"],
                 to_node_id=slot["node_id"],
-                **self.reconciler._fence(operation),
+                **self.steps.fence(operation),
             )
             rollback["reenroll"] = True
-            await self.reconciler._checkpoint(
+            await self.steps.checkpoint(
                 operation, "rolling_back", {"rebound": False, "rollback": rollback}
             )
         if result.get("source_stopping") or result.get("source_stopped"):
@@ -1098,7 +1087,7 @@ class ComputeRotation:
                 rollback["restart_since"] = (
                     rollback.get("restart_since") or rollback["restarted_at"]
                 )
-                await self.reconciler._checkpoint(operation, "rolling_back", {"rollback": rollback})
+                await self.steps.checkpoint(operation, "rolling_back", {"rollback": rollback})
                 deployed = None
                 try:
                     deployed = await self.bootstrap.deploy(
@@ -1116,7 +1105,7 @@ class ComputeRotation:
                     if (exc.retryable or exc.code in _TRANSIENT_SSH) and (
                         _now() - since <= _VERIFY_TIMEOUT
                     ):
-                        await self.reconciler._wait(
+                        await self.steps.wait(
                             operation,
                             "rolling_back",
                             "Retrying the restart of the Host on its original node.",
@@ -1124,9 +1113,7 @@ class ComputeRotation:
                         return
                 if deployed is None or not deployed.ready:
                     rollback["restart_since"] = None
-                    await self.reconciler._checkpoint(
-                        operation, "rolling_back", {"rollback": rollback}
-                    )
+                    await self.steps.checkpoint(operation, "rolling_back", {"rollback": rollback})
                     await self._block(
                         operation,
                         slot,
@@ -1136,7 +1123,7 @@ class ComputeRotation:
                     )
                     return
                 rollback["restart_completed"] = True
-                await self.reconciler._checkpoint(operation, "rolling_back", {"rollback": rollback})
+                await self.steps.checkpoint(operation, "rolling_back", {"rollback": rollback})
             restarted = _moment(rollback["restarted_at"]) or _now()
             if not await self._serving(
                 slot["host"], source, source_profile, source_intent, since=restarted
@@ -1150,7 +1137,7 @@ class ComputeRotation:
                         critical=True,
                     )
                     return
-                await self.reconciler._wait(
+                await self.steps.wait(
                     operation,
                     "rolling_back",
                     "Waiting for the Host to come back on its original node.",
@@ -1162,10 +1149,10 @@ class ComputeRotation:
             allocation_id=allocation["id"],
             source_id=operation["id"],
             scope=None,
-            **self.reconciler._fence(operation),
+            **self.steps.fence(operation),
         )
         await self._revoke_after_rollback(operation, source, candidate)
-        await self.reconciler._checkpoint(
+        await self.steps.checkpoint(
             operation,
             "releasing_candidate",
             {
@@ -1207,16 +1194,16 @@ class ComputeRotation:
         """Release a replacement node that never took its Host over."""
         if not allocation.get("release_committed_at"):
             committed = await self.repository.commit_candidate_release(
-                allocation_id=allocation["id"], **self.reconciler._fence(operation)
+                allocation_id=allocation["id"], **self.steps.fence(operation)
             )
             if not committed["release_committed"]:
-                await self.reconciler._wait(
+                await self.steps.wait(
                     operation,
                     "waiting_for_candidate",
                     "Waiting for the replacement node's own work to stop.",
                 )
                 return
-            allocation = await self.reconciler._allocation(allocation["id"])
+            allocation = await self.steps.allocation(allocation["id"])
         # The cancelled acquisition may hold the only record of the experiment.
         ref = await self.reconciler.release.provider_resource(allocation)
         if ref is None:
@@ -1227,7 +1214,7 @@ class ComputeRotation:
                     "expiration_known": False,
                     "scope_complete": True,
                 },
-                **self.reconciler._fence(operation),
+                **self.steps.fence(operation),
             )
             await self.reconciler.release.released(
                 operation, NEVER_CREATED, "The replacement node was never created."
@@ -1236,7 +1223,7 @@ class ComputeRotation:
         # It never ran its Host, so its node scope needs no review.
         observation = await self.reconciler.release.delete_by_identity(operation, allocation, ref)
         if observation.state != "terminated":
-            await self.reconciler._wait(
+            await self.steps.wait(
                 operation,
                 "confirming_release",
                 "Waiting for the provider to confirm the replacement node ended.",
@@ -1294,16 +1281,16 @@ class ComputeRotation:
                 allocation_id=operation["allocation_id"],
                 source_id=operation["id"],
                 scope=None,
-                **self.reconciler._fence(operation),
+                **self.steps.fence(operation),
             )
-            await self.reconciler._checkpoint(operation, operation["step"], {"hold_set": False})
+            await self.steps.checkpoint(operation, operation["step"], {"hold_set": False})
         await self._alert(
             operation,
             "compute_rotation_failed" if critical else "compute_rotation_blocked",
             host=slot["host"] if slot else operation["allocation_id"],
             reason=code,
         )
-        await self.reconciler._checkpoint(
+        await self.steps.checkpoint(
             operation,
             operation["step"],
             {
@@ -1312,7 +1299,7 @@ class ComputeRotation:
                 "alerts": [],
             },
         )
-        await self.reconciler._finish(
+        await self.steps.finish(
             operation,
             "blocked",
             operation["step"],
@@ -1328,7 +1315,7 @@ class ComputeRotation:
         if event in sent:
             return
         await self._notify(event, host=host, reason=reason)
-        await self.reconciler._checkpoint(operation, operation["step"], {"alerts": [*sent, event]})
+        await self.steps.checkpoint(operation, operation["step"], {"alerts": [*sent, event]})
 
     async def notify_server(self, event: str, row: dict[str, Any], reason: str) -> None:
         """Alert about a server, named by its Host when it has one."""

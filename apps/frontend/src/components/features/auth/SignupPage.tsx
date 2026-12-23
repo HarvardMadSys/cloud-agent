@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useCallback, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
   signupAccount,
   signupPhone,
@@ -37,20 +38,18 @@ function MethodTabs({
 }) {
   const t = useT();
   return (
-    <div role="tablist" aria-label={t('signup.method')} className="auth-method-tabs">
-      {(['email', 'phone'] as const).map((value) => (
-        <button
-          key={value}
-          type="button"
-          role="tab"
-          aria-selected={method === value}
-          className="ui-button auth-method-tab"
-          onClick={() => onMethod(value)}
-        >
-          {value === 'email' ? t('account.email') : t('phone.number')}
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      kind="tab"
+      size="lg"
+      layout="fill"
+      label={t('signup.method')}
+      items={[
+        { value: 'email', label: t('account.email') },
+        { value: 'phone', label: t('phone.number') },
+      ]}
+      value={method}
+      onChange={onMethod}
+    />
   );
 }
 

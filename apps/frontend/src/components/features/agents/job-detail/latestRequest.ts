@@ -4,7 +4,8 @@
 // follow the server's rules for each agent, so the header and the tab agree. A window is only ever
 // one an agent reported.
 
-import { asParsedRecord, asRecord } from '../trajectory/payload';
+import { asParsedRecord } from '../trajectory/payload';
+import { asRecord } from '@/lib/record';
 import { rawNotification } from '../trajectory/trajectoryProtocol';
 import type { AgentJobApi } from '@/lib/api/agents';
 import { scopeOf, jobIdOf } from '../trajectory/trajectoryStepIdentity';

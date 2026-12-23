@@ -13,6 +13,7 @@ import { runClock } from '../../runState';
 import type { ToolUseEvent } from '../../types';
 import { ToolIcon } from '../activityIcons';
 import { subagentReturn } from '../activityOverview';
+import { ActivityTimer } from '../LiveAgentStatus';
 import { OverlaidAnchors } from '../StatusRows';
 import { SubagentSwitch } from '../SubagentSwitch';
 import {
@@ -41,6 +42,7 @@ import {
   STEP_RESULT,
   StepHeader,
 } from './StepHeader';
+import { readStep } from './stepReading';
 import { StepRow, type StepRowProps } from './StepRow';
 import type { SubagentChatRow } from './types';
 
@@ -131,6 +133,33 @@ function RowMark({ failed, running }: { failed: boolean; running: boolean }) {
 }
 
 /**
+ * The call the subagent waits for, while its row is closed over it and the call that started it is
+ * waited for too. One that runs on in the background stays as it was recorded.
+ */
+function callUnder({ call, steps }: SubagentChatRow, live?: LiveTool): ToolUseEvent | undefined {
+  if (call.event.resultState !== 'waiting') return undefined;
+  const waiting = steps
+    .flatMap((step) => step.calls)
+    .map(({ event }) => event)
+    .filter((event) => event.resultState === 'waiting');
+  return waiting.find((event) => isLive(event, live)) ?? waiting.at(-1);
+}
+
+function RunningCall({ event }: { event: ToolUseEvent }) {
+  const { title } = readStep([event], useT());
+  return (
+    <>
+      <span title={title} className="min-w-0 truncate">
+        {title}
+      </span>{' '}
+      <span aria-hidden="true" className="shrink-0 tabular-nums">
+        · <ActivityTimer key={event.id ?? event.sourceEventId} startedAt={event.at ?? undefined} />
+      </span>
+    </>
+  );
+}
+
+/**
  * How the subagent stands: its recorded state, or else how its call ended. That a result came says
  * nothing of the subagent.
  */
@@ -146,8 +175,20 @@ function outcomeWords(
   return event.resultState === 'received' ? undefined : toolResultLabel(event, t);
 }
 
-/** Its type, its calls and how it stands, as one line of words like any other step's result. */
-function RowResult({ row, reading }: { row: SubagentChatRow; reading: SubagentReading }) {
+/**
+ * Its type, its calls and how it stands, as one line of words like any other step's result. Of a
+ * running call the name gives way before its clock does.
+ */
+function RowResult({
+  row,
+  reading,
+  running,
+}: {
+  row: SubagentChatRow;
+  reading: SubagentReading;
+  /** The subagent's own running call, where only this row can say it. */
+  running?: ToolUseEvent;
+}) {
   const t = useT();
   const { agentType, status, failed, reason } = reading;
   const count = row.steps.reduce((sum, step) => sum + step.calls.length, 0);
@@ -158,20 +199,35 @@ function RowResult({ row, reading }: { row: SubagentChatRow; reading: SubagentRe
   const parts = [
     { words: agentType },
     { words: calls },
-    { words: outcomeWords(row, status, t), ink },
+    { words: running ? undefined : outcomeWords(row, status, t), ink },
     { words: reason, ink },
   ].filter(({ words }) => words);
+  const words = parts.map(({ words: said, ink: own }, index) => (
+    <Fragment key={index}>
+      {index ? <span aria-hidden="true"> · </span> : null}
+      <span className={own}>{said}</span>{' '}
+    </Fragment>
+  ));
+  if (running) {
+    return (
+      // Its clock keeps away from the subagent's own, at the row's end.
+      <span className={`${STEP_RESULT} flex gap-1 text-muted [@container(min-width:32rem)]:pr-6`}>
+        {parts.length ? (
+          <>
+            <span className="max-w-[60%] shrink-0 truncate">{words}</span>
+            <span aria-hidden="true">·</span>
+          </>
+        ) : null}
+        <RunningCall event={running} />
+      </span>
+    );
+  }
   return (
     <span
-      title={parts.map(({ words }) => words).join(' · ')}
+      title={parts.map(({ words: said }) => said).join(' · ')}
       className={`${STEP_RESULT} truncate text-muted`}
     >
-      {parts.map(({ words, ink: own }, index) => (
-        <Fragment key={index}>
-          {index ? <span aria-hidden="true"> · </span> : null}
-          <span className={own}>{words}</span>{' '}
-        </Fragment>
-      ))}
+      {words}
     </span>
   );
 }
@@ -235,6 +291,7 @@ function SubagentEvidence({
             <StepRow
               key={step.key}
               row={step}
+              nested
               liveTool={
                 step.calls.some((call) => isLive(call.event, liveTool)) ? liveTool : undefined
               }
@@ -265,7 +322,7 @@ function overlaidAnchors({ anchors, steps }: SubagentChatRow, open: boolean): st
 }
 
 function SubagentStepView(props: SubagentStepProps) {
-  const { row, openByDefault, jobId } = props;
+  const { row, openByDefault, jobId, liveTool } = props;
   const t = useT();
   const bodyId = useId();
   const { open, setOpen, arrive } = useRowDisclosure(row.key, openByDefault);
@@ -286,7 +343,11 @@ function SubagentStepView(props: SubagentStepProps) {
           result={
             <>
               {' '}
-              <RowResult row={row} reading={reading} />{' '}
+              <RowResult
+                row={row}
+                reading={reading}
+                running={open ? undefined : callUnder(row, liveTool)}
+              />{' '}
             </>
           }
           time={rowTime(event, reading.duration)}

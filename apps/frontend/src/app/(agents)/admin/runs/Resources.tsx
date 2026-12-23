@@ -7,6 +7,7 @@ import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
 import type { AgentAttemptTelemetryApi, AttemptResourcesApi } from '@/lib/api/agents';
 import { getAdminAttemptResources } from '@/lib/api/adminRuns';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { countOf } from '../hosts/format';
 import { turnSummaryRows } from './presentTurnResources';
@@ -24,7 +25,7 @@ import {
   StatStrip,
   TABLE_SCROLL,
 } from '../console';
-import { accessDenied, BUTTON, ErrorNotice } from '../shared';
+import { accessDenied } from '../shared';
 import { CAVEAT, Reading, SECTION_TEXT } from './detail';
 
 const UNAVAILABLE = 'Unavailable';
@@ -76,16 +77,12 @@ export function Resources({
   return (
     <Section id="resources-heading" title="Tools and resources">
       {error && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 [&_[role=alert]]:my-0">
-          <ErrorNotice>{error}</ErrorNotice>
-          <button
-            type="button"
-            className={BUTTON}
-            onClick={() => setRevision((value) => value + 1)}
-          >
-            Retry
-          </button>
-        </div>
+        <RetryNotice
+          className="mb-4 text-sm"
+          message={error}
+          label="Retry"
+          onRetry={() => setRevision((value) => value + 1)}
+        />
       )}
       {loading ? (
         <p role="status" className="text-sm text-muted">

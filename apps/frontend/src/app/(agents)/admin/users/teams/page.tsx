@@ -19,6 +19,7 @@ import {
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { AccountName } from '../../accountNames';
 import { AdminNavigation } from '../../AdminNavigation';
@@ -39,15 +40,7 @@ import {
 import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
 import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
-import {
-  accessDenied,
-  AdminRequired,
-  BUTTON,
-  ErrorNotice,
-  INPUT,
-  LoadMore,
-  Time,
-} from '../../shared';
+import { accessDenied, AdminRequired, BUTTON, INPUT, LoadMore, Time } from '../../shared';
 
 const STATES: { key: AdminTeamStateFilter; label: string }[] = [
   { key: 'active', label: 'Active' },
@@ -215,12 +208,12 @@ function AdminTeams() {
         </div>
 
         {error && (
-          <ErrorNotice>
-            {error}{' '}
-            <button type="button" className="font-medium underline" onClick={() => void load(null)}>
-              Retry
-            </button>
-          </ErrorNotice>
+          <RetryNotice
+            className="text-sm"
+            message={error}
+            label="Retry"
+            onRetry={() => void load(null)}
+          />
         )}
 
         {teams === null ? (

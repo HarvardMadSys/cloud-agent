@@ -223,6 +223,7 @@ const REALISTIC: Record<string, [Recorded[], Partial<ChatRowOptions>?]> = {
   'failed setup': [[...SETUP.slice(0, 2), fails('setup failed (1)')]],
   'only bookkeeping': [[...todo(), phase('result')]],
   'only reasoning': [[think('Hm.'), think('Yes.')]],
+  'reasoning without text': [[think(''), ...WORK, think(' '), ...ANSWER], { completed: true }],
   steered: [[...WORK, steer('Also add a flag.'), say('Got it.'), ...edit('a.py'), ...ANSWER]],
   subagents: [
     [
@@ -360,6 +361,12 @@ describe('the rows of a transcript', () => {
       'step',
       'message: Done.',
     ]);
+  });
+
+  it('leave out reasoning without text, whose place is on the row before it', () => {
+    const events = shown([say('Hi.'), think(''), think('Hm.'), think(' '), ...run('ls')]);
+    expect(names(events)).toEqual(['message: Hi.', 'reasoning', 'step']);
+    expect(chatRows(events, { jobId }).map(({ anchors }) => anchors.length)).toEqual([2, 2, 1]);
   });
 
   it('merge neighbouring edits of one file only', () => {

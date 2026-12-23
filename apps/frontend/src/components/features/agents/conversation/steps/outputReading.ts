@@ -1,8 +1,9 @@
 // The one line of a call's recorded output that says how the call came out.
 
 import type { Translator } from '@/lib/i18n/translate';
+import { asRecord } from '@/lib/record';
 import { EMPTY_TOOL_OUTPUT } from '../../adapt/events';
-import { asRecord, parseJsonText } from '../../trajectory/payload';
+import { parseJsonText } from '../../trajectory/payload';
 import { withoutErrorTag } from '../../trajectory/taskStepText';
 import type { ToolUseEvent } from '../../types';
 import { latestOutputLines } from '../latestOutputLines';

@@ -170,7 +170,7 @@ it('keeps the alert and its Reload while the profile is read again, then moves f
   expect(screen.getByRole('heading', { name: 'Profile' })).toHaveFocus();
 });
 
-it('keeps focus on Try again when the profile still cannot be read', async () => {
+it('keeps focus on Retry when the profile still cannot be read', async () => {
   vi.mocked(getUserProfile).mockRejectedValueOnce(new Error('offline'));
   render(<ProfileSettings />);
   const failed = 'Could not load your profile. Please try again.';
@@ -178,7 +178,7 @@ it('keeps focus on Try again when the profile still cannot be read', async () =>
   const said = within(alert).getByText(failed);
 
   const read = heldRead();
-  const retry = screen.getByRole('button', { name: 'Try again' });
+  const retry = screen.getByRole('button', { name: 'Retry' });
   press(retry);
   expect(screen.getByRole('alert')).toHaveTextContent(failed);
   expect(retry).toHaveAttribute('aria-disabled', 'true');

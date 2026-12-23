@@ -19,8 +19,9 @@ from cloud_agent_host.runtimes.member_launch import MemberLaunch, append_system_
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.drivers import DialectRuntime
     from cloud_agent_host.member_setup.member_preparation import MemberPreparation
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 
 #: Continues the config's preparation: links the group's shared native history into it.
 _LINK_PROJECTS = """\
@@ -41,7 +42,7 @@ except FileExistsError:
 
 
 class ClaudeMember(MemberLaunch):
-    """Claude Code's steps: its private config, plugins, prompt and attribution."""
+    """Claude Code's steps: its private config, plugins, prompt, attribution and Fork."""
 
     reaps_before_preparation = True
 
@@ -95,6 +96,23 @@ class ClaudeMember(MemberLaunch):
     @override
     def config_dir(self, launch: ResidentLaunch) -> str | None:
         return claude_member_config_dir(launch.slot_id, launch.thread_id)
+
+    @override
+    def fork_child(
+        self,
+        manager: ChatSandboxManager,
+        spec: ChatSandboxSpec,
+        source: ResidentTransport[DialectRuntime],
+        *,
+        operation_id: str,
+        source_id: str,
+        source_native_turn_no: int,
+        baseline: set[str] | None,
+    ) -> str:
+        # Claude's result can precede the asynchronous transcript write: EOF and reap the
+        # settled source before the helper reads its historical boundary.
+        source.close()
+        return fork_session(manager, spec, source_id, source.launch, source_native_turn_no)
 
 
 def prepare_member_state(

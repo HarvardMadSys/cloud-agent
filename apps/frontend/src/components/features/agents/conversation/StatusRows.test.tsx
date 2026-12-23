@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
+import { stepToggle, workLine } from '@/test/chatSteps';
 import { displayEvents } from '../adapt/transcriptFold';
 import { EventList } from './ChatMessages';
 import type { TranscriptPresentation } from './transcriptPresentation';
@@ -81,7 +82,7 @@ function padding(row: Element): { top: number; bottom: number } {
   let bottom = 0;
   for (const element of [row, ...row.querySelectorAll('*')]) {
     for (const name of element.classList) {
-      const [, side, size] = /^p([ytb])-(\d+)$/.exec(name) ?? [];
+      const [, side, size] = /^p([ytb])-([\d.]+)$/.exec(name) ?? [];
       if (side === undefined) continue;
       if (side !== 'b') top += Number(size);
       if (side !== 't') bottom += Number(size);
@@ -141,21 +142,13 @@ describe("a sandbox's setup", () => {
     expect(anchor(1)).toHaveTextContent(/^Sandbox readyworkspace prepared in 15s$/);
   });
 
-  it('reads as ready in a stored turn, and as one milestone each in the Detailed view', () => {
+  it('reads as ready in a stored turn, at both levels that draw it', () => {
     const { rerender } = render(list(SETUP, { startedAt: at(0) }));
     expect(anchor(1)).toHaveTextContent(/^Sandbox ready15s$/);
 
-    rerender(list(SETUP, { presentation: 'detailed' }));
-    expect(
-      [1, 2, 3, 4, 5].map((id) => (anchor(id) as HTMLElement).textContent?.toLowerCase()),
-    ).toEqual([
-      'run started',
-      'preparing workspace',
-      'empty workspace ready',
-      'workspace ready',
-      'agent ready',
-    ]);
-    expect(screen.queryByText('Sandbox ready')).not.toBeInTheDocument();
+    rerender(list(SETUP, { startedAt: at(0), presentation: 'detailed' }));
+    expect(anchor(1)).toHaveTextContent(/^Sandbox ready15s$/);
+    expect(screen.queryByText(/workspace ready|agent ready/i)).not.toBeInTheDocument();
   });
 
   it('is told step by step when it never got ready', () => {
@@ -201,7 +194,7 @@ describe("a sandbox's setup", () => {
   it('has the space above and below of the rows around it', () => {
     render(list([...SETUP, ...retries(6, 1, 20)]));
 
-    expect(padding(anchor(1) as HTMLElement)).toEqual({ top: 2, bottom: 2 });
+    expect(padding(anchor(1) as HTMLElement)).toEqual({ top: 1.5, bottom: 1.5 });
     expect(padding(anchor(1) as HTMLElement)).toEqual(padding(anchor(6) as HTMLElement));
   });
 });
@@ -217,11 +210,11 @@ describe('the agent ending its turn', () => {
     for (const presentation of ['compact', 'standard', 'detailed'] as const) {
       const { rerender, unmount } = render(list(ENDED, { live: true, presentation }));
       expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
-      expect(anchor(7)).toBeNull();
       rerender(list(ENDED, { presentation, completed: true }));
       expect(screen.getByText('Done.')).toBeInTheDocument();
       expect(screen.queryByText('Agent finished')).not.toBeInTheDocument();
-      expect(anchor(7)).toBeNull();
+      // Its reading place is on the answer it came after.
+      expect(anchor(7)!.parentElement).toHaveTextContent(/^Done\./);
       unmount();
     }
   });
@@ -335,28 +328,21 @@ describe('diagnostics and recovered tool errors', () => {
       render(list(RECOVERED, { presentation }));
 
       expect(document.body).not.toHaveTextContent(DIAGNOSTICS);
-      for (const id of [6, 7, 8]) expect(anchor(id)).toBeNull();
-      expect(screen.getAllByText('Call failed')[0]).toBeVisible();
       expect(screen.getByText('Tests pass now.')).toBeVisible();
+      if (presentation === 'compact') fireEvent.click(workLine('2 steps, 1 failed'));
+      expect(stepToggle('Run npm test')).toHaveTextContent('Call failed');
+      expect(stepToggle('Run npm ci && npm test')).not.toHaveTextContent('Call failed');
     },
   );
 
-  it("are listed in the Detailed view under the owner's error they came with", () => {
-    const events = displayEvents(
-      [event(1, 'error', { text: 'Reached maximum number of turns (8); [ede_diagnostic] x=y' })],
-      RUNNING_JOB,
-    );
-    const view = (presentation: TranscriptPresentation) => (
-      <EventList events={events} jobId={jobId} presentation={presentation} />
-    );
-    const { rerender } = render(view('standard'));
-    expect(anchor(1)).toHaveTextContent(/^Reached maximum number of turns \(8\)$/);
-
-    rerender(view('detailed'));
-    const row = anchor(1) as HTMLElement;
-    expect(within(row).getByText('Reached maximum number of turns (8)')).toBeVisible();
-    expect(within(row).getByText('[ede_diagnostic] x=y')).toBeVisible();
-  });
+  it.each(['compact', 'standard', 'detailed'] as const)(
+    "are left out of the owner's error they came with in the %s view",
+    (presentation) => {
+      const text = 'Reached maximum number of turns (8); [ede_diagnostic] x=y';
+      render(list([event(1, 'error', { text })], { presentation }));
+      expect(anchor(1)).toHaveTextContent(/^Reached maximum number of turns \(8\)$/);
+    },
+  );
 
   it('do not keep a status that is still current from being the last row', () => {
     vi.setSystemTime(at(3));
@@ -368,29 +354,5 @@ describe('diagnostics and recovered tool errors', () => {
     );
 
     expect(anchor(1)).toHaveTextContent('The model provider is busy. Retrying (1 of 15)');
-  });
-});
-
-describe('a cancelled call', () => {
-  it('says Cancelled on a plain chip, not that it failed', () => {
-    render(
-      list([
-        event(1, 'tool_use', { id: 'a', name: 'Bash', input: { command: 'sleep 600' } }),
-        event(2, 'tool_result', {
-          tool_use_id: 'a',
-          content: '[Request interrupted by user for tool use]',
-          is_error: true,
-          native_tool_status: 'cancelled',
-        }),
-      ]),
-    );
-
-    const chip = within(screen.getByRole('list', { name: 'Tool calls' })).getByRole('listitem');
-    expect(chip).toHaveTextContent('Cancelled');
-    expect(chip).not.toHaveTextContent('Call failed');
-    expect(chip.className).not.toMatch(/rose|amber/);
-    const mark = chip.querySelector('[data-outcome]') as HTMLElement;
-    expect(mark).toHaveAttribute('data-outcome', 'cancelled');
-    expect(mark.className).toContain('text-muted');
   });
 });
