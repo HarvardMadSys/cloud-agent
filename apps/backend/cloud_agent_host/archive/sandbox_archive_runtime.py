@@ -855,6 +855,16 @@ class SandboxArchiveController:
         ``start_seq`` labels the run the stop ended; its checkpoint records it. After a restart it
         is ``None``, and the record of an owed checkpoint supplies it.
         """
+        with self._space_waits.building(inspection.container_id):
+            self._queue_final(spec, inspection, members, start_seq)
+
+    def _queue_final(
+        self,
+        spec: ChatSandboxSpec,
+        inspection: ChatSandboxInspection,
+        members: tuple[SharedMemberManifest, ...],
+        start_seq: int | None,
+    ) -> None:
         key = _lifecycle_key(spec, inspection)
         slot = self._acquire_final_slot(spec, inspection, key)
         if slot is None:
@@ -938,6 +948,10 @@ class SandboxArchiveController:
         A stop that was asked for tries at once, and does not come here.
         """
         return self._space_waits.held(container_ids)
+
+    def final_waits_for_space(self, container_id: str) -> bool:
+        """Whether the disk had no room for this stopped container's final archive."""
+        return self._space_waits.waiting(container_id)
 
     def _report_no_space(
         self,

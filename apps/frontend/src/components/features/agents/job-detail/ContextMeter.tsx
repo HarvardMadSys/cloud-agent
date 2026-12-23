@@ -23,7 +23,7 @@ const LEVEL_CLASS: Record<Level, string> = {
 
 /** How full the request found the window. A compaction since then has emptied it. */
 function levelOf({ tokens, window, compactedAfter }: LatestRequest): Level {
-  if (!window || compactedAfter) return 'normal';
+  if (tokens === null || !window || compactedAfter) return 'normal';
   const share = tokens / window;
   if (share >= NEARLY_FULL_SHARE) return 'nearlyFull';
   return share >= HIGH_SHARE ? 'high' : 'normal';
@@ -57,12 +57,24 @@ function LevelMark({ level }: { level: 'high' | 'nearlyFull' }) {
 
 /**
  * The size, the reported window, the share and, from 70%, a word for how full it is. The
- * `-detail`, `-mark` and `-size` classes in `globals.css` drop parts as the header narrows.
+ * `-detail`, `-mark` and `-size` classes in `globals.css` drop parts as the header narrows, and
+ * `-short` puts a dash where the words for an unreported size do not fit.
  */
 function Face({ request, level }: { request: LatestRequest; level: Level }) {
   const t = useT();
   const { tokens, window } = request;
   const word = levelWord(level, t);
+  if (tokens === null) {
+    return (
+      <>
+        <span className="agent-conversation-meter-size">{t('contextMeter.notReported')}</span>
+        <span className="agent-conversation-meter-short">—</span>
+        {window ? (
+          <span className="agent-conversation-meter-detail">/ {formatTokens(window)}</span>
+        ) : null}
+      </>
+    );
+  }
   return (
     <>
       {level === 'normal' ? null : <LevelMark level={level} />}
@@ -117,6 +129,21 @@ export function ContextMeter({ onOpen }: { onOpen: () => void }) {
   );
 }
 
+/** The request's size and window in words, for the meter's accessible name. */
+function sizeName({ tokens, window }: LatestRequest, t: Translator): string {
+  if (tokens === null) {
+    return window
+      ? t('contextMeter.noSizeOfWindow', { window: formatTokens(window) })
+      : t('contextMeter.noSize');
+  }
+  if (!window) return t('contextMeter.size', { tokens: formatTokens(tokens) });
+  return t('contextMeter.ofWindow', {
+    tokens: formatTokens(tokens),
+    window: formatTokens(window),
+    share: shareText(tokens, window),
+  });
+}
+
 function MeterButton({
   request,
   onOpen,
@@ -126,18 +153,13 @@ function MeterButton({
   onOpen: () => void;
   t: Translator;
 }) {
-  const { tokens, window, windowFromEarlierRun, compactedAfter } = request;
+  const { tokens, windowFromEarlierRun, compactedAfter } = request;
   const level = levelOf(request);
   const word = levelWord(level, t);
-  let size = t('contextMeter.size', { tokens: formatTokens(tokens) });
-  if (window) {
-    const share = shareText(tokens, window);
-    const of = { tokens: formatTokens(tokens), window: formatTokens(window), share };
-    size = t('contextMeter.ofWindow', of);
-  }
+  const size = sizeName(request, t);
   const name = word ? t('contextMeter.withLevel', { size, level: word }) : size;
   const hint = [
-    t('contextMeter.hint'),
+    t(tokens === null ? 'contextMeter.noSizeHint' : 'contextMeter.hint'),
     ...(windowFromEarlierRun ? [t('contextMeter.earlierWindow')] : []),
     ...(compactedAfter ? [t('contextMeter.compacted')] : []),
     ...(word ? [t('contextMeter.mayCompact')] : []),

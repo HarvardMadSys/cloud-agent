@@ -72,6 +72,8 @@ export const contextEn = english({
   'context.diagnostics.caption': 'Events, file activity and commands',
   'context.commands.partial': 'Some results were not read.',
   'context.liveDetail': 'No agent CLI here streams how full its window is right now.',
+  'context.sizeNotReported': 'Size not reported',
+  'context.reportedWindow': 'Reported window: {window}',
   'context.peak': 'Largest request',
   'context.peakDetail': 'Run {turn}',
   'context.requests': 'Model requests',

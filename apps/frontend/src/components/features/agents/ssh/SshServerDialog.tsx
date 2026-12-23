@@ -89,7 +89,15 @@ export function SshServerDialog({
       }
     >
       <div className="space-y-4">
-        <FormField label={t('ssh.name')} hint={t('ssh.nameHint')}>
+        <FormField
+          label={t('ssh.name')}
+          hint={
+            <>
+              <span className="block">{t('ssh.nameHint')}</span>
+              <span className="block">{t('ssh.nameRule')}</span>
+            </>
+          }
+        >
           <input
             name="name"
             value={name}
@@ -97,6 +105,7 @@ export function SshServerDialog({
             required
             maxLength={32}
             pattern="[a-z][a-z0-9\-]{1,31}"
+            title={t('ssh.nameRule')}
             autoComplete="off"
             spellCheck={false}
             disabled={busy}
@@ -132,7 +141,7 @@ export function SshServerDialog({
             />
           </FormField>
         </div>
-        <FormField label={t('ssh.username')}>
+        <FormField label={t('ssh.username')} hint={t('ssh.usernameRule')}>
           <input
             name="username"
             value={username}
@@ -140,6 +149,7 @@ export function SshServerDialog({
             required
             maxLength={32}
             pattern="[A-Za-z0-9._][A-Za-z0-9._\-]{0,31}"
+            title={t('ssh.usernameRule')}
             autoComplete="off"
             spellCheck={false}
             disabled={busy}

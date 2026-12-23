@@ -20,10 +20,14 @@ export const sshServersEn = english({
   'ssh.formEditTitle': 'Edit {name}',
   'ssh.name': 'Name',
   'ssh.nameHint': 'What the agent types after ssh, for example gpu',
+  'ssh.nameRule':
+    '2 to 32 characters: lowercase letters, digits and hyphens, starting with a letter.',
   'ssh.address': 'Address',
   'ssh.addressHint': 'Host name or public IPv4 address',
   'ssh.port': 'Port',
   'ssh.username': 'Username',
+  'ssh.usernameRule':
+    'Up to 32 characters: letters, digits, dots, underscores and hyphens, not starting with a hyphen.',
   'ssh.note': 'Note for the agent (optional)',
   'ssh.notePlaceholder': 'For example: A100 box, data in /data',
   'ssh.reachChanged': 'Changing the address, port or username needs a new check.',

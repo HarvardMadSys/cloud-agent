@@ -136,7 +136,8 @@ class GroupLifecycleController:
         """Cleanly stop and archive every running group during sandbox manager shutdown.
 
         It runs after :meth:`quiesce`. A failed archive stays pending and is reported once the
-        other groups have had a chance to stop.
+        other groups have had a chance to stop. The running groups come first: a deadline that ends
+        this leaves a stopped one as it was, and the next manager finishes its archive.
         """
         with self._state.lock:
             candidates = [
@@ -150,6 +151,7 @@ class GroupLifecycleController:
                     or group.life.start_completion_pending
                 )
             ]
+            candidates.sort(key=lambda candidate: not candidate[2].inspection.running)
         failures: builtins.list[Exception] = []
         for thread_id, generation, group in candidates:
             hold: Hold | None = None

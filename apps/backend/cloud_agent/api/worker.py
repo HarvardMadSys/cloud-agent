@@ -131,6 +131,9 @@ MAX_TURN_RESOURCES_BODY_BYTES = 16 * 1024
 #: for returning the claim to the queue and telling the host so.
 CLAIM_HAND_OVER_DEADLINE_S = CLAIM_REQUEST_TIMEOUT_S - 10
 
+#: How long a turn that was handed back stays in the queue before a host may claim it again.
+RELEASE_RETRY_DELAY_S = 30
+
 
 class _BoundedTurnResourcesRoute(HostBodyLimitRoute):
     """The host body ceiling, and a smaller one with a fixed 422 for turn-resource reports."""
@@ -347,7 +350,7 @@ async def worker_claim(
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
                 reason="claim_failed",
-                retry_after_seconds=30,
+                retry_after_seconds=RELEASE_RETRY_DELAY_S,
             )
         raise typed_error(
             503,
@@ -1025,7 +1028,7 @@ async def worker_release(
         job_id=job_id,
         **claims,
         reason=body.reason,
-        retry_after_seconds=30,
+        retry_after_seconds=RELEASE_RETRY_DELAY_S,
     )
     if not released:
         raise typed_error(
