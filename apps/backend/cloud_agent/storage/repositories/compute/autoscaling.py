@@ -247,6 +247,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                       latest.id AS latest_operation_id,latest.kind AS latest_operation_kind,
                       latest.state AS latest_operation_state,
                       latest.message AS latest_operation_message,
+                      retire.kind AS latest_retire_kind,retire.state AS latest_retire_state,
                       acquire.id AS latest_acquire_operation_id,
                       acquire.state AS latest_acquire_state,
                       acquire.message AS latest_acquire_message,
@@ -264,6 +265,12 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                    WHERE n.allocation_id=m.allocation_id
                    ORDER BY rh.host LIMIT 1
                ) h ON TRUE
+               LEFT JOIN LATERAL (
+                   SELECT o.kind,o.state
+                   FROM agent_compute_operations o
+                   WHERE o.allocation_id=m.allocation_id AND o.kind IN ('retire','discard')
+                   ORDER BY o.created_at DESC,o.id DESC LIMIT 1
+               ) retire ON TRUE
                LEFT JOIN LATERAL (
                    SELECT o.id,o.kind,o.state,o.message
                    FROM agent_compute_operations o
@@ -309,6 +316,10 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                         member["latest_operation_state"]
                     ),
                     "latest_operation_message": member["latest_operation_message"],
+                    "latest_retire_kind": member["latest_retire_kind"],
+                    "latest_retire_state": self._public_operation_state(
+                        member["latest_retire_state"]
+                    ),
                     "latest_acquire_operation_id": member["latest_acquire_operation_id"],
                     "latest_acquire_state": self._public_operation_state(
                         member["latest_acquire_state"]

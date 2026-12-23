@@ -92,8 +92,7 @@ def _autoscale_gate(
             (
                 m
                 for m in live
-                if m.get("latest_operation_kind") in kinds
-                and m.get("latest_operation_state") in states
+                if m.get("latest_retire_kind") in kinds and m.get("latest_retire_state") in states
             ),
             None,
         )
@@ -112,7 +111,7 @@ def _autoscale_gate(
             "server can be created."
         )
     elif (failed := retire(_NEEDS_RESOLUTION, {"retire", "discard"})) is not None:
-        code = f"retire_{failed['latest_operation_state']}"
+        code = f"retire_{failed['latest_retire_state']}"
         message = (
             "An autoscaled retirement needs administrator resolution before another "
             "server can be created."
