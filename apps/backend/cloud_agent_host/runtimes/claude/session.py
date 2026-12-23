@@ -205,10 +205,23 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         if record is not None:
             if record.get("type") == "system" and record.get("subtype") == "api_retry":
                 self._saw_api_retry = True
-            # The process survives an API or authentication failure too.
-            if record.get("type") == "result" and event.event_type == ERROR:
-                self._error_result = True
+            if record.get("type") == "result":
+                self._note_result(failed=event.event_type == ERROR)
         return event
+
+    def _note_result(self, *, failed: bool) -> None:
+        """Keep a failure of this turn for :meth:`wait`: the process survives an API failure.
+
+        A result that comes before the prompt was answered ends a turn Claude opened by
+        itself, about a background task that finished between turns. Its failure is not this
+        turn's, and the CLI's message about it is not part of this turn's answer.
+        """
+        if self._answered:
+            self._error_result = self._error_result or failed
+            return
+        if failed:
+            self._final_messages.clear()
+        self._error_result = False
 
     def _settles(self, line: str) -> bool:
         """Whether this line ends the turn, as the one-shot CLI's run would end.
@@ -264,7 +277,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 if unread:
                     # The CLI is about to answer them as a turn of its own, but they are
                     # the next turn's.
-                    self._session.discard_unanswered_turn()
+                    self._session.discard_unanswered_turn([pending.text for pending in unread])
                 # A process that died right after its result must not linger as a zombie.
                 self._process.poll()
                 return
@@ -630,22 +643,39 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 return
             yield line
 
-    def discard_unanswered_turn(self) -> None:
-        """Stop the turn Claude opens by itself for messages it read too late.
+    def discard_unanswered_turn(self, unread: list[str]) -> None:
+        """Stop the turn Claude opens by itself for ``unread``, the messages it read too late.
 
-        It starts at once with a ``system``/``init`` line and belongs to nobody: it is
-        interrupted and read to its end. Its message goes as the platform's next turn, so the
-        native history holds it twice, once unanswered.
+        It belongs to nobody: it is interrupted and read to its end. Its messages go as the
+        platform's next turns, so the native history holds them twice, once unanswered.
+
+        When the end of such a turn may still come, the process is retired and the next turn
+        resumes the session in a new one. Otherwise that end would settle the next turn, and
+        every later turn would show the answer to the message before its own. The background
+        commands Claude started end with the process, and the new one tells the model so.
+        """
+        if not self._read_unanswered_turn(unread):
+            self.retire_after_turn = True
+
+    def _read_unanswered_turn(self, unread: list[str]) -> bool:
+        """Interrupt and read the turn Claude opens for ``unread``; whether it was the last.
+
+        It starts at once with a ``system``/``init`` line.
         """
         try:
             line = self.next_line(CLAUDE_UNANSWERED_START_S)
         except queue.Empty:
-            return
+            return False
         deadline = time.monotonic() + CLAUDE_UNANSWERED_END_S
+        background = BackgroundWork(self._claude_tasks)
         interrupted = acknowledged = False
+        taken = 0
         while line is not None:
-            record = json_object(line) or {}
+            read, echoed, notice = background.read(line)
+            record = read or {}
             kind = record.get("type")
+            if echoed is not None and notice is None:
+                taken += sum(text in echoed for text in unread)
             if not interrupted and kind == "system" and record.get("subtype") == "init":
                 with contextlib.suppress(DriverError, OSError):
                     self.interrupt_turn(None)
@@ -653,19 +683,21 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             elif kind == "control_response":
                 acknowledged = True
             elif kind == "result":
+                # One turn takes every waiting message, except a slash command: Claude runs
+                # that as a turn of its own and need not echo it.
+                taken = taken or int(not is_task_notification(record))
                 break
             try:
                 line = self.next_line(max(0.0, deadline - time.monotonic()))
             except queue.Empty:
-                return
+                return False
         if interrupted and not acknowledged:
             # The interrupt's acknowledgement may follow the result.
-            try:
+            with contextlib.suppress(queue.Empty):
                 line = self.next_line(1.0)
-            except queue.Empty:
-                return
-            if line is not None and (json_object(line) or {}).get("type") != "control_response":
-                self._pushed_back.append(line)
+                if line is not None and (json_object(line) or {}).get("type") != "control_response":
+                    self._pushed_back.append(line)
+        return taken >= len(unread)
 
     def start_turn(self, turn_input: TurnInput) -> HarnessTurn[ClaudeCodeRuntime]:
         """Feed one user turn to the resident process, spawning it lazily."""
@@ -674,7 +706,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         if self._live_turn is not None and self._live_turn._result is None:
             raise DriverError("a turn is already running on this session")
         if self.retire_after_turn:
-            raise DriverError("API retry requires a native session restart before the next turn")
+            raise DriverError("the next turn requires a native session restart")
         self.ensure_started(model=turn_input.model, reasoning_effort=turn_input.reasoning_effort)
         assert self._process is not None
         turn = ClaudeCodeLiveTurn(self, self._process, prompt=turn_input.prompt)

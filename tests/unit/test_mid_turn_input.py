@@ -305,6 +305,7 @@ def test_a_message_the_cli_read_too_late_is_stopped_and_the_next_turn_starts_cle
     assert [request["request"]["subtype"] for request in interrupts] == ["interrupt"]
 
     # The next turn reads its own lines, not the discarded turn's.
+    assert session.retire_after_turn is False
     process.emit(_assistant(_text("second answer")), _RESULT)
     second = session.start_turn(TurnInput(prompt="and then", model="m"))
     assert second.wait().final_output == "second answer"
@@ -313,7 +314,7 @@ def test_a_message_the_cli_read_too_late_is_stopped_and_the_next_turn_starts_cle
 def test_when_no_turn_of_its_own_follows_the_next_turn_is_not_kept_waiting(tmp_path, monkeypatch):
     monkeypatch.setattr(claude_session, "CLAUDE_UNANSWERED_START_S", 0.05)
     process = _StreamingProcess()
-    _, _session, turn, events = _claude_turn(tmp_path, process)
+    _, session, turn, events = _claude_turn(tmp_path, process)
     process.emit(_assistant(_tool_use("toolu_1")))
     next(events)
     turn.inject("also check the docs", message_id="apmsg_1")
@@ -324,6 +325,60 @@ def test_when_no_turn_of_its_own_follows_the_next_turn_is_not_kept_waiting(tmp_p
 
     assert rest[-1].event_type == TURN_COMPLETED
     assert time.monotonic() - started < 5
+    # One may still come, and would be read as the next turn's: that turn gets a new process.
+    assert session.retire_after_turn is True
+    with pytest.raises(drivers.DriverError, match="native session restart"):
+        session.start_turn(TurnInput(prompt="and then", model="m"))
+
+
+def _late_messages(process: _StreamingProcess, turn, events, *texts: str) -> None:
+    """The turn takes ``texts`` during a tool, and its model answers without having read them."""
+    process.emit(_assistant(_tool_use("toolu_1")))
+    next(events)
+    for number, text in enumerate(texts):
+        assert turn.inject(text, message_id=f"apmsg_{number}") == InputOutcome(True)
+    process.emit(_tool_result("toolu_1"), _assistant(_text("all done")), _RESULT)
+
+
+def test_a_turn_of_its_own_that_does_not_end_is_left_to_the_old_process(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_session, "CLAUDE_UNANSWERED_END_S", 0.05)
+    process = _StreamingProcess()
+    _, session, turn, events = _claude_turn(tmp_path, process)
+    _late_messages(process, turn, events, "also check the docs")
+    process.emit(_INIT, _echo("also check the docs"))
+
+    assert list(events)[-1].event_type == TURN_COMPLETED
+
+    assert turn.wait().final_output == "all done"
+    assert session.retire_after_turn is True
+
+
+@pytest.mark.parametrize(
+    ("texts", "echoes", "another_follows"),
+    [
+        (["check the docs", "and the tests"], [_echo("check the docs\n", "and the tests")], False),
+        # A slash command is run as a turn of its own, which need not echo it.
+        (["/cost"], [], False),
+        (["/cost", "and the tests"], [], True),
+        (["/cost", "and the tests"], [_echo("and the tests")], True),
+    ],
+)
+def test_late_messages_claude_answers_in_two_turns_leave_neither_to_the_next(
+    tmp_path, texts, echoes, another_follows
+):
+    process = _StreamingProcess()
+    _, session, turn, events = _claude_turn(tmp_path, process)
+    _late_messages(process, turn, events, *texts)
+    process.emit(
+        _INIT,
+        *echoes,
+        {"type": "control_response", "response": {"subtype": "success"}},
+        {"type": "result", "subtype": "error_during_execution", "is_error": True},
+    )
+
+    assert list(events)[-1].event_type == TURN_COMPLETED
+
+    assert session.retire_after_turn is another_follows
 
 
 def _codex_turn(tmp_path):
