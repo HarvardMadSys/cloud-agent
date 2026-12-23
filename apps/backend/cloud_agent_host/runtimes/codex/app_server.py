@@ -39,8 +39,9 @@ def _turn_usage(
     Codex repeats a notification without a new call (a rate-limit refresh); a repeat
     names the same total, so the identity made of the thread and its total counts a call
     once. ``reasoningOutputTokens`` is part of ``outputTokens``, and ``inputTokens``
-    already includes cached input. Codex's own estimate is no call: it stays raw, with the
-    total that tells it from a call without counts.
+    already includes cached input. The context window is left out unless Codex names one.
+    Codex's own estimate is no call: it stays raw, with the total that tells it from a call
+    without counts.
     """
     thread_id = params.get("threadId")
     usage = params.get("tokenUsage")
@@ -63,8 +64,10 @@ def _turn_usage(
     thread_total = total.get("totalTokens")
     if not all(_count(value) for value in (*counters.values(), thread_total)):
         return None
+    window = usage.get("modelContextWindow")
     return {
         **counters,
+        **({"context_window": window} if window and _count(window) else {}),
         "usage_id": f"codex:{thread_id}:{thread_total}",
         "text": f"{counters['input_tokens']} in / {counters['output_tokens']} out tokens",
     }

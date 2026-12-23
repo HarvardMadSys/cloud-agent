@@ -335,7 +335,8 @@ class SharedSessionRoutes:
         """Apply a group- and activation-fenced stop."""
         owner = self._context.require_shared_supervisor()
         with supervised(SandboxError, ValueError):
-            descriptor = await self._context.endpoint_calls.run(
+            descriptor = await self._context.endpoint_calls.run_on(
+                self._context.stop_pool,
                 owner.stop_if_idle,
                 thread_id,
                 generation=body.generation,

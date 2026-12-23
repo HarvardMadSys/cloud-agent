@@ -102,7 +102,7 @@ def endpoint(monkeypatch) -> AccountEndpoint:
         return None
 
     monkeypatch.setattr(flow, "guard_base_url", public)
-    monkeypatch.setattr(flow, "pinned_transport", lambda: httpx.MockTransport(account.handler))
+    monkeypatch.setattr(flow, "pinned_transport", lambda **_: httpx.MockTransport(account.handler))
     return account
 
 

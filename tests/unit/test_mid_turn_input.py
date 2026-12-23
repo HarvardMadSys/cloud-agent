@@ -12,7 +12,8 @@ from types import SimpleNamespace
 import pytest
 from httpx import ASGITransport, AsyncClient
 from tests.support.model_urls import connection_url
-from tests.unit.test_shared_session_supervisor import _question_activation
+from tests.support.supervisor_stand_ins import StandInTransport, StandInTransportFactory
+from tests.unit.test_shared_session_supervisor import _launch, _Manager, _members, _spec
 
 from cloud_agent_host import drivers
 from cloud_agent_host.container.sandbox import ProcessBackend
@@ -37,6 +38,7 @@ from cloud_agent_host.runtimes.codex import session as codex_session
 from cloud_agent_host.runtimes.live import driver_for
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.supervisor.member_sessions import HELD_INPUT_TTL_S, MemberSessions
+from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.shared_protocol import (
     INPUT_PROCESS_GONE,
     INPUT_REFUSED,
@@ -501,7 +503,7 @@ def test_codex_replays_an_uncertain_native_failure_to_concurrent_duplicates(tmp_
     waiter_started = threading.Event()
     native_calls = 0
 
-    def lose_native_response(_turn, _pending, **_options):
+    def lose_native_response(_turn, _pending):
         nonlocal native_calls
         native_calls += 1
         entered.set()
@@ -758,21 +760,70 @@ def test_a_turn_that_has_not_started_here_gets_its_message_when_it_starts():
     assert supervisor._take_held_inputs("athr_9", "attempt:4") == []
 
 
-def test_a_message_held_for_a_codex_turn_does_not_hold_up_its_start(tmp_path, monkeypatch):
-    """Nothing reads the turn's stream, and so no answer to the steer, before it has started."""
-    waits: list[float] = []
-    monkeypatch.setattr(drivers._ProtocolReply, "wait", lambda _reply, limit: waits.append(limit))
-    _, supervisor, lease = _question_activation()
-    process, codex = _codex_turn(tmp_path)
-    transport = supervisor._sessions._transport_factory.transports[0]
-    monkeypatch.setattr(transport, "start_turn", lambda **_prompt: codex)
-    supervisor.inject_input("athr_source", owner="attempt:1", message_id="apmsg_1", text="a")
+def test_messages_held_for_a_codex_turn_start_it_without_waiting_for_their_answers(
+    tmp_path, monkeypatch
+):
+    """Only the stream reads an answer, and the stream starts after ``start_turn`` returns."""
+    process, turn = _codex_turn(tmp_path)
 
-    turn = supervisor.start_turn(
-        "athr_source", lease.token, prompt="work", model="gpt", reasoning_effort=None
+    class CodexTransport(StandInTransport):
+        def start_turn(self, **_kwargs):
+            return turn
+
+    class Factory(StandInTransportFactory):
+        def open(self, spec, launch, *, deadline=None):
+            return CodexTransport(launch)
+
+    waits: list[float] = []
+    monkeypatch.setattr(
+        drivers._ProtocolReply, "wait", lambda _reply, timeout: waits.append(timeout)
+    )
+    supervisor = SharedChatSessionSupervisor(_Manager(), transport_factory=Factory())
+    lease = supervisor.acquire(
+        _spec(),
+        thread_id="athr_source",
+        owner="attempt:1",
+        activation_generation=1,
+        has_settled_context=True,
+        manifest=_members(),
+    )
+    supervisor.ensure_resident(
+        "athr_source",
+        lease.token,
+        _launch("athr_source", native_session_id="native-source", slot=0),
+    )
+
+    def hand_over(message_id: str, text: str) -> InputOutcome:
+        return supervisor.inject_input(
+            "athr_source", owner="attempt:1", message_id=message_id, text=text
+        )
+
+    def steers() -> list[tuple[str, str]]:
+        sent = [json.loads(line) for line in process.sent]
+        return [
+            (request["id"], request["params"]["input"][0]["text"])
+            for request in sent
+            if request.get("method") == "turn/steer"
+        ]
+
+    assert hand_over("apmsg_1", "first") == hand_over("apmsg_2", "second") == InputOutcome(True)
+    supervisor.start_turn(
+        "athr_source", lease.token, prompt="run it", model="gpt", reasoning_effort=None
     )
 
     assert waits == []
-    # The stream still reports the message taken, once it is read.
-    (taken,) = turn.events_for_line(json.dumps({"id": _sent_steer(process)["id"], "result": {}}))
-    assert taken.payload == {"text": "a", "pending_message_id": "apmsg_1"}
+    assert [text for _request, text in steers()] == ["first", "second"]
+    # A replay of a held message is answered by its receipt, not steered again.
+    assert hand_over("apmsg_1", "first") == InputOutcome(True)
+    # The stream reports each one taken where its acceptance arrives.
+    taken = [
+        turn.events_for_line(json.dumps({"id": request, "result": {}}))[0]
+        for request, _ in steers()
+    ]
+    assert [(event.event_type, event.payload["pending_message_id"]) for event in taken] == [
+        (USER_MESSAGE_EVENT, "apmsg_1"),
+        (USER_MESSAGE_EVENT, "apmsg_2"),
+    ]
+    # A message sent into the running turn still waits, so an early refusal is heard.
+    hand_over("apmsg_3", "third")
+    assert waits == [codex_session.STEER_REPLY_TIMEOUT_S]

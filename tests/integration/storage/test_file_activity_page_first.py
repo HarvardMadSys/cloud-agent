@@ -322,13 +322,13 @@ async def test_the_scanned_operations_are_the_same_at_every_page_size_and_bound(
             scans = []
             for sql in (FILE_ACTIVITY_EVENT_SQL, _PAIRED_BEFORE_PAGED_SQL):
                 monkeypatch.setattr(f"{REPOSITORY}.FILE_ACTIVITY_EVENT_SQL", sql)
-                scan = await queries._read_scoped(
+                recorded = await queries._read_scoped(
                     thread_id="fa_eq",
                     user_id=OWNER,
                     preview_chars=60_000,
                     deadline=time.monotonic() + 60,
                 )
-                scans.append(_operations(scan))
+                scans.append(_operations(recorded.scan()))
             assert scans[0] == scans[1], (page_size, bound)
             assert scans[0]["counts"].events_capped is (bound == 9)
             if bound == 20_000:

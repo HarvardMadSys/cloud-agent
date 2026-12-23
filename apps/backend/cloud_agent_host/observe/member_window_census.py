@@ -50,6 +50,9 @@ class MemberWindow:
     #: The newest checkpoint the turn has not forwarded yet. It must never reach the next turn's
     #: attempt, which would claim that attempt's record for this window.
     pending_checkpoint: dict[str, Any] | None = None
+    #: Whether a checkpoint is being built, on any thread. One at a time: two would both read from
+    #: ``journal_offset``, and the slower could replace the newer ``pending_checkpoint``.
+    checkpoint_running: bool = False
 
     @classmethod
     def opened(

@@ -261,3 +261,26 @@ class TestExitRecords:
         payload = b"\n  \n{cut\n\xff\xfe\n[1]\n" + journal(settled("done", tick=20))
 
         assert only(tracker().consume(payload)).instance == key(20)
+
+
+class TestSlices:
+    """What one slice hands over, whatever the slices before it held."""
+
+    def test_only_the_exits_a_slice_changed_are_reported(self) -> None:
+        window = tracker()
+        window.consume(journal(*(settled("done", tick=20, pid=tid) for tid in range(60, 70))))
+
+        repeated = window.consume(journal(settled("done", tick=20, pid=61)))
+        restated = window.consume(journal(settled("done", tick=20, pid=62, cpu_ns=900)))
+
+        assert repeated == []
+        assert (only(restated).instance, only(restated).cpu_ns) == (key(20, 62), 900)
+
+    def test_a_reported_life_renamed_by_a_census_is_reported_under_its_new_name(self) -> None:
+        window = tracker()
+        window.consume(journal(task_record("fork", tick=8), settled("done", tick=20)))
+
+        # Recorded and renamed in one slice, then recorded again under the new name.
+        assert window.consume(journal(settled("done", tick=21, cpu_ns=800), census(entry(7)))) == []
+        event = only(window.consume(journal(settled("done", tick=22, cpu_ns=900))))
+        assert (event.instance, event.cpu_ns, event.born_in_window) == (key(7), 900, True)

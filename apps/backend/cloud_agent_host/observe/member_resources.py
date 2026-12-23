@@ -352,8 +352,16 @@ def _task_entries(window: dict[str, Any]) -> Iterable[tuple[dict[str, Any], int,
             yield entry, tid, tgid, starttime
 
 
-def _journal_records(payload: bytes) -> Iterable[dict[str, Any]]:
-    """Each JSON object of a journal slice; a damaged line is skipped, not repaired."""
+def _journal_records(
+    payload: bytes | list[dict[str, Any]],
+) -> Iterable[dict[str, Any]]:
+    """Each JSON object of a journal slice; a damaged line is skipped, not repaired.
+
+    A caller with two readers for one slice decodes it once and passes them the records.
+    """
+    if not isinstance(payload, bytes):
+        yield from payload
+        return
     for raw in payload.splitlines():
         if not raw.strip():
             continue
@@ -366,7 +374,11 @@ def _journal_records(payload: bytes) -> Iterable[dict[str, Any]]:
 
 
 def parse_window_samples(
-    payload: bytes, *, measurement_id: str, boot_id: str, opened_guest_mono_ns: int
+    payload: bytes | list[dict[str, Any]],
+    *,
+    measurement_id: str,
+    boot_id: str,
+    opened_guest_mono_ns: int,
 ) -> list[WindowSample]:
     """Read one measurement's cycles out of a journal slice, in order.
 
@@ -411,24 +423,32 @@ class ExitTracker:
         self._events: dict[str, ThreadExit] = {}
         #: What was last handed over per instance, so a restated exit is reported again.
         self._last_emitted: dict[str, ThreadExit] = {}
+        #: Instances recorded since the last hand-over, in order; the values mean nothing.
+        self._changed: dict[str, None] = {}
 
-    def consume(self, payload: bytes) -> list[ThreadExit]:
+    def consume(self, payload: bytes | list[dict[str, Any]]) -> list[ThreadExit]:
         """Fold one slice in and return the exits it finished or restated."""
         for record in _journal_records(payload):
             self._observe(record)
         fresh: list[ThreadExit] = []
-        for instance, event in self._events.items():
+        for instance in self._changed:
+            event = self._events[instance]
             if event != self._last_emitted.get(instance):
                 self._last_emitted[instance] = event
                 fresh.append(event)
+        self._changed.clear()
         return fresh
 
     def _start_life(self, task: tuple[int, int], starttime_ticks: int, *, born: bool) -> _Life:
         """Begin a new life for one task number; ``born`` if this window saw it begin."""
         instance = instance_key(boot_id=self._boot_id, starttime_ticks=starttime_ticks, tid=task[0])
-        self._events.pop(instance, None)
+        self._drop_event(instance)
         life = self._lives[task] = _Life(starttime_ticks, instance, born)
         return life
+
+    def _drop_event(self, instance: str) -> None:
+        self._events.pop(instance, None)
+        self._changed.pop(instance, None)
 
     def _observe(self, record: dict[str, Any]) -> None:
         """Fold one journal record in, or ignore it when a field is unreadable."""
@@ -466,7 +486,7 @@ class ExitTracker:
         born = False
         if life is not None and not life.ended:
             # The same life under a better stamp, so what was proved about its start still holds.
-            self._events.pop(life.instance, None)
+            self._drop_event(life.instance)
             self._last_emitted.pop(life.instance, None)
             born = life.born
         self._start_life(task, starttime, born=born)
@@ -480,6 +500,7 @@ class ExitTracker:
             mono_ns = max(known.guest_mono_ns, mono_ns)
             cpu_ns = known.cpu_ns if cpu_ns is None else cpu_ns
         self._events[life.instance] = ThreadExit(life.instance, mono_ns, cpu_ns, life.born)
+        self._changed[life.instance] = None
 
 
 def _int_or_none(value: Any) -> int | None:
@@ -619,13 +640,14 @@ class WindowAccumulator:
         if not payload:
             return 0
         try:
+            records = list(_journal_records(payload))
             samples = parse_window_samples(
-                payload,
+                records,
                 measurement_id=self._measurement_id,
                 boot_id=self._boot_id,
                 opened_guest_mono_ns=self._opened_guest_mono_ns,
             )
-            exits = self._exits.consume(payload)
+            exits = self._exits.consume(records)
             with self._lock:
                 for sample in samples:
                     self._reducer.observe_sample(sample)

@@ -73,11 +73,32 @@ function isEstimate(usage: Payload): boolean {
   });
 }
 
+/** Codex's input, which already holds its cache reads and writes. */
+function codexInput(input: unknown, window: unknown): Request | null {
+  const tokens = count(input);
+  return tokens === null ? null : { tokens: tokens || null, window: count(window) || null };
+}
+
 function codexRequest(params: Payload): Request | null {
   const usage = asRecord(params.tokenUsage);
-  const tokens = count(asRecord(usage.last).inputTokens);
-  if (tokens === null || isEstimate(usage)) return null;
-  return { tokens: tokens || null, window: count(usage.modelContextWindow) || null };
+  if (isEstimate(usage)) return null;
+  return codexInput(asRecord(usage.last).inputTokens, usage.modelContextWindow);
+}
+
+/**
+ * What names a Codex call: its thread and the thread's running total, which a call without counts
+ * leaves as it was. It is the `usage_id` of a call the host counted.
+ */
+function codexCall(event: StoredEvent): string | null {
+  if (event.event_type === 'usage') {
+    const id = String(asRecord(event.payload).usage_id);
+    return id.startsWith('codex:') ? id : null;
+  }
+  const notification = rawNotification(event);
+  if (notification?.method !== 'thread/tokenUsage/updated') return null;
+  const { threadId, tokenUsage } = asRecord(notification.params);
+  const total = count(asRecord(asRecord(tokenUsage).total).totalTokens);
+  return total === null ? null : `codex:${threadId}:${total}`;
 }
 
 /** The event an OpenCode or Kilo raw line holds, when its text has one of `markers`. */
@@ -114,6 +135,8 @@ function requestOf(event: StoredEvent): Request | null {
   if (isDelegated(payload)) return null;
   if (CLAUDE_BLOCKS.has(event.event_type)) return claudeRequest(payload);
   if (event.event_type === 'usage') {
+    // Codex's input already holds its cache; pi's does not.
+    if (codexCall(event)) return codexInput(payload.input_tokens, payload.context_window);
     return splitInput(payload.input_tokens, payload.cache_read_tokens, payload.cache_write_tokens);
   }
   return event.event_type === 'raw' ? rawRequest(event, payload) : null;
@@ -137,36 +160,23 @@ function lateRequest(events: readonly StoredEvent[], index: number): Request | n
   return events.slice(0, index).some(isUnsizedBlock) ? late : null;
 }
 
-/** What makes two of Codex's usage notifications the same one, or null for another event. */
-function codexUsageKey(event: StoredEvent): string | null {
-  if (event.event_type !== 'raw') return null;
-  const notification = rawNotification(event);
-  if (notification?.method !== 'thread/tokenUsage/updated') return null;
-  const usage = asRecord(asRecord(notification.params).tokenUsage);
-  if (!usage.last) return null;
-  const payload = asRecord(event.payload);
-  const delegated = isDelegated(payload);
-  const sorted = (counts: unknown) => Object.entries(asRecord(counts)).sort(byName);
-  return JSON.stringify([delegated, sorted(usage.total), sorted(usage.last)]);
-}
-
-function byName([a]: [string, unknown], [b]: [string, unknown]): number {
-  return a < b ? -1 : Number(a > b);
-}
-
 /**
- * Codex sends the same totals again without a new request, such as on a rate-limit update
- * (`_last_codex` on the server).
+ * Whether Codex reports an earlier call again: on a rate-limit update, and as it resumes the
+ * conversation. The host once stored Codex's estimate after compacting under the call's name too,
+ * with an input of 0 and before it kept the window (`_codex_call` on the server).
  */
 function isResent(events: readonly StoredEvent[], index: number): boolean {
-  const key = codexUsageKey(events[index]);
-  if (key === null) return false;
-  for (let before = index - 1; before >= 0; before -= 1) {
-    if (scopeOf(events[before]) !== scopeOf(events[index])) continue;
-    const previous = codexUsageKey(events[before]);
-    if (previous !== null) return previous === key;
-  }
-  return false;
+  const event = events[index];
+  const call = codexCall(event);
+  if (call === null) return false;
+  const tokens = requestOf(event)?.tokens;
+  const isOldEstimate =
+    !tokens && event.event_type === 'usage' && !asRecord(event.payload).context_window;
+  return events
+    .slice(0, index)
+    .some(
+      (held) => codexCall(held) === call && (isOldEstimate || requestOf(held)?.tokens === tokens),
+    );
 }
 
 /**
