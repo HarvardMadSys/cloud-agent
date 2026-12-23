@@ -151,7 +151,7 @@ function RunsTable({
   useAccounts(runs.map((run) => run.user_id));
   const now = Date.now();
   return (
-    <TableScroll label="Turns table">
+    <TableScroll label="Turns table" scrollbar="Scroll turns horizontally">
       <table className={`${DATA_TABLE} table-fixed`} style={{ minWidth: TABLE_WIDTH }}>
         <colgroup>
           {COLUMNS.map(({ label, width }) => (

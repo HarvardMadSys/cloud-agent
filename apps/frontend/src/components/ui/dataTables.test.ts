@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
+import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -9,10 +10,6 @@ import { describe, expect, it } from 'vitest';
  */
 
 const SOURCE = join(__dirname, '../..');
-const OTHER_LOOK = /<table(?![^>]*\b(?:DATA_)?TABLE\b)/;
-const OWN_BOX =
-  /<(?!TableScroll\b)\w+[^>]*overflow-(?:x-)?auto[^>]*>\s*<table[^>]*\b(?:DATA_)?TABLE\b/;
-
 /** Tables that are something else. */
 const OTHER_TABLES = [
   // What a change was before and after, inside a row of the log.
@@ -39,28 +36,71 @@ function sources(folder: string): string[] {
   });
 }
 
-const drawn = (pattern: RegExp) =>
+interface Table {
+  shared: boolean;
+  /** It sits right in an element of the page that scrolls it. */
+  boxed: boolean;
+}
+
+/** The text of an element's `className`, or nothing. */
+function classOf(element: ts.JsxOpeningLikeElement): string {
+  for (const attribute of element.attributes.properties)
+    if (ts.isJsxAttribute(attribute) && attribute.name.getText() === 'className')
+      return attribute.initializer?.getText() ?? '';
+  return '';
+}
+
+function tablesIn(source: string): Table[] {
+  const tables: Table[] = [];
+  const visit = (node: ts.Node, parent?: ts.JsxOpeningElement) => {
+    const opening = ts.isJsxElement(node) ? node.openingElement : node;
+    if (
+      (ts.isJsxOpeningElement(opening) || ts.isJsxSelfClosingElement(opening)) &&
+      opening !== parent &&
+      opening.tagName.getText() === 'table'
+    )
+      tables.push({
+        shared: /\bDATA_TABLE\b/.test(classOf(opening)),
+        boxed: !!parent && /\boverflow-(?:x-)?(?:auto|scroll)\b/.test(classOf(parent)),
+      });
+    const within = ts.isJsxElement(node) ? node.openingElement : parent;
+    ts.forEachChild(node, (child) => visit(child, within));
+  };
+  visit(ts.createSourceFile('page.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX));
+  return tables;
+}
+
+const drawn = (wrong: (table: Table) => boolean) =>
   sources(SOURCE)
-    .filter((path) => pattern.test(readFileSync(path, 'utf8')))
-    .map((path) => relative(SOURCE, path))
+    .map((path) => [relative(SOURCE, path), readFileSync(path, 'utf8')])
+    .filter(([, source]) => source.includes('<table') && tablesIn(source).some(wrong))
+    .map(([path]) => path)
     .sort();
 
 describe('data tables', () => {
   it('have one look', () => {
     expect(sources(SOURCE).length).toBeGreaterThan(100);
-    expect(drawn(OTHER_LOOK)).toEqual(OTHER_TABLES);
+    expect(drawn(({ shared }) => !shared)).toEqual(OTHER_TABLES);
   });
 
   it('scroll sideways in the shared box', () => {
-    expect(drawn(OWN_BOX)).toEqual([]);
+    expect(drawn(({ shared, boxed }) => shared && boxed)).toEqual([]);
   });
 
-  it('are found when drawn by hand', () => {
-    expect(OTHER_LOOK.test('<table className="w-full text-sm">')).toBe(true);
-    expect(OTHER_LOOK.test('<table aria-label="Users" className={DATA_TABLE}>')).toBe(false);
+  it('are found when drawn by hand, and only then', () => {
+    const own = { shared: false, boxed: false };
+    const fine = { shared: true, boxed: false };
+    expect(tablesIn('<table className="w-full text-sm"><tbody /></table>')).toEqual([own]);
+    expect(tablesIn('<table />')).toEqual([own]);
+    expect(tablesIn('<table onClick={() => x} className={DATA_TABLE}></table>')).toEqual([fine]);
     expect(
-      OWN_BOX.test('<div className="mt-2 overflow-x-auto">\n<table className={DATA_TABLE}>'),
-    ).toBe(true);
-    expect(OWN_BOX.test('<TableScroll label="Users">\n<table className={DATA_TABLE}>')).toBe(false);
+      tablesIn('<TableScroll label="A"><table className={DATA_TABLE} /></TableScroll>'),
+    ).toEqual([fine]);
+    expect(
+      tablesIn(
+        '<div className="mt-2 overflow-x-auto">{a > b && <table className={DATA_TABLE} />}</div>',
+      ),
+    ).toEqual([{ shared: true, boxed: true }]);
+    expect(tablesIn('// A <table> of facts.\nconst name = "<table>";')).toEqual([]);
   });
 });

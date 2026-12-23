@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { loadDictionary } from '@/lib/i18n/translate';
@@ -17,11 +17,11 @@ function laidOut(wide: number, shown: number, scrolled = 0) {
   return vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockReturnValue(scrolled);
 }
 
-function table() {
+function table(scrollbar?: string) {
   const scrollTo = vi.fn();
   Element.prototype.scrollTo = scrollTo;
   render(
-    <TableScroll label="Servers table">
+    <TableScroll label="Servers table" scrollbar={scrollbar}>
       <table />
     </TableScroll>,
   );
@@ -98,7 +98,48 @@ describe('a table wider than its box', () => {
     const { scroller } = table();
     expect(screen.queryByTestId('more-columns-fade')).not.toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(scroller).not.toHaveAttribute('tabindex');
+    // Out of the tab order.
+    expect(scroller).toHaveAttribute('tabindex', '-1');
+  });
+
+  describe('when a resize makes it fit', () => {
+    let resize = () => {};
+    beforeEach(() => {
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(measure: () => void) {
+            resize = measure;
+          }
+          observe() {}
+          disconnect() {}
+        },
+      );
+    });
+    afterEach(() => vi.unstubAllGlobals());
+
+    it.each([
+      ['its button', undefined, () => screen.getByRole('button')],
+      ['its scrollbar', 'Scroll servers', () => screen.getByRole('scrollbar')],
+      ['its box', undefined, () => screen.getByRole('region')],
+    ])('keeps the focus %s had', (_name, scrollbar, focused) => {
+      laidOut(1254, 741);
+      const { scroller } = table(scrollbar);
+      act(() => focused().focus());
+      laidOut(741, 741);
+      act(() => resize());
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      expect(screen.queryByRole('scrollbar')).not.toBeInTheDocument();
+      expect(scroller).toHaveFocus();
+    });
+
+    it('leaves the focus elsewhere alone', () => {
+      laidOut(1254, 741);
+      table();
+      laidOut(741, 741);
+      act(() => resize());
+      expect(document.body).toHaveFocus();
+    });
   });
 
   it("names its button in the administrator's language only on a page that follows it", async () => {
@@ -119,4 +160,85 @@ describe('a table wider than its box', () => {
     expect(screen.getByRole('button', { name: 'Show the remaining columns' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '显示其余的列' })).toBeInTheDocument();
   });
+});
+
+describe('a scrollbar over a long table', () => {
+  /** A box that keeps where it is scrolled to, within its ends. */
+  function scrolling(direction: 'ltr' | 'rtl' = 'ltr') {
+    vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockReturnValue(1540);
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(740);
+    const style = window.getComputedStyle;
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const computed = style(element, pseudo);
+      Object.defineProperty(computed, 'direction', { value: direction });
+      return computed;
+    });
+    const places = new WeakMap<Element, number>();
+    vi.spyOn(Element.prototype, 'scrollLeft', 'get').mockImplementation(function (this: Element) {
+      return places.get(this) ?? 0;
+    });
+    vi.spyOn(Element.prototype, 'scrollLeft', 'set').mockImplementation(function (
+      this: Element,
+      left: number,
+    ) {
+      const [low, high] = direction === 'rtl' ? [-800, 0] : [0, 800];
+      places.set(this, Math.min(high, Math.max(low, left)));
+    });
+    const { scroller } = table('Scroll servers');
+    return { scroller, bar: screen.getByRole('scrollbar', { name: 'Scroll servers' }) };
+  }
+
+  it('stands in for the button, and says what it scrolls and how far', () => {
+    const { scroller, bar } = scrolling();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByTestId('more-columns-fade')).toBeInTheDocument();
+    expect(bar).toHaveAttribute('aria-controls', scroller.id);
+    expect(bar).toHaveAttribute('aria-orientation', 'horizontal');
+    expect(bar).toHaveAttribute('aria-valuemin', '0');
+    expect(bar).toHaveAttribute('aria-valuemax', '800');
+    expect(bar).toHaveAttribute('aria-valuenow', '0');
+    expect(bar).toHaveAttribute('tabindex', '0');
+  });
+
+  it('scrolls the table as it is dragged, and follows the table scrolled another way', () => {
+    const { scroller, bar } = scrolling();
+    bar.scrollLeft = 333;
+    fireEvent.scroll(bar);
+    expect(scroller.scrollLeft).toBe(333);
+    scroller.scrollLeft = 120;
+    fireEvent.scroll(scroller);
+    expect(bar.scrollLeft).toBe(120);
+    // The scroll that placing it causes does not undo what moved the table since.
+    scroller.scrollLeft = 168;
+    fireEvent.scroll(bar);
+    expect(scroller.scrollLeft).toBe(168);
+    fireEvent.scroll(scroller);
+    expect(bar).toHaveAttribute('aria-valuenow', '168');
+  });
+
+  it.each([
+    ['ltr', 1],
+    ['rtl', -1],
+  ] as const)(
+    'moves with the arrows, a page and to either end, written %s',
+    (direction, onward) => {
+      const { scroller, bar } = scrolling(direction);
+      const press = (key: string) => {
+        const taken = !fireEvent.keyDown(bar, { key });
+        fireEvent.scroll(scroller);
+        return [taken, Math.abs(scroller.scrollLeft)];
+      };
+      const [forth, back] =
+        onward === 1 ? ['ArrowRight', 'ArrowLeft'] : ['ArrowLeft', 'ArrowRight'];
+      expect(press(forth)).toEqual([true, 48]);
+      expect(press(back)).toEqual([true, 0]);
+      expect(press('PageDown')).toEqual([true, 555]);
+      expect(press('End')).toEqual([true, 800]);
+      expect(bar).toHaveAttribute('aria-valuenow', '800');
+      expect(press('PageUp')).toEqual([true, 245]);
+      expect(press('Home')).toEqual([true, 0]);
+      // The page's own keys.
+      expect(press('ArrowDown')).toEqual([false, 0]);
+    },
+  );
 });

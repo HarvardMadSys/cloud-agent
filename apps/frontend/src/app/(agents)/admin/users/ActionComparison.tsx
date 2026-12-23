@@ -59,7 +59,6 @@ const ROWS: [TranslationKey, (TranslationKey | [TranslationKey, number])[]][] = 
 ];
 
 // Small print, padded less than a full-width table's: five columns of sentences fit a narrow panel.
-const TABLE = `${DATA_TABLE} !text-xs !leading-5`;
 const HEAD = `${DATA_TH} !whitespace-normal !px-1.5 first:!pl-0`;
 const CELL = `${DATA_TD} !px-1.5 !align-top first:!pl-0`;
 
@@ -73,7 +72,7 @@ export function ActionComparison() {
       summaryClassName="text-xs font-medium text-secondary"
     >
       <TableScroll localized label={t('adminAccounts.compare.caption')} className="mt-2">
-        <table className={TABLE}>
+        <table className={`${DATA_TABLE} !text-xs !leading-5`}>
           <caption className="sr-only">{t('adminAccounts.compare.caption')}</caption>
           <thead>
             <tr>
