@@ -1,11 +1,17 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
-import { changedFileCount } from '../workspace/workspaceGitMetadata';
+import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
+import type { TranslationKey } from '@/lib/i18n/translate';
 import { siteMisconfiguredReason } from '../adapt/jobState';
 import { ChangesIcon, OpenPageIcon } from '../conversation/messageIcons';
+import {
+  BackgroundCommandList,
+  TurnBackgroundCommands,
+  useBackgroundCommands,
+} from '../conversation/TurnBackgroundCommands';
 import { TURN_ACTION, TurnActionRow } from '../conversation/TurnActionRow';
 import {
   hasLostContext,
@@ -15,9 +21,10 @@ import {
   ownerRunNote,
   workspaceStarted,
 } from '../conversationJob';
-import type { AgentJob } from '../types';
+import type { AgentEvent, AgentJob } from '../types';
 import type { RunRecovery } from './runRecovery';
 import { RunRecoveryActions } from './RunRecoveryActions';
+import { SavedEditsNote } from './SavedEditsNote';
 import { TurnDownloadAction } from './TurnDownloadAction';
 
 /** Whether a turn offers the workspace's files: a chat stopped before it ran has none. */
@@ -40,7 +47,16 @@ const LOST_SESSION_NOTES = {
   unknown: 'outcome.contextLost',
 } as const;
 
-function RunGuidance({ job, laterTurn }: { job: AgentJob; laterTurn: boolean }) {
+function RunGuidance({
+  job,
+  laterTurn,
+  started,
+}: {
+  job: AgentJob;
+  laterTurn: boolean;
+  /** Whether the turn is known to have run. */
+  started: boolean;
+}) {
   const t = useT();
   const lost = lostContextCause(job, laterTurn);
   if (lost) {
@@ -49,7 +65,7 @@ function RunGuidance({ job, laterTurn }: { job: AgentJob; laterTurn: boolean }) 
     );
   }
   // Stopped before a host took it, so there is nothing to continue from.
-  if (job.state === 'cancelled' && !workspaceStarted(job)) {
+  if (job.state === 'cancelled' && !started) {
     return <p className="mt-1 text-xs text-secondary">{t('outcome.stoppedBeforeStart')}</p>;
   }
   if (job.state === 'cancelled') {
@@ -124,10 +140,42 @@ function ViewChangesButton({ onOpenDiff }: { onOpenDiff: () => void }) {
   );
 }
 
-/** The actions a settled turn has. Those on the workspace are the last turn's only. */
-function runActionsOf(job: AgentJob, laterTurn: boolean) {
+/** What the shown attempt left, by its events. */
+export interface RunLeft {
+  events: readonly AgentEvent[];
+  onOpenTerminal: () => void;
+}
+
+const NO_EVENTS: readonly AgentEvent[] = [];
+
+/** Whether View changes has anything to show. It reads the workspace, so the last turn's only. */
+function offersChanges(job: AgentJob, laterTurn: boolean): boolean {
+  return !laterTurn && changedFileCount(job) > 0;
+}
+
+/** Which card a turn that did not succeed ends with. */
+function stoppedCard(job: AgentJob, signIn?: OutcomeSignIn): 'site' | 'signIn' | 'stopped' {
+  if (job.failureCause === 'site_misconfigured') return 'site';
+  if (job.failureCause === 'subscription_sign_in_required' && signIn) return 'signIn';
+  return 'stopped';
+}
+
+/**
+ * Whether the turn's card says what the run left, with View changes and Open terminal. The page
+ * then leaves both out around it.
+ */
+function cardSaysWhatIsLeft(job: AgentJob, signIn?: OutcomeSignIn): boolean {
+  return (
+    !isActiveJobState(job.state) &&
+    !isSuccessfulState(job.state) &&
+    stoppedCard(job, signIn) === 'stopped'
+  );
+}
+
+/** The footer's actions. Those on the workspace are the last turn's only. */
+function runActionsOf(job: AgentJob, laterTurn: boolean, signIn?: OutcomeSignIn) {
   return {
-    changes: !laterTurn && changedFileCount(job) > 0,
+    changes: offersChanges(job, laterTurn) && !cardSaysWhatIsLeft(job, signIn),
     download: !laterTurn && offersDownload(job),
     prUrl: turnPullRequestUrl(job),
   };
@@ -143,16 +191,16 @@ function RunActions({
   onOpenDiff,
   onReview,
   onWatchPr,
-  laterTurn,
+  actions,
 }: {
   job: AgentJob;
   onOpenDiff: () => void;
   onReview?: () => void;
   onWatchPr?: () => void;
-  laterTurn: boolean;
+  actions: ReturnType<typeof runActionsOf>;
 }) {
   const t = useT();
-  const { changes, download, prUrl } = runActionsOf(job, laterTurn);
+  const { changes, download, prUrl } = actions;
   return (
     <>
       {changes ? <ViewChangesButton onOpenDiff={onOpenDiff} /> : null}
@@ -279,26 +327,49 @@ function SignInRequiredCard({ job, signIn }: { job: AgentJob; signIn: OutcomeSig
   );
 }
 
-/** A turn that failed or was stopped: why, and what the owner can do next. */
-function StoppedOutcome({
+/** The stopped card's ways to look at what is left, quieter than its ways on. */
+function LookButton({ label, onClick }: { label: TranslationKey; onClick: () => void }) {
+  const t = useT();
+  return (
+    <button type="button" onClick={onClick} className="ui-button ui-button-ghost text-[13px]">
+      {t(label)}
+    </button>
+  );
+}
+
+/**
+ * Whether the edits a run saved can still be in the workspace. A lost session may have taken the
+ * workspace along, a later turn may have changed the files, and a workspace without changes no
+ * longer has any edit.
+ */
+function mayKeepEdits(job: AgentJob, laterTurn: boolean): boolean {
+  return !laterTurn && !lostContextCause(job, laterTurn) && knownChangeCount(job) !== 0;
+}
+
+/**
+ * A turn that failed or was stopped: why, what it left by its own records, and what the owner can
+ * do next. It never says what was not done: nothing records that.
+ */
+function StoppedCard({
   job,
-  signIn,
   laterTurn,
   recovery,
+  left,
+  onOpenDiff,
 }: {
   job: AgentJob;
-  signIn?: OutcomeSignIn;
   laterTurn: boolean;
   recovery?: RunRecovery;
+  left?: RunLeft;
+  onOpenDiff: () => void;
 }) {
   const t = useT();
   const runNote = ownerRunNote(job, t('runDetails.failureMissing'));
-  if (job.failureCause === 'site_misconfigured') {
-    return <SiteMisconfiguredAlert note={runNote} />;
-  }
-  if (job.failureCause === 'subscription_sign_in_required' && signIn) {
-    return <SignInRequiredCard job={job} signIn={signIn} />;
-  }
+  const commands = useBackgroundCommands(job.state, left?.events ?? NO_EVENTS);
+  const changes = offersChanges(job, laterTurn);
+  // A recorded call proves that the turn ran, whatever became of its sandbox.
+  const started =
+    workspaceStarted(job) || Boolean(left?.events.some((event) => event.kind === 'tool_use'));
   return (
     <div className="mt-6 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-gray-950 px-4 py-3">
       <p className="text-sm font-medium text-gray-900 dark:text-gray-50">
@@ -307,10 +378,18 @@ function StoppedOutcome({
       {runNote ? (
         <p className="mt-0.5 text-xs text-secondary [overflow-wrap:anywhere]">{runNote}</p>
       ) : null}
-      <RunGuidance job={job} laterTurn={laterTurn} />
-      {recovery ? <RunRecoveryActions recovery={recovery} /> : null}
+      <RunGuidance job={job} laterTurn={laterTurn} started={started} />
+      {left && mayKeepEdits(job, laterTurn) ? <SavedEditsNote events={left.events} /> : null}
+      <BackgroundCommandList commands={commands} look="part" />
+      <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
+        {recovery ? <RunRecoveryActions recovery={recovery} /> : null}
+        {changes ? <LookButton label="outcome.viewChanges" onClick={onOpenDiff} /> : null}
+        {left && commands.length > 0 ? (
+          <LookButton label="backgroundCommands.openTerminal" onClick={left.onOpenTerminal} />
+        ) : null}
+      </div>
       {/* An earlier turn has no View changes to explain. */}
-      {changedFileCount(job) > 0 && !laterTurn ? (
+      {changes ? (
         <p className="mt-2 text-xs text-secondary">{t('outcome.wholeWorkspace')}</p>
       ) : null}
     </div>
@@ -318,26 +397,27 @@ function StoppedOutcome({
 }
 
 function OutcomeNotice({
-  job,
   signIn,
   firstRun,
-  laterTurn,
-  recovery,
-}: {
-  job: AgentJob;
+  ...stopped
+}: ComponentProps<typeof StoppedCard> & {
   signIn?: OutcomeSignIn;
   firstRun: boolean;
-  laterTurn: boolean;
-  recovery?: RunRecovery;
 }) {
-  const successful = isSuccessfulState(job.state);
-  if (!successful) {
-    return <StoppedOutcome job={job} signIn={signIn} laterTurn={laterTurn} recovery={recovery} />;
+  const t = useT();
+  const { job, laterTurn } = stopped;
+  if (!isSuccessfulState(job.state)) {
+    const card = stoppedCard(job, signIn);
+    if (card === 'site') {
+      return <SiteMisconfiguredAlert note={ownerRunNote(job, t('runDetails.failureMissing'))} />;
+    }
+    if (card === 'signIn' && signIn) return <SignInRequiredCard job={job} signIn={signIn} />;
+    return <StoppedCard {...stopped} />;
   }
   if (firstRun && job.prUrl) return <FirstRunOutcome />;
   return hasLostContext(job) ? (
     <div className="mt-4">
-      <RunGuidance job={job} laterTurn={laterTurn} />
+      <RunGuidance job={job} laterTurn={laterTurn} started />
     </div>
   ) : null;
 }
@@ -357,6 +437,7 @@ export function OutcomeCard({
   onOpenRun,
   laterTurn = false,
   recovery,
+  left,
 }: {
   job: AgentJob;
   onOpenDiff: () => void;
@@ -371,12 +452,18 @@ export function OutcomeCard({
   /** A later turn exists, which the page is about to show; the workspace's actions are its. */
   laterTurn?: boolean;
   recovery?: RunRecovery;
+  /** Absent while the page shows another attempt than the turn's last. */
+  left?: RunLeft;
 }) {
   const settled = !isActiveJobState(job.state);
+  const actions = runActionsOf(job, laterTurn, signIn);
   // A turn that stopped or failed still links its pull request, with both offers disabled.
   const successful = isSuccessfulState(job.state);
   return (
     <>
+      {left && !cardSaysWhatIsLeft(job, signIn) ? (
+        <TurnBackgroundCommands state={job.state} {...left} />
+      ) : null}
       {settled ? (
         <OutcomeNotice
           job={job}
@@ -384,19 +471,21 @@ export function OutcomeCard({
           firstRun={firstRun}
           laterTurn={laterTurn}
           recovery={recovery}
+          left={left}
+          onOpenDiff={onOpenDiff}
         />
       ) : null}
       <TurnActionRow
         jobId={job.id}
         status={status}
         actions={
-          settled && Object.values(runActionsOf(job, laterTurn)).some(Boolean) ? (
+          settled && Object.values(actions).some(Boolean) ? (
             <RunActions
               job={job}
               onOpenDiff={onOpenDiff}
               onReview={successful ? onReview : undefined}
               onWatchPr={successful ? onWatchPr : undefined}
-              laterTurn={laterTurn}
+              actions={actions}
             />
           ) : undefined
         }
