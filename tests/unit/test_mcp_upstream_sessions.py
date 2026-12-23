@@ -47,6 +47,15 @@ def _reply(body: dict[str, Any], *, status: int = 200, headers: Any = None, **me
     )
 
 
+def _streamed(*messages: dict[str, Any], status: int = 200) -> httpx.Response:
+    lines = (b"data: " + json.dumps(item, ensure_ascii=False).encode() for item in messages)
+    return httpx.Response(
+        status,
+        content=b"".join(line + b"\n\n" for line in lines),
+        headers={"content-type": "text/event-stream"},
+    )
+
+
 class SessionServer:
     """A 2025-06-18 server that keeps sessions, and answers 404 in one it has ended."""
 
@@ -64,6 +73,7 @@ class SessionServer:
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(0)
         if request.method == "DELETE":
+            self.live.discard(request.headers["mcp-session-id"])
             return httpx.Response(204)
         body = json.loads(request.content)
         method = body["method"]
@@ -89,7 +99,9 @@ class SessionServer:
         self.ran.append(str(session))
         if self.on_call is not None:
             return self.on_call(body)
-        return _reply(body, result={"content": [{"type": "text", "text": "ok"}]})
+        # The reference servers name the session in every reply.
+        echoed = {"mcp-session-id": str(session)}
+        return _reply(body, headers=echoed, result={"content": [{"type": "text", "text": "ok"}]})
 
 
 async def _open(monkeypatch: pytest.MonkeyPatch, server: Any) -> tuple[McpHost, Session]:
@@ -173,6 +185,170 @@ async def test_a_refused_new_session_leaves_the_next_call_to_connect_again(monke
     await built.aclose()
 
 
+async def test_a_404_that_answers_the_call_on_a_stream_is_not_sent_again(monkeypatch):
+    server = SessionServer()
+    server.on_call = lambda body: _streamed(
+        {"jsonrpc": "2.0", "id": body["id"], "error": {"code": -1, "message": "no such record"}},
+        status=404,
+    )
+    built, session = await _open(monkeypatch, server)
+
+    with pytest.raises(HostError, match="answered 404 to 'tools/call'"):
+        await built.call_tool(session, name="t")
+
+    assert (server.ran, server.issued) == (["s1"], 1)
+    await built.aclose()
+
+
+async def test_a_late_reply_does_not_bring_an_ended_session_back(monkeypatch):
+    upstream = SessionServer()
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def server(request: httpx.Request) -> httpx.Response:
+        reply = await upstream(request)
+        if b'"slow"' in request.content:
+            started.set()
+            await release.wait()
+        return reply
+
+    built, session = await _open(monkeypatch, server)
+    slow = asyncio.create_task(built.call_tool(session, name="slow"))
+    await started.wait()
+    upstream.live.clear()
+    await built.call_tool(session, name="t")
+    release.set()
+    await slow
+
+    await built.call_tool(session, name="t")
+
+    assert (upstream.ran, upstream.refused) == (["s1", "s2", "s2"], 1)
+    await built.aclose()
+    assert upstream.live == set()
+
+
+async def test_a_call_refused_because_the_host_closed_the_session_is_not_sent_again(monkeypatch):
+    upstream = SessionServer()
+    started, deleted = asyncio.Event(), asyncio.Event()
+
+    async def server(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            reply = await upstream(request)
+            deleted.set()
+            await asyncio.sleep(0.02)  # the refusal below arrives before this reply
+            return reply
+        if b"tools/call" in request.content and not deleted.is_set():
+            started.set()
+            await deleted.wait()
+        return await upstream(request)
+
+    built, session = await _open(monkeypatch, server)
+    call = asyncio.create_task(built.call_tool(session, name="t"))
+    await started.wait()
+    await built.close(_KEY)
+
+    with pytest.raises(HostError, match="the connection to this server was closed"):
+        await call
+    assert (upstream.ran, upstream.issued, upstream.live) == ([], 1, set())
+    await built.aclose()
+
+
+async def test_closing_while_a_new_session_is_agreed_ends_that_session(monkeypatch):
+    upstream = SessionServer()
+    opened, release = asyncio.Event(), asyncio.Event()
+
+    async def server(request: httpx.Request) -> httpx.Response:
+        reply = await upstream(request)
+        if upstream.issued == 2 and not opened.is_set():
+            opened.set()
+            await release.wait()
+        return reply
+
+    built, session = await _open(monkeypatch, server)
+    upstream.live.clear()
+    call = asyncio.create_task(built.call_tool(session, name="t"))
+    await opened.wait()
+    closing = asyncio.create_task(built.close(_KEY))
+    while session.reusable:
+        await asyncio.sleep(0)
+    await asyncio.sleep(0.01)
+    release.set()
+    await closing
+
+    with pytest.raises(HostError, match="the connection to this server was closed"):
+        await call
+    assert (upstream.ran, upstream.live) == ([], set())
+    await built.aclose()
+
+
+async def test_a_refused_call_finishes_after_a_token_refresh_and_leaves_no_session(monkeypatch):
+    """A refreshed token drains the calls in flight; it takes no permission away from them."""
+    upstream = SessionServer()
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def server(request: httpx.Request) -> httpx.Response:
+        if b"tools/call" in request.content and not started.is_set():
+            started.set()
+            await release.wait()
+        return await upstream(request)
+
+    built, session = await _open(monkeypatch, server)
+    call = asyncio.create_task(built.call_tool(session, name="t"))
+    await started.wait()
+    upstream.live.clear()
+    await built.open(_CONNECTION, secret="refreshed", key=_KEY)
+    release.set()
+
+    assert (await call).content
+    assert (upstream.ran, upstream.live) == (["s3"], {"s2"})
+    await built.aclose()
+    assert upstream.live == set()
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_a_new_session_that_is_not_confirmed_is_ended(monkeypatch, cancelled):
+    upstream = SessionServer()
+    confirming = asyncio.Event()
+
+    async def server(request: httpx.Request) -> httpx.Response:
+        if upstream.issued == 2 and b"notifications/initialized" in request.content:
+            confirming.set()
+            if cancelled:
+                await asyncio.Event().wait()
+            return httpx.Response(500)
+        return await upstream(request)
+
+    built, session = await _open(monkeypatch, server)
+    upstream.live.clear()
+    call = asyncio.create_task(built.call_tool(session, name="t"))
+    await confirming.wait()
+    if cancelled:
+        call.cancel()
+    with pytest.raises(asyncio.CancelledError if cancelled else HostError):
+        await call
+
+    assert (upstream.ran, upstream.issued, upstream.live) == ([], 2, set())
+    await built.aclose()
+
+
+async def test_a_large_streamed_result_is_measured_as_the_server_sent_it(monkeypatch):
+    """Written again with ASCII escapes, this text is twice as long and over the limit."""
+    server = SessionServer()
+    text = "\u4f60" * 1_000_000
+    server.on_call = lambda body: _streamed(
+        {
+            "jsonrpc": "2.0",
+            "id": body["id"],
+            "result": {"content": [{"type": "text", "text": text}]},
+        }
+    )
+    built, session = await _open(monkeypatch, server)
+
+    outcome = await built.call_tool(session, name="t")
+
+    assert outcome.content[0].text.startswith("\u4f60" * 1000)
+    await built.aclose()
+
+
 async def test_a_404_without_a_session_is_not_sent_again(monkeypatch):
     calls: list[str] = []
 
@@ -195,12 +371,10 @@ async def test_a_ping_during_a_call_is_answered(monkeypatch):
     upstream = SessionServer()
 
     def call(body: dict[str, Any]) -> httpx.Response:
-        frames = [
+        return _streamed(
             {"jsonrpc": "2.0", "id": "p1", "method": "ping"},
             {"jsonrpc": "2.0", "id": body["id"], "result": {"content": []}},
-        ]
-        content = b"".join(b"data: " + json.dumps(frame).encode() + b"\n\n" for frame in frames)
-        return httpx.Response(200, content=content, headers={"content-type": "text/event-stream"})
+        )
 
     async def server(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content or b"{}")
