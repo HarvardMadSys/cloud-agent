@@ -71,6 +71,19 @@ async def test_import_preview_exposes_only_names_and_no_store(client):
     repo.get_environment.assert_awaited_once_with("alice", "env")
 
 
+async def test_import_preview_names_the_global_version_it_was_made_against(client):
+    """What an import sends back, so that previewing again satisfies the check on it."""
+    http, repo = client
+    repo.get_global_environment.return_value = {"id": "globals", "revision": 5, "variables": []}
+    for environment_id, revision in (("env", 1), (None, 5)):
+        response = await http.post(
+            "/v1/agent/environment-import/preview",
+            json={"environment_id": environment_id, "revision": 1, "text": "REGION=east"},
+        )
+        assert response.json()["revision"] == revision
+        assert response.json()["global_revision"] == 5
+
+
 @pytest.mark.parametrize(
     "text",
     [
