@@ -197,6 +197,7 @@ test.describe('in a 1046x685 window', () => {
     const back = page.getByRole('button', { name: /^Back to bottom/ });
     await expect(back).toBeVisible();
     // With one turn there is no rail: the button is in the column's margin, beside the rows.
+    await expect(page.getByRole('button', { name: /^Run ls part\d+/ })).toHaveCount(12);
     let checked = 0;
     // Every place a row's controls can pass beside it, 12px at a time.
     for (let step = 0; step < 30; step += 1) {

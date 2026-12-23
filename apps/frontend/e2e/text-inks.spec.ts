@@ -339,7 +339,7 @@ const SCREENS = [
     name: "a task's Chat with its steps open",
     path: '/worked',
     level: 'detailed',
-    shown: ['The lint passes after the change.', 'npm run lint', 'Other conversation'],
+    shown: ['The lint passes after the change.', 'Review the colour tokens', 'npm run lint'],
     todos: ['Map the inks to Tailwind classes', 'Run the lint'],
   },
   {

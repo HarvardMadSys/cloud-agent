@@ -12,6 +12,7 @@ import {
   STANDARD_ACTIVITY,
   view,
 } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 const COMMAND = 'for i in $(seq 50); do echo "tick $i"; sleep 0.2; done';
@@ -38,7 +39,7 @@ async function seconds(locator: Locator): Promise<number> {
 }
 
 const status = (page: Page) => page.getByRole('status', { name: 'Agent status' });
-/** The running command's row, and the line it has printed last, which stands where the result will. */
+/** The running command's row, and its last printed line, which stands where the result will. */
 const step = (page: Page) => view(page).locator('[data-block-key="source:e5"]');
 const output = (page: Page) => step(page).locator('[data-step-result] [aria-hidden]');
 
@@ -162,11 +163,14 @@ for (const { runtime, name, first, later } of [
 
     // What the agent does between two calls has a line as tall as a step's row, so the next call's
     // row takes its place and moves nothing.
+    await settled(view(page));
     const between = await heights();
+    expect(between[0] - before[0]).toBe(rowHeight);
     const next = { id: 'call_2', name, input: runtime === 'codex' ? 'ls' : { command: 'ls' } };
     await emitEvents(request, [event(9, 'tool_use', next)]);
     await expect(status(page)).toHaveText('Running ls');
     await expect(view(page).getByRole('button', { name: /^Run ls Running/ })).toBeVisible();
+    await settled(view(page));
     expect(await heights()).toEqual(between);
   });
 }
