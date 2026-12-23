@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
-import { stepRow, stepToggle } from '@/test/chatSteps';
+import { anchorCount, stepRow, stepToggle } from '@/test/chatSteps';
 import { toDisplayJob } from '../adapt/jobAdapter';
 import type { RunState } from '../runState';
 import { EventList } from './ChatMessages';
@@ -121,6 +121,17 @@ describe('what a running agent does now', () => {
     expect(screen.getAllByRole('timer', { hidden: true })).toHaveLength(1);
     expect(onlyReadOut(status())).toBe(true);
   });
+
+  it.each(['standard', 'detailed'] as const)(
+    'is said once in %s while the agent reasons without text',
+    (presentation) => {
+      const thinking = event(5, 'thinking', { text: '' });
+      render(list([...RUNNING, TESTED, thinking], presentation));
+      expect(onlyReadOut(status())).toBe(false);
+      expect(screen.queryByLabelText('Agent reasoning')).not.toBeInTheDocument();
+      expect(anchorCount('ajob_1:e5')).toBe(1);
+    },
+  );
 
   it('is said at the end while the running call draws no row', () => {
     const todos = { todos: [{ content: 'Review', status: 'pending' }] };

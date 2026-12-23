@@ -98,23 +98,17 @@ describe('ReasoningLine', () => {
     expect(screen.getByText('Compare the token boundaries.')).toBeVisible();
   });
 
-  it('reads as live until there is text, on the same anchors', () => {
-    const { container, rerender } = render(<ReasoningLine row={row('  ')} />);
-    const anchors = () =>
+  it('holds the anchor of each of its events', () => {
+    const { container } = render(<ReasoningLine row={row('Look first.')} />);
+    expect(
       [...container.querySelectorAll('[data-block-key]')].map((one) => [
         one.getAttribute('data-block-key'),
         one.getAttribute('aria-hidden'),
-      ]);
-    const both = [
+      ]),
+    ).toEqual([
       ['k1', null],
       ['k2', 'true'],
-    ];
-    expect(screen.getByText('Agent is reasoning')).toHaveClass('ui-reasoning-live');
-    expect(anchors()).toEqual(both);
-    rerender(<ReasoningLine row={row('Look first.')} />);
-    expect(screen.queryByText('Agent is reasoning')).toBeNull();
-    expect(summary()).toHaveTextContent('Look first.');
-    expect(anchors()).toEqual(both);
+    ]);
   });
 
   it('remembers the reader’s choice, and one made by finding a word in the page', () => {

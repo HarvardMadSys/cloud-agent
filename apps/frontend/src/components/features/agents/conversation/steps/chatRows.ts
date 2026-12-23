@@ -43,10 +43,19 @@ function isTaskCall(event: AgentEvent): boolean {
   );
 }
 
+/** Reasoning with nothing to read. While it goes on, the live status says so. */
+function isWordless(event: Extract<AgentEvent, { kind: 'thinking' }>): boolean {
+  return !(event.reasoningBlocks ?? [event]).some(({ text }) => text.trim());
+}
+
 /** The file a call edits. A write is none: it creates or replaces its file. */
 function editedFile(event: ToolUseEvent): string | undefined {
   const reading = readToolCall(event);
   return reading?.kind === 'change' && !reading.write ? reading.path : undefined;
+}
+
+function drawsNothing(event: AgentEvent): boolean {
+  return isTaskCall(event) || (event.kind === 'thinking' && isWordless(event));
 }
 
 /** Rows in the making, one event at a time. */
@@ -139,8 +148,9 @@ function subagentRow(
 }
 
 /**
- * A transcript's rows, the same at every level. To-do calls, diagnostics and the agent's closing
- * record draw none. A subagent's calls are rows of the call that started it.
+ * A transcript's rows, the same at every level. To-do calls, reasoning without text, diagnostics
+ * and the agent's closing record draw none. A subagent's calls are rows of the call that started
+ * it.
  */
 export function chatRows(
   events: readonly AgentEvent[],
@@ -191,7 +201,7 @@ export function chatRows(
     if (placed.has(index)) return;
     const launch = launches.get(index);
     if (launch) list.add(subagentRow(callAt(index), launch, callAt));
-    else if (hidden.has(index) || isTaskCall(event)) list.drop(keyAt(index));
+    else if (hidden.has(index) || drawsNothing(event)) list.drop(keyAt(index));
     else if (event.kind === 'tool_use') list.addStep(callAt(index));
     else if (event.kind === 'thinking') list.addReasoning(event, keyAt(index));
     else list.add(setupRow(index) ?? eventRow(index));
