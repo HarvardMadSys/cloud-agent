@@ -43,13 +43,14 @@ from cloud_agent.mcp.host import HostError, McpHost, SessionKey
 from cloud_agent.mcp.models import (
     MAX_LABEL_CHARS,
     AuthKind,
+    CapabilitySnapshot,
     ConnectionErrorKind,
     ConnectionStatus,
     ExecutionLocation,
     Transport,
 )
 from cloud_agent.mcp.package_pins import pin_import
-from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh
+from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh, renew_refused, token_refused
 from cloud_agent.mcp.registry import McpRegistryError, connection_from_row, resolve_connection
 
 logger = get_logger(__name__)
@@ -674,14 +675,32 @@ async def test_connection(
         )
 
     mcp_host = McpHost(policy=_policy())
-    key = SessionKey(connection_id=str(connection_id), member="diagnostic")
-    try:
-        snapshot = await mcp_host.discover(
+
+    async def discover() -> CapabilitySnapshot:
+        return await mcp_host.discover(
             resolved.connection,
             secret=resolved.credential.get("secret"),
-            key=key,
+            key=SessionKey(connection_id=str(connection_id), member="diagnostic"),
             capability_revision=resolved.connection.capability_revision + 1,
         )
+
+    try:
+        try:
+            snapshot = await discover()
+        except HostError as exc:
+            if not token_refused(exc):
+                raise
+            renewed = await renew_refused(
+                job_store.mcp,
+                connection_id=connection_id,
+                credential_version=resolved.connection.credential_version,
+                policy=_policy(),
+            )
+            if renewed is None:
+                raise
+            row = dict(renewed)
+            resolved = await resolve_connection(job_store.mcp, row=row, load_snapshot=False)
+            snapshot = await discover()
     except (HostError, McpRegistryError, CredentialCipherError) as exc:
         kind = getattr(exc, "kind", ConnectionErrorKind.UNREACHABLE.value)
         await record_status(ConnectionStatus.ERROR.value, kind, str(exc))

@@ -11,10 +11,11 @@ from tests.unit.test_mcp_connections_api import FakeStore
 from tests.unit.test_mcp_host_sessions_and_results import Transport
 
 from cloud_agent.api import mcp_connections
-from cloud_agent.mcp import host, protocol
+from cloud_agent.mcp import host, protocol, refresh
 from cloud_agent.mcp.models import CapabilitySnapshot
-from cloud_agent.mcp.refresh import RefreshRefused
+from cloud_agent.mcp.refresh import GrantRefused, RefreshOutcome, RefreshRefused
 from cloud_agent.mcp.registry import mcp_cipher
+from cloud_agent.mcp.transports import TransportError
 
 pytestmark = pytest.mark.asyncio
 
@@ -280,3 +281,59 @@ async def test_a_catalogue_past_its_bound_is_refused_and_not_stored(monkeypatch)
     assert f"more than {protocol.MAX_SURFACE_ITEMS:,} entries on tools/list" in result.message
     assert store.connections[row["id"]]["status"] == "error"
     assert row["id"] not in store.capabilities
+
+
+@pytest.mark.parametrize("renews", [True, False])
+async def test_a_test_renews_a_token_whose_end_was_never_announced(monkeypatch, renews):
+    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "diagnostic-test-key")
+    store = FakeStore()
+    row = await store.create_mcp_connection(
+        user_id="owner",
+        label="Docs",
+        transport="streamable-http",
+        location="remote",
+        url="https://docs.example.com/mcp",
+        auth_kind="oauth",
+    )
+
+    async def signed_in(token):
+        return await store.set_mcp_credential(
+            connection_id=row["id"],
+            expected_authorization_epoch=row["authorization_epoch"],
+            access_token_ciphertext=mcp_cipher().encrypt(token),
+            refresh_token_ciphertext=mcp_cipher().encrypt("refresh"),
+            issuer="https://auth.example.com",
+            resource="https://docs.example.com/mcp",
+        )
+
+    async def renew(store, *, row, refused, **kwargs):
+        assert refused
+        if not renews:
+            raise GrantRefused("the token endpoint answered 400 (invalid_grant)")
+        await signed_in("new-token")
+        return RefreshOutcome(refreshed=True)
+
+    presented = []
+
+    async def connect(connection, *, secret):
+        presented.append(secret)
+        if secret != "new-token":
+            raise host.HostError("rejected", kind="needs_authorization") from TransportError(
+                "rejected", status=401
+            )
+        return Transport({"tools": []}), protocol.Handshake("2025-11-25")
+
+    await signed_in("old-token")
+    monkeypatch.setattr(refresh, "refresh_credential", renew)
+    built = host.McpHost()
+    monkeypatch.setattr(built, "_connect", connect)
+    monkeypatch.setattr(mcp_connections, "McpHost", lambda **kwargs: built)
+    result = await mcp_connections.test_connection(
+        connection_id=row["id"], user={"user_id": "owner"}, store=store
+    )
+    assert result.ok is renews
+    assert presented == ["old-token", "new-token"][: 1 + renews]
+    stored = store.connections[row["id"]]
+    assert (stored["status"], stored["error_kind"]) == (
+        ("active", "none") if renews else ("error", "needs_authorization")
+    )
