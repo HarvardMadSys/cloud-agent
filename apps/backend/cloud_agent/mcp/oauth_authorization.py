@@ -78,36 +78,81 @@ def callback_url(base_url: str, connection_id: int) -> str:
     return oauth.redirect_uri(base_url, str(connection_id))
 
 
-async def _connection_row(
+async def _with_supplied_client(
     store: McpConnectionRepository,
+    row: Mapping[str, Any],
     *,
-    connection_id: int,
-    user_id: str,
-    client_id: str | None,
+    issuer: str | None,
+    client_id: str,
     client_secret: str | None,
 ) -> Mapping[str, Any]:
-    """The owner's row, with a client id they supplied stored first."""
-    row = await store.get_mcp_connection(connection_id=connection_id, user_id=user_id)
-    if row is None:
-        raise Refused("not_found", "not_found", "no such MCP connection")
-    if not client_id:
-        return row
+    """The row with the client its owner supplied for ``issuer``, stored where that is the row's.
+
+    For another issuer only the flow carries it. Until that sign-in ends, a refresh still pairs
+    the row's client with the former issuer's token endpoint.
+    """
+    client_id = client_id.strip()
     secret_ciphertext = None
     if client_secret:
         try:
             secret_ciphertext = oauth_cipher().encrypt(client_secret)
         except CredentialCipherError as exc:
             raise _no_encryption_key() from exc
+    if issuer and _moved(row, issuer):
+        return {
+            **row,
+            "auth_config": {**_configured(row), "client_id": client_id},
+            "client_secret_ciphertext": secret_ciphertext,
+            "registration": "preregistered",
+        }
+    connection_id, user_id = int(row["id"]), str(row["user_id"])
     stored = await store.set_mcp_client_registration(
         connection_id=connection_id,
         user_id=user_id,
-        client_id=client_id.strip(),
+        issuer=issuer,
+        client_id=client_id,
         client_secret_ciphertext=secret_ciphertext,
     )
     if not stored:
         raise _changed()
     refreshed = await store.get_mcp_connection(connection_id=connection_id, user_id=user_id)
-    return refreshed or row
+    if refreshed is None or refreshed["config_revision"] != row["config_revision"]:
+        # ``issuer`` was found from the address the connection had before an edit.
+        raise _changed()
+    return refreshed
+
+
+def _configured(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    settings = row.get("auth_config")
+    return settings if isinstance(settings, Mapping) else {}
+
+
+def _without_client(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    settings = {key: value for key, value in _configured(row).items() if key != "client_id"}
+    return {**row, "auth_config": settings, "client_secret_ciphertext": None}
+
+
+def _moved(row: Mapping[str, Any], issuer: str) -> bool:
+    """Whether the row's client was made at another issuer than the one to sign in at now."""
+    return bool(row.get("issuer")) and not oauth.same_issuer(issuer, str(row["issuer"]))
+
+
+def _without_former_client(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The row, less the client registered at an issuer that its server no longer uses.
+
+    A client and its secret are never sent to another issuer. One that its owner supplied has to
+    be supplied again; GitHub's managed app is held to its own endpoints by ``_managed_client``.
+    """
+    configured = _configured(row)
+    if not configured.get("client_id") or configured.get("managed_github_oauth"):
+        return row
+    if row.get("registration") != "dcr":
+        raise oauth.OAuthError(
+            "this server now signs in at another authorization server, where the saved client "
+            "is not used. Provide a client id, and its secret if it has one, for the new one.",
+            kind="client_registration_required",
+        )
+    return _without_client(row)
 
 
 def _oauth_target(row: Mapping[str, Any], *, base_url: str) -> McpConnection:
@@ -174,8 +219,7 @@ async def _without_replaced_client(
     when the issuer says it does not know it, and is then of no use whoever it belongs to. A
     client with a secret is always kept: the issuer may be refusing the secret.
     """
-    settings = row.get("auth_config")
-    configured = settings if isinstance(settings, Mapping) else {}
+    configured = _configured(row)
     client_id = str(configured.get("client_id") or "")
     if (
         not client_id
@@ -190,11 +234,7 @@ async def _without_replaced_client(
         or not await _forgotten(metadata, client, policy=policy, redirect_uri=redirect_uri)
     ):
         return row
-    return {
-        **row,
-        "auth_config": {key: value for key, value in configured.items() if key != "client_id"},
-        "client_secret_ciphertext": None,
-    }
+    return _without_client(row)
 
 
 async def _forgotten(
@@ -247,8 +287,7 @@ def _choose_client(
 
     Raises ``oauth.OAuthError`` when the owner must register one.
     """
-    settings = row.get("auth_config")
-    configured = settings if isinstance(settings, Mapping) else {}
+    configured = _configured(row)
     client_id = str(configured.get("client_id") or "") or None
     github_endpoint = github_oauth.is_endpoint(connection.config.url)
     managed_client = (
@@ -302,8 +341,7 @@ async def _register_client(
 
 def _automatic_client(row: Mapping[str, Any]) -> oauth.ClientIdentity | None:
     """The client an earlier sign-in registered, as its issuer answered it."""
-    settings = row.get("auth_config")
-    client_id = str(settings.get("client_id") or "") if isinstance(settings, Mapping) else ""
+    client_id = str(_configured(row).get("client_id") or "")
     if row.get("registration") != "dcr" or not client_id:
         return None
     secret = None
@@ -459,24 +497,40 @@ async def start_authorization(
     ``client_id`` and ``client_secret`` are what the owner supplied with this request,
     if anything; ``github_client`` is the service's GitHub app.
     """
-    row = await _connection_row(
-        store,
-        connection_id=connection_id,
-        user_id=user_id,
-        client_id=client_id,
-        client_secret=client_secret,
-    )
-    connection = _oauth_target(row, base_url=base_url)
-    resource_metadata, metadata = await _discover(connection, policy=policy)
-    stored = row
-    if not client_id:
-        row = await _without_replaced_client(
-            row,
-            metadata,
-            policy=policy,
-            redirect_uri=callback_url(base_url, connection_id),
-        )
+    saved = await store.get_mcp_connection(connection_id=connection_id, user_id=user_id)
+    if saved is None:
+        raise Refused("not_found", "not_found", "no such MCP connection")
+    row: Mapping[str, Any] = saved
     try:
+        connection = _oauth_target(row, base_url=base_url)
+        resource_metadata, metadata = await _discover(connection, policy=policy)
+    except (Refused, Unavailable):
+        if client_id and not row.get("issuer"):
+            # Kept for the next try, and for whichever issuer that one finds first.
+            await _with_supplied_client(
+                store, row, issuer=None, client_id=client_id, client_secret=client_secret
+            )
+        raise
+    moved = _moved(row, metadata.issuer)
+    if client_id:
+        row = await _with_supplied_client(
+            store, row, issuer=metadata.issuer, client_id=client_id, client_secret=client_secret
+        )
+    if moved:
+        # What the former issuer granted is not what to ask of this one.
+        row = {**row, "scopes": None}
+    connection = connection_from_row(row)
+    try:
+        if moved and not client_id:
+            row = _without_former_client(row)
+        stored = row
+        if not client_id:
+            row = await _without_replaced_client(
+                row,
+                metadata,
+                policy=policy,
+                redirect_uri=callback_url(base_url, connection_id),
+            )
         chosen = _choose_client(
             row,
             connection,

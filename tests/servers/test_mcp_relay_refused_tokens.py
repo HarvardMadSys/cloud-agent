@@ -235,6 +235,24 @@ async def test_an_approved_call_sent_again_is_settled_once(
     assert [(row["invocation_id"], row["status"]) for row in store.finished] == [(41, "completed")]
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [
+        refresh.RefreshRefused("no answer", kind="unreachable"),
+        refresh.RequestRefused("the token endpoint answered 400 (invalid_request)"),
+    ],
+    ids=["may-pass", "request-refused"],
+)
+async def test_a_renewal_that_may_work_later_does_not_send_the_owner_to_reconnect(
+    client, store, upstream, failure
+) -> None:
+    store.connections[8]["expires_at"] = datetime.now(UTC) - timedelta(minutes=5)
+    upstream.token_answer = failure
+    message = (await _call(client))["error"]["message"]
+    assert "try again" in message
+    assert "reconnect" not in message
+
+
 async def test_a_grant_its_issuer_refused_is_shown_as_needing_a_sign_in(
     client, store, upstream
 ) -> None:

@@ -24,6 +24,9 @@ class Issuer:
     """An authorization server that registers clients, and may forget them."""
 
     def __init__(self) -> None:
+        self.url = _ISSUER
+        #: Every request to this issuer: its host, and what it sent.
+        self.received: list[tuple[str, str]] = []
         self.known: set[str] = set()
         self.secrets: dict[str, str] = {}
         self.registered = 0
@@ -36,8 +39,10 @@ class Issuer:
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        credentials = request.headers.get("authorization", "") + request.content.decode()
+        self.received.append((str(request.url.host), credentials))
         if path.startswith("/.well-known/oauth-protected-resource"):
-            return httpx.Response(200, json={"resource": _URL, "authorization_servers": [_ISSUER]})
+            return httpx.Response(200, json={"resource": _URL, "authorization_servers": [self.url]})
         if path.startswith("/.well-known/"):
             return httpx.Response(200, json=self._metadata())
         if path == "/register":
@@ -59,14 +64,14 @@ class Issuer:
 
     def _metadata(self) -> dict[str, Any]:
         metadata: dict[str, Any] = {
-            "issuer": _ISSUER,
-            "authorization_endpoint": f"{_ISSUER}/authorize",
-            "token_endpoint": f"{_ISSUER}/token",
+            "issuer": self.url,
+            "authorization_endpoint": f"{self.url}/authorize",
+            "token_endpoint": f"{self.url}/token",
             "code_challenge_methods_supported": ["S256"],
             "token_endpoint_auth_methods_supported": ["none", "client_secret_post"],
         }
         if self.registers:
-            metadata["registration_endpoint"] = f"{_ISSUER}/register"
+            metadata["registration_endpoint"] = f"{self.url}/register"
         return metadata
 
     def _token(self, form: dict[str, list[str]]) -> httpx.Response:
@@ -274,3 +279,92 @@ def test_a_replaced_clients_secret_is_not_kept_for_the_next_client(issuer, store
         _sign_in(client, connection_id)
     assert store.connections[connection_id]["client_secret_ciphertext"] is None
     assert "first-secret" not in json.dumps(store.connections[connection_id], default=str)
+
+
+_NEW_ISSUER = "https://new-auth.example.com"
+
+
+def _sent_to_new_issuer(issuer: Issuer) -> str:
+    return " ".join(sent for host, sent in issuer.received if host == "new-auth.example.com")
+
+
+@pytest.mark.parametrize("registering", ["works", "fails"])
+def test_a_client_registered_here_is_replaced_when_the_server_changes_issuer(
+    issuer, store, registering: str
+) -> None:
+    """The former one is not offered to the new issuer either while that registers none."""
+    issuer.client_secret = "former-secret"
+    connection_id = _connection(store)
+    with _client(store) as client:
+        _sign_in(client, connection_id)
+        issuer.url, issuer.client_secret = _NEW_ISSUER, None
+        if registering == "fails":
+            issuer.registration_answer = httpx.Response(503)
+            response = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize")
+            assert response.status_code == 400
+        else:
+            assert _sign_in(client, connection_id) == "automatic-2"
+            row = store.connections[connection_id]
+            assert (row["issuer"], row["token_endpoint"]) == (_NEW_ISSUER, f"{_NEW_ISSUER}/token")
+            assert row["client_secret_ciphertext"] is None
+    assert "former-secret" not in _sent_to_new_issuer(issuer)
+    assert "automatic-1" not in _sent_to_new_issuer(issuer)
+
+
+def test_a_client_its_owner_supplied_is_asked_for_again_when_the_server_changes_issuer(
+    issuer, store
+) -> None:
+    """Its secret belongs to the former issuer, and the new one's never reaches the former."""
+    issuer.known.add("the-owners")
+    issuer.secrets["the-owners"] = "former-secret"
+    connection_id = _connection(store)
+    with _client(store) as client:
+        _sign_in(client, connection_id, client_id="the-owners", client_secret="former-secret")
+        former = dict(store.connections[connection_id])
+        issuer.url = _NEW_ISSUER
+        asked = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize").json()
+        assert asked["needs_client_id"] is True
+        assert "another authorization server" in asked["message"]
+
+        # The same id without a secret: the former secret does not come along.
+        issuer.secrets.clear()
+        _start(client, connection_id, client_id="the-owners")
+        # Until the sign-in ends, a refresh uses the former issuer's endpoint and client.
+        held = store.connections[connection_id]
+        for column in ("issuer", "token_endpoint", "auth_config", "client_secret_ciphertext"):
+            assert held[column] == former[column]
+        assert _sign_in(client, connection_id, client_id="the-owners") == "the-owners"
+    row = store.connections[connection_id]
+    assert row["issuer"] == _NEW_ISSUER
+    assert row["client_secret_ciphertext"] is None
+    assert "former-secret" not in _sent_to_new_issuer(issuer)
+
+
+def test_an_unfinished_sign_in_keeps_the_client_to_the_issuer_it_was_supplied_for(
+    issuer, store
+) -> None:
+    connection_id = _connection(store)
+    with _client(store) as client:
+        _start(client, connection_id, client_id="the-owners", client_secret="former-secret")
+        issuer.url = _NEW_ISSUER
+        asked = client.post(f"/v1/agent/mcp/connections/{connection_id}/authorize").json()
+    assert asked["needs_client_id"] is True
+    assert _sent_to_new_issuer(issuer) == ""
+
+
+def test_an_address_edited_during_discovery_does_not_start_the_old_ones_sign_in(
+    issuer, store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connection_id = _connection(store)
+    write = store.set_mcp_client_registration
+
+    async def edited_first(**kwargs: Any) -> bool:
+        store.connections[connection_id]["config_revision"] += 1
+        return await write(**kwargs)
+
+    monkeypatch.setattr(store, "set_mcp_client_registration", edited_first)
+    with _client(store) as client:
+        response = client.post(
+            f"/v1/agent/mcp/connections/{connection_id}/authorize", json={"client_id": "ours"}
+        )
+    assert response.status_code == 409

@@ -1245,6 +1245,7 @@ async def test_a_refresh_does_not_overwrite_a_newer_authorization(
     assert await mcp_store.mcp.set_mcp_client_registration(
         connection_id=connection["id"],
         user_id=_OWNER,
+        issuer="https://issuer.example.com",
         client_id="client-2",
         client_secret_ciphertext=None,
     )
@@ -1332,6 +1333,7 @@ async def test_a_client_secret_stays_with_the_client_it_was_issued_to(
     assert await mcp_store.mcp.set_mcp_client_registration(
         connection_id=connection["id"],
         user_id=_OWNER,
+        issuer="https://issuer.example.com",
         client_id="client-a",
         client_secret_ciphertext="secret-a",
     )
@@ -1339,6 +1341,7 @@ async def test_a_client_secret_stays_with_the_client_it_was_issued_to(
     assert await mcp_store.mcp.set_mcp_client_registration(
         connection_id=connection["id"],
         user_id=_OWNER,
+        issuer="https://issuer.example.com",
         client_id="client-a",
         client_secret_ciphertext=None,
     )
@@ -1349,6 +1352,7 @@ async def test_a_client_secret_stays_with_the_client_it_was_issued_to(
     assert await mcp_store.mcp.set_mcp_client_registration(
         connection_id=connection["id"],
         user_id=_OWNER,
+        issuer="https://issuer.example.com",
         client_id="client-b",
         client_secret_ciphertext=None,
     )

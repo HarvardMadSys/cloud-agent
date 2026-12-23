@@ -52,7 +52,6 @@ from cloud_agent.mcp.models import (
 from cloud_agent.mcp.package_pins import pin_import
 from cloud_agent.mcp.refresh import (
     RefreshRefused,
-    RequestRefused,
     ensure_fresh,
     renew_refused,
     token_refused,
@@ -672,7 +671,7 @@ async def test_connection(
         The relay does not use a connection stored as failed, so it would never try a renewal that
         may succeed later, nor use a token that still serves.
         """
-        if not (exc.may_pass or isinstance(exc, RequestRefused)):
+        if exc.needs_owner:
             await record_status(ConnectionStatus.ERROR.value, exc.kind, str(exc))
         return TestResult(ok=False, error_kind=exc.kind, message=str(exc))
 

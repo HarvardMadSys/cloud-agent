@@ -558,11 +558,19 @@ class TestTheLeaseAfterANetworkFailure:
         [
             (502, '{"error": "bad_gateway"}'),
             (400, '{"error": "bad_gateway"}'),
+            (400, "[" * 100_000),
             (200, "[]"),
             (200, '{"refresh_token": "rotated"}'),
             (200, "<html>not json</html>"),
         ],
-        ids=["bad-gateway", "unnamed-4xx", "non-object", "no-access-token", "not-json"],
+        ids=[
+            "bad-gateway",
+            "unnamed-4xx",
+            "nested-4xx",
+            "non-object",
+            "no-access-token",
+            "not-json",
+        ],
     )
     @pytest.mark.asyncio
     async def test_a_response_that_proves_nothing_keeps_the_lease(

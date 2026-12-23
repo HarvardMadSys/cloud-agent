@@ -238,11 +238,12 @@ async def resolve_binding(
                 "kind": exc.kind,
             },
         )
-        raise typed_error(
-            503,
-            "server_error",
-            f"The {alias!r} MCP connection needs to be reconnected.",
-        ) from exc
+        reason = (
+            "needs to be reconnected"
+            if exc.needs_owner
+            else "could not renew its sign-in; try again in a minute"
+        )
+        raise typed_error(503, "server_error", f"The {alias!r} MCP connection {reason}.") from exc
 
     resolved = await resolve_connection(store.mcp, row=connection_row)
     if not resolved.usable:
