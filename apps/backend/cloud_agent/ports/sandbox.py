@@ -551,7 +551,9 @@ class SandboxRepository(Protocol):
         restore point first, so a receipt repeated by a later beat, or first
         delivered after such a start, never covers the group again. A receipt
         without a sequence, from a run that a request without a fence joined,
-        never covers it. The object is not verified here: the restoring host
+        never covers it. Nor does one the host still repeats while it reports
+        the container running, under the same sequence: the container has
+        started since, whatever started it. The object is not verified here: the restoring host
         checks size and digest against this receipt. Its key is: a restore is
         signed a read of exactly the recorded key, so a receipt naming any key
         but the one this sandbox, generation and checkpoint id name (another
