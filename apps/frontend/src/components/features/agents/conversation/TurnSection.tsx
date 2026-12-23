@@ -20,7 +20,6 @@ export interface TurnParts {
   rows?: ReactNode;
   /** What stands under them: a status, a notice or the stored replies. */
   underRows?: ReactNode;
-  measurements?: ReactNode;
   /** The files and images it left. */
   results?: ReactNode;
   /** Its last row. */
@@ -42,7 +41,6 @@ export function TurnSection({
   activityRef,
   rows,
   underRows,
-  measurements,
   results,
   end,
 }: TurnParts) {
@@ -59,7 +57,6 @@ export function TurnSection({
           {rows}
           {underRows}
         </div>
-        {measurements}
         {results}
         {end}
       </ReplyActionsRoom>

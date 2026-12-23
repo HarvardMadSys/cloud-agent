@@ -48,6 +48,7 @@ import { hasLostContext } from './conversationJob';
 import { useFirstRun } from './firstRun';
 import { mcpBlockedReason } from './mcp/useComposerMcp';
 import { createRecordedOutputsSelector } from './conversation/recordedTurnOutputs';
+import { RowDisclosureProvider } from './conversation/steps/rowDisclosure';
 import { changesMode, useTranscriptPresentation } from './conversation/transcriptPresentation';
 import type { AgentJob } from './types';
 import { useComposerDraftStore } from './composer/useComposerDraft';
@@ -57,6 +58,7 @@ import { runState } from './runState';
 import { useShowRun } from './shownRun';
 import '@/lib/i18n/dictionaries/taskPage';
 import '@/lib/i18n/dictionaries/messageQueue';
+import '@/lib/i18n/dictionaries/chatSteps';
 import '@/lib/i18n/dictionaries/conversationActivity';
 import '@/lib/i18n/dictionaries/goal';
 
@@ -398,6 +400,7 @@ export function JobDetail({
         <JobSubagentPane
           state={subagentPane}
           panels={panels}
+          job={job}
           turnNo={currentTurn.displayNo}
           presentation={presentation.mode}
         />
@@ -407,7 +410,7 @@ export function JobDetail({
           job={job}
           userId={userId}
           config={config}
-          events={events}
+          {...{ events, eventsLoading, eventsFailed }}
           threadJobs={threadJobs}
           lineage={lineage}
           terminalWorkspaceReady={terminalWorkspaceReady}
@@ -431,7 +434,8 @@ export function JobDetail({
         blocked={runActions.messageForkBlocked}
         dialog={runActions.forkDialog}
       >
-        {content}
+        {/* Around the subagent views too: a call's row is the same one there. */}
+        <RowDisclosureProvider>{content}</RowDisclosureProvider>
       </ForkProviders>
     </JobDetailProviders>
   );

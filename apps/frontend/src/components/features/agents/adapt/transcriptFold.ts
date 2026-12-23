@@ -157,8 +157,7 @@ function ownerStopRow(
   if (event.event_type === 'lifecycle' && row.text === 'result') return null;
   const text = row.text.trim();
   if (event.event_type === 'error' && text.length <= 80 && RUNTIME_ABORT.test(text)) {
-    const { diagnosticReasons: _reasons, ...marker } = row;
-    return { ...marker, text: 'cancelled_by_owner' };
+    return { ...row, text: 'cancelled_by_owner' };
   }
   return row;
 }

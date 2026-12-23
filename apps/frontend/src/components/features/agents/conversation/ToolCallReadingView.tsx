@@ -86,24 +86,50 @@ const DIFF_SIGN = { hunk: '', ctx: ' ', add: '+', del: '-' } as const;
 /** What a screen reader hears before a line the drawn sign marks as added or removed. */
 const DIFF_SPOKEN = { add: 'toolCall.addedLine', del: 'toolCall.removedLine' } as const;
 
-export function InlineDiff({ reading }: { reading: ChangeReading }) {
+/** The frame of a diff that stands alone, and of one on a step's evidence, which has its own. */
+const DIFF_FRAME = 'max-h-72 rounded-md border border-gray-200 py-1 dark:border-white/10';
+const EVIDENCE_FRAME = 'max-h-[28rem] py-2';
+
+export function InlineDiff({
+  reading,
+  limit,
+  id,
+}: {
+  reading: ChangeReading;
+  /**
+   * How many lines to draw, for a caller that offers the rest itself: the diff then has no frame
+   * and no note of what it leaves out.
+   */
+  limit?: number;
+  id?: string;
+}) {
   const t = useT();
   const { lines } = changeDiff(reading);
+  const own = limit === undefined;
   // Cutting a single line would hide no more than the note costs.
-  const shown = lines.length > DIFF_LINE_LIMIT + 1 ? lines.slice(0, DIFF_LINE_LIMIT) : lines;
+  const shown = !own
+    ? lines.slice(0, limit)
+    : lines.length > DIFF_LINE_LIMIT + 1
+      ? lines.slice(0, DIFF_LINE_LIMIT)
+      : lines;
   if (lines.length === 0)
     return <p className="text-[12px] text-secondary">{t('toolCall.noLines')}</p>;
   return (
     <div className="min-w-0 space-y-1">
       <pre
+        id={id}
         role="group"
         aria-label={t('toolCall.diff', { path: reading.path })}
         tabIndex={0}
-        className="ui-focus-ring max-h-72 overflow-auto rounded-md border border-gray-200 py-1 font-mono text-[12px] leading-relaxed dark:border-white/10"
+        // Positioned, so that it also clips the words only a screen reader hears.
+        className={`ui-focus-ring relative overflow-auto font-mono text-[12px] leading-relaxed ${own ? DIFF_FRAME : EVIDENCE_FRAME}`}
       >
         <code>
           {shown.map((line, index) => (
-            <span key={index} className={`block min-w-max px-2 ${DIFF_LINE[line.marker]}`}>
+            <span
+              key={index}
+              className={`block min-w-max ${own ? 'px-2' : 'px-3.5'} ${DIFF_LINE[line.marker]}`}
+            >
               {line.marker === 'hunk' ? (
                 '⋯'
               ) : (
@@ -121,7 +147,7 @@ export function InlineDiff({ reading }: { reading: ChangeReading }) {
           ))}
         </code>
       </pre>
-      {lines.length > shown.length ? (
+      {own && lines.length > shown.length ? (
         <p className="text-[12px] text-muted">
           {t('toolCall.moreLines', { count: lines.length - shown.length })}
         </p>

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
-import { toDisplayJob } from './adapt/jobAdapter';
 
 import { applyAgentLifecycleEvent } from './agentLifecycle';
 
@@ -52,11 +51,7 @@ describe('applyAgentLifecycleEvent', () => {
     const requeued = applyAgentLifecycleEvent(snapshot, superseded(10));
     const replacement = applyAgentLifecycleEvent(requeued, lifecycle(11, 'started'));
     expect(replacement.telemetry_attempt_id).toBe(10);
-    const display = toDisplayJob(replacement, {
-      events: [superseded(10), lifecycle(11, 'started')],
-    });
-    expect(display.attempts[0].telemetry?.durationMs).toBe(3_000);
-    expect(display.attempts[1].telemetry).toBeUndefined();
+    expect(replacement.attempt_telemetry).toBe(snapshot.attempt_telemetry);
   });
 
   it('moves the cached job to the replacement attempt before workspace readiness', () => {

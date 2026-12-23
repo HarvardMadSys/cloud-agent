@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { answerQueue } from '@/test/jobDetailPage';
+import { trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
@@ -155,7 +156,7 @@ it('closes the step inspector before an Escape in the empty message box stops th
     },
   ];
   render(<JobDetail job={{ ...job, events: [step] }} events={stored} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Inspect Bash: pytest -q' }));
+  fireEvent.click(trajectoryLink('Run pytest -q'));
   await screen.findByRole('region', { name: 'Step details' });
 
   fireEvent.keyDown(messageBox(), { key: 'Escape' });

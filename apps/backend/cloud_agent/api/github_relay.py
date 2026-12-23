@@ -268,6 +268,9 @@ def _upstream_headers(
         and name.lower().replace("_", "-") not in dropped
         and name.lower() != "authorization"
     }
+    # The answer goes back encoded as GitHub sent it. httpx offers gzip for a request that names
+    # no encoding, and plain curl, which names none, could not read the answer.
+    headers.setdefault("accept-encoding", "identity")
     if authorization is not None:
         headers["authorization"] = authorization
     if content_type is not None:

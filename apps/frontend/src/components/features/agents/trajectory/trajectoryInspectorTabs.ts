@@ -27,11 +27,12 @@ const HARNESS_TABS: Array<Tab<HarnessTab>> = [
   { key: 'tools', label: 'stepDetails.tab.tools' },
 ];
 
-export type RunTab = 'overview' | 'usage' | 'raw';
+export type RunTab = 'overview' | 'usage' | 'measurements' | 'raw';
 
 export const RUN_TABS: Array<Tab<RunTab>> = [
   { key: 'overview', label: 'stepDetails.tab.overview' },
   { key: 'usage', label: 'stepDetails.tab.usage' },
+  { key: 'measurements', label: 'stepDetails.tab.measurements' },
   { key: 'raw', label: 'stepDetails.tab.raw' },
 ];
 

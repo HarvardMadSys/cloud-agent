@@ -63,7 +63,11 @@ class AdminConversationQueries(Protocol):
         cursor: ConversationCursor | None,
         limit: int,
     ) -> AdminConversationList:
-        """Conversations ordered by their newest matching turn, then identity."""
+        """Conversations ordered by their newest matching turn, then identity.
+
+        A Fork's copied turns match nothing, except that a Fork without a turn
+        of its own is listed by them while ``filters`` names no state.
+        """
         ...
 
     async def detail(
@@ -154,7 +158,7 @@ class AdminOverviewQueries(Protocol):
         """How many turns created in ``[since, until)`` ended failed.
 
         The same turns the admin runs list shows for ``state=failed`` and that
-        window.
+        window, so a Fork's copies of its source's turns are left out.
         """
         ...
 
@@ -179,7 +183,11 @@ class AdminRunQueries(Protocol):
         cursor: RunCursor | None,
         limit: int,
     ) -> AdminRunList:
-        """A creation-time window of runs and a keyset page within it."""
+        """A creation-time window of runs and a keyset page within it.
+
+        A Fork's copies of its source's turns are left out: they never ran.
+        :meth:`AdminConversationQueries.detail` returns them.
+        """
         ...
 
     async def get_run(self, job_id: str) -> dict[str, Any] | None:
