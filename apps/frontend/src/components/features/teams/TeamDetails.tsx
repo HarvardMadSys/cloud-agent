@@ -1,5 +1,6 @@
 'use client';
 
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { useCopy } from '@/components/ui/CopyFeedback';
 import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -183,9 +184,10 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
                 title={<Person person={member} />}
                 details={
                   asked ? (
-                    <Confirm
+                    <ConfirmInline
+                      className={DETAILS}
                       title={t(MEMBER_ACTIONS[asked.kind].title, { name })}
-                      description={t(MEMBER_ACTIONS[asked.kind].help)}
+                      cancelLabel={t('teams.cancel')}
                       confirmLabel={t(MEMBER_ACTIONS[asked.kind].label)}
                       busy={busy}
                       onCancel={() => setConfirming(null)}
@@ -207,7 +209,9 @@ export function TeamDetails({ team, onChanged }: { team: Team; onChanged: () => 
                           { teamChanged: true, ownRoleChanged: asked.kind === 'transfer' },
                         )
                       }
-                    />
+                    >
+                      {t(MEMBER_ACTIONS[asked.kind].help)}
+                    </ConfirmInline>
                   ) : null
                 }
               >
@@ -367,15 +371,16 @@ function LeaveTeam({
   if (asked) {
     return (
       <div className="bg-surface px-4 pb-4 pt-3.5">
-        <Confirm
-          bare
+        <ConfirmInline
           title={t(`teams.${kind}.confirm`, { team: team.name })}
-          description={t(`teams.${kind}.help`)}
+          cancelLabel={t('teams.cancel')}
           confirmLabel={t(`teams.${kind}.action`)}
           busy={busy}
           onCancel={onCancel}
           onConfirm={onConfirm}
-        />
+        >
+          {t(`teams.${kind}.help`)}
+        </ConfirmInline>
       </div>
     );
   }
@@ -576,40 +581,4 @@ function InvitationList({
       </SettingsRow>
     );
   });
-}
-
-function Confirm({
-  title,
-  description,
-  confirmLabel,
-  busy,
-  bare = false,
-  onConfirm,
-  onCancel,
-}: {
-  title: string;
-  description: string;
-  confirmLabel: string;
-  busy: boolean;
-  bare?: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const t = useT();
-  return (
-    <div role="group" aria-label={title} className={bare ? '' : DETAILS}>
-      <p className="text-sm font-medium leading-5 text-foreground">{title}</p>
-      <p className="mt-0.5 max-w-lg text-pretty text-[13px] leading-5 text-secondary">
-        {description}
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button type="button" className={DANGER} disabled={busy} onClick={onConfirm}>
-          {confirmLabel}
-        </button>
-        <button type="button" className={GHOST} disabled={busy} onClick={onCancel}>
-          {t('teams.cancel')}
-        </button>
-      </div>
-    </div>
-  );
 }

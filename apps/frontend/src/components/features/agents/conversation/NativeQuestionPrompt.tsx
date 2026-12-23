@@ -1,15 +1,13 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { useModalDialog } from '@/components/ui/useModalDialog';
+import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Markdown } from '@/components/ui/Markdown';
 
-import { useId, useRef, useState, type FormEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { useId, useState, type FormEvent } from 'react';
 import type { AgentQuestionRequestApi } from '@/lib/api/questions';
 import { QUESTION_GONE, useNativeQuestions } from './useNativeQuestions';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { ExitGhost } from '@/lib/exitGhost';
 
 interface QuestionAnswer {
   selected: string[];
@@ -36,7 +34,6 @@ function QuestionDialog({
 }) {
   const t = useT();
   const titleId = useId();
-  const panel = useRef<HTMLDivElement>(null);
   const [answers, setAnswers] = useState<QuestionAnswer[]>(() =>
     request.questions.map((question) => ({
       selected: [],
@@ -44,13 +41,6 @@ function QuestionDialog({
       text: '',
     })),
   );
-
-  useModalDialog(panel, {
-    open,
-    busy: submitting,
-    onClose: onDismiss,
-    initialFocus: 'input, textarea',
-  });
 
   function update(index: number, value: Partial<QuestionAnswer>) {
     setAnswers((previous) =>
@@ -81,190 +71,168 @@ function QuestionDialog({
   }
 
   if (!open) return null;
-  return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <div className="ui-scrim absolute inset-0" />
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
-        className="ui-dialog-panel relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-card dark:border-white/10 dark:bg-gray-900"
-      >
-        <div className="shrink-0 border-b border-gray-200 px-6 py-4 dark:border-white/10">
-          <h2 id={titleId} className="text-lg font-semibold text-gray-900 dark:text-gray-100">
-            {t('nativeQuestion.title')}
-          </h2>
-        </div>
-        <form className="flex min-h-0 flex-col" onSubmit={submit}>
-          <div className="min-h-0 overflow-y-auto px-6 py-5">
-            {request.questions.map((question, index) => {
-              const answer = answers[index];
-              const name = `${titleId}-question-${index}`;
-              return (
-                <fieldset
-                  key={question.id}
-                  disabled={submitting}
-                  className={index ? 'mt-6' : undefined}
-                >
-                  <legend className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-                    {question.kind === 'plan_approval' ? (
-                      question.header || t('nativeQuestion.planApproval')
-                    ) : (
-                      <>
-                        {question.header ? (
-                          <span className="mb-1 block">{question.header}</span>
-                        ) : null}
-                        <span className="block whitespace-pre-wrap break-words">
-                          {question.question}
-                        </span>
-                      </>
-                    )}
-                  </legend>
-                  {question.kind === 'plan_approval' ? (
-                    <div className="mt-3 max-h-[50vh] overflow-y-auto rounded-lg border border-gray-200 px-4 py-3 text-gray-900 dark:border-white/10 dark:text-gray-100">
-                      <Markdown text={question.question} />
-                    </div>
-                  ) : null}
-                  {question.multiple && question.options.length ? (
-                    <p className="mt-1 text-xs text-secondary">{t('nativeQuestion.selectAll')}</p>
-                  ) : null}
-                  <div className="mt-3 space-y-2">
-                    {question.options.map((option, optionIndex) => {
-                      const checked = answer.selected.includes(option.label);
-                      const descriptionId = `${name}-description-${optionIndex}`;
-                      return (
-                        <label
-                          key={optionIndex}
-                          className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 focus-within:ring-2 focus-within:ring-focus dark:border-white/10 dark:text-gray-100"
-                        >
-                          <input
-                            type={question.multiple ? 'checkbox' : 'radio'}
-                            name={name}
-                            checked={checked}
-                            disabled={
-                              question.multiple &&
-                              !checked &&
-                              answer.selected.length + Number(answer.custom) >= 20
-                            }
-                            aria-label={option.label}
-                            aria-describedby={option.description ? descriptionId : undefined}
-                            className="mt-1"
-                            onChange={() =>
-                              update(index, {
-                                selected: question.multiple
-                                  ? checked
-                                    ? answer.selected.filter((value) => value !== option.label)
-                                    : [...answer.selected, option.label]
-                                  : [option.label],
-                                custom: question.multiple && answer.custom,
-                              })
-                            }
-                          />
-                          <span>
-                            <span className="block font-medium">{option.label}</span>
-                            {option.description ? (
-                              <span
-                                id={descriptionId}
-                                className="mt-0.5 block text-xs text-secondary"
-                              >
-                                {option.description}
-                              </span>
-                            ) : null}
-                          </span>
-                        </label>
-                      );
-                    })}
-                    {question.allow_custom && question.options.length ? (
-                      <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 dark:border-white/10 dark:text-gray-100">
-                        <input
-                          type={question.multiple ? 'checkbox' : 'radio'}
-                          name={name}
-                          checked={answer.custom}
-                          disabled={
-                            question.multiple && !answer.custom && answer.selected.length >= 20
-                          }
-                          onChange={() =>
-                            update(index, {
-                              custom: !answer.custom,
-                              selected: question.multiple ? answer.selected : [],
-                            })
-                          }
-                        />
-                        {t(
-                          question.kind === 'plan_approval'
-                            ? 'nativeQuestion.requestChanges'
-                            : 'nativeQuestion.other',
-                        )}
-                      </label>
-                    ) : null}
-                    {question.allow_custom && answer.custom ? (
-                      <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
-                        {t(
-                          question.kind === 'plan_approval'
-                            ? 'nativeQuestion.feedback'
-                            : 'nativeQuestion.answer',
-                        )}
-                        <textarea
-                          value={answer.text}
-                          onChange={(event) => update(index, { text: event.target.value })}
-                          rows={3}
-                          maxLength={10_000}
-                          className="mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:text-gray-100"
-                        />
-                      </label>
-                    ) : null}
-                  </div>
-                </fieldset>
-              );
-            })}
-            {error ? (
-              <ErrorText as="div" role="alert" className="mt-4 text-sm">
-                {error}
-                <button
-                  type="button"
-                  onClick={onRefresh}
-                  disabled={submitting}
-                  className="ml-2 underline"
-                >
-                  {t('nativeQuestion.refresh')}
-                </button>
-              </ErrorText>
-            ) : null}
-          </div>
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-6 py-4 dark:border-white/10">
+  return (
+    <DialogFrame
+      title={t('nativeQuestion.title')}
+      closeLabel={t('nativeQuestion.later')}
+      closeButton={false}
+      // It opens by itself, so a press meant for the page behind must not put it away.
+      closeOnScrim={false}
+      onClose={onDismiss}
+      busy={submitting}
+      initialFocus="input, textarea"
+      onSubmit={submit}
+      footer={
+        <>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => onAnswer({}, true)}
+            className="ui-button ui-button-ghost -ml-3 mr-auto"
+          >
+            {t('nativeQuestion.skip')}
+          </button>
+          <div className="flex gap-3">
             <button
               type="button"
               disabled={submitting}
-              onClick={() => onAnswer({}, true)}
-              className="ui-button ui-button-ghost -ml-3"
+              onClick={onDismiss}
+              className="ui-button ui-button-ghost"
             >
-              {t('nativeQuestion.skip')}
+              {t('nativeQuestion.later')}
             </button>
-            <div className="flex gap-3">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={onDismiss}
-                className="ui-button ui-button-ghost"
-              >
-                {t('nativeQuestion.later')}
-              </button>
-              <button
-                type="submit"
-                disabled={submitting || !complete}
-                className="ui-button ui-button-primary"
-              >
-                {t(submitting ? 'nativeQuestion.sending' : 'nativeQuestion.send')}
-              </button>
-            </div>
+            <button
+              type="submit"
+              disabled={submitting || !complete}
+              className="ui-button ui-button-primary"
+            >
+              {t(submitting ? 'nativeQuestion.sending' : 'nativeQuestion.send')}
+            </button>
           </div>
-        </form>
-      </div>
-      <ExitGhost />
-    </div>,
-    document.body,
+        </>
+      }
+    >
+      {request.questions.map((question, index) => {
+        const answer = answers[index];
+        const name = `${titleId}-question-${index}`;
+        return (
+          <fieldset key={question.id} disabled={submitting} className={index ? 'mt-6' : undefined}>
+            <legend className="text-sm font-semibold text-gray-900 dark:text-gray-100">
+              {question.kind === 'plan_approval' ? (
+                question.header || t('nativeQuestion.planApproval')
+              ) : (
+                <>
+                  {question.header ? <span className="mb-1 block">{question.header}</span> : null}
+                  <span className="block whitespace-pre-wrap break-words">{question.question}</span>
+                </>
+              )}
+            </legend>
+            {question.kind === 'plan_approval' ? (
+              <div className="mt-3 max-h-[50vh] overflow-y-auto rounded-lg border border-gray-200 px-4 py-3 text-gray-900 dark:border-white/10 dark:text-gray-100">
+                <Markdown text={question.question} />
+              </div>
+            ) : null}
+            {question.multiple && question.options.length ? (
+              <p className="mt-1 text-xs text-secondary">{t('nativeQuestion.selectAll')}</p>
+            ) : null}
+            <div className="mt-3 space-y-2">
+              {question.options.map((option, optionIndex) => {
+                const checked = answer.selected.includes(option.label);
+                const descriptionId = `${name}-description-${optionIndex}`;
+                return (
+                  <label
+                    key={optionIndex}
+                    className="flex cursor-pointer items-start gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 focus-within:ring-2 focus-within:ring-focus dark:border-white/10 dark:text-gray-100"
+                  >
+                    <input
+                      type={question.multiple ? 'checkbox' : 'radio'}
+                      name={name}
+                      checked={checked}
+                      disabled={
+                        question.multiple &&
+                        !checked &&
+                        answer.selected.length + Number(answer.custom) >= 20
+                      }
+                      aria-label={option.label}
+                      aria-describedby={option.description ? descriptionId : undefined}
+                      className="mt-1"
+                      onChange={() =>
+                        update(index, {
+                          selected: question.multiple
+                            ? checked
+                              ? answer.selected.filter((value) => value !== option.label)
+                              : [...answer.selected, option.label]
+                            : [option.label],
+                          custom: question.multiple && answer.custom,
+                        })
+                      }
+                    />
+                    <span>
+                      <span className="block font-medium">{option.label}</span>
+                      {option.description ? (
+                        <span id={descriptionId} className="mt-0.5 block text-xs text-secondary">
+                          {option.description}
+                        </span>
+                      ) : null}
+                    </span>
+                  </label>
+                );
+              })}
+              {question.allow_custom && question.options.length ? (
+                <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-gray-200 px-3 py-2.5 text-sm text-gray-900 dark:border-white/10 dark:text-gray-100">
+                  <input
+                    type={question.multiple ? 'checkbox' : 'radio'}
+                    name={name}
+                    checked={answer.custom}
+                    disabled={question.multiple && !answer.custom && answer.selected.length >= 20}
+                    onChange={() =>
+                      update(index, {
+                        custom: !answer.custom,
+                        selected: question.multiple ? answer.selected : [],
+                      })
+                    }
+                  />
+                  {t(
+                    question.kind === 'plan_approval'
+                      ? 'nativeQuestion.requestChanges'
+                      : 'nativeQuestion.other',
+                  )}
+                </label>
+              ) : null}
+              {question.allow_custom && answer.custom ? (
+                <label className="block text-xs font-medium text-gray-700 dark:text-gray-300">
+                  {t(
+                    question.kind === 'plan_approval'
+                      ? 'nativeQuestion.feedback'
+                      : 'nativeQuestion.answer',
+                  )}
+                  <textarea
+                    value={answer.text}
+                    onChange={(event) => update(index, { text: event.target.value })}
+                    rows={3}
+                    maxLength={10_000}
+                    className="mt-1 w-full rounded-lg border border-gray-200 bg-transparent px-3 py-2 text-sm text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:text-gray-100"
+                  />
+                </label>
+              ) : null}
+            </div>
+          </fieldset>
+        );
+      })}
+      {error ? (
+        <ErrorText as="div" role="alert" className="mt-4 text-sm">
+          {error}
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={submitting}
+            className="ml-2 underline"
+          >
+            {t('nativeQuestion.refresh')}
+          </button>
+        </ErrorText>
+      ) : null}
+    </DialogFrame>
   );
 }
 

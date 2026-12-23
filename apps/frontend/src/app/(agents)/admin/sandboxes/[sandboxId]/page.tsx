@@ -6,12 +6,13 @@ import { useMemo } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import { useConfirm } from '@/components/ui/useConfirm';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
 import { BackLink, DETAIL_COLUMN, DetailHead, Notice, PAGE_STACK, Status } from '../../console';
 import { useServerNames } from '../../serverNames';
-import { AdminRequired, BUTTON } from '../../shared';
+import { ADMIN_CONFIRM, AdminRequired, BUTTON } from '../../shared';
 import { isDeletionPending, observedAt } from '../sandboxActions';
 
 import { DeleteSandboxSection } from './DeleteSandboxSection';
@@ -69,14 +70,19 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
     deletionComplete,
   );
 
-  const requestDeletion = deletionRequest(page, {
-    sandbox,
-    memberCount,
-    forceDelete,
-    deleteBlocked,
-    discardBlocked,
-    deletionRetryExhausted,
-  });
+  const { confirm, confirmation } = useConfirm(ADMIN_CONFIRM);
+  const requestDeletion = deletionRequest(
+    page,
+    {
+      sandbox,
+      memberCount,
+      forceDelete,
+      deleteBlocked,
+      discardBlocked,
+      deletionRetryExhausted,
+    },
+    confirm,
+  );
 
   const events = useMemo(() => orderedEvents(trajectory?.events ?? []), [trajectory?.events]);
 
@@ -84,6 +90,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
+      {confirmation}
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <DetailHead
           back={<BackLink href="/admin/sandboxes">All sandboxes</BackLink>}

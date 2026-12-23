@@ -14,6 +14,7 @@ import {
   type RuntimeSiteConfig,
 } from '@/config/site';
 import { loadDictionary } from '@/lib/i18n/translate';
+import { pressOutsideDialog } from '@/test/dialogs';
 import { AboutDialog } from './AboutDialog';
 import { MADSYS_URL, SEAS_URL } from './ProjectCredit';
 
@@ -157,12 +158,7 @@ it('starts on Close, and Close, Escape and the backdrop each close it and refocu
   expect(opener).toHaveFocus();
 
   fireEvent.click(opener);
-  // The backdrop is the other Close, the one outside the panel.
-  const backdrop = screen
-    .getAllByRole('button', { name: 'Close' })
-    .find((element) => !screen.getByRole('dialog').contains(element));
-  expect(backdrop).toBeDefined();
-  fireEvent.click(backdrop!);
+  pressOutsideDialog();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(opener).toHaveFocus();
 });

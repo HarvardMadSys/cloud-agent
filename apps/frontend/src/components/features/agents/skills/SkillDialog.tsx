@@ -1,13 +1,7 @@
 'use client';
 
-import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
-import { useModalDialog } from '@/components/ui/useModalDialog';
-
-import { useId, useRef, type ReactNode, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import { DialogFrame, type DialogFrameProps } from '@/components/ui/DialogFrame';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { ExitGhost } from '@/lib/exitGhost';
-import { AfterLoadingDialog, LoadingDialogExit } from '@/components/ui/dialogMotion';
 
 export const SKILL_FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-3 py-2 text-sm text-gray-900 dark:text-gray-100 disabled:opacity-60';
@@ -36,89 +30,15 @@ export function SkillIcon({ className }: { className: string }) {
   );
 }
 
-export function SkillDialog({
-  title,
-  description,
-  busy = false,
-  onClose,
-  children,
-  footer,
-  // The library screens are in English only.
-  dismissLabel = 'Dismiss skill dialog',
-  lang = 'en',
-  returnFocus,
-  standIn = false,
-}: {
-  title: string;
-  description?: string;
-  busy?: boolean;
-  onClose: () => void;
-  children: ReactNode;
-  footer?: ReactNode;
-  dismissLabel?: string;
-  lang?: string;
-  /** Where focus goes on close, when the dialog's opener is gone by then. */
-  returnFocus?: RefObject<HTMLElement>;
-  /** Shown while the code of the dialog that takes its place is downloading. */
-  standIn?: boolean;
-}) {
-  const panel = useRef<HTMLDivElement>(null);
-  const id = useId();
-  useModalDialog(panel, { busy, onClose, initialFocus: 'input, textarea', returnFocus });
-
-  if (typeof document === 'undefined') return null;
-  return createPortal(
-    <div lang={lang} className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={dismissLabel}
-        disabled={busy}
-        onClick={onClose}
-        className="ui-scrim absolute inset-0 cursor-default"
-      />
-      <div
-        ref={panel}
-        role="dialog"
-        lang={lang}
-        aria-modal="true"
-        aria-labelledby={id}
-        className="ui-dialog-panel relative flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-card dark:border-white/10 dark:bg-gray-900"
-      >
-        <div className="flex shrink-0 items-start justify-between gap-4 px-6 pt-5 pb-4">
-          <div className="min-w-0">
-            <h2
-              id={id}
-              className="break-words text-lg font-semibold text-gray-900 dark:text-gray-100"
-            >
-              {title}
-            </h2>
-            {description ? <p className="mt-1 text-sm text-secondary">{description}</p> : null}
-          </div>
-          <DialogCloseButton
-            label="Close skill dialog"
-            lang="en"
-            disabled={busy}
-            onClick={onClose}
-          />
-        </div>
-        <div className="min-h-0 overflow-y-auto px-6 pb-5">{children}</div>
-        {footer ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-gray-100 px-6 py-4 dark:border-white/5">
-            {footer}
-          </div>
-        ) : null}
-      </div>
-      {standIn ? (
-        <LoadingDialogExit />
-      ) : (
-        <>
-          <AfterLoadingDialog />
-          <ExitGhost />
-        </>
-      )}
-    </div>,
-    document.body,
+/** A dialog of the skill library, whose screens are in English only. */
+export function SkillDialog(props: Omit<DialogFrameProps, 'closeLabel' | 'initialFocus'>) {
+  return (
+    <DialogFrame
+      {...props}
+      closeLabel="Close skill dialog"
+      initialFocus="input, textarea"
+      lang="en"
+    />
   );
 }
 

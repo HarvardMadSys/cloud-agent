@@ -27,6 +27,7 @@ import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { inTimeZone } from '@/test/timeZone';
+import { answerConfirmations, REFUSALS, sayYesTwice } from '@/test/dialogs';
 
 const auth = vi.hoisted(() => ({
   id: 'admin-one',
@@ -160,6 +161,8 @@ function pendingDetail(): AdminSandboxDetail {
   };
 }
 
+let confirm: ReturnType<typeof answerConfirmations>;
+
 beforeEach(() => {
   vi.resetAllMocks();
   auth.id = 'admin-one';
@@ -167,7 +170,7 @@ beforeEach(() => {
   navigation.sandboxId = 'sandbox/one';
   vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(trajectory());
   vi.mocked(deleteAdminSandbox).mockResolvedValue(pendingDetail());
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  confirm = answerConfirmations();
 });
 
 afterEach(() => {
@@ -189,7 +192,7 @@ function deletedNote(_: string, element: Element | null): boolean {
 
 /**
  * Delete without archive: the phrase typed out enables the red button, which
- * then asks the browser's confirmation.
+ * then asks the confirmation.
  */
 function deleteWithoutArchive(control: HTMLElement) {
   fireEvent.click(control);
@@ -458,10 +461,11 @@ describe('admin sandbox trajectory', () => {
     render(<AdminSandboxTrajectoryPage />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('uploaded to S3'));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('verified'));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/native resume/i));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('cannot be undone'));
+    await act(async () => {});
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('uploaded to S3'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('verified'));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/native resume/i));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('cannot be undone'));
     expect(deleteAdminSandbox).toHaveBeenCalledWith(
       'sandbox/one',
       {
@@ -552,17 +556,41 @@ describe('admin sandbox trajectory', () => {
     fireEvent.change(typed, { target: { value: 'delete sandbox' } });
     expect(remove).toBeDisabled();
     fireEvent.submit(typed);
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
     fireEvent.click(within(panel).getByRole('button', { name: 'Cancel' }));
+    await act(async () => {});
     expect(screen.queryByRole('group', { name: 'Delete without archive' })).not.toBeInTheDocument();
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
   });
 
-  it('keeps the typed phrase when the browser confirmation is declined', async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
+  it.each(REFUSALS)('sends nothing after %s', async (_name, refuse) => {
+    confirm.stop();
+    render(<AdminSandboxTrajectoryPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
+    await screen.findByRole('dialog', { name: 'Archive and delete 1 sandbox' });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    refuse();
+    await act(async () => {});
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(deleteAdminSandbox).not.toHaveBeenCalled();
+  });
+
+  it('sends one request after a yes', async () => {
+    confirm.stop();
+    render(<AdminSandboxTrajectoryPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
+    await screen.findByRole('dialog', { name: 'Archive and delete 1 sandbox' });
+    expect(deleteAdminSandbox).not.toHaveBeenCalled();
+    sayYesTwice();
+    await act(async () => {});
+    expect(deleteAdminSandbox).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the typed phrase when the confirmation is declined', async () => {
+    confirm.mockReturnValue(false);
     render(<AdminSandboxTrajectoryPage />);
     deleteWithoutArchive(await screen.findByRole('button', { name: 'Delete without archive' }));
-    expect(window.confirm).toHaveBeenCalledOnce();
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
     // Nothing was sent, so the panel and what was typed stay for another try.
     await act(async () => {});
     const panel = screen.getByRole('group', { name: 'Delete without archive' });
@@ -571,7 +599,7 @@ describe('admin sandbox trajectory', () => {
     );
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
 
-    vi.mocked(window.confirm).mockReturnValue(true);
+    confirm.mockReturnValue(true);
     fireEvent.click(
       within(panel).getByRole('button', {
         name: 'Permanently delete 1 sandbox owned by owner-one',
@@ -600,10 +628,9 @@ describe('admin sandbox trajectory', () => {
     render(<AdminSandboxTrajectoryPage />);
 
     deleteWithoutArchive(await screen.findByRole('button', { name: 'Delete without archive' }));
-    expect(window.confirm).toHaveBeenCalledWith(
-      expect.stringMatching(/without uploading it to S3/),
-    );
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/cannot be restored/));
+    await act(async () => {});
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/without uploading it to S3/));
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/cannot be restored/));
     expect(deleteAdminSandbox).toHaveBeenCalledWith(
       'sandbox/one',
       {
@@ -641,6 +668,7 @@ describe('admin sandbox trajectory', () => {
       'Deletion failed: S3 upload failed.',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Retry archive and delete' }));
+    await act(async () => {});
     expect(deleteAdminSandbox).toHaveBeenCalledWith(
       'sandbox/one',
       {
@@ -671,8 +699,9 @@ describe('admin sandbox trajectory', () => {
       });
       if (discard) deleteWithoutArchive(control);
       else fireEvent.click(control);
-      expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('stopped or dead'));
-      expect(window.confirm).toHaveBeenCalledWith(
+      await act(async () => {});
+      expect(confirm).toHaveBeenCalledWith(expect.stringContaining('stopped or dead'));
+      expect(confirm).toHaveBeenCalledWith(
         expect.stringContaining('does not stop a running container'),
       );
       expect(deleteAdminSandbox).toHaveBeenCalledWith(
@@ -763,7 +792,8 @@ describe('admin sandbox trajectory', () => {
     expect(screen.queryByText(/clean stop/)).not.toBeInTheDocument();
 
     deleteWithoutArchive(discard);
-    expect(window.confirm).toHaveBeenCalledWith(
+    await act(async () => {});
+    expect(confirm).toHaveBeenCalledWith(
       expect.stringContaining('it is deleted at once and no host is asked'),
     );
     expect(deleteAdminSandbox).toHaveBeenCalledWith(

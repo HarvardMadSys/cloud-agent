@@ -42,10 +42,10 @@ interface DeletionFlags {
 
 /**
  * The detail page's two deletions. Archive to S3 and delete goes straight to
- * the browser's confirmation. Delete without archive loses the files for good,
- * so it opens a typed confirmation first, whose red button then asks the same
- * browser confirmation as before. The panel closes once the request is sent; a
- * declined browser confirmation sends nothing and keeps the typed phrase.
+ * the confirmation. Delete without archive loses the files for good, so it opens
+ * a typed confirmation first, whose red button then asks the same confirmation.
+ * The panel closes once the request is sent; a declined confirmation sends
+ * nothing and keeps the typed phrase.
  */
 export function DeleteSandboxSection({
   sandbox,

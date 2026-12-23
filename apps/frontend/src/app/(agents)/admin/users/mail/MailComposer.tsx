@@ -6,6 +6,7 @@
 // a preview belongs to the exact message and audience it showed: any change
 // asks for a new one, and sending is confirmed with the recipient count.
 import { useState } from 'react';
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { Select } from '@/components/ui/Select';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import type { WaitlistStatus } from '@/lib/api/accounts';
@@ -249,17 +250,16 @@ function SendConfirmation({
     : 'adminAccounts.mail.scheduleFor';
   const sendButton = one ? 'adminAccounts.mail.sendToOne' : 'adminAccounts.mail.sendTo';
   return (
-    <div className="space-y-3 border-t border-border/60 py-3.5" role="alertdialog">
-      <p className="text-sm text-foreground">{question}</p>
-      <div className="flex flex-wrap gap-2">
-        <button className="ui-button ui-button-primary" disabled={busy} onClick={onConfirm}>
-          {t(scheduledAt ? scheduleButton : sendButton, { count })}
-        </button>
-        <button className="ui-button ui-button-secondary" disabled={busy} onClick={onBack}>
-          {t('adminAccounts.mail.back')}
-        </button>
-      </div>
-    </div>
+    <ConfirmInline
+      className="border-t border-border/60 py-3.5"
+      title={question}
+      confirmLabel={t(scheduledAt ? scheduleButton : sendButton, { count })}
+      cancelLabel={t('adminAccounts.mail.back')}
+      danger={false}
+      busy={busy}
+      onConfirm={onConfirm}
+      onCancel={onBack}
+    />
   );
 }
 
