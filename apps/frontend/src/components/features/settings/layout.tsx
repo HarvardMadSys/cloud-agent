@@ -12,6 +12,7 @@ import { Section } from '@/components/ui/Section';
 /** The shared `Section`, with the room every settings page leaves above one. */
 export function SettingsSection({
   id,
+  formerId,
   title,
   description,
   action,
@@ -20,6 +21,8 @@ export function SettingsSection({
 }: {
   /** The heading's id, for a link that lands on this section. */
   id?: string;
+  /** The id it had before, which links saved then name. They land on the section. */
+  formerId?: string;
   title?: React.ReactNode;
   description?: React.ReactNode;
   /** One quiet control beside the label. */
@@ -30,6 +33,7 @@ export function SettingsSection({
   return (
     <Section
       id={id}
+      frameId={formerId}
       title={title}
       description={description}
       actions={action}

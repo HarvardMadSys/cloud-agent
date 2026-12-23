@@ -82,7 +82,7 @@ export function ContextInsightsFilterBar({
           className="w-full sm:w-auto sm:min-w-[10rem] sm:flex-1"
         />
         <Select
-          id="settings-context-project"
+          id="usage-context-project"
           value={chosen}
           onValueChange={(value) => onChange({ ...filters, ...projectFilters(value) })}
           aria-label={t('contextInsights.project')}
