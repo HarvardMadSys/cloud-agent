@@ -788,15 +788,19 @@ class ComputeResourceRepository(Protocol):
         """Commit release after atomic dependency checks, or settle one already gone upstream."""
         ...
 
-    async def cancel_operation(self, operation_id: str) -> dict[str, Any]:
+    async def cancel_operation(
+        self, operation_id: str, *, acknowledged_reason: str | None = None
+    ) -> dict[str, Any]:
         """Cancel a safe pre-submit acquisition, retirement or rotation intent.
 
         A retirement can be cancelled until it stops its runners, and only its own
         restriction is removed. A rotation can be cancelled until the old node
         stops: its claim pause is lifted and its replacement node, if any, is
         queued for release. Once the old server has ended, a rotation can be
-        cancelled only after it stopped to say what its replacement holds. Once
-        that server is released as well, its replacement stays as a server of its
+        cancelled only after it stopped to say what its replacement holds. When
+        it stopped because that may be the last copy of the Host's files,
+        ``acknowledged_reason`` must be the code of that reason. Once the old
+        server is released as well, its replacement stays as a server of its
         own. A cancelled acquisition also queues a discard, to free what the
         provider set aside for it.
         """

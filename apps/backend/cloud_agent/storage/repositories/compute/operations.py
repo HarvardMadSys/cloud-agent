@@ -13,6 +13,7 @@ from cloud_agent.domain.compute import (
     autoscaling_retirement_needs_settlement,
     discard_request_id,
     fingerprint as operation_fingerprint,
+    last_copy_reason,
     retirement_cancellable,
     rotation_kept_last_copy,
     rotation_outlived_source,
@@ -33,6 +34,14 @@ from cloud_agent.storage.repositories.compute._common import (
 
 #: How long a worker's lease on an operation lasts, in seconds.
 _LEASE_SECONDS = 120.0
+
+#: What a cancelled move says when its old server is released and its replacement stays.
+_REPLACEMENT_KEPT = (
+    "The move was cancelled after its old server was released. Its replacement stays as a server "
+    "of its own. Unless renewal is on, its lease ends and the files on it end with it. The key the "
+    "old server copied with may still be authorized on it: remove the ca-transfer line from "
+    "~/.ssh/authorized_keys there."
+)
 
 
 async def _lock_operation(conn: Any, operation_id: str) -> Any:
@@ -301,7 +310,9 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             return True
 
     @override
-    async def cancel_operation(self, operation_id: str) -> dict[str, Any]:
+    async def cancel_operation(
+        self, operation_id: str, *, acknowledged_reason: str | None = None
+    ) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
             row, allocation = await self._lock_for_cancellation(conn, operation_id)
             operation = _row(row)
@@ -313,7 +324,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             if row["kind"] == "acquire":
                 return await self._cancel_acquisition(conn, row, candidate)
             if row["kind"] == "rotate":
-                return await self._cancel_rotation(conn, row, allocation)
+                return await self._cancel_rotation(conn, row, allocation, acknowledged_reason)
             return await self._cancel_retirement(conn, row)
 
     async def _lock_for_cancellation(self, conn: Any, operation_id: str) -> tuple[Any, Any]:
@@ -469,8 +480,12 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         return cancelled
 
     @staticmethod
-    def _require_cancellable_rotation(row: Any, source: Any) -> None:
-        """Refuse to cancel a move that only its worker can bring to a safe end."""
+    def _require_cancellable_rotation(row: Any, source: Any, acknowledged: str | None) -> None:
+        """Refuse to cancel a move that only its worker can bring to a safe end.
+
+        Also refuse to delete what may be the last copy of the Host's files for an administrator
+        who has not read that it is.
+        """
         result = load_json(row["result"]) or {}
         if row["state"] not in ("pending", "waiting", "blocked"):
             raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
@@ -483,6 +498,9 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         elif result.get("source_stopping") or result.get("source_stopped"):
             # Only the worker's own rollback can bring the Host back.
             raise StorageConflict(ConflictCode.ROTATION_SWITCHING)
+        reason = last_copy_reason(result)
+        if reason is not None and acknowledged != reason:
+            raise StorageConflict(ConflictCode.ROTATION_COPY_UNACKNOWLEDGED)
 
     async def _keep_replacement(self, conn: Any, allocation_id: str) -> bool:
         """Make a move's replacement an ordinary server; False when there is none to keep.
@@ -508,10 +526,12 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         )
         return True
 
-    async def _cancel_rotation(self, conn: Any, row: Any, source: Any) -> dict[str, Any]:
+    async def _cancel_rotation(
+        self, conn: Any, row: Any, source: Any, acknowledged: str | None
+    ) -> dict[str, Any]:
         outlived = rotation_outlived_source(dict(row), dict(source))
         if not outlived:
-            self._require_cancellable_rotation(row, source)
+            self._require_cancellable_rotation(row, source, acknowledged)
         # Read from the servers themselves: a replacement exists before the move records it.
         candidates = [
             candidate["id"]
@@ -536,8 +556,10 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             row["id"],
         )
         await cancel_enroll_tokens(conn, [hold["host"] for hold in lifted])
+        message = None
         for candidate in candidates:
             if outlived and await self._keep_replacement(conn, candidate):
+                message = _REPLACEMENT_KEPT
                 continue
             request_id = discard_request_id(candidate)
             # A release already queued goes on.
@@ -552,9 +574,11 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             await self._queue_discard(conn, candidate, requested_by="compute-rotation")
         return _row(
             await conn.fetchrow(
-                """UPDATE agent_compute_operations SET state='cancelled',completed_at=NOW(),updated_at=NOW()
+                """UPDATE agent_compute_operations
+                SET state='cancelled',message=COALESCE($2,message),completed_at=NOW(),updated_at=NOW()
                 WHERE id=$1 RETURNING *""",
                 row["id"],
+                message,
             )
         )
 

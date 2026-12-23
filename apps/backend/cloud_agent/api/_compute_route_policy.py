@@ -95,6 +95,11 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
         "The old server has ended. Retry the move first: it says whether the replacement "
         "holds the last copy of the Host's files."
     ),
+    ConflictCode.ROTATION_COPY_UNACKNOWLEDGED: (
+        "The move stopped because its replacement may hold the last copy of the Host's files. "
+        "Cancelling the move deletes that copy. Read why the move stopped, then cancel it again "
+        "and confirm the deletion."
+    ),
     ConflictCode.DEPLOYMENT_PROFILE_RESERVED: "The deployment profile is reserved for autoscaling.",
     ConflictCode.AUTOSCALING_PROFILE_IN_USE: (
         "A selected deployment profile is already used by a manual resource."

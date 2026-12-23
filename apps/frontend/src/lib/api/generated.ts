@@ -1858,6 +1858,11 @@ export interface ApiSchemas {
     accounts: ApiSchemas['BrowserAccountEntry'][];
     max_accounts: number;
   };
+  /** Cancel an operation, naming the loss the administrator was shown when there is one. */
+  CancelComputeOperation: {
+    /** The operation's cancel_acknowledgement. A cancel that may delete the last copy of a Host's files is refused without it. */
+    acknowledged_reason?: 'source_ended_copy_kept' | 'source_silent_copy_kept' | null;
+  };
   /** Whether sign-up forms are checked by a captcha while sign-up is open. */
   CaptchaSecurityCheck: {
     /** A Turnstile secret key is saved, so sign-up and phone codes check a captcha. */

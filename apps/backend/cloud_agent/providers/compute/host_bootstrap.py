@@ -1260,10 +1260,11 @@ class SshHostBootstrap:
         )
 
     async def revoke_transfer(
-        self, source: NodeObservation | None, target: NodeObservation
+        self, source: NodeObservation | None, target: NodeObservation | None
     ) -> None:
-        """Remove the one-off transfer key from both machines; ``source`` is None once released."""
-        await self._transport.run(self._connection(target), _REVOKE_TRANSFER_TARGET)
+        """Remove the one-off transfer key from both machines; None for one that was released."""
+        if target is not None:
+            await self._transport.run(self._connection(target), _REVOKE_TRANSFER_TARGET)
         if source is not None:
             await self._transport.run(
                 self._connection(source), "sudo -n rm -rf /var/lib/cloud-agent-transfer"

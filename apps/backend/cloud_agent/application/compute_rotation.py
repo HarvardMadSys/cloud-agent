@@ -29,7 +29,7 @@ from cloud_agent.application.compute_release import (
     recorded_evidence,
     release_evidence,
 )
-from cloud_agent.application.compute_rotation_ended import ENDED, EndedSource
+from cloud_agent.application.compute_rotation_ended import ENDED, EndedSource, has_left
 from cloud_agent.application.compute_setup import load_control_plane_host_release
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.deployment.operational_health import deliver_event
@@ -482,6 +482,8 @@ class ComputeRotation:
         """Return the replacement once it is staged and copied, or None while waiting."""
         result = operation["result"]
         current = result.get("candidate")
+        if current:
+            current = await self._with_queued_release(operation, current)
         if current and current.get("discard_id"):
             discard = await self.repository.get_operation(current["discard_id"])
             if discard is None or discard["state"] in {"blocked", "failed", "cancelled", "unknown"}:
@@ -738,6 +740,22 @@ class ComputeRotation:
             refused_acquisition_id=current["operation_id"] if refused else None,
             **self.steps.fence(operation),
         )
+
+    async def _with_queued_release(
+        self, operation: dict[str, Any], current: dict[str, Any]
+    ) -> dict[str, Any]:
+        """The replacement, with a release that was queued just before a run could record it.
+
+        That release goes on, so the replacement neither takes over nor is kept.
+        """
+        if current.get("discard_id"):
+            return current
+        queued = await self.repository.list_operations(request_id=discard_request_id(current["id"]))
+        if not queued:
+            return current
+        current = {**current, "discard_id": queued[0]["id"]}
+        await self.steps.checkpoint(operation, "releasing_candidate", {"candidate": current})
+        return current
 
     async def stage_candidate(
         self,
@@ -1013,51 +1031,30 @@ class ComputeRotation:
             scope=None,
             **self.steps.fence(operation),
         )
-        source, profile, intent = self._source(operation, allocation, slot)
+        source, _, _ = self._source(operation, allocation, slot)
         target, _, _ = self._target(operation, candidate)
-        # Nothing is done on a server that has ended or whose release is committed: the key and
-        # the copy go with it, and its address may soon be another machine's.
-        ended = allocation.get("observed_state") in ENDED
-        left = ended or bool(allocation.get("release_committed_at"))
         if not result.get("transfer_revoked"):
             try:
-                await self.bootstrap.revoke_transfer(None if left else source, target)
+                await self.bootstrap.revoke_transfer(
+                    None if has_left(allocation) else source,
+                    None if has_left(candidate) else target,
+                )
             except ProviderError as exc:
                 await self._defer_cleanup(operation, slot["host"], exc.code)
                 return
             await self.steps.checkpoint(operation, "cleaning_up", {"transfer_revoked": True})
-        if not result.get("retire_requested") and not left:
-            try:
-                if not result.get("source_wiped"):
-                    await self.bootstrap.wipe(source, profile, intent)
-                    await self.steps.checkpoint(operation, "cleaning_up", {"source_wiped": True})
-                current = await self.steps.allocation(allocation["id"])
-                request_id = f"retire:{operation['id']}"
-                existing = await self.repository.list_operations(request_id=request_id)
-                # Retirement may be stored without our checkpoint: replay its revision.
-                revision = (
-                    existing[0]["parameters"]["expected_revision"]
-                    if existing
-                    else current["revision"]
-                )
-                await self.commands.retire(
-                    allocation["id"],
-                    RetireComputeRequest(
-                        request_id=request_id,
-                        expected_revision=revision,
-                    ),
-                    actor="compute-rotation",
-                )
-                await self.steps.checkpoint(operation, "cleaning_up", {"retire_requested": True})
-            except (ProviderError, ComputeRefusal, ValueError) as exc:
-                if (
-                    isinstance(exc, StorageConflict)
-                    and exc.code is ConflictCode.OPERATION_LEASE_LOST
-                ):
-                    raise
-                code = getattr(exc, "code", None) or str(exc)
-                await self._defer_cleanup(operation, slot["host"], code)
+        if not result.get("retire_requested") and not has_left(allocation):
+            lost = candidate.get("observed_state") in ENDED
+            if (
+                lost
+                and not candidate.get("release_committed_at")
+                and not result.get("source_wiped")
+            ):
+                await self.ended_source.keep_old_copy(operation, slot, candidate)
                 return
+            if not await self._release_source(operation, allocation, slot):
+                return
+        ended = allocation.get("observed_state") in ENDED
         await self.steps.finish(
             operation,
             "succeeded",
@@ -1070,6 +1067,37 @@ class ComputeRotation:
             "compute_rotation_completed",
             extra={"operation_id": operation["id"], "host": slot["host"]},
         )
+
+    async def _release_source(
+        self, operation: dict[str, Any], allocation: dict[str, Any], slot: dict[str, Any]
+    ) -> bool:
+        """Delete the old copy and queue the old server's release; False when put off."""
+        result = operation["result"]
+        source, profile, intent = self._source(operation, allocation, slot)
+        try:
+            if not result.get("source_wiped"):
+                await self.bootstrap.wipe(source, profile, intent)
+                await self.steps.checkpoint(operation, "cleaning_up", {"source_wiped": True})
+            current = await self.steps.allocation(allocation["id"])
+            request_id = f"retire:{operation['id']}"
+            existing = await self.repository.list_operations(request_id=request_id)
+            # Retirement may be stored without our checkpoint: replay its revision.
+            revision = (
+                existing[0]["parameters"]["expected_revision"] if existing else current["revision"]
+            )
+            await self.commands.retire(
+                allocation["id"],
+                RetireComputeRequest(request_id=request_id, expected_revision=revision),
+                actor="compute-rotation",
+            )
+            await self.steps.checkpoint(operation, "cleaning_up", {"retire_requested": True})
+        except (ProviderError, ComputeRefusal, ValueError) as exc:
+            if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
+                raise
+            code = getattr(exc, "code", None) or str(exc)
+            await self._defer_cleanup(operation, slot["host"], code)
+            return False
+        return True
 
     async def _defer_cleanup(self, operation: dict[str, Any], host: str, code: str) -> None:
         """Keep serving on the new node while cleanup retries from its checkpoint."""

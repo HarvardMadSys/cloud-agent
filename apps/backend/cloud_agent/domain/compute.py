@@ -9,7 +9,7 @@ import json
 import re
 import unicodedata
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
@@ -145,15 +145,25 @@ def fingerprint(kind: str, parameters: dict[str, Any]) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
-#: A move whose old server has ended while its replacement holds files of the Host. Only an
-#: administrator who was told so may cancel it, because that deletes them.
-SOURCE_ENDED_COPY_KEPT = "source_ended_copy_kept"
+#: Why a move stopped with a replacement that may hold the last copy of the Host's files: its old
+#: server has ended, or the Host there no longer answers. Cancelling the move deletes that copy.
+LastCopyReason = Literal["source_ended_copy_kept", "source_silent_copy_kept"]
+SOURCE_ENDED_COPY_KEPT: LastCopyReason = "source_ended_copy_kept"
+SOURCE_SILENT_COPY_KEPT: LastCopyReason = "source_silent_copy_kept"
+
+
+def last_copy_reason(result: dict[str, Any]) -> LastCopyReason | None:
+    """Why a move stopped to keep the last copy: what a cancel has to acknowledge, if anything."""
+    codes = {reason.get("code") for reason in result.get("blocked_reasons") or []}
+    for reason in (SOURCE_ENDED_COPY_KEPT, SOURCE_SILENT_COPY_KEPT):
+        if reason in codes:
+            return reason
+    return None
 
 
 def rotation_kept_last_copy(result: dict[str, Any]) -> bool:
-    """Whether a move stopped to say that its replacement may hold the last copy."""
-    reasons = result.get("blocked_reasons") or []
-    return any(reason.get("code") == SOURCE_ENDED_COPY_KEPT for reason in reasons)
+    """Whether a move stopped to say that its old server ended and what its replacement holds."""
+    return last_copy_reason(result) == SOURCE_ENDED_COPY_KEPT
 
 
 def rotation_outlived_source(operation: dict[str, Any], source: dict[str, Any] | None) -> bool:
@@ -769,6 +779,8 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
         result["result"]["release_evidence"] = evidence
     result["blocked_reasons"] = internal.get("blocked_reasons", [])
     result["allowed_actions"] = []
+    # The reason a cancel must name, because it deletes what may be the last copy of a Host.
+    result["cancel_acknowledgement"] = None
     if record.get("state") in {"blocked", "failed", "unknown"}:
         result["allowed_actions"].append("retry")
     if (
@@ -790,6 +802,7 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
         and not release_committed
     ):
         result["allowed_actions"].append("cancel")
+        result["cancel_acknowledgement"] = last_copy_reason(internal)
     return result
 
 

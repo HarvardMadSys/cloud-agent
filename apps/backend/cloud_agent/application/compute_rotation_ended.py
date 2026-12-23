@@ -10,13 +10,22 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.compute_clock import moment, now
-from cloud_agent.domain.compute import SOURCE_ENDED_COPY_KEPT
+from cloud_agent.domain.compute import SOURCE_ENDED_COPY_KEPT, SOURCE_SILENT_COPY_KEPT
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_rotation import ComputeRotation
 
 ENDED = {"terminated", "absent"}
+
+
+def has_left(server: dict[str, Any]) -> bool:
+    """Whether a server ended or its release is committed.
+
+    Nothing is done on it any more: its files go with it, and its address may soon be another
+    machine's.
+    """
+    return server.get("observed_state") in ENDED or bool(server.get("release_committed_at"))
 
 
 def _copy_started(acquire: dict[str, Any] | None) -> bool:
@@ -41,6 +50,8 @@ class EndedSource:
         result = operation["result"]
         slot = result.get("slot")
         current = result.get("candidate") or await self.rotation._unrecorded_candidate(operation)
+        if current:
+            current = await self.rotation._with_queued_release(operation, current)
         if current and not current.get("discard_id"):
             candidate = await self.steps.allocation(current["id"])
             acquire = await self.rotation.repository.get_operation(current["operation_id"])
@@ -55,6 +66,7 @@ class EndedSource:
                         SOURCE_ENDED_COPY_KEPT,
                         "The old server ended before its last changes were copied. The "
                         "replacement may hold the last copy of the Host's files and is kept. "
+                        "Unless renewal is on, its lease ends and the copy ends with it. "
                         "Cancelling the move releases it and deletes that copy.",
                         critical=True,
                     )
@@ -118,12 +130,37 @@ class EndedSource:
         await self.rotation._block(
             operation,
             slot,
-            "source_silent_copy_kept",
+            SOURCE_SILENT_COPY_KEPT,
             "The replacement failed, but the old node's Host does not answer and the "
             "replacement may hold the last copy of its files. Retry once the Host answers. "
+            "Unless renewal is on, the replacement's lease ends and the copy ends with it. "
             "Cancelling the move releases the replacement and deletes that copy.",
         )
         return True
+
+    async def keep_old_copy(
+        self, operation: dict[str, Any], slot: dict[str, Any], candidate: dict[str, Any]
+    ) -> None:
+        """End a move whose replacement ended by itself before the old copy was deleted.
+
+        The old server then holds the last copy of the Host's files, as the move copied them. It
+        is neither wiped nor released.
+        """
+        await self.rotation._alert(
+            operation, "compute_rotation_failed", host=slot["host"], reason="replacement_ended"
+        )
+        message = (
+            f"The Host moved to {candidate['name']}, which ended before the old server was "
+            "cleaned up. The old server is kept: it holds the Host's files as they were at the "
+            "move. Take what you need from it, then release it."
+        )
+        await self.steps.finish(
+            operation,
+            "failed",
+            "replacement_ended",
+            message,
+            result={"blocked_reasons": [{"code": "replacement_ended", "message": message}]},
+        )
 
     async def _stay_on_replacement(
         self, operation: dict[str, Any], slot: dict[str, Any], candidate: dict[str, Any]

@@ -144,6 +144,17 @@ class Move:
             allocation_id=row["id"], expected_revision=row["revision"]
         )
 
+    async def cancel_acknowledged(self, rotation, reason: str) -> None:
+        assert public_operation(rotation)["cancel_acknowledgement"] == reason
+        await self.r.repo.cancel_operation(rotation["id"], acknowledged_reason=reason)
+
+    async def set_server(self, allocation_id: str, assignments: str) -> None:
+        async with self.db.acquire() as conn:
+            await conn.execute(
+                f"UPDATE agent_compute_allocations SET {assignments} WHERE id=$1",
+                allocation_id,
+            )
+
     def reason(self, rotation) -> str:
         return rotation["result"]["blocked_reasons"][0]["code"]
 
@@ -221,7 +232,7 @@ async def test_a_copied_replacement_is_kept_until_an_administrator_cancels(move)
     assert kept.value.code is ConflictCode.ROTATION_IN_PROGRESS
 
     assert "cancel" in public_operation(rotation)["allowed_actions"]
-    await move.r.repo.cancel_operation(rotation["id"])
+    await move.cancel_acknowledged(rotation, "source_ended_copy_kept")
     await run_all(move.r, move.db)
 
     candidate = await move.candidate()
@@ -251,7 +262,7 @@ async def test_an_end_seen_only_after_a_failed_rollback_is_reported_before_a_can
     assert move.reason(rotation) == "source_ended_copy_kept"
     assert move.alerts[-1] == ("compute_rotation_failed", "source_ended_copy_kept")
     assert "cancel" in public_operation(rotation)["allowed_actions"]
-    await move.r.repo.cancel_operation(rotation["id"])
+    await move.cancel_acknowledged(rotation, "source_ended_copy_kept")
     await run_all(move.r, move.db)
     assert (await move.candidate())["observed_state"] == "terminated"
     await move.remove_source()
@@ -277,6 +288,122 @@ async def test_a_copy_is_not_released_while_the_old_host_is_silent(move, monkeyp
     rotation = await move.settle()
     assert rotation["state"] == "succeeded", rotation
     assert move.r.cloud.created == ["first", "t1"]
+
+
+@pytest.mark.parametrize(
+    ("observed", "reason", "other"),
+    [
+        (True, "source_ended_copy_kept", "source_silent_copy_kept"),
+        (False, "source_silent_copy_kept", "source_ended_copy_kept"),
+    ],
+)
+async def test_a_page_read_before_the_move_stopped_cannot_delete_the_copy(
+    move, monkeypatch, observed, reason, other
+):
+    """Its Cancel button is accepted only with the reason that it never showed."""
+    monkeypatch.setattr(compute_rotation, "_PRECOPY_FRESHNESS", timedelta(0))
+    await move.until(move.staged)
+    page = public_operation(await rotation_of(move.r, move.r.allocation_id))
+    assert (page["state"], page["cancel_acknowledgement"]) == ("waiting", None)
+    assert "cancel" in page["allowed_actions"]
+
+    await move.end_source(observed=observed)
+    rotation = await move.settle()
+
+    assert (rotation["state"], move.reason(rotation)) == ("blocked", reason)
+    for acknowledged in (page["cancel_acknowledgement"], other):
+        with pytest.raises(StorageConflict) as unread:
+            await move.r.repo.cancel_operation(rotation["id"], acknowledged_reason=acknowledged)
+        assert unread.value.code is ConflictCode.ROTATION_COPY_UNACKNOWLEDGED
+    # A retry not carried out yet has settled nothing: the copy is still at stake.
+    rotation = await move.r.repo.retry_operation(rotation["id"])
+    with pytest.raises(StorageConflict) as unread:
+        await move.r.repo.cancel_operation(rotation["id"])
+    assert unread.value.code is ConflictCode.ROTATION_COPY_UNACKNOWLEDGED
+    assert (await move.candidate())["observed_state"] == "ready"
+    assert await move.r.repo.list_operations(kinds=["discard"]) == []
+
+    await move.cancel_acknowledged(rotation, reason)
+    await run_all(move.r, move.db)
+    assert (await move.candidate())["observed_state"] == "terminated"
+
+
+async def test_a_cancel_that_keeps_the_copy_needs_no_acknowledgement_and_says_what_is_left(move):
+    """The old server was released since, so the replacement stays."""
+    await move.until(move.staged)
+    await move.end_source()
+    rotation = await move.settle()
+    assert move.reason(rotation) == "source_ended_copy_kept"
+    candidate = await move.candidate()
+    await move.set_server(move.r.allocation_id, "release_committed_at=NOW()")
+    view = await move.r.commands.operation_view(rotation)
+    assert (view["allowed_actions"], view["cancel_acknowledgement"]) == (["cancel"], None)
+
+    cancelled = await move.r.repo.cancel_operation(rotation["id"])
+
+    assert cancelled["state"] == "cancelled"
+    assert "Unless renewal is on, its lease ends" in cancelled["message"]
+    assert "ca-transfer" in cancelled["message"]
+    await run_all(move.r, move.db)
+    kept = await move.r.repo.get_allocation(candidate["id"])
+    assert (kept["observed_state"], kept["desired_state"]) == ("ready", "present")
+
+
+@pytest.mark.parametrize("observed", [True, False])
+async def test_a_replacement_already_given_up_is_not_said_to_be_kept(move, monkeypatch, observed):
+    """The worker stopped after it queued the release and before the move recorded it."""
+    repo = move.r.repo
+    checkpoint, commit = repo.checkpoint_operation, repo.commit_candidate_release
+
+    async def lose_the_release(**kwargs):
+        if ((kwargs.get("result") or {}).get("candidate") or {}).get("discard_id"):
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return await checkpoint(**kwargs)
+
+    async def not_yet(**kwargs):
+        return {"release_committed": False, "blocked_reasons": []}
+
+    async def fails_to_stop(node, *args, **kwargs):
+        raise ProviderError("drain_failed", "The Host did not stop")
+
+    await move.until(move.staged)
+    monkeypatch.setattr(repo, "checkpoint_operation", lose_the_release)
+    monkeypatch.setattr(repo, "commit_candidate_release", not_yet)
+    monkeypatch.setattr(move.r.nodes, "stop", fails_to_stop)
+
+    async def blocked() -> bool:
+        return (await rotation_of(move.r, move.r.allocation_id))["state"] == "blocked"
+
+    await move.until(blocked)
+    rotation = await rotation_of(move.r, move.r.allocation_id)
+    [discard] = await repo.list_operations(kinds=["discard"])
+    assert "discard_id" not in rotation["result"]["candidate"]
+    monkeypatch.setattr(repo, "checkpoint_operation", checkpoint)
+    await move.end_source(observed=observed)
+    await repo.retry_operation(rotation["id"])
+
+    async def looked_again() -> bool:
+        return (await rotation_of(move.r, move.r.allocation_id))["state"] not in {
+            "pending",
+            "running",
+        }
+
+    await move.until(looked_again)
+
+    rotation = await rotation_of(move.r, move.r.allocation_id)
+    assert rotation["result"]["candidate"]["discard_id"] == discard["id"]
+    if observed:
+        assert (rotation["state"], move.reason(rotation)) == ("failed", "source_ended")
+    else:
+        assert (rotation["state"], rotation["step"]) == ("waiting", "releasing_candidate")
+    monkeypatch.setattr(repo, "commit_candidate_release", commit)
+    given_up = await move.candidate()
+
+    async def released() -> bool:
+        return (await repo.get_operation(discard["id"]))["state"] == "succeeded"
+
+    await move.until(released)
+    assert move.r.cloud.released == [given_up["external_id"]]
 
 
 @pytest.mark.parametrize("handed_back", [False, True])
@@ -394,6 +521,57 @@ async def test_cleanup_does_nothing_on_a_server_whose_release_is_committed(move,
     ]
     assert await move.serving_server() == candidate["id"]
     assert len(await r.repo.list_operations(kinds=["retire"])) == 1
+
+
+@pytest.mark.parametrize("released", ["replacement", "both", None])
+async def test_cleanup_does_nothing_on_a_replacement_that_left(move, monkeypatch, released):
+    """The replacement was released, or its provider ended it, before the key was removed."""
+    monkeypatch.setattr(compute_rotation, "_VERIFY_TIMEOUT", timedelta(minutes=10))
+    r = move.r
+    revoke = r.nodes.revoke_transfer
+    left = False
+
+    async def unreachable(source, target):
+        nonlocal left
+        if target is not None:
+            left = True
+            raise ProviderError("ssh_connection_failed", "SSH verification failed")
+        await revoke(source, target)
+
+    monkeypatch.setattr(r.nodes, "revoke_transfer", unreachable)
+
+    async def cleanup_deferred() -> bool:
+        return left
+
+    await move.until(cleanup_deferred)
+    candidate = await move.candidate()
+    await move.set_server(
+        candidate["id"],
+        "release_committed_at=NOW()" if released else "observed_state='terminated'",
+    )
+    if released == "both":
+        await move.set_server(r.allocation_id, "release_committed_at=NOW()")
+
+    rotation = await move.settle()
+
+    calls = [call for call in r.nodes.calls if call[0] in {"revoke", "wipe"}]
+    source = await r.repo.get_allocation(r.allocation_id)
+    if released == "both":
+        assert rotation["state"] == "succeeded", rotation
+        assert calls == [("revoke", "gone->gone")]
+        assert await r.repo.list_operations(kinds=["retire"]) == []
+        return
+    if released:
+        assert rotation["state"] == "succeeded", rotation
+        assert calls == [("revoke", "first-node->gone"), ("wipe", "first-node")]
+        assert source["observed_state"] == "terminated"
+        return
+    # The old server holds the last copy of the Host's files: it is neither wiped nor released.
+    assert (rotation["state"], move.reason(rotation)) == ("failed", "replacement_ended")
+    assert move.alerts[-1] == ("compute_rotation_failed", "replacement_ended")
+    assert calls == [("revoke", "first-node->gone")]
+    assert (source["observed_state"], source["desired_state"]) == ("ready", "present")
+    assert r.cloud.released == []
 
 
 def _still_releasing(r):
