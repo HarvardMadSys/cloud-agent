@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shellCommand, toolKind, toolNeedsAttention, toolSummary } from './toolSummary';
+import { shellCommand, toolKind, toolSummary } from './toolSummary';
 import type { AgentEvent } from '../types';
 
 type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
@@ -168,29 +168,5 @@ describe('tool kinds', () => {
     // An MCP tool is one whatever it is named, even like a runtime's own tool.
     expect(toolKind(tool('mcp__tracker__task', { description: 'File it' }))).toBe('mcp');
     expect(toolKind(tool('read', { path: 'a' }, { mcpServer: 'files' }))).toBe('mcp');
-  });
-});
-
-describe('tool attention from recorded result evidence', () => {
-  it.each(['failed', 'waiting'] as const)(
-    'preserves %s calls even when an output preview exists',
-    (resultState) => {
-      expect(toolNeedsAttention(tool('Read', {}, { resultState, output: ['A preview'] }))).toBe(
-        true,
-      );
-    },
-  );
-
-  it('preserves recorded errors and calls missing result evidence', () => {
-    expect(
-      toolNeedsAttention(tool('Bash', {}, { resultState: 'received', outputIsError: true })),
-    ).toBe(true);
-    expect(toolNeedsAttention(tool('Bash', { command: 'echo success' }))).toBe(true);
-  });
-
-  it('accepts received states and recorded results including an empty result', () => {
-    expect(toolNeedsAttention(tool('Read', {}, { resultState: 'received' }))).toBe(false);
-    expect(toolNeedsAttention(tool('Read', {}, { output: ['file content'] }))).toBe(false);
-    expect(toolNeedsAttention(tool('Read', {}, { output: [] }))).toBe(false);
   });
 });

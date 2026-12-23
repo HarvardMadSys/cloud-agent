@@ -226,7 +226,7 @@ test('a menu’s descriptions leave no word alone on their last line', async ({ 
   await page.getByRole('button', { name: /^Activity: / }).click();
   const description = page
     .getByRole('menu')
-    .getByText('Show each step with inputs and outputs collapsed.');
+    .getByText('Only changes the display, not how the agent runs.');
   await expect(description).toBeVisible();
   const wordsOnLastLine = () =>
     description.evaluate((element) => {

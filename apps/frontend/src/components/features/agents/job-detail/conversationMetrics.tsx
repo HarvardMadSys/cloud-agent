@@ -26,6 +26,7 @@ import { useLiveAttempts } from '../trajectory/liveAttempts';
 import type { TrajectoryStep } from '../trajectory/trajectorySteps';
 import { executionSteps } from '../trajectory/trajectoryStepText';
 import type { AgentJob } from '../types';
+import { AttemptNumbersProvider } from './attemptNumbers';
 import { ClaimsProvider } from './claimedAt';
 
 /**
@@ -192,7 +193,7 @@ export function ConversationMetricsProvider({
       <Metrics.Provider value={value}>
         <SteerSteps.Provider value={tally?.steers ?? NOT_COUNTED}>
           <ClaimsProvider jobs={jobs} attempts={recorded}>
-            {children}
+            <AttemptNumbersProvider attempts={recorded}>{children}</AttemptNumbersProvider>
           </ClaimsProvider>
         </SteerSteps.Provider>
       </Metrics.Provider>

@@ -134,6 +134,7 @@ describe('RunDetails', () => {
         job={HISTORY_JOB}
         fallback={CURRENT_JOB}
         events={[event({ id: 1 }), event({ id: 2, job_id: 'ajob_1', turn_no: 7 })]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -150,6 +151,27 @@ describe('RunDetails', () => {
     expect(screen.getAllByText('2m')).toHaveLength(2);
   });
 
+  it('says on Overview what Measurements holds, and opens it', () => {
+    vi.mocked(getAgentJobUsage).mockResolvedValue(null);
+    const onSelectTab = vi.fn();
+    renderPanel(
+      <RunDetails
+        jobId="ajob_0"
+        turnNo={2}
+        tab="overview"
+        job={HISTORY_JOB}
+        events={[]}
+        onSelectTab={onSelectTab}
+        onOpenGitDiff={vi.fn()}
+      />,
+    );
+
+    const section = screen.getByRole('heading', { name: 'Measurements' }).closest('section')!;
+    expect(section).toHaveTextContent(/CPU, peak memory and network .* tool calls and processes/);
+    fireEvent.click(within(section).getByRole('button', { name: 'Open tab' }));
+    expect(onSelectTab).toHaveBeenCalledWith('measurements');
+  });
+
   it('uses a matching loaded turn for its status summary when the thread row is unavailable', () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(null);
     renderPanel(
@@ -163,6 +185,7 @@ describe('RunDetails', () => {
           finishedAt: '2026-08-19T09:02:00.000Z',
         }}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -189,6 +212,7 @@ describe('RunDetails', () => {
           prUrl: 'https://github.test/current-pr',
         }}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -211,6 +235,7 @@ describe('RunDetails', () => {
         tab="overview"
         job={{ ...HISTORY_JOB, published_pr_url: url }}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -233,6 +258,7 @@ describe('RunDetails', () => {
         tab="overview"
         job={{ ...HISTORY_JOB, published_pr_url: url }}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -246,6 +272,7 @@ describe('RunDetails', () => {
         tab="overview"
         fallback={{ ...CURRENT_JOB, prUrl: url }}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -266,6 +293,7 @@ describe('RunDetails', () => {
         }}
         fallback={{ ...CURRENT_JOB, state: 'failed', stateNote: 'Unrelated current failure' }}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -288,6 +316,7 @@ describe('RunDetails', () => {
         tab="overview"
         job={{ ...HISTORY_JOB, state: 'failed', detail: null }}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -318,6 +347,7 @@ describe('RunDetails', () => {
         tab="overview"
         job={{ ...HISTORY_JOB, state: 'failed', detail }}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -335,6 +365,7 @@ describe('RunDetails', () => {
         tab="overview"
         job={{ ...HISTORY_JOB, state: 'failed', context_status: 'lost', detail: null }}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -353,6 +384,7 @@ describe('RunDetails', () => {
         tab="overview"
         job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -390,6 +422,7 @@ describe('RunDetails', () => {
         tab="overview"
         job={{ ...HISTORY_JOB, state: 'failed', detail: 'Build step timed out.' }}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -422,6 +455,7 @@ describe('RunDetails', () => {
         tab="overview"
         job={HISTORY_JOB}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={onOpenGitDiff}
       />,
     );
@@ -444,6 +478,7 @@ describe('RunDetails', () => {
         tab="usage"
         job={HISTORY_JOB}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -463,6 +498,7 @@ describe('RunDetails', () => {
         tab="usage"
         job={HISTORY_JOB}
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -491,6 +527,7 @@ describe('RunDetails', () => {
           tab="usage"
           job={HISTORY_JOB}
           events={[]}
+          onSelectTab={vi.fn()}
           onOpenGitDiff={vi.fn()}
         />,
       );
@@ -522,6 +559,7 @@ describe('RunDetails', () => {
           tab="usage"
           job={HISTORY_JOB}
           events={[]}
+          onSelectTab={vi.fn()}
           onOpenGitDiff={vi.fn()}
         />,
       );
@@ -557,6 +595,7 @@ describe('RunDetails', () => {
           event({ id: 2, attempt_id: 4 }),
           event({ id: 3, job_id: 'ajob_1', turn_no: 7 }),
         ]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -579,6 +618,7 @@ describe('RunDetails', () => {
         events={attemptIds.map((attemptId, index) =>
           event({ id: index + 1, attempt_id: attemptId }),
         )}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />,
     );
@@ -641,6 +681,7 @@ describe('RunDetails', () => {
         turnNo={2}
         tab="usage"
         events={[]}
+        onSelectTab={vi.fn()}
         onOpenGitDiff={vi.fn()}
       />
     );
@@ -664,6 +705,7 @@ describe('RunDetails', () => {
           turnNo={2}
           tab="usage"
           events={[]}
+          onSelectTab={vi.fn()}
           onOpenGitDiff={vi.fn()}
         />
       </AgentReadProvider>,
@@ -680,6 +722,7 @@ describe('RunDetails', () => {
           turnNo={2}
           tab="usage"
           events={[]}
+          onSelectTab={vi.fn()}
           onOpenGitDiff={vi.fn()}
         />
       </AgentReadProvider>,
@@ -695,7 +738,14 @@ describe('RunDetails', () => {
     vi.mocked(getAgentJobUsage).mockImplementation(() => held.promise);
     const first = render(
       <AgentReadProvider userId="alice">
-        <RunDetails jobId="ajob_late" turnNo={2} tab="usage" events={[]} onOpenGitDiff={vi.fn()} />
+        <RunDetails
+          jobId="ajob_late"
+          turnNo={2}
+          tab="usage"
+          events={[]}
+          onSelectTab={vi.fn()}
+          onOpenGitDiff={vi.fn()}
+        />
       </AgentReadProvider>,
     );
     first.unmount();
@@ -703,7 +753,14 @@ describe('RunDetails', () => {
     vi.mocked(getAgentJobUsage).mockResolvedValue(usageWithTokens(2222));
     render(
       <AgentReadProvider userId="bob">
-        <RunDetails jobId="ajob_late" turnNo={2} tab="usage" events={[]} onOpenGitDiff={vi.fn()} />
+        <RunDetails
+          jobId="ajob_late"
+          turnNo={2}
+          tab="usage"
+          events={[]}
+          onSelectTab={vi.fn()}
+          onOpenGitDiff={vi.fn()}
+        />
       </AgentReadProvider>,
     );
     await waitFor(() => expect(screen.getByText('2,222')).toBeInTheDocument());
@@ -729,6 +786,7 @@ describe('RunDetails', () => {
           turnNo={2}
           tab="usage"
           events={[]}
+          onSelectTab={vi.fn()}
           onOpenGitDiff={vi.fn()}
         />
       </AgentReadProvider>,
@@ -742,6 +800,7 @@ describe('RunDetails', () => {
           turnNo={2}
           tab="usage"
           events={[]}
+          onSelectTab={vi.fn()}
           onOpenGitDiff={vi.fn()}
         />
       </AgentReadProvider>,
@@ -774,6 +833,7 @@ describe('RunDetails across a change of language', () => {
             tab="usage"
             job={HISTORY_JOB}
             events={[]}
+            onSelectTab={vi.fn()}
             onOpenGitDiff={vi.fn()}
           />
         </AgentReadProvider>
@@ -831,6 +891,7 @@ describe('RunDetails in Chinese', () => {
             tab={tab}
             job={job}
             events={events}
+            onSelectTab={vi.fn()}
             onOpenGitDiff={vi.fn()}
           />
         </AgentReadProvider>

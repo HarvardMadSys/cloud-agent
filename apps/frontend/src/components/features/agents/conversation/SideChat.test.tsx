@@ -716,7 +716,8 @@ describe('Side Chat', () => {
     expect(
       await screen.findByText(/^The model provider is busy\. Retrying \(1 of 15\)/),
     ).toBeVisible();
-    expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
+    // The one live region is there for the next words, and says none.
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(/^$/);
 
     await waitFor(() => expect(streamAgentJob).toHaveBeenCalledWith(next.id, expect.anything()));
     const handler = vi.mocked(streamAgentJob).mock.calls.at(-1)![1];
