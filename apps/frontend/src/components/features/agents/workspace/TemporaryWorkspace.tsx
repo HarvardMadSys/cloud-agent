@@ -8,8 +8,8 @@ import { useMountedRef } from '@/lib/useMountedRef';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 
-export function WorkspaceDownloadButton({ jobId }: { jobId: string }) {
-  const t = useT();
+/** Downloads a workspace's files, one download at a time. */
+export function useWorkspaceDownload(jobId: string) {
   const [downloading, setDownloading] = useState(false);
   // The error's own words: empty when it has none, null when nothing failed.
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +29,28 @@ export function WorkspaceDownloadButton({ jobId }: { jobId: string }) {
     }
   }
 
+  return { downloading, error, download };
+}
+
+export function DownloadError({
+  error,
+  className = '',
+}: {
+  error: string | null;
+  className?: string;
+}) {
+  const t = useT();
+  if (error === null) return null;
+  return (
+    <ErrorText as="span" role="alert" className={`text-xs ${className}`}>
+      {t('temporaryWorkspace.downloadFailed', { message: error })}
+    </ErrorText>
+  );
+}
+
+export function WorkspaceDownloadButton({ jobId }: { jobId: string }) {
+  const t = useT();
+  const { downloading, error, download } = useWorkspaceDownload(jobId);
   return (
     <span className="inline-flex min-w-0 flex-col items-start gap-1">
       <button
@@ -48,13 +70,9 @@ export function WorkspaceDownloadButton({ jobId }: { jobId: string }) {
         >
           <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" />
         </svg>
-        {downloading ? t('temporaryWorkspace.downloading') : t('temporaryWorkspace.download')}
+        {t(downloading ? 'temporaryWorkspace.downloading' : 'temporaryWorkspace.download')}
       </button>
-      {error !== null ? (
-        <ErrorText as="span" role="alert" className="text-xs">
-          {t('temporaryWorkspace.downloadFailed', { message: error })}
-        </ErrorText>
-      ) : null}
+      <DownloadError error={error} />
     </span>
   );
 }

@@ -74,6 +74,14 @@ services:
     pull_policy: never
     restart: unless-stopped
     logging: *logging
+    # Every open browser tab holds event streams and each host its long polls,
+    # one socket apiece, so a few hundred users pass the 1,024 descriptors a
+    # container can otherwise start with. Past the limit new connections are
+    # reset, the hosts' included, while /readyz stays healthy.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     labels:
       io.hybridinference.deployment.sha: ${AGENT_DEPLOYMENT_SHA:?exact commit this control plane serves}
     ports:

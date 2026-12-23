@@ -76,7 +76,6 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'transcript.resultFewerLines': '收起多余的行',
   'transcript.sending': '正在发送…',
   'transcript.sendFailed': '无法发送这条消息。',
-  'transcript.copy': '复制',
   'transcript.copyMessage': '复制消息',
   'transcript.copied': '消息已复制',
   'transcript.copyFailed': '无法复制这条消息',

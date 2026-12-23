@@ -34,3 +34,40 @@ export function RewindIcon() {
     </svg>
   );
 }
+
+/** A page with a line added and a line taken away. */
+export function ChangesIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="h-3.5 w-3.5"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <rect x="4" y="3" width="16" height="18" rx="2.5" />
+      <path strokeLinecap="round" d="M12 7v6m-3-3h6m-6 7h6" />
+    </svg>
+  );
+}
+
+/** A page of its own opens. */
+export function OpenPageIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="h-3.5 w-3.5"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M14 4h6v6m0-6-9 9M10 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-4"
+      />
+    </svg>
+  );
+}

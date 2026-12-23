@@ -3,11 +3,15 @@
 import type { ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
+import { ReplyActionsPlace, useHasReplyActionsRoom } from './replyActions';
+
+/** A turn action's look: no border or fill of its own, one ink and one height. */
+export const TURN_ACTION = 'ui-button ui-button-ghost ui-button-quiet';
 
 /**
- * The row every turn ends with, whether stored or newest: its actions with View execution last,
- * then, while it runs, its measurements. Its row key is the turn's, so a reader holding on the
- * footer stays there while the rows above change.
+ * The row every turn ends with, whether stored or newest: its actions, its reply's Copy and Fork
+ * from here, View execution last, then, while it runs, its measurements. Its row key is the
+ * turn's, so a reader holding on the footer stays there while the rows above change.
  */
 export function TurnActionRow({
   jobId,
@@ -24,19 +28,18 @@ export function TurnActionRow({
   className?: string;
 }) {
   const t = useT();
-  if (!status && !actions && !onOpenRun) return null;
+  const hasRoom = useHasReplyActionsRoom();
+  if (!hasRoom && !status && !actions && !onOpenRun) return null;
   return (
-    <div data-block-key={`${jobId}:footer`} className={`mt-3 ${className}`}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div
+      data-block-key={`${jobId}:footer`}
+      className={`mt-3 [&:not(:has(button,a,section))]:hidden ${className}`}
+    >
+      <div className="ui-quiet-row">
         {actions}
+        <ReplyActionsPlace />
         {onOpenRun ? (
-          <button
-            type="button"
-            onClick={onOpenRun}
-            // Its margin takes back its padding, so its label starts on the
-            // column's edge, alone or wrapped onto a line of its own.
-            className="ui-focus-ring -mx-1.5 inline-flex min-h-8 shrink-0 items-center rounded-md px-1.5 text-[12px] font-medium text-secondary transition-colors hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11"
-          >
+          <button type="button" onClick={onOpenRun} className={TURN_ACTION}>
             {t('transcript.viewExecution')}
           </button>
         ) : null}

@@ -31,9 +31,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function IconButton({ label, tip = label }: { label: string; tip?: string }) {
+function IconButton({
+  label,
+  tip = label,
+  onTouch,
+}: {
+  label: string;
+  tip?: string;
+  onTouch?: boolean;
+}) {
   return (
-    <Tooltip content={tip}>
+    <Tooltip content={tip} onTouch={onTouch}>
       <button type="button" aria-label={label}>
         <svg aria-hidden="true" />
       </button>
@@ -129,6 +137,30 @@ describe('Tooltip', () => {
 
     act(() => button.focus());
     wait(TOOLTIP_DELAY_MS * 2);
+    expect(shownTooltip()).toBeNull();
+  });
+
+  it('opens on a touch press where asked, until the next press anywhere', () => {
+    const tap = (element: Element) => {
+      fireEvent.pointerDown(element, { pointerType: 'touch' });
+      fireEvent.click(element);
+    };
+    const blocked = <IconButton label="Fork" tip="Wait for the run to finish." onTouch />;
+    const { rerender } = render(blocked);
+    const button = screen.getByRole('button', { name: 'Fork' });
+    tap(button);
+    expect(shownTooltip()).toHaveTextContent('Wait for the run to finish.');
+    tap(document.body);
+    expect(shownTooltip()).toBeNull();
+
+    tap(button);
+    rerender(<IconButton label="Fork" />);
+    expect(shownTooltip()).toBeNull();
+    rerender(blocked);
+
+    // A mouse's press hides a tooltip here as anywhere.
+    fireEvent.pointerDown(button, { pointerType: 'mouse' });
+    fireEvent.click(button);
     expect(shownTooltip()).toBeNull();
   });
 
