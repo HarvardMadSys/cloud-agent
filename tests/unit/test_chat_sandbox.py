@@ -1542,7 +1542,8 @@ def test_shared_writer_freeze_runs_as_each_owner_without_cap_kill(monkeypatch):
     )
 
     assert manifest == f"{ACTIVATION_TMPFS}/snapshot-{'a' * 32}.pids"
-    assert [call[1]["user_uid"] for call in calls] == [10001, 11001, 11002, 10001]
+    uids = [call[1]["user_uid"] for call in calls]
+    assert (sorted(uids[:3]), uids[3:]) == ([10001, 11001, 11002], [10001])
     assert all(call[1]["user_uid"] != 0 for call in calls)
     assert calls[-1][1]["input_bytes"] == (b"31 10001 300\n41 11001 400\n51 11002 500\n")
     census_script = calls[0][0][2]
@@ -1630,11 +1631,10 @@ def test_shared_writer_thaw_reads_manifest_and_resumes_as_each_owner(monkeypatch
 
     manager.thaw_shared_writers(spec, slot_ids=[0], manifest=manifest)
 
-    assert [call[1]["user_uid"] for call in calls] == [10001, 10001, 11001, 10001]
-    assert all(call[1]["user_uid"] != 0 for call in calls)
-    assert calls[1][0][-1] == "31:300"
-    assert calls[2][0][-1] == "41:400"
-    assert "kill -CONT" in calls[1][0][2]
+    assert [calls[0][1]["user_uid"], *(c[1]["user_uid"] for c in calls[3:])] == [10001, 10001]
+    resumed = {call[1]["user_uid"]: call[0] for call in calls[1:3]}
+    assert resumed[10001][-1] == "31:300" and "kill -CONT" in resumed[10001][2]
+    assert resumed[11001][-1] == "41:400"
     assert calls[-1][0][2] == 'rm -f -- "$1"'
 
 

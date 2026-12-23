@@ -9,8 +9,10 @@ thaw resumes exactly those and reports a census that changed in between.
 from __future__ import annotations
 
 import contextlib
+import functools
 import re
-from typing import TYPE_CHECKING
+import threading
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
@@ -21,8 +23,13 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.environment_process import ACTION_UIDS, ENVIRONMENT_UIDS
 
 if TYPE_CHECKING:
+    import subprocess
+    from collections.abc import Callable, Sequence
+
     from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+
+Result = TypeVar("Result")
 
 #: Seconds a census may hold writers stopped before it resumes them itself, well inside its exec's
 #: 20.
@@ -53,27 +60,61 @@ TASK_STATE_SCRIPT = (
 )
 
 
+#: The owner of every process, a line each. ``stat`` exits 1 when one ended meanwhile, having listed
+#: the others; any other failure, such as being killed part-way, may have cut the list short.
+_PROCESS_OWNERS = "stat -c %u /proc/[0-9]* 2>/dev/null; [ $? -le 1 ]"
+
+#: How many of a sandbox's identities are frozen or resumed at once: each is a ``docker exec``.
+IDENTITIES_AT_ONCE = 4
+
+
+def _side_by_side(calls: Sequence[Callable[[], Result]]) -> list[Result | BaseException]:
+    """What each of ``calls`` returned or raised, in order, once every one of them has ended.
+
+    A host with no thread to spare runs them one after another.
+    """
+    outcomes: dict[int, Result | BaseException] = {}
+    waiting = iter(enumerate(calls))
+    guard = threading.Lock()
+
+    def work() -> None:
+        while True:
+            with guard:
+                index, call = next(waiting, (None, None))
+            if index is None or call is None:
+                return
+            try:
+                outcomes[index] = call()
+            except BaseException as exc:
+                outcomes[index] = exc
+
+    helpers = []
+    for _ in range(min(len(calls), IDENTITIES_AT_ONCE) - 1):
+        helper = threading.Thread(target=work, name="writer-freeze", daemon=True)
+        try:
+            helper.start()
+        except RuntimeError:
+            break
+        helpers.append(helper)
+    work()
+    for helper in helpers:
+        helper.join()
+    return [outcomes[index] for index in range(len(calls))]
+
+
 def operation_writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec) -> list[int]:
     """Enumerate active operation identities without reading their environments."""
-    first, last = min(ACTION_UIDS), max(ACTION_UIDS)
-    script = f"""import os
-uids=set()
-for name in os.listdir('/proc'):
- if not name.isdigit(): continue
- try: uids.add(os.stat('/proc/'+name).st_uid)
- except FileNotFoundError: pass
-print(' '.join(str(uid) for uid in sorted(uids) if uid in {tuple(ENVIRONMENT_UIDS)} or {first}<=uid<={last}))
-"""
-    result = manager.exec_capture(spec, ["python3", "-I", "-c", script], workdir="/", timeout_s=10)
-    if result.returncode:
-        raise SandboxError("Environment writer census could not be verified")
+    result = manager.exec_capture(
+        spec, ["/bin/sh", "-c", _PROCESS_OWNERS], workdir="/", timeout_s=10
+    )
     try:
-        uids = [int(value) for value in result.stdout.decode().split()]
+        owners = {int(value) for value in result.stdout.decode().split()}
     except ValueError:
         raise SandboxError("Invalid environment writer census") from None
-    if any(uid not in (*ENVIRONMENT_UIDS, *ACTION_UIDS) for uid in uids):
-        raise SandboxError("Unexpected environment writer identity")
-    return uids
+    # The sandbox's own first process is always there: a list without it is not one.
+    if result.returncode or manager.backend.uid not in owners:
+        raise SandboxError("Environment writer census could not be verified")
+    return sorted(owners.intersection((*ENVIRONMENT_UIDS, *ACTION_UIDS)))
 
 
 def _writer_uids(manager: MemberExecMixin, spec: ChatSandboxSpec, slot_ids: list[int]) -> list[int]:
@@ -161,35 +202,44 @@ def freeze(
     )
     frozen: list[tuple[int, int, int]] = []
     already_stopped: list[tuple[int, int, int]] = []
+
+    def census_of(uid: int) -> tuple[list[tuple[int, int, int]], list[tuple[int, int, int]]]:
+        result = manager.exec_capture(
+            spec,
+            [
+                "/bin/sh",
+                "-c",
+                script,
+                "sh",
+                str(uid),
+                receipt_path(manager, spec, uid, token),
+                str(CENSUS_BUDGET_S),
+            ],
+            workdir="/",
+            timeout_s=20,
+            user_uid=uid,
+            user_gid=manager.backend.gid,
+            expected_container_id=expected_container_id,
+        )
+        if result.returncode != 0:
+            raise SandboxError(
+                "shared snapshot writer freeze failed: "
+                + result.stderr.decode("utf-8", "replace")[:300]
+            )
+        return parse_frozen_processes(result.stdout, allowed_uids={uid})
+
     try:
-        for uid in target_uids:
-            result = manager.exec_capture(
-                spec,
-                [
-                    "/bin/sh",
-                    "-c",
-                    script,
-                    "sh",
-                    str(uid),
-                    receipt_path(manager, spec, uid, token),
-                    str(CENSUS_BUDGET_S),
-                ],
-                workdir="/",
-                timeout_s=20,
-                user_uid=uid,
-                user_gid=manager.backend.gid,
-                expected_container_id=expected_container_id,
-            )
-            if result.returncode != 0:
-                raise SandboxError(
-                    "shared snapshot writer freeze failed: "
-                    + result.stderr.decode("utf-8", "replace")[:300]
-                )
-            census_frozen, census_stopped = parse_frozen_processes(
-                result.stdout, allowed_uids={uid}
-            )
-            frozen.extend(census_frozen)
-            already_stopped.extend(census_stopped)
+        # Each census sees and stops only its own identity's processes, so none waits for another.
+        # All have ended before a failed one is raised: the resume below then meets none running.
+        failure: BaseException | None = None
+        for outcome in _side_by_side([functools.partial(census_of, uid) for uid in target_uids]):
+            if isinstance(outcome, BaseException):
+                failure = outcome if failure is None else failure
+            else:
+                frozen.extend(outcome[0])
+                already_stopped.extend(outcome[1])
+        if failure is not None:
+            raise failure
         census = [*frozen, *already_stopped]
         if len({pid for pid, _uid, _started in census}) != len(census):
             raise SandboxError("shared snapshot writer census returned a duplicate pid")
@@ -250,16 +300,28 @@ def thaw(
         raise ValueError("snapshot writer manifest path is invalid")
     if expected_container_id is not None:
         manager.exact.require_exact(spec, expected_container_id)
-    target_uids = _writer_uids(manager, spec, slot_ids)
-    read = manager.exec_capture(
-        spec,
-        ["/bin/sh", "-c", 'cat -- "$1"', "sh", manifest],
-        workdir="/",
-        timeout_s=20,
-        user_uid=manager.backend.uid,
-        user_gid=manager.backend.gid,
-        expected_container_id=expected_container_id,
-    )
+
+    def read_manifest() -> subprocess.CompletedProcess[bytes]:
+        return manager.exec_capture(
+            spec,
+            ["/bin/sh", "-c", 'cat -- "$1"', "sh", manifest],
+            workdir="/",
+            timeout_s=20,
+            user_uid=manager.backend.uid,
+            user_gid=manager.backend.gid,
+            expected_container_id=expected_container_id,
+        )
+
+    # Both only read, and both end before the exact census of the identity they run as.
+    calls: list[Callable[[], Any]] = [
+        functools.partial(_writer_uids, manager, spec, slot_ids),
+        read_manifest,
+    ]
+    outcomes: list[Any] = _side_by_side(calls)
+    for outcome in outcomes:
+        if isinstance(outcome, BaseException):
+            raise outcome
+    target_uids, read = outcomes
     if read.returncode != 0:
         raise SandboxError(
             "shared snapshot writer manifest is unavailable: "
@@ -410,37 +472,38 @@ def _resume(
         '&& kill -CONT "$pid" 2>/dev/null || :; done; '
         'rm -f -- "$receipt_file"; [ "$unknown" = 0 ]'
     )
-    errors: list[str] = []
-    for uid in target_uids:
+
+    def resume(uid: int) -> str | None:
+        """What went wrong resuming ``uid``'s processes, empty when it said nothing."""
         expected = [f"{pid}:{started}" for pid, started in by_uid[uid]]
         already = " ".join(
             f"{pid}:{started}" for pid, owner, started in already_stopped if owner == uid
         )
-        try:
-            result = manager.exec_capture(
-                spec,
-                [
-                    "/bin/sh",
-                    "-c",
-                    script,
-                    "sh",
-                    "1" if require_exact_census else "0",
-                    str(uid),
-                    receipt_path(manager, spec, uid, token),
-                    already,
-                    *expected,
-                ],
-                workdir="/",
-                timeout_s=20,
-                user_uid=uid,
-                user_gid=manager.backend.gid,
-                expected_container_id=expected_container_id,
-            )
-        except BaseException as exc:
-            errors.append(str(exc))
-            continue
-        if result.returncode != 0:
-            errors.append(result.stderr.decode("utf-8", "replace")[:300])
+        result = manager.exec_capture(
+            spec,
+            [
+                "/bin/sh",
+                "-c",
+                script,
+                "sh",
+                "1" if require_exact_census else "0",
+                str(uid),
+                receipt_path(manager, spec, uid, token),
+                already,
+                *expected,
+            ],
+            workdir="/",
+            timeout_s=20,
+            user_uid=uid,
+            user_gid=manager.backend.gid,
+            expected_container_id=expected_container_id,
+        )
+        if result.returncode == 0:
+            return None
+        return result.stderr.decode("utf-8", "replace")[:300]
+
+    outcomes = _side_by_side([functools.partial(resume, uid) for uid in target_uids])
+    errors = [str(outcome) for outcome in outcomes if outcome is not None]
     if errors:
         detail = next((error for error in errors if error), "writer census changed")
         raise SandboxError("shared snapshot writer census changed during capture: " + detail)
