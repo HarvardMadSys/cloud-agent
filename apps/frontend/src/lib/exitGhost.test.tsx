@@ -33,13 +33,13 @@ function Menu({ open }: { open: boolean }) {
 }
 
 describe('inertCopy', () => {
-  it('is no row, step or section that something could look up', () => {
+  it('is no row, step, section or control that something could look up', () => {
     const row = document.createElement('div');
     row.innerHTML =
-      '<button id="x" data-step-key="s" aria-controls="y">Step</button><i data-call-group="g"></i>';
+      '<button id="x" data-step-key="s" data-focus="x:edit" aria-controls="y">Step</button><i data-call-group="g"></i>';
     row.dataset.sectionKey = 'todo';
     const copy = inertCopy(row);
-    expect(copy.outerHTML).not.toMatch(/data-(step|section)-key|data-call-group|id="/);
+    expect(copy.outerHTML).not.toMatch(/data-(step|section)-key|data-call-group|data-focus|id="/);
     expect(copy.textContent).toBe('Step');
     expect(row.querySelector('[data-step-key]')).not.toBeNull();
   });

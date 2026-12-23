@@ -3,7 +3,7 @@
 // Parts of the Context Browser (`dashboard/ContextBrowser.tsx`): the provider's input, the CLI's
 // own account and the reconstructed items. None of it is called the live window.
 
-import { Disclosing } from '@/components/ui/Disclosing';
+import { DisclosedChange, Disclosing } from '@/components/ui/Disclosing';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -410,6 +410,7 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
   const text = pages.map((page) => page.text).join('');
   return (
     <div className="mt-1">
+      <DisclosedChange on={pages.length} />
       <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-surface-muted p-2 font-mono text-[12px] text-foreground">
         {text}
       </pre>

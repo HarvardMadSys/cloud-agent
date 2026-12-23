@@ -6,6 +6,8 @@
 // Admin → Settings → Accounts.
 import { useCallback, useState, type FormEvent } from 'react';
 import { FormField } from '@/components/ui/FormField';
+import { DisclosingSlot } from '@/components/ui/Disclosing';
+import { MovingRows } from '@/components/ui/MovingRows';
 import { useT } from '@/components/providers/LocaleProvider';
 import {
   addSignupDomain,
@@ -88,7 +90,11 @@ function DomainList({ onDenied }: { onDenied: () => void }) {
           {t('adminAccounts.policy.addDomain')}
         </button>
       </form>
-      <ul className="mt-3 text-sm leading-5">
+      <MovingRows
+        as="ul"
+        rows={domains && domains.domains.map((row) => `${row.domain}:${row.is_wildcard}`)}
+        className="mt-3 text-sm leading-5"
+      >
         {domains?.domains.map((row) => (
           <li
             key={`${row.domain}:${row.is_wildcard}`}
@@ -109,7 +115,7 @@ function DomainList({ onDenied }: { onDenied: () => void }) {
             </button>
           </li>
         ))}
-      </ul>
+      </MovingRows>
     </Section>
   );
 }
@@ -178,32 +184,34 @@ function SignInRetention() {
           )}
         </FormField>
       </form>
-      {confirming && (
-        // Deleted records are gone for good: the number of days, typed out
-        // again, enables the red button.
-        <div className={`pt-3 ${FLAT_CONFIRMATION}`}>
-          <TypedConfirmation
-            label={t('adminAccounts.policy.records')}
-            consequence={
-              one
-                ? t('adminAccounts.policy.purgeConfirmOne')
-                : t('adminAccounts.policy.purgeConfirm', { days: asked })
-            }
-            warning={t('adminAccounts.history.unrecoverable')}
-            prompt={t('adminAccounts.policy.typePrompt')}
-            phrase={asked}
-            confirm={
-              one
-                ? t('adminAccounts.policy.deleteOlderOne')
-                : t('adminAccounts.policy.deleteOlder', { days: asked })
-            }
-            cancel={t('adminAccounts.confirm.keep')}
-            autoFocus
-            onConfirm={() => void purge()}
-            onCancel={() => setConfirming(false)}
-          />
-        </div>
-      )}
+      <DisclosingSlot>
+        {confirming ? (
+          // Deleted records are gone for good: the number of days, typed out
+          // again, enables the red button.
+          <div className={`pt-3 ${FLAT_CONFIRMATION}`}>
+            <TypedConfirmation
+              label={t('adminAccounts.policy.records')}
+              consequence={
+                one
+                  ? t('adminAccounts.policy.purgeConfirmOne')
+                  : t('adminAccounts.policy.purgeConfirm', { days: asked })
+              }
+              warning={t('adminAccounts.history.unrecoverable')}
+              prompt={t('adminAccounts.policy.typePrompt')}
+              phrase={asked}
+              confirm={
+                one
+                  ? t('adminAccounts.policy.deleteOlderOne')
+                  : t('adminAccounts.policy.deleteOlder', { days: asked })
+              }
+              cancel={t('adminAccounts.confirm.keep')}
+              autoFocus
+              onConfirm={() => void purge()}
+              onCancel={() => setConfirming(false)}
+            />
+          </div>
+        ) : null}
+      </DisclosingSlot>
     </Section>
   );
 }

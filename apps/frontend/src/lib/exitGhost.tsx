@@ -27,6 +27,8 @@ const IDENTITY = [
   'data-call-group',
   'data-turn-job',
   'data-run-outcome',
+  // What names a control to a page that gives it focus once a change is drawn.
+  'data-focus',
 ];
 
 /** A copy larger than this is not worth making for a 170ms fade. */

@@ -9,6 +9,7 @@ import { useLocale } from '@/components/providers';
 import type { AgentJob } from '../types';
 import type { ThreadContextApi } from '@/lib/api/agents';
 import { say, type Message } from '@/lib/i18n/translate';
+import { motionAllowed } from '@/lib/motion';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { CommandExecutions } from './commands/CommandExecutions';
 import { ContextEvents } from './ContextEvents';
@@ -64,7 +65,11 @@ export function ContextView({
   // An event picked far below the trend brings the trend into view.
   const showInTrend = (index: number) => {
     setSelected(index);
-    trendRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    const trend = trendRef.current;
+    trend?.scrollIntoView?.({
+      block: 'nearest',
+      behavior: motionAllowed(trend) ? 'smooth' : 'auto',
+    });
   };
   return (
     <div ref={sections} className="mx-auto grid w-full max-w-6xl gap-8 pb-8">

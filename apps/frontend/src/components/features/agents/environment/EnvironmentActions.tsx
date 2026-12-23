@@ -1,6 +1,7 @@
 'use client';
 
 import { FormField } from '@/components/ui/FormField';
+import { MovingRows } from '@/components/ui/MovingRows';
 import { useT } from '@/components/providers';
 import type { EnvironmentAction } from '@/lib/api/environments';
 import type { TranslationKey, TranslationVars } from '@/lib/i18n/translate';
@@ -83,72 +84,71 @@ export function EnvironmentActions({
   return (
     <div className="space-y-3">
       <p className="text-sm text-secondary">{t('environment.actionsHelp')}</p>
-      {actions.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-secondary">
-          {t('environment.noActions')}
-        </p>
-      ) : (
-        <ol className="space-y-2">
-          {actions.map((action, index) => (
-            <li key={action.id} className="space-y-2 rounded-lg border border-border p-3">
-              <div className="flex items-center gap-2">
-                <input
-                  aria-label={t('environment.actionName')}
-                  className="ui-input min-w-0 flex-1"
-                  placeholder={t('environment.actionName')}
-                  value={action.name}
-                  maxLength={MAX_NAME}
-                  onChange={(e) => edit(index, { name: e.target.value })}
-                />
-                <button
-                  type="button"
-                  className="ui-icon-button ui-button-ghost"
-                  aria-label={t('environment.moveUp')}
-                  disabled={index === 0}
-                  onClick={() => move(index, -1)}
-                >
-                  <ArrowIcon up />
-                </button>
-                <button
-                  type="button"
-                  className="ui-icon-button ui-button-ghost"
-                  aria-label={t('environment.moveDown')}
-                  disabled={index === actions.length - 1}
-                  onClick={() => move(index, 1)}
-                >
-                  <ArrowIcon up={false} />
-                </button>
-                <button
-                  type="button"
-                  className="ui-icon-button ui-button-ghost hover:!text-status-error"
-                  aria-label={t('environment.removeAction')}
-                  onClick={() => onChange(actions.filter((a) => a.id !== action.id))}
-                >
-                  <CloseIcon />
-                </button>
-              </div>
-              <textarea
-                aria-label={t('environment.command')}
-                className="ui-input min-h-16 w-full font-mono text-xs"
-                placeholder="npm test"
-                value={action.command}
-                maxLength={MAX_COMMAND}
-                spellCheck={false}
-                onChange={(e) => edit(index, { command: e.target.value })}
+      <MovingRows as="ol" rows={actions.map((action) => action.id)} className="space-y-2">
+        {actions.length === 0 ? (
+          <li className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-secondary">
+            {t('environment.noActions')}
+          </li>
+        ) : null}
+        {actions.map((action, index) => (
+          <li key={action.id} className="space-y-2 rounded-lg border border-border p-3">
+            <div className="flex items-center gap-2">
+              <input
+                aria-label={t('environment.actionName')}
+                className="ui-input min-w-0 flex-1"
+                placeholder={t('environment.actionName')}
+                value={action.name}
+                maxLength={MAX_NAME}
+                onChange={(e) => edit(index, { name: e.target.value })}
               />
-              <FormField layout="inline" label={t('environment.directory')}>
-                <input
-                  className="ui-input min-w-0 flex-1 font-mono text-xs"
-                  value={action.cwd}
-                  maxLength={MAX_DIRECTORY}
-                  spellCheck={false}
-                  onChange={(e) => edit(index, { cwd: e.target.value })}
-                />
-              </FormField>
-            </li>
-          ))}
-        </ol>
-      )}
+              <button
+                type="button"
+                className="ui-icon-button ui-button-ghost"
+                aria-label={t('environment.moveUp')}
+                disabled={index === 0}
+                onClick={() => move(index, -1)}
+              >
+                <ArrowIcon up />
+              </button>
+              <button
+                type="button"
+                className="ui-icon-button ui-button-ghost"
+                aria-label={t('environment.moveDown')}
+                disabled={index === actions.length - 1}
+                onClick={() => move(index, 1)}
+              >
+                <ArrowIcon up={false} />
+              </button>
+              <button
+                type="button"
+                className="ui-icon-button ui-button-ghost hover:!text-status-error"
+                aria-label={t('environment.removeAction')}
+                onClick={() => onChange(actions.filter((a) => a.id !== action.id))}
+              >
+                <CloseIcon />
+              </button>
+            </div>
+            <textarea
+              aria-label={t('environment.command')}
+              className="ui-input min-h-16 w-full font-mono text-xs"
+              placeholder="npm test"
+              value={action.command}
+              maxLength={MAX_COMMAND}
+              spellCheck={false}
+              onChange={(e) => edit(index, { command: e.target.value })}
+            />
+            <FormField layout="inline" label={t('environment.directory')}>
+              <input
+                className="ui-input min-w-0 flex-1 font-mono text-xs"
+                value={action.cwd}
+                maxLength={MAX_DIRECTORY}
+                spellCheck={false}
+                onChange={(e) => edit(index, { cwd: e.target.value })}
+              />
+            </FormField>
+          </li>
+        ))}
+      </MovingRows>
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"

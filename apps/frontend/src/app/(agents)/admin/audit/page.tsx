@@ -18,6 +18,7 @@ import { Callout } from '@/components/ui/Callout';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
 import { useAdminView } from '../adminKept';
 import { AdminNavigation } from '../AdminNavigation';
@@ -304,17 +305,15 @@ function AuditRow({
           <Time value={entry.created_at}>{describeWhen(entry.created_at)}</Time>
         </td>
       </tr>
-      {open && (
-        <tr>
-          <td colSpan={4} className="border-b border-border/60 p-0">
-            {/* Held to the table's box, so a phone reads the details without scrolling the table
-                sideways, and over its edge's fade, which is for the columns. */}
-            <div className="sticky left-0 z-10 max-w-[100cqw]">
-              <AuditRowDetails entry={entry} definitions={definitions} />
-            </div>
-          </td>
-        </tr>
-      )}
+      <TableDetailRow open={open} columns={4} className="border-b border-border/60 p-0">
+        {() => (
+          // Held to the table's box, so a phone reads the details without scrolling the table
+          // sideways, and over its edge's fade, which is for the columns.
+          <div className="sticky left-0 z-10 max-w-[100cqw]">
+            <AuditRowDetails entry={entry} definitions={definitions} />
+          </div>
+        )}
+      </TableDetailRow>
     </tbody>
   );
 }

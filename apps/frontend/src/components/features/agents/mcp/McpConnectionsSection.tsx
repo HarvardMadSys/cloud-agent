@@ -403,7 +403,7 @@ export function McpConnectionsSection({
             }}
           />
         ) : null}
-        <SettingsGroup as="ul">
+        <SettingsGroup as="ul" rows={data ? connections.map((connection) => connection.id) : null}>
           {loading && !data ? (
             <SettingsRow as="li" description={<span role="status">Loading servers…</span>} />
           ) : null}

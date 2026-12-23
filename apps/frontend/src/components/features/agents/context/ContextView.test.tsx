@@ -406,6 +406,29 @@ describe('ContextView', () => {
     expect(onOpenPoint).toHaveBeenLastCalledWith({ jobId: 'j2', turnNo: 2, eventId: 777 });
   });
 
+  it.each([
+    { reduced: false, behavior: 'smooth' },
+    { reduced: true, behavior: 'auto' },
+  ])('brings the trend into view by $behavior scrolling', async ({ reduced, behavior }) => {
+    show();
+    await openDiagnostics();
+    const [row] = within(await vi.waitFor(() => card('Context events'))).getAllByRole('listitem');
+    const scroll = vi.fn();
+    vi.stubGlobal('matchMedia', () => ({ matches: reduced }));
+    Object.assign(HTMLElement.prototype, {
+      animate: () => ({ finished: new Promise(() => {}), cancel: () => {} }),
+      scrollIntoView: scroll,
+    });
+    try {
+      fireEvent.click(within(row!).getByRole('button', { name: 'Show in trend' }));
+    } finally {
+      vi.unstubAllGlobals();
+      Reflect.deleteProperty(HTMLElement.prototype, 'animate');
+      Reflect.deleteProperty(HTMLElement.prototype, 'scrollIntoView');
+    }
+    expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior });
+  });
+
   it('links a compaction to its turn column when its request is not the turn’s last', async () => {
     const data = view();
     // 130 turns of two requests each: request 5 is turn 3's first, and the

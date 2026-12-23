@@ -1,10 +1,17 @@
 'use client';
 
-import { useRef, type HTMLAttributes, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useRef,
+  type HTMLAttributes,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { AroundChange } from '@/lib/aroundChange';
 import { inInertCopy } from '@/lib/exitGhost';
 import { playFadeIn } from '@/lib/fade';
-import { afterLayout, arriveInOrder, glideAround, drawn } from '@/lib/glide';
+import { afterLayout, arriveInOrder, glideAround, GlideOnChange, drawn } from '@/lib/glide';
 import { fadeAllowed, motionAllowed } from '@/lib/motion';
 
 /**
@@ -50,13 +57,17 @@ export function glideHolder(holder: HTMLElement) {
   // Answers after `glideAround`, which asked first.
   afterLayout(holder, () => {
     const open = openBodies(holder);
-    // Read by `.ui-rows`, whose rows start below its edge as a section closes.
-    holder.setAttribute(HOLDER, closing.length > open.length ? 'closing' : '');
     arrive(open.filter((body) => !closing.includes(body)));
   });
 }
 
 type Tag = 'div' | 'li' | 'section' | 'details';
+
+/** What holds the open section, for `DisclosedChange` in it. */
+const Holding = createContext<RefObject<HTMLElement | null>>({ current: null });
+
+/** Whether the section is open; which ones are, for a holder that has several. */
+type Open = boolean | string;
 
 /**
  * The section moves whatever opened or closed it: a press, a saved form, an
@@ -68,7 +79,7 @@ export function Disclosing({
   open,
   children,
   ...rest
-}: { as?: Tag; open?: boolean; children?: ReactNode } & HTMLAttributes<HTMLElement>) {
+}: { as?: Tag; open?: Open; children?: ReactNode } & HTMLAttributes<HTMLElement>) {
   const holder = useRef<HTMLElement>(null);
   const note = () => {
     if (holder.current) glideHolder(holder.current);
@@ -77,11 +88,24 @@ export function Disclosing({
   // The tags take the same props; the type of `ref` alone tells them apart.
   const Holder = as as 'section';
   return (
-    <Holder ref={holder} {...rest} {...{ [HOLDER]: '' }} {...(as === 'details' ? { open } : {})}>
+    <Holder
+      ref={holder}
+      {...rest}
+      {...{ [HOLDER]: '' }}
+      {...(as === 'details' ? { open: Boolean(open) } : {})}
+    >
       <AroundChange on={open ?? false} before={note} />
-      {children}
+      <Holding.Provider value={holder}>{children}</Holding.Provider>
     </Holder>
   );
+}
+
+/**
+ * Put in a section that reads what it shows once it is open: when `on` changes, what stands under
+ * the section's row slides to its new place.
+ */
+export function DisclosedChange({ on }: { on: string | number }) {
+  return <GlideOnChange on={on} target={useContext(Holding)} />;
 }
 
 /**

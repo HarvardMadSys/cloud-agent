@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'rea
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
+import { MovingRows } from '@/components/ui/MovingRows';
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import {
@@ -407,42 +409,46 @@ function ConnectionList({
       onAdded={added}
     />
   );
-  const rows = (items: ComputeConnection[], labelledBy: string, empty: string) =>
-    items.length ? (
-      <ul
-        aria-labelledby={labelledBy}
-        className="divide-y divide-border/60 border-t border-border/60"
-      >
-        {items.map((connection) => (
-          <ConnectionRow
-            key={connection.id}
-            catalog={catalog}
-            connection={connection}
-            users={users.get(connection.id)}
-            confirming={confirming === connection.id}
-            editing={editing === connection.id}
-            busy={busy}
-            error={confirming === connection.id ? error : null}
-            refusal={notice?.refused === connection.id ? notice.text : null}
-            onToggle={() => toggle(confirming === connection.id ? null : connection.id)}
-            onConfirm={() => void remove(connection)}
-            onCancel={() => toggle(null)}
-            onCheck={() => void check(connection)}
-            onEdit={(open) => {
-              setEditing(open ? connection.id : null);
-              setNotice(null);
-            }}
-            onSaved={(changed) => {
-              setEditing(null);
-              replace(changed);
-              void check(changed, true);
-            }}
-          />
-        ))}
-      </ul>
-    ) : (
-      <EmptyState>{empty}</EmptyState>
-    );
+  const rows = (items: ComputeConnection[], labelledBy: string, empty: string) => (
+    <MovingRows
+      as="ul"
+      rows={items.map((connection) => connection.id)}
+      aria-labelledby={labelledBy}
+      className={items.length ? 'divide-y divide-border/60 border-t border-border/60' : ''}
+    >
+      {items.length === 0 ? (
+        <li>
+          <EmptyState>{empty}</EmptyState>
+        </li>
+      ) : null}
+      {items.map((connection) => (
+        <ConnectionRow
+          key={connection.id}
+          catalog={catalog}
+          connection={connection}
+          users={users.get(connection.id)}
+          confirming={confirming === connection.id}
+          editing={editing === connection.id}
+          busy={busy}
+          error={confirming === connection.id ? error : null}
+          refusal={notice?.refused === connection.id ? notice.text : null}
+          onToggle={() => toggle(confirming === connection.id ? null : connection.id)}
+          onConfirm={() => void remove(connection)}
+          onCancel={() => toggle(null)}
+          onCheck={() => void check(connection)}
+          onEdit={(open) => {
+            setEditing(open ? connection.id : null);
+            setNotice(null);
+          }}
+          onSaved={(changed) => {
+            setEditing(null);
+            replace(changed);
+            void check(changed, true);
+          }}
+        />
+      ))}
+    </MovingRows>
+  );
 
   return (
     <div ref={list} className="space-y-6">
@@ -461,7 +467,9 @@ function ConnectionList({
             Add account
           </button>
         )}
-        {adding !== null && adding !== GENERATE && adding !== ssh?.id && addForm(adding)}
+        <DisclosingSlot>
+          {adding !== null && adding !== GENERATE && adding !== ssh?.id ? addForm(adding) : null}
+        </DisclosingSlot>
         {rows(accounts, ACCOUNTS_HEADING, 'No cloud accounts are saved.')}
       </div>
       <div className="space-y-3">
@@ -478,8 +486,13 @@ function ConnectionList({
             </button>
           </div>
         )}
-        {adding === GENERATE && <GenerateKeyForm onCancel={() => onAdding(null)} onAdded={added} />}
-        {ssh && adding === ssh.id && addForm(ssh.id)}
+        <DisclosingSlot>
+          {adding === GENERATE ? (
+            <GenerateKeyForm onCancel={() => onAdding(null)} onAdded={added} />
+          ) : ssh && adding === ssh.id ? (
+            addForm(ssh.id)
+          ) : null}
+        </DisclosingSlot>
         {rows(keys, KEYS_HEADING, 'No SSH keys are saved.')}
       </div>
       {notice && !notice.refused && (
@@ -678,7 +691,7 @@ function ConnectionRow({
   const working = busy === connection.id;
   const usable = catalog.secret_store_configured;
   return (
-    <li className="space-y-2 py-3.5">
+    <Disclosing as="li" open={`${confirming} ${editing}`} className="space-y-2 py-3.5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs leading-5 text-secondary">
@@ -747,33 +760,37 @@ function ConnectionRow({
         </ErrorText>
       )}
       {editing && (
-        <ComputeConnectionForm
-          catalog={catalog}
-          connection={connection}
-          onSaved={onSaved}
-          onCancel={() => onEdit(false)}
-        />
+        <div data-disclosure-body="">
+          <ComputeConnectionForm
+            catalog={catalog}
+            connection={connection}
+            onSaved={onSaved}
+            onCancel={() => onEdit(false)}
+          />
+        </div>
       )}
       {confirming && (
-        <ConfirmInline
-          className="border-t border-border/60 pt-3"
-          title={
-            <>
-              Remove <strong>{connection.name}</strong>?
-            </>
-          }
-          confirmLabel={working ? 'Removing…' : `Delete ${connection.name}`}
-          cancelLabel="Cancel"
-          busy={working}
-          onConfirm={onConfirm}
-          onCancel={onCancel}
-        >
-          <p>Its saved credential is deleted. This cannot be undone.</p>
-          <Notice error className="my-3">
-            {error}
-          </Notice>
-        </ConfirmInline>
+        <div data-disclosure-body="">
+          <ConfirmInline
+            className="border-t border-border/60 pt-3"
+            title={
+              <>
+                Remove <strong>{connection.name}</strong>?
+              </>
+            }
+            confirmLabel={working ? 'Removing…' : `Delete ${connection.name}`}
+            cancelLabel="Cancel"
+            busy={working}
+            onConfirm={onConfirm}
+            onCancel={onCancel}
+          >
+            <p>Its saved credential is deleted. This cannot be undone.</p>
+            <Notice error className="my-3">
+              {error}
+            </Notice>
+          </ConfirmInline>
+        </div>
       )}
-    </li>
+    </Disclosing>
   );
 }

@@ -58,6 +58,7 @@ import { useLiveClock } from '@/lib/liveClock';
 import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
 import CapacityPanel from './CapacityPanel';
 import ComputeResources from './ComputeResources';
@@ -614,53 +615,51 @@ function HostsView() {
                         }
                         onRemove={() => handleRemoveClick(host)}
                       />
-                      {open && openServer && openFacts && (
-                        // The band is the detail surface, and the panel draws
-                        // on it directly.
-                        // It fades in: a band opens only on a press here. The
-                        // cell takes the fade, not the row, and nothing moves:
-                        // a transform on a table row is unreliable.
-                        <tr>
-                          <td colSpan={8} className="ui-enter pb-6 pt-4">
-                            <CapacityPanel
-                              id={panelId}
-                              name={name}
-                              source={openSource?.host ?? null}
-                              sources={openSources}
-                              onSourceChange={selectSource}
-                              sandboxes={openFacts.sandboxes}
-                              stale={openFacts.stale}
-                              range={range}
-                              onRangeChange={setRange}
-                              history={
-                                sameTarget(history?.key ?? null, historyTarget)
-                                  ? (history?.data ?? null)
-                                  : null
-                              }
-                              loading={historyLoading}
-                              error={historyError}
-                              onRetry={() => void loadHistory()}
-                              restarted={
-                                panelEpoch !== null &&
-                                openSource?.capacity_epoch != null &&
-                                openSource.capacity_epoch !== panelEpoch
-                              }
-                            />
-                            {settingDefinitions.length > 0 && (
-                              <ServerSettingsPanel
+                      {/* The band is the detail surface, and the panel draws on it directly. */}
+                      <TableDetailRow open={open} columns={8} className="pb-6 pt-4">
+                        {() =>
+                          openFacts && (
+                            <>
+                              <CapacityPanel
+                                id={panelId}
                                 name={name}
-                                host={host}
-                                definitions={settingDefinitions}
-                                globalValues={hostSettings}
-                                busy={busy}
-                                onChange={(key, value) =>
-                                  handleServerSetting(host.host, key, value)
+                                source={openSource?.host ?? null}
+                                sources={openSources}
+                                onSourceChange={selectSource}
+                                sandboxes={openFacts.sandboxes}
+                                stale={openFacts.stale}
+                                range={range}
+                                onRangeChange={setRange}
+                                history={
+                                  sameTarget(history?.key ?? null, historyTarget)
+                                    ? (history?.data ?? null)
+                                    : null
+                                }
+                                loading={historyLoading}
+                                error={historyError}
+                                onRetry={() => void loadHistory()}
+                                restarted={
+                                  panelEpoch !== null &&
+                                  openSource?.capacity_epoch != null &&
+                                  openSource.capacity_epoch !== panelEpoch
                                 }
                               />
-                            )}
-                          </td>
-                        </tr>
-                      )}
+                              {settingDefinitions.length > 0 && (
+                                <ServerSettingsPanel
+                                  name={name}
+                                  host={host}
+                                  definitions={settingDefinitions}
+                                  globalValues={hostSettings}
+                                  busy={busy}
+                                  onChange={(key, value) =>
+                                    handleServerSetting(host.host, key, value)
+                                  }
+                                />
+                              )}
+                            </>
+                          )
+                        }
+                      </TableDetailRow>
                     </Fragment>
                   );
                 })}

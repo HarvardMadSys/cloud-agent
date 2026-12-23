@@ -229,7 +229,7 @@ export function ModelRows({
 }) {
   if (!statuses.length) return null;
   return (
-    <SettingsGroup as="ul">
+    <SettingsGroup as="ul" rows={statuses.map((status) => status.model)}>
       {statuses.map((status) => (
         <ModelRow
           key={status.model}

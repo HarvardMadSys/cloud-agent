@@ -10,7 +10,7 @@ export const UI_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
 /**
  * The springs, for a transform. `snappy` answers a press and overshoots slightly; `smooth` is a
- * surface arriving; `gentle` is an agent's state and what a live run adds.
+ * surface arriving and what it displaces; `gentle` is an agent's state.
  */
 export const UI_DURATION_SNAPPY_MS = 260;
 export const UI_DURATION_SMOOTH_MS = 360;

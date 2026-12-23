@@ -245,6 +245,15 @@ describe('FileActivity', () => {
     expect(onOpenTurn).toHaveBeenCalledWith('job-2', 2);
   });
 
+  it('says that a file has no recorded operations when the read finds none', async () => {
+    mockedOperations.mockResolvedValue(null);
+    renderSection();
+    fireEvent.click(await screen.findByLabelText('Show operations on app.ts'));
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(await screen.findByText('No recorded operation for this file.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+  });
+
   it('discloses a capped scan instead of calling it the whole history', async () => {
     mockedActivity.mockResolvedValue(
       view({
