@@ -32,7 +32,7 @@ async def ensure_mcp_bindings(conn: Any, *, thread_id: str) -> None:
     A missing row is a default, a disabled one a durable opt-out.
     """
     owner = await conn.fetchval(
-        "SELECT user_id FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id
+        "SELECT user_id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id
     )
     if owner is None:
         return

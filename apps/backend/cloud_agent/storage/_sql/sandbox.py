@@ -240,8 +240,16 @@ FENCE_START_SQL = (
 )
 
 
-async def fence_sandbox_start(conn: Any, sandbox_id: str) -> tuple[str, int | None] | None:
+async def fence_sandbox_start(
+    conn: Any, sandbox_id: str, *, host: str, generation: int
+) -> tuple[str, int | None] | None:
     """Fence one group against starts; return its state and the new fence.
+
+    ``host`` and ``generation`` are the caller's: where it is about to send the
+    request, and the generation it told that host. Compared under the group's
+    lock, they fence only the container that request can start. A group that
+    another host has taken since is not fenced, as its restore point and its run
+    are the new host's: it reads ``moved``, or its state while it is restored.
 
     The request that follows must carry the returned ``start_seq``: the manager
     labels the checkpoint of the run's stop with it, and only a receipt naming
@@ -250,13 +258,17 @@ async def fence_sandbox_start(conn: Any, sandbox_id: str) -> tuple[str, int | No
     handed it on (:func:`refuse_start_on_revoked_host`).
     """
     group = await conn.fetchrow(
-        "SELECT id, state, host FROM agent_sandboxes WHERE id = $1 FOR UPDATE", sandbox_id
+        "SELECT id, state, host, generation FROM agent_sandboxes WHERE id = $1 FOR UPDATE",
+        sandbox_id,
     )
     if group is None:
         return None
     refused = await refuse_start_on_revoked_host(conn, group)
     if refused is not None:
         return refused, None
+    if (group["host"], group["generation"]) != (host, generation):
+        held = group["state"] in (GroupState.COLD, GroupState.RESTORING)
+        return (str(group["state"]) if held else "moved"), None
     row = await conn.fetchrow(
         f"""
         UPDATE agent_sandboxes

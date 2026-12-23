@@ -197,7 +197,9 @@ async def test_a_late_checkpoint_of_an_earlier_run_does_not_stop_the_next_one(
     """A file request starts the container again; a beat from before it arrives after."""
     job, group = await _idle_group(job_pool, job_store)
     earlier = restores.receipt(group, job)
-    await job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"])
+    await job_store.sandbox.fence_workspace_start(
+        thread_id=job["thread_id"], host="runner-a", generation=1
+    )
 
     # Before the host has reported the new run, and after.
     for _ in range(2):

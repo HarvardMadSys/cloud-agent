@@ -133,7 +133,9 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
     ) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
             # Serialize replacements even when the old selection is empty.
-            await conn.fetchval("SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id)
+            await conn.fetchval(
+                "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id
+            )
             previous = {
                 int(row["connection_id"]): mcp_binding_row(row)
                 for row in await conn.fetch(

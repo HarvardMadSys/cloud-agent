@@ -12,7 +12,10 @@ from cloud_agent.api._environment_route_policy import EnvironmentSensitiveRoute
 from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
-from cloud_agent.api._workspace_access import fence_workspace_start
+from cloud_agent.api._workspace_access import (
+    _fenced_sandbox_manager,
+    _registered_sandbox_manager,
+)
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_owner_directory,
@@ -823,6 +826,7 @@ async def _action_context(
     bound = None
     if require_ready:
         bound = await store.environments.get_environment_binding(user["user_id"], run["binding_id"])
+        broker = await _fenced_sandbox_manager(store, job, broker)
         await broker.prepare_environment(str(job["thread_id"]), bound)
     return job, broker, bound
 
@@ -858,6 +862,7 @@ async def start_action(
         job_id=job_id, user=user, store=store, app_credentials=credentials, require_ready=True
     )
     bound = await store.environments.get_environment_binding(user["user_id"], run["binding_id"])
+    broker = await _fenced_sandbox_manager(store, job, broker)
     async with terminal_open_fence(
         store, str(user["user_id"]), broker, str(job["thread_id"])
     ) as opened:
@@ -987,26 +992,20 @@ async def retry_preparation(
 ) -> dict[str, Any]:
     """Retry failed preparation using the same workspace binding."""
     from cloud_agent.api._owner_auth import _owned_job
-    from cloud_agent.sandbox_manager.sandbox_manager_routing import (
-        hydrate_shared_sandbox_manager,
-        sandbox_manager_for_job,
-    )
 
     store = require_store(store)
     job = await _owned_job(store.conversation_queries, job_id, user)
     await _job_entitled(store, user["user_id"], job, credentials)
     if not job.get("environment_binding_id"):
         raise HTTPException(409, "Workspace has no environment binding")
-    # Preparation can start the stopped container, so it is fenced first.
-    start_seq = await fence_workspace_start(store, job)
-    broker = await sandbox_manager_for_job(store.host_pool, job_id)
+    broker = await _registered_sandbox_manager(store, job)
     if broker is None:
         raise HTTPException(503, "Workspace host is unavailable")
-    await hydrate_shared_sandbox_manager(job, broker, start_seq=start_seq)
-    broker = broker.with_start_seq(start_seq)
     bound = await store.environments.get_environment_binding(
         user["user_id"], job["environment_binding_id"]
     )
+    # Preparation can start the stopped container.
+    broker = await _fenced_sandbox_manager(store, job, broker)
     receipt = await broker.prepare_environment(str(job["thread_id"]), bound)
     await store.environments.record_environment_preparation(
         user["user_id"], str(job["thread_id"]), receipt

@@ -37,6 +37,8 @@ from cloud_agent.api._owner_auth import (
 )
 from cloud_agent.api._workspace_access import (
     _TERMINAL_ID_PATTERN,
+    _fenced_sandbox_manager,
+    _registered_sandbox_manager,
     _require_workspace_sandbox,
     _require_workspace_started,
     _sandbox_manager_for_job,
@@ -94,7 +96,6 @@ if TYPE_CHECKING:
     from cloud_agent.measurement.operation_measurement import Selection
     from cloud_agent.ports import (
         ConversationQueries,
-        HostPoolRepository,
         OperationMeasurements,
         SandboxRepository,
         SourceControlRepository as SourceControlPort,
@@ -116,7 +117,6 @@ class _WorkspaceStorage(Protocol):
     """The six capabilities the workspace surface reaches for."""
 
     conversation_queries: ConversationQueries
-    host_pool: HostPoolRepository
     operation_measurements: OperationMeasurements
     sandbox: SandboxRepository
     source_control: SourceControlPort
@@ -188,6 +188,9 @@ async def _terminal_owner_workspace(
     installations per keystroke. Delete skips it so a revoked owner can always clean up. On a
     team's environment the shell holds the team's values, so every operation but the kill also
     rechecks the membership that bound them (``recheck_team_access``).
+
+    Counts no start: only opening a terminal can start the container, and it takes its fence
+    (:func:`_fenced_sandbox_manager`) right before it asks.
     """
     job_store = require_store(store)
     job = await _owned_job(job_store.conversation_queries, job_id, user)
@@ -214,7 +217,7 @@ async def _terminal_owner_workspace(
             store=job_store,
             app_credentials=app_credentials,
         )
-    sandbox_manager = await _sandbox_manager_for_job(job_store, job)
+    sandbox_manager = await _registered_sandbox_manager(job_store, job)
     if sandbox_manager is None:
         raise typed_error(
             409, "workspace_unavailable", "This deployment has no live sandbox manager."
@@ -643,6 +646,7 @@ async def _create_terminal(
     )
     if environment is not None and not environment.required:
         environment = None
+    sandbox_manager = await _fenced_sandbox_manager(require_store(store), job, sandbox_manager)
     scope = root_scope(job, TERMINAL_OPEN)
     with measured_operation(scope, continuing=continuation(request.headers)) as measure:
         try:

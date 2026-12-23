@@ -9,6 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import TypeAdapter
+from tests.support.agent_jobs import reserve_shared_chat
+from tests.support.db import settle_task, waiting_on
 from tests.support.environment_snapshots import claim, host as register_host
 from tests.support.environments import job as _job, save as _save
 from tests.support.follow_ups import append_follow_up
@@ -813,8 +815,6 @@ async def test_start_skip_only_consumes_requesting_chat_next_turn(job_store, job
 async def test_worker_preparation_summary_rejects_expired_or_replaced_attempt(
     job_store, job_pool, monkeypatch
 ):
-    from tests.support.agent_jobs import reserve_shared_chat as _reserve_shared_chat
-
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
     env = await _save(
         job_store,
@@ -822,7 +822,7 @@ async def test_worker_preparation_summary_rejects_expired_or_replaced_attempt(
         repo="example-org/example-repo",
         variables=[{"name": "TOKEN", "value": "private-example"}],
     )
-    job, claim, _sandbox = await _reserve_shared_chat(
+    job, claim, _sandbox = await reserve_shared_chat(
         job_store,
         environment_selection={"environment_id": env["id"], "environment_id_provided": True},
     )
@@ -853,6 +853,45 @@ async def test_worker_preparation_summary_rejects_expired_or_replaced_attempt(
     )
     async with job_pool.acquire() as conn:
         assert await conn.fetchval("SELECT boot_id FROM agent_environment_preparation") == "boot"
+
+
+async def test_a_preparation_summary_takes_its_attempt_before_its_turn(
+    job_store, job_pool, monkeypatch
+):
+    """A summary waiting for its attempt does not hold the turn, which its attempt's writer needs."""
+    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
+    env = await _save(job_store, owner="user-1", repo="example-org/example-repo")
+    job, claim, _sandbox = await reserve_shared_chat(
+        job_store,
+        environment_selection={"environment_id": env["id"], "environment_id_provided": True},
+    )
+    summary = None
+    async with job_pool.acquire() as writer:
+        try:
+            async with writer.transaction():
+                await writer.execute(
+                    "SELECT id FROM agent_attempts WHERE id = $1 FOR UPDATE", claim["attempt_id"]
+                )
+                summary = asyncio.create_task(
+                    job_store.environments.record_worker_environment_preparation(
+                        job["id"],
+                        claim["attempt_id"],
+                        claim["lease_generation"],
+                        {
+                            "binding_id": job["environment_binding_id"],
+                            "container_id": "exact-container",
+                            "boot_id": "boot",
+                            "steps": [],
+                        },
+                    )
+                )
+                await waiting_on(job_pool, await writer.fetchval("SELECT pg_backend_pid()"))
+                await writer.execute(
+                    "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE NOWAIT", job["id"]
+                )
+            assert await asyncio.wait_for(summary, timeout=10)
+        finally:
+            await settle_task(summary)
 
 
 async def test_environment_binding_indexes_cover_reverse_reference_cleanup(job_pool):

@@ -16,7 +16,7 @@ from cloud_agent.api._job_views import (
 from cloud_agent.api._owner_auth import _owned_job, _require_owned_job, require_agent_owner
 from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api._project_filter import TemporaryFilter, require_single_project_filter
-from cloud_agent.api._workspace_access import _sandbox_manager_for_job, _workspace_id
+from cloud_agent.api._workspace_access import _registered_sandbox_manager, _workspace_id
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_owner_directory,
@@ -312,7 +312,7 @@ async def _resume_terminals_after_cancel(job_store: _JobsStorage, job: JobRow) -
             resumed = await resume_settled_terminal(
                 _workspace_id(job),
                 job_id=job_id,
-                sandbox_manager=await _sandbox_manager_for_job(job_store, job),
+                sandbox_manager=await _registered_sandbox_manager(job_store, job),
             )
         if resumed:
             await job_store.sandbox.mark_terminal_resume_complete(job_id=job_id)

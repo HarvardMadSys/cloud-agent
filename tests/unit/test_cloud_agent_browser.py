@@ -895,6 +895,42 @@ async def _refused(url):
     return time.monotonic() - began, str(refused.value)
 
 
+async def _all_refused(url, clients):
+    """The reasons the service gave ``clients`` clients that asked at once."""
+    # Unanswered, a client on 3.11 waits until this timeout. A start may use up READY_TIMEOUT_S.
+    timeout = 2 * browser.READY_TIMEOUT_S
+    refusals = (asyncio.wait_for(_refused(url), timeout) for _ in range(clients))
+    return [reason for _waited, reason in await asyncio.gather(*refusals)]
+
+
+def _once_waiting(monkeypatch, clients):
+    """An event set when ``clients`` clients wait on the start under way.
+
+    For a start to fail only then. One that fails after a fixed time can be over before the last
+    of them asks, when this process pauses (a garbage collection late in a test run takes over a
+    second), and that client gets a start of its own.
+    """
+    all_wait = asyncio.Event()
+    ensure_browser = browser.Daemon._ensure_browser
+    asked = []
+
+    async def counted(self):
+        asked.append(self)
+        if len(asked) == clients:
+            all_wait.set()
+        return await ensure_browser(self)
+
+    monkeypatch.setattr(browser.Daemon, "_ensure_browser", counted)
+    return all_wait
+
+
+def _spend(seconds):
+    """Let ``seconds`` pass at once by the running loop's clock, which times a start."""
+    loop = asyncio.get_running_loop()
+    now = loop.time
+    loop.time = lambda: now() + seconds
+
+
 @pytest.mark.parametrize(
     "aborts", [False, True], ids=["slow-sandboxed-is-not-restarted", "fallback-gets-what-is-left"]
 )
@@ -965,27 +1001,21 @@ def test_a_start_that_raises_still_answers_every_client_waiting_on_it(
 ):
     """Only a BrowserError answered them: anything else dropped them, or on 3.11 kept them."""
     start_chromium = browser.Daemon._start_chromium
+    all_wait = _once_waiting(monkeypatch, 3)
     failures = [error]
 
     async def failing_once(self, loop):
         if failures:
-            await asyncio.sleep(0.3)  # the clients below join this start meanwhile
+            await all_wait.wait()
             raise failures.pop()
         return await start_chromium(self, loop)
 
     monkeypatch.setattr(browser.Daemon, "_start_chromium", failing_once)
 
-    async def after(delay, url):
-        await asyncio.sleep(delay)
-        # Unanswered, a client on 3.11 waited here until its own timeout.
-        return await asyncio.wait_for(_refused(url), 5)
-
     async def scenario():
         async with _running(fake_paths) as (_daemon, url):
-            refusals = await asyncio.gather(*(after(delay, url) for delay in (0, 0.1, 0.2)))
-            for waited, reason in refusals:
+            for reason in await _all_refused(url, 3):
                 assert f"cannot start Chromium: {type(error).__name__}: {error}" in reason
-                assert waited < 0.3 + LATE_S
             assert browser.status(fake_paths)["last_error"].startswith("cannot start Chromium")
             # That start is over, and the next one works.
             client = await browser.CdpClient.connect(url)
@@ -1119,68 +1149,57 @@ def test_a_full_disk_does_not_stop_a_chromium_that_answered(
 
 
 @pytest.mark.parametrize("failure", ["raises", "never-answers", "exits-with-no-time-left"])
-def test_a_full_disk_does_not_keep_a_failed_start_from_saying_why(
-    fake_paths, monkeypatch, tmp_path, failure
-):
+def test_a_full_disk_does_not_keep_a_failed_start_from_saying_why(fake_paths, monkeypatch, failure):
     """With the log full, a start that failed raised again saying so, and its clients heard nothing."""
-    ready_s = browser.READY_TIMEOUT_S
     sandboxed = failure == "exits-with-no-time-left"
-    launches = tmp_path / "launches"
     if failure == "raises":
-        start_chromium = browser.Daemon._start_chromium
-        failures = [OSError(errno.EMFILE, os.strerror(errno.EMFILE))]
-
-        async def failing_once(self, loop):
-            if failures:
-                await asyncio.sleep(0.3)  # the clients below join this start meanwhile
-                raise failures.pop()
-            return await start_chromium(self, loop)
-
-        monkeypatch.setattr(browser.Daemon, "_start_chromium", failing_once)
         expected = f"cannot start Chromium: OSError: [Errno {errno.EMFILE}]"
-        bound = 0.3
     elif failure == "never-answers":
-        monkeypatch.setattr(browser, "READY_TIMEOUT_S", 1.0)
-        monkeypatch.setenv("FAKE_LAUNCHES", str(launches))
         monkeypatch.setenv("FAKE_SILENT", "1")
-        expected = "Chromium did not answer within 1 s"
-        bound = browser.READY_TIMEOUT_S
+        expected = f"Chromium did not answer within {browser.READY_TIMEOUT_S:g} s"
     else:
-        # As in test_a_sandbox_fallback_with_no_time_left_waits_for_the_next_start.
-        monkeypatch.setattr(browser, "READY_TIMEOUT_S", 1.5)
-        monkeypatch.setattr(browser, "STOP_TIMEOUT_S", 1.2)
         monkeypatch.setenv("FAKE_NEEDS_NO_SANDBOX", "1")
-        monkeypatch.setenv("FAKE_START_S", "0.5")
-        monkeypatch.setenv("FAKE_STUBBORN", "1")
         expected = "Chromium exited before it answered"
-        bound = browser.READY_TIMEOUT_S + browser.STOP_TIMEOUT_S
+    all_wait = _once_waiting(monkeypatch, 3)
+    start_chromium = browser.Daemon._start_chromium
+    stop_chromium = browser.Daemon._stop_chromium
+    starts = []
 
-    async def after(delay, url):
-        await asyncio.sleep(delay)
-        # Unanswered, a client on 3.11 waited here until its own timeout.
-        return await asyncio.wait_for(_refused(url), 10)
+    async def fails_once_all_wait(self, loop):
+        starts.append(self.sandboxed)
+        if len(starts) > 1:
+            return await start_chromium(self, loop)
+        reader = None if failure == "raises" else await start_chromium(self, loop)
+        await all_wait.wait()
+        if reader is None:
+            raise OSError(errno.EMFILE, os.strerror(errno.EMFILE))
+        if failure == "never-answers":
+            _spend(browser.READY_TIMEOUT_S)
+        return reader
+
+    def stops_too_late_to_fall_back(self):
+        if len(starts) == 1 and sandboxed and self.chromium is not None:
+            _spend(browser.READY_TIMEOUT_S)
+        stop_chromium(self)
+
+    monkeypatch.setattr(browser.Daemon, "_start_chromium", fails_once_all_wait)
+    monkeypatch.setattr(browser.Daemon, "_stop_chromium", stops_too_late_to_fall_back)
 
     async def scenario():
         async with _running(fake_paths, sandboxed=sandboxed) as (daemon, url):
             with _disk_full(fake_paths.state, log_full=True):
-                refusals = await asyncio.gather(*(after(delay, url) for delay in (0, 0.1, 0.2)))
-            for waited, reason in refusals:
+                refusals = await _all_refused(url, 3)
+            for reason in refusals:
                 assert expected in reason
-                assert waited < bound + LATE_S
             assert expected in daemon.last_error
-            if failure == "never-answers":
-                # Queued behind that start, they took its outcome: none started Chromium again.
-                assert len(launches.read_text().splitlines()) == 1
-            # Room again, and the next start works.
-            monkeypatch.setattr(browser, "READY_TIMEOUT_S", ready_s)
-            for name in ("FAKE_SILENT", "FAKE_START_S", "FAKE_STUBBORN"):
-                monkeypatch.delenv(name, raising=False)
+            # They took that start's outcome: none started Chromium again.
+            assert starts == [sandboxed]
+            # Room again, and the next start works, without the sandbox.
+            monkeypatch.delenv("FAKE_SILENT", raising=False)
             client = await browser.CdpClient.connect(url)
             assert (await client.call("Browser.getVersion"))["product"] == "FakeChrome/1"
             await client.socket.close()
-            if failure == "never-answers":
-                # A client that asks once that start is over gets a start of its own.
-                assert len(launches.read_text().splitlines()) == 2
+            assert starts == [sandboxed, False]
 
     asyncio.run(scenario())
 

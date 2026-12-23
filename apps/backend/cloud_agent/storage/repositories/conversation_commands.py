@@ -534,7 +534,7 @@ class PostgresConversationCommands(ConversationCommands):
             # A replayed wakeup finds the round it already produced.
             return None
         parent = await conn.fetchrow(
-            f"{JOB_SELECT} WHERE j.thread_id = $1 ORDER BY j.turn_no DESC LIMIT 1 FOR UPDATE OF j",
+            f"{JOB_SELECT} WHERE j.thread_id = $1 ORDER BY j.turn_no DESC LIMIT 1 FOR NO KEY UPDATE OF j",
             thread_id,
         )
         job_id = new_job_id()
@@ -636,7 +636,7 @@ async def insert_follow_up(
         return None
     thread = await conn.fetchrow(
         "SELECT id, title, title_source, pinned_at, archived_at, goal_id FROM agent_threads "
-        "WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR UPDATE",
+        "WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR NO KEY UPDATE",
         requested["thread_id"],
         user_id,
     )
@@ -660,7 +660,7 @@ async def insert_follow_up(
         if waiting:
             raise TurnAlreadyWaiting
     parent = await conn.fetchrow(
-        f"{JOB_SELECT} WHERE j.thread_id = $1 ORDER BY j.turn_no DESC LIMIT 1 FOR UPDATE OF j",
+        f"{JOB_SELECT} WHERE j.thread_id = $1 ORDER BY j.turn_no DESC LIMIT 1 FOR NO KEY UPDATE OF j",
         thread_id,
     )
     # The route's own check is advisory: an activation can become indeterminate while its
