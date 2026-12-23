@@ -20,6 +20,7 @@ share a pace (``_Pace``).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import json
 import secrets
@@ -70,7 +71,7 @@ from cloud_agent_shared.model_connections import (
 from cloud_agent_shared.ssh_access import SshAccessError, require_public_ipv4
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 
 logger = get_logger(__name__)
 
@@ -83,6 +84,9 @@ VERIFY_CONCURRENCY = 4
 MOST_MODELS_AT_ONCE = 8
 #: Models one save verifies side by side once the provider has rate limited it.
 _FEWEST_MODELS_AT_ONCE = 2
+#: Checks repeated because the save asked too much at once must end this long after it began,
+#: well inside the save's own ``SAVE_TIMEOUT_S``.
+_REPEAT_BY_S = 180.0
 _CONNECT_TIMEOUT_S = 10.0
 _READ_TIMEOUT_S = 60.0
 _CHECK_TIMEOUT_S = 150.0
@@ -310,11 +314,14 @@ class _Pace:
     the rest of the save, so the others do not each run into it.
     """
 
-    def __init__(self) -> None:
-        self.models_at_once = VERIFY_CONCURRENCY
+    def __init__(self, *, careful: bool = False) -> None:
+        """``careful`` starts as a save the provider has already rate limited."""
+        self.models_at_once = _FEWEST_MODELS_AT_ONCE if careful else VERIFY_CONCURRENCY
         self._running = 0
         self._accepted = 0
-        self._limited = False
+        self._limited = careful
+        #: Whether the save went past ``VERIFY_CONCURRENCY``.
+        self.widened = False
         self._turn = asyncio.Condition()
         #: When the save may send again, on ``_now``'s clock; past is now.
         self._hold_until = 0.0
@@ -348,6 +355,7 @@ class _Pace:
             # Waiting for the lock may have let a rate limit in.
             if not self._limited:
                 self.models_at_once = MOST_MODELS_AT_ONCE
+                self.widened = True
                 self._turn.notify_all()
 
     def rate_limited(self, wait: float | None) -> bool:
@@ -750,8 +758,9 @@ async def verify_model(
     api_key: str,
     model: str,
     pace: _Pace | None = None,
+    protocols: Sequence[str] = PROTOCOLS,
 ) -> dict[str, Any]:
-    """Which native APIs ``model`` streams a tool round trip on, as stored per model."""
+    """Which of ``protocols`` ``model`` streams a tool round trip on, as stored per model."""
     pace = pace or _Pace()
     results = await asyncio.gather(
         *(
@@ -762,7 +771,7 @@ async def verify_model(
                 model=model,
                 pace=pace,
             )
-            for protocol in PROTOCOLS
+            for protocol in protocols
         )
     )
     return {
@@ -784,7 +793,13 @@ async def verify_models(
     api_key: str,
     models: list[str],
 ) -> dict[str, dict[str, Any]]:
-    """``verify_model`` for each of ``models``, all sharing one ``_Pace``."""
+    """``verify_model`` for each of ``models``, all sharing one ``_Pace``.
+
+    A provider that caps concurrent requests can take the first few models and then refuse the
+    wider save, whose running checks hold every place until the refused ones give up. Those are
+    asked again, a few at a time, so going faster never costs a model its API.
+    """
+    repeat_by = _now() + _REPEAT_BY_S
     pace = _Pace()
 
     async def one(model: str) -> dict[str, Any]:
@@ -796,8 +811,41 @@ async def verify_models(
                 pace=pace,
             )
 
-    results = await asyncio.gather(*(one(model) for model in models))
-    return dict(zip(models, results, strict=True))
+    results = dict(zip(models, await asyncio.gather(*(one(m) for m in models)), strict=True))
+    if pace.widened:
+        await _repeat_rate_limited(
+            results, seconds=repeat_by - _now(), base_url=base_url, api_key=api_key
+        )
+    return results
+
+
+async def _repeat_rate_limited(
+    results: dict[str, dict[str, Any]], *, seconds: float, base_url: str, api_key: str
+) -> None:
+    """Check each rate-limited API in ``results`` again, and store what it finds there.
+
+    One not finished within ``seconds`` keeps its rate limit.
+    """
+    pace = _Pace(careful=True)
+
+    async def again(model: str, protocols: list[str]) -> None:
+        async with pace.model():
+            fresh = await verify_model(
+                base_url=base_url, api_key=api_key, model=model, pace=pace, protocols=protocols
+            )
+        results[model]["protocols"].update(fresh["protocols"])
+
+    limited = {
+        model: [
+            name for name, api in facts["protocols"].items() if api["category"] == "rate_limited"
+        ]
+        for model, facts in results.items()
+    }
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(max(0.0, seconds)):
+            await asyncio.gather(
+                *(again(model, protocols) for model, protocols in limited.items() if protocols)
+            )
 
 
 async def bounded_get(

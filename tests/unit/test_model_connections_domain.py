@@ -607,6 +607,42 @@ async def test_a_save_verifies_more_models_once_the_provider_takes_the_first(
     assert model_connection_check.MOST_MODELS_AT_ONCE == 8
 
 
+async def _verify_with_places(monkeypatch, places: int, **limits: float) -> list[str]:
+    """Each API's outcome for 16 models, from a provider that serves ``places`` checks at once."""
+    busy = 0
+
+    async def check(*, protocol: str, pace: Any, **kwargs: Any) -> Any:
+        nonlocal busy
+        if busy >= places:
+            pace.rate_limited(None)
+            return model_connection_check.CheckResult(protocol, "rate_limited", 429)
+        busy += 1
+        try:
+            await pace.accepted()
+            await asyncio.sleep(0.005)
+        finally:
+            busy -= 1
+        return model_connection_check.CheckResult(protocol, "supported")
+
+    monkeypatch.setattr(model_connection_check, "check_connection", check)
+    for name, value in limits.items():
+        monkeypatch.setattr(model_connection_check, name, value)
+    results = await model_connection_check.verify_models(
+        base_url=_BASE, api_key=_KEY, models=[f"m{i}" for i in range(16)]
+    )
+    return [api["category"] for facts in results.values() for api in facts["protocols"].values()]
+
+
+async def test_a_cap_on_concurrent_requests_costs_no_model_its_api(monkeypatch):
+    """Twelve places served the four models a save starts with, and refuse the eight after."""
+    assert await _verify_with_places(monkeypatch, 12) == ["supported"] * 48
+
+
+async def test_checks_with_no_time_left_to_repeat_keep_their_rate_limit(monkeypatch):
+    found = await _verify_with_places(monkeypatch, 12, _REPEAT_BY_S=0.0)
+    assert set(found) == {"supported", "rate_limited"}
+
+
 async def test_only_an_answer_the_provider_begins_counts_as_taken():
     pace = model_connection_check._Pace()
     for upstream in (_Upstream(httpx.Response(404)), _Upstream(_chat_tool_call, _chat_answer)):
