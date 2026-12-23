@@ -280,13 +280,13 @@ msgstr ""
 #: ../developer/disaster-recovery.md:114
 msgid ""
 "Start the daemons, the API and the relays, then the host stacks, and run "
-"the host checks; their live probes need the API and MCP listener. Verify "
+"the host checks; their live probes need the API and the MCP relay. Verify "
 "identity, sandbox manager access and readiness, restore only the drain "
 "states you changed, and reopen admissions. A failed backup never "
 "justifies deleting or replacing the source state."
 msgstr ""
 "启动守护进程、API 和各个中继，再启动各主机上的服务，运行主机检查；这些检查的实时探测需要 API 和 MCP "
-"监听进程。确认身份、sandbox manager "
+"中继。确认身份、sandbox manager "
 "访问和就绪状态，只恢复你改过的排空状态，然后重新开放准入。备份失败绝不能成为删除或替换源状态的理由。"
 
 #: ../developer/disaster-recovery.md:120

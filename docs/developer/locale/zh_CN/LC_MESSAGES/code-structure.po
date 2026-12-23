@@ -442,8 +442,7 @@ msgstr ""
 
 #: ../developer/code-structure.md
 msgid ""
-"The operation measurements the control plane ingests, roots, persists and"
-" writes"
+"The operation measurements: taking in hosts' reports, finding each one's root operation, and storing them with the control plane's own"
 msgstr "操作测量数据：控制平面接收上报、确定根操作、持久化，并写入自己的测量"
 
 #: ../developer/code-structure.md
@@ -469,7 +468,7 @@ msgid "`profiling/`"
 msgstr ""
 
 #: ../developer/code-structure.md
-msgid "Which deployment's operation-profiling controls this process commands"
+msgid "Which deployment's operation-profiling settings this process controls"
 msgstr "确定本进程控制哪个部署的操作性能剖析开关"
 
 #: ../developer/code-structure.md

@@ -236,7 +236,7 @@ encryption keys and sandbox manager credential, and logs a one-time setup code
    administrator.
 2. Confirm the site address the page offers; account emails link to it.
 3. In **Admin → Settings → Compute**, configure **Server setup**, which adds
-   the SSH key every server signs in with, and add the cloud account the first
+   the SSH key new servers sign in with, and add the cloud account the first
    cloud server uses. Then, on **Admin →
    Servers**, add the server with **Add server**, which writes the host's
    configuration ([Compute resources](operations-compute.md)).
@@ -2843,8 +2843,8 @@ in the bundled Postgres container against its `POSTGRES_DB`, the database
    `acquire.json` holds the host's `drain_fence_token` (or `null`) and
    `drain_fence_epoch` from the snapshot as `expected_fence_token` and
    `expected_fence_epoch`, and a new UUID as `fence_token`. Keep each host's
-   `fence_token` for step 4. A host an operator already drained refuses the
-   command: leave it as it is, and leave it out of step 4.
+   `fence_token` for step 4. The command is refused for a host an operator already
+   drained: leave it as it is, and leave it out of step 4.
 
    Then wait for both counts to reach zero; neither can settle once the writers
    stop:

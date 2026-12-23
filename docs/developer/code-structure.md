@@ -103,10 +103,10 @@ call:
 | `environments/` | Owner environments: their domain failures and repository facts |
 | `file_activity/` | A conversation's recorded file operations, grouped per file |
 | `insights/` | Work insights for the home page, from the owner's own requests |
-| `measurement/` | The operation measurements the control plane ingests, roots, persists and writes |
+| `measurement/` | The operation measurements: taking in hosts' reports, finding each one's root operation, and storing them with the control plane's own |
 | `memory/` | Durable memories, the memory tools, and memories made from an agent's own notes |
 | `profile/` | An owner's display name, picture, avatar and model preference |
-| `profiling/` | Which deployment's operation-profiling controls this process commands |
+| `profiling/` | Which deployment's operation-profiling settings this process controls |
 | `sandbox_archive/` | Sandbox deletion archives in S3, the encrypted access key, and signing hosts' archive requests |
 | `sandbox_manager/` | The client for hosts' Sandbox Managers, its routing and its pools |
 | `skills/` | User-owned, versioned instructions for conversations |

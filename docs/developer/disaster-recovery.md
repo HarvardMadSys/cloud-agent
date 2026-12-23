@@ -112,7 +112,7 @@ issues or CI logs.
    set with your encrypted backup tooling, transfer it off-node, record hashes,
    and check that the archive and dump are readable.
 4. Start the daemons, the API and the relays, then the host stacks, and run the host
-   checks; their live probes need the API and MCP listener. Verify identity,
+   checks; their live probes need the API and the MCP relay. Verify identity,
    sandbox manager access and readiness, restore only the drain states you
    changed, and reopen admissions. A failed backup never justifies deleting or
    replacing the source state.
