@@ -1,5 +1,5 @@
 import { agentApiBase } from '@/config/env';
-import { jsonOrThrow, safeFetch } from './client';
+import { fetchWithAuth, jsonOrThrow, safeFetch } from './client';
 import { expectOk } from './request';
 import type { AccountIdentity, WaitlistEntry } from './accounts';
 import { APIError } from '@/lib/utils/errors';
@@ -44,12 +44,9 @@ export async function getSessionUser(signal?: AbortSignal): Promise<SessionUserA
 
 /**
  * Only the server's answer ends the session: a failed request has left this browser signed in, so
- * it is reported.
+ * it is reported. The server also refuses once the browser's active account is no longer the one
+ * this tab shows.
  */
 export async function endSession(): Promise<void> {
-  const resp = await safeFetch(`${agentApiBase}/v1/session/logout`, {
-    method: 'POST',
-    credentials: 'include',
-  });
-  await expectOk(resp);
+  await expectOk(await fetchWithAuth('/v1/session/logout', { method: 'POST' }));
 }
