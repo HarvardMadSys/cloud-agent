@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import itertools
 from typing import Any
 from uuid import uuid4
 
@@ -114,6 +116,8 @@ class FakeWakeups:
     def __init__(self, store: FakeStore) -> None:
         self._store = store
         self.rows: list[dict[str, Any]] = []
+        #: Stands in for the time of each write, as the test's clock stands still.
+        self._changes = itertools.count(1)
 
     def arm(
         self,
@@ -147,6 +151,7 @@ class FakeWakeups:
             "lease_expires_at": None,
             "lease_owner": None,
             "not_before": 0.0,
+            "updated_at": next(self._changes),
         }
         self.rows.append(row)
         return row
@@ -156,6 +161,8 @@ class FakeWakeups:
         *,
         thread_id: str | None = None,
         max_queued_turns_per_user: int = 0,
+        limit: int = 8,
+        unchanged_since: int | None = None,
     ) -> list[dict[str, Any]]:
         """Lease what is due, oldest first: pending, unparked, past any backoff, unleased."""
         now = self._store.clock
@@ -167,11 +174,14 @@ class FakeWakeups:
             and row["waiting_job_id"] is None
             and row["not_before"] <= now
             and (row["lease_expires_at"] is None or row["lease_expires_at"] < now)
-        ]
+            and (unchanged_since is None or row["updated_at"] <= unchanged_since)
+        ][:limit]
+        changed = next(self._changes)
         for row in due:
             row["attempts"] += 1
             row["lease_expires_at"] = now + 120.0
             row["lease_owner"] = uuid4().hex
+            row["updated_at"] = changed
         return [dict(row) for row in due]
 
     async def release_wakeup(
@@ -189,6 +199,7 @@ class FakeWakeups:
         row = self._row(wakeup_id)
         if lease_owner is not None and not self._live_lease(row, lease_owner):
             return
+        row["updated_at"] = next(self._changes)
         row["lease_expires_at"] = None
         row["lease_owner"] = None
         # Only a backoff keeps the attempt the claim spent, as in the store.
@@ -1021,6 +1032,39 @@ async def test_a_finish_drains_its_own_conversation_and_no_one_elses():
     assert {(other["state"], other["detail"]) for other in others} == {
         ("processed", "superseded goal")
     }
+
+
+async def test_a_pass_cut_short_spends_nothing_of_the_wakeups_it_never_reached(monkeypatch):
+    """The first wakeup uses up the pass's deadline; the rest stay due, unleased and unspent."""
+    from cloud_agent.goals import controller
+
+    store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
+    rows = [
+        store.goal_wakeups.arm(trigger="turn", trigger_ref=f"job-{index}", thread_id=f"t-{index}")
+        for index in range(8)
+    ]
+
+    async def hang(**_kwargs: Any) -> str:
+        await asyncio.Event().wait()
+        raise AssertionError("never set")
+
+    monkeypatch.setattr(controller, "consume_wakeup", hang)
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.05):
+            await run_goal_wakeups(store=store, owners=store.owners)
+
+    assert rows[0]["attempts"] == 1
+    assert [(row["attempts"], row["lease_owner"]) for row in rows[1:]] == [(0, None)] * 7
+
+
+async def test_a_pass_consumes_at_most_eight_wakeups():
+    store = FakeStore(goal=goal_row(), turns=[turn(id="job-1")])
+    for index in range(9):
+        store.goal_wakeups.arm(trigger="turn", trigger_ref=f"job-{index}", goal_id="goal-other")
+
+    assert await run_goal_wakeups(store=store, owners=store.owners) == 8
+    assert await run_goal_wakeups(store=store, owners=store.owners) == 1
+    assert await run_goal_wakeups(store=store, owners=store.owners) == 0
 
 
 async def test_a_finish_without_a_conversation_drains_nothing():
