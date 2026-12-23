@@ -87,8 +87,8 @@
     --ui-ease: cubic-bezier(0.22, 1, 0.36, 1);
     /*
      * Springs, for a transform. `snappy` answers a press and overshoots by about 4%; `smooth` is a
-     * surface arriving; `gentle` is the same curve over a longer time, for an agent's state and what
-     * a live run adds. Colour and opacity keep `--ui-ease`: an overshoot there reads as a flicker.
+     * surface arriving and what it displaces; `gentle` is the same curve over a longer time, for an
+     * agent's state. Colour and opacity keep `--ui-ease`: an overshoot there reads as a flicker.
      */
     --ui-duration-snappy: 260ms;
     --ui-duration-smooth: 360ms;
@@ -776,11 +776,11 @@
       ui-drawer-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
-  /* What a live run adds to the page, and the body a disclosure opens. */
+  /* What opens under the row pressed, as fast as what it displaces slides (`Disclosing`). */
   .ui-arrive {
     animation:
       ui-fade-in var(--ui-duration-enter) var(--ui-ease) backwards,
-      ui-arrive-in var(--ui-duration-gentle) var(--ui-spring-gentle) backwards;
+      ui-arrive-in var(--ui-duration-smooth) var(--ui-spring-smooth) backwards;
   }
 
   /* One state's words giving way to the next's in the same place
