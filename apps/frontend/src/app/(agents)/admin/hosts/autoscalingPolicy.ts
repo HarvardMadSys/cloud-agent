@@ -249,6 +249,13 @@ function listEnableBlockers(
 
 type SlotStatus = CloudLabAutoscalingSnapshot['runtime']['slot_status'][number];
 
+function memberBlockerMessage(status: SlotStatus): string {
+  const name = status.host ?? status.allocation_id;
+  return status.readiness === 'silent'
+    ? `${name} stopped reporting and no longer counts as a working server. Repair it, or release it to free its place under the maximum.`
+    : `Slot update for ${name} is blocked (${status.blocker_code}).`;
+}
+
 /** The pool's members by state, its applied slots, and why it or a slot update is blocked. */
 function poolStatus(snapshot: CloudLabAutoscalingSnapshot) {
   const counts = {
@@ -266,7 +273,7 @@ function poolStatus(snapshot: CloudLabAutoscalingSnapshot) {
     )
     .map((status) => ({
       code: status.blocker_code,
-      message: `Slot update for ${status.host ?? status.allocation_id} is blocked (${status.blocker_code}).`,
+      message: memberBlockerMessage(status),
     }));
   if (snapshot.runtime.blocker_message) {
     blockedReasons.unshift({

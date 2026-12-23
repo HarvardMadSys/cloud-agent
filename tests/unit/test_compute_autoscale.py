@@ -78,6 +78,7 @@ def member(
     operation_kind: str = "acquire",
     acquire_state: str | None = None,
     created_at: datetime = NOW,
+    updating: bool = False,
 ) -> dict[str, Any]:
     return {
         "allocation_id": allocation_id,
@@ -93,6 +94,7 @@ def member(
         "slots_desired": 6,
         "created_at": created_at,
         "updated_at": created_at,
+        "updating": updating,
     }
 
 
@@ -150,6 +152,7 @@ class Repository:
         self.slot_target_writes: list[dict[str, Any]] = []
         self.slot_results = slot_results or {}
         self.cloudlab_defaults = cloudlab_defaults or {}
+        self.now = NOW
 
     async def provider_defaults(self, provider_id: str) -> dict[str, Any]:
         assert provider_id == "cloudlab"
@@ -170,8 +173,8 @@ class Repository:
             **self.state["runtime"],
             **runtime,
             "generation": expected_generation + 1,
-            "observed_at": NOW,
-            "updated_at": NOW,
+            "observed_at": self.now,
+            "updated_at": self.now,
         }
         self.state["runtime"] = updated
         return deepcopy(updated)
@@ -241,6 +244,7 @@ class HostPool:
             [str(item["host"]) for item in self.hosts] if templates is None else templates
         )
         self.active_host = active_host
+        self.now = NOW
         self.slot_writes: list[tuple[str, int | None]] = []
 
     async def autoscaling_observation(
@@ -253,7 +257,7 @@ class HostPool:
         assert expected_deployment_sha == "deployment-sha"
         assert max_running_turns_per_user == 4  # the setting's default
         observation: dict[str, Any] = {
-            "observed_at": NOW,
+            "observed_at": self.now,
             "active_host": self.active_host,
             "runnable_new_group_jobs": self.runnable,
             "backoff_new_group_jobs": self.backoff,
@@ -750,6 +754,9 @@ async def test_fresh_capacity_sets_and_reports_the_v1_limit() -> None:
             "desired_slots": 6,
             "applied_slots": 2,
             "blocker_code": "awaiting_host_apply",
+            "readiness": "settling",
+            "silent_since": None,
+            "unready_since": NOW.isoformat(),
         }
     ]
 
@@ -985,3 +992,299 @@ async def test_a_replacement_at_the_maximum_waits_for_the_member_to_leave() -> N
 
     assert repository.scale_ups == []
     assert repository.state["runtime"]["blocker_code"] is None
+
+
+def silent_host(allocation_id: str, *, minutes: float = 60) -> dict[str, Any]:
+    """A Host whose heartbeats stopped, on a machine that is still leased."""
+    stopped = NOW - timedelta(minutes=minutes)
+    return {
+        **host(allocation_id, sampled_at=stopped, heartbeat_at=stopped),
+        "status": "offline",
+    }
+
+
+def unready(
+    allocation_id: str, *, silent_minutes: float | None = None, minutes: float | None = None
+) -> dict[str, Any]:
+    """What the previous pass stored about a member that was not ready."""
+
+    def ago(value: float | None) -> str | None:
+        return None if value is None else (NOW - timedelta(minutes=value)).isoformat()
+
+    return {
+        "allocation_id": allocation_id,
+        "silent_since": ago(silent_minutes),
+        "unready_since": ago(silent_minutes if minutes is None else minutes),
+    }
+
+
+def slot(repository: Repository, allocation_id: str) -> dict[str, Any]:
+    statuses = repository.state["runtime"]["slot_status"]
+    return next(item for item in statuses if item["allocation_id"] == allocation_id)
+
+
+@pytest.mark.asyncio
+async def test_a_dead_member_does_not_stop_the_pool_growing_under_load() -> None:
+    """One member is healthy and full; the Host of the other stopped reporting an hour ago."""
+    repository = Repository(
+        configured_policy=policy(min_hosts=1, max_hosts=4, scale_up_sustain_seconds=60),
+        configured_runtime=runtime(
+            pressure_since=NOW - timedelta(hours=1),
+            slot_status=[unready("b", silent_minutes=60)],
+        ),
+        members=[member("a"), member("b")],
+    )
+    pool = HostPool(
+        hosts=[host("a", slots_used=6), silent_host("b")],
+        runnable=20,
+        unmatched=20,
+        templates=["host-a"],
+    )
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert [queued["decision"]["action"] for queued in repository.scale_ups] == [
+        "scale_up_pressure"
+    ]
+    assert slot(repository, "b")["readiness"] == "silent"
+
+
+@pytest.mark.parametrize(
+    ("minimum", "waiting", "action"),
+    [(1, 0, "scale_up_minimum"), (0, 3, "scale_up_pressure")],
+)
+@pytest.mark.asyncio
+async def test_a_pool_whose_only_member_died_is_given_a_new_server(
+    minimum: int, waiting: int, action: str
+) -> None:
+    """The Host dies at the first pass; every later pass is 30 seconds apart."""
+    repository = Repository(
+        configured_policy=policy(min_hosts=minimum, max_hosts=2, scale_up_sustain_seconds=60),
+        configured_runtime=runtime(),
+        members=[member("a")],
+    )
+    pool = HostPool(
+        hosts=[silent_host("a", minutes=2)], runnable=waiting, unmatched=waiting, templates=[]
+    )
+    controller = autoscaler(repository, pool)
+
+    grown_after = None
+    for step in range(120):
+        repository.now = pool.now = NOW + timedelta(seconds=30 * step)
+        await controller.reconcile()
+        if repository.scale_ups:
+            grown_after = timedelta(seconds=30 * step)
+            break
+
+    assert grown_after == timedelta(minutes=15)
+    assert repository.scale_ups[0]["decision"] == {
+        "action": action,
+        "message": "A server has not reported for 15 minutes and no longer counts.",
+    }
+
+
+@pytest.mark.parametrize("minimum", [0, 1, 2])
+@pytest.mark.asyncio
+async def test_a_restarting_host_adds_no_server(minimum: int) -> None:
+    """A server costs money, and this Host is back before a new one would have booted."""
+    repository = Repository(
+        configured_policy=policy(min_hosts=minimum, max_hosts=4, scale_up_sustain_seconds=60),
+        configured_runtime=runtime(pressure_since=NOW - timedelta(hours=1)),
+        members=[member("a"), member("b")],
+    )
+    pool = HostPool(
+        hosts=[host("a", slots_used=6), silent_host("b", minutes=2)],
+        runnable=5,
+        unmatched=5,
+        templates=["host-a"],
+    )
+    controller = autoscaler(repository, pool)
+
+    for step in range(29):
+        repository.now = pool.now = NOW + timedelta(seconds=30 * step)
+        pool.hosts[0] = host("a", slots_used=6, sampled_at=pool.now, heartbeat_at=pool.now)
+        await controller.reconcile()
+
+    assert repository.scale_ups == []
+    decision = repository.state["runtime"]["last_decision"]
+    assert (decision["action"], decision["code"]) == ("hold", "server_settling")
+    assert slot(repository, "b")["readiness"] == "settling"
+
+
+@pytest.mark.parametrize("minimum", [0, 2])
+@pytest.mark.asyncio
+async def test_a_release_update_adds_no_server_however_long_it_takes(minimum: int) -> None:
+    """The update archives every sandbox while the Host is stopped, which has no time limit."""
+    repository = Repository(
+        configured_policy=policy(min_hosts=minimum, max_hosts=4, scale_up_sustain_seconds=60),
+        configured_runtime=runtime(
+            pressure_since=NOW - timedelta(hours=1),
+            slot_status=[unready("b", silent_minutes=40)],
+        ),
+        members=[member("a"), member("b", updating=True)],
+    )
+    pool = HostPool(
+        hosts=[host("a", slots_used=6), silent_host("b")],
+        runnable=5,
+        unmatched=5,
+        templates=["host-a"],
+    )
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert repository.scale_ups == []
+    assert slot(repository, "b")["readiness"] == "settling"
+
+    # The update stopped without bringing the Host back.
+    repository.state["members"][1]["updating"] = False
+    await autoscaler(repository, pool).reconcile()
+
+    assert len(repository.scale_ups) == 1
+
+
+@pytest.mark.asyncio
+async def test_time_the_control_plane_was_away_is_not_silence_of_a_host() -> None:
+    """No Host could report while the control plane was down, and the first pass comes first."""
+    repository = Repository(
+        configured_policy=policy(min_hosts=1, max_hosts=2, scale_up_sustain_seconds=60),
+        configured_runtime=runtime(
+            observed_at=NOW - timedelta(hours=1),
+            pressure_since=NOW - timedelta(hours=1),
+            slot_status=[unready("a", silent_minutes=61)],
+        ),
+        members=[member("a")],
+    )
+    pool = HostPool(hosts=[silent_host("a")], runnable=5, unmatched=5, templates=[])
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert repository.scale_ups == []
+    assert slot(repository, "a")["silent_since"] == NOW.isoformat()
+
+
+@pytest.mark.asyncio
+async def test_a_member_that_just_became_ready_is_counted_before_another_is_added() -> None:
+    """The pass that opens its claims read the queue before they were open."""
+    repository = Repository(
+        configured_policy=policy(min_hosts=1, max_hosts=4, scale_up_sustain_seconds=60),
+        configured_runtime=runtime(
+            pressure_since=NOW - timedelta(hours=1), slot_status=[unready("b", minutes=1)]
+        ),
+        members=[member("a"), member("b")],
+    )
+    pool = HostPool(
+        hosts=[host("a", slots_used=6), host("b")], runnable=5, unmatched=5, templates=["host-a"]
+    )
+    controller = autoscaler(repository, pool)
+
+    await controller.reconcile()
+
+    assert repository.scale_ups == []
+    assert slot(repository, "b")["readiness"] == "settling"
+
+    # Its slots were not enough: the turns still wait at the next pass.
+    pool.templates = ["host-a", "host-b"]
+    await controller.reconcile()
+
+    assert len(repository.scale_ups) == 1
+    assert slot(repository, "b")["readiness"] == "ready"
+
+
+@pytest.mark.asyncio
+async def test_a_member_without_a_slot_limit_delays_growth_only_for_a_while() -> None:
+    """Its Host reports, but its sandboxes do not start: it still counts toward the minimum."""
+    repository = Repository(
+        configured_policy=policy(min_hosts=2, max_hosts=4, scale_up_sustain_seconds=60),
+        configured_runtime=runtime(
+            pressure_since=NOW - timedelta(hours=1), slot_status=[unready("b", minutes=20)]
+        ),
+        members=[member("a"), member("b")],
+    )
+    pool = HostPool(
+        hosts=[host("a", slots_used=6), host("b", launch_error="sandbox launch failed")],
+        runnable=5,
+        unmatched=5,
+        templates=["host-a"],
+    )
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert [queued["decision"] for queued in repository.scale_ups] == [
+        {"action": "scale_up_pressure"}
+    ]
+    assert slot(repository, "b")["readiness"] == "unsized"
+
+
+@pytest.mark.parametrize(
+    ("changes", "hosts", "templates", "code"),
+    [
+        ({"max_hosts": 1}, [host("a", slots_used=6)], None, "at_maximum"),
+        ({"min_hosts": 1, "max_hosts": 1}, [silent_host("a")], [], "at_maximum"),
+        ({}, [host("a", launch_error="sandbox launch failed")], [], "slots_unconfirmed"),
+        ({}, [host("a", slots_used=6)], [], "no_server_admits"),
+        ({"scale_up_sustain_seconds": 7200}, [host("a", slots_used=6)], None, "not_sustained"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_pool_that_does_not_grow_for_waiting_turns_says_why(
+    changes: dict[str, Any],
+    hosts: list[dict[str, Any]],
+    templates: list[str] | None,
+    code: str,
+) -> None:
+    silent = hosts[0]["status"] == "offline"
+    earlier = unready("a", silent_minutes=60 if silent else None, minutes=60)
+    if code not in {"slots_unconfirmed"} and not silent:
+        earlier = unready("a")
+    repository = Repository(
+        configured_policy=policy(**changes),
+        configured_runtime=runtime(pressure_since=NOW - timedelta(hours=1), slot_status=[earlier]),
+        members=[member("a")],
+    )
+    pool = HostPool(hosts=hosts, runnable=5, unmatched=5, templates=templates)
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert repository.scale_ups == []
+    decision = repository.state["runtime"]["last_decision"]
+    assert (decision["action"], decision["code"]) == ("hold", code)
+    assert decision["message"]
+
+
+@pytest.mark.asyncio
+async def test_a_pool_that_cools_down_says_so() -> None:
+    repository = Repository(
+        configured_policy=policy(),
+        configured_runtime=runtime(
+            pressure_since=NOW - timedelta(hours=1), cooldown_until=NOW + timedelta(minutes=1)
+        ),
+        members=[member("a")],
+    )
+    pool = HostPool(hosts=[host("a", slots_used=6)], runnable=5, unmatched=5)
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert repository.scale_ups == []
+    assert repository.state["runtime"]["last_decision"]["code"] == "cooldown"
+
+
+@pytest.mark.parametrize(("minimum", "released"), [(1, ["newer"]), (2, [])])
+@pytest.mark.asyncio
+async def test_scale_down_leaves_a_host_that_does_not_report_and_does_not_count_it(
+    minimum: int, released: list[str]
+) -> None:
+    """Its release would wait for answers from the Host, and hold the pool meanwhile."""
+    repository = Repository(
+        configured_policy=policy(min_hosts=minimum, max_hosts=4, scale_down_enabled=True),
+        configured_runtime=runtime(idle_since=NOW - timedelta(hours=1)),
+        members=[
+            member("old", created_at=NOW - timedelta(days=3)),
+            member("newer", created_at=NOW - timedelta(days=2)),
+            member("quiet", created_at=NOW - timedelta(days=1)),
+        ],
+    )
+    pool = HostPool(hosts=[host("old"), host("newer"), silent_host("quiet", minutes=2)])
+
+    await autoscaler(repository, pool).reconcile()
+
+    assert [queued["allocation_id"] for queued in repository.scale_downs] == released

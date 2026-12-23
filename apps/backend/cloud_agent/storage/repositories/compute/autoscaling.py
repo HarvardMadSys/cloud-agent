@@ -249,7 +249,12 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                       latest.message AS latest_operation_message,
                       acquire.id AS latest_acquire_operation_id,
                       acquire.state AS latest_acquire_state,
-                      acquire.message AS latest_acquire_message
+                      acquire.message AS latest_acquire_message,
+                      EXISTS (
+                          SELECT 1 FROM agent_compute_operations o
+                          WHERE o.allocation_id=m.allocation_id
+                            AND o.kind='upgrade' AND o.state='running'
+                      ) AS updating
                FROM agent_cloudlab_autoscaling_members m
                JOIN agent_compute_allocations a ON a.id=m.allocation_id
                LEFT JOIN LATERAL (
@@ -312,6 +317,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     "created_at": member["created_at"],
                     "updated_at": member["updated_at"],
                     "moving_out": _in_move_out_window(member),
+                    "updating": member["updating"],
                 }
             )
         reservations = [

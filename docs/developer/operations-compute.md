@@ -731,6 +731,27 @@ verified Chameleon account. The pool uses one provider at a time and changes it
 only while it has no member: release every autoscaled server first. A Chameleon
 pool tries its node types in order and has no profile parameter that pins one.
 
+## When the auto-scaling pool grows
+
+The pool adds one server at a time: at once while it has fewer working servers
+than **Minimum hosts**, and otherwise after turns have waited for the configured
+time and the cooldown has ended. It never holds more than **Maximum hosts**.
+While turns wait and it adds none, **Last decision** under **Current status**
+gives the reason.
+
+- **A server that stops reporting.** After 15 minutes without a heartbeat it no
+  longer counts toward the minimum, and the pool grows past it. It is still
+  leased, so it counts toward the maximum: keep the maximum above the minimum,
+  with a spare deployment profile, or nothing can take its place. The page names
+  the server; repair it or release it. The pool never releases it on its own.
+- **A server that was just added or restarted.** For those 15 minutes the pool
+  adds no other server for waiting turns, because this one may soon serve them.
+  A release update is given as long as it runs. Time the control plane itself was
+  away does not count.
+- **A server without a confirmed slot limit** that still reports delays growth for
+  the same 15 minutes, then no longer does while another server has one. It keeps
+  counting toward the minimum.
+
 ## Day-to-day workflow
 
 Under **CloudLab defaults** in **Admin → Settings → Compute**, set the project,
