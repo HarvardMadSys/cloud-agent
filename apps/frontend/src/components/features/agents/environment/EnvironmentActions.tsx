@@ -6,6 +6,7 @@ import { useT } from '@/components/providers';
 import type { EnvironmentAction } from '@/lib/api/environments';
 import type { TranslationKey, TranslationVars } from '@/lib/i18n/translate';
 import { CloseIcon } from '@/components/ui/icons';
+import { IconButton } from '@/components/ui/IconButton';
 
 // What the service accepts for an action (`EnvironmentAction` and
 // `EnvironmentScripts` in `cloud_agent_shared/environment.py`). Checked here
@@ -101,32 +102,27 @@ export function EnvironmentActions({
                 maxLength={MAX_NAME}
                 onChange={(e) => edit(index, { name: e.target.value })}
               />
-              <button
-                type="button"
-                className="ui-icon-button ui-button-ghost"
-                aria-label={t('environment.moveUp')}
+              <IconButton
+                label={t('environment.moveUp')}
                 disabled={index === 0}
                 onClick={() => move(index, -1)}
               >
                 <ArrowIcon up />
-              </button>
-              <button
-                type="button"
-                className="ui-icon-button ui-button-ghost"
-                aria-label={t('environment.moveDown')}
+              </IconButton>
+              <IconButton
+                label={t('environment.moveDown')}
                 disabled={index === actions.length - 1}
                 onClick={() => move(index, 1)}
               >
                 <ArrowIcon up={false} />
-              </button>
-              <button
-                type="button"
-                className="ui-icon-button ui-button-ghost hover:!text-status-error"
-                aria-label={t('environment.removeAction')}
+              </IconButton>
+              <IconButton
+                danger
+                label={t('environment.removeAction')}
                 onClick={() => onChange(actions.filter((a) => a.id !== action.id))}
               >
                 <CloseIcon />
-              </button>
+              </IconButton>
             </div>
             <textarea
               aria-label={t('environment.command')}

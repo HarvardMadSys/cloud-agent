@@ -98,7 +98,7 @@ export function ContextActivityHeatmap({
               type="button"
               disabled={view.page >= view.pages - 1}
               onClick={() => setPage(view.page + 1)}
-              className="ui-button ui-button-ghost min-h-8 px-2 py-0.5 text-[12px] disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              className="ui-button ui-button-ghost px-2 py-0.5 text-[12px] disabled:opacity-50"
             >
               {t('contextInsights.heatmap.earlier')}
             </button>
@@ -106,7 +106,7 @@ export function ContextActivityHeatmap({
               type="button"
               disabled={view.page === 0}
               onClick={() => setPage(view.page - 1)}
-              className="ui-button ui-button-ghost min-h-8 px-2 py-0.5 text-[12px] disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+              className="ui-button ui-button-ghost px-2 py-0.5 text-[12px] disabled:opacity-50"
             >
               {t('contextInsights.heatmap.later')}
             </button>

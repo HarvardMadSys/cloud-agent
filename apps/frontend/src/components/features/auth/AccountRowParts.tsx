@@ -113,7 +113,7 @@ export function AccountRow({
           ref={button}
           type="button"
           aria-label={actionName}
-          className={`ui-button min-h-8 shrink-0 ${danger ? 'ui-button-danger' : 'ui-button-secondary'}`}
+          className={`ui-button shrink-0 ${danger ? 'ui-button-danger' : 'ui-button-secondary'}`}
           onClick={() => {
             setNotice(null);
             setOpen(true);

@@ -10,7 +10,7 @@ import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { signedTokens } from '../contextPresent';
 import { requestSize } from '../requestSize';
 
-const BUTTON = 'ui-button min-h-8 px-2.5 text-xs [@media(pointer:coarse)]:min-h-11';
+const BUTTON = 'ui-button px-2.5 text-xs';
 
 export function SelectedRequest({
   point,

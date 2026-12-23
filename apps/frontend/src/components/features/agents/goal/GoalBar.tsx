@@ -16,7 +16,7 @@ import { hasPrimaryModifier, isComposingText } from '@/lib/keyboardShortcuts';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { CheckIcon } from '@/components/ui/icons';
 
-const BUTTON = 'ui-button text-[13px] [@media(pointer:coarse)]:min-h-11';
+const BUTTON = 'ui-button text-[13px]';
 const PLAIN_BUTTON = `${BUTTON} ui-button-ghost`;
 
 interface GoalBandState {
@@ -375,7 +375,7 @@ function GoalAction({
       disabled={disabled}
       aria-label={label}
       title={hint}
-      className={`ui-button shrink-0 px-2 text-[13px] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${
+      className={`ui-button shrink-0 px-2 text-[13px] [@media(pointer:coarse)]:min-w-11 ${
         tone === 'primary' ? 'ui-button-primary' : 'ui-button-ghost'
       }`}
     >

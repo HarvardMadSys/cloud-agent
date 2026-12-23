@@ -162,7 +162,7 @@ export function ContextProjectGroups({
             <button
               type="button"
               onClick={() => onOpen(project)}
-              className="ui-button ui-button-secondary min-h-8 [@media(pointer:coarse)]:min-h-11"
+              className="ui-button ui-button-secondary"
             >
               {t('contextInsights.group.open')}
             </button>

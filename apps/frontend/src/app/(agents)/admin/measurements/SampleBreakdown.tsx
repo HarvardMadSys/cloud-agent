@@ -14,6 +14,7 @@ import { Timeline } from './Timeline';
 import { useAdminRead } from './useAdminRead';
 import { useAdminView } from '../adminKept';
 import { sampleDetail } from '../reads/measurements';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 export function SampleBreakdown({
   measurementId,
@@ -127,9 +128,9 @@ function BreakdownBody({
       </div>
 
       <Disclosure className="text-xs" summary="Raw record" summaryClassName="text-secondary">
-        <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-surface p-3 font-mono text-xs leading-relaxed text-foreground ring-1 ring-inset ring-border">
+        <CodeBox label="Raw record" className="mt-2">
           {JSON.stringify(detail, null, 2)}
-        </pre>
+        </CodeBox>
       </Disclosure>
     </div>
   );

@@ -198,7 +198,7 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
       value={sort}
       onValueChange={setSort}
       aria-label={t('contextInsights.sort')}
-      className="ui-input min-h-8 w-full text-[13px] sm:w-40 [@media(pointer:coarse)]:min-h-11"
+      className="ui-input w-full text-[13px] sm:w-40"
       options={CONTEXT_SORTS.map((value) => ({ value, label: t(SORT_LABEL[value]) }))}
     />
   );

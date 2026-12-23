@@ -24,6 +24,7 @@ import {
   SKILL_BUTTON,
   SKILL_PRIMARY,
 } from './SkillDialog';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 const IMPORT_SOURCES = [
   { value: 'github', label: 'GitHub' },
@@ -199,9 +200,9 @@ export function SkillImportDialog({
               <span>Revision {preview.source_revision.slice(0, 7)}</span>
             ) : null}
           </div>
-          <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-gray-200 bg-gray-50 p-4 text-xs leading-relaxed text-gray-800 dark:border-white/10 dark:bg-gray-950 dark:text-gray-200">
+          <CodeBox label="SKILL.md" className="mt-2">
             {preview.instructions}
-          </pre>
+          </CodeBox>
           <p className="mt-3 text-xs text-secondary">
             Imports the instructions in SKILL.md. Referenced files and scripts are not included.
           </p>

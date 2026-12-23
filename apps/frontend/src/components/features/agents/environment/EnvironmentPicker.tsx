@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/Badge';
 import { useLoadWhen } from '@/lib/onDemand';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 export interface EnvironmentSelection {
   environment_id: string | null;
@@ -71,9 +72,9 @@ function EffectiveConfiguration({
       {scripts.map(([key, label]) => (
         <div key={key}>
           <p className="mb-1 text-xs text-secondary">{t(label)}</p>
-          <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-2 font-mono text-xs">
+          <CodeBox label={t(label)} height="sm">
             {environment![key]}
-          </pre>
+          </CodeBox>
         </div>
       ))}
     </div>

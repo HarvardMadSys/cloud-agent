@@ -38,9 +38,8 @@ import { OwnerSelect } from './OwnerSelect';
 import { ACTIVE_STATES, snapshotStatus, testStatus, variableCount } from './EnvironmentStatus';
 
 // A finger gets the full target.
-const ROW_HEIGHT = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
-const ROW_BUTTON = `ui-button ui-button-secondary ${ROW_HEIGHT}`;
-const ROW_GHOST = `ui-button ui-button-ghost ${ROW_HEIGHT}`;
+const ROW_BUTTON = 'ui-button ui-button-secondary';
+const ROW_GHOST = 'ui-button ui-button-ghost';
 const DETAILS = 'border-t border-border/60 pt-3';
 
 type RowAction = 'copy' | 'default' | 'rebuild' | 'discard' | 'remove';
@@ -410,7 +409,7 @@ export function EnvironmentManager() {
                               </button>
                               <button
                                 type="button"
-                                className={`${ROW_HEIGHT} ui-button ui-button-primary ui-button-held`}
+                                className="ui-button ui-button-primary ui-button-held"
                                 disabled={!copyName.trim()}
                                 aria-disabled={busy}
                                 onClick={() =>

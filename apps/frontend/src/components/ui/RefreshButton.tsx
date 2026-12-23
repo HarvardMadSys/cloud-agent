@@ -1,3 +1,4 @@
+import { IconButton } from './IconButton';
 import { RefreshIcon } from './icons';
 
 /** Reads a page or a list again. Its label is its name and its hover text. */
@@ -14,17 +15,16 @@ export function RefreshButton({
   className?: string;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
+    <IconButton
+      label={label}
       title={label}
       aria-disabled={busy}
       onClick={() => {
         if (!busy) onClick();
       }}
-      className={`ui-icon-button ui-button-ghost ui-button-held shrink-0 ${className}`}
+      className={className}
     >
       <RefreshIcon />
-    </button>
+    </IconButton>
   );
 }

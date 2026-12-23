@@ -48,6 +48,7 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
     '请现在复制并自行发送——链接只显示这一次。在有人使用之前，拿到链接的人都可以申请加入。',
   'teams.invitations.copy': '复制链接',
   'teams.invitations.copied': '已复制',
+  'teams.invitations.copyFailed': '无法复制。请选中链接后自行复制。',
   'teams.invitations.done': '完成',
   'teams.invitations.lost':
     '这个链接之前已经创建，但无法再次显示。请在下方撤销它，再创建一个新的。',

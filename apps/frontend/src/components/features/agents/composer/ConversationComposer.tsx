@@ -142,7 +142,7 @@ export function ComposerMessageActions({
               onClick={onSteer}
               disabled={disabled || busy}
               aria-keyshortcuts={chordAriaLabel('Enter', apple)}
-              className="ui-button ui-button-secondary min-h-8 rounded-full border-border px-3 py-1 text-xs [@media(pointer:coarse)]:min-h-11"
+              className="ui-button ui-button-secondary rounded-full border-border px-3 py-1 text-xs"
             >
               {steerLabel}
               {labelled ? <KeyHint keys={apple ? '⌘⏎' : 'Ctrl ⏎'} /> : null}

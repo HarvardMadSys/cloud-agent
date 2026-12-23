@@ -24,14 +24,7 @@ import {
 import { APIError } from '@/lib/utils/errors';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import { memoryScope } from './settingsReads';
-import {
-  AddMemoryForm,
-  BUSY,
-  ClearConfirm,
-  MemoryRow,
-  ROW_BUTTON,
-  ScopeUnread,
-} from './MemoryScopeParts';
+import { AddMemoryForm, BUSY, ClearConfirm, MemoryRow, ScopeUnread } from './MemoryScopeParts';
 
 const PROBLEMS = {
   error: 'settings.memory.error',
@@ -222,7 +215,7 @@ export function MemoryScopePanel({
               }}
               // Marked, not disabled: focus comes back here once the scope is cleared.
               aria-disabled={pending || nothingToClear}
-              className={`ui-button ui-button-ghost ui-ghost-end ${ROW_BUTTON} aria-expanded:bg-surface-hover aria-expanded:text-foreground ${BUSY}`}
+              className={`ui-button ui-button-ghost ui-ghost-end aria-expanded:bg-surface-hover aria-expanded:text-foreground ${BUSY}`}
             >
               {t('settings.memory.clear')}
             </button>
@@ -448,7 +441,7 @@ function PendingSection({
                 type="button"
                 onClick={() => change((signal) => deleteMemory(memory, signal), target)}
                 aria-disabled={pending}
-                className={`ui-button ui-button-ghost ${ROW_BUTTON} ${BUSY}`}
+                className={`ui-button ui-button-ghost ${BUSY}`}
               >
                 {t('settings.memory.discard')}
               </button>
@@ -457,7 +450,7 @@ function PendingSection({
                 data-focus={`approve:${memory.id}`}
                 onClick={() => change((signal) => approveMemory(memory, signal), target)}
                 aria-disabled={pending}
-                className={`ui-button ui-button-secondary ${ROW_BUTTON} ${BUSY}`}
+                className={`ui-button ui-button-secondary ${BUSY}`}
               >
                 {t('settings.memory.approve')}
               </button>
@@ -527,7 +520,7 @@ function ArchivedSection({
                   data-focus={`restore:${memory.id}`}
                   onClick={() => change((signal) => restoreMemory(memory, signal), target)}
                   aria-disabled={pending}
-                  className={`ui-button ui-button-secondary ${ROW_BUTTON} ${BUSY}`}
+                  className={`ui-button ui-button-secondary ${BUSY}`}
                 >
                   {t('settings.memory.restore')}
                 </button>

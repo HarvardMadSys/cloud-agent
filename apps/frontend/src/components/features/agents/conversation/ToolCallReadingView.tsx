@@ -1,8 +1,9 @@
 'use client';
 
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { CHANGE_INK, DIFF_LINE } from '@/components/features/agents/changeInks';
 import { useT } from '@/components/providers';
 import { changeDiff, lastLines, lineRangeText, type ToolCallReading } from './toolCallReading';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 type ChangeReading = Extract<ToolCallReading, { kind: 'change' }>;
 
@@ -37,7 +38,7 @@ export function DiffCounts({ reading }: { reading: ChangeReading }) {
       {reading.write ? null : (
         <>
           {' '}
-          <span className="text-rose-700 dark:text-rose-400">−{removed}</span>
+          <span className={CHANGE_INK.deleted}>−{removed}</span>
         </>
       )}
     </span>
@@ -76,12 +77,6 @@ export function ToolCallRowText({ reading }: { reading: ToolCallReading }) {
   );
 }
 
-const DIFF_LINE = {
-  hunk: 'text-muted',
-  ctx: 'text-gray-700 dark:text-gray-300',
-  add: 'bg-emerald-50 text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200',
-  del: 'bg-rose-50 text-rose-900 dark:bg-rose-500/10 dark:text-rose-200',
-} as const;
 const DIFF_SIGN = { hunk: '', ctx: ' ', add: '+', del: '-' } as const;
 /** What a screen reader hears before a line the drawn sign marks as added or removed. */
 const DIFF_SPOKEN = { add: 'toolCall.addedLine', del: 'toolCall.removedLine' } as const;
@@ -171,9 +166,6 @@ export function ExitCodeBadge({ code }: { code: number }) {
   );
 }
 
-const BLOCK =
-  'max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md border border-gray-200 bg-gray-50 px-2.5 py-2 font-mono text-[12px] leading-relaxed text-gray-800 dark:border-white/10 dark:bg-gray-950 dark:text-gray-200';
-
 /**
  * The end of what a command printed: `stderr` when the runtime recorded it apart, its output
  * otherwise.
@@ -183,17 +175,18 @@ export function OutputTail({ output, stderr }: { output?: string; stderr?: strin
   const source = stderr ?? output;
   if (!source?.trim()) return null;
   const { lines, total } = lastLines(source, OUTPUT_TAIL_LINES);
+  const label = t(stderr ? 'toolCall.stderrEnd' : 'toolCall.outputEnd');
   return (
     <div className="min-w-0 space-y-1">
       <p className="flex flex-wrap items-baseline gap-x-2 text-[12px] text-secondary">
-        <span>{t(stderr ? 'toolCall.stderrEnd' : 'toolCall.outputEnd')}</span>
+        <span>{label}</span>
         {total > lines.length ? (
           <span className="text-muted">
             {t('toolCall.lastLines', { shown: lines.length, total })}
           </span>
         ) : null}
       </p>
-      <pre className={BLOCK}>{lines.join('\n')}</pre>
+      <CodeBox label={label}>{lines.join('\n')}</CodeBox>
     </div>
   );
 }
@@ -217,12 +210,12 @@ export function ToolCallReadingDetails({
             {reading.description}
           </h3>
         ) : null}
-        <pre className={BLOCK}>
+        <CodeBox label={t('toolCall.command')}>
           <span aria-hidden="true" className="select-none text-muted">
             ${' '}
           </span>
           {reading.command}
-        </pre>
+        </CodeBox>
         {exitCode !== null ? <ExitCodeBadge code={exitCode} /> : null}
       </section>
     );

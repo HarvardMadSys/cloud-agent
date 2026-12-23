@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { useLocale, useT } from '@/components/providers';
+import { CopyButton } from '@/components/ui/CopyButton';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentJobFileApi, AgentJobFileStatus } from '@/lib/api/agents';
 import { highlightCode, TOKEN_CLASS, type CodeToken } from '@/lib/codeHighlight';
@@ -187,8 +189,15 @@ function ImagePreview({ path, url }: { path: string; url: string }) {
   );
 }
 
-const META_ACTION =
-  'rounded px-2 py-1 font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10';
+/** The browser refused, or the page is served without a clipboard. */
+export function NotCopied({ className }: { className: string }) {
+  const t = useT();
+  return (
+    <ErrorText role="alert" className={`text-[12px] ${className}`}>
+      {t('workspaceFiles.copyFailed')}
+    </ErrorText>
+  );
+}
 
 function MarkdownViewToggle({
   view,
@@ -216,19 +225,16 @@ function MarkdownViewToggle({
 function FileMeta({
   file,
   assets,
-  copying,
   markdownView,
   onMarkdownView,
-  onCopy,
 }: {
   file: AgentJobFileApi;
   assets: FileAssets;
-  copying: boolean;
   markdownView: MarkdownView | null;
   onMarkdownView: (view: MarkdownView) => void;
-  onCopy: (contents: string) => void;
 }) {
   const t = useT();
+  const [notCopied, setNotCopied] = useState<AgentJobFileApi | null>(null);
   const contents = !file.binary && !file.truncated ? file.content : null;
   return (
     <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-gray-100 bg-surface px-4 py-1.5 text-[12px] text-secondary dark:border-white/5">
@@ -237,28 +243,30 @@ function FileMeta({
         <span className={`font-medium ${statusClass(file.status)}`}>{file.status}</span>
       ) : null}
       {file.truncated ? <span>{t('workspaceFiles.truncated')}</span> : null}
-      <span className="ml-auto flex items-center gap-1">
+      <span className="ml-auto flex flex-wrap items-center justify-end gap-1">
         {markdownView ? <MarkdownViewToggle view={markdownView} onChange={onMarkdownView} /> : null}
         {contents !== null ? (
-          <button
-            type="button"
-            disabled={copying}
-            onClick={() => onCopy(contents)}
-            className={META_ACTION}
-          >
-            {t('workspaceFiles.copyContents')}
-          </button>
+          <CopyButton
+            key={file.path}
+            text={contents}
+            label={t('workspaceFiles.copyContents')}
+            copiedLabel={t('workspaceFiles.copied')}
+            said={t('workspaceFiles.contentsCopied')}
+            onCopy={(copied) => setNotCopied(copied ? null : file)}
+            className="ui-button ui-button-ghost ui-button-compact"
+          />
         ) : null}
         {assets?.download ? (
           <a
             href={assets.download}
             download={basename(file.path)}
-            className={`${META_ACTION} focus-visible:outline-offset-2`}
+            className="ui-button ui-button-ghost ui-button-compact"
           >
             {t('workspaceFiles.download')}
           </a>
         ) : null}
       </span>
+      {notCopied === file ? <NotCopied className="basis-full" /> : null}
     </div>
   );
 }
@@ -339,18 +347,14 @@ function FileBody({
 export function FileView({
   jobId,
   file,
-  copying,
   markdownView,
   onMarkdownView,
-  onCopy,
   onOpenFile,
 }: {
   jobId: string;
   file: AgentJobFileApi;
-  copying: boolean;
   markdownView: MarkdownView;
   onMarkdownView: (view: MarkdownView) => void;
-  onCopy: (contents: string) => void;
   onOpenFile: (path: string) => void;
 }) {
   const assets = useFileAssets(file);
@@ -360,10 +364,8 @@ export function FileView({
       <FileMeta
         file={file}
         assets={assets}
-        copying={copying}
         markdownView={markdown ? markdownView : null}
         onMarkdownView={onMarkdownView}
-        onCopy={onCopy}
       />
       <FileBody
         jobId={jobId}

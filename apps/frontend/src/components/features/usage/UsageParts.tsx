@@ -93,7 +93,7 @@ export function RangeSelect({
       value={value}
       onValueChange={onChange}
       aria-label={t('usage.range.label')}
-      className="ui-input min-h-8 w-40 text-[13px] [@media(pointer:coarse)]:min-h-11"
+      className="ui-input w-40 text-[13px]"
       options={USAGE_RANGE_PRESETS.map((preset) => ({
         value: preset,
         label: t(RANGE_LABEL[preset]),

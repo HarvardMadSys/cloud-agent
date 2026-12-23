@@ -23,8 +23,7 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import '@/lib/i18n/dictionaries/sshServers';
 
-const COARSE = '[@media(pointer:coarse)]:min-h-11';
-const ACTION = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
+const ACTION = 'ui-button ui-button-secondary';
 
 function status(server: SshServerApi): { label: TranslationKey; tone: StatusTone } {
   if (server.status === 'ready') return { label: 'ssh.statusReady', tone: 'success' };

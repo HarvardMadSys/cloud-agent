@@ -3,9 +3,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 
-// Compact with a mouse, a full target under a finger.
-const BUTTON = 'ui-button-held min-h-8 [@media(pointer:coarse)]:min-h-11';
-
 /**
  * One question asked where the control that raised it is, so the page around it stays in view. A
  * step that needs the whole page's attention asks in a `ConfirmDialog` instead.
@@ -90,7 +87,7 @@ export function ConfirmInline({
           onClick={() => {
             if (!busy) onConfirm();
           }}
-          className={`ui-button ${danger ? 'ui-button-danger' : 'ui-button-primary'} ${BUTTON}`}
+          className={`ui-button ui-button-held ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
         >
           {confirmLabel}
         </button>
@@ -101,7 +98,7 @@ export function ConfirmInline({
           onClick={() => {
             if (!busy) onCancel();
           }}
-          className={`ui-button ui-button-secondary ${BUTTON}`}
+          className="ui-button ui-button-secondary ui-button-held"
         >
           {cancelLabel}
         </button>

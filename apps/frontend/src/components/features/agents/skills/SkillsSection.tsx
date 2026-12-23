@@ -31,8 +31,7 @@ import {
 } from '@/components/features/settings/layout';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
-
-const ROW_BUTTON = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 function SkillDetails({
   summary,
@@ -130,7 +129,7 @@ function SkillDetails({
                 type="button"
                 disabled={busy}
                 onClick={() => setRemoving(false)}
-                className={`${SKILL_BUTTON} [@media(pointer:coarse)]:min-h-11`}
+                className={SKILL_BUTTON}
               >
                 Cancel
               </button>
@@ -138,7 +137,7 @@ function SkillDetails({
                 type="button"
                 aria-disabled={busy}
                 onClick={() => void remove()}
-                className={`ui-button ui-button-danger [@media(pointer:coarse)]:min-h-11 ${SKILL_BUSY}`}
+                className={`ui-button ui-button-danger ${SKILL_BUSY}`}
               >
                 {busy ? 'Removing…' : 'Confirm removal'}
               </button>
@@ -149,7 +148,7 @@ function SkillDetails({
                 type="button"
                 disabled={busy}
                 onClick={() => setRemoving(true)}
-                className="ui-button ui-button-ghost mr-auto text-status-error [@media(pointer:coarse)]:min-h-11"
+                className="ui-button ui-button-ghost mr-auto text-status-error"
               >
                 Remove skill
               </button>
@@ -158,7 +157,7 @@ function SkillDetails({
                   type="button"
                   disabled={busy}
                   onClick={() => onEdit(skill)}
-                  className={`${SKILL_BUTTON} [@media(pointer:coarse)]:min-h-11`}
+                  className={SKILL_BUTTON}
                 >
                   Edit skill
                 </button>
@@ -167,7 +166,7 @@ function SkillDetails({
                 type="button"
                 disabled={busy}
                 onClick={onClose}
-                className="ui-button ui-button-primary [@media(pointer:coarse)]:min-h-11"
+                className="ui-button ui-button-primary"
               >
                 Done
               </button>
@@ -196,9 +195,9 @@ function SkillDetails({
             </a>
           ) : null}
           <h3 className="mt-5 text-sm font-medium text-foreground">Instructions</h3>
-          <pre className="mt-2 max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-border bg-surface-muted p-4 text-xs leading-relaxed text-foreground">
+          <CodeBox label="Instructions" className="mt-2">
             {skill.instructions}
-          </pre>
+          </CodeBox>
           <SkillDefault
             checked={skill.default_enabled}
             onChange={(value) => void changeDefault(value)}
@@ -216,7 +215,7 @@ function SkillDetails({
             setRetry((value) => value + 1);
           }}
           disabled={busy}
-          className={`${SKILL_BUTTON} mt-3 [@media(pointer:coarse)]:min-h-11`}
+          className={`${SKILL_BUTTON} mt-3`}
         >
           Refresh skill
         </button>
@@ -295,7 +294,7 @@ export function SkillsSection() {
               type="button"
               onClick={() => setDialog({ kind: 'import' })}
               disabled={loading}
-              className={`ui-button ui-button-ghost ${ROW_BUTTON}`}
+              className="ui-button ui-button-ghost"
             >
               Import skill
             </button>
@@ -303,7 +302,7 @@ export function SkillsSection() {
               type="button"
               onClick={() => setDialog({ kind: 'create' })}
               disabled={loading}
-              className={`ui-button ui-button-secondary ${ROW_BUTTON}`}
+              className="ui-button ui-button-secondary"
             >
               Create skill
             </button>

@@ -355,6 +355,23 @@
     @apply min-h-8 min-w-8 p-1.5;
   }
 
+  /* The same in a pane's head. */
+  .ui-icon-button-compact {
+    @apply min-h-7 min-w-7;
+  }
+
+  /* In a row of text it takes 24px by 18px, and its margins lay the rest over
+     the space around it: the row is as tall as its words, under a finger too. */
+  .ui-icon-button-row {
+    --ui-reach: 2px;
+    margin: -5px calc(-1 * var(--ui-reach));
+  }
+
+  /* Two side by side do not lie over each other. */
+  .ui-icon-button-row + .ui-icon-button-row {
+    margin-left: var(--ui-reach);
+  }
+
   /* A held button is aria-disabled rather than disabled, so that it keeps focus. */
   .ui-button:disabled,
   .ui-button-held[aria-disabled='true'],
@@ -1089,6 +1106,11 @@
 
     .ui-icon-button.ui-ghost-end {
       margin-inline-end: calc((var(--ui-glyph, 1rem) - 44px) / 2);
+    }
+
+    .ui-icon-button-row {
+      --ui-reach: 10px;
+      margin-block: -13px;
     }
 
     /* A finger gets 44px, and the row stays as tall as its words: the margins

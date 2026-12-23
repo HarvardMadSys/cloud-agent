@@ -59,6 +59,12 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(blockedFetch));
 });
 
+// `announce` keeps one region on the page; each test starts from a page without it.
+afterEach(() => {
+  if (typeof document === 'undefined') return;
+  document.querySelector('body > [role="status"].sr-only')?.remove();
+});
+
 // jsdom keeps one address for every test in a file, and an open step is in its fragment.
 afterEach(() => {
   if (typeof window === 'undefined' || !window.location.hash) return;

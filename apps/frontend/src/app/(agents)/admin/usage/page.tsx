@@ -33,6 +33,7 @@ import {
 import { ArrowIcon, Ranking, type RankedDimension } from './Ranking';
 import { rankedCosts } from './rows';
 import { UsageSkeleton } from './UsageSkeleton';
+import { IconButton } from '@/components/ui/IconButton';
 
 const BASIS =
   'Turns created in this window, with the tokens their agents reported. Days are UTC. A running turn may not be fully counted yet.';
@@ -378,14 +379,9 @@ function FilterChip({
       <span className="min-w-0 truncate font-mono" title={value}>
         {value}
       </span>
-      <button
-        type="button"
-        onClick={onRemove}
-        aria-label={`Remove the ${label.toLowerCase()} filter`}
-        className="ui-icon-button ui-button-ghost h-8 w-8 shrink-0"
-      >
+      <IconButton onClick={onRemove} label={`Remove the ${label.toLowerCase()} filter`}>
         <CloseIcon size={12} />
-      </button>
+      </IconButton>
     </span>
   );
 }

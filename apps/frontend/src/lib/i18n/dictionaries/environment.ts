@@ -25,6 +25,7 @@ export const environmentEn = {
   'environment.installScript': 'Install script',
   'environment.startScript': 'Start script',
   'environment.noOutput': 'No output.',
+  'environment.outputOf': 'Output of {name}',
   'environment.exitCode': 'exit {code}',
   'environment.state.queued': 'Queued',
   'environment.state.starting': 'Starting',

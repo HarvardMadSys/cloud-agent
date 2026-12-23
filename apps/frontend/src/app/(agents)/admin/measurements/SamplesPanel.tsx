@@ -27,6 +27,7 @@ import {
   sampleResult,
 } from './present';
 import { filterChips, sampleFilters, type MeasurementSelection } from './selection';
+import { IconButton } from '@/components/ui/IconButton';
 
 /** The operation menu's value when a link selected several operations at once. */
 const SEVERAL = '\u0000several';
@@ -106,7 +107,7 @@ export function SamplesPanel({
       </div>
 
       {chips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs [@media(pointer:coarse)]:gap-y-6">
           <span className="text-secondary">{runId ? 'Only' : 'From every run, only'}</span>
           {chips.map((chip) => (
             <span
@@ -114,14 +115,13 @@ export function SamplesPanel({
               className="inline-flex max-w-full items-center gap-1 rounded-full bg-surface-muted py-0.5 pl-2.5 pr-1 text-foreground"
             >
               <span className="truncate">{chip.label}</span>
-              <button
-                type="button"
-                className="rounded-full p-0.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-                aria-label={`Remove filter: ${chip.label}`}
+              <IconButton
+                label={`Remove filter: ${chip.label}`}
                 onClick={() => update({ ...chip.clear, measurement: null })}
+                size="row"
               >
                 <CloseIcon size={14} />
-              </button>
+              </IconButton>
             </span>
           ))}
         </div>

@@ -8,6 +8,7 @@ import type { Translator } from '@/lib/i18n/translate';
 import { CloseIcon, FolderIcon } from '@/components/ui/icons';
 import type { AttachmentEntry } from './useAttachments';
 import { useCollapseHeight } from './useCollapseHeight';
+import { IconButton } from '@/components/ui/IconButton';
 
 export function fileCountText(t: Translator, count: number): string {
   return count === 1 ? t('attach.fileCountOne') : t('attach.fileCount', { count });
@@ -130,16 +131,16 @@ function FileChip({
               ? t('attach.uploading')
               : formatBytes(group.bytes)}
       </span>
-      <button
-        type="button"
+      <IconButton
         disabled={disabled}
-        aria-label={t('attach.remove', { name: group.label })}
+        label={t('attach.remove', { name: group.label })}
         data-attachment-remove=""
         onClick={(event) => onRemove(group, event.currentTarget)}
-        className="shrink-0 rounded text-muted hover:text-gray-700 disabled:opacity-50 dark:hover:text-gray-200"
+        size="row"
+        className="-mr-2"
       >
         <CloseIcon size={12} />
-      </button>
+      </IconButton>
     </li>
   );
 }

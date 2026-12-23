@@ -134,7 +134,7 @@ export function AssistantStepDetails({
             )}
           </p>
           <CopyTextButton
-            text={() => step.sourceEvents.map((event) => JSON.stringify(event)).join('\n')}
+            text={step.sourceEvents.map((event) => JSON.stringify(event)).join('\n')}
             what={t('stepDetails.records')}
             label={t('stepDetails.copyAll')}
           />

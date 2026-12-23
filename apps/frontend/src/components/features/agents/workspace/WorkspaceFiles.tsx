@@ -1,26 +1,26 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { useLocale } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { useMountedRef } from '@/lib/useMountedRef';
 import { useSettledValue } from '@/lib/useSettledValue';
 
 import type { AgentJob } from '../types';
 import { useWorkspaceFiles, type WorkspaceDirectory } from './useWorkspaceFiles';
 import { PANE_RESIZE_EVENT } from '../useResizablePane';
-import { FileView, PaneMessage, type MarkdownView } from './WorkspaceFileView';
+import { FileView, NotCopied, PaneMessage, type MarkdownView } from './WorkspaceFileView';
 import { basename, ChangedList, dirname } from './WorkspaceChangedList';
 import { changedFileCount } from './workspaceGitMetadata';
 import { useRefreshFromEmpty, WorkspaceFilesEmpty, workspaceIsEmpty } from './WorkspaceFilesEmpty';
 import { FileTreeToggle } from './FileTreeToggle';
 import { TreeLevel } from './WorkspaceFileTree';
 import { useWorkspaceChanges } from './useWorkspaceChanges';
-import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
-import { RefreshButton } from '@/components/ui/RefreshButton';
+import { CopyButton } from '@/components/ui/CopyButton';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { BackIcon } from '@/components/ui/icons';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { SCROLL_AREA_BOTH, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
 
 /** Below this the tree and the file take turns instead of sharing the width. */
@@ -130,42 +130,12 @@ export function WorkspaceFiles({
   const [markdownView, setMarkdownView] = useState<MarkdownView>('preview');
   const listId = useId();
   const [pathInput, setPathInput] = useState('');
-  const [copying, setCopying] = useState(false);
-  const [copyNotice, setCopyNotice] = useState<{ error: boolean; text: string } | null>(null);
-  // Clipboard promises belong to the selection they started from.
-  const copyScope = useMemo(() => ({ jobId: job.id, selected, file }), [job.id, selected, file]);
-  const currentCopyScope = useRef(copyScope);
-  currentCopyScope.current = copyScope;
+  const [pathNotCopied, setPathNotCopied] = useState<string>();
   const paneRef = useRef<HTMLElement | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
   const focusPreview = useRef(false);
   const returnPath = useRef<string | null>(null);
   const focusList = useRef(false);
-
-  useEffect(() => {
-    setCopyNotice(null);
-    setCopying(false);
-  }, [copyScope]);
-  const mounted = useMountedRef();
-
-  async function copy(value: string, kind: 'path' | 'contents') {
-    const scope = currentCopyScope.current;
-    setCopyNotice(null);
-    setCopying(true);
-    try {
-      await navigator.clipboard.writeText(value);
-      if (mounted.current && currentCopyScope.current === scope)
-        setCopyNotice({
-          error: false,
-          text: t(kind === 'path' ? 'workspaceFiles.pathCopied' : 'workspaceFiles.contentsCopied'),
-        });
-    } catch {
-      if (mounted.current && currentCopyScope.current === scope)
-        setCopyNotice({ error: true, text: t('workspaceFiles.copyFailed') });
-    } finally {
-      if (mounted.current && currentCopyScope.current === scope) setCopying(false);
-    }
-  }
 
   const root = directories[''];
   // The pane is user-resizable, so its own width decides. Unmeasured (SSR, jsdom) counts as roomy.
@@ -290,14 +260,14 @@ export function WorkspaceFiles({
           </span>
         ) : null}
         {selected ? (
-          <button
-            type="button"
-            disabled={copying}
-            onClick={() => void copy(selected, 'path')}
-            className="ml-auto shrink-0 rounded px-2 py-1 text-[12px] font-medium text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-50 dark:text-gray-300 dark:hover:bg-white/10"
-          >
-            {t('workspaceFiles.copyPath')}
-          </button>
+          <CopyButton
+            text={selected}
+            label={t('workspaceFiles.copyPath')}
+            copiedLabel={t('workspaceFiles.copied')}
+            said={t('workspaceFiles.pathCopied')}
+            onCopy={(copied) => setPathNotCopied(copied ? undefined : selected)}
+            className="ui-button ui-button-ghost ui-button-compact ml-auto shrink-0"
+          />
         ) : null}
       </div>
 
@@ -328,15 +298,7 @@ export function WorkspaceFiles({
           {t('workspaceFiles.openPath')}
         </button>
       </form>
-      {copyNotice ? (
-        <StatusLine
-          error={copyNotice.error}
-          className="shrink-0 px-3 py-1 text-[12px]"
-          quietClassName="text-gray-600 dark:text-gray-300"
-        >
-          {copyNotice.text}
-        </StatusLine>
-      ) : null}
+      {pathNotCopied === selected ? <NotCopied className="shrink-0 px-3 py-1" /> : null}
 
       {empty ? (
         <WorkspaceFilesEmpty refreshing={root.loading} onRefresh={refreshEmpty} />
@@ -490,10 +452,8 @@ export function WorkspaceFiles({
               <FileView
                 jobId={job.id}
                 file={file}
-                copying={copying}
                 markdownView={markdownView}
                 onMarkdownView={setMarkdownView}
-                onCopy={(contents) => void copy(contents, 'contents')}
                 onOpenFile={openPath}
               />
             )}

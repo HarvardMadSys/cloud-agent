@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { scanSshServer, verifySshServer, type SshServerApi } from '@/lib/api/sshServers';
 import { SshCheckDialog } from './SshCheckDialog';
@@ -34,6 +34,7 @@ function open(checked: SshServerApi) {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  vi.unstubAllGlobals();
 });
 
 it('keeps focus on Read host key while the host key is read, and after', async () => {
@@ -106,4 +107,34 @@ it('gives focus to Close once the check passes, not to the x in the corner', asy
     .getAllByRole('button', { name: 'Close' })
     .find((button) => button.textContent === 'Close');
   expect(close).toHaveFocus();
+});
+
+it('says what to do when the browser refuses to copy the command', async () => {
+  const writeText = vi.fn().mockRejectedValueOnce(new Error('refused'));
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  open(sshServer());
+  fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Could not copy. Select the command and copy it.',
+  );
+
+  writeText.mockResolvedValueOnce(undefined);
+  fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+  expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('takes the failed copy away with the command it is about', async () => {
+  const writeText = vi.fn().mockRejectedValue(new Error('refused'));
+  vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+  const scanning = held<SshServerApi>();
+  vi.mocked(scanSshServer).mockReturnValueOnce(scanning.promise);
+  open(sshServer());
+  fireEvent.click(screen.getByRole('button', { name: 'Copy' }));
+  expect(await screen.findByRole('alert')).toBeInTheDocument();
+
+  press(screen.getByRole('button', { name: 'Read host key' }));
+  await scanning.answer(sshServer({ revision: 2, scan: SCAN, install_command: 'echo another' }));
+  expect(screen.getByText('echo another')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

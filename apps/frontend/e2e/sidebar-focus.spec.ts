@@ -87,3 +87,22 @@ test('a delete confirmation opened by a click keeps no focus ring, and keyboard 
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
 });
+
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true });
+
+  test('Close in the search lies over neither the field nor the view menu', async ({ page }) => {
+    await page.goto('/source');
+    await expect(page.getByLabel('Add a follow-up', { exact: true })).toBeVisible();
+    const sidebar = page.locator('#agents-sidebar');
+    await sidebar.getByRole('button', { name: 'Search and filter tasks', exact: true }).click();
+    const box = async (role: 'button' | 'textbox', name: string) =>
+      (await sidebar.getByRole(role, { name, exact: true }).boundingBox())!;
+    const field = await box('textbox', 'Search tasks');
+    const close = await box('button', 'Close search');
+    const view = await box('button', 'View options');
+    expect(close.width).toBeGreaterThanOrEqual(44);
+    expect(close.x - (field.x + field.width)).toBeGreaterThan(-0.01);
+    expect(view.x - (close.x + close.width)).toBeGreaterThan(-0.01);
+  });
+});

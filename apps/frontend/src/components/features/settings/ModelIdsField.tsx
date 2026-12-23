@@ -9,6 +9,7 @@ import type { ModelStatus } from '@/lib/api/modelConnections';
 import { isModelId, withModel } from './modelConnectionChanges';
 import { ModelSuggestions } from './ModelSuggestions';
 import type { Suggestions } from './useModelSuggestions';
+import { IconButton } from '@/components/ui/IconButton';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 
 const inputClass = 'ui-input w-full min-w-0 font-mono';
@@ -41,15 +42,14 @@ function ModelChip({
           </span>
         ) : null}
       </span>
-      <button
-        type="button"
+      <IconButton
         disabled={disabled}
-        aria-label={t('connections.removeModel', { model })}
+        label={t('connections.removeModel', { model })}
         onClick={onRemove}
-        className="ui-focus-ring -my-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted hover:text-foreground disabled:opacity-50"
+        className="-my-0.5"
       >
         <CloseIcon size={14} />
-      </button>
+      </IconButton>
     </li>
   );
 }
