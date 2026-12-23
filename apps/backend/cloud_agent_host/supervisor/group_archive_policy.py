@@ -86,7 +86,7 @@ class GroupArchivePolicy(Protocol):
         ...
 
     def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
-        """Whether an earlier manager was killed before it took this container's checkpoint."""
+        """Whether an earlier manager ended before it took this container's checkpoint."""
         ...
 
     def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:

@@ -119,9 +119,12 @@ class GroupReconciler:
         self.recovery = SharedSessionRecovery(state, self.reconcile_checked_group)
 
     def reconcile(
-        self, *, background_recovery: bool = False
+        self, *, background_recovery: bool = False, background_finals: bool = False
     ) -> builtins.list[SharedSessionDescriptor]:
-        """Discover containers, fencing each group's slow recovery independently."""
+        """Discover containers, fencing each group's slow recovery independently.
+
+        ``background_finals`` queues only the finals an earlier manager left of stopped groups.
+        """
         with self._state.lock:
             before = {
                 key: (group, group.life.generation) for key, group in self._state.groups.items()
@@ -211,10 +214,16 @@ class GroupReconciler:
                 inspection,
                 discovered=discovered,
                 read_marker=read_marker,
-                # Startup reconciles before the manager serves anything, and an owed checkpoint
-                # takes as long as the container is large.
+                # Startup reconciles before the manager serves anything, and an owed archive or
+                # checkpoint takes as long as the container is large.
                 background=background_recovery
-                or (discovered and self._archive.owes_checkpoint(spec, inspection)),
+                or (
+                    discovered
+                    and (
+                        (background_finals and self._stopped_with_bridge(spec, inspection))
+                        or self._archive.owes_checkpoint(spec, inspection)
+                    )
+                ),
             )
             with self._state.lock:
                 if reconciled is None:
@@ -227,6 +236,18 @@ class GroupReconciler:
                 )
         self._manager.network.prune_orphan_networks(specs, listed)
         return found
+
+    def _stopped_with_bridge(
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
+    ) -> bool:
+        """Whether a stopped group keeps its bridge, which its stop's archive releases.
+
+        A group that still runs is left out: behind other groups' archives it would go on running,
+        and its chats would wait, for as long as those uploads take.
+        """
+        return not inspection.running and _may_hold_unflushed_history(
+            inspection, self._manager.network.network_for(spec)
+        )
 
     def reconcile_checked_group(
         self,
