@@ -4358,6 +4358,11 @@ a preparation, such as one of Docker's, records only
 `sandbox manager failed unexpectedly` with the error's type and the route. Its
 message stays in the sandbox manager's log.
 
+A terminal's owner sees the same script message when the script runs because
+they opened a terminal. When Docker or the host refuses a terminal request, the
+owner sees only `terminal is unavailable`. The cause is in the sandbox manager's
+log as `terminal request failed`, with the environment's Secrets masked.
+
 The output of tests, preparation and actions is stored masked and bounded, with
 each NUL and unpaired surrogate replaced by U+FFFD, because Postgres stores
 neither. Archived, unreferenced environment versions are collected after 30

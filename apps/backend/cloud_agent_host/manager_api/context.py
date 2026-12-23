@@ -16,6 +16,7 @@ from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.driver_errors import DriverError
 from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
+from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
@@ -29,6 +30,7 @@ from cloud_agent_host.session_lifecycle import (
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator, Mapping
@@ -43,6 +45,21 @@ if TYPE_CHECKING:
     from cloud_agent_host.sandbox_incidents import SandboxIncidents
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
+
+logger = get_logger("cloud_agent_host.sandbox_manager")
+
+#: What an owner reads in place of a terminal failure's own text.
+TERMINAL_UNAVAILABLE = "terminal is unavailable"
+#: The failures whose own text is written for the owner, or fixed. Any other may quote Docker.
+_OWNER_READABLE = (
+    EnvironmentScriptFailed,
+    RetainedChatLost,
+    RetainedWorkspaceError,
+    SessionBusy,
+    SessionLeaseLost,
+)
+#: The most of a hidden failure's text one log record holds.
+_LOGGED_REASON_CHARS = 2000
 
 
 def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
@@ -116,6 +133,25 @@ def supervised(
         raise supervisor_error(
             exc, safe_detail=None if safe_detail is None else safe_detail(exc)
         ) from exc
+
+
+def terminal_error_detail(
+    exc: Exception, *, secrets_by_name: Mapping[str, str] | None = None
+) -> str | None:
+    """The detail that replaces a terminal failure's own text, or None to keep that text.
+
+    The owner reads a terminal's errors, so text that may quote Docker or the host goes to this
+    host's log instead, with the values of ``secrets_by_name`` masked.
+    """
+    if isinstance(exc, _OWNER_READABLE):
+        return None
+    logger.warning(
+        "terminal request failed: %s: %s",
+        type(exc).__name__,
+        SecretRedactor(secrets_by_name or {}).head(str(exc), _LOGGED_REASON_CHARS),
+        extra={"event": "terminal_request_failed", "error_type": type(exc).__name__},
+    )
+    return TERMINAL_UNAVAILABLE
 
 
 def shared_spec(body: SharedSandboxIdentityRequest) -> ChatSandboxSpec:
@@ -306,7 +342,7 @@ class ManagerContext:
         not keep writing through a PTY that another member's suspension did not reach.
         """
         owner = self.retained_owner(workspace_id)
-        with supervised(SandboxError):
+        with supervised(SandboxError, safe_detail=terminal_error_detail):
             return owner.status(workspace_id).origin_thread_id
 
     def keystroke_scope(self, workspace_id: str) -> str:
@@ -316,5 +352,5 @@ class ManagerContext:
         container has already ended its terminals, which refuse the keystroke themselves.
         """
         owner = self.retained_owner(workspace_id)
-        with supervised(SandboxError):
+        with supervised(SandboxError, safe_detail=terminal_error_detail):
             return owner.backend(workspace_id).spec.thread_id
