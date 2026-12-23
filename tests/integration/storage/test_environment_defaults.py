@@ -96,6 +96,40 @@ async def test_removing_a_teams_environment_never_chooses_a_members_own(job_stor
     assert await _default(job_store, "bob") == (["Bob's next"], {4})
 
 
+@pytest.mark.parametrize("ending", ["deleted", "left", "removed"])
+async def test_a_default_lost_with_its_team_makes_way_for_the_next_environment(job_store, ending):
+    team = await new_team(job_store)
+    await join(job_store, team.id, "bob")
+    shared = await job_store.environments.save_environment(
+        "alice",
+        repo=REPO,
+        name="Shared",
+        environment_id=None,
+        revision=0,
+        document=EnvironmentScripts(setup_script="npm ci").model_dump(),
+        edits=[],
+        team_id=team.id,
+    )
+    own = await _save(job_store, owner="bob", name="Bob's")
+    await job_store.environments.set_environment_default("bob", REPO, shared["id"], 1)
+    # One that can still be used is kept.
+    await _save(job_store, owner="bob", name="Bob's second")
+    assert await _default(job_store, "bob") == (["Shared"], {2})
+
+    if ending == "deleted":
+        team = await job_store.teams.get_team("alice", team.id)
+        await job_store.teams.delete_team("alice", team.id, expected_revision=team.revision)
+    elif ending == "left":
+        await job_store.teams.leave_team("bob", team.id)
+    else:
+        await job_store.teams.remove_member("alice", team.id, "bob")
+    # As when a team removes the environment itself: only a new one takes its place.
+    await _save(job_store, owner="bob", environment_id=own["id"], revision=1, name="Bob's")
+    assert (await _default(job_store, "bob"))[0] == []
+    await _save(job_store, owner="bob", name="Bob's next")
+    assert (await _default(job_store, "bob"))[0] == ["Bob's next"]
+
+
 async def test_a_copy_becomes_the_default_of_a_repository_that_has_none(job_store):
     elsewhere = await _save(job_store, repo="org/other", name="Elsewhere")
     # A repository the owner never had an environment for.
