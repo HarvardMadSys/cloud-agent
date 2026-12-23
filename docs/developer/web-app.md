@@ -1143,13 +1143,16 @@ The answer and its files come first, so the row is quiet: muted 12px words and
 thin icons at one height, with no border and no fill until the pointer or the
 keyboard is on one (`ui-button-quiet`). Its first word or icon starts on the
 column's edge. On a phone the words lose their icons, which keeps a chat's row
-on one line, and each action is a 44px target that reaches into the space
-around the row. While a download is prepared, its icon turns into a spinner
-and the word stays; an error takes a line under the row.
+on one line, and each action is a 44px target of its own that reaches into the
+space above and below the row. While a download is prepared, a spinner takes
+its icon's room, or on a phone its word's, so nothing in the row moves; an
+error takes a line under the row.
 
 The reply draws its own Copy and Fork from here, since it knows its text, and
 puts them in the row
 ([`replyActions.tsx`](../../apps/frontend/src/components/features/agents/conversation/replyActions.tsx)).
+When the turn is stored and another row takes this one's place, the same
+buttons move into it, with the focus and Copy's tick.
 Where a reply has no such row, as in a subagent's conversation, they stand
 under it and show when the pointer or the keyboard is on it.
 
@@ -1295,7 +1298,7 @@ server's reason. A job's `native_fork_unavailable` is that reason
 it is null exactly when `native_fork_available` is true.
 
 Fork from here and Edit & rewind are unavailable in the same way, with the
-reason in their tooltip, while a run or a fork is going in the conversation's
+reason in their tooltip, which a tap opens too, while a run or a fork is going in the conversation's
 workspace and while the task is archived. A message offers neither control at
 a turn the server cannot fork for a lasting reason (the turn did not succeed,
 its agent, subscription or host cannot fork, or its session is not ready), and
@@ -2134,8 +2137,9 @@ solid fill with light text written by hand.
   sidebar's header show their name in a tooltip, with the shortcut in a keycap
   when there is one ("⌘K" on a Mac, "Ctrl+K" elsewhere). **Steer now** and Send
   say what they do in theirs. A tooltip shows
-  after half a second of hover and at once on keyboard focus, never on touch,
-  and Escape hides it without stopping the run. The button's own label stays
+  after half a second of hover and at once on keyboard focus, and Escape hides
+  it without stopping the run. A touch shows none, except on a Fork control
+  that is unavailable, where a tap says why. The button's own label stays
   its name; a tooltip that says more than the name is also its description for
   screen readers. The keycap is not part of it, since the button's
   `aria-keyshortcuts` gives the keys

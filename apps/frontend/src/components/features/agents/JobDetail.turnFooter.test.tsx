@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { settledTurn } from '@/test/jobDetailPage';
+import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -287,6 +288,64 @@ describe('the footer every turn ends with', () => {
     expect(footerOf('newest-turn')).not.toHaveTextContent('In progress');
     expect(screen.getByRole('region', { name: 'Tool call measurements' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Hide' })).toHaveFocus();
+  });
+
+  it('keeps Copy and Fork from here on the page, focus and tick too, when the turn is stored', async () => {
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+    });
+    const events = [{ kind: 'message' as const, text: 'The first answer.', attemptNo: 1 }];
+    const newest = displayJob({
+      id: 'first',
+      prompt: 'First question',
+      sandboxId: 'asbx_1',
+      workspaceShared: true,
+      nativeForkAvailable: true,
+      events,
+    });
+    const { rerender } = render(<JobDetail job={newest} />);
+    const action = (name: string) => within(footerOf('first')).getByRole('button', { name });
+    const [copy, fork] = [action('Copy message'), action('Fork from here')];
+    copy.focus();
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy.querySelector('[data-copied]')).not.toBeNull());
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+
+    rerender(
+      <JobDetail
+        job={displayJob({
+          ...newest,
+          id: 'second',
+          turnNo: 2,
+          prompt: 'Second question',
+          state: 'running',
+          events: [],
+          nativeForkAvailable: false,
+          nativeForkUnavailable: 'running',
+          historyTurns: [
+            {
+              jobId: 'first',
+              turnNo: 1,
+              state: 'done',
+              forkable: false,
+              forkUnavailable: 'running',
+              messages: [{ id: 1, role: 'user', content: 'First question', jobId: 'first' }],
+              events,
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Run 1' })).toContainElement(footerOf('first'));
+    expect(names('first')).toEqual(['Copy message', 'Fork from here', 'View execution']);
+    expect(action('Copy message')).toBe(copy);
+    expect(action('Fork from here')).toBe(fork);
+    expect(copy.querySelector('[data-copied]')).not.toBeNull();
+    expect(copy).toHaveFocus();
+    for (const call of focus.mock.calls) expect(call).toEqual([{ preventScroll: true }]);
+    focus.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   it('leaves the workspace’s actions to the newest turn while the page still shows an earlier one', () => {

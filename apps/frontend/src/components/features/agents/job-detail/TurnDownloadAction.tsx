@@ -7,8 +7,8 @@ import { DownloadIcon } from '../trajectory/taskLog';
 import { DownloadError, useWorkspaceDownload } from '../workspace/TemporaryWorkspace';
 
 /**
- * Download workspace in the row a turn ends with. Its word stays while it is prepared, so nothing
- * beside it moves, and what went wrong takes a line under the row.
+ * Download workspace in the row a turn ends with. The spinner takes the icon's room while it is
+ * prepared, or on a phone its word's, so nothing beside it moves, and what went wrong takes a line under the row.
  */
 export function TurnDownloadAction({ jobId }: { jobId: string }) {
   const t = useT();
@@ -25,8 +25,8 @@ export function TurnDownloadAction({ jobId }: { jobId: string }) {
         title={name}
         className={`${TURN_ACTION} disabled:cursor-wait disabled:opacity-70`}
       >
-        {downloading ? <Spinner className="m-px" /> : <DownloadIcon />}
-        {t('temporaryWorkspace.downloadShort')}
+        <span className="ui-quiet-mark">{downloading ? <Spinner /> : <DownloadIcon />}</span>
+        <span>{t('temporaryWorkspace.downloadShort')}</span>
       </button>
       <DownloadError error={error} className="order-last basis-full px-1.5" />
     </>

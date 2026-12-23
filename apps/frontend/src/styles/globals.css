@@ -429,7 +429,7 @@
   }
 
   /* An icon's drawing starts 2px inside its box; this brings it to the edge. */
-  .ui-button-quiet:not(.ui-button-quiet-icon) > svg {
+  .ui-button-quiet:not(.ui-button-quiet-icon) > :is(svg, .ui-quiet-mark) {
     margin-inline-start: -2px;
   }
 
@@ -451,10 +451,28 @@
     margin-inline-start: -3px;
   }
 
-  /* On a phone the words stand alone, so that the row keeps to one line. */
+  /* An icon's room, which the spinner that replaces it takes too. */
+  .ui-quiet-mark {
+    @apply grid h-3.5 w-3.5 shrink-0 place-items-center;
+  }
+
+  /* On a phone the words stand alone, so that the row keeps to one line. A
+     spinner takes the place of its button's word, which keeps its room. */
   @media (max-width: 419px) {
-    .ui-quiet-row > .ui-button-quiet > svg {
+    .ui-quiet-row > .ui-button-quiet > :is(svg, .ui-quiet-mark) {
       display: none;
+    }
+
+    .ui-quiet-row > .ui-button-quiet[aria-busy='true'] {
+      position: relative;
+    }
+
+    .ui-quiet-row > .ui-button-quiet[aria-busy='true'] > .ui-quiet-mark {
+      @apply absolute inset-0 m-auto grid;
+    }
+
+    .ui-quiet-row > .ui-button-quiet[aria-busy='true'] > .ui-quiet-mark + span {
+      visibility: hidden;
     }
   }
 
@@ -1015,10 +1033,6 @@
 
     .ui-quiet-row {
       gap: 16px 0;
-    }
-
-    .ui-quiet-group {
-      margin-inline: -6px;
     }
 
     .ui-quiet-group:first-child {

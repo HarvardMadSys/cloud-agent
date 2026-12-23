@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Page } from '@playwright/test';
-import { ago, configure, event, noUnknownCalls } from './fixture';
+import { ago, configure, event, hold, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
 const REPLY = 'The plots are in the workspace.';
@@ -7,7 +7,7 @@ const REPLY = 'The plots are in the workspace.';
 test.afterEach(noUnknownCalls);
 
 /** Opens a settled chat with changed files and a reply, and gives its row's actions. */
-async function open(page: Page, request: APIRequestContext) {
+async function open(page: Page, request: APIRequestContext, job: object = {}) {
   await page.addInitScript(() => localStorage.setItem('agents.locale', 'en'));
   await page.route('**/jobs/source/artifacts/images**', (route) =>
     route.fulfill({ json: { images: [] } }),
@@ -19,6 +19,7 @@ async function open(page: Page, request: APIRequestContext) {
         current_attempt_id: 1,
         started_at: ago(60),
         finished_at: ago(5),
+        ...job,
       },
     },
     changes: { source: [{ code: '??', path: 'plots/by-age.svg' }] },
@@ -72,6 +73,33 @@ const indent = (page: Page) =>
     return left - reply.getBoundingClientRect().left;
   });
 
+/** Each of the row's buttons: its left and right edges. */
+const edges = (page: Page) =>
+  page
+    .locator('[data-block-key="source:footer"] button')
+    .evaluateAll((buttons) =>
+      buttons
+        .map((button) => button.getBoundingClientRect())
+        .map(({ left, right }) => [left, right]),
+    );
+
+for (const width of [390, 1100]) {
+  test(`at ${width}px preparing a download moves nothing in the row, and shows a spinner`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const { row, actions } = await open(page, request);
+    hold(page, (url) => url.pathname.endsWith('/workspace/archive'));
+    const before = await edges(page);
+    await actions.download.click();
+    const preparing = row.getByRole('button', { name: 'Preparing download…', exact: true });
+    await expect(preparing).toBeDisabled();
+    await expect(preparing.locator('.animate-spin')).toBeVisible();
+    expect(await edges(page)).toEqual(before);
+  });
+}
+
 test('a turn’s actions are one line in one ink, with no border or ground until the pointer is on one', async ({
   page,
   request,
@@ -105,8 +133,26 @@ test.describe('on a phone', () => {
       .getByRole('button')
       .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().width)))
       expect(width).toBeGreaterThanOrEqual(44);
+    // None reaches into its neighbour's room.
+    const sides = await edges(page);
+    for (const [index, [left]] of sides.entries())
+      if (index > 0) expect(left).toBeGreaterThanOrEqual(sides[index - 1][1] - 0.01);
     // The row is no taller for it.
     expect((await row.boundingBox())!.height).toBe(28);
     expect(Math.abs(await indent(page))).toBeLessThan(1);
+  });
+
+  test('a tap on a Fork from here that is unavailable says why', async ({ page, request }) => {
+    const { actions } = await open(page, request, {
+      native_fork_available: false,
+      native_fork_unavailable: 'forking',
+    });
+    await expect(actions.fork).toHaveAttribute('aria-disabled', 'true');
+    // Playwright waits for an enabled button before it taps one.
+    await actions.fork.tap({ force: true });
+    const reason = page.getByRole('tooltip');
+    await expect(reason).toHaveText('A fork of this task is being created. Wait for it to finish.');
+    await page.getByText(REPLY).tap();
+    await expect(reason).toHaveCount(0);
   });
 });
