@@ -144,29 +144,55 @@ describe('force removal', () => {
     expect(screen.queryByRole('region', { name: 'Force removal' })).not.toBeInTheDocument();
   });
 
-  it('says what may stay at the provider for a server that was never created', async () => {
-    const unresolved = new APIError(
-      'external_operation_unresolved',
-      'The external operation is unresolved; reconcile its result before continuing.',
-      409,
+  // Any state but `absent` leaves open whether the provider made a machine and its answer was lost.
+  it.each([
+    [
+      'never created',
+      'absent',
+      /No machine was created.*A public IP address or a lease may stay allocated/,
+      'I will check the provider for a public IP address or a lease left there.',
+    ],
+    [
+      'without an answer to its creation',
+      'unknown',
+      /may have created one.* keeps running, and is billed.*A machine, a public IP address or a lease may stay/,
+      'I will look for this machine at the provider and delete what I find there.',
+    ],
+  ])(
+    'says what may stay at the provider of a server %s',
+    async (_, state, consequence, confirmation) => {
+      const unresolved = new APIError(
+        'external_operation_unresolved',
+        'The external operation is unresolved; reconcile its result before continuing.',
+        409,
+      );
+      const callbacks = renderRemoval(server({ state, external_id: null }));
+      await removeRefused(unresolved);
+
+      const region = screen.getByRole('region', { name: 'Force removal' });
+      expect(region).toHaveTextContent(consequence);
+      // It has no Host, so nothing on a machine can be lost.
+      expect(region).not.toHaveTextContent('Sandboxes');
+      vi.mocked(api.removeComputeServer).mockResolvedValueOnce({ removed: true });
+      forceRemoval(confirmation);
+
+      await vi.waitFor(() => expect(callbacks.onRemoved).toHaveBeenCalledOnce());
+      expect(api.removeComputeServer).toHaveBeenLastCalledWith('resource-a', 3, { force: true });
+    },
+  );
+
+  it.each([
+    ['its Host ran', { nodes: [{ id: 'node-a', name: 'node-a', hosts: ['host-a'] }] }],
+    ['it was attached', { provider_id: 'existing_ssh' }],
+  ])('speaks of the machine without a provider resource when %s', async (_, over) => {
+    renderRemoval(server({ state: 'unknown', external_id: null, ...over }));
+    await removeRefused(RELEASE_FIRST);
+    expect(screen.getByRole('region', { name: 'Force removal' })).toHaveTextContent(
+      'Sandboxes kept only on this machine are lost and cannot be recovered.',
     );
-    const callbacks = renderRemoval(server({ state: 'absent', external_id: null }));
-    await removeRefused(unresolved);
+  });
 
-    const region = screen.getByRole('region', { name: 'Force removal' });
-    expect(region).toHaveTextContent(
-      'A public IP address or a lease may stay allocated at the provider.',
-    );
-    // It never had a machine, so nothing on one can be lost.
-    expect(region).not.toHaveTextContent('Sandboxes');
-    vi.mocked(api.removeComputeServer).mockResolvedValueOnce({ removed: true });
-    forceRemoval('I will check the provider for a public IP address or a lease left there.');
-
-    await vi.waitFor(() => expect(callbacks.onRemoved).toHaveBeenCalledOnce());
-    expect(api.removeComputeServer).toHaveBeenLastCalledWith('resource-a', 3, { force: true });
-    cleanup();
-
-    // Its release cannot be what holds the records, so there is nothing to override.
+  it('is not offered for a server never created when something else holds its records', async () => {
     renderRemoval(server({ state: 'absent', external_id: null }));
     await removeRefused(new APIError('placement_pinned', 'Choose another default first.', 409));
     expect(screen.queryByRole('region', { name: 'Force removal' })).not.toBeInTheDocument();
