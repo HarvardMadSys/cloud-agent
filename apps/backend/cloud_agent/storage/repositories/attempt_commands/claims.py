@@ -651,27 +651,27 @@ async def _start_attempt(
         "SELECT COALESCE(MAX(attempt_no), 0) + 1 FROM agent_attempts WHERE job_id = $1",
         job_id,
     )
-    # Read inside the claim: the answer must be the one the attempt is stamped with.
-    thread_version = await conn.fetchval(
-        """
-        SELECT a.runtime_version
-        FROM agent_attempts a
-        JOIN agent_jobs j ON j.id = a.job_id
-        WHERE j.thread_id = $1 AND a.runtime_version IS NOT NULL
-        ORDER BY a.started_at DESC
-        LIMIT 1
-        """,
-        job_row["thread_id"],
-    )
-    runtime_version = resolve_runtime_version(
-        runtime=job_row["runtime"],
-        thread_version=thread_version,
-        selected=gate.selected_versions,
-        available=attestation.runtime_versions_available,
-        host_default=attestation.runtime_versions,
-    )
-    attempt_image_digest = attestation.sandbox_image_digest
-    if thread_sandbox is not None:
+    if thread_sandbox is None:
+        # Read inside the claim: the answer must be the one the attempt is stamped with.
+        thread_version = await conn.fetchval(
+            """
+            SELECT a.runtime_version
+            FROM agent_attempts a
+            WHERE a.thread_id = $1 AND a.runtime_version IS NOT NULL
+            ORDER BY a.started_at DESC
+            LIMIT 1
+            """,
+            job_row["thread_id"],
+        )
+        runtime_version = resolve_runtime_version(
+            runtime=job_row["runtime"],
+            thread_version=thread_version,
+            selected=gate.selected_versions,
+            available=attestation.runtime_versions_available,
+            host_default=attestation.runtime_versions,
+        )
+        attempt_image_digest = attestation.sandbox_image_digest
+    else:
         # A retained chat runs in its existing container, so it keeps that container's image
         # and CLI version. A NULL version is that image's default, not today's selection.
         runtime_version = thread_sandbox.get("runtime_version")
@@ -949,6 +949,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
             await conn.execute(
                 RELEASE_CLAIM_MEMBERS_SQL,
                 attempt_id,
+                released_row["thread_id"],
             )
             # Hung off the guarded attempt UPDATE, so it runs once even when the job UPDATE
             # changed no row.

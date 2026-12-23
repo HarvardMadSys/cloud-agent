@@ -233,6 +233,7 @@ class SharedChatSessionSupervisor:
         for thread in threads:
             if thread is not None:
                 thread.join()
+        self._windows.quiesce()
         self._finals.quiesce()
         self._recovery.quiesce()
         with self._state.lock:

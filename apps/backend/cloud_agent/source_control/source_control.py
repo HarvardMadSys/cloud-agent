@@ -12,6 +12,7 @@ import hashlib
 import secrets
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
@@ -23,6 +24,7 @@ from cloud_agent.crypto.credential_cipher import (
     CredentialCipherError,
 )
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.settings import number_setting, setting_env, settings_environment
 from cloud_agent.source_control.token_renewal import (
     Lost,
@@ -288,7 +290,10 @@ class GitLabOAuthClient:
         return httpx.AsyncClient(
             timeout=self.request_timeout_s if timeout_s is None else timeout_s,
             transport=self._transport,
+            verify=shared_tls_context(),
             follow_redirects=False,
+            # A client that reads several pages must not return a cookie one of them set.
+            cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=[])),
         )
 
     @property
@@ -366,15 +371,19 @@ class GitLabOAuthClient:
         return issued + timedelta(seconds=lifetime)
 
     async def _api_get(
-        self, path: str, *, access_token: str, params: dict[str, Any] | None = None
+        self,
+        client: httpx.AsyncClient,
+        path: str,
+        *,
+        access_token: str,
+        params: dict[str, Any] | None = None,
     ) -> Any:
         try:
-            async with self._client() as client:
-                response = await client.get(
-                    f"{GITLAB_ORIGIN}/api/v4{path}",
-                    headers={"Authorization": f"Bearer {access_token}"},
-                    params=params,
-                )
+            response = await client.get(
+                f"{GITLAB_ORIGIN}/api/v4{path}",
+                headers={"Authorization": f"Bearer {access_token}"},
+                params=params,
+            )
         except httpx.HTTPError as exc:
             raise SourceControlError("GitLab API request failed") from exc
         if response.status_code >= 400:
@@ -386,7 +395,8 @@ class GitLabOAuthClient:
 
     async def verify_user(self, access_token: str) -> dict[str, Any]:
         """Return the GitLab-attested identity for an access token."""
-        body = await self._api_get("/user", access_token=access_token)
+        async with self._client() as client:
+            body = await self._api_get(client, "/user", access_token=access_token)
         if (
             not isinstance(body, dict)
             or not isinstance(body.get("id"), int)
@@ -398,36 +408,38 @@ class GitLabOAuthClient:
     async def list_projects(self, access_token: str) -> list[dict[str, Any]]:
         """Enumerate projects attested by GitLab, bounded to 500 entries."""
         projects: list[dict[str, Any]] = []
-        for page in range(1, 6):
-            body = await self._api_get(
-                "/projects",
-                access_token=access_token,
-                params={
-                    "membership": "true",
-                    "simple": "true",
-                    "order_by": "last_activity_at",
-                    "sort": "desc",
-                    "per_page": 100,
-                    "page": page,
-                },
-            )
-            if not isinstance(body, list):
-                raise SourceControlError("GitLab projects response was not a list")
-            for item in body:
-                if (
-                    isinstance(item, dict)
-                    and isinstance(item.get("id"), int)
-                    and item.get("path_with_namespace")
-                ):
-                    projects.append(
-                        {
-                            "id": str(item["id"]),
-                            "name": str(item["path_with_namespace"]),
-                            "web_url": item.get("web_url"),
-                        }
-                    )
-            if len(body) < 100:
-                break
+        async with self._client() as client:
+            for page in range(1, 6):
+                body = await self._api_get(
+                    client,
+                    "/projects",
+                    access_token=access_token,
+                    params={
+                        "membership": "true",
+                        "simple": "true",
+                        "order_by": "last_activity_at",
+                        "sort": "desc",
+                        "per_page": 100,
+                        "page": page,
+                    },
+                )
+                if not isinstance(body, list):
+                    raise SourceControlError("GitLab projects response was not a list")
+                for item in body:
+                    if (
+                        isinstance(item, dict)
+                        and isinstance(item.get("id"), int)
+                        and item.get("path_with_namespace")
+                    ):
+                        projects.append(
+                            {
+                                "id": str(item["id"]),
+                                "name": str(item["path_with_namespace"]),
+                                "web_url": item.get("web_url"),
+                            }
+                        )
+                if len(body) < 100:
+                    break
         return projects
 
     async def _await_gitlab_refresh(

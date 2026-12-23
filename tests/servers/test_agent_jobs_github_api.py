@@ -1017,7 +1017,7 @@ async def test_a_turn_finishes_while_the_app_is_unloaded_and_its_wakeup_waits(
     original_claim = store.goal_wakeups.claim_wakeups
 
     async def counting_claim(
-        *, thread_id: str | None = None, max_queued_turns_per_user: int = 0
+        *, thread_id: str | None = None, **_options: Any
     ) -> list[dict[str, Any]]:
         claimed_wakeups.append(thread_id)
         return await original_claim(thread_id=thread_id)
@@ -1049,7 +1049,7 @@ async def test_a_finish_drains_only_its_own_conversations_goal_wakeups(
     original_claim = store.goal_wakeups.claim_wakeups
 
     async def recording_claim(
-        *, thread_id: str | None = None, max_queued_turns_per_user: int = 0
+        *, thread_id: str | None = None, **_options: Any
     ) -> list[dict[str, Any]]:
         claims.append(thread_id)
         return await original_claim(thread_id=thread_id)

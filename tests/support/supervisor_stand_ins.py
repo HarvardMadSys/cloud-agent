@@ -392,3 +392,10 @@ class StandInTransportFactory:
 
     def fork_native(self, *_args, **_kwargs) -> str:
         raise AssertionError("this test did not configure native fork behavior")
+
+
+def sample_and_checkpoint(supervisor: Any) -> int:
+    """One census tick, back once the checkpoints it started are parked."""
+    sampled = supervisor.sample_open_windows()
+    supervisor._windows.quiesce()
+    return sampled

@@ -466,7 +466,7 @@ class MemberSessions:
             raise SessionLeaseLost("shared sandbox lifecycle changed during turn admission")
         for pending in held_inputs:
             # The caller reads the turn's stream only once this returns.
-            turn.inject(pending.text, message_id=pending.message_id, wait_reply=False)
+            turn.inject_before_stream(pending.text, message_id=pending.message_id)
         return turn
 
     def _turn_admissible_locked(
