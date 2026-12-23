@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.compute_rotation import rig
 
+from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.application.compute_creation_progress import BOOT_LIMIT
+from cloud_agent.ports.errors import ConflictCode, StorageConflict
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -19,19 +23,21 @@ async def _stuck(store, hosts, monkeypatch):
     return r
 
 
-async def _look(r, db, *, waited: timedelta = timedelta(0)) -> dict:
-    """Run the next due operation as if the wait for the node had begun ``waited`` ago."""
-    began = (datetime.now(UTC) - waited).isoformat()
+async def _look(r, db, *, waited: timedelta | None = None) -> dict:
+    """Run the next due operation, as if it had waited that long for the node by now."""
     async with db.acquire() as conn:
         await conn.execute(
             """UPDATE agent_compute_operations
-               SET next_attempt_at=NOW(),result=(
-                   SELECT COALESCE(jsonb_object_agg(key,CASE
-                       WHEN key IN ('submitted_at','boot_wait_since') THEN to_jsonb($1::text)
-                       ELSE value END),'{}')
-                   FROM jsonb_each(result))
+               SET next_attempt_at=NOW(),result=result || $1::jsonb
                WHERE state IN ('pending','waiting')""",
-            began,
+            json.dumps(
+                {}
+                if waited is None
+                else {
+                    "boot_looked_at": datetime.now(UTC).isoformat(),
+                    "boot_waited_seconds": waited.total_seconds(),
+                }
+            ),
         )
     claimed = await r.repo.claim_operation(worker_id="boot-limit")
     assert claimed is not None
@@ -58,6 +64,18 @@ async def test_an_administrators_server_that_never_boots_stops_for_attention(
     assert "has not made this server ready for 2 hours" in stopped["message"]
     assert r.cloud.released == []
 
+    # Deleted at the provider, its records end the way the message names.
+    server = await r.repo.get_allocation(r.allocation_id)
+    with pytest.raises(StorageConflict) as refused:
+        await r.repo.remove_allocation(
+            allocation_id=server["id"], expected_revision=server["revision"]
+        )
+    assert refused.value.code is ConflictCode.RESOURCE_RELEASE_REQUIRED
+    revision = await r.repo.record_allocation_gone(
+        allocation_id=server["id"], expected_revision=server["revision"], quiet_seconds=600
+    )
+    await r.repo.remove_allocation(allocation_id=server["id"], expected_revision=revision)
+
 
 async def test_a_retry_waits_as_long_again_and_lets_the_node_register(
     host_pool_db, host_pool_store, hosts, monkeypatch
@@ -72,20 +90,17 @@ async def test_a_retry_waits_as_long_again_and_lets_the_node_register(
         )
 
     await r.repo.retry_operation(stopped["id"])
-    again = await _look(r, host_pool_db, waited=BOOT_LIMIT)
+    again = await _look(r, host_pool_db)
 
     assert (again["state"], _reasons(again)) == ("waiting", [])
+    assert again["result"]["boot_waited_seconds"] == 0
     await r.cloud.finish_boot(next(iter(r.cloud.experiments)))
     assert (await _look(r, host_pool_db))["state"] == "succeeded"
 
 
-async def test_the_pool_releases_its_server_that_never_boots_and_can_add_another(
-    host_pool_db, host_pool_store, hosts, monkeypatch
-):
-    r = await _stuck(host_pool_store, hosts, monkeypatch)
-    await _look(r, host_pool_db)
-    # The pool's from here on: the rig requests its server without an account.
-    async with host_pool_db.acquire() as conn:
+async def _pool(r, db) -> None:
+    """Make the rig's server the auto-scaling pool's only one, with a setup for one more."""
+    async with db.acquire() as conn:
         await conn.execute(
             """INSERT INTO agent_compute_connections
                (id,name,provider_id,secret_ciphertext,status)
@@ -116,6 +131,19 @@ async def test_the_pool_releases_its_server_that_never_boots_and_can_add_another
             r.allocation_id,
         )
 
+
+async def _timeouts(r) -> dict:
+    return (await r.repo.get_cloudlab_autoscaling())["runtime"]["last_decision"]["boot_timeouts"]
+
+
+async def test_the_pool_releases_its_server_that_never_boots_and_adds_another(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await _stuck(host_pool_store, hosts, monkeypatch)
+    await _look(r, host_pool_db)
+    # The pool's from here on: the rig requests its server without an account.
+    await _pool(r, host_pool_db)
+
     ended = await _look(r, host_pool_db, waited=BOOT_LIMIT)
 
     assert (ended["state"], _reasons(ended)) == ("failed", ["resource_failed"])
@@ -123,15 +151,63 @@ async def test_the_pool_releases_its_server_that_never_boots_and_can_add_another
     assert r.cloud.released == list(r.cloud.experiments)
     pool = await r.repo.get_cloudlab_autoscaling()
     assert [member["state"] for member in pool["members"]] == ["released"]
-    another = await r.repo.create_autoscale_allocation_operation(
-        expected_revision=pool["policy"]["revision"],
-        expected_generation=pool["runtime"]["generation"],
-        request_id="another",
-        fingerprint="another",
-        allocation={"name": "another"},
-        parameters={},
-        requested_by="system:cloudlab-autoscaler",
-        decision={"action": "scale_up_minimum"},
-        cooldown_seconds=0,
+
+    await CloudLabAutoscaler(
+        repository=r.repo, host_pool=host_pool_store.host_pool, expected_deployment_sha=""
+    ).reconcile()
+
+    added = [
+        operation
+        for operation in await r.repo.list_operations()
+        if operation["requested_by"] == "system:cloudlab-autoscaler"
+    ]
+    assert [(operation["kind"], operation["state"]) for operation in added] == [
+        ("acquire", "pending")
+    ]
+    # Counted once, and kept by the decision that added the next one.
+    assert (await _timeouts(r))["count"] == 1
+
+
+async def test_a_pool_stopped_by_boot_timeouts_goes_on_once_its_settings_are_saved(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await _stuck(host_pool_store, hosts, monkeypatch)
+    await _look(r, host_pool_db)
+    await _pool(r, host_pool_db)
+    async with host_pool_db.acquire() as conn:
+        # Two servers timed out before this one, and their records are gone.
+        await conn.execute(
+            """UPDATE agent_cloudlab_autoscaling_runtime SET last_decision=
+               '{"action":"steady",
+                 "boot_timeouts":{"count":2,"until":"2026-01-01T00:00:00+00:00"}}'"""
+        )
+    await _look(r, host_pool_db, waited=BOOT_LIMIT)
+    alert = AsyncMock()
+    autoscaler = CloudLabAutoscaler(
+        repository=r.repo,
+        host_pool=host_pool_store.host_pool,
+        expected_deployment_sha="",
+        alert=alert,
     )
-    assert another["operation"]["state"] == "pending"
+
+    for _ in range(2):
+        await autoscaler.reconcile()
+
+    pool = await r.repo.get_cloudlab_autoscaling()
+    assert pool["runtime"]["blocker_code"] == "boot_timeouts"
+    assert len(await r.repo.list_operations()) == 1
+    alert.assert_awaited_once()
+
+    await r.repo.update_cloudlab_autoscaling(
+        expected_revision=pool["policy"]["revision"],
+        policy={**pool["policy"], "max_hosts": 2},
+        profile_snapshots={"slot-a": {"id": "slot-a"}},
+        requested_by="admin",
+    )
+    # The released server's record is still there, and is not counted again.
+    await autoscaler.reconcile()
+
+    pool = await r.repo.get_cloudlab_autoscaling()
+    assert pool["runtime"]["blocker_code"] is None
+    assert (await _timeouts(r))["count"] == 0
+    assert len(await r.repo.list_operations()) == 2

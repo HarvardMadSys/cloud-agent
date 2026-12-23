@@ -133,7 +133,7 @@ async def test_an_experiment_cloudlab_never_places_gives_way_to_the_next_type(mo
     h.provider.inspect.return_value = _seen(submitted, "pending")
     await h.reconciler.execute(h.operation)
     assert h.operation["step"] == "awaiting_placement"
-    h.operation["result"]["submitted_at"] = (NOW - BOOT_LIMIT).isoformat()
+    h.operation["result"]["boot_waited_seconds"] = BOOT_LIMIT.total_seconds()
     h.provider.release.return_value = ProviderReceipt(
         outcome="confirmed", resource=submitted, observation=_seen(submitted, "terminated")
     )

@@ -20,6 +20,9 @@ CREATION_PATIENCE_SECONDS = 600
 BOOT_LIMIT = timedelta(hours=2)
 #: An administrator's server still not ready after ``BOOT_LIMIT``; a retry waits as long again.
 BOOT_TIMEOUT = "boot_timeout"
+#: The longest time between two looks at the provider that counts toward ``BOOT_LIMIT``. A
+#: waiting acquisition looks every 30 seconds.
+_LOOK_GAP = timedelta(minutes=10)
 #: How long each provider usually takes from the request to a booted node.
 _USUAL_BOOT = {"cloudlab": "10 to 15 minutes", "chameleon": "10 to 20 minutes"}
 _NAMES = {"cloudlab": "CloudLab", "chameleon": "Chameleon"}
@@ -38,21 +41,35 @@ def booting_message(provider_id: str | None) -> str:
     return f"Waiting for {provider_name(provider_id)} to boot the node. This usually takes {usual}."
 
 
-def boot_overdue(operation: dict[str, Any], now: datetime) -> bool:
-    """Whether the provider has not shown this server ready for ``BOOT_LIMIT``.
+def boot_look(operation: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """The result of a look that finds the server not ready: how long it was waited for.
 
-    Counted from the request that created it. ``boot_wait_since`` replaces that start once
-    the server has been ready, or an administrator retried after the limit.
+    Only the time between two looks counts. After a longer gap the control plane was away,
+    the provider did not answer, or the operation was stopped, and the provider may not have
+    been asked for the next step of the boot yet.
     """
     result = operation.get("result") or {}
-    since = moment(result.get("boot_wait_since") or result.get("submitted_at"))
-    return since is not None and now - since >= BOOT_LIMIT
+    waited = float(result.get("boot_waited_seconds") or 0)
+    last = moment(result.get("boot_looked_at"))
+    if last is not None and timedelta(0) < now - last <= _LOOK_GAP:
+        waited += (now - last).total_seconds()
+    return {"boot_looked_at": now.isoformat(), "boot_waited_seconds": waited}
+
+
+def boot_wait_begins(now: datetime) -> dict[str, Any]:
+    """The result that starts the wait for a server again."""
+    return {"boot_looked_at": now.isoformat(), "boot_waited_seconds": 0}
+
+
+def boot_overdue(operation: dict[str, Any]) -> bool:
+    """Whether the server was waited for as long as ``BOOT_LIMIT``."""
+    waited = (operation.get("result") or {}).get("boot_waited_seconds") or 0
+    return float(waited) >= BOOT_LIMIT.total_seconds()
 
 
 def boot_retried(operation: dict[str, Any]) -> bool:
-    """Whether this run is an administrator's retry after the limit."""
-    reasons = (operation.get("result") or {}).get("blocked_reasons") or []
-    return any(reason.get("code") == BOOT_TIMEOUT for reason in reasons)
+    """Whether an administrator retried since the last look, which drops the wait so far."""
+    return "boot_looked_at" not in (operation.get("result") or {})
 
 
 def progress_result(operation: dict[str, Any], result: dict[str, Any] | None) -> dict[str, Any]:

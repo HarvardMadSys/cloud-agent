@@ -166,6 +166,8 @@ async def test_a_recovered_create_is_taken_over_and_never_sent_again(monkeypatch
         "checkpoint resource_identified",
         "inspect",
         "observe_allocation",
+        # How long the server was waited for.
+        "checkpoint resource_identified",
         *WAIT,
     ]
 

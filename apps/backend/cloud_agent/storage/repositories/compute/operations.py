@@ -610,8 +610,9 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 await conn.fetchrow(
                     """UPDATE agent_compute_operations
                 SET state='pending',next_attempt_at=NOW(),completed_at=NULL,updated_at=NOW(),
-                    result=CASE WHEN kind='upgrade'
-                           THEN result - 'release_attempts' - 'restore_attempted'
+                    result=CASE kind
+                           WHEN 'upgrade' THEN result - 'release_attempts' - 'restore_attempted'
+                           WHEN 'acquire' THEN result - 'boot_looked_at' - 'boot_waited_seconds'
                            ELSE result END
                 WHERE id=$1 RETURNING *""",
                     operation_id,

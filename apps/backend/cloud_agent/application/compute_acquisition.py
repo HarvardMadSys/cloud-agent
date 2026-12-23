@@ -16,8 +16,10 @@ from pydantic import SecretStr
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
 from cloud_agent.application.compute_creation_progress import (
     BOOT_TIMEOUT,
+    boot_look,
     boot_overdue,
     boot_retried,
+    boot_wait_begins,
     booting_message,
     provider_name,
 )
@@ -290,17 +292,10 @@ class ComputeAcquisition:
     ) -> bool:
         """Save the observation; whether it shows one complete ready node to deploy to."""
         await self._save_live_observation(operation, allocation, observation)
-        if boot_retried(operation):
-            await self._restart_boot_wait(operation, allocation)
-        if operation.get("step") == "releasing_failed" or (
-            observation.state != "ready"
-            and operation["kind"] == "acquire"
-            and boot_overdue(operation, _now())
-        ):
-            await self._give_up_boot(operation, allocation, observation)
+        if operation.get("step") == "releasing_failed":
+            await self._release_unready(operation, allocation, observation)
         if observation.state != "ready":
-            await self.advance(operation, allocation, observation)
-            await self._wait_for_resource(operation, booting_message(allocation.get("provider_id")))
+            await self._wait_for_boot(operation, allocation, observation)
             return False
         if operation["kind"] == "import":
             await self.steps.checkpoint(operation, "resource_ready", {"external_pending": False})
@@ -320,26 +315,35 @@ class ComputeAcquisition:
         await self.steps.checkpoint(
             operation,
             "resource_ready",
-            {"external_pending": False, "boot_wait_since": _now().isoformat()},
+            {"external_pending": False, **boot_wait_begins(_now())},
+            drop=("boot_timed_out",),
         )
         self._require_one_node(allocation, observation)
         return True
 
-    async def _restart_boot_wait(
-        self, operation: dict[str, Any], allocation: dict[str, Any]
+    async def _wait_for_boot(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
     ) -> None:
-        """Wait for the node as long again, and let it register its keys when it boots."""
-        await self.steps.checkpoint(
-            operation,
-            operation["step"],
-            {"boot_wait_since": _now().isoformat(), "blocked_reasons": []},
-        )
-        if registers_host_keys(allocation):
-            await self.repository.reopen_node_registration(
-                allocation_id=allocation["id"],
-                ttl_seconds=_REGISTRATION_TTL_SECONDS,
-                **self.steps.fence(operation),
-            )
+        """Let the provider take the server's next step, or give up once it had its time.
+
+        A server whose Host was deployed has booted before, so it is only restarting.
+        """
+        if operation["kind"] == "acquire" and not (operation.get("result") or {}).get("deployed"):
+            if boot_retried(operation) and registers_host_keys(allocation):
+                # The window its node has to register its keys may have ended with the wait.
+                await self.repository.reopen_node_registration(
+                    allocation_id=allocation["id"],
+                    ttl_seconds=_REGISTRATION_TTL_SECONDS,
+                    **self.steps.fence(operation),
+                )
+            await self.steps.checkpoint(operation, operation["step"], boot_look(operation, _now()))
+            if boot_overdue(operation):
+                await self._give_up_boot(operation, allocation, observation)
+        await self.advance(operation, allocation, observation)
+        await self._wait_for_resource(operation, booting_message(allocation.get("provider_id")))
 
     async def _give_up_boot(
         self,
@@ -351,19 +355,34 @@ class ComputeAcquisition:
 
         No Host took work on it. The auto-scaling pool's server is released, so that the pool
         can add another. Any other is left as it is for its administrator, who may know that it
-        boots slowly, unless its release has begun.
+        boots slowly.
         """
-        if allocation.get("autoscaling_owned") or operation.get("step") == "releasing_failed":
-            await self.release_failed_acquisition(operation, allocation)
-            raise self._released_error(operation, allocation, observation)
+        if allocation.get("autoscaling_owned"):
+            await self.steps.checkpoint(operation, operation["step"], {"boot_timed_out": True})
+            await self._release_unready(operation, allocation, observation)
+        if not (operation.get("parameters") or {}).get("rotation_operation_id"):
+            # The move that asked for a replacement node has its own limit and alert.
+            await self.reconciler.rotation.notify_server(
+                "compute_server_boot_timeout", allocation, "not ready after 2 hours"
+            )
         # Release needs the complete node scope, which a provider shows only once it is ready.
         raise ProviderError(
             BOOT_TIMEOUT,
             f"{provider_name(allocation.get('provider_id'))} has not made this server ready for "
-            "2 hours. Look it up there. Retry to wait 2 more hours, or delete it there if it "
-            "will not boot.",
+            "2 hours. Look it up there. Retry to wait 2 more hours. If it will not boot, delete "
+            "it there, then choose Remove server and Force removal here.",
             diagnostics=self._diagnostics(allocation, observation, BOOT_TIMEOUT),
         )
+
+    async def _release_unready(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+    ) -> None:
+        """Release a server that was never set up, or go on releasing it; always raises."""
+        await self.release_failed_acquisition(operation, allocation)
+        raise self._released_error(operation, allocation, observation)
 
     def _released_error(
         self,
@@ -372,17 +391,17 @@ class ComputeAcquisition:
         observation: ResourceObservation,
     ) -> ProviderError:
         """Why an acquisition ended whose resource was released again."""
-        overdue = observation.state != "failed" and boot_overdue(operation, _now())
+        timed_out = bool((operation.get("result") or {}).get("boot_timed_out"))
         return ProviderError(
             "resource_failed",
             f"{provider_name(allocation.get('provider_id'))} did not make this server ready "
             "within 2 hours; it was released"
-            if overdue
+            if timed_out
             else "The provider could not set up this resource; it was released",
             diagnostics=self._diagnostics(
                 allocation,
                 observation,
-                BOOT_TIMEOUT if overdue else "experiment_failed_no_provider_reason",
+                BOOT_TIMEOUT if timed_out else "experiment_failed_no_provider_reason",
             ),
         )
 
@@ -439,8 +458,7 @@ class ComputeAcquisition:
                 raise self._released_error(operation, allocation, observation)
             raise ProviderError("resource_terminated", "The allocated resource has terminated")
         if observation.state == "failed":
-            await self.release_failed_acquisition(operation, allocation)
-            raise self._released_error(operation, allocation, observation)
+            await self._release_unready(operation, allocation, observation)
 
     async def _wait_for_resource(self, operation: dict[str, Any], message: str) -> None:
         """Read the provider again in 30 seconds."""
@@ -639,7 +657,9 @@ class ComputeAcquisition:
             return False
         if observation.state not in {"pending", "unknown", "failed", "terminated"}:
             return False
-        if observation.state in {"failed", "terminated"} or boot_overdue(operation, _now()):
+        if observation.state in {"pending", "unknown"}:
+            await self.steps.checkpoint(operation, operation["step"], boot_look(operation, _now()))
+        if observation.state in {"failed", "terminated"} or boot_overdue(operation):
             await self.release_unplaced(operation, allocation, observation.ref)
             return True
         node_type = chosen_node_type(observation.ref.config)
@@ -758,6 +778,7 @@ class ComputeAcquisition:
                 "submitted_at": _now().isoformat(),
                 "unresolved_creates": count,
                 "external_pending": True,
+                **boot_wait_begins(_now()),
             },
         )
 
