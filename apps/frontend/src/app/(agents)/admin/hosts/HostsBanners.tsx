@@ -5,9 +5,9 @@
 // sandboxes go to has gone quiet. Each is a line of text in its status colour.
 
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { useLiveClock } from '@/lib/liveClock';
 
 import { Notice, WARNING_TEXT } from '../console';
-import { useLiveClock } from '../liveClock';
 import { liveAgeSeconds } from './capacity';
 import { formatAge } from './format';
 

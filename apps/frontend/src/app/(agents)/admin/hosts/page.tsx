@@ -54,6 +54,7 @@ import {
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { useLiveClock } from '@/lib/liveClock';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 
@@ -70,7 +71,6 @@ import { type HostGroupCapacity, groupCapacityFacts, lastExpiryMs, monotonicNow 
 import { countOf, curveSource, curveSourceHosts, serverInventory } from './format';
 import { serverLoad } from './serverLoad';
 import { AdminNavigation } from '../AdminNavigation';
-import { useLiveClock } from '../liveClock';
 import { accessDenied, ADMIN_CONFIRM, AdminRequired } from '../shared';
 import { useAgainAfterChange } from '../adminKept';
 import { ADMIN_PAGE } from '../adminPage';
