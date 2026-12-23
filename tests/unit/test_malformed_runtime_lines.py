@@ -255,7 +255,7 @@ def test_text_where_codex_lists_belong_is_not_split_into_characters(tmp_path):
 
     def completed(**item: Any) -> Any:
         params = {"threadId": SESSION_ID, "turnId": turn.protocol_turn_id, "item": item}
-        return turn.event_for_line(json.dumps({"method": "item/completed", "params": params}))
+        return turn.events_for_line(json.dumps({"method": "item/completed", "params": params}))[0]
 
     event = completed(type="reasoning", id="r1", summary="First.")
     assert event.event_type == RAW

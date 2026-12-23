@@ -843,10 +843,6 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         """Report the deltas still gathered, as a stream that broke must."""
         return self.deltas.flush()
 
-    def event_for_line(self, line: str) -> HarnessEvent:
-        """Map one protocol line to its first event."""
-        return self.events_for_line(line)[0]
-
     def expect_reply(self, request_id: str) -> _ProtocolReply:
         """Register a request whose answer this turn's stream will hand over."""
         reply = _ProtocolReply()
