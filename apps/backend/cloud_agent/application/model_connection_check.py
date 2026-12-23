@@ -20,10 +20,10 @@ share a pace (``_Pace``).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import ipaddress
 import json
 import secrets
-from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
@@ -70,16 +70,27 @@ from cloud_agent_shared.model_connections import (
 from cloud_agent_shared.ssh_access import SshAccessError, require_public_ipv4
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+    from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
 
 logger = get_logger(__name__)
 
 #: How many checks one owner may run in an hour, across replicas.
 CHECKS_PER_HOUR = 20
-#: Models one save verifies side by side; each is three checks of two requests.
+#: Models one save verifies side by side at first; each is three checks of two requests.
 VERIFY_CONCURRENCY = 4
-#: Models one save verifies side by side once the provider has rate limited it.
+#: Models one save verifies side by side once the provider has accepted as many requests as
+#: ``VERIFY_CONCURRENCY`` and rate limited none.
+MOST_MODELS_AT_ONCE = 8
+#: Models one save verifies side by side once the provider has rate limited ``VERIFY_CONCURRENCY``.
 _FEWEST_MODELS_AT_ONCE = 2
+#: Rate limits this soon after the save put its extra models back answer what those had asked.
+#: Below the shortest wait before a repeat, so a repeat refused again does count.
+_PUT_BACK_SETTLES_S = 1.5
+#: Checks repeated because the save asked too much at once must end this long after it began,
+#: well inside the save's own ``SAVE_TIMEOUT_S``.
+_REPEAT_BY_S = 180.0
+#: The period over which providers most often count requests.
+_RATE_LIMIT_PERIOD_S = 60.0
 _CONNECT_TIMEOUT_S = 10.0
 _READ_TIMEOUT_S = 60.0
 _CHECK_TIMEOUT_S = 150.0
@@ -302,29 +313,54 @@ def _now() -> float:
 class _Pace:
     """How one save asks one provider: how many models at once, and when to send.
 
-    A rate limit any check meets slows them all, so the others do not each run into it.
+    It starts with a few and verifies more once the provider takes them, which it says when
+    its answers begin, long before they end. The first rate limit after that puts the newest
+    models back in the queue and leaves the oldest ``VERIFY_CONCURRENCY`` running, so a provider
+    that serves only those costs the save next to nothing. Any other rate limit slows every check
+    for the rest of the save, so the others do not each run into it.
     """
 
-    def __init__(self) -> None:
-        self.models_at_once = VERIFY_CONCURRENCY
-        self._running = 0
+    def __init__(self, *, careful: bool = False) -> None:
+        """``careful`` starts as a save the provider has already rate limited."""
+        self.models_at_once = _FEWEST_MODELS_AT_ONCE if careful else VERIFY_CONCURRENCY
+        #: The models being verified, oldest first.
+        self._running: list[asyncio.Task[Any]] = []
+        self._put_back: set[asyncio.Task[Any]] = set()
+        self._put_back_at: float | None = None
+        self._accepted = 0
+        #: When the provider last began an answer, on ``_now``'s clock.
+        self.accepted_at = 0.0
+        self._limited = careful
+        #: Whether the save went past ``VERIFY_CONCURRENCY``.
+        self.widened = False
         self._turn = asyncio.Condition()
         #: When the save may send again, on ``_now``'s clock; past is now.
         self._hold_until = 0.0
         self._hold_left = _SAVE_RATE_LIMIT_WAIT_S
 
-    @asynccontextmanager
-    async def model(self) -> AsyncIterator[None]:
-        """Hold one of the save's model places while a model is verified."""
-        async with self._turn:
-            await self._turn.wait_for(lambda: self._running < self.models_at_once)
-            self._running += 1
-        try:
-            yield
-        finally:
+    async def verify(
+        self, model: Callable[[], Coroutine[Any, Any, dict[str, Any]]]
+    ) -> dict[str, Any]:
+        """Run ``model`` in one of the save's places, from the start again if it is put back."""
+        task = asyncio.current_task()
+        if task is None:
+            raise RuntimeError("a save runs inside a task")
+        others = task.cancelling()
+        while True:
             async with self._turn:
-                self._running -= 1
-                self._turn.notify_all()
+                await self._turn.wait_for(lambda: len(self._running) < self.models_at_once)
+                self._running.append(task)
+            try:
+                return await model()
+            except asyncio.CancelledError:
+                # Someone else's cancellation, alone or as well, ends the model.
+                if task not in self._put_back or task.uncancel() > others:
+                    raise
+            finally:
+                self._put_back.discard(task)
+                self._running.remove(task)
+                async with self._turn:
+                    self._turn.notify_all()
 
     async def ready(self) -> None:
         """Wait out a hold another check's rate limit started, with a random part of its own."""
@@ -332,12 +368,33 @@ class _Pace:
         if delay > _CLOCK_SLACK_S:
             await _pause(delay + _RATE_LIMIT_JITTER_S * secrets.randbelow(1001) / 1000)
 
+    async def accepted(self) -> None:
+        """Note a request the provider began to answer; enough of them let more models start."""
+        self._accepted += 1
+        self.accepted_at = _now()
+        if self._limited or self._accepted != VERIFY_CONCURRENCY:
+            return
+        async with self._turn:
+            # Waiting for the lock may have let a rate limit in.
+            if not self._limited:
+                self.models_at_once = MOST_MODELS_AT_ONCE
+                self.widened = True
+                self._turn.notify_all()
+
     def rate_limited(self, wait: float | None) -> bool:
         """Note a 429; with ``wait``, hold every request that long. ``False`` if it cannot."""
-        self.models_at_once = min(self.models_at_once, _FEWEST_MODELS_AT_ONCE)
+        now = _now()
+        if self.models_at_once > VERIFY_CONCURRENCY:
+            self.models_at_once = VERIFY_CONCURRENCY
+            self._put_back_at = now
+            for task in self._running[VERIFY_CONCURRENCY:]:
+                self._put_back.add(task)
+                task.cancel()
+        elif self._put_back_at is None or now - self._put_back_at >= _PUT_BACK_SETTLES_S:
+            self.models_at_once = _FEWEST_MODELS_AT_ONCE
+        self._limited = True
         if wait is None:
             return False
-        now = _now()
         until = now + wait
         longer = until - max(now, self._hold_until)
         # Within the clock's slack: a sum of float times is never exact.
@@ -469,8 +526,12 @@ async def _stream(
     dialect: _Dialect,
     *,
     observe: Callable[[bytes], None] | None = None,
+    accepted: Callable[[], Awaitable[None]] | None = None,
 ) -> StreamedTurn:
-    """One streamed answer, refused unless it ended successfully."""
+    """One streamed answer, refused unless it ended successfully.
+
+    ``accepted`` is told once the provider begins one, before any of it is read.
+    """
     turn = dialect.new_turn()
     headers = {**dialect.headers(api_key), "accept": "text/event-stream"}
     try:
@@ -482,6 +543,8 @@ async def _stream(
                     http_status=response.status_code,
                     retry_after=_retry_after(response) if category == "rate_limited" else None,
                 )
+            if accepted is not None:
+                await accepted()
             async for payload in sse_events(response, observe=observe):
                 turn.events += 1
                 if payload is not None:
@@ -518,7 +581,7 @@ async def _stream_retrying(
     while True:
         await pace.ready()
         try:
-            return await _stream(client, url, api_key, body, dialect)
+            return await _stream(client, url, api_key, body, dialect, accepted=pace.accepted)
         except CheckStop as stop:
             if stop.category != "rate_limited":
                 raise
@@ -725,8 +788,9 @@ async def verify_model(
     api_key: str,
     model: str,
     pace: _Pace | None = None,
+    protocols: Sequence[str] = PROTOCOLS,
 ) -> dict[str, Any]:
-    """Which native APIs ``model`` streams a tool round trip on, as stored per model."""
+    """Which of ``protocols`` ``model`` streams a tool round trip on, as stored per model."""
     pace = pace or _Pace()
     results = await asyncio.gather(
         *(
@@ -737,7 +801,7 @@ async def verify_model(
                 model=model,
                 pace=pace,
             )
-            for protocol in PROTOCOLS
+            for protocol in protocols
         )
     )
     return {
@@ -759,20 +823,57 @@ async def verify_models(
     api_key: str,
     models: list[str],
 ) -> dict[str, dict[str, Any]]:
-    """``verify_model`` for each of ``models``, all sharing one ``_Pace``."""
+    """``verify_model`` for each of ``models``, all sharing one ``_Pace``.
+
+    A save that went faster than ``VERIFY_CONCURRENCY`` may have used up what the provider allows
+    in a minute. Its rate-limited checks are asked again, a few at a time, first at once and then
+    after that minute, while time is left.
+    """
+    repeat_by = _now() + _REPEAT_BY_S
     pace = _Pace()
 
     async def one(model: str) -> dict[str, Any]:
-        async with pace.model():
-            return await verify_model(
-                base_url=base_url,
-                api_key=api_key,
-                model=model,
-                pace=pace,
-            )
+        return await pace.verify(
+            lambda: verify_model(base_url=base_url, api_key=api_key, model=model, pace=pace)
+        )
 
-    results = await asyncio.gather(*(one(model) for model in models))
-    return dict(zip(models, results, strict=True))
+    results = dict(zip(models, await asyncio.gather(*(one(m) for m in models)), strict=True))
+    if pace.widened:
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(max(0.0, repeat_by - _now())):
+                await _repeat_rate_limited(results, base_url=base_url, api_key=api_key)
+                if _rate_limited_apis(results):
+                    await _pause(pace.accepted_at + _RATE_LIMIT_PERIOD_S - _now())
+                    await _repeat_rate_limited(results, base_url=base_url, api_key=api_key)
+    return results
+
+
+def _rate_limited_apis(results: dict[str, dict[str, Any]]) -> dict[str, list[str]]:
+    """The APIs of each model in ``results`` that were rate limited, where there are any."""
+    limited = {
+        model: [
+            name for name, api in facts["protocols"].items() if api["category"] == "rate_limited"
+        ]
+        for model, facts in results.items()
+    }
+    return {model: protocols for model, protocols in limited.items() if protocols}
+
+
+async def _repeat_rate_limited(
+    results: dict[str, dict[str, Any]], *, base_url: str, api_key: str
+) -> None:
+    """Check each rate-limited API in ``results`` again, and store what it finds there."""
+    pace = _Pace(careful=True)
+
+    async def again(model: str, protocols: list[str]) -> None:
+        fresh = await pace.verify(
+            lambda: verify_model(
+                base_url=base_url, api_key=api_key, model=model, pace=pace, protocols=protocols
+            )
+        )
+        results[model]["protocols"].update(fresh["protocols"])
+
+    await asyncio.gather(*(again(m, names) for m, names in _rate_limited_apis(results).items()))
 
 
 async def bounded_get(
