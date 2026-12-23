@@ -8,11 +8,11 @@ import { InfoPopover } from './InfoPopover';
 
 const DESCRIPTION = 'mt-2 text-[15px] leading-[1.375rem] text-secondary';
 
-/** Actions that are one icon stay beside the title. Others go under it on a phone. */
+/** Actions that are one `IconButton` stay beside the title. Others go under it on a phone. */
 const ONE_ICON = {
-  row: 'flex-wrap has-[>div>button:only-child>svg:only-child]:flex-nowrap',
+  row: 'flex-wrap has-[>div>.ui-icon-button:only-child]:flex-nowrap',
   actions:
-    'max-[480px]:w-full has-[>button:only-child>svg:only-child]:w-auto has-[>button:only-child>svg:only-child]:shrink-0',
+    'max-[480px]:w-full has-[>.ui-icon-button:only-child]:w-auto has-[>.ui-icon-button:only-child]:shrink-0',
 };
 
 /**

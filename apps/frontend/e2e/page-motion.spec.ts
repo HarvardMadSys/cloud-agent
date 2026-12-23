@@ -265,6 +265,17 @@ async function archive(page: Page, count: number, wait: number | Promise<void> =
   });
 }
 
+test('on a phone the archive’s button, which has words, goes under the title', async ({ page }) => {
+  await archive(page, 1);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/archived');
+  const remove = page.getByRole('button', { name: 'Permanently delete all' });
+  await expect(remove).toBeVisible();
+  const title = page.getByRole('heading', { level: 1 });
+  const [text, button] = [(await title.boundingBox())!, (await remove.boundingBox())!];
+  expect(button.y).toBeGreaterThan(text.y + text.height);
+});
+
 test('the archive draws three rows while it is read, and its rows close the gap one leaves', async ({
   page,
 }) => {

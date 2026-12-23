@@ -63,6 +63,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     pattern: /\bui-icon-button\b/,
     allowed: {
       'components/ui/IconButton.tsx': 'the button',
+      'components/ui/PageHeader.tsx': 'finds one among a page’s actions',
       'components/features/agents/composer/ConversationComposer.tsx': 'Send, filled',
       [`${TRANSCRIPT}/SideChatComposer.tsx`]: 'Stop, outlined',
     },
