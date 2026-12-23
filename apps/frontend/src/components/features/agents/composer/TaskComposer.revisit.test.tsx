@@ -25,7 +25,6 @@ import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import { deferred } from '@/test/deferred';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
-import { chooseIn } from '@/test/runSettings';
 
 import { carryIntoNewTask } from './newTaskDraft';
 import { TaskComposer } from './TaskComposer';
@@ -252,26 +251,65 @@ describe('a New task page opened after its task was run', () => {
     await expectNoDraft();
   });
 
-  it('is empty when a setting changed while the task was created, or after', async () => {
-    const { page, taskCreated } = await runTask();
-    chooseIn('Model', 'model-b');
+  it('is empty when the branch list arrived after the task was created', async () => {
+    const { page, branchesRead, taskCreated } = await runTask();
     await taskCreated();
-    chooseIn('Model', 'model-a');
+    await branchesRead();
     page.unmount();
     await expectNoDraft();
   });
 
-  it('is emptied when it was open already, with a setting changed there', async () => {
+  /** Opens New task again, which shows the running task's text, while its create is out. */
+  async function reopen() {
     const { page, taskCreated } = await runTask();
     page.unmount();
     render(<TaskComposer />);
     expect(await screen.findByRole('textbox')).toHaveValue('Running task');
-    await screen.findByRole('button', { name: 'Agent, model and reasoning' });
-    chooseIn('Model', 'model-b');
-    await taskCreated();
-    expect(box()).toHaveValue('');
+    await waitFor(() => expect(project()).toHaveAccessibleName(/a$/));
+    return taskCreated;
+  }
+
+  async function pickOther() {
+    fireEvent.click(project());
+    const menu = await screen.findByRole('dialog', { name: 'Project' });
+    fireEvent.click(within(menu).getByRole('button', { name: 'owner/b' }));
+    await waitFor(() => expect(project()).toHaveAccessibleName(/b$/));
+  }
+
+  async function expectKept() {
+    expect(box()).toHaveValue('Running task');
     cleanup();
-    await expectNoDraft();
+    render(<TaskComposer />);
+    expect(await screen.findByRole('textbox')).toHaveValue('Running task');
+  }
+
+  it('keeps the same text for another project when the first task is created', async () => {
+    const taskCreated = await reopen();
+    await pickOther();
+    await taskCreated();
+    await expectKept();
+  });
+
+  it('keeps the same text cleared and typed again', async () => {
+    const taskCreated = await reopen();
+    fireEvent.change(box(), { target: { value: '' } });
+    fireEvent.change(box(), { target: { value: 'Running task' } });
+    await taskCreated();
+    await expectKept();
+  });
+
+  it('keeps the text of a second run for another project that fails', async () => {
+    const taskCreated = await reopen();
+    await pickOther();
+    const second = deferred<AgentJobApi>();
+    vi.mocked(createAgentJob).mockReturnValue(second.promise);
+    await waitFor(() => expect(run()).toBeEnabled());
+    fireEvent.click(run());
+    await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(2));
+    await taskCreated();
+    await act(async () => second.reject(new Error('refused')));
+    expect(await screen.findByText('refused')).toBeInTheDocument();
+    await expectKept();
   });
 
   it('runs on the branch saved with the draft before the list is read again', async () => {

@@ -45,11 +45,6 @@ export function carryIntoNewTask(userId: string, carried: CarriedTask): void {
   });
 }
 
-/** The task text in New task's saved draft: what a create sends of it as the message. */
-export function draftTaskText(value: string): string {
-  return readNewTaskDraft(value)?.task ?? '';
-}
-
 export function readNewTaskDraft(value: string): NewTaskDraft | null {
   try {
     const saved: unknown = JSON.parse(value);
