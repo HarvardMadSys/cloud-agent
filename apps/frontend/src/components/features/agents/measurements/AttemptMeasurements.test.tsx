@@ -56,8 +56,7 @@ describe('AttemptMeasurements', () => {
   });
 
   it('reveals a full tool detail and labels its timing as approximate', () => {
-    const fullDetail =
-      'git -C /workspace/repositories/acme-widgets status --short --branch';
+    const fullDetail = 'git -C /workspace/repositories/acme-widgets status --short --branch';
     const withTools = job({
       events: [
         {
