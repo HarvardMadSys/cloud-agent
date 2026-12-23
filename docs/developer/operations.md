@@ -2386,6 +2386,15 @@ permissions, and each object is written once.
   resuming paused ones cannot start the container and leave the fence alone.
 - The checkpoint holds the writable layer (workspace, native session state and
   anything installed outside `/workspace`), not the credential tmpfs mounts.
+- A heartbeat that reports the container stopped, with a receipt that covers the
+  group, records the stop whatever is left of the idle window. While a turn runs
+  or an operation is open, the stop is not recorded; a later heartbeat records it
+  once that work has ended.
+- A heartbeat that reports the container running takes the group's checkpoint out
+  of use. A Fork request sent again can start the container without advancing the
+  fence. When a heartbeat reports the container running and repeats a receipt
+  recorded under the current fence, that checkpoint becomes `superseded` and
+  never covers the group again.
 
 #### Restoring a removed host's sandboxes
 
