@@ -2343,8 +2343,11 @@ permissions, and each object is written once.
 - A Sandbox Manager that is killed during a clean stop leaves a record of the
   checkpoint. The next one takes it (`sandbox_checkpoint_resumed`), unless the
   container has started again, and gives up after two more managers were killed
-  during it. It does this in the background: the sandbox's chats wait, and the
-  rest of the host does not.
+  during it. One killed in the instant before it writes the record leaves a stop
+  whose checkpoint covers nothing.
+- It takes such checkpoints in the background, one at a time. Each sandbox's chats
+  wait for its own and for those ahead of it, other background recoveries queue
+  behind them, and a final archive can wait for the one being taken.
 - At its start a Sandbox Manager removes the checkpoint images of its deployment
   that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
   finishes for a killed manager after that is removed at the start after.
