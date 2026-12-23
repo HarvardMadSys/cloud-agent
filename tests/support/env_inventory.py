@@ -333,11 +333,7 @@ FAMILIES: tuple[Family, ...] = (
             "AGENT_WEB_DEPLOYED_AT",
             "AGENT_RUNNER_VERSION",
             "AGENT_COMPUTE_SANDBOX_IMAGE_REPOSITORY",
-            "BUILD_SHA",
-            "BUILD_TIMESTAMP",
             "SOURCE_COMMIT",
-            "NEXT_PUBLIC_BUILD_SHA",
-            "NEXT_PUBLIC_BUILD_TIMESTAMP",
         ),
     ),
     Family(

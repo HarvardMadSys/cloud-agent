@@ -147,7 +147,6 @@ MAX_LISTED = 400
 class Plan:
     """What one pull request runs, and why."""
 
-    narrow: bool = False
     pytest: str = "all"
     web_tests: str = "all"
     web_lint: str = "all"
@@ -163,7 +162,6 @@ class Plan:
             return json.dumps(value, separators=(",", ":"))
 
         return {
-            "narrow": str(self.narrow).lower(),
             "pytest": self.pytest,
             # The readers are a few dozen files: one VM runs them.
             "pytest_shards": compact([1] if self.pytest == "readers" else [1, 2]),
@@ -299,7 +297,6 @@ def plan(
     if itself:
         result.reasons.append(f"{itself[0]} changes CI itself: every check runs")
         return result
-    result.narrow = True
 
     elsewhere = [path for path in paths if not DOCS_OR_WEB.search(path)]
     if elsewhere:

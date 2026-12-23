@@ -1247,21 +1247,11 @@ jobs:
       - name: Reuse this runner's builder, or make one
         run: |
           set -euo pipefail
-          # A hosted runner is discarded, and its name is not a valid builder
-          # name.
-          disposable=false
+          # A hosted runner is discarded, and its name, which has spaces, is not
+          # a valid builder name. A pull request's cells always run on one.
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
-            disposable=true
-          fi
-          if [ "${disposable}" = true ]; then
-            builder_scope="$(
-              printf '%s-%s' "${GITHUB_REPOSITORY}" "${RUNNER_NAME}" \
-                | tr '[:upper:]' '[:lower:]' \
-                | tr -c '[:alnum:]_.-' '-'
-            )"
-            builder_prefix="ci-pr-${builder_scope}-"
             buildx_config="${RUNNER_TEMP}/buildx"
-            builder="${builder_prefix}${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.artifact.name }}"
+            builder="ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.artifact.name }}"
           else
             buildx_config="$(dirname "${RUNNER_WORKSPACE}")/buildx/${RUNNER_NAME}"
             builder="ci-${RUNNER_NAME}"
@@ -1270,24 +1260,6 @@ jobs:
           export BUILDX_CONFIG="${buildx_config}"
           echo "BUILDX_CONFIG=${buildx_config}" >> "${GITHUB_ENV}"
           echo "BUILDER=${builder}" >> "${GITHUB_ENV}"
-          # A cancelled PR cannot clean up, so remove this runner's orphaned
-          # builders.
-          if [ "${disposable}" = true ]; then
-            stale_prefix="buildx_buildkit_${builder_prefix}"
-            while IFS= read -r container; do
-              [ -n "${container}" ] || continue
-              [ "${container}" = "buildx_buildkit_${builder}0" ] && continue
-              case "${container}" in
-                "${stale_prefix}"*)
-                  docker rm -fv "${container}" >/dev/null 2>&1 || true
-                  docker volume rm "${container}_state" >/dev/null 2>&1 || true
-                  ;;
-              esac
-            done < <(
-              docker ps -a --filter "name=${stale_prefix}" --format '{{.Names}}' \
-                2>/dev/null || true
-            )
-          fi
           # buildkitd keeps up to 100GB per builder by default, and 21 builders
           # once held 2TB on one machine. It reads the config only at creation,
           # so a builder made under another one is removed first, and the config
@@ -1452,19 +1424,11 @@ jobs:
           # Not `-f`, which would untag an image another run is starting from.
           docker image rm "${IMAGE_TAG}" >/dev/null 2>&1 || true
 
-      # On persistent runners only: a hosted VM is deleted whole.
-      - name: Drop this pull request's builder
-        if: always() && github.event_name == 'pull_request' && runner.environment != 'github-hosted'
-        run: |
-          if [ -n "${BUILDER:-}" ]; then
-            docker buildx rm "${BUILDER}" >/dev/null 2>&1 || true
-          fi
-
   # --- mcp ---
   # Kilo's three real-CLI cases, one per VM: beside one another they run past
   # the test's 180s turn timeout.
   # Each cell builds the sandbox itself. Everything from the SDK step to the
-  # builder removal is copied from `artifacts`, where each step is explained;
+  # image removal is copied from `artifacts`, where each step is explained;
   # `test_artifacts_workflow.py` fails if the copies diverge.
   mcp:
     name: MCP conformance (kilo, ${{ matrix.case }})
@@ -1513,21 +1477,11 @@ jobs:
       - name: Reuse this runner's builder, or make one
         run: |
           set -euo pipefail
-          # A hosted runner is discarded, and its name is not a valid builder
-          # name.
-          disposable=false
+          # A hosted runner is discarded, and its name, which has spaces, is not
+          # a valid builder name. A pull request's cells always run on one.
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
-            disposable=true
-          fi
-          if [ "${disposable}" = true ]; then
-            builder_scope="$(
-              printf '%s-%s' "${GITHUB_REPOSITORY}" "${RUNNER_NAME}" \
-                | tr '[:upper:]' '[:lower:]' \
-                | tr -c '[:alnum:]_.-' '-'
-            )"
-            builder_prefix="ci-pr-${builder_scope}-"
             buildx_config="${RUNNER_TEMP}/buildx"
-            builder="${builder_prefix}${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.artifact.name }}"
+            builder="ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${{ matrix.artifact.name }}"
           else
             buildx_config="$(dirname "${RUNNER_WORKSPACE}")/buildx/${RUNNER_NAME}"
             builder="ci-${RUNNER_NAME}"
@@ -1536,24 +1490,6 @@ jobs:
           export BUILDX_CONFIG="${buildx_config}"
           echo "BUILDX_CONFIG=${buildx_config}" >> "${GITHUB_ENV}"
           echo "BUILDER=${builder}" >> "${GITHUB_ENV}"
-          # A cancelled PR cannot clean up, so remove this runner's orphaned
-          # builders.
-          if [ "${disposable}" = true ]; then
-            stale_prefix="buildx_buildkit_${builder_prefix}"
-            while IFS= read -r container; do
-              [ -n "${container}" ] || continue
-              [ "${container}" = "buildx_buildkit_${builder}0" ] && continue
-              case "${container}" in
-                "${stale_prefix}"*)
-                  docker rm -fv "${container}" >/dev/null 2>&1 || true
-                  docker volume rm "${container}_state" >/dev/null 2>&1 || true
-                  ;;
-              esac
-            done < <(
-              docker ps -a --filter "name=${stale_prefix}" --format '{{.Names}}' \
-                2>/dev/null || true
-            )
-          fi
           # buildkitd keeps up to 100GB per builder by default, and 21 builders
           # once held 2TB on one machine. It reads the config only at creation,
           # so a builder made under another one is removed first, and the config
@@ -1697,13 +1633,6 @@ jobs:
           # Not `-f`, which would untag an image another run is starting from.
           docker image rm "${IMAGE_TAG}" >/dev/null 2>&1 || true
 
-      - name: Drop this pull request's builder
-        if: always() && github.event_name == 'pull_request' && runner.environment != 'github-hosted'
-        run: |
-          if [ -n "${BUILDER:-}" ]; then
-            docker buildx rm "${BUILDER}" >/dev/null 2>&1 || true
-          fi
-
   compose:
     name: Compose resolves
     needs: changes
@@ -1753,12 +1682,11 @@ jobs:
           AGENT_EGRESS_CHAT_NETWORK_POOL=10.240.0.0/16
           AGENT_EGRESS_DNS_SERVER=192.0.2.53
           ENVFILE
-          # With the GitHub and model relays' profiles.
+          # With the GitHub relay's profile.
           docker compose \
             -f deploy/host/docker-compose.sandbox.yml \
             --env-file .env \
             --profile github-relay \
-            --profile model-relay \
             config > ${RUNNER_TEMP}/rendered.yml
           echo "--- rendered services ---"
           docker compose -f ${RUNNER_TEMP}/rendered.yml config --services
