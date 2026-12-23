@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, date, datetime, time, timedelta
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -51,6 +51,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.admin_queries import UsageQueryTooLarge, UsageQueryUnavailable
 from cloud_agent.usage.usage_batches import owner_usage
 from cloud_agent.usage.usage_range import RangePreset  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
     from cloud_agent.ports import CommandExecutionQueries, ContextQueries, OwnerUsageQueries
@@ -119,8 +120,8 @@ async def get_thread_context_timing(
 @router.get("/jobs/{job_id}/thread/context/dna", response_model=DnaBands)
 async def get_thread_context_dna(
     job_id: str,
-    first: int = Query(alias="from", ge=0),
-    last: int = Query(alias="to", ge=0),
+    first: Annotated[DbBigint, Query(alias="from", ge=0)],
+    last: Annotated[DbBigint, Query(alias="to", ge=0)],
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _ContextStorage | None = Depends(get_storage),
 ) -> DnaBands:
@@ -277,6 +278,9 @@ def _conversation(row: dict[str, Any]) -> ConversationContext:
     )
 
 
+_DAY_OUTSIDE = "The day is outside the selected range."
+
+
 def _invalid(message: str) -> HTTPException:
     return typed_error(422, "invalid_filter", message)
 
@@ -287,6 +291,8 @@ def _filters(q: str | None, repo: str | None, temporary: bool, day: date | None)
         raise _invalid("Choose one repository or the temporary workspaces, not both.")
     if repo is not None and not repo.strip():
         raise _invalid("A repository filter needs a repository.")
+    if day == date.max:  # No day follows it, to end it at.
+        raise _invalid(_DAY_OUTSIDE)
     since = datetime.combine(day, time(), tzinfo=UTC) if day is not None else None
     return InsightsFilters(
         q=(q or "").strip(),
@@ -333,7 +339,7 @@ async def read_context_insights(
     else:
         resolved = await resolve_period(context_store, user["user_id"], period)
     if filters.day_since is not None and not (resolved.since <= filters.day_since < resolved.until):
-        raise _invalid("The day is outside the selected range.")
+        raise _invalid(_DAY_OUTSIDE)
     result = await context_store.context_queries.insights_page(
         user_id=user["user_id"],
         since=resolved.since,

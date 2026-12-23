@@ -47,6 +47,8 @@ describe('ReasoningLine', () => {
     expect(summary()).toHaveTextContent(/^Inspect the parser$/);
     expect(summary()).toHaveAttribute('aria-label', 'Agent reasoning: Inspect the parser');
     expect(within(summary()).getByText('Inspect the parser')).toHaveClass('truncate', 'italic');
+    // The mark says what the line is. It is recorded, so it is at rest.
+    expect(summary().firstElementChild).toHaveAttribute('data-reasoning-mark', 'rest');
     // Folded, the whole text is there for a search of the page, and no Markdown is parsed.
     expect(parsed.texts).toEqual([]);
     expect(screen.getByText('Now *test*.')).not.toBeVisible();

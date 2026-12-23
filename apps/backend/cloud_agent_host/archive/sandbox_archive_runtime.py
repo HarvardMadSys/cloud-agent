@@ -7,7 +7,7 @@ successful stop.
 
 A lifecycle whose native history cannot be proven flushed (a crash, a reboot, a stop that bypassed
 the broker, or a failed transport close) is never archived: its marker records an explicit
-``skipped`` final, and the sandbox continues.
+``skipped`` final, and the sandbox continues. So does one whose archive is too large to store.
 """
 
 from __future__ import annotations
@@ -27,17 +27,20 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
 )
 from cloud_agent_host.archive.sandbox_archives import (
     DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES,
+    ArchiveBuildTooSlow,
     SandboxArchiveService,
     SandboxInitialArchiveMarker,
     carried_by_checkpoint,
     check_marker_identity,
     decode_marker,
     encode_marker,
+    free_scratch_bytes,
     names_container,
     safe_archive_error_type,
 )
 from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.archive.sandbox_initial_uploads import InitialUploadSpool, InitialUploadWorker
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
@@ -45,6 +48,10 @@ logger = logging.getLogger(__name__)
 
 # The final states that complete a stopped lifecycle; ``skipped`` never uploads.
 _COMPLETED_FINAL_STATES = frozenset({"uploaded", "skipped"})
+# How many times a final whose build ran out of time is built before it counts as too large.
+MAX_SLOW_FINAL_BUILDS = 3
+# How many restarted managers try a checkpoint that an earlier one was killed during.
+MAX_CHECKPOINT_RECOVERIES = 2
 _FINAL_MARKER_KEYS = frozenset(
     {
         "container_id",
@@ -66,6 +73,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.archive.sandbox_checkpoints import (
         CheckpointRestore,
         SandboxCheckpointCapture,
+        SandboxCheckpointStore,
     )
     from cloud_agent_host.archive.sandbox_initial_uploads import SpooledInitialUpload
     from cloud_agent_host.container.chat_sandbox import (
@@ -76,6 +84,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
+    from cloud_agent_shared.sandbox_restore import SandboxCheckpointMember
 
 
 #: One stopped container's lifecycle: sandbox id, generation and container id.
@@ -93,6 +102,14 @@ class _ServiceSlot:
 
 
 @dataclass(frozen=True)
+class _CheckpointedRun:
+    """What a checkpoint records of the run its stop ended."""
+
+    members: Sequence[SharedMemberManifest | SandboxCheckpointMember]
+    start_seq: int | None
+
+
+@dataclass(frozen=True)
 class _FinalArchiveMarker:
     """Canonical root-owned fence for one stopped container's final policy."""
 
@@ -106,6 +123,8 @@ class _FinalArchiveMarker:
     archive_size_bytes: int | None = None
     archive_sha256: str | None = None
     version_id: str | None = None
+    #: How many builds of this pending final ran out of time (:class:`ArchiveBuildTooSlow`).
+    slow_builds: int = 0
 
     @classmethod
     def create(
@@ -133,6 +152,13 @@ class _FinalArchiveMarker:
         )
         if self.state not in {"pending"} | _COMPLETED_FINAL_STATES:
             raise ValueError("final archive marker state is invalid")
+        if (
+            isinstance(self.slow_builds, bool)
+            or not isinstance(self.slow_builds, int)
+            or not 0 <= self.slow_builds < MAX_SLOW_FINAL_BUILDS
+            or (self.slow_builds and self.state != "pending")
+        ):
+            raise ValueError("final archive marker build count is invalid")
         receipt_values = (
             self.object_key,
             self.archive_size_bytes,
@@ -181,11 +207,15 @@ class _FinalArchiveMarker:
             archive_size_bytes=receipt.size,
             archive_sha256=receipt.sha256,
             version_id=receipt.version_id,
+            slow_builds=0,
         )
 
     def encode(self) -> bytes:
+        # Written once there is something to count, so every other marker keeps its bytes.
+        counted = {"slow_builds": self.slow_builds} if self.slow_builds else {}
         return encode_marker(
             {
+                **counted,
                 "container_id": self.container_id,
                 "format_version": 1,
                 "generation": self.generation,
@@ -208,7 +238,12 @@ class _FinalArchiveMarker:
 
     @classmethod
     def decode(cls, payload: bytes) -> _FinalArchiveMarker:
-        value = decode_marker(payload, keys=_FINAL_MARKER_KEYS, what="final archive marker")
+        value = decode_marker(
+            payload,
+            keys=_FINAL_MARKER_KEYS,
+            optional=frozenset({"slow_builds"}),
+            what="final archive marker",
+        )
         if value["format_version"] != 1 or isinstance(value["format_version"], bool):
             raise SandboxError("final archive marker format version is unsupported")
         if not isinstance(value["policy"], dict):
@@ -231,6 +266,7 @@ class _FinalArchiveMarker:
                 archive_size_bytes=None if receipt is None else receipt["archive_size_bytes"],
                 archive_sha256=None if receipt is None else receipt["archive_sha256"],
                 version_id=None if receipt is None else receipt["version_id"],
+                slow_builds=value.get("slow_builds", 0),
             )
         except (TypeError, ValueError) as exc:
             raise SandboxError("final archive marker has invalid values") from exc
@@ -251,12 +287,18 @@ class SandboxArchiveController:
         service_factory: Callable[[SandboxArchivePolicy], SandboxArchiveService] | None = None,
         checkpoint_capture: SandboxCheckpointCapture | None = None,
         initial_upload_dir: Path | None = None,
+        on_too_large: Callable[[str, str, int], None] | None = None,
     ) -> None:
-        """Archive through ``s3_client``, shared by every policy's service and closed last."""
+        """Archive through ``s3_client``, shared by every policy's service and closed last.
+
+        ``on_too_large`` hears of each archive skipped for its size: the sandbox id, the container
+        id and the maximum archive size.
+        """
         self._manager = manager
         self._namespace = namespace
         self._s3_client = s3_client
         self._checkpoint_capture = checkpoint_capture
+        self._on_too_large = on_too_large
         # A first prompt waits only for its initial bundle to be durable here; a worker uploads it
         # after. Without a directory every capture stores its bundle before it returns.
         self._initial_uploads: InitialUploadSpool | None = None
@@ -272,7 +314,11 @@ class SandboxArchiveController:
         # One admission gate for every policy revision's service, so rapid policy changes cannot
         # multiply the host's scratch-space bound. A capture someone waits on spools beside a
         # background one only while both worst cases fit that bound.
-        self._capture_slots = CaptureGate(1, spool_budget_bytes=DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES)
+        self._capture_slots = CaptureGate(
+            1,
+            spool_budget_bytes=DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES,
+            free_bytes=free_scratch_bytes,
+        )
         self._condition = threading.Condition()
         self._policy: SandboxArchivePolicy | None = None
         self._current: _ServiceSlot | None = None
@@ -311,6 +357,8 @@ class SandboxArchiveController:
                 raise RuntimeError("sandbox archive controller is closed")
             if self._started:
                 return
+            if self._checkpoint_capture is not None:
+                self._checkpoint_capture.remove_unused_images(self._namespace)
             if self._current is not None:
                 self._current.service.start()
             self._started = True
@@ -494,7 +542,9 @@ class SandboxArchiveController:
     ) -> dict[str, object]:
         """Capture using the immutable service revision acquired for this call.
 
-        The answer is ``upload: pending`` once the bundle is durable in this host's hand-off spool.
+        The answer is ``upload: pending`` once the bundle is durable in this host's hand-off spool,
+        and ``upload: skipped`` for a workspace too large to archive, whose chat goes on without
+        an initial archive.
         """
         slot, marker, payload = self._acquire_initial_slot(
             backend,
@@ -513,13 +563,28 @@ class SandboxArchiveController:
                     preparation_id=marker.preparation_id,
                     marker_payload=payload,
                 )
-            receipt = slot.service.capture_initial(
-                backend,
-                expected_container_id=expected_container_id,
-                preparation_id=preparation_id,
-                base_sha=base_sha,
-                marker_payload=payload,
-            )
+            try:
+                receipt = slot.service.capture_initial(
+                    backend,
+                    expected_container_id=expected_container_id,
+                    preparation_id=preparation_id,
+                    base_sha=base_sha,
+                    marker_payload=payload,
+                )
+            except (ArchiveExportTooLarge, ArchiveBuildTooSlow) as exc:
+                # Only the build raises these, before anything is marked or stored. The person
+                # waiting is not asked to try a slow build again.
+                self._report_too_large(backend.spec, expected_container_id, slot.policy)
+                logger.warning(
+                    "sandbox initial archive skipped: the workspace is too large to archive",
+                    extra={
+                        "event": "sandbox_initial_archive_skipped",
+                        "sandbox_id": backend.spec.sandbox_id,
+                        "generation": backend.spec.generation,
+                        **_too_large_fields(slot.policy, exc),
+                    },
+                )
+                return {"enabled": True, "stored": False, "upload": "skipped"}
         finally:
             self._release(slot)
         if receipt.get("upload") == "pending":
@@ -530,13 +595,25 @@ class SandboxArchiveController:
         self,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
+        members: tuple[SharedMemberManifest, ...] = (),
+        *,
+        start_seq: int | None = None,
     ) -> None:
         """Durably bind the next exact stop to the currently applied policy.
 
         The marker is written before Docker stop. A disabled policy is marked too: after a crash,
-        that tells an intentionally unarchived stop from an earlier lifecycle's marker.
+        that tells an intentionally unarchived stop from an earlier lifecycle's marker. The
+        checkpoint of a run with a start fence is recorded as owed here, because the stop may wait
+        long for its archive's turn, and only this manager knows the fence and the members.
         """
         self._prepare_final_marker(spec, inspection, stopped=False)
+        capture = self._checkpoint_capture
+        if capture is None or start_seq is None:
+            return
+        with self._condition:
+            slot = self._final_pins.get(_lifecycle_key(spec, inspection))
+        if slot is not None and slot.policy.checkpoints_enabled:
+            capture.store.owe(spec, inspection, members, start_seq=start_seq)
 
     def prepare_markerless_final(
         self,
@@ -590,8 +667,10 @@ class SandboxArchiveController:
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
         policy: SandboxArchivePolicy,
+        *,
+        too_large: SandboxError | None = None,
     ) -> None:
-        """Record that this exact lifecycle finishes without a final archive."""
+        """Record that this exact lifecycle finishes without a final archive or a checkpoint."""
         marker = replace(
             _FinalArchiveMarker.create(
                 namespace=self._namespace,
@@ -611,12 +690,24 @@ class SandboxArchiveController:
             marker.encode(),
             expected_container_id=inspection.container_id,
         )
+        if self._checkpoint_capture is not None:
+            self._checkpoint_capture.store.settle(spec.sandbox_id)
+        if too_large is not None:
+            self._report_too_large(spec, inspection.container_id, policy)
         logger.warning(
-            "sandbox final archive skipped: native history was not proven flushed",
+            "sandbox final archive skipped: %s",
+            "native history was not proven flushed"
+            if too_large is None
+            else "the workspace is too large to archive",
             extra={
                 "event": "sandbox_final_archive_skipped",
                 "sandbox_id": spec.sandbox_id,
                 "generation": spec.generation,
+                **(
+                    {"reason": "history_not_flushed"}
+                    if too_large is None
+                    else _too_large_fields(policy, too_large)
+                ),
             },
         )
 
@@ -751,18 +842,37 @@ class SandboxArchiveController:
     ) -> None:
         """Archive a clean stop, pinning failed retries to their original service.
 
-        ``start_seq`` labels the run the stop ended; its checkpoint records it.
+        A stop too large to archive is recorded as skipped, which completes it.
+        ``start_seq`` labels the run the stop ended; its checkpoint records it. After a restart it
+        is ``None``, and the record of an owed checkpoint supplies it.
         """
         key = _lifecycle_key(spec, inspection)
         slot = self._acquire_final_slot(spec, inspection, key)
         if slot is None:
+            self._resume_checkpoint(spec, inspection)
             return
+        run: _CheckpointedRun | None = None
         succeeded = False
         try:
+            if slot.policy.checkpoints_enabled and self._checkpoint_capture is not None:
+                run = self._owe_checkpoint(
+                    self._checkpoint_capture.store, spec, inspection, members, start_seq
+                )
             with self._condition:
                 receipt = self._final_receipts.get(key)
             if receipt is None:
-                receipt = slot.service.queue_final(spec, inspection)
+                try:
+                    receipt = slot.service.queue_final(spec, inspection)
+                except (ArchiveExportTooLarge, ArchiveBuildTooSlow) as exc:
+                    # A retry would export the same bytes again; one that ran out of time gets a
+                    # few. A checkpoint has the same object limit, so none is taken either.
+                    if isinstance(exc, ArchiveBuildTooSlow) and self._try_slow_final_again(
+                        spec, inspection
+                    ):
+                        raise
+                    self._write_skipped_final(spec, inspection, slot.policy, too_large=exc)
+                    succeeded = True
+                    return
                 with self._condition:
                     self._final_receipts[key] = receipt
             uploaded_marker = _FinalArchiveMarker.create(
@@ -776,8 +886,8 @@ class SandboxArchiveController:
                 uploaded_marker.encode(),
                 expected_container_id=inspection.container_id,
             )
-            if slot.policy.checkpoints_enabled and self._checkpoint_capture is not None:
-                self._capture_checkpoint(slot, spec, inspection, members, start_seq)
+            if run is not None:
+                self._capture_checkpoint(slot, spec, inspection, run)
             succeeded = True
         finally:
             with self._condition:
@@ -788,13 +898,104 @@ class SandboxArchiveController:
                 self._condition.notify_all()
             self._close_services(services_to_close)
 
+    def _try_slow_final_again(
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
+    ) -> bool:
+        """Count a build that ran out of time in the pending marker; ``False`` at the last one."""
+        marker = self._existing_final_marker(spec, inspection, stopped=True)
+        if marker is None or marker.state != "pending":
+            raise SandboxError("final archive marker changed while its archive was built")
+        builds = marker.slow_builds + 1
+        if builds >= MAX_SLOW_FINAL_BUILDS:
+            return False
+        self._manager.write_stopped_final_archive_marker(
+            spec,
+            replace(marker, slow_builds=builds).encode(),
+            expected_container_id=inspection.container_id,
+        )
+        return True
+
+    def _report_too_large(
+        self, spec: ChatSandboxSpec, container_id: str, policy: SandboxArchivePolicy
+    ) -> None:
+        if self._on_too_large is not None:
+            self._on_too_large(spec.sandbox_id, container_id, policy.max_archive_bytes)
+
     @staticmethod
-    def _capture_checkpoint(
-        slot: _ServiceSlot,
+    def _owe_checkpoint(
+        store: SandboxCheckpointStore,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
         members: tuple[SharedMemberManifest, ...],
         start_seq: int | None,
+    ) -> _CheckpointedRun:
+        """Record the checkpoint of this stop, in case it was not recorded before the stop.
+
+        Without a start fence this may be the retry of a manager that took over, and the record of
+        the one before it says which run this was.
+        """
+        if start_seq is None:
+            owed = store.owed(spec, inspection)
+            if owed is not None:
+                return _CheckpointedRun(owed.members, owed.start_seq)
+        else:
+            store.owe(spec, inspection, members, start_seq=start_seq)
+        return _CheckpointedRun(members, start_seq)
+
+    def _resume_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+        """Take the checkpoint of a completed stop whose manager was killed before it ended.
+
+        One that ``MAX_CHECKPOINT_RECOVERIES`` more managers did not finish is given up.
+        """
+        capture = self._checkpoint_capture
+        owed = None if capture is None else capture.store.owed(spec, inspection)
+        if capture is None or owed is None:
+            return
+        marker = self._existing_final_marker(spec, inspection, stopped=True)
+        if (
+            marker is None
+            or marker.state != "uploaded"
+            or capture.receipt_start_seq(spec, inspection) == owed.start_seq
+        ):
+            capture.store.settle(spec.sandbox_id)
+            return
+        if owed.recoveries >= MAX_CHECKPOINT_RECOVERIES:
+            _log_checkpoint_failed(spec, "ManagerKilled")
+            capture.store.settle(spec.sandbox_id)
+            return
+        if not capture.store.owe(
+            spec,
+            inspection,
+            owed.members,
+            start_seq=owed.start_seq,
+            recoveries=owed.recoveries + 1,
+        ):
+            return
+        logger.info(
+            "taking the sandbox checkpoint an earlier sandbox manager owed",
+            extra={
+                "event": "sandbox_checkpoint_resumed",
+                "sandbox_id": spec.sandbox_id,
+                "generation": spec.generation,
+            },
+        )
+        with self._condition:
+            self._require_running_locked()
+            slot = self._slot_for_policy_locked(marker.policy)
+            slot.active += 1
+        try:
+            self._capture_checkpoint(
+                slot, spec, inspection, _CheckpointedRun(owed.members, owed.start_seq)
+            )
+        finally:
+            self._release(slot)
+
+    def _capture_checkpoint(
+        self,
+        slot: _ServiceSlot,
+        spec: ChatSandboxSpec,
+        inspection: ChatSandboxInspection,
+        run: _CheckpointedRun,
     ) -> None:
         """Checkpoint a clean stop whose final archive is already durable.
 
@@ -802,38 +1003,84 @@ class SandboxArchiveController:
         """
         try:
             receipt = slot.service.capture_checkpoint(
-                spec, inspection, members, start_seq=start_seq
+                spec, inspection, run.members, start_seq=run.start_seq
             )
         except Exception as exc:
-            logger.warning(
-                "sandbox checkpoint failed; the clean stop still completes",
+            _log_checkpoint_failed(spec, safe_archive_error_type(exc))
+        else:
+            logger.info(
+                "sandbox checkpoint stored",
                 extra={
-                    "event": "sandbox_checkpoint_failed",
+                    "event": "sandbox_checkpoint_stored",
                     "sandbox_id": spec.sandbox_id,
                     "generation": spec.generation,
-                    "error_type": safe_archive_error_type(exc),
+                    "size_bytes": receipt.size_bytes,
+                    "new_layer_bytes": receipt.new_layer_bytes,
+                    "durations_ms": receipt.durations_ms,
                 },
             )
-            return
-        logger.info(
-            "sandbox checkpoint stored",
-            extra={
-                "event": "sandbox_checkpoint_stored",
-                "sandbox_id": spec.sandbox_id,
-                "generation": spec.generation,
-                "size_bytes": receipt.size_bytes,
-                "new_layer_bytes": receipt.new_layer_bytes,
-                "durations_ms": receipt.durations_ms,
-            },
-        )
+        assert self._checkpoint_capture is not None
+        self._checkpoint_capture.store.settle(spec.sandbox_id)
 
     def checkpoint_start_seq(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> int | None:
-        """The start fence of this host's last checkpoint of exactly this container."""
-        if self._checkpoint_capture is None:
+        """The start fence of this exact container's last run that has or owes a checkpoint."""
+        capture = self._checkpoint_capture
+        if capture is None:
             return None
-        return self._checkpoint_capture.receipt_start_seq(spec, inspection)
+        owed = capture.store.owed(spec, inspection)
+        if owed is not None:
+            return owed.start_seq
+        return capture.receipt_start_seq(spec, inspection)
+
+    def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
+        """Whether a manager recorded this container's checkpoint and did not get to its end."""
+        capture = self._checkpoint_capture
+        return capture is not None and capture.store.owed(spec, inspection) is not None
+
+    def forget_sandbox(self, sandbox_id: str, *, before: int | None = None) -> None:
+        """Drop what this host kept to upload for a sandbox whose container it removed.
+
+        ``before`` limits this to generations older than the one that replaces them. The control
+        plane signs no upload for a sandbox this host does not hold, so no retry could store it.
+        """
+        if self._checkpoint_capture is not None:
+            self._checkpoint_capture.store.settle(sandbox_id)
+        spool = self._initial_uploads
+        if spool is None:
+            return
+        try:
+            entries = spool.entries()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            logger.warning(
+                "initial archives of a removed sandbox could not be looked for",
+                extra={
+                    "event": "sandbox_initial_archive_handoff_unreadable",
+                    "sandbox_id": sandbox_id,
+                    "error_type": safe_archive_error_type(exc),
+                },
+            )
+            return
+        for entry in entries:
+            try:
+                marker = SandboxInitialArchiveMarker.decode(entry.marker)
+            except SandboxError:
+                continue
+            if marker.sandbox_id != sandbox_id:
+                continue
+            if before is None or marker.generation < before:
+                spool.remove(entry)
+                logger.info(
+                    "initial sandbox archive dropped with its sandbox",
+                    extra={
+                        "event": "sandbox_initial_archive_dropped",
+                        "sandbox_id": sandbox_id,
+                        "generation": marker.generation,
+                    },
+                )
 
     def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str:
         """Load a moved group's checkpoint image with the currently applied policy."""
@@ -1026,6 +1273,27 @@ class SandboxArchiveController:
         for slot in closable:
             self._retired.discard(slot)
         return [slot.service for slot in closable]
+
+
+def _too_large_fields(policy: SandboxArchivePolicy, error: SandboxError) -> dict[str, object]:
+    """The log fields that say which limit an archive exceeded."""
+    return {
+        "reason": "too_large",
+        "detail": str(error),
+        "max_archive_bytes": policy.max_archive_bytes,
+    }
+
+
+def _log_checkpoint_failed(spec: ChatSandboxSpec, error_type: str) -> None:
+    logger.warning(
+        "sandbox checkpoint failed; the clean stop still completes",
+        extra={
+            "event": "sandbox_checkpoint_failed",
+            "sandbox_id": spec.sandbox_id,
+            "generation": spec.generation,
+            "error_type": error_type,
+        },
+    )
 
 
 def _lifecycle_key(spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> _LifecycleKey:

@@ -425,6 +425,24 @@ ON CONFLICT (sandbox_id, day) DO UPDATE SET
     updated_at = NOW()
 """
 
+#: Drops the restore point of groups ``$1``, whose containers run: each has moved
+#: past the checkpoint of its last stop.
+DROP_RESTORE_POINTS_SQL = """
+UPDATE agent_sandboxes SET restore_checkpoint_id = NULL, updated_at = NOW()
+WHERE id = ANY($1::text[])
+"""
+
+#: Retires the recorded checkpoint ``$2`` of each group ``$1`` that a beat carried
+#: for a container it reports running. The host had taken it before it sampled
+#: the container, so the container started again after it.
+SUPERSEDE_CHECKPOINTS_SQL = """
+UPDATE agent_sandbox_checkpoints AS c
+SET state = 'superseded'
+FROM unnest($1::text[], $2::text[]) AS carried(sandbox_id, id)
+WHERE c.id = carried.id AND c.sandbox_id = carried.sandbox_id
+  AND c.state IN ('reported', 'verified')
+"""
+
 #: ``deadline`` is :func:`running_deadline`'s mode and ``remaining`` an idle beat's
 #: time left.
 _CHUNK_RUNNING_DEADLINE = f"""CASE observed.deadline
@@ -435,16 +453,14 @@ _CHUNK_RUNNING_DEADLINE = f"""CASE observed.deadline
 END"""
 
 #: Groups ``$1`` run, each with its deadline mode ``$2`` and remaining idle
-#: seconds ``$3``. A running container has moved past any checkpoint of its last
-#: stop. One reading of the clock serves the condition and the write.
+#: seconds ``$3``. One reading of the clock serves the condition and the write.
 RECORD_RUNNING_CONTAINERS_SQL = f"""
 WITH beat AS MATERIALIZED (SELECT clock_timestamp() AS now)
 UPDATE agent_sandboxes AS g
 SET state = {GroupState.RUNNING.sql}, idle_deadline = {_CHUNK_RUNNING_DEADLINE},
-    restore_checkpoint_id = NULL, updated_at = NOW()
+    updated_at = NOW()
 FROM beat, unnest($1::text[], $2::text[], $3::float8[]) AS observed(id, deadline, remaining)
 WHERE g.id = observed.id
   AND (g.state <> {GroupState.RUNNING.sql}
-       OR g.idle_deadline IS DISTINCT FROM {_CHUNK_RUNNING_DEADLINE}
-       OR g.restore_checkpoint_id IS NOT NULL)
+       OR g.idle_deadline IS DISTINCT FROM {_CHUNK_RUNNING_DEADLINE})
 """

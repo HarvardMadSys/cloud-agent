@@ -117,7 +117,7 @@ WITH locked AS (
     SELECT id, goal_id, goal_revision
     FROM agent_threads
     WHERE id = $2 AND goal_state = 'active' AND goal_id IS NOT NULL
-    FOR UPDATE
+    FOR NO KEY UPDATE
 )
 INSERT INTO agent_goal_wakeups
     (id, thread_id, goal_id, revision, trigger, trigger_ref)
@@ -152,6 +152,29 @@ async def arm_goal_wakeup(
         trigger,
         trigger_ref,
     )
+
+
+async def void_goal_wakeups(conn: Any, thread_id: str, detail: str) -> None:
+    """Close the pending wakeups, so none can resurrect a goal that moved on."""
+    await conn.execute(
+        "UPDATE agent_goal_wakeups SET state = 'processed', detail = $2, "
+        "lease_owner = NULL, lease_expires_at = NULL, updated_at = NOW() "
+        "WHERE thread_id = $1 AND state = 'pending'",
+        thread_id,
+        detail,
+    )
+
+
+async def arm_stopped_turn_wakeup(conn: Any, *, thread_id: str, job_id: str) -> None:
+    """Have the active goal judged by the turn its owner is stopping, in the Stop's transaction.
+
+    A goal write arms an ``owner`` wakeup, which asks for the next round whatever the last turn
+    came to. One given before the Stop would undo it, so the turn's own ``finish`` wakeup takes
+    the place of all that are pending. A goal write given after the Stop moves the revision and
+    arms a wakeup of its own, so that one counts. The caller holds the conversation's lock.
+    """
+    await void_goal_wakeups(conn, thread_id, "the owner stopped the turn")
+    await arm_goal_wakeup(conn, thread_id=thread_id, trigger="finish", trigger_ref=f"job:{job_id}")
 
 
 async def arm_finish_wakeup(conn: Any, turn: Any, *, job_id: str) -> None:
@@ -205,7 +228,8 @@ async def goal_after_terminal(
     automatic round pauses a goal this way, and only the goal it was created
     for: one still running when the objective is replaced is no verdict on the
     new goal. Not revision-fenced, unlike ``pause_goal``: a reaper has no
-    revision to offer.
+    revision to offer. A stopped round leaves the goal to an ``owner`` wakeup
+    that is pending: the Stop closed the earlier ones, so its goal write is newer.
     """
     reason = "cancelled" if state == "cancelled" else "execution_failed"
     return bool(
@@ -223,6 +247,10 @@ async def goal_after_terminal(
               AND t.goal_state = 'active'
               AND j.turn_source = 'goal'
               AND j.goal_id = t.goal_id
+              AND NOT ($3 = 'cancelled' AND EXISTS (
+                    SELECT 1 FROM agent_goal_wakeups w
+                    WHERE w.thread_id = t.id AND w.state = 'pending' AND w.trigger = 'owner'
+              ))
             RETURNING t.id
             """,
             thread_id,

@@ -17,6 +17,8 @@ from cloud_agent.storage.repositories.environments._common import (
     EnvironmentCipher,
     EnvironmentRepositoryBase,
     _json,
+    readable_steps,
+    redacted_steps,
 )
 from cloud_agent_shared.environment import (
     BoundEnvironment,
@@ -216,7 +218,7 @@ class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
     ) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
-                "SELECT j.state,j.thread_id FROM agent_jobs j JOIN agent_threads t ON t.id=j.thread_id WHERE j.id=$1 AND t.user_id=$2 AND t.environment_binding_id=$3 FOR UPDATE OF t",
+                "SELECT j.state,j.thread_id FROM agent_jobs j JOIN agent_threads t ON t.id=j.thread_id WHERE j.id=$1 AND t.user_id=$2 AND t.environment_binding_id=$3 FOR NO KEY UPDATE OF t",
                 job_id,
                 user_id,
                 binding_id,
@@ -300,7 +302,7 @@ class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
     async def redact_environment_steps(
         self, user_id: str, binding_id: str, steps: builtins.list[dict[str, Any]]
     ) -> builtins.list[dict[str, Any]]:
-        return (await self._environment_redactor(user_id, binding_id)).payload(steps)
+        return redacted_steps(await self._environment_redactor(user_id, binding_id), steps)
 
     @override
     async def workspace_environment_view(self, user_id: str, thread_id: str) -> dict[str, Any]:
@@ -386,5 +388,5 @@ class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
                 for v in bound.variables
             ],
             "action_runs": [{**dict(run), "output": ""} for run in action_runs],
-            "steps": _json(steps) or [],
+            "steps": readable_steps(_json(steps) or []),
         }

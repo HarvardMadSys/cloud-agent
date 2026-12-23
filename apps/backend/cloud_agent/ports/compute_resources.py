@@ -230,9 +230,15 @@ class ComputeResourceRepository(Protocol):
         has not registered yet never can. An ended server is never reopened
         (``terminal_proof_stands``).
 
+        A server that was never created has no machine. Its records wait for the
+        ``discard`` that frees what its acquisition set aside, which may never
+        succeed. That one is cancelled, and nothing else of the server changes:
+        a public IP or a lease may stay allocated at the provider.
+
         Refused, changing nothing, while a Host of the server reported within
         ``quiet_seconds`` or something else still uses it.
-        Returns the new revision, or ``None`` when the server had already ended.
+        Returns the server's revision, or ``None`` when it had already ended and
+        no ``discard`` was left to cancel.
         """
         ...
 
@@ -467,7 +473,9 @@ class ComputeResourceRepository(Protocol):
         """Pin the host key a node registered, for this exact node instance only."""
         ...
 
-    async def claim_operation(self, *, worker_id: str) -> dict[str, Any] | None:
+    async def claim_operation(
+        self, *, worker_id: str, kinds: tuple[str, ...] | None = None
+    ) -> dict[str, Any] | None:
         """Claim one allocation at a time, recovering an expired call before newer intents.
 
         An expired call retains its step/result for query recovery. The lease
@@ -475,6 +483,10 @@ class ComputeResourceRepository(Protocol):
         A waiting extension may coexist with recovery rotation: it only changes
         the old resource's deadline, and no local provider call is still running.
         Other mutations, especially retirement, still wait for confirmation.
+
+        ``kinds`` limits what this worker claims, not what holds an operation
+        back: an allocation's unsettled operation of any kind still does. Such a
+        worker may take an operation before an older queued one of its allocation.
         """
         ...
 
@@ -537,7 +549,11 @@ class ComputeResourceRepository(Protocol):
         generation: int | None = None,
         worker_id: str | None = None,
     ) -> bool:
-        """Open an exact ready binding without clearing other restrictions."""
+        """Open an exact ready binding without clearing other restrictions.
+
+        Also ends every enrollment token issued for the Host so far, spent or not:
+        one left over from its setup could replace a Host that works.
+        """
         ...
 
     async def apply_cloudlab_autoscaling_slot_target(
@@ -771,7 +787,8 @@ class ComputeResourceRepository(Protocol):
         A retirement can be cancelled until it stops its runners, and only its own
         restriction is removed. A rotation can be cancelled until the old node
         stops: its claim pause is lifted and its replacement node, if any, is
-        queued for release.
+        queued for release. A cancelled acquisition also queues a discard,
+        to free what the provider set aside for it.
         """
         ...
 
@@ -791,7 +808,8 @@ class ComputeResourceRepository(Protocol):
         records cannot contradict them. A node that registered can, since only
         a created machine runs one. The operation is cancelled, so nothing
         retries it into a new request, and the allocation becomes absent,
-        which lets its records be removed.
+        which lets its records be removed. A discard operation is queued to
+        free what the provider set aside for the acquisition.
         """
         ...
 

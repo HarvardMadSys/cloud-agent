@@ -80,7 +80,8 @@ async def _lock_owned_thread(conn: Any, *, thread_id: str, user_id: str) -> Any:
     """The owner's live thread, locked, or ``None`` when it is not theirs."""
     return await conn.fetchrow(
         "SELECT id, archived_at, queue_paused_reason, queue_settled_job_id "
-        "FROM agent_threads WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL FOR UPDATE",
+        "FROM agent_threads WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL "
+        "FOR NO KEY UPDATE",
         thread_id,
         user_id,
     )
@@ -98,9 +99,11 @@ async def _continue_if_idle(conn: Any, *, thread_id: str) -> bool:
 
     Clears the pause and marks the newest turn's ending as seen, or a settlement looking at it
     afresh would pause the queue straight back. With a turn still running, nothing is recorded.
+    One the owner has stopped does not count as running: they continue past its ending too.
     """
     live = await conn.fetchval(
-        f"SELECT EXISTS (SELECT 1 FROM agent_jobs WHERE thread_id = $1 AND {LIVE_TURN_SQL})",
+        "SELECT EXISTS (SELECT 1 FROM agent_jobs "
+        f"WHERE thread_id = $1 AND {LIVE_TURN_SQL} AND NOT cancel_requested)",
         thread_id,
     )
     if live:
@@ -417,7 +420,7 @@ async def _lock_sent_message(
     )
     if attempt_id is not None:
         await conn.execute("SELECT 1 FROM agent_attempts WHERE id = $1 FOR SHARE", attempt_id)
-    await conn.execute("SELECT 1 FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id)
+    await conn.execute("SELECT 1 FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id)
     message = await conn.fetchrow(
         "SELECT send_now_job_id FROM agent_pending_messages WHERE id = $1 FOR UPDATE", message_id
     )
@@ -914,7 +917,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
             # The thread before any of its jobs, as every writer of both takes them.
             thread = await conn.fetchrow(
                 "SELECT id, archived_at, queue_paused_reason, queue_settled_job_id "
-                "FROM agent_threads WHERE id = $1 AND deleted_at IS NULL FOR UPDATE",
+                "FROM agent_threads WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE",
                 thread_id,
             )
             if thread is None:
@@ -927,7 +930,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 return SettleOutcome()
             latest = await conn.fetchrow(
                 "SELECT id, state FROM agent_jobs WHERE thread_id = $1 "
-                "ORDER BY turn_no DESC LIMIT 1 FOR UPDATE",
+                "ORDER BY turn_no DESC LIMIT 1 FOR NO KEY UPDATE",
                 thread_id,
             )
             # Nothing is live, so a message chosen to go into a turn was not taken by it: the

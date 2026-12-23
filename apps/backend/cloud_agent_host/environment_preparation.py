@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Literal
@@ -29,6 +30,49 @@ if TYPE_CHECKING:
 # A running receipt is a recovery checkpoint, not a terminal stream; transitions and final
 # output are saved without delay.
 RUNNING_PROGRESS_INTERVAL_S = 5.0
+
+#: How much of a failed script's output its error quotes. The runner cuts a failure at 1,000
+#: characters from its start, so the whole message stays under that.
+SCRIPT_ERROR_OUTPUT_CHARS = 800
+#: The most of a line cut at its start that is dropped, so the quote begins with a whole one.
+_CUT_LINE_CHARS = 200
+
+#: A terminal's escape sequences: CSI, OSC up to its end or its line's, and the two-character ones.
+_TERMINAL_ESCAPE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|[ -/]*[0-Z\\^-~])"
+)
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+class EnvironmentScriptFailed(SandboxError):
+    """An environment's own script failed; the message is written for the environment's user.
+
+    It holds the phase, the exit code and the masked end of the script's output, and nothing
+    the host or Docker said. Every other :class:`SandboxError` keeps its message on the host.
+    """
+
+    def __init__(self, phase: str, result: SetupResult, *, timeout_s: float, output: str) -> None:
+        said = [f"It ran longer than {timeout_s:.0f} seconds."] if result.timed_out else []
+        said.append(output or "It wrote no output.")
+        super().__init__(f"Environment {phase} failed ({result.exit_code}): " + "\n".join(said))
+
+
+def script_error_output(output: str, redactor: SecretRedactor) -> str:
+    """The end of ``output`` as plain masked text, from the start of a line where one is near.
+
+    Of a line rewritten in place, such as a progress bar, only the last state is kept.
+    """
+    plain = _TERMINAL_ESCAPE.sub("", output)
+    lines = (line.rstrip("\r").rpartition("\r")[2].rstrip() for line in plain.split("\n"))
+    # Masked again, and before the cut: an escape sequence inside a value hid it until here.
+    text = redactor.text(_CONTROL.sub("", "\n".join(lines))).strip()
+    if len(text) <= SCRIPT_ERROR_OUTPUT_CHARS:
+        return text
+    kept = text[-SCRIPT_ERROR_OUTPUT_CHARS:]
+    if text[-SCRIPT_ERROR_OUTPUT_CHARS - 1] != "\n":
+        # A longer rest of a line may be the error itself.
+        kept = kept[kept.find("\n", 0, _CUT_LINE_CHARS) + 1 :]
+    return kept.strip()
 
 
 def step_state(result: SetupResult, cancel: threading.Event | None) -> str:
@@ -302,6 +346,13 @@ class EnvironmentPreparation:
         self._save(path, receipt)
         if callback:
             callback(dict(step))
+        if result.script_output is not None and step["state"] == "failed":
+            raise EnvironmentScriptFailed(
+                phase,
+                result,
+                timeout_s=timeout,
+                output=script_error_output(result.script_output, redactor),
+            )
         if result.exit_code:
             raise SandboxError(f"Environment {phase} failed ({result.exit_code}): {step['detail']}")
 

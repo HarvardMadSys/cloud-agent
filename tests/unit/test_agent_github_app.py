@@ -6,6 +6,8 @@ import asyncio
 import json
 import threading
 import time
+from typing import Any
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -14,6 +16,7 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+from cloud_agent.source_control import github_app
 from cloud_agent.source_control.github_app import (
     AppConfig,
     GitHubApiUrlUnusable,
@@ -1501,3 +1504,102 @@ async def test_failing_to_read_the_branch_is_not_a_refusal(config):
 async def test_a_non_hash_base_is_refused_before_any_request(config):
     with pytest.raises(GitHubAppError, match="commit sha"):
         await GitHubAppCredentials(config).require_commit_on_branch("o/n", "--upload-pack=x")
+
+
+class _BranchList:
+    """GitHub's branch list of ``o/n``: by name, a page at a time, as its ``Link`` header says."""
+
+    def __init__(self, names: list[str], *, default: str = "main") -> None:
+        self.names = sorted(names)
+        self.default = default
+        self.pages: list[int] = []
+        #: What GitHub answers for a page instead of its names.
+        self.refused: dict[int, int] = {}
+        self.unanswered: set[int] = set()
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/repos/o/n":
+            return httpx.Response(200, json={"default_branch": self.default})
+        assert request.url.path == "/repos/o/n/branches"
+        size = int(request.url.params.get("per_page", 30))
+        page = int(request.url.params.get("page", 1))
+        self.pages.append(page)
+        if page in self.unanswered:
+            await asyncio.Event().wait()
+        if page in self.refused:
+            return httpx.Response(self.refused[page], json={"message": "refused"})
+        last = max(1, -(-len(self.names) // size))
+        rels = {"next": page + 1, "last": last} if page < last else {}
+        link = ", ".join(
+            f'<{request.url.copy_set_param("page", number)}>; rel="{rel}"'
+            for rel, number in rels.items()
+        )
+        found = self.names[(page - 1) * size : page * size]
+        return httpx.Response(
+            200, json=[{"name": name} for name in found], headers={"link": link} if link else {}
+        )
+
+    async def read(self, config: AppConfig) -> dict[str, Any]:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(self)) as client:
+            credentials = GitHubAppCredentials(config, client=client)
+            credentials.token_for = AsyncMock(return_value="scoped-token")
+            return await credentials.branches_for_repo("o/n")
+
+
+def _bot_branches(count: int) -> list[str]:
+    return [f"dependabot/npm/pkg-{index:04}" for index in range(count)]
+
+
+async def test_every_page_of_a_repository_s_branches_is_listed_default_first(config):
+    github = _BranchList([*_bot_branches(230), "main", "release"])
+    found = await github.read(config)
+    assert found["branches"] == ["main", *_bot_branches(230), "release"]
+    assert found["default"] == "main" and found["truncated"] is False
+    assert sorted(github.pages) == [1, 2, 3]
+
+
+async def test_a_short_branch_list_is_read_in_one_page(config):
+    github = _BranchList(["main", "dev"])
+    assert await github.read(config) == {
+        "default": "main",
+        "branches": ["main", "dev"],
+        "truncated": False,
+    }
+    assert github.pages == [1]
+
+
+async def test_a_branch_list_past_the_bound_says_so_and_still_has_the_default_branch(config):
+    github = _BranchList([*_bot_branches(1100), "main"])
+    found = await github.read(config)
+    assert found["branches"] == ["main", *_bot_branches(1000)]
+    assert found["truncated"] is True
+    assert sorted(github.pages) == list(range(1, 11))
+
+
+@pytest.mark.parametrize("why", ["rate limited", "late"])
+async def test_a_page_github_does_not_give_leaves_the_rest_of_the_list(config, monkeypatch, why):
+    monkeypatch.setattr(github_app, "_BRANCH_PAGES_WAIT_S", 0.05)
+    github = _BranchList([*_bot_branches(230), "main"])
+    if why == "late":
+        github.unanswered.add(3)
+    else:
+        github.refused[3] = 403
+    found = await github.read(config)
+    assert found["branches"] == ["main", *_bot_branches(200)]
+    assert found["truncated"] is True
+
+
+async def test_a_repository_with_no_commit_lists_no_branch(config):
+    """GitHub names its default branch, which does not exist yet."""
+    assert await _BranchList([]).read(config) == {
+        "default": "main",
+        "branches": [],
+        "truncated": False,
+    }
+
+
+async def test_a_branch_list_whose_first_page_is_refused_is_an_outage(config):
+    github = _BranchList(["main"])
+    github.refused[1] = 502
+    with pytest.raises(GitHubAppError, match="could not read branches"):
+        await github.read(config)

@@ -37,6 +37,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
@@ -83,10 +84,15 @@ class _Docker(_FinalMarkerManager):
         self.releases = 0
         self.removals = 0
         self.exports: list[str] = []
+        self.workspace = b"/workspace as stopped"
 
     def start(self, spec: ChatSandboxSpec, **kwargs: Any):
         started = super().start(spec, **kwargs)
-        attached = replace(started, networks=(_BRIDGE,))
+        attached = replace(
+            started,
+            networks=(_BRIDGE,),
+            started_at=f"2026-12-01T00:00:{len(self.starts):02d}Z",
+        )
         self.items[spec.container_name] = attached
         return attached
 
@@ -123,8 +129,9 @@ class _Docker(_FinalMarkerManager):
         if path == "/home/agent/.freeinference-platform":
             raise FileNotFoundError(path)
         self.exports.append(path)
-        payload = f"{path} as stopped".encode()
-        assert len(payload) <= max_bytes
+        payload = self.workspace if path == "/workspace" else f"{path} as stopped".encode()
+        if len(payload) > max_bytes:
+            raise ArchiveExportTooLarge(f"chat sandbox archive for {path!r} exceeds its byte limit")
         return destination.write(payload)
 
     def require_stopped_archive(self, spec: ChatSandboxSpec, *, container_id: str):
@@ -213,10 +220,12 @@ class _Host:
         self.controller.close()
 
 
-def _host(tmp_path, docker: _Docker, bucket: _Bucket) -> _Host:
+def _host(
+    tmp_path, docker: _Docker, bucket: _Bucket, *, image_docker: _FakeDocker | None = None
+) -> _Host:
     """Wire one Sandbox Manager as ``create_app`` does for a dynamic archive policy."""
     store = SandboxCheckpointStore(tmp_path / "archives" / "checkpoints")
-    image_docker = _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
+    image_docker = image_docker or _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
     capture = SandboxCheckpointCapture(
         docker_binary="docker",
         spool_dir=tmp_path / "archives" / "checkpoint-spool",
@@ -273,12 +282,17 @@ async def _deliver_policy(http: httpx.AsyncClient) -> None:
     assert response.status_code == 200, response.text
 
 
-def _idle_stop_after_files(host: _Host, spec: ChatSandboxSpec) -> None:
-    """Files opens the stopped group and closes; the idle sweep then stops it."""
+def _idle_after_files(host: _Host, spec: ChatSandboxSpec) -> None:
+    """Files opens the stopped group and closes, and the group's idle time runs out."""
     host.supervisor.register_manifest(spec, _members(), expected_container_id="container-shared")
     token, _ = host.supervisor.operation_opened(spec.thread_id, start_seq=7)
     host.supervisor.operation_closed(spec.thread_id, token)
     host.now[0] += 61
+
+
+def _idle_stop_after_files(host: _Host, spec: ChatSandboxSpec) -> None:
+    """Files opens the stopped group and closes; the idle sweep then stops it."""
+    _idle_after_files(host, spec)
     host.supervisor.sweep()
 
 

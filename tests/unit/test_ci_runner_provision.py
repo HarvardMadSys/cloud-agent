@@ -244,7 +244,11 @@ def _path_without(tmp_path: Path, names: set[str]) -> str:
         with os.scandir(directory) as entries:
             for entry in entries:
                 link = mirror / entry.name
-                if entry.name not in names and not os.path.lexists(link):
+                if entry.name in names or os.path.lexists(link):
+                    continue
+                # Only what a shell would run from here: uv's installer leaves a file named `env`
+                # to be sourced in ~/.local/bin, and linked it would hide /usr/bin/env.
+                if entry.is_file() and os.access(entry.path, os.X_OK):
                     link.symlink_to(os.path.abspath(entry.path))
     return str(mirror)
 

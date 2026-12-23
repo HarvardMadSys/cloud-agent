@@ -43,6 +43,8 @@ from cloud_agent_shared.shared_protocol import ABANDON_DETAIL_MAX_CHARS
 from cloud_agent_shared.ssh_access import (
     SshAccess,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
+from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint, StorableName
+from cloud_agent_shared.storable_text import storable_json
 
 # Without this cap a worker could pick a lease that never expires, and its token
 # would be neither self-revoking nor cancellable. 15 minutes is far above any
@@ -56,8 +58,8 @@ WORKER_FINISH_DETAIL_MAX_CHARS = 4000
 class WorkerClaimAttestation(BaseModel):
     """Runtime evidence collected by this exact claiming runner replica."""
 
-    sandbox_runtime: str | None = Field(None, max_length=128)
-    sandbox_image_digest: str | None = Field(None, max_length=512)
+    sandbox_runtime: ReportedText | None = Field(None, max_length=128)
+    sandbox_image_digest: ReportedText | None = Field(None, max_length=512)
     runtime_versions: dict[_HostReportKey, _HostReportVersion] = Field(
         default_factory=dict, max_length=64
     )
@@ -71,9 +73,9 @@ class WorkerClaimAttestation(BaseModel):
         default_factory=dict, max_length=64
     )
     runner_capabilities: list[_HostCapability] = Field(default_factory=list, max_length=64)
-    sandbox_archive_settings_applied_revision: StrictInt | None = Field(None, ge=0)
-    host_kernel: str | None = Field(None, max_length=256)
-    guest_kernel: str | None = Field(None, max_length=256)
+    sandbox_archive_settings_applied_revision: StrictInt | None = Field(None, ge=0, le=BIGINT_MAX)
+    host_kernel: ReportedText | None = Field(None, max_length=256)
+    guest_kernel: ReportedText | None = Field(None, max_length=256)
     #: The writable-layer quota a group this claim creates would get; 0 is none.
     sandbox_disk_limit_mib: StrictInt | None = Field(None, ge=0, le=MAX_SANDBOX_DISK_MIB)
 
@@ -84,7 +86,7 @@ class WorkerClaimRequest(BaseModel):
     # Host identity comes only from the enrolled credential; anything else fails loudly.
     model_config = ConfigDict(extra="forbid")
 
-    worker_id: str = Field(
+    worker_id: StorableName = Field(
         ..., max_length=WORKER_ID_MAX_CHARS, description="Stable identifier of the claiming worker."
     )
     lease_ttl_seconds: float = Field(
@@ -309,67 +311,67 @@ class WorkerEnvironmentSnapshotReport(BaseModel):
 class WorkerSandboxReserveRequest(BaseModel):
     """Reserve immutable Docker identity before a runner asks its host to create."""
 
-    sandbox_id: str = Field(..., min_length=1, max_length=256)
-    container_name: str = Field(..., min_length=1, max_length=253)
-    runtime_id: str = Field(..., min_length=1, max_length=128)
-    runtime_version: str | None = Field(None, max_length=128)
-    sandbox_image_digest: str | None = Field(None, max_length=512)
+    sandbox_id: StorableName = Field(..., min_length=1, max_length=256)
+    container_name: StorableName = Field(..., min_length=1, max_length=253)
+    runtime_id: StorableName = Field(..., min_length=1, max_length=128)
+    runtime_version: StorableName | None = Field(None, max_length=128)
+    sandbox_image_digest: StorableName | None = Field(None, max_length=512)
     execution_profile: ExecutionProfile
-    host: str = Field(..., min_length=1, max_length=253)
+    host: StorableName = Field(..., min_length=1, max_length=253)
     resident_slot_capacity: int = Field(
         DEFAULT_RESIDENT_SLOTS, ge=MIN_RESIDENT_SLOTS, le=MAX_RESIDENT_SLOTS
     )
-    memory_limit: str = Field(DEFAULT_SANDBOX_MEMORY_LIMIT, min_length=1, max_length=32)
-    cpu_limit: str = Field(DEFAULT_SANDBOX_CPU_LIMIT, min_length=1, max_length=32)
+    memory_limit: StorableName = Field(DEFAULT_SANDBOX_MEMORY_LIMIT, min_length=1, max_length=32)
+    cpu_limit: StorableName = Field(DEFAULT_SANDBOX_CPU_LIMIT, min_length=1, max_length=32)
     disk_limit_mib: int = Field(
         DEFAULT_SANDBOX_DISK_MIB, ge=0, le=MAX_SANDBOX_DISK_MIB, strict=True
     )
     stop_timeout_seconds: int = Field(DEFAULT_SANDBOX_STOP_TIMEOUT_S, ge=1, le=300)
     #: The image's claude-session-fork helper version, which native Fork asks of the group.
-    fork_helper_version: str | None = Field(None, max_length=32)
+    fork_helper_version: StorableName | None = Field(None, max_length=32)
 
 
 class WorkerSandboxRunningRequest(BaseModel):
     """Docker start result fenced by sandbox and activation generations."""
 
-    sandbox_generation: int = Field(..., ge=1)
-    activation_generation: int = Field(..., ge=1)
-    container_id: str = Field(..., min_length=1, max_length=256)
+    sandbox_generation: DbBigint = Field(..., ge=1)
+    activation_generation: DbBigint = Field(..., ge=1)
+    container_id: StorableName = Field(..., min_length=1, max_length=256)
     context_status: Literal["new", "live", "restored"]
 
 
 class WorkerSandboxResidencyRequest(BaseModel):
     """Establish or rotate the residency of a supervisor-owned member process."""
 
-    sandbox_id: str = Field(..., min_length=1, max_length=256)
+    sandbox_id: StorableName = Field(..., min_length=1, max_length=256)
 
 
 class WorkerSandboxProcessRequest(BaseModel):
     """The latest CLI process generation proven by the host supervisor."""
 
-    sandbox_generation: int = Field(..., ge=1)
-    activation_generation: int = Field(..., ge=1)
-    residency_generation: int = Field(..., ge=1)
-    process_generation: int = Field(..., ge=1)
+    sandbox_generation: DbBigint = Field(..., ge=1)
+    activation_generation: DbBigint = Field(..., ge=1)
+    residency_generation: DbBigint = Field(..., ge=1)
+    process_generation: DbBigint = Field(..., ge=1)
 
 
 class WorkerSandboxAdmissionRequest(BaseModel):
     """Durably reserve this job before its prompt can reach Agent CLI stdin."""
 
-    sandbox_generation: int = Field(..., ge=1)
-    activation_generation: int = Field(..., ge=1)
-    residency_generation: int = Field(..., ge=1)
+    sandbox_generation: DbBigint = Field(..., ge=1)
+    activation_generation: DbBigint = Field(..., ge=1)
+    residency_generation: DbBigint = Field(..., ge=1)
 
 
 class WorkerSandboxSettleRequest(BaseModel):
     """A native context boundary that may safely begin the idle timeout."""
 
-    sandbox_generation: int = Field(..., ge=1)
-    activation_generation: int = Field(..., ge=1)
-    residency_generation: int = Field(..., ge=1)
+    sandbox_generation: DbBigint = Field(..., ge=1)
+    activation_generation: DbBigint = Field(..., ge=1)
+    residency_generation: DbBigint = Field(..., ge=1)
     context_status: Literal["new", "live", "restored"]
-    native_session_id: str | None = Field(None, max_length=512)
-    base_sha: str | None = Field(None, min_length=7, max_length=64)
+    native_session_id: StorableName | None = Field(None, max_length=512)
+    base_sha: StorableName | None = Field(None, min_length=7, max_length=64)
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)
 
     @field_validator("native_session_id")
@@ -384,8 +386,8 @@ class WorkerSandboxSettleRequest(BaseModel):
 class WorkerSandboxAbandonRequest(BaseModel):
     """Release a failed activation, explicitly marking ambiguous context LOST."""
 
-    sandbox_generation: int = Field(..., ge=1)
-    activation_generation: int = Field(..., ge=1)
+    sandbox_generation: DbBigint = Field(..., ge=1)
+    activation_generation: DbBigint = Field(..., ge=1)
     lost: bool
     detail: ReportedText | None = Field(None, max_length=ABANDON_DETAIL_MAX_CHARS)
     idle_timeout_seconds: float = Field(1800.0, gt=0, le=7 * 24 * 60 * 60)
@@ -435,6 +437,12 @@ class WorkerMeasurementRequest(BaseModel):
     record: dict[str, Any]
     #: The experiment manifest the record is checked against.
     run: dict[str, Any] | None = None
+
+    @field_validator("record", "run", mode="before")
+    @classmethod
+    def _storable(cls, value: Any) -> Any:
+        """Replace the characters Postgres cannot store, as in a host's other reports."""
+        return storable_json(value)
 
 
 class WorkerMeasurementResponse(BaseModel):

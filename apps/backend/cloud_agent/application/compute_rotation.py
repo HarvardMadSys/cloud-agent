@@ -331,13 +331,17 @@ class ComputeRotation:
             return
         try:
             await self._resume(operation, allocation)
-        except (ProviderError, ComputeRefusal, ComputeSecretError, ValueError) as exc:
+        except Exception as exc:
             if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
                 raise
-            await self._stop_for_attention(operation, exc)
+            await self.stop_for_attention(operation, exc)
 
-    async def _stop_for_attention(self, operation: dict[str, Any], exc: Exception) -> None:
-        """Block after an unexpected failure, keeping a stopped Host's claims paused."""
+    async def stop_for_attention(self, operation: dict[str, Any], exc: Exception) -> None:
+        """Block after an unexpected failure and alert.
+
+        Claims resume when the original node was not stopped, and stay paused when it
+        was. A move already verified on its new node keeps serving there instead.
+        """
         result = operation.get("result") or {}
         slot = result.get("slot")
         # Our own codes only: any other error text may carry remote or stored data.
@@ -345,8 +349,14 @@ class ComputeRotation:
             code = exc.code
         elif isinstance(exc, ComputeSecretError):
             code = "credential_unavailable"
-        else:
+        elif isinstance(exc, ValueError):
             code = "resource_state_conflict"
+        else:
+            code = "internal_error"
+            logger.error(
+                "compute_rotation_interrupted",
+                extra={"operation_id": operation["id"], "error_type": type(exc).__name__},
+            )
         if result.get("verified") and slot:
             await self._defer_cleanup(operation, slot["host"], code)
             return
@@ -1148,6 +1158,18 @@ class ComputeRotation:
                     retry=15,
                 )
                 return
+        undone = {
+            "hold_set": False,
+            "source_stopping": False,
+            "source_stopped": False,
+            "final_copied": False,
+            "target_started": False,
+            "refreshed_at": None,
+        }
+        if any(result.get(key) for key in undone):
+            # The original node serves. Saved before claims resume, so an error from here on
+            # is not taken for one that left the Host stopped.
+            await self.steps.checkpoint(operation, "rolling_back", undone)
         await self.repository.set_rotation_hold(
             host=slot["host"],
             allocation_id=allocation["id"],
@@ -1156,19 +1178,7 @@ class ComputeRotation:
             **self.steps.fence(operation),
         )
         await self._revoke_after_rollback(operation, source, candidate)
-        await self.steps.checkpoint(
-            operation,
-            "releasing_candidate",
-            {
-                "rollback": None,
-                "hold_set": False,
-                "source_stopping": False,
-                "source_stopped": False,
-                "final_copied": False,
-                "target_started": False,
-                "refreshed_at": None,
-            },
-        )
+        await self.steps.checkpoint(operation, "releasing_candidate", {"rollback": None})
         await self._fail_candidate(
             operation, slot, result["candidate"], rollback["class"], rollback["code"]
         )
@@ -1195,8 +1205,15 @@ class ComputeRotation:
     # ---- the discard operation ------------------------------------------
 
     async def discard(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
-        """Release a replacement node that never took its Host over."""
-        if not allocation.get("release_committed_at"):
+        """Release a replacement node that never took its Host over.
+
+        Also ends any other acquisition given up before its provider made a resource,
+        to free what the provider set aside for it.
+        """
+        given_up = allocation.get("observed_state") == "absent" and not allocation.get(
+            "predecessor_id"
+        )
+        if not allocation.get("release_committed_at") and not given_up:
             committed = await self.repository.commit_candidate_release(
                 allocation_id=allocation["id"], **self.steps.fence(operation)
             )
@@ -1220,6 +1237,7 @@ class ComputeRotation:
         # The cancelled acquisition may hold the only record of the experiment.
         ref = await self.reconciler.release.provider_resource(allocation)
         if ref is None:
+            await self.reconciler.release.release_unacquired(operation, allocation)
             await self.repository.observe_allocation(
                 allocation_id=allocation["id"],
                 observation={
@@ -1230,7 +1248,7 @@ class ComputeRotation:
                 **self.steps.fence(operation),
             )
             await self.reconciler.release.released(
-                operation, NEVER_CREATED, "The replacement node was never created."
+                operation, NEVER_CREATED, "The provider never created this server."
             )
             return
         # It never ran its Host, so its node scope needs no review.
@@ -1285,10 +1303,13 @@ class ComputeRotation:
         result = operation.get("result") or {}
         if (
             slot is not None
-            and result.get("hold_set")
             and not result.get("source_stopping")
             and not result.get("source_stopped")
         ):
+            # A run cut short between two writes must never leave ``hold_set`` with claims
+            # open. So the pause is stored before that mark and lifted after it, and lifted
+            # here whatever the mark says.
+            await self.steps.checkpoint(operation, operation["step"], {"hold_set": False})
             await self.repository.set_rotation_hold(
                 host=slot["host"],
                 allocation_id=operation["allocation_id"],
@@ -1296,28 +1317,24 @@ class ComputeRotation:
                 scope=None,
                 **self.steps.fence(operation),
             )
-            await self.steps.checkpoint(operation, operation["step"], {"hold_set": False})
         await self._alert(
             operation,
             "compute_rotation_failed" if critical else "compute_rotation_blocked",
             host=slot["host"] if slot else operation["allocation_id"],
             reason=code,
         )
-        await self.steps.checkpoint(
-            operation,
-            operation["step"],
-            {
-                "attempt_floor": len(result.get("attempts") or []),
-                # A retry may alert again.
-                "alerts": [],
-            },
-        )
         await self.steps.finish(
             operation,
             "blocked",
             operation["step"],
             message,
-            result={"blocked_reasons": [{"code": code, "message": message}]},
+            result={
+                "blocked_reasons": [{"code": code, "message": message}],
+                "attempt_floor": len(result.get("attempts") or []),
+                # A retry may alert again. Cleared only with this write: if it fails, the
+                # next one must not send the same alert twice.
+                "alerts": [],
+            },
         )
 
     async def _alert(

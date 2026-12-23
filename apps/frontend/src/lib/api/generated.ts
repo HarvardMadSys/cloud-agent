@@ -967,7 +967,7 @@ export interface ApiSchemas {
     goal?: ApiSchemas['GoalInput'] | null;
     /** MCP connections this session may use, with their capabilities. Omitted means none. */
     mcp_bindings?: ApiSchemas['McpBindingInput'][] | null;
-    /** Opaque caller metadata: at most 64 keys and 16 KiB as JSON. */
+    /** Opaque caller metadata: at most 64 keys, 16 levels and 16 KiB as JSON. */
     metadata?: Record<string, unknown> | null;
     /** Model id the runtime should use, one listed on `model_connection_id`. */
     model: string;
@@ -2793,7 +2793,7 @@ export interface ApiSchemas {
     launch_error?: string | null;
     /** Physical server name for admin grouping only, never an identity. */
     physical_host?: string | null;
-    /** Observed retained containers. An omitted row is never a deletion. */
+    /** Observed retained containers. An omitted row is never a deletion; an unusable one is dropped. */
     retained_sandboxes?: ApiSchemas['RetainedSandboxBeat'][] | null;
     runner_version?: string | null;
     /** Progress on each agent version asked for; unreadable entries are dropped. */
@@ -3428,9 +3428,11 @@ export interface ApiSchemas {
     team_id: string;
     team_name: string;
   };
-  /** A team the account owns, with its other active members. */
+  /** A team the account owns, with the members it can be handed to. */
   OwnedTeamEntry: {
     id: string;
+    /** Other active members, whose account may not use Agent now. */
+    ineligible_members: number;
     members: ApiSchemas['OwnedTeamMember'][];
     name: string;
     revision: number;
@@ -3827,6 +3829,7 @@ export interface ApiSchemas {
   RepoBranchesResponse: {
     branches?: string[];
     default?: string | null;
+    truncated?: boolean;
   };
   /** Everything known about what one model request carried. */
   RequestComposition: {

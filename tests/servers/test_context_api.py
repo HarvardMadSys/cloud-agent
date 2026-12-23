@@ -335,6 +335,8 @@ async def test_filters_reach_the_query_and_bind_the_cursor(app):
         {"repo": "acme/web", "temporary": "true"},
         {"repo": " "},
         {"day": "2020-01-01"},
+        # The calendar has no day after it.
+        {"day": "9999-12-31"},
     ],
 )
 async def test_a_bad_filter_is_refused_before_the_list_is_read(app, params):

@@ -10,6 +10,9 @@ which would stop working under it.
 A rotation outlives the call that started it and keeps that caller's store, so
 the store must be the pool-backed repository, never an account session bound to
 one connection.
+
+An MCP connection's refresh shares its rotations here too (``mcp/refresh.py``),
+with a lease of its own in place of the account lock.
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ logger = get_logger(__name__)
 #: Room after the provider deadline for response parsing, encryption and the
 #: fenced database write.
 _LEASE_DB_MARGIN_S = 30
-#: How often a rotation tries an account lock another session holds.
+#: How often a caller tries an account lock it could not take.
 _LOCK_POLL_INTERVAL_S = 0.1
 _clock = time.monotonic
 
@@ -50,29 +53,30 @@ def refresh_lease_seconds(request_timeout_s: float) -> int:
 
 async def when_unlocked[S, T](
     lock: Callable[[], AbstractAsyncContextManager[S | None]],
-    rotate: Callable[[S], Awaitable[T]],
+    act: Callable[[S], Awaitable[T]],
     *,
-    request_timeout_s: float,
+    wait_s: float,
     busy: Exception,
 ) -> T:
-    """Rotate holding the account lock, or wait for whoever holds it to let go.
+    """Rotate, connect or disconnect holding the account lock, once it is free.
 
-    Each look is one try of the lock, on a connection held only for the try. A
-    wait that outlasts a lease means the lock changed hands or its holder is
-    stuck, so the caller is told to try again.
+    Each look is one try of the lock, on a connection held only for the try.
+    After ``wait_s`` without the lock the caller gets ``busy``, to try again. A
+    rotation waits as long as a lease: a longer wait means the lock changed
+    hands, its holder is stuck, or others took every session there is.
     """
-    give_up_at = _clock() + refresh_lease_seconds(request_timeout_s)
+    give_up_at = _clock() + wait_s
     while True:
         async with lock() as session:
             if session is not None:
-                return await rotate(session)
+                return await act(session)
         if _clock() >= give_up_at:
             raise busy
         await asyncio.sleep(_LOCK_POLL_INTERVAL_S)
 
 
 class SharedRotations[T]:
-    """This process's rotations in flight, one per user."""
+    """This process's rotations in flight, one per key: a user, or an MCP connection."""
 
     def __init__(
         self,
@@ -89,13 +93,13 @@ class SharedRotations[T]:
         self._interrupted = interrupted
         self._settled = settled
 
-    async def token(self, user_id: str, rotate: Callable[[], Coroutine[Any, Any, T]]) -> T:
-        """The outcome of the rotation in flight for this user, or of one started now.
+    async def token(self, key: str, rotate: Callable[[], Coroutine[Any, Any, T]]) -> T:
+        """The outcome of the rotation in flight for this key, or of one started now.
 
         Only the caller that started a failed rotation sees its failure. A
         sharer takes part in the next one, whose outcome is its answer.
         """
-        rotation, started = self._join(user_id, rotate)
+        rotation, started = self._join(key, rotate)
         try:
             return await self._outcome(rotation)
         except self._settled:
@@ -107,7 +111,7 @@ class SharedRotations[T]:
             logger.debug(
                 event, exc_info=exc, extra={"event": event, "error_type": type(exc).__name__}
             )
-        rotation, _ = self._join(user_id, rotate)
+        rotation, _ = self._join(key, rotate)
         return await self._outcome(rotation)
 
     async def drain(self, *, timeout_s: float) -> tuple[int, int]:
@@ -126,20 +130,20 @@ class SharedRotations[T]:
         return len(finished), len(running)
 
     def _join(
-        self, user_id: str, rotate: Callable[[], Coroutine[Any, Any, T]]
+        self, key: str, rotate: Callable[[], Coroutine[Any, Any, T]]
     ) -> tuple[asyncio.Task[T], bool]:
         loop = asyncio.get_running_loop()
-        rotation = self.tasks.get(user_id)
+        rotation = self.tasks.get(key)
         if rotation is not None and not rotation.done() and rotation.get_loop() is loop:
             return rotation, False
         rotation = loop.create_task(rotate(), name=self._name)
-        self.tasks[user_id] = rotation
-        rotation.add_done_callback(functools.partial(self._forget, user_id))
+        self.tasks[key] = rotation
+        rotation.add_done_callback(functools.partial(self._forget, key))
         return rotation, True
 
-    def _forget(self, user_id: str, rotation: asyncio.Task[T]) -> None:
-        if self.tasks.get(user_id) is rotation:
-            del self.tasks[user_id]
+    def _forget(self, key: str, rotation: asyncio.Task[T]) -> None:
+        if self.tasks.get(key) is rotation:
+            del self.tasks[key]
         if not rotation.cancelled():
             # Retrieved here too: every caller may have gone before it ended.
             rotation.exception()

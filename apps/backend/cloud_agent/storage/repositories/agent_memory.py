@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from time import monotonic
 from typing import TYPE_CHECKING, Any, override
 from uuid import uuid4
@@ -445,6 +445,10 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
             before = datetime.fromisoformat(timestamp)
             if not separator or not before.tzinfo or not before_id or len(before_id) > 128:
                 raise ValueError("Invalid archive cursor")
+            try:
+                before = before.astimezone(UTC)
+            except OverflowError:
+                raise ValueError("Invalid archive cursor") from None
         async with (
             self._pool.acquire() as conn,
             conn.transaction(isolation="repeatable_read", readonly=True),

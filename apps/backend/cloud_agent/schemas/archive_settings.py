@@ -28,6 +28,7 @@ from cloud_agent_shared.sandbox_archive_settings import (
     SandboxArchivePolicyError,
     archive_bucket,
 )
+from cloud_agent_shared.storable_fields import BIGINT_MAX
 
 if TYPE_CHECKING:
     from pydantic import GetJsonSchemaHandler
@@ -131,7 +132,9 @@ class SetSandboxArchiveSettingsRequest(BaseModel):
     multipart_part_bytes: StrictInt = Field(
         DEFAULT_MULTIPART_PART_BYTES, ge=MIN_MULTIPART_PART_BYTES, le=MAX_MULTIPART_PART_BYTES
     )
-    revision: StrictInt = Field(..., ge=0, description="Revision returned by the last GET.")
+    revision: StrictInt = Field(
+        ..., ge=0, le=BIGINT_MAX, description="Revision returned by the last GET."
+    )
     checkpoints_enabled: StrictBool = Field(
         True, description="Clear to skip checkpoints while archives stay enabled."
     )

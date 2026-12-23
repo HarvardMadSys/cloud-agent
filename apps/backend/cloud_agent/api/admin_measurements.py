@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime  # noqa: TC003 — FastAPI resolves this at runtime.
 from typing import Any, Protocol
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -11,6 +10,10 @@ from cloud_agent.api.deps import get_storage, require_store, verify_admin_access
 from cloud_agent.api.errors import typed_error
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement import measurement_writer
+from cloud_agent.schemas._datetimes import (
+    UtcDatetime,  # noqa: TC001 — FastAPI resolves this at runtime.
+)
+from cloud_agent_shared.storable_fields import DbBigint
 
 logger = get_logger(__name__)
 
@@ -67,7 +70,7 @@ router = APIRouter(
 @router.get("/profiling-runs")
 async def list_profiling_runs(
     store: _MeasurementStorage | None = Depends(get_storage),
-    since: datetime | None = None,
+    since: UtcDatetime | None = None,
     limit: int = Query(DEFAULT_PAGE_SIZE, ge=1, le=MAX_RUNS),
 ) -> dict[str, Any]:
     """Return the experiment catalogue, most recent first."""
@@ -105,7 +108,7 @@ async def list_measurements(
     collection_complete: bool | None = None,
     job_id: str | None = Query(None, max_length=128),
     thread_id: str | None = Query(None, max_length=128),
-    attempt_id: int | None = Query(
+    attempt_id: DbBigint | None = Query(
         None, ge=0, description="One execution's startup samples; startup records carry one."
     ),
     interaction_id: str | None = Query(

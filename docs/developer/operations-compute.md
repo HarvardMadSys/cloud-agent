@@ -215,12 +215,13 @@ reservation search cannot tell beforehand: a project whose reservations need
 approval gets no slot before the next business morning, even with nodes free
 now. So Cloud Agent submits the first listed type and waits for CloudLab to place
 a node, and the server takes the experiment only then. An experiment CloudLab
-fails before placing a node is deleted and the next listed type submitted; the
-acquisition skips a type it could not place for an hour, and when no listed type
-is left it waits until the first hour has passed. CloudLab may still hold a
-deleted experiment's name, so each later attempt's experiment name ends in its
-type's place in the list, counting from 00, such as `ca-1a2b3c4d5e-03`. The
-fallback holds for a server an administrator adds as for autoscaling. A replacement node tries its renewal
+fails before placing a node, or leaves without one for two hours, is deleted and
+the next listed type submitted; the acquisition skips a type it could not place
+for an hour, and when no listed type is left it waits until the first hour has
+passed. CloudLab may still hold a deleted experiment's name, so each later
+attempt's experiment name ends in its type's place in the list, counting from
+00, such as `ca-1a2b3c4d5e-03`. The fallback holds for a server an administrator
+adds as for autoscaling. A replacement node tries its renewal
 policy's types one candidate at a time. Cloud Agent never reserves a node.
 
 ### Sandbox storage path
@@ -428,8 +429,11 @@ Bootstrap rejects symlinks, path traversal and private deployment state, and
 adds `.dockerignore` entries that keep tunnel files out of image builds. The
 first installation writes a marker binding `deploy_root` to its allocation, node
 and Host. Retries reuse the marker and the enrollment credential; a different
-marker or an unmarked existing installation is refused. Bootstrap does not adopt
-the files of manually enrolled Hosts.
+marker or an unmarked existing installation is refused. Until the Host's first
+heartbeat, a retry also sends a new enrollment token, in case the credential
+never reached the node. Every enrollment token issued for the Host ends when its
+server becomes ready. Bootstrap does not adopt the files of manually enrolled
+Hosts.
 
 Each live allocation reserves its profile, because the reverse sandbox manager
 endpoint is fixed. Overlapping old and new Hosts need separate profiles with
@@ -709,10 +713,10 @@ allocates on demand. When the lease cannot reserve one, the server allocates a
 floating IP from the public network on demand instead and leases the host
 alone. That IP is not the lease's: it carries the description
 `cloud-agent allocation <server ID>`, and the control plane deletes it when it
-releases the server or first finds the lease ended. It never touches a
-floating IP without that description. When neither kind is free, the server
-waits and tries again, saying it has no public IP, and reserves no host
-meanwhile.
+releases the server, first finds the lease ended, or ends an acquisition that
+got no lease. It never touches a floating IP without that description. When
+neither kind is free, the server waits and tries again, saying it has no public
+IP, and reserves no host meanwhile.
 
 A lease name you choose under Advanced must not already be taken in the
 project. If a lease create times out, the control plane looks for exactly one
@@ -727,6 +731,42 @@ To grow the autoscaling pool with Chameleon leases, choose **Chameleon** as the
 verified Chameleon account. The pool uses one provider at a time and changes it
 only while it has no member: release every autoscaled server first. A Chameleon
 pool tries its node types in order and has no profile parameter that pins one.
+
+## When the auto-scaling pool grows
+
+The pool adds one server at a time: at once while it has fewer working servers
+than **Minimum hosts**, and otherwise after turns have waited for the configured
+time and the cooldown has ended. It never holds more than **Maximum hosts**.
+While turns wait and it adds none, **Last decision** under **Current status**
+gives the reason.
+
+- **A server that stops reporting.** After 15 minutes without a heartbeat it no
+  longer counts toward the minimum, and the pool grows past it. It is still
+  leased, so it counts toward the maximum: keep the maximum above the minimum,
+  with a spare deployment profile, or nothing can take its place. The page names
+  the server. Restart it. A release cannot end it, because a release needs answers
+  from its Host: if the machine is gone, delete what is left at the provider, then
+  [force the server's removal](operations.md#removing-a-server). The pool never
+  releases it on its own.
+- **A server that was just added or restarted.** The pool gives it those 15
+  minutes before it adds another for waiting turns, because this one may soon
+  serve them. They start once its acquisition has ended. The time a release update
+  runs does not count, nor does time the control plane itself was away.
+- **Servers that do not boot.** A server its provider does not make ready within
+  two hours is released, and the pool adds another. After three in a row the pool
+  adds no more, though it still releases idle servers; **Current status** says so,
+  and `compute_pool_boot_timeouts` alerts once. Check the account, the node types
+  and the profile at the provider, then save a change to the pool's settings, or
+  turn auto-scaling off and on. A server that becomes ready starts the count
+  again.
+- **A server without a confirmed slot limit** that still reports delays growth for
+  the same 15 minutes, then no longer does while another server has one. It keeps
+  counting toward the minimum.
+
+When every server is idle, the pool releases one without a confirmed slot limit
+first, then the newest. It releases a server that takes chats only while enough
+others do to keep the minimum. What a server that stopped reporting still holds
+does not count as work.
 
 ## Day-to-day workflow
 
@@ -770,6 +810,14 @@ chosen under **SSH key**.
    when it started meanwhile. A status read that times out, fails on the
    provider's side or is rate limited leaves the operation's message as it
    was, and is reported only after reads have failed for 10 minutes.
+   A server its provider has not shown ready within two hours stops as `blocked`
+   with `boot_timeout`, and `compute_server_boot_timeout` alerts. Time the control
+   plane was away or the operation was stopped counts as ten minutes at most. Look
+   the server up at the provider, then retry to wait two more hours. If it will
+   not boot, delete it there, then
+   [force its removal](operations.md#removing-a-server). One that the auto-scaling
+   pool added is released instead, unless its Host was already installed: its
+   operation ends as `failed` with that reason, and the pool can add another.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or
@@ -790,12 +838,30 @@ request ID creates a new command. **Activity**, and each server's **Activity**
 tab, list the 200 most recent operations plus every one still pending, running,
 waiting or `unknown`, and any failed or blocked acquisition not confirmed gone.
 
+An unexpected internal error, such as a lost database connection, does not stop
+an operation at once. It runs again from its saved step after 30 seconds, then
+waits twice as long after each further error, up to 10 minutes. The server's
+other operations go on meanwhile, unless this one still has an unanswered
+request at the provider. At the sixth such error, each less than an hour after
+the one before, it ends as `blocked` for you to retry; a read goes on instead,
+because it holds nothing back. Two kinds end as `unknown` at the first such
+error: an acquisition whose create request is not settled, because its resource
+may exist, and a node replacement whose own recovery failed. An `unknown`
+operation holds back every other operation of its server, reads and renewals
+included, until you retry or resolve it.
+
+The alert `compute_operation_failing` is sent once when an operation ends in one
+of these ways, at a read's sixth error, and when the release of an abandoned
+replacement node stops for any reason. It names the Host or server and the kind
+of operation; the control plane's log has the type of an internal error under
+`compute_operation_failed`.
+
 | Result | Recovery |
 | --- | --- |
 | CloudLab could not be reached | The message names the endpoint and the reason. An unresolved name, a refused connection or a 60-second connect timeout points at the **CloudLab API URL** (`https://boss.emulab.net:43794`) or a firewall in between; a reset connection usually means a proxy; a failed TLS handshake means the URL names a port that is not HTTPS. An expired certificate is CloudLab's to replace; report it. The operation retries after 30 seconds, then waits twice as long after each further failure, up to 10 minutes; **Check** on the account (`POST /admin/agent/compute-connections/{connection_id}/validate`) checks at once. |
 | CloudLab rejected the API token | CloudLab answers `401` for a revoked token and for one whose CloudLab user was removed or deactivated; the second says that CloudLab no longer has the token's user, although the token has not expired. The operation is `blocked` and the account is marked `rejected`, which renaming it does not clear. Until the account works again it is refused for new and imported servers, its servers say so, their renewals and node replacements wait, and they are read only hourly. A refusal that has passed is cleared by a read that CloudLab answers or, for an account without servers, by pressing **Check**. Otherwise, sign in to CloudLab as an active user, create a Portal API token, and save it with **Edit account** under the server's **Accounts & SSH keys**, which checks its servers again; then press **Check**. |
 | SSH key or identity refused | Fix the machine or key, update the connection and retry the same operation. Host-key checks stay on. |
-| Cloud create unanswered, no UUID saved | On CloudLab the operation waits (`create_unconfirmed`) and reads the project's experiments. The one with the server's name, profile and SSH key, created after the server was added, is adopted. If none has appeared 15 minutes after the create was sent, it is sent again under the same name, which CloudLab refuses while an experiment holds it, so a late create can never make a second one. Two such experiments, one that appears only after the create was sent again (its node holds an older registration token), a missing create sent within an hour of a node type being skipped (its name carries the type, so one sent again could carry another), or a create under an experiment name set in the server's configuration (only a name made from the server's ID proves ownership) stop the operation as `unknown`; other providers stop as `unknown` at once. For an `unknown` one, find the experiment in the account and project and resolve it explicitly. If the portal has none, **Nothing was created** cancels the operation for good and the server can be removed. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
+| Cloud create unanswered, no UUID saved | On CloudLab the operation waits (`create_unconfirmed`) and reads the project's experiments. The one with the server's name, profile and SSH key, created after the server was added, is adopted. If none has appeared 15 minutes after the create was sent, it is sent again under the same name, which CloudLab refuses while an experiment holds it, so a late create can never make a second one. Two such experiments, one that appears only after the create was sent again (its node holds an older registration token), a missing create sent within an hour of a node type being skipped (its name carries the type, so one sent again could carry another), or a create under an experiment name set in the server's configuration (only a name made from the server's ID proves ownership) stop the operation as `unknown`; other providers stop as `unknown` at once. For an `unknown` one, find the experiment in the account and project and resolve it explicitly. If the portal has none, **Nothing was created** cancels the operation for good, and the server can be removed once a queued `discard` has freed what the acquisition had set aside, normally within seconds. That is your statement, not checked with the provider, so check the portal first. It is refused once anything names an experiment: a registered node, a saved UUID, node or Host, or a provider diagnostic. Autoscaled acquisitions cancel on their own. |
 | UUID saved, later observation failed | Repair access and resume. Releasing the server deletes that experiment by its UUID. |
 | Installation or readiness failed | Check the deployment checks, fix the prerequisites or profile and retry; the resource is not destroyed. |
 | Extension pending or unknown | Check the real expiry. Retries keep the fixed target; a shorter extension is not success, and the provider may refuse or limit it. An expiry unchanged ten minutes after the request blocks as `extension_unconfirmed`, so other operations and a replacement can proceed; retry sends the same target. |

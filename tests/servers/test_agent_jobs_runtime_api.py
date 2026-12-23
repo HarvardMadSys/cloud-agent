@@ -1153,6 +1153,27 @@ async def test_a_submission_key_reaches_the_store_with_a_fingerprint(
     assert key == "turn-2" and isinstance(fingerprint, str) and len(fingerprint) == 64
 
 
+@pytest.mark.parametrize("key", ["", "   "])
+async def test_a_blank_submission_key_is_refused_before_anything_is_stored(
+    client: AsyncClient, store: FakeStorage, key: str
+):
+    job_id = await _create_job(client)
+    store.jobs[job_id]["state"] = "succeeded"
+    headers = {"Idempotency-Key": key}
+    create = on_connection({"repo": "owner/name", "task_prompt": "fix it", "model": "glm-5.1"})
+
+    answers = [
+        await client.post("/v1/agent/jobs", json=create, headers=headers),
+        await _send(client, store, job_id, {"prompt": "and then"}, headers=headers),
+        await client.post(f"/v1/agent/jobs/{job_id}/fork", headers=headers),
+    ]
+
+    assert [answer.status_code for answer in answers] == [422, 422, 422]
+    assert all("Idempotency-Key" in answer.text for answer in answers)
+    assert list(store.jobs) == [job_id]
+    assert store.pending == {}
+
+
 async def test_idle_guards_preserve_ordinary_message_fingerprints_and_bind_the_newest_turn(
     client: AsyncClient, store: FakeStorage, monkeypatch
 ):

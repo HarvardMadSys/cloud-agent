@@ -71,7 +71,11 @@ def github_skill_location(url: str) -> GitHubSkillLocation:
 def parse_skill_document(content: str) -> SkillContent:
     """Read standard YAML name/description metadata and Markdown instructions."""
     max_bytes = skill_max_bytes()
-    if len(content.encode("utf-8")) > max_bytes:
+    try:
+        size = len(content.encode("utf-8"))
+    except UnicodeEncodeError as exc:
+        raise SkillError("SKILL.md must be UTF-8 text without NUL characters.") from exc
+    if size > max_bytes:
         raise SkillError(f"SKILL.md must be no larger than {skill_size_label(max_bytes)}.")
     if "\x00" in content:
         raise SkillError("SKILL.md must be UTF-8 text without NUL characters.")
@@ -83,7 +87,8 @@ def parse_skill_document(content: str) -> SkillContent:
         # Text only, which is all a name and a description are: the safe loader would also
         # expand merged aliases, where a few hundred bytes can fill the process's memory.
         metadata = yaml.load(match[1], Loader=yaml.BaseLoader)
-    except (yaml.YAMLError, RecursionError) as exc:
+    except (yaml.YAMLError, RecursionError, ValueError, OverflowError) as exc:
+        # The last two: a quoted escape past the last Unicode character.
         raise SkillError("SKILL.md has invalid YAML frontmatter.") from exc
     if not isinstance(metadata, dict):
         raise SkillError("SKILL.md needs name and description in its frontmatter.")

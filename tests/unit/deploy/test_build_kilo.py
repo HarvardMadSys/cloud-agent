@@ -19,12 +19,16 @@ def _build(tmp_path: Path, bun: str) -> tuple[int, int]:
     stub = tmp_path / "bun"
     stub.write_text(f"#!/bin/bash\necho attempt >> '{tmp_path}/attempts'\n{bun}\n")
     stub.chmod(0o755)
-    done = subprocess.run(
-        ["bash", "-c", f'set -euo pipefail\nPATH="{tmp_path}:$PATH"\n{short}'],
-        env={**os.environ, "KILO_BWRAP_CACHE": str(tmp_path / "bubblewrap")},
-        capture_output=True,
-        timeout=20,
-    )
+    # To a file: the `timeout` of the Rust coreutils kills the build and not what the build started,
+    # which would keep a pipe open after the script has ended.
+    with (tmp_path / "output").open("wb") as output:
+        done = subprocess.run(
+            ["bash", "-c", f'set -euo pipefail\nPATH="{tmp_path}:$PATH"\n{short}'],
+            env={**os.environ, "KILO_BWRAP_CACHE": str(tmp_path / "bubblewrap")},
+            stdout=output,
+            stderr=output,
+            timeout=20,
+        )
     return done.returncode, len((tmp_path / "attempts").read_text().splitlines())
 
 

@@ -349,6 +349,7 @@ def _sandbox_observation(retained: RetainedSandboxBeat) -> dict[str, Any]:
         checkpoint.container_id,
     ) == (retained.sandbox_id, retained.generation, retained.container_id):
         # Which run of this very container the checkpoint ended.
+        observation["checkpoint_id"] = checkpoint.checkpoint_id
         observation["checkpoint_start_seq"] = checkpoint.start_seq
     return observation
 
@@ -483,8 +484,8 @@ async def _record_checkpoints(
     """Record the new checkpoint receipts a beat carries; return those held from this host.
 
     Recording takes the compute fence and the group's lock, so one read first sets aside
-    those already recorded. It leaves one whose group misses it as its restore point, which
-    recording it again sets. A receipt that could not be recorded is not held, so the host
+    those already recorded. One whose group misses it as its restore point is not set aside:
+    recording it again sets that. A receipt that could not be recorded is not held, so the host
     sends it again; a failure must not cost the host its liveness beat.
     """
     receipts = [

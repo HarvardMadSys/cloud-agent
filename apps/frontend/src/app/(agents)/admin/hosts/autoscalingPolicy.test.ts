@@ -689,6 +689,29 @@ describe('autoscalingView: pool status', () => {
     ).toEqual([{ code: 'quota', message: 'The project is out of quota.' }, ...slotReasons]);
   });
 
+  it('says that a silent Host no longer counts', () => {
+    const slotStatus = [
+      {
+        allocation_id: 'a',
+        host: 'host-a',
+        desired_slots: 6,
+        applied_slots: 6,
+        blocker_code: 'host_not_ready',
+        readiness: 'silent' as const,
+      },
+    ];
+
+    expect(
+      view({ snapshot: snapshot({ runtime: { slot_status: slotStatus } }) }).blockedReasons,
+    ).toEqual([
+      {
+        code: 'host_not_ready',
+        message:
+          'host-a stopped reporting and no longer counts as a working server, but it still takes a place under the maximum. Restart it. If its machine is gone, delete what is left at the provider, then use Remove server and Force removal.',
+      },
+    ]);
+  });
+
   it('names a pool blocker without a code, and ignores a code without a message', () => {
     expect(
       view({ snapshot: snapshot({ runtime: { blocker_message: 'Paused by an operator.' } }) })

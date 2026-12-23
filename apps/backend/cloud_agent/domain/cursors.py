@@ -6,9 +6,12 @@ import base64
 import binascii
 import hashlib
 import json
+from datetime import UTC, datetime
 from typing import Any, TypeVar
 
 from pydantic import BaseModel, ValidationError
+
+from cloud_agent_shared.storable_fields import BIGINT_MAX, BIGINT_MIN
 
 _Cursor = TypeVar("_Cursor", bound=BaseModel)
 
@@ -23,6 +26,23 @@ def encode_cursor(cursor: BaseModel) -> str:
     return base64.urlsafe_b64encode(cursor.model_dump_json().encode()).decode().rstrip("=")
 
 
+def refuse_unstorable_values(cursor: BaseModel) -> None:
+    """Raise ``ValueError`` for a value no query can take.
+
+    That is a time UTC cannot hold, a number past a ``bigint``, or text with NUL.
+    """
+    for _, value in cursor:
+        if isinstance(value, int) and not BIGINT_MIN <= value <= BIGINT_MAX:
+            raise ValueError("Invalid cursor number.")
+        if isinstance(value, str) and "\x00" in value:
+            raise ValueError("Invalid cursor text.")
+        if isinstance(value, datetime):
+            try:
+                value.astimezone(UTC)
+            except OverflowError:
+                raise ValueError("Invalid cursor time.") from None
+
+
 def decode_cursor(cursor: str | None, schema: type[_Cursor], scope: str) -> _Cursor | None:
     """Reject malformed, oversized or filter-mismatched cursors before SQL."""
     if cursor is None:
@@ -34,6 +54,7 @@ def decode_cursor(cursor: str | None, schema: type[_Cursor], scope: str) -> _Cur
         parsed = schema.model_validate_json(raw)
         if getattr(parsed, "scope", None) != scope:
             raise ValueError
+        refuse_unstorable_values(parsed)
         return parsed
     except (ValueError, binascii.Error, ValidationError):
         raise ValueError("Invalid pagination cursor for these filters.") from None

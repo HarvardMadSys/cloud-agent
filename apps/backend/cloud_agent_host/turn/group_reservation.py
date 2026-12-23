@@ -7,8 +7,6 @@ import secrets
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-import httpx
-
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend
@@ -16,6 +14,11 @@ from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.service.local_settings import (
     local_shared_resident_capacity,
     sandbox_resource_setting,
+)
+from cloud_agent_host.turn.startup_requests import (
+    HandBack,
+    ask_control_plane,
+    owner_visible_error,
 )
 from cloud_agent_shared import operation_profiling
 from cloud_agent_shared.host_settings import MAX_RESIDENT_SLOTS, MIN_RESIDENT_SLOTS
@@ -26,19 +29,9 @@ if TYPE_CHECKING:
 
     from cloud_agent_host.container.sandbox import SandboxBackend
     from cloud_agent_host.control_plane_client import ControlPlane
+    from cloud_agent_host.service.attempt_lease import Heartbeater
 
 logger = get_logger("cloud_agent_host.runner")
-
-
-def owner_visible_error(exc: Exception) -> str:
-    """Describe a failure for the chat's owner.
-
-    Httpx names the URL it called in every status error, which is this
-    deployment's internal control-plane address.
-    """
-    if isinstance(exc, httpx.HTTPStatusError):
-        return f"the control plane answered HTTP {exc.response.status_code}"
-    return str(exc)
 
 
 #: The fault is the deployment's and only an admin can fix it, so this names no
@@ -209,37 +202,43 @@ _CONFIRMED_LIMITS = (
 )
 
 
+#: What the owner reads before the reason a reservation failed for.
+_NOT_RESERVED = "could not reserve shared chat sandbox"
+
+
 def reserve_group(
     plan: GroupPlan,
     *,
     control: ControlPlane,
+    heart: Heartbeater,
     host: str | None,
     measurement: operation_profiling.Measurement | None,
 ) -> dict[str, Any]:
     """Reserve the group under this attempt's fence and check the limits it confirms."""
     requested = plan.seed_spec.reservation_fields()
+    request = {
+        **requested,
+        "execution_profile": plan.job.execution_profile,
+        "host": host,
+        # The new container's image's, so Fork can ask it of this group
+        # after the host moves on. An existing group recorded its own.
+        "fork_helper_version": (
+            None if plan.existing else (plan.stamp.get("helper_versions") or {}).get(FORK_HELPER)
+        ),
+    }
     operation_profiling.mark(measurement, "reserve")
     try:
-        reservation = control.reserve_chat_sandbox(
-            {
-                **requested,
-                "execution_profile": plan.job.execution_profile,
-                "host": host,
-                # The new container's image's, so Fork can ask it of this group
-                # after the host moves on. An existing group recorded its own.
-                "fork_helper_version": (
-                    None
-                    if plan.existing
-                    else (plan.stamp.get("helper_versions") or {}).get(FORK_HELPER)
-                ),
-            }
+        reservation = ask_control_plane(
+            "sandbox_reserve_retry",
+            plan.job,
+            lambda: control.reserve_chat_sandbox(request),
+            heart=heart,
+            failure=_NOT_RESERVED,
         )
-    except LeaseLost:
+    except (LeaseLost, HandBack):
         raise
     except Exception as exc:
-        raise GroupRefused(
-            f"could not reserve shared chat sandbox: {owner_visible_error(exc)}"
-        ) from exc
+        raise GroupRefused(f"{_NOT_RESERVED}: {owner_visible_error(exc)}") from exc
 
     if any(reservation.get(key) != requested[key] for key in _CONFIRMED_LIMITS):
         raise GroupRefused(

@@ -1,11 +1,11 @@
-"""The time a request body carries, held as one instant in UTC."""
+"""The time a request carries, held as one instant in UTC."""
 
 from __future__ import annotations
 
 from datetime import MAXYEAR, UTC, datetime
 from typing import Annotated
 
-from pydantic import AfterValidator
+from pydantic import AfterValidator, AwareDatetime
 
 _TOO_LATE = "Choose an earlier time: this one is later than the server can store."
 _TOO_EARLY = "Choose a later time: this one is earlier than the server can store."
@@ -27,3 +27,6 @@ def _in_utc(value: datetime) -> datetime:
 #: Held converted, so no reader meets a time without an offset, which the store's encoder
 #: would read in this server's zone.
 UtcDatetime = Annotated[datetime, AfterValidator(_in_utc)]
+
+#: The same for a time that has to come with its offset.
+AwareUtcDatetime = Annotated[AwareDatetime, AfterValidator(_in_utc)]

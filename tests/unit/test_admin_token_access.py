@@ -121,7 +121,7 @@ class Owners:
 def _env(monkeypatch):
     use_session_secret(monkeypatch)
     monkeypatch.setenv(deps.ENV_ADMIN_TOKEN, SHARED)
-    monkeypatch.delenv(deps.ENV_TRUST_PROXY_HEADERS, raising=False)
+    monkeypatch.delenv("AGENT_TRUST_PROXY_HEADERS", raising=False)
     monkeypatch.delenv("AGENT_ALERT_WEBHOOK_URL", raising=False)
 
 

@@ -9,24 +9,36 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
+from cloud_agent.application import compute_pool_readiness as readiness
 from cloud_agent.application.compute_clock import moment as _moment
+from cloud_agent.application.compute_pool_boots import (
+    BOOT_TIMEOUTS,
+    MAX_BOOT_TIMEOUTS,
+    boot_timeouts,
+    counted_boots,
+    kept_boots,
+)
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
+from cloud_agent.deployment.operational_health import deliver_event
 from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
 from cloud_agent.domain.compute import fingerprint
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.schemas.compute import CloudLabDefaults
 from cloud_agent.settings import integer_setting
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.ports.host_pool import HostPoolRepository
 
+logger = get_logger(__name__)
 
 _GIB = 1024**3
 _MIN_SLOTS = 2
@@ -148,6 +160,120 @@ def _host_slot_target(
     return target, blocker
 
 
+@dataclass(frozen=True)
+class _Plan:
+    """What a pass does to the pool's size, and the decision administrators read."""
+
+    decision: dict[str, Any]
+    action: Literal["grow", "shrink"] | None = None
+
+
+def _hold(code: str, message: str) -> _Plan:
+    """No growth although it is wanted, with the reason."""
+    return _Plan({"action": "hold", "code": code, "message": message})
+
+
+def _grow(action: str, silent: set[str]) -> _Plan:
+    decision: dict[str, Any] = {"action": action}
+    if silent:
+        minutes = int(readiness.MEMBER_GRACE.total_seconds() // 60)
+        decision["message"] = (
+            f"A server has not reported for {minutes} minutes and no longer counts."
+        )
+    return _Plan(decision, "grow")
+
+
+def _without_growth(plan: _Plan, timeouts: int) -> tuple[str, str, _Plan]:
+    """The blocker of a pool whose servers do not boot, and its plan without a new server."""
+    message = (
+        f"{timeouts} servers in a row did not boot within 2 hours and were released. The pool "
+        "adds no more. Check its account, node types and profile at the provider. To let it "
+        "try again, save a change to its settings, or turn auto-scaling off and on."
+    )
+    if plan.action == "grow":
+        plan = _Plan({"action": "blocked", "reason": BOOT_TIMEOUTS})
+    return BOOT_TIMEOUTS, message, plan
+
+
+def _reporting(slot_status: list[dict[str, Any]]) -> set[str]:
+    """The members whose Hosts report now."""
+    return {item["allocation_id"] for item in slot_status if item["silent_since"] is None}
+
+
+def _with_readiness(slot_status: list[dict[str, Any]], state: str) -> set[str]:
+    return {item["allocation_id"] for item in slot_status if item["readiness"] == state}
+
+
+def _staying(members: list[dict[str, Any]]) -> set[str]:
+    """The pool's capacity, without members moving out: those serve while they are replaced."""
+    return {
+        str(member["allocation_id"])
+        for member in members
+        if member.get("state") in _CAPACITY_MEMBER_STATES and not member.get("moving_out")
+    }
+
+
+def _minimum(policy: Mapping[str, Any]) -> int:
+    return max(0, int(policy.get("min_hosts") or 0))
+
+
+def _slot_limit_hold(slot_status: list[dict[str, Any]]) -> _Plan | None:
+    """Wait for a member whose slots may soon serve the queue, and for a first confirmed limit."""
+    states = {item["readiness"] for item in slot_status} - {readiness.SILENT}
+    if readiness.SETTLING in states:
+        return _hold(
+            "server_settling",
+            "Turns wait, but a server was just added, restarted or updated. The pool first waits "
+            "for its slots.",
+        )
+    if states and readiness.READY not in states:
+        return _hold(
+            "slots_unconfirmed",
+            "Turns wait, but no server of the pool has a confirmed slot limit.",
+        )
+    return None
+
+
+def _plan_under_load(
+    policy: Mapping[str, Any],
+    *,
+    slot_status: list[dict[str, Any]],
+    silent: set[str],
+    live: int,
+    minimum: int,
+    maximum: int,
+    has_template: bool,
+    cooling_down: bool,
+    waited: timedelta,
+) -> _Plan:
+    """Whether the pool grows for the turns that wait, or what holds it back."""
+    if live >= maximum:
+        return _hold(
+            "at_maximum",
+            f"Turns wait, but the pool is at its maximum number of servers ({maximum}).",
+        )
+    # Pressure must not fan out a pool before its first member shows a safe applied
+    # slot limit: allow one probe above a zero minimum until then.
+    if (unconfirmed := _slot_limit_hold(slot_status)) is not None:
+        return unconfirmed
+    if not has_template and live - len(silent) >= max(minimum, 1):
+        return _hold(
+            "no_server_admits",
+            "Turns wait, but no server of the pool can take new chats yet.",
+        )
+    if cooling_down:
+        return _hold(
+            "cooldown", "Turns wait. The pool can add a server once its cooldown has ended."
+        )
+    sustain = _seconds(policy, "scale_up_sustain_seconds")
+    if waited < timedelta(seconds=sustain):
+        return _hold(
+            "not_sustained",
+            f"Turns wait. The pool adds a server once they have waited {sustain:.0f} seconds.",
+        )
+    return _grow("scale_up_pressure", silent)
+
+
 class CloudLabAutoscaler:
     """Reconcile the one durable autoscaling policy on every compute-worker poll."""
 
@@ -157,8 +283,10 @@ class CloudLabAutoscaler:
         repository: ComputeResourceRepository,
         host_pool: HostPoolRepository,
         expected_deployment_sha: str | None = None,
+        alert: Callable[[str, dict[str, str]], Awaitable[None]] = deliver_event,
     ) -> None:
         self.repository = repository
+        self.alert = alert
         self.host_pool = host_pool
         self.expected_deployment_sha = (
             os.environ.get("AGENT_DEPLOYMENT_SHA", "")
@@ -189,28 +317,53 @@ class CloudLabAutoscaler:
             expected_policy_revision=int(policy["revision"]),
             expected_runtime_generation=int(runtime["generation"]),
         )
+        readiness.record_readiness(
+            slot_status,
+            members=members,
+            hosts=list(observation.get("hosts") or []),
+            runtime=runtime,
+            now=now,
+            sizing=enabled and active_host is None,
+        )
         runnable = int(observation["runnable_new_group_jobs"])
         # A turn in claim backoff is no demand for a new Host, but the pool is not idle.
         idle_queue = runnable + int(observation["backoff_new_group_jobs"]) == 0
         pressure = int(observation["unmatched_new_group_jobs"])
 
-        unresolved_slot_sizing = any(item.get("blocker_code") is not None for item in slot_status)
-
         pressure_since = (_moment(runtime.get("pressure_since")) or now) if pressure else None
-        owned_idle = self._all_owned_capacity_idle(members, list(observation.get("hosts") or []))
+        owned_idle = self._all_owned_capacity_idle(
+            members,
+            list(observation.get("hosts") or []),
+            silent=_with_readiness(slot_status, readiness.SILENT),
+        )
         idle = idle_queue and pressure == 0 and owned_idle
         idle_since = (_moment(runtime.get("idle_since")) or now) if idle else None
         cooldown_until = _moment(runtime.get("cooldown_until"))
 
+        boots = counted_boots(runtime.get("last_decision") or {}, members)
         blocker_code, blocker_message, decision, in_flight = _autoscale_gate(
             members, enabled=enabled, active_host=active_host
         )
+        plan = _Plan(decision)
+        if enabled and blocker_code is None and in_flight is None:
+            plan = self._plan(
+                policy,
+                members=members,
+                slot_status=slot_status,
+                has_template=bool(observation["autoscaling_template_hosts"]),
+                now=now,
+                pressure_since=pressure_since,
+                idle_since=idle_since,
+                cooling_down=cooldown_until is not None and cooldown_until > now,
+            )
+        if enabled and blocker_code is None and boot_timeouts(boots) >= MAX_BOOT_TIMEOUTS:
+            blocker_code, blocker_message, plan = _without_growth(plan, boot_timeouts(boots))
 
         updates = {
             "pressure_since": pressure_since,
             "idle_since": idle_since,
             "cooldown_until": cooldown_until,
-            "last_decision": decision,
+            "last_decision": {**plan.decision, **boots},
             "blocker_code": blocker_code,
             "blocker_message": blocker_message,
             "queue_pressure": pressure,
@@ -220,72 +373,74 @@ class CloudLabAutoscaler:
         updated = await self._update_runtime(runtime, updates)
         if updated is None:
             return
-        runtime = updated
-
-        if not enabled or blocker_code is not None or in_flight is not None:
-            return
-
-        live_members = [member for member in members if member.get("state") in _LIVE_MEMBER_STATES]
-        # The replacement of a member moving out is acquired while it still serves.
-        capacity_members = [
-            member
-            for member in members
-            if member.get("state") in _CAPACITY_MEMBER_STATES and not member.get("moving_out")
-        ]
-        minimum = max(0, int(policy.get("min_hosts") or 0))
-        maximum = max(minimum, int(policy.get("max_hosts") or minimum))
-
-        # Minimum capacity bypasses demand sustain and cooldown, never the gates above.
-        if len(capacity_members) < minimum and len(live_members) < maximum:
-            await self._queue_scale_up(
-                policy=policy,
-                runtime=runtime,
-                decision="scale_up_minimum",
+        if boot_timeouts(runtime.get("last_decision")) < MAX_BOOT_TIMEOUTS <= boot_timeouts(boots):
+            await self._report_boot_timeouts(policy, boot_timeouts(boots))
+        if plan.action == "grow":
+            await self._queue_scale_up(policy=policy, runtime=updated, decision=plan.decision)
+        elif plan.action == "shrink":
+            candidate = self._scale_down_candidate(
+                members, observation.get("hosts") or [], slot_status, minimum=_minimum(policy)
             )
-            return
-        # Pressure must not fan out a pool before its first member shows a safe applied
-        # slot limit: allow one probe above a zero minimum until then.
-        if pressure > 0 and unresolved_slot_sizing:
-            return
-        if (
-            pressure > 0
-            and not observation["autoscaling_template_hosts"]
-            and len(live_members) >= max(minimum, 1)
-        ):
-            return
-
-        cooling_down = cooldown_until is not None and cooldown_until > now
-        if (
-            pressure > 0
-            and len(live_members) < maximum
-            and not cooling_down
-            and pressure_since is not None
-            and now - pressure_since
-            >= timedelta(seconds=_seconds(policy, "scale_up_sustain_seconds"))
-        ):
-            await self._queue_scale_up(
-                policy=policy,
-                runtime=runtime,
-                decision="scale_up_pressure",
-            )
-            return
-
-        if (
-            bool(policy.get("scale_down_enabled"))
-            and len(capacity_members) > minimum
-            and idle_queue
-            and pressure == 0
-            and not cooling_down
-            and idle_since is not None
-            and now - idle_since >= timedelta(seconds=_seconds(policy, "scale_down_idle_seconds"))
-        ):
-            candidate = self._scale_down_candidate(members, observation.get("hosts") or [])
             if candidate is not None:
                 await self._queue_scale_down(
                     policy=policy,
-                    runtime=runtime,
+                    runtime=updated,
                     allocation_id=str(candidate["allocation_id"]),
                 )
+
+    @staticmethod
+    def _plan(
+        policy: Mapping[str, Any],
+        *,
+        members: list[dict[str, Any]],
+        slot_status: list[dict[str, Any]],
+        has_template: bool,
+        now: datetime,
+        pressure_since: datetime | None,
+        idle_since: datetime | None,
+        cooling_down: bool,
+    ) -> _Plan:
+        """What the pool needs once nothing blocks it and no action of its own is in flight."""
+        # A silent member is still leased, so it counts toward the maximum, but it runs nothing.
+        silent = _with_readiness(slot_status, readiness.SILENT)
+        live = sum(member.get("state") in _LIVE_MEMBER_STATES for member in members)
+        staying = _staying(members)
+        capacity = len(staying - silent)
+        minimum = _minimum(policy)
+        maximum = max(minimum, int(policy.get("max_hosts") or minimum))
+
+        # Minimum capacity bypasses demand sustain and cooldown, never the gates above.
+        if capacity < minimum:
+            if live < maximum:
+                return _grow("scale_up_minimum", silent)
+            return _hold(
+                "at_maximum",
+                f"The pool has fewer working servers than its minimum ({minimum}), but it is at "
+                f"its maximum number of servers ({maximum}).",
+            )
+        if pressure_since is not None:
+            return _plan_under_load(
+                policy,
+                slot_status=slot_status,
+                silent=silent,
+                live=live,
+                minimum=minimum,
+                maximum=maximum,
+                has_template=has_template,
+                cooling_down=cooling_down,
+                waited=now - pressure_since,
+            )
+        idle_long_enough = idle_since is not None and now - idle_since >= timedelta(
+            seconds=_seconds(policy, "scale_down_idle_seconds")
+        )
+        # Those that must keep the pool at its minimum have to report now.
+        shrinks = (
+            bool(policy.get("scale_down_enabled"))
+            and len(staying & _reporting(slot_status)) > minimum
+            and idle_long_enough
+            and not cooling_down
+        )
+        return _Plan({"action": "steady"}, "shrink" if shrinks else None)
 
     async def _size_owned_hosts(
         self,
@@ -375,17 +530,19 @@ class CloudLabAutoscaler:
 
     @staticmethod
     def _all_owned_capacity_idle(
-        members: list[dict[str, Any]], hosts: list[dict[str, Any]]
+        members: list[dict[str, Any]], hosts: list[dict[str, Any]], *, silent: set[str]
     ) -> bool:
+        """Whether nothing is left on any server; what a silent one still holds cannot end."""
         by_allocation = {
             str(host["allocation_id"]): host
             for host in hosts
             if host.get("allocation_id") is not None
         }
         for member in members:
-            if member.get("state") not in _CAPACITY_MEMBER_STATES:
+            allocation_id = str(member["allocation_id"])
+            if member.get("state") not in _CAPACITY_MEMBER_STATES or allocation_id in silent:
                 continue
-            host = by_allocation.get(str(member["allocation_id"]))
+            host = by_allocation.get(allocation_id)
             if (
                 host is None
                 or int(host.get("slots_used") or 0) != 0
@@ -396,12 +553,22 @@ class CloudLabAutoscaler:
 
     @staticmethod
     def _scale_down_candidate(
-        members: list[dict[str, Any]], hosts: list[dict[str, Any]]
+        members: list[dict[str, Any]],
+        hosts: list[dict[str, Any]],
+        slot_status: list[dict[str, Any]],
+        *,
+        minimum: int,
     ) -> dict[str, Any] | None:
+        # Releasing a server needs answers from its Host, and a release that stops for
+        # attention stops the pool.
+        reporting = _reporting(slot_status)
+        ready = _with_readiness(slot_status, readiness.READY) & _staying(members)
+        unsized = _with_readiness(slot_status, readiness.UNSIZED)
         active = {
             str(member["allocation_id"]): member
             for member in members
             if member.get("state") == "active"
+            and str(member["allocation_id"]) in reporting
             and member.get("latest_operation_state") not in _IN_FLIGHT
         }
         candidates = [
@@ -411,24 +578,50 @@ class CloudLabAutoscaler:
             and not bool(host.get("drain_fence_active"))
             and int(host.get("slots_used") or 0) == 0
             and int(host.get("retained_groups") or 0) == 0
+            # One that takes chats, or may soon, goes only while enough others take them.
+            and (
+                str(host["allocation_id"]) in unsized
+                or len(ready - {str(host["allocation_id"])}) >= minimum
+            )
         ]
         if not candidates:
             return None
-        # Shed the newest idle member first, preserving older stable capacity.
+        # Shed one that takes no chats first, then the newest idle member, preserving older
+        # stable capacity.
         return max(
             candidates,
             key=lambda host: (
+                str(host["allocation_id"]) in unsized,
+                str(host["allocation_id"]) not in ready,
                 _moment(active[str(host["allocation_id"])].get("created_at"))
-                or datetime.min.replace(tzinfo=UTC)
+                or datetime.min.replace(tzinfo=UTC),
             ),
         )
+
+    async def _report_boot_timeouts(self, policy: Mapping[str, Any], count: int) -> None:
+        """Alert once that the pool stopped; a failed delivery does not stop the pass."""
+        details = {
+            "provider": str(policy.get("provider_id") or "cloudlab"),
+            "reason": f"{count} servers in a row not ready after 2 hours",
+        }
+        logger.warning("compute_pool_boot_timeouts", extra=details)
+        try:
+            await self.alert("compute_pool_boot_timeouts", details)
+        except Exception as exc:
+            logger.warning(
+                "compute_alert_delivery_failed",
+                extra={
+                    "event": "compute_pool_boot_timeouts",
+                    "error_type": type(exc).__name__,
+                },
+            )
 
     async def _queue_scale_up(
         self,
         *,
         policy: Mapping[str, Any],
         runtime: Mapping[str, Any],
-        decision: str,
+        decision: dict[str, Any],
     ) -> None:
         policy_revision = int(policy["revision"])
         generation = int(runtime["generation"])
@@ -494,7 +687,7 @@ class CloudLabAutoscaler:
                 allocation=allocation,
                 parameters=parameters,
                 requested_by="system:cloudlab-autoscaler",
-                decision={"action": decision},
+                decision={**decision, **kept_boots(runtime)},
                 cooldown_seconds=int(_seconds(policy, "cooldown_seconds")),
             )
         except ValueError as exc:
@@ -529,6 +722,7 @@ class CloudLabAutoscaler:
                 decision={
                     "action": "scale_down_idle",
                     "allocation_id": allocation_id,
+                    **kept_boots(runtime),
                 },
                 cooldown_seconds=int(_seconds(policy, "cooldown_seconds")),
             )
@@ -545,7 +739,7 @@ class CloudLabAutoscaler:
                 "pressure_since": _moment(runtime.get("pressure_since")),
                 "idle_since": _moment(runtime.get("idle_since")),
                 "cooldown_until": _moment(runtime.get("cooldown_until")),
-                "last_decision": {"action": "blocked", "reason": code},
+                "last_decision": {"action": "blocked", "reason": code, **kept_boots(runtime)},
                 "blocker_code": code,
                 "blocker_message": (
                     "The autoscaling action was refused by the current durable policy or "

@@ -40,10 +40,12 @@ def _registering(sandbox_manager: _TerminalSessionSandboxManager) -> list[str]:
     return registered
 
 
-async def test_terminal_keystrokes_neither_fence_the_group_nor_register_it(
-    store: FakeStorage, monkeypatch
-):
-    """Input, a resize and a kill cannot start the container, so none takes the start fence."""
+async def test_only_opening_a_terminal_counts_a_start(store: FakeStorage, monkeypatch):
+    """Nothing else can start the container, and the manager labels no run with its fence.
+
+    Counted anyway, it would leave the run's checkpoint one behind the group, which then could not
+    leave its host. Input, a resize and a kill do not register the group either.
+    """
     sandbox_manager = _TerminalSessionSandboxManager()
     registered = _registering(sandbox_manager)
     monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
@@ -61,31 +63,80 @@ async def test_terminal_keystrokes_neither_fence_the_group_nor_register_it(
         ]
         fenced_by_controls = list(store.workspace_start_fences)
         registered_by_controls = list(registered)
-        opened = [
-            await client.post(f"/v1/agent/jobs/{job_id}/terminals", json={"rows": 24, "cols": 80}),
+        reads = [
             await client.get(f"/v1/agent/jobs/{job_id}/terminals"),
             await client.get(f"{terminal}/stream"),
         ]
+        fenced_by_reads = list(store.workspace_start_fences)
+        opened = await client.post(
+            f"/v1/agent/jobs/{job_id}/terminals", json={"rows": 24, "cols": 80}
+        )
 
-    assert [response.status_code for response in controls + opened] == [200] * 6
+    assert [response.status_code for response in [*controls, *reads, opened]] == [200] * 6
     assert fenced_by_controls == []
     assert registered_by_controls == []
-    assert store.workspace_start_fences == [workspace_id] * 3
+    assert fenced_by_reads == []
+    assert store.workspace_start_fences == [workspace_id]
     assert sandbox_manager.calls == [
         ("input", workspace_id, "term_1", "bHMK"),
         ("resize", workspace_id, "term_1", 30, 100),
         ("delete", workspace_id, "term_1"),
         ("register", workspace_id),
-        ("create", workspace_id, 24, 80),
-        ("register", workspace_id),
         ("list", workspace_id),
         ("register", workspace_id),
         ("stream", workspace_id, "term_1", 0),
+        ("register", workspace_id),
+        ("create", workspace_id, 24, 80),
     ]
 
 
+async def test_a_cancel_resumes_paused_terminals_without_counting_a_start(
+    store: FakeStorage, monkeypatch
+):
+    """Counted, it would leave the cancelled turn's run and its checkpoint one start behind."""
+    sandbox_manager = _TerminalSessionSandboxManager()
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
+    app = _build_app(store)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job_id = await _create_job(client)
+        workspace_id = _attach_shared_workspace(store, job_id)
+        store.jobs[job_id]["current_attempt_id"] = 100
+        response = await client.post(f"/v1/agent/jobs/{job_id}/cancel")
+
+    assert response.status_code == 200, response.text
+    assert sandbox_manager.calls == [("resume_settled", workspace_id, job_id)]
+    assert store.workspace_start_fences == []
+
+
+async def test_a_terminal_that_cannot_be_opened_counts_no_start(store: FakeStorage, monkeypatch):
+    """Refused, or with a settled turn's terminals still paused, nothing was started."""
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+
+    sandbox_manager = _TerminalSessionSandboxManager()
+
+    async def unreachable(_workspace_id: str, *, job_id: str):
+        raise SandboxManagerError(503, "The live workspace is temporarily unavailable.")
+
+    monkeypatch.setattr(sandbox_manager, "resume_settled_terminals", unreachable)
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: sandbox_manager)
+    app = _build_app(store)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        job_id = await _create_job(client)
+        _attach_shared_workspace(store, job_id)
+        store.jobs[job_id]["state"] = "succeeded"
+        terminals = f"/v1/agent/jobs/{job_id}/terminals"
+        size = {"rows": 24, "cols": 80}
+        no_subscription = await client.post(terminals, json={**size, "sign_in": True})
+        store.jobs[job_id]["terminal_resume_pending"] = True
+        still_paused = await client.post(terminals, json=size)
+
+    assert (no_subscription.status_code, still_paused.status_code) == (409, 503)
+    assert store.workspace_start_fences == []
+    assert sandbox_manager.calls == []
+
+
 @pytest.mark.parametrize("state", ["cold", "restoring", "host_revoked"])
-async def test_terminal_keystrokes_to_a_moved_or_stranded_group_keep_their_conflicts(
+async def test_terminal_calls_to_a_moved_or_stranded_group_keep_their_conflicts(
     store: FakeStorage, monkeypatch, state: str
 ):
     """A group a checkpoint holds, or one on a removed host, answers as it always has."""
@@ -104,6 +155,8 @@ async def test_terminal_keystrokes_to_a_moved_or_stranded_group_keep_their_confl
             await client.post(f"{terminal}/input", json={"data": "bHMK"}),
             await client.post(f"{terminal}/resize", json={"rows": 30, "cols": 100}),
             await client.delete(terminal),
+            await client.get(f"/v1/agent/jobs/{job_id}/terminals"),
+            await client.get(f"{terminal}/stream"),
         ]
 
     expected = _workspace_host_removed() if state == "host_revoked" else _workspace_restoring()
@@ -147,7 +200,7 @@ async def test_a_keystroke_registers_a_chat_its_restarted_manager_forgot_and_is_
         ("input", workspace_id, "term_1", "bHMK"),
         ("input", workspace_id, "term_1", "cHdkCg=="),
     ]
-    assert store.workspace_start_fences == [workspace_id]
+    assert store.workspace_start_fences == []
 
 
 async def test_a_keystroke_to_a_workspace_its_manager_still_lacks_is_a_conflict(
@@ -211,7 +264,7 @@ async def test_a_keystroke_first_resumes_a_settled_turns_terminals(store: FakeSt
         ("input", workspace_id, "term_1", "bHMK"),
     ]
     assert store.jobs[job_id]["terminal_resume_pending"] is False
-    assert store.workspace_start_fences == [workspace_id]
+    assert store.workspace_start_fences == []
 
 
 async def test_a_member_who_left_the_team_keeps_no_terminal_but_may_close_it(

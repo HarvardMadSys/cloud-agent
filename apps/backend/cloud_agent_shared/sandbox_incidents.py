@@ -9,11 +9,23 @@ of which may hold a key.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictFloat,
+    StrictInt,
+    ValidationError,
+    field_validator,
+)
 
-#: ``memory_high`` and ``pids_high`` are the host's own peaks.
+from cloud_agent_shared.storable_fields import StorableName
+from cloud_agent_shared.storable_text import storable_json
+
+#: ``memory_high`` and ``pids_high`` are the host's own peaks. ``archive_too_large`` is a workspace
+#: that was not archived because of its size.
 INCIDENT_KINDS = frozenset(
     {
         "out_of_memory",
@@ -22,6 +34,7 @@ INCIDENT_KINDS = frozenset(
         "pids_high",
         "browser_crashed",
         "mcp_server_failed",
+        "archive_too_large",
     }
 )
 REPEATED_SUFFIX = ".repeated"
@@ -36,6 +49,8 @@ KINDS_TOLD_TO_AGENT = frozenset(
 )
 MCP_PHASES = frozenset({"start", "crashed"})
 MAX_INCIDENTS_PER_BEAT = 256
+#: The last second of the year 9999, past which no timestamp is stored.
+_LAST_TIMESTAMP: Final = 253_402_300_799
 #: A heartbeat answer's word that the incidents are stored.
 INCIDENTS_ACCEPTED: Literal["accepted"] = "accepted"
 
@@ -72,12 +87,18 @@ class SandboxIncident(BaseModel):
     kind: str = Field(min_length=1, max_length=64)
     scope: Literal["sandbox", "member"]
     #: The chat a member-scoped incident concerns, resolved when it was seen.
-    thread_id: str | None = Field(None, min_length=1, max_length=128)
-    observed_at: StrictFloat = Field(ge=0)
+    thread_id: StorableName | None = Field(None, min_length=1, max_length=128)
+    observed_at: StrictFloat = Field(ge=0, le=_LAST_TIMESTAMP)
     count: StrictInt = Field(1, ge=1, le=1_000_000)
     details: dict[str, StrictInt | StrictFloat | str | bool | None] = Field(
         default_factory=dict, max_length=len(_DETAIL_KEYS)
     )
+
+    @field_validator("details")
+    @classmethod
+    def _storable(cls, value: dict[str, Any]) -> dict[str, Any]:
+        """The sandbox chose these strings, and one that cannot be stored would hold the row back."""
+        return storable_json(value)
 
     def is_valid(self) -> bool:
         """Whether this row is one the control plane stores."""

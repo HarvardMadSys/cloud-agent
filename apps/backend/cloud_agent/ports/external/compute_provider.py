@@ -261,6 +261,7 @@ class ComputeProvider(ABC):
         *,
         registration: Callable[[], Awaitable[NodeRegistration]] | None = None,
         unconfirmed_since: datetime | None = None,
+        before_create: Callable[[], Awaitable[None]] | None = None,
     ) -> bool:
         """Take the next step of a pending provision that only the provider can take.
 
@@ -272,9 +273,11 @@ class ComputeProvider(ABC):
         for what an earlier, possibly unanswered request created before
         sending another. ``registration`` mints the node's one-time
         registration token; call it only immediately before the request that
-        hands the token to a new machine. ``unconfirmed_since`` is when an
-        earlier step's request went unanswered: the provider must not send a
-        create again merely because its result is not yet visible. Return
+        hands the token to a new machine. Await ``before_create`` immediately
+        before a request that creates a machine, and send nothing if it raises:
+        it saves when the create was sent. ``unconfirmed_since`` is that time
+        on a later poll: the provider must not send a create again merely
+        because its result is not yet visible. Return
         whether a request was sent. Only adapters that declare ``can_advance``
         are called.
         """

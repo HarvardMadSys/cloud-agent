@@ -396,6 +396,63 @@ no table is locked. The control plane being replaced serves on this revision,
 and still refuses to erase such an account until its replacement does. The
 downgrade restores the function that refuses every change.
 
+### A table of MCP sessions and a goal counter are dropped
+
+`0170_drop_mcp_sessions` drops the table `agent_mcp_transport_sessions` and the
+column `agent_threads.goal_repairs_used`, which nothing reads. The table's rows
+and the column's values are deleted for good.
+
+A control plane built before commit `33f8497f7` still uses them, so it cannot
+serve on this revision. When replacing one, stop its writers before applying
+the revision, as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does.
+
+The revision waits at most five seconds for each lock and fails without a
+change when it cannot get one; apply it again. It reads `agent_threads` once
+while holding its lock. The downgrade puts both back, empty.
+
+### Compute operations an internal error stopped are settled
+
+`0171_interrupted_operations` settles the compute operations that an unexpected
+error left `unknown`, where they held back every other operation of their
+server. **Before the upgrade, look for them under Activity**, because most of
+them continue by themselves after it:
+
+- A read, import, extension or Host update continues from its saved step.
+- A release continues too, and **deletes its server**. So does a `pending` or
+  `waiting` release behind any `unknown` operation of the same server.
+- A node replacement ends as `blocked`, for an administrator to retry or
+  cancel. If its Host had not begun to stop, the Host takes work again.
+- An acquisition stays `unknown`. If it names no resource, its provider may
+  have created one, which an administrator has to identify. If it names one,
+  retry it to finish the server; a release of that server waits until you do.
+
+To keep a server with a `pending` or `waiting` release, cancel the release
+before the upgrade. To keep one whose release is `unknown`, do not retry it,
+because the retry runs the release. Instead:
+
+1. Before the upgrade, note the server's `policy`, `revision` and `expires_at`
+   from `GET /admin/agent/servers`.
+2. Send `PATCH /admin/agent/compute-allocations/{allocation_id}/policy` with
+   `expected_revision` set to that revision, `"management_mode": "observe"`, and
+   the noted policy with `enabled` and `rotation_enabled` set to `false`. The
+   request replaces the whole policy. Nothing renews the server from here on, so
+   finish before it expires.
+3. After the upgrade the release ends as `blocked`. Cancel it.
+4. Send the request again with the server's new revision,
+   `"management_mode": "manage"` and the policy as you noted it. Then check when
+   the server expires, and extend it if the time is short.
+
+Three servers cannot be kept: one that autoscaling manages and one whose release
+is committed, for which step 2 is refused, and one whose release has begun to
+stop its runners, which cannot be cancelled.
+
+The revision changes only those rows, which no worker holds, and waits at most
+five seconds for each lock. The control plane being replaced serves on it. If
+that control plane leaves another operation `unknown` before its replacement
+starts, retry it under **Activity**. The downgrade changes nothing.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

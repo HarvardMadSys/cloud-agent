@@ -89,7 +89,7 @@ async def _lock_threads_and_members(conn: Any, sandbox_id: str) -> list[Any]:
     await conn.fetch(
         "SELECT t.id FROM agent_threads t "
         "JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id "
-        "WHERE m.sandbox_id = $1 ORDER BY t.id FOR UPDATE OF t",
+        "WHERE m.sandbox_id = $1 ORDER BY t.id FOR NO KEY UPDATE OF t",
         sandbox_id,
     )
     return await _lock_members(conn, sandbox_id)

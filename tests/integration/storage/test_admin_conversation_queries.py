@@ -117,6 +117,17 @@ async def test_matching_turn_filters_preserve_full_history_and_latest_model(
     assert "PRIVATE" not in detail.model_dump_json()
 
 
+async def test_a_chat_without_a_repository_does_not_match_a_repository(ledger_db, ledger_store):
+    job = await seed(ledger_db, ledger_store)
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_threads SET repo = NULL WHERE id = $1",
+            job["thread_id"],
+        )
+    detail = await details(ledger_store, job["thread_id"], RunFilters(repo="example/repo"))
+    assert [(x.id, x.matches_filters) for x in detail.turns] == [(job["id"], False)]
+
+
 async def test_equal_timestamp_pages_do_not_split_or_repeat_conversations(ledger_db, ledger_store):
     jobs = [await seed(ledger_db, ledger_store, user_id=f"owner-{i}") for i in range(4)]
     for job in jobs:

@@ -31,13 +31,17 @@ from cloud_agent.api import errors, routes, uploads, worker
 from cloud_agent.api._owner_auth import authenticate_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_owner_directory, get_storage
 from cloud_agent.application.pending_messages import settle_queue, settle_waiting_queues
+from cloud_agent.attachments.models import AttachmentError
 from cloud_agent.domain.conversation_refusals import ConversationChanged
 from cloud_agent.goals.controller import run_goal_wakeups
 from cloud_agent.settings import integer_setting
 from cloud_agent.source_control.source_control_runtime import SourceControlUnavailable
 from cloud_agent.storage._sql.sandbox_transitions import ADMIT_THREAD_SANDBOX_TURN_GROUP_SQL
 from cloud_agent.storage.assembly import Storage
-from cloud_agent.storage.repositories import pending_messages as pending_message_storage
+from cloud_agent.storage.repositories import (
+    attachments as attachment_storage,
+    pending_messages as pending_message_storage,
+)
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.recovery_maintenance import run_pending_message_maintenance
 from cloud_agent_shared.shared_protocol import (
@@ -1464,6 +1468,39 @@ async def _stage(api: Api, path: str, content: bytes = b"x") -> dict[str, Any]:
     return await api.store.attachments.create_attachment(
         user_id=_OWNER, path=path, content=content, content_type="text/plain"
     )
+
+
+async def test_files_a_waiting_message_holds_leave_the_allowance_for_new_ones(
+    api: Api, monkeypatch
+):
+    """The staging limits are for files not sent yet; what an owner keeps counts them all."""
+    monkeypatch.setattr(attachment_storage, "attachment_max_files", lambda: 2)
+    monkeypatch.setattr(attachment_storage, "attachment_max_total_bytes", lambda: 10)
+    monkeypatch.setattr(attachment_storage, "attachment_max_user_bytes", lambda: 25)
+    job = await api.create()
+    thread_id = job["thread_id"]
+    await api.start(job)
+    held = [await _stage(api, f"held-{n}.txt", b"x" * 5) for n in range(2)]
+    with pytest.raises(AttachmentError, match="at most 2 files"):
+        await _stage(api, "third.txt")
+    sent = await api.send(thread_id, "read these", attachment_ids=[row["id"] for row in held])
+    assert sent.status_code == 201, sent.text
+
+    # Another chat has the whole allowance while the message waits.
+    others = [await _stage(api, f"other-{n}.txt", b"x" * 5) for n in range(2)]
+    other = await api.create(attachment_ids=[row["id"] for row in others])
+    assert other["state"] == "queued"
+    with pytest.raises(AttachmentError, match="kept in your conversations"):
+        await _stage(api, "over.txt", b"x" * 6)
+
+    # A discarded message's files are staged again, until its owner deletes them.
+    deleted = await api.delete(thread_id, sent.json()["pending"])
+    assert deleted.status_code == 200, deleted.text
+    with pytest.raises(AttachmentError, match="at most 2 files"):
+        await _stage(api, "corrected.txt")
+    for row in held:
+        assert (await api.client.delete(f"/v1/agent/uploads/{row['id']}")).status_code == 204
+    await _stage(api, "corrected.txt", b"x" * 10)
 
 
 async def test_a_message_that_would_turn_a_file_into_a_folder_is_held_with_the_reason(api: Api):

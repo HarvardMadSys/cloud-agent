@@ -34,6 +34,8 @@ from cloud_agent.domain.compute import (
     bootstrap_reasons,
     fingerprint,
     move_out_window_seconds,
+    observation_error_blocks,
+    repeats_safely,
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -84,6 +86,14 @@ _CAPACITY_RECHECK_SECONDS = 300
 # after each further one with the same code at the same step, up to the cap.
 _RETRY_FIRST_SECONDS = 30
 _RETRY_BACKOFF_CAP_SECONDS = 600
+#: The code of an error that no handler expected.
+_INTERNAL_ERROR = "internal_error"
+# So many failed runs stop an operation that may hold back its server's others:
+# about 15 minutes of tries when nothing else happens in between.
+_FAILED_RUNS = 6
+# Unexpected errors further apart than this are counted on their own. It is longer
+# than the longest wait between two tries of the same request.
+_INTERRUPTIONS_APART = timedelta(hours=1)
 # An ended server whose records the store keeps is tried again after 10 minutes,
 # doubling per refusal for the same reason up to an hour: each try holds the
 # runner-policy and compute-topology locks that every claim and heartbeat needs.
@@ -142,6 +152,22 @@ def _retry_streak(operation: dict[str, Any], code: str) -> dict[str, Any]:
     ):
         return {"code": code, "step": step, "count": previous["count"] + 1}
     return {"code": code, "step": step, "count": 1}
+
+
+def _interruptions(operation: dict[str, Any]) -> dict[str, Any]:
+    """This unexpected error's place among those that followed each other closely.
+
+    Runs in between that waited or were refused do not start the count again: an operation can
+    fail at one request, wait for its outcome, and fail there again.
+    """
+    now = _now()
+    previous = (operation.get("result") or {}).get("interruptions") or {}
+    last = _moment(previous.get("last_at"))
+    recent = last is not None and now - last <= _INTERRUPTIONS_APART
+    return {
+        "count": int(previous.get("count") or 0) + 1 if recent else 1,
+        "last_at": now.isoformat(),
+    }
 
 
 def _retry_delay(streak: dict[str, Any]) -> float:
@@ -422,13 +448,128 @@ class ComputeReconciler:
                     result["external_pending"] = False
             result["blocked_reasons"] = [reason]
             await self.steps.finish(operation, "blocked", operation["step"], message, result=result)
+            await self._report_stopped_discard(operation, str(code or reason["code"]))
+
+    async def interrupted(self, operation: dict[str, Any]) -> None:
+        """Settle a run that an unexpected error cut short.
+
+        It runs again after the usual back-off when that is safe. At the ``_FAILED_RUNS``-th such
+        error it stops as ``blocked``, so it holds nothing back and an administrator can retry it.
+        A read holds nothing back and has nothing to retry by hand, so it goes on. Either way the
+        alert is sent once.
+        """
+        await self._note_interruption(operation)
+        if not repeats_safely(operation):
+            await self.steps.finish(
+                operation,
+                "unknown",
+                operation["step"],
+                "An internal error interrupted the operation. Its checkpoint is preserved for recovery.",
+            )
+            await self._report_failing(operation, "stopped as unknown")
+            return
+        interruptions = _interruptions(operation)
+        count = interruptions["count"]
+        if count >= _FAILED_RUNS and operation["kind"] != "inspect":
+            await self._stop_failing(
+                operation,
+                _INTERNAL_ERROR,
+                f"An internal error interrupted this operation {count} times. Check the control "
+                "plane's log, then retry it.",
+            )
+        else:
+            await self.steps.wait(
+                operation,
+                operation["step"],
+                "An internal error interrupted the operation. It is tried again from its last step.",
+                result={"interruptions": interruptions},
+                retry=_retry_delay(interruptions),
+            )
+        if count == _FAILED_RUNS:
+            await self._report_failing(operation, f"failed {count} times")
+
+    async def _stop_failing(self, operation: dict[str, Any], code: str, message: str) -> None:
+        """Stop an operation that keeps failing until an administrator retries it.
+
+        A retry has all its tries again. ``external_pending`` stays as it is: a request may still
+        be outstanding.
+        """
+        await self.steps.finish(
+            operation,
+            "blocked",
+            operation["step"],
+            message,
+            result={
+                "blocked_reasons": [{"code": code, "message": message}],
+                "interruptions": None,
+                "retry_streak": None,
+            },
+        )
+
+    async def _note_interruption(self, operation: dict[str, Any]) -> None:
+        """Show the failed read on the server; the operation is settled even if this fails."""
+        try:
+            row = await self.repository.get_allocation(operation["allocation_id"])
+            if row is not None and observation_error_blocks(row.get("observation_error")):
+                # What the provider last answered still stops new sandboxes.
+                return
+            await self._record_failed_read(operation, _INTERNAL_ERROR)
+        except Exception as exc:
+            logger.warning(
+                "compute_observation_error_not_recorded",
+                extra={"operation_id": operation["id"], "error_type": type(exc).__name__},
+            )
+
+    async def _report_failing(self, operation: dict[str, Any], outcome: str) -> None:
+        """Alert about an operation that does not finish without help."""
+        try:
+            row = await self.repository.get_allocation(operation["allocation_id"])
+        except Exception:
+            row = None
+        await self.rotation.notify_server(
+            "compute_operation_failing",
+            row or {"name": operation["allocation_id"]},
+            f"{operation['kind']} {outcome}",
+        )
+
+    async def _report_stopped_discard(self, operation: dict[str, Any], code: str) -> None:
+        """Alert about a node that is not released: the move that gave it up may be cancelled."""
+        if operation["kind"] == "discard":
+            await self._report_failing(operation, f"stopped: {code}")
+
+    async def _record_failed_read(self, operation: dict[str, Any], code: str) -> None:
+        """Record why a server could not be read; a failed move or update says nothing about it."""
+        if operation.get("allocation_id") and operation["kind"] not in {"rotate", "upgrade"}:
+            await self.repository.record_observation_error(
+                allocation_id=operation["allocation_id"],
+                message=code,
+                **self.steps.fence(operation),
+            )
 
     async def _hold_changed_identity(self, operation: dict[str, Any]) -> None:
+        """Stop every claim of a server that answered under another identity."""
+        await self._set_identity_hold(operation, operation["allocation_id"], "all_claims")
+
+    async def _release_confirmed_identity(
+        self, operation: dict[str, Any], allocation: dict[str, Any]
+    ) -> None:
+        """End that pause once the store accepted a complete list: every known node is itself."""
+        source = self._identity_source(allocation["id"])
+        if any(hold["source_id"] == source for hold in allocation.get("holds") or []):
+            await self._set_identity_hold(operation, allocation["id"], None)
+
+    @staticmethod
+    def _identity_source(allocation_id: str) -> str:
+        return f"identity:{allocation_id}"
+
+    async def _set_identity_hold(
+        self, operation: dict[str, Any], allocation_id: str, scope: str | None
+    ) -> None:
         await self.repository.set_admission_hold(
-            allocation_id=operation["allocation_id"],
+            allocation_id=allocation_id,
             purpose="lease_deadline",
-            source_id=f"identity:{operation['allocation_id']}",
-            scope="all_claims",
+            source_id=self._identity_source(allocation_id),
+            scope=scope,
             **self.steps.fence(operation),
         )
 
@@ -931,6 +1072,33 @@ class ComputeReconciler:
         )
         return True
 
+    @staticmethod
+    def _require_known_nodes(allocation: dict[str, Any], observation: ResourceObservation) -> None:
+        """Refuse a read of a server being released unless it shows exactly the known nodes.
+
+        A list without some of them is no changed identity: CloudLab lists every node only
+        while the experiment is ready.
+        """
+        expected = {
+            (node["provider_node_id"], node["instance_identity"])
+            for node in allocation.get("nodes", [])
+        }
+        actual = {(node.provider_node_id, node.instance_identity) for node in observation.nodes}
+        if observation.scope_complete and actual == expected:
+            return
+        if observation.scope_complete or not actual <= expected:
+            raise ProviderError(
+                "resource_identity_changed", "The allocation's complete node scope has changed"
+            )
+        # Nodes disappear from the list while a committed release is carried out.
+        if not (allocation.get("release_committed_at") and observation.state == "pending"):
+            raise ProviderError(
+                "resource_scope_incomplete",
+                "The provider does not list every node of this server now, as during a "
+                "restart. The release needs the whole list.",
+                retryable=observation.state != "failed",
+            )
+
     async def _save_observation(
         self,
         operation: dict[str, Any],
@@ -938,21 +1106,7 @@ class ComputeReconciler:
         observation: ResourceObservation,
     ) -> None:
         if allocation.get("desired_state") != "present" and observation.state != "terminated":
-            expected = {
-                (node["provider_node_id"], node["instance_identity"])
-                for node in allocation.get("nodes", [])
-            }
-            actual = {(node.provider_node_id, node.instance_identity) for node in observation.nodes}
-            committed_pending = (
-                allocation.get("release_committed_at")
-                and observation.state == "pending"
-                and not observation.scope_complete
-                and actual <= expected
-            )
-            if not committed_pending and (not observation.scope_complete or expected != actual):
-                raise ProviderError(
-                    "resource_identity_changed", "The allocation's complete node scope has changed"
-                )
+            self._require_known_nodes(allocation, observation)
         saved = await self.repository.observe_allocation(
             allocation_id=allocation["id"],
             observation={
@@ -983,6 +1137,8 @@ class ComputeReconciler:
         ):
             # The resource's terminal proof stood.
             return
+        if observation.state != "terminated" and observation.scope_complete:
+            await self._release_confirmed_identity(operation, allocation)
         policy = RenewalPolicy.model_validate(allocation.get("policy") or {})
         scope = None
         if observation.expires_at is not None:
@@ -1067,15 +1223,13 @@ class ComputeReconciler:
         """Record a provider's or the store's refusal of one operation, and when to retry it."""
         code = getattr(exc, "code", "credential_unavailable")
         retryable = bool(getattr(exc, "retryable", False))
-        if operation.get("allocation_id") and operation["kind"] not in {"rotate", "upgrade"}:
-            # A failed move says nothing about the old node's lease.
-            await self.repository.record_observation_error(
-                allocation_id=operation["allocation_id"],
-                message=code,
-                **self.steps.fence(operation),
-            )
-            if code in {"resource_identity_changed", "machine_identity_changed"}:
-                await self._hold_changed_identity(operation)
+        await self._record_failed_read(operation, code)
+        if (
+            code in {"resource_identity_changed", "machine_identity_changed"}
+            and operation.get("allocation_id")
+            and operation["kind"] not in {"rotate", "upgrade"}
+        ):
+            await self._hold_changed_identity(operation)
         streak = await self._finish_refusal(
             operation,
             exc,
@@ -1094,6 +1248,8 @@ class ComputeReconciler:
                     "reason": code,
                 },
             )
+        if streak is None:
+            await self._report_stopped_discard(operation, code)
         await self._record_account_answer(allocation, code)
 
     async def _finish_refusal(
@@ -1117,15 +1273,22 @@ class ComputeReconciler:
                     **provider_diagnostic_result(exc, operation, outcome="waiting"),
                 },
             )
-        elif code == "result_unknown" and (
-            operation.get("result", {}).get("resource_ref")
-            or operation.get("step") in {"deploying", "verifying_host", "waiting_for_heartbeat"}
-        ):
+        elif code == "result_unknown" and repeats_safely(operation):
             streak = _retry_streak(operation, code)
+            if operation["kind"] == "discard" and streak["count"] >= _FAILED_RUNS:
+                await self._stop_failing(
+                    operation,
+                    code,
+                    "The provider did not confirm this node's release. Check the provider, then "
+                    "retry it.",
+                )
+                return None
             await self.steps.wait(
                 operation,
                 operation["step"],
-                "Connection and deployment readiness will be checked again.",
+                "The provider's answer was lost. Its state is checked before another request."
+                if operation["kind"] == "discard"
+                else "Connection and deployment readiness will be checked again.",
                 result={
                     **provider_diagnostic_result(exc, operation, outcome="waiting"),
                     "retry_streak": streak,

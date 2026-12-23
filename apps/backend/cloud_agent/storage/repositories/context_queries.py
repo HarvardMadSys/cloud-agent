@@ -112,6 +112,8 @@ _STORE_SQL = """
         compactions integer,
         profile jsonb
     )
+    -- One order for every read that stores the same attempts, or two of them deadlock.
+    ORDER BY attempt_id
     ON CONFLICT (attempt_id) DO UPDATE
     SET event_seq = EXCLUDED.event_seq,
         reducer_version = EXCLUDED.reducer_version,

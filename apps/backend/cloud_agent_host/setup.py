@@ -36,6 +36,11 @@ class SetupResult:
     ran: bool
     exit_code: int = 0
     detail: str = ""
+    timed_out: bool = False
+    #: The masked end of what an environment script wrote, once its own receipt said that it
+    #: failed or its time ran out. None when only its exec failed: what Docker or the helper
+    #: said of that is in ``detail`` and names the host's own parts.
+    script_output: str | None = None
 
 
 def _spawn(
@@ -227,6 +232,8 @@ def run_setup(
                     ran=True,
                     exit_code=124,
                     detail=f"setup exceeded {timeout_s:.0f}s",
+                    timed_out=True,
+                    script_output=tail.text() if environment else None,
                 )
             if stopped():
                 output.pump.close(drain=True)
@@ -263,7 +270,14 @@ def run_setup(
     reap = (phase != "start" or exit_code != 0) if environment else cleanup_background
     if reap and not output.reaped:
         process.kill()
+    reported = environment and getattr(process, "script_bytes", None) is not None
+    script_output = tail.text() if reported and exit_code != 0 else None
     output.show(redactor.text(process.stderr_text()))
     if exit_code != 0:
-        return SetupResult(ran=True, exit_code=exit_code, detail=tail.text()[-500:])
+        return SetupResult(
+            ran=True,
+            exit_code=exit_code,
+            detail=tail.text()[-500:],
+            script_output=script_output,
+        )
     return SetupResult(ran=True, detail="setup completed")

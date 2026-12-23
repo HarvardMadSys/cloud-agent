@@ -293,6 +293,22 @@ def test_an_unknown_schema_version_is_named_as_such(schema_version: int):
         measurement_ingest.validate_measurement(_record(schema_version=schema_version))
 
 
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"duration_us": 2**63},
+        {"boundary_version": 2**31},
+        {"boundary_version": -1},
+        {"schema_version": 3.0},
+        {"schema_version": [3]},
+    ],
+    ids=str,
+)
+def test_a_number_its_column_cannot_hold_is_refused(changes: dict[str, Any]):
+    with pytest.raises(MeasurementRejected, match=next(iter(changes))):
+        measurement_ingest.validate_measurement(_record(**changes))
+
+
 def test_a_canonical_hash_ignores_key_order():
     """Two spellings of one document must compare equal, or a retry looks like a conflict."""
     assert measurement_ingest.canonical_hash({"a": 1, "b": 2}) == (
@@ -309,6 +325,16 @@ def test_a_record_over_its_byte_budget_is_refused():
 
     with pytest.raises(MeasurementRejected, match="exceeds"):
         measurement_ingest.validate_measurement(oversized)
+
+
+def test_a_record_nested_deeper_than_a_response_can_be_is_refused():
+    """An administrator's page of measurements repeats the whole record."""
+    nested: Any = "bottom"
+    for _ in range(300):
+        nested = [nested]
+
+    with pytest.raises(MeasurementRejected, match="nests deeper"):
+        measurement_ingest.validate_measurement(_record(failure_stage=nested))
 
 
 def test_a_record_over_its_collection_caps_is_refused():
@@ -348,6 +374,7 @@ def test_a_manifest_naming_an_unknown_operation_is_refused():
         {"target": {"host": None}},
         {"admission_instances": ["not-an-object"]},
         {"admission_instances": [{"instance": "cp-1", "max_operations": 0}]},
+        {"config_version": 2**31},
     ],
 )
 def test_a_malformed_run_manifest_is_refused(changes: dict[str, Any]):

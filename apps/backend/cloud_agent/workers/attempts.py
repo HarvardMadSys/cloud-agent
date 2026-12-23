@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.send_now import recover_handoffs
 from cloud_agent.domain.host_pool import HEARTBEAT_INTERVAL_S, MISSED_HEARTBEATS_BEFORE_OFFLINE
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import integer_setting
+from cloud_agent.workers.periodic import run_now_and_every
 from cloud_agent.workers.terminal_replay import (
     ReplayCursor,
     _reconcile_settled_terminals,
@@ -233,23 +235,20 @@ async def _purge_stale_staged_uploads(store: Storage) -> None:
 
 async def _recover_send_now_handoffs(store: Storage, *, interval_seconds: float) -> None:
     """Recover durable handoffs without delaying attempt safety passes."""
-    while True:
-        try:
-            await recover_handoffs(store)
-        except Exception:
-            logger.warning("Send-now handoff recovery pass failed", exc_info=True)
-        await asyncio.sleep(interval_seconds)
+    await run_now_and_every(
+        interval_seconds,
+        partial(recover_handoffs, store),
+        lambda _exc: logger.warning("Send-now handoff recovery pass failed", exc_info=True),
+    )
 
 
 async def _replay_settled_terminals(store: Storage, *, interval_seconds: float) -> None:
     """Replay settled-terminal markers; the cursor advances across timed-out passes."""
-    cursor = ReplayCursor()
-    while True:
-        try:
-            await _reconcile_settled_terminals(store, cursor=cursor)
-        except Exception:
-            logger.warning("Settled terminal reconciliation pass failed", exc_info=True)
-        await asyncio.sleep(interval_seconds)
+    await run_now_and_every(
+        interval_seconds,
+        partial(_reconcile_settled_terminals, store, cursor=ReplayCursor()),
+        lambda _exc: logger.warning("Settled terminal reconciliation pass failed", exc_info=True),
+    )
 
 
 async def reap_expired_attempts(

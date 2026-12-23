@@ -79,7 +79,8 @@ async def _lock_expired_attempt(conn: Any, attempt_id: int) -> Any | None:
         WHERE a.id = $1 AND a.status = 'running' AND a.lease_expires_at < clock_timestamp()
         -- All in one statement, so SKIP LOCKED leaves a conversation somebody is pausing
         -- for the next pass instead of waiting on a row that waits on this one.
-        FOR UPDATE OF a, j, t SKIP LOCKED
+        FOR UPDATE OF a SKIP LOCKED
+        FOR NO KEY UPDATE OF j, t SKIP LOCKED
         """,
         attempt_id,
     )

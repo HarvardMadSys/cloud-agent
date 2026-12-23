@@ -8,7 +8,7 @@ next turn in the same request; busy, it waits in the thread's queue
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import ValidationError
@@ -19,6 +19,7 @@ from cloud_agent.api._job_views import (
     mid_turn_input_supported,
 )
 from cloud_agent.api._owner_auth import _owned_job, require_agent_owner
+from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_job_event_signal,
@@ -38,6 +39,7 @@ from cloud_agent.application.pending_messages import (
 )
 from cloud_agent.application.session_fork import ForkHostFailed, fork_settled_turn
 from cloud_agent.domain.conversation_refusals import ClientRequestConflict, PendingMessageConflict
+from cloud_agent.domain.errors import Refused
 from cloud_agent.domain.execution import RUNNING, TERMINAL_STATES
 from cloud_agent.domain.pending_messages import PreparedHead, SettleOutcome
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING
@@ -64,6 +66,7 @@ from cloud_agent.source_control.source_control_runtime import (
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
     JobEventSignal,
 )
+from cloud_agent_shared.storable_fields import DbInteger
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Iterator
@@ -313,6 +316,34 @@ async def _settle_without_app(
     return await _settled(settling, thread_id)
 
 
+async def _made_by_key(
+    job_store: _TurnsStorage,
+    *,
+    user: dict[str, Any],
+    client_request_id: str | None,
+    fingerprint: str | None,
+) -> AgentThreadMessageResult | None:
+    """The message an earlier send under this key left waiting, or the turn it became."""
+    if client_request_id is None:
+        return None
+    key = {
+        "user_id": user["user_id"],
+        "client_request_id": client_request_id,
+        "fingerprint": fingerprint,
+    }
+    # The message first: it leaves in the commit that makes its turn, so one that is gone by
+    # this read has a turn by the next.
+    waiting = await job_store.pending_messages.replayed_message(**key)
+    if waiting is not None:
+        return AgentThreadMessageResult(pending=_pending_response(waiting["message"]))
+    job = await job_store.conversation_commands.replayed_submission(**key)
+    if job is None:
+        return None
+    return AgentThreadMessageResult(
+        job=_job_response(await _owned_job(job_store.conversation_queries, str(job["id"]), user))
+    )
+
+
 @router.post(
     "/threads/{thread_id}/messages",
     response_model=AgentThreadMessageResult,
@@ -322,7 +353,7 @@ async def _settle_without_app(
 async def submit_thread_message(
     thread_id: str,
     body: AgentThreadMessageCreate,
-    idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=256),
+    idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _TurnsStorage | None = Depends(get_storage),
     app_credentials: Any | None = Depends(get_agent_app_credentials),
@@ -347,34 +378,33 @@ async def submit_thread_message(
         if idempotency_key is not None
         else None
     )
-    if idempotency_key is not None:
-        # Before the checks that can change between two sends: a first send whose response was
-        # lost must still reach what it made.
-        replayed_job = await job_store.conversation_commands.replayed_submission(
-            user_id=user["user_id"], client_request_id=idempotency_key, fingerprint=fingerprint
-        )
-        if replayed_job is not None:
-            return AgentThreadMessageResult(
-                job=_job_response(
-                    await _owned_job(job_store.conversation_queries, str(replayed_job["id"]), user)
-                )
-            )
-        replayed = await job_store.pending_messages.replayed_message(
-            user_id=user["user_id"], client_request_id=idempotency_key, fingerprint=fingerprint
-        )
-        if replayed is not None:
-            return AgentThreadMessageResult(pending=_pending_response(replayed["message"]))
-    prepared = await prepare_follow_up(
-        latest,
-        user=user,
-        skill_ids=body.skill_ids,
-        attachment_ids=body.attachment_ids,
-        model=body.model,
-        model_connection_id=body.model_connection_id,
-        reasoning_effort=body.reasoning_effort,
-        store=job_store,
-        app_credentials=app_credentials,
+    # Before the checks that can change between two sends: a first send whose response was lost
+    # must still reach what it made.
+    replayed = await _made_by_key(
+        job_store, user=user, client_request_id=idempotency_key, fingerprint=fingerprint
     )
+    if replayed is not None:
+        return replayed
+    try:
+        prepared = await prepare_follow_up(
+            latest,
+            user=user,
+            skill_ids=body.skill_ids,
+            attachment_ids=body.attachment_ids,
+            model=body.model,
+            model_connection_id=body.model_connection_id,
+            reasoning_effort=body.reasoning_effort,
+            store=job_store,
+            app_credentials=app_credentials,
+        )
+    except Refused:
+        # The first send may have made its turn since that look, and the turn has the uploads.
+        replayed = await _made_by_key(
+            job_store, user=user, client_request_id=idempotency_key, fingerprint=fingerprint
+        )
+        if replayed is None:
+            raise
+        return replayed
     submitted = await job_store.pending_messages.submit_message(
         thread_id=thread_id,
         user_id=user["user_id"],
@@ -514,7 +544,7 @@ async def edit_thread_message(
 async def delete_thread_message(
     thread_id: str,
     message_id: str,
-    revision: int = Query(..., ge=1),
+    revision: Annotated[DbInteger, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _TurnsStorage | None = Depends(get_storage),
     source_control: SourceControlRuntime | None = Depends(get_source_control),
@@ -708,7 +738,7 @@ async def resume_thread_queue(
 async def fork_agent_job(
     job_id: str,
     body: AgentForkRequest | None = None,
-    idempotency_key: str | None = Header(None, alias="Idempotency-Key", max_length=256),
+    idempotency_key: IdempotencyKey | None = Header(None, alias="Idempotency-Key"),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _TurnsStorage | None = Depends(get_storage),
 ) -> AgentJobResponse:

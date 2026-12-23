@@ -57,7 +57,9 @@ class PendingMessageRepository(Protocol):
 
         When nothing in the thread is running this is also the owner deciding
         to continue: a pause is cleared and the newest turn's ending counts as
-        seen, so older waiting messages go first and this one follows them.
+        seen, so older waiting messages go first and this one follows them. A
+        turn its owner has stopped counts as not running, so its ending does
+        not pause what they sent since.
         Normal submissions also lock their membership then group before writing
         the queue, if present, so they cannot race an idle-only group's check.
 
@@ -113,6 +115,9 @@ class PendingMessageRepository(Protocol):
 
     async def resume_queue(self, *, thread_id: str, user_id: str) -> dict[str, Any]:
         """Clear the owner's pause so the queue may move again.
+
+        The ending of a turn that runs on may pause it again; that of a turn its
+        owner has already stopped does not.
 
         Answers ``{"queue_paused_reason": None}``. Raises
         ``ConversationNotFound`` or ``SessionArchived``.

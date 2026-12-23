@@ -11,7 +11,11 @@ from cloud_agent.api._body_limits import HostBodyLimitRoute
 from cloud_agent.api._environment_route_policy import EnvironmentSensitiveRoute
 from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.api._owner_auth import require_agent_owner
-from cloud_agent.api._workspace_access import fence_workspace_start
+from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
+from cloud_agent.api._workspace_access import (
+    _fenced_sandbox_manager,
+    _registered_sandbox_manager,
+)
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
     get_owner_directory,
@@ -40,6 +44,7 @@ from cloud_agent_shared.environment import (
     environment_payload,
     parse_env,
 )
+from cloud_agent_shared.storable_fields import DbBigint
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
@@ -59,7 +64,7 @@ class RevisionInput(BaseModel):
     """The immutable revision reviewed before a write."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    revision: int = Field(ge=0)
+    revision: DbBigint = Field(ge=0)
 
 
 class SaveEnvironment(EnvironmentScripts):
@@ -67,7 +72,7 @@ class SaveEnvironment(EnvironmentScripts):
 
     name: str = Field(min_length=1, max_length=80)
     repo: str | None = Field(None, pattern=REPO_PATTERN, max_length=140)
-    revision: int = Field(ge=0)
+    revision: DbBigint = Field(ge=0)
     variables: list[VariableEdit] = Field(default_factory=list, max_length=200, repr=False)
     #: Creates the environment for this team; ignored when saving an existing one.
     team_id: str | None = Field(None, min_length=1, max_length=80)
@@ -105,7 +110,7 @@ class CopyInput(RevisionInput):
 class RestoreInput(RevisionInput):
     """Restore one historical version as a new current revision."""
 
-    source_revision: int = Field(gt=0)
+    source_revision: DbBigint = Field(gt=0)
 
 
 class DefaultInput(RevisionInput):
@@ -118,7 +123,7 @@ class ImportInput(RevisionInput):
     """An owner-reviewed dotenv batch, reparsed on commit."""
 
     environment_id: str | None = Field(None, max_length=80)
-    global_revision: int | None = Field(None, ge=0)
+    global_revision: DbBigint | None = Field(None, ge=0)
     text: str = Field(max_length=MAX_IMPORT_BYTES, repr=False)
     ordinary_names: list[str] = Field(default_factory=list, max_length=100)
 
@@ -128,8 +133,8 @@ class TestInput(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
     environment_id: str = Field(max_length=80)
-    environment_revision: int = Field(ge=1)
-    global_revision: int = Field(ge=0)
+    environment_revision: DbBigint = Field(ge=1)
+    global_revision: DbBigint = Field(ge=0)
     ref: str | None = Field(None, max_length=255)
 
 
@@ -152,7 +157,7 @@ class TestUpdate(BaseModel):
     """Bounded execution results under a matching host lease."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    generation: int = Field(ge=1)
+    generation: DbBigint = Field(ge=1)
     state: Literal["running", "succeeded", "failed", "cancelled"] = "running"
     steps: list[dict[str, Any]] = Field(default_factory=list, max_length=3, repr=False)
     detail: str = Field(default="", max_length=1000, repr=False)
@@ -279,7 +284,7 @@ async def save_environment(
 @router.delete("/environments/{environment_id}", status_code=204)
 async def delete_environment(
     environment_id: str,
-    revision: int = Query(ge=1),
+    revision: Annotated[DbBigint, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
 ) -> Response:
@@ -399,7 +404,7 @@ async def set_default(
 async def copy_environment(
     environment_id: str,
     body: CopyInput,
-    idempotency_key: str | None = Header(None, max_length=128),
+    idempotency_key: IdempotencyKey | None = Header(None, max_length=128),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
@@ -421,7 +426,7 @@ async def copy_environment(
 @router.get("/environments/{environment_id}/versions")
 async def environment_versions(
     environment_id: str,
-    before: int | None = Query(None, ge=1),
+    before: DbBigint | None = Query(None, ge=1),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
 ) -> dict[str, Any]:
@@ -451,7 +456,7 @@ async def restore_environment(
 
 @router.get("/environment-globals/versions")
 async def global_versions(
-    before: int | None = Query(None, ge=1),
+    before: DbBigint | None = Query(None, ge=1),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
 ) -> dict[str, Any]:
@@ -552,7 +557,7 @@ async def import_variables(
 @router.post("/environment-runs", status_code=201)
 async def test_environment(
     body: TestInput,
-    idempotency_key: str | None = Header(None, max_length=128),
+    idempotency_key: IdempotencyKey | None = Header(None, max_length=128),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
@@ -822,6 +827,7 @@ async def _action_context(
     bound = None
     if require_ready:
         bound = await store.environments.get_environment_binding(user["user_id"], run["binding_id"])
+        broker = await _fenced_sandbox_manager(store, job, broker)
         await broker.prepare_environment(str(job["thread_id"]), bound)
     return job, broker, bound
 
@@ -830,7 +836,8 @@ async def _action_context(
 async def start_action(
     job_id: str,
     action_id: str,
-    idempotency_key: str = Header(..., max_length=128),
+    # ``= Header(...)`` would drop what the type itself requires.
+    idempotency_key: Annotated[IdempotencyKey, Header(max_length=128)],
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
@@ -856,6 +863,7 @@ async def start_action(
         job_id=job_id, user=user, store=store, app_credentials=credentials, require_ready=True
     )
     bound = await store.environments.get_environment_binding(user["user_id"], run["binding_id"])
+    broker = await _fenced_sandbox_manager(store, job, broker)
     async with terminal_open_fence(
         store, str(user["user_id"]), broker, str(job["thread_id"])
     ) as opened:
@@ -985,26 +993,20 @@ async def retry_preparation(
 ) -> dict[str, Any]:
     """Retry failed preparation using the same workspace binding."""
     from cloud_agent.api._owner_auth import _owned_job
-    from cloud_agent.sandbox_manager.sandbox_manager_routing import (
-        hydrate_shared_sandbox_manager,
-        sandbox_manager_for_job,
-    )
 
     store = require_store(store)
     job = await _owned_job(store.conversation_queries, job_id, user)
     await _job_entitled(store, user["user_id"], job, credentials)
     if not job.get("environment_binding_id"):
         raise HTTPException(409, "Workspace has no environment binding")
-    # Preparation can start the stopped container, so it is fenced first.
-    start_seq = await fence_workspace_start(store, job)
-    broker = await sandbox_manager_for_job(store.host_pool, job_id)
+    broker = await _registered_sandbox_manager(store, job)
     if broker is None:
         raise HTTPException(503, "Workspace host is unavailable")
-    await hydrate_shared_sandbox_manager(job, broker, start_seq=start_seq)
-    broker = broker.with_start_seq(start_seq)
     bound = await store.environments.get_environment_binding(
         user["user_id"], job["environment_binding_id"]
     )
+    # Preparation can start the stopped container.
+    broker = await _fenced_sandbox_manager(store, job, broker)
     receipt = await broker.prepare_environment(str(job["thread_id"]), bound)
     await store.environments.record_environment_preparation(
         user["user_id"], str(job["thread_id"]), receipt
@@ -1016,7 +1018,7 @@ class RuntimeRefreshInput(BaseModel):
     """Compare-and-swap the current runtime selection."""
 
     model_config = ConfigDict(extra="forbid")
-    runtime_revision: int = Field(ge=0)
+    runtime_revision: DbBigint = Field(ge=0)
 
 
 @router.post("/jobs/{job_id}/thread/environment/runtime")

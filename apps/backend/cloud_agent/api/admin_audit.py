@@ -17,12 +17,16 @@ from cloud_agent.domain.audit import (
     audit_action,
 )
 from cloud_agent.ports import AuditLogQueries  # noqa: TC001 — FastAPI resolves this at runtime.
+from cloud_agent.schemas._datetimes import (
+    UtcDatetime,  # noqa: TC001 — FastAPI resolves this at runtime.
+)
 from cloud_agent.schemas.audit import (
     AdminAuditLogEntry,
     AdminAuditLogResponse,
     AuditActorToken,
     AuditWriteFailures,
 )
+from cloud_agent_shared.storable_fields import DbBigint
 
 MAX_PAGE = 100
 
@@ -58,13 +62,6 @@ router = APIRouter(
 def _text(value: str | None) -> str | None:
     """A text filter as typed, or ``None`` for one left blank."""
     return (value or "").strip() or None
-
-
-def _instant(value: datetime | None) -> datetime | None:
-    """An instant to compare with ``created_at``; one with no zone is read as UTC."""
-    if value is None or value.tzinfo is not None:
-        return value
-    return value.replace(tzinfo=UTC)
 
 
 def _actor_token(row: dict[str, Any]) -> AuditActorToken | None:
@@ -155,13 +152,13 @@ async def list_admin_audit_log(
             "affected user, the caller's address, the reason or the details."
         ),
     ),
-    since: datetime | None = Query(
+    since: UtcDatetime | None = Query(
         None, description="Only rows recorded at or after this instant (UTC when no zone is given)."
     ),
-    until: datetime | None = Query(
+    until: UtcDatetime | None = Query(
         None, description="Only rows recorded before this instant (UTC when no zone is given)."
     ),
-    before: int | None = Query(None, ge=1, description="Return entries older than this id."),
+    before: DbBigint | None = Query(None, ge=1, description="Return entries older than this id."),
     limit: int = Query(50, ge=1, le=MAX_PAGE),
     queries: AuditLogQueries = Depends(get_audit_log_queries),
 ) -> AdminAuditLogResponse:
@@ -170,7 +167,6 @@ async def list_admin_audit_log(
         raise HTTPException(
             status_code=422, detail="Pass target_type and target_id together, or neither."
         )
-    since, until = _instant(since), _instant(until)
     if since is not None and until is not None and since >= until:
         raise HTTPException(status_code=422, detail="since must be before until.")
     rows = await queries.list_admin_actions(

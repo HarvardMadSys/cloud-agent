@@ -725,7 +725,10 @@ offline host does so when it reconnects.
 Teams are settled first. A team the account owns alone is deleted. A team
 other members still use refuses erasure (`team_transfer_required`) until an
 administrator hands it to a member from the account's review panel, choosing
-the member first; no member is chosen for you.
+the member first; no member is chosen for you. A member whose account may not
+use Agent cannot take it (`owner_not_admitted`), and the panel counts those it
+leaves out. If no member can take the team, restore or approve one of them, or
+erase the closed ones first.
 Invitations the account issued are revoked, and a team environment it made
 stays with the team, recorded as the team owner's. An environment it made in a
 team since deleted is erased with its scripts and values. The conversations

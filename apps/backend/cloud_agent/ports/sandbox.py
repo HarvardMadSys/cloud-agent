@@ -43,9 +43,10 @@ class DeletionFailureDecision:
 class TerminalControlRoute:
     """What an attached terminal's input, resize or kill needs, read at once.
 
-    The answers of the three reads the general workspace path makes for the
-    job's owner: the job itself, :meth:`SandboxRepository.thread_workspace_ready`,
-    and the host ``host_for_job`` names.
+    The answers of three reads for the job's owner: the job itself,
+    :meth:`SandboxRepository.thread_workspace_ready`, and the host
+    ``host_for_job`` names. Every other workspace request takes its group's
+    state and host from here too, before it reaches the host.
     """
 
     thread_id: str | None
@@ -556,7 +557,9 @@ class SandboxRepository(Protocol):
         restore point first, so a receipt repeated by a later beat, or first
         delivered after such a start, never covers the group again. A receipt
         without a sequence, from a run that a request without a fence joined,
-        never covers it. The object is not verified here: the restoring host
+        never covers it. Nor does one the host still repeats while it reports
+        the container running, under the same sequence: the container has
+        started since, whatever started it. The object is not verified here: the restoring host
         checks size and digest against this receipt. Its key is: a restore is
         signed a read of exactly the recorded key, so a receipt naming any key
         but the one this sandbox, generation and checkpoint id name (another
@@ -565,16 +568,25 @@ class SandboxRepository(Protocol):
         """
         ...
 
-    async def fence_workspace_start(self, *, thread_id: str) -> tuple[str, int | None] | None:
+    async def fence_workspace_start(
+        self, *, thread_id: str, host: str, generation: int
+    ) -> tuple[str, int | None] | None:
         """Count a start a workspace request may cause; return state and fence.
 
         Opening a file, a terminal or a Git view of a stopped group starts its
         container through the sandbox manager, which records nothing here. The
         fence is taken before the request is forwarded, so the checkpoint of
         the last stop stops covering the group from that moment on, and the
-        request carries the new ``start_seq`` so the next one does. ``None``
-        when the chat has no group, and ``host_revoked`` with no fence when
-        its host has left the pool: nothing may start it there.
+        request carries the new ``start_seq`` so the next one does. A request
+        that cannot start the container must not take it: the manager would
+        never hear of the count, and no later checkpoint would name it.
+
+        ``host`` is the host the request goes to, and ``generation`` the group's
+        when the caller read it. If another host has taken the group since,
+        nothing is counted: the state is ``moved``, or the group's own while a
+        checkpoint still holds it. ``None`` when the chat has no group, and
+        ``host_revoked`` with no fence when its host has left the pool: nothing
+        may start it there.
         """
         ...
 

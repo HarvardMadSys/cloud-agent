@@ -34,8 +34,10 @@ from cloud_agent.schemas.resources import (  # noqa: TC001 — Pydantic resolves
 from cloud_agent.skills.models import (
     SelectedSkill,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
+from cloud_agent_shared.event_payloads import nested_past
 from cloud_agent_shared.model_connections import MODEL_SOURCE_ID_PATTERN
 from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, SandboxPlugin
+from cloud_agent_shared.storable_fields import DbBigint, RowId
 
 # The metadata key for the branch the owner picked, since the column stores only the
 # resolved commit. Reserved: creation drops a caller's copy, which could forge it.
@@ -47,6 +49,7 @@ RESET_REASONING_EFFORT = "auto"
 #: Metadata is copied onto every later turn and returned with every job read.
 MAX_JOB_METADATA_KEYS = 64
 MAX_JOB_METADATA_BYTES = 16 * 1024
+MAX_JOB_METADATA_DEPTH = 16
 
 #: An owner's connection (``mconn_``), a provided one (``oconn_``) or a subscription (``sub_``).
 MODEL_CONNECTION_ID_PATTERN = MODEL_SOURCE_ID_PATTERN
@@ -84,8 +87,8 @@ class AgentJobCreate(BaseModel):
         description="Null is Auto. A value the runtime and model do not both accept is a 400.",
     )
     environment_id: str | None = Field(None, max_length=80)
-    environment_revision: int | None = Field(None, ge=0)
-    global_revision: int | None = Field(None, ge=0)
+    environment_revision: DbBigint | None = Field(None, ge=0)
+    global_revision: DbBigint | None = Field(None, ge=0)
     setup_script: str | None = Field(
         None,
         max_length=8000,
@@ -102,7 +105,7 @@ class AgentJobCreate(BaseModel):
         pattern=r"^[0-9a-fA-F]{7,64}$",
         description="Commit SHA to work from.",
     )
-    skill_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(
+    skill_ids: list[RowId] | None = Field(
         None,
         max_length=16,
         description="Owned skills for this chat. Omitted uses library defaults; [] selects none.",
@@ -122,7 +125,7 @@ class AgentJobCreate(BaseModel):
         max_length=1024,
         description="The owner's checked SSH servers this chat can reach. Omitted means none.",
     )
-    attachment_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(
+    attachment_ids: list[RowId] | None = Field(
         None,
         max_length=50,
         description="Staged uploads to place under /uploads. Omitted attaches nothing.",
@@ -134,8 +137,8 @@ class AgentJobCreate(BaseModel):
     metadata: dict[str, Any] | None = Field(
         None,
         description=(
-            f"Opaque caller metadata: at most {MAX_JOB_METADATA_KEYS} keys and "
-            f"{MAX_JOB_METADATA_BYTES // 1024} KiB as JSON."
+            f"Opaque caller metadata: at most {MAX_JOB_METADATA_KEYS} keys, "
+            f"{MAX_JOB_METADATA_DEPTH} levels and {MAX_JOB_METADATA_BYTES // 1024} KiB as JSON."
         ),
     )
 
@@ -185,6 +188,9 @@ class AgentJobCreate(BaseModel):
             return None
         if len(value) > MAX_JOB_METADATA_KEYS:
             raise ValueError(f"metadata may have at most {MAX_JOB_METADATA_KEYS} keys")
+        # First, because ``json.dumps`` cannot read any depth.
+        if nested_past(value, MAX_JOB_METADATA_DEPTH):
+            raise ValueError(f"metadata may nest at most {MAX_JOB_METADATA_DEPTH} levels deep")
         encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
         if len(encoded.encode("utf-8")) > MAX_JOB_METADATA_BYTES:
             raise ValueError(f"metadata may be at most {MAX_JOB_METADATA_BYTES} bytes as JSON")

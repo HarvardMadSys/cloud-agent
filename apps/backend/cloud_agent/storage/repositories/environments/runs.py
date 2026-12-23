@@ -11,7 +11,7 @@ from cloud_agent.environments.environments import EnvironmentConflict, Environme
 from cloud_agent.ports.environments import EnvironmentRunRepository, EnvironmentWorkspaceRepository
 from cloud_agent.storage._sql import environment_runs
 from cloud_agent.storage._sql.environment_claims import claim_environment_run as claim_queued_run
-from cloud_agent.storage.repositories.environments._common import _id, _json
+from cloud_agent.storage.repositories.environments._common import _id, _json, redacted_steps
 from cloud_agent.storage.repositories.environments.bindings import BindingsMixin
 from cloud_agent_shared.environment import EnvironmentInputError
 
@@ -160,7 +160,7 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
                 )
             return result == "UPDATE 1"
         redactor = await self._environment_redactor(row["user_id"], row["binding_id"])
-        steps = redactor.payload(update.get("steps", _json(row["steps"])))
+        steps = redacted_steps(redactor, update.get("steps", _json(row["steps"])))
         for step in steps:
             output = str(step.get("output") or "")
             if len(output) > 10000:
@@ -289,7 +289,7 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
                 row["environment_binding_id"],
                 receipt["container_id"],
                 receipt["boot_id"],
-                redactor.payload(receipt.get("steps", [])),
+                redacted_steps(redactor, receipt.get("steps", [])),
             )
 
     @override
@@ -306,10 +306,10 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
         if not receipt.get("container_id") or not receipt.get("boot_id"):
             return False
         redactor = await self._environment_redactor(job["user_id"], job["environment_binding_id"])
-        steps = redactor.payload(receipt.get("steps", []))
+        steps = redacted_steps(redactor, receipt.get("steps", []))
         async with self._pool.acquire() as conn, conn.transaction():
             sandbox_id = await conn.fetchval(
-                "SELECT m.sandbox_id FROM agent_jobs j JOIN agent_attempts a ON a.job_id=j.id JOIN agent_thread_sandbox_memberships m ON m.thread_id=j.thread_id WHERE j.id=$1 AND a.id=$2 AND a.lease_generation=$3 AND j.current_attempt_id=a.id AND j.state='running' AND a.lease_expires_at>clock_timestamp() FOR UPDATE OF j,a",
+                "SELECT m.sandbox_id FROM agent_jobs j JOIN agent_attempts a ON a.job_id=j.id JOIN agent_thread_sandbox_memberships m ON m.thread_id=j.thread_id WHERE j.id=$1 AND a.id=$2 AND a.lease_generation=$3 AND j.current_attempt_id=a.id AND j.state='running' AND a.lease_expires_at>clock_timestamp() FOR UPDATE OF a FOR NO KEY UPDATE OF j",
                 job_id,
                 attempt_id,
                 generation,

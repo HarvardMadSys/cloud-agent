@@ -22,6 +22,7 @@ from cloud_agent.storage._sql.goals import (
     ROUNDS_USED_SQL,
     SET_GOAL_SQL,
     SPENT_ROUNDS_SQL,
+    void_goal_wakeups,
 )
 from cloud_agent.storage._sql.rows import thread_goal
 from cloud_agent.storage.repositories.goal_wakeups import caller_transaction
@@ -80,17 +81,6 @@ async def _read_goal(conn: Any, thread_id: str) -> dict[str, Any] | None:
     return None if row is None else thread_goal(row)
 
 
-async def _void_wakeups(conn: Any, thread_id: str, detail: str) -> None:
-    """Close the pending wakeups, so none can resurrect a goal that moved on."""
-    await conn.execute(
-        "UPDATE agent_goal_wakeups SET state = 'processed', detail = $2, "
-        "lease_owner = NULL, lease_expires_at = NULL, updated_at = NOW() "
-        "WHERE thread_id = $1 AND state = 'pending'",
-        thread_id,
-        detail,
-    )
-
-
 class PostgresGoalRepository(GoalRepository):
     """Conversation goals: identities, revisions, and the rounds they own."""
 
@@ -106,7 +96,7 @@ class PostgresGoalRepository(GoalRepository):
     @override
     async def lock_goal_state(self, *, thread_id: str, conn: Any) -> dict[str, Any] | None:
         row = await conn.fetchrow(
-            f"SELECT {_GOAL_READ_COLUMNS} FROM agent_threads t WHERE t.id = $1 FOR UPDATE OF t",
+            f"SELECT {_GOAL_READ_COLUMNS} FROM agent_threads t WHERE t.id = $1 FOR NO KEY UPDATE OF t",
             thread_id,
         )
         return None if row is None else thread_goal(row)
@@ -161,7 +151,7 @@ class PostgresGoalRepository(GoalRepository):
                 SELECT {GOAL_STATE_COLUMNS}
                 FROM agent_threads
                 WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
-                FOR UPDATE
+                FOR NO KEY UPDATE
                 """,
                 thread_id,
                 user_id,
@@ -233,7 +223,7 @@ class PostgresGoalRepository(GoalRepository):
             if written is None:
                 return None
             await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [thread_id])
-            await _void_wakeups(conn, thread_id, "goal paused")
+            await void_goal_wakeups(conn, thread_id, "goal paused")
             return await _read_goal(conn, thread_id)
 
     @override
@@ -269,7 +259,7 @@ class PostgresGoalRepository(GoalRepository):
             )
             if written is None:
                 return None
-            await _void_wakeups(conn, thread_id, "superseded by resume")
+            await void_goal_wakeups(conn, thread_id, "superseded by resume")
             await _arm(
                 conn,
                 thread_id=thread_id,
@@ -291,7 +281,7 @@ class PostgresGoalRepository(GoalRepository):
                     SELECT goal_revision
                     FROM agent_threads
                     WHERE id = $1 AND user_id = $2 AND deleted_at IS NULL
-                    FOR UPDATE
+                    FOR NO KEY UPDATE
                     """,
                     thread_id,
                     user_id,
@@ -317,7 +307,7 @@ class PostgresGoalRepository(GoalRepository):
             if cleared is None:
                 return False
             await conn.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [thread_id])
-            await _void_wakeups(conn, thread_id, "goal cleared")
+            await void_goal_wakeups(conn, thread_id, "goal cleared")
         return True
 
     @override
@@ -367,7 +357,7 @@ class PostgresGoalRepository(GoalRepository):
                 return None
             if action.kind in ("pause", "complete"):
                 await own.execute(CANCEL_QUEUED_GOAL_ROUNDS_SQL, [thread_id])
-                await _void_wakeups(own, thread_id, f"goal {state}")
+                await void_goal_wakeups(own, thread_id, f"goal {state}")
         return thread_goal(row)
 
     @override
@@ -473,7 +463,7 @@ class PostgresGoalRepository(GoalRepository):
                   AND t.goal_updated_at < clock_timestamp() - make_interval(secs => $1)
                 ORDER BY t.goal_updated_at
                 LIMIT 200
-                FOR UPDATE OF t SKIP LOCKED
+                FOR NO KEY UPDATE OF t SKIP LOCKED
                 """,
                 stalled_after_seconds,
             )
@@ -497,7 +487,7 @@ def _pause_detail(reason: str) -> str:
         "needs_input": "the agent stopped and asked for input",
         "round_limit": "the goal reached the round limit its owner set",
         "execution_failed": "the automatic round that was running did not finish",
-        "cancelled": "the automatic round was cancelled",
+        "cancelled": "the turn was stopped",
         "report_invalid": "the agent's completion report could not be read",
         "report_unavailable": "the agent's final message could not be read",
         "runtime_unsupported": "this session's runtime cannot report goal progress",

@@ -126,6 +126,7 @@ export function Picker({
   toolbar = false,
   triggerRef,
   prefix,
+  note,
   ...list
 }: {
   label: string;
@@ -139,6 +140,8 @@ export function Picker({
   triggerRef?: (element: HTMLButtonElement | null) => void;
   /** A short word before the value on a compact control, such as "Reasoning:". */
   prefix?: string;
+  /** A line about the whole list, under it and in view while the list scrolls. */
+  note?: string;
 } & Pick<
   PickerListProps,
   | 'optionLabels'
@@ -207,6 +210,7 @@ export function Picker({
             id={id}
             role="dialog"
             aria-label={label}
+            aria-describedby={note ? `${id}-note` : undefined}
             style={style}
             className={`${MENU_SURFACE} ${MENU_POSITIONED}`}
           >
@@ -225,6 +229,14 @@ export function Picker({
               focusNow={style.visibility !== 'hidden'}
               layout={style}
             />
+            {note ? (
+              <p
+                id={`${id}-note`}
+                className="shrink-0 border-t border-border px-4 py-2 text-[12px] leading-4 text-secondary"
+              >
+                {note}
+              </p>
+            ) : null}
           </div>,
           container ?? document.body,
         )}

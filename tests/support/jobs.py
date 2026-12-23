@@ -61,6 +61,8 @@ def _attach_shared_workspace(store: FakeStorage, job_id: str) -> str:
     job["thread_sandbox"] = {
         "thread_id": thread_id,
         "origin_thread_id": thread_id,
+        "host": "runner-test",
+        "generation": 1,
     }
     return thread_id
 

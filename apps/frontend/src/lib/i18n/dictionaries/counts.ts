@@ -60,6 +60,10 @@ export const countsEn = {
     '1 environment snapshot remains in object storage under its retention policy.',
   'adminAccounts.erase.teamsOne': '1 team it owned alone was deleted.',
   'adminAccounts.erase.environmentsOne': '1 team environment it made stays with its team.',
+  'adminAccounts.teams.ineligibleOne':
+    '1 other member cannot take the team: the account is closed, suspended or not approved.',
+  'adminAccounts.teams.ineligible':
+    '{count} other members cannot take the team: their accounts are closed, suspended or not approved.',
   'goal.roundsRunOne': '1 round run',
   'files.filesCountOne': '1 file',
   'attach.mcpToolsOne': '1 tool',

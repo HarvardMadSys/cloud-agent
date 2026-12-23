@@ -231,6 +231,15 @@ async def test_only_the_runs_own_receipt_makes_a_snapshot_ready(job_store, job_p
     # A use is signed a read of the recorded version; without one it reads whatever is there.
     for version in (None, "", "null"):
         assert not await record(version_id=version)
+    for unusable in (
+        {"size_bytes": 2**63},
+        {"size_bytes": 0},
+        {"new_layer_bytes": 2**63},
+        {"new_layer_bytes": -1},
+        {"durations_ms": {"commit": 2**63}},
+        {"sha256": "not a digest"},
+    ):
+        assert not await record(**unusable)
     assert (
         await snapshots.snapshot_for_claim(user_id="alice", binding_id=binding, base_image=IMAGE)
         is None

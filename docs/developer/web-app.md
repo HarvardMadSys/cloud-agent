@@ -109,6 +109,24 @@ deployment has a status page, and marks the area the page is in. An item's
 `aria-current` is `page` on the page it opens and `true` elsewhere in that area
 (`AccountMenu.tsx`).
 
+Moving between the settings pages does not wait for the API either. Each page
+shows the last answer the account got, and reads it again behind that. The
+answers are kept in the browser's memory under the account they were read for
+([`settingsReads.ts`](../../apps/frontend/src/components/features/settings/settingsReads.ts)),
+and a session that ends or changes drops them all. Once Settings is open
+and the browser is idle, it reads what the other pages open with, three
+requests at a time, so that the first click on one shows its content too
+([`settingsPreload.ts`](../../apps/frontend/src/components/features/settings/settingsPreload.ts)).
+Context insights on the Usage page is not read ahead, because it is the heaviest
+read. A read sent before a change never replaces what the change left, and one
+that finishes while a profile is being edited leaves the edits alone. A kept
+Integrations answer older than eight minutes hides its links until it is read
+again, since the authorization they start is refused after ten. A new settings
+page keeps its read with
+[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it to the
+reads ahead
+([`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-tabs.spec.ts)).
+
 ### Forks in the list
 
 A Fork or an Edit & rewind stands under the conversation it was copied from,
@@ -943,7 +961,9 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   transcript. While a tool call runs, the line names it: a command by its text
   (**Running** `npm test`), another call by its summary. A row and the line of
   **Compact** name it by the step's title instead. Otherwise it reads
-  **Thinking…** or **Receiving LLM response**. Before the sandbox is ready it
+  **Thinking…** or **Receiving LLM response**. A blue dot stands before the
+  words, and the [mark of reasoning](#the-mark-of-reasoning) while it reads
+  **Thinking…**. Before the sandbox is ready it
   reads **Setting up sandbox…**, and the line is hidden while a setup row says
   the same. From there to the agent's first output it names two steps,
   described below. From the agent's closing `result` record until the job ends
@@ -1075,13 +1095,27 @@ opened or closed stays so when the level changes or new steps arrive
 (`steps/rowDisclosure.tsx`).
 
 Reasoning is one line in **Detailed**, which opens in full
-(`steps/ReasoningLine.tsx`). A row carries the reading anchor of each event it
+(`steps/ReasoningLine.tsx`). The [mark of reasoning](#the-mark-of-reasoning)
+stands where a step has its icon. A row carries the reading anchor of each event it
 stands for, so a change of level keeps the reader's place.
 
 Sources: [`transcriptPresentation.tsx`](../../apps/frontend/src/components/features/agents/conversation/transcriptPresentation.tsx),
 [`chatRows.ts`](../../apps/frontend/src/components/features/agents/conversation/steps/chatRows.ts),
 [`StepRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/StepRow.tsx)
 and [`WorkStretch.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/WorkStretch.tsx).
+
+### The mark of reasoning
+
+An open book, from Harvard's arms, which carry three (`ReasoningMark.tsx`). It
+stands before recorded reasoning, in the ink of its words, and before
+**Thinking…** in Chat, Side chat and the line above the composer, in the accent
+colour. The Trajectory keeps its dot there.
+
+While the agent thinks, the mark plays one loop of 3 seconds. Three leaves turn
+close behind one another over a faint book, and open as a fan. The book then
+fills, which is the mark at rest, and holds before the next loop. Only opacity
+and transforms change, so nothing around it moves. With reduced motion the mark
+at rest is drawn instead.
 
 ### Reading a tool call
 
@@ -1721,10 +1755,11 @@ its own time; a script that ran in an earlier run keeps both from then. **Raw**
 has the stored records of all stages.
 
 No stage records its own failure. The host records the environment's scripts
-only after all of them succeeded or were skipped, so no stored record names the
-script that failed. A setup that failed therefore says after which stage it
-did, with the reason in the attempt's own `error` record, or the run's recorded
-reason when the attempt has none. An attempt that a later one replaced is
+only after all of them succeeded or were skipped. A setup that failed therefore
+says after which stage it did, with the reason in the attempt's own `error`
+record, or the run's recorded reason when the attempt has none. For a script
+that failed, that reason names the script, its exit code and the end of its
+output ([operations](operations.md#reusable-cloud-environments)). An attempt that a later one replaced is
 **Failed** when it has such an `error` record, and **Errors** then keeps its
 row. Without one the row says that the attempt did not finish. When the record
 of its end (`attempt_superseded`) gives an expired lease as the cause, the

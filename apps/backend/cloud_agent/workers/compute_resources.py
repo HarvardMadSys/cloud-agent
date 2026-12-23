@@ -16,6 +16,9 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 CONCURRENCY = 4
+#: Reads and renewals take seconds, while a deployment can wait an hour for running turns to end.
+#: One more worker runs only these, so long operations never hold up every server's reads.
+SHORT_KINDS = ("inspect", "extend")
 
 
 class ComputeResourceWorker:
@@ -38,6 +41,7 @@ class ComputeResourceWorker:
             group.create_task(self._schedule())
             for slot in range(CONCURRENCY):
                 group.create_task(self._consume(f"{self.identity}:{slot}"))
+            group.create_task(self._consume(f"{self.identity}:short", SHORT_KINDS))
 
     async def _schedule(self) -> None:
         while True:
@@ -51,10 +55,10 @@ class ComputeResourceWorker:
                 logger.error("compute_autoscaler_failed", extra={"error_type": type(exc).__name__})
             await asyncio.sleep(current_poll_seconds(self.reconciler.commands.configuration))
 
-    async def _consume(self, worker_id: str) -> None:
+    async def _consume(self, worker_id: str, kinds: tuple[str, ...] | None = None) -> None:
         while True:
             try:
-                operation = await self.repository.claim_operation(worker_id=worker_id)
+                operation = await self.repository.claim_operation(worker_id=worker_id, kinds=kinds)
                 if operation is not None:
                     await self.execute_claimed(operation)
                     continue
@@ -78,14 +82,7 @@ class ComputeResourceWorker:
                 "compute_operation_failed",
                 extra={"operation_id": operation["id"], "error_type": type(exc).__name__},
             )
-            await self.repository.finish_operation(
-                operation_id=operation["id"],
-                generation=operation["generation"],
-                worker_id=operation["worker_id"],
-                state="unknown",
-                step=operation["step"],
-                message="An internal error interrupted the operation. Its checkpoint is preserved for recovery.",
-            )
+            await self.reconciler.interrupted(operation)
         finally:
             execution.cancel()
             heartbeat.cancel()

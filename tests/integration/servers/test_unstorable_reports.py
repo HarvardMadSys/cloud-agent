@@ -287,7 +287,7 @@ async def test_a_preparation_that_printed_a_nul_is_recorded(api: Api, monkeypatc
     sandbox_manager = _sandbox_manager(
         {
             "/health": {"ok": True},
-            # Told the fence the preparation took before it may start the group.
+            # Told of the group before the preparation's fence is taken.
             "/register": {},
             "environment/prepare": receipt,
         }
@@ -295,6 +295,11 @@ async def test_a_preparation_that_printed_a_nul_is_recorded(api: Api, monkeypatc
     monkeypatch.setattr(
         "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_job",
         AsyncMock(return_value=sandbox_manager),
+    )
+    # The retry reaches the group's own host.
+    monkeypatch.setattr(
+        "cloud_agent.sandbox_manager.sandbox_manager_routing._client_for",
+        lambda _host: sandbox_manager,
     )
     # Only a host that can prepare the environment may claim the chat's turn.
     claim = _claim_body("w")

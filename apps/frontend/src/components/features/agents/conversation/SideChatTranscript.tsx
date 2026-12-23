@@ -40,7 +40,9 @@ export function SideChatTranscript({
           />
         ))}
       {turns.length && current && ownerRunNote(current) ? (
-        <p className="py-2 text-xs text-secondary">{ownerRunNote(current!)}</p>
+        <p className="py-2 text-xs whitespace-pre-wrap text-secondary [overflow-wrap:anywhere]">
+          {ownerRunNote(current!)}
+        </p>
       ) : null}
       {/* A running turn on the page says it itself. */}
       {active && current && !liveTurn ? <LiveAgentStatus job={current} inline /> : null}

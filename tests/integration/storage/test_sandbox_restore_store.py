@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fastapi import HTTPException
 from tests.support.agent_jobs import (
     create_job as _create_job,
 )
@@ -32,7 +33,14 @@ from tests.support.sandbox_restores import (
 from tests.support.session_forks import refused_fork
 from tests.unit.test_sandbox_restore import _RestoringManager
 
+from cloud_agent.api._workspace_access import (
+    _fenced_sandbox_manager,
+    _registered_sandbox_manager,
+    _sandbox_manager_for_job,
+)
 from cloud_agent.ports.session_fork import ForkRefused
+from cloud_agent.sandbox_manager import sandbox_manager_routing
+from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.schemas.goals import GoalInput
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
@@ -45,10 +53,19 @@ from cloud_agent_shared.sandbox_restore import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from cloud_agent.storage.assembly import Storage
     from cloud_agent_host.supervisor.shared_session_state import SharedSessionLease
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+
+async def _count_start(store: Storage, job: dict) -> tuple[str, int | None] | None:
+    """Fence a request that is about to go to ``runner-a``, which holds the first generation."""
+    return await store.sandbox.fence_workspace_start(
+        thread_id=job["thread_id"], host="runner-a", generation=1
+    )
 
 
 async def test_a_removed_hosts_covered_group_is_restored_on_another_host(
@@ -626,7 +643,7 @@ async def test_a_group_its_checkpoint_does_not_cover_stays_on_its_host(
     )
     if spoil == "started_after":
         # Opening the workspace starts the container after the checkpoint.
-        fenced = await job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"])
+        fenced = await _count_start(job_store, job)
         assert fenced is not None and fenced[0] == "stopped"
 
     # Nowhere to move it, so the administrator removes the host anyway.
@@ -649,7 +666,7 @@ async def test_a_checkpoint_after_a_workspace_request_still_covers_the_group(
     """
     job, group = await _settled_stopped_group(job_pool, job_store)
 
-    fenced = await job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"])
+    fenced = await _count_start(job_store, job)
     assert fenced == ("stopped", group["start_seq"] + 1)
 
     assert await job_store.sandbox.record_sandbox_checkpoint(
@@ -660,9 +677,153 @@ async def test_a_checkpoint_after_a_workspace_request_still_covers_the_group(
     assert (await _state(job_pool))["restore_checkpoint_id"] == "c" * 32
 
 
+class _HostManager:
+    """The sandbox manager of the group's host, which may not answer."""
+
+    def __init__(
+        self, *, answers: bool = True, meanwhile: Callable[[], Awaitable[None]] | None = None
+    ) -> None:
+        self._answers = answers
+        #: What happens elsewhere while the manager answers a registration.
+        self._meanwhile = meanwhile
+        #: The start fence the last request named; the host labels its run with it.
+        self.start_seq: int | None = None
+
+    async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> None:
+        if self._meanwhile is not None:
+            await self._meanwhile()
+        if not self._answers:
+            raise SandboxManagerError(503, "The shared chat supervisor is temporarily unavailable.")
+
+    def with_start_seq(self, start_seq: int | None) -> Any:
+        self.start_seq = start_seq
+        return self
+
+
+async def test_a_chat_opened_while_its_host_is_down_still_moves_to_another(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """The page reads Git status as it opens; that request starts nothing on a dead host.
+
+    Counted as a start, it dropped the restore point, and the next message waited for a host that
+    never came back.
+    """
+    job, _ = await _covered(job_pool, job_store)
+    monkeypatch.setattr(
+        sandbox_manager_routing, "_client_for", lambda _host: _HostManager(answers=False)
+    )
+    opened = await job_store.conversation_queries.get_job(job["id"])
+    assert opened is not None
+
+    with pytest.raises(HTTPException) as refused:
+        await _sandbox_manager_for_job(job_store, opened)
+    assert refused.value.status_code == 503
+
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - interval '2 hours' "
+            "WHERE host = 'runner-a'"
+        )
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    assert follow_up is not None
+    await _host(job_store, "runner-b", _RESTORE_HOST)
+    claim = await _claim(job_store, "runner-b", _RESTORE_HOST)
+    assert claim is not None and claim["id"] == follow_up["id"]
+    assert claim["thread_sandbox"]["restore"]["checkpoint_id"] == "c" * 32
+
+
+@pytest.mark.parametrize(
+    ("running", "refusal"), [(False, "workspace_restoring"), (True, "workspace_not_ready")]
+)
+@pytest.mark.parametrize("taken_during", ["registration", "preparation"])
+async def test_a_request_to_the_host_a_chat_just_left_starts_nothing_there(
+    job_pool, job_store: Storage, monkeypatch, taken_during: str, running: bool, refusal: str
+):
+    """Another host may take the chat while the old one still answers a registration.
+
+    Counted, the start would belong to the new host's group and drop its restore point, and the
+    request would start the container left on the old host: two hosts would run one sandbox.
+    """
+    job, _ = await _covered(job_pool, job_store)
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    assert follow_up is not None
+    await _host(job_store, "runner-b", _RESTORE_HOST)
+
+    async def taken() -> None:
+        async with job_pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_runner_hosts SET last_heartbeat_at = NOW() - interval '2 hours' "
+                "WHERE host = 'runner-a'"
+            )
+        claim = await _claim(job_store, "runner-b", _RESTORE_HOST)
+        assert claim is not None and claim["id"] == follow_up["id"]
+        reserved = await _reserve(job_store, follow_up, claim, "runner-b")
+        if running:
+            assert await job_store.sandbox.mark_thread_sandbox_running(
+                **_fence(follow_up, claim, reserved),
+                container_id="container-b",
+                context_status="restored",
+            )
+
+    manager = _HostManager(meanwhile=taken if taken_during == "registration" else None)
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: manager)
+    opened = await job_store.conversation_queries.get_job(job["id"])
+    assert opened is not None
+    counted: list[int] = []
+
+    async def count() -> None:
+        group = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+        assert group is not None and group["host"] == "runner-b"
+        counted.append(group["start_seq"])
+
+    with pytest.raises(HTTPException) as refused:
+        if taken_during == "registration":
+            await _sandbox_manager_for_job(job_store, opened)
+        else:
+            # Opening a terminal reads its environment between the two steps.
+            assert await _registered_sandbox_manager(job_store, opened) is manager
+            await taken()
+            await count()
+            await _fenced_sandbox_manager(job_store, opened, manager)  # type: ignore[arg-type]
+    await count()
+
+    assert refused.value.status_code == 409
+    assert refused.value.detail["error"]["type"] == refusal
+    assert manager.start_seq is None, "the old host was sent a start"
+    # Only the claiming turn counted starts; the refused request added none.
+    assert len(set(counted)) == 1
+    assert counted[0] == opened["thread_sandbox"]["start_seq"] + 1
+
+
+async def test_a_run_whose_terminals_were_listed_is_covered_by_its_checkpoint(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """A listing never tells the host a fence, so the run keeps the one its Git read named."""
+    job, group = await _settled_stopped_group(job_pool, job_store)
+    manager = _HostManager()
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: manager)
+    opened = await job_store.conversation_queries.get_job(job["id"])
+    assert opened is not None
+
+    assert await _sandbox_manager_for_job(job_store, opened) is manager
+    assert await _registered_sandbox_manager(job_store, opened) is manager
+    assert manager.start_seq == group["start_seq"] + 1
+
+    assert await job_store.sandbox.record_sandbox_checkpoint(
+        host="runner-a",
+        thread_id=job["thread_id"],
+        checkpoint=_receipt(group, job, start_seq=manager.start_seq),
+    )
+    assert (await _state(job_pool))["restore_checkpoint_id"] == "c" * 32
+
+
 async def test_a_repeated_receipt_cannot_cover_the_group_again(job_pool, job_store: Storage):
     job, group = await _covered(job_pool, job_store)
-    fenced = await job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"])
+    fenced = await _count_start(job_store, job)
     assert fenced is not None and fenced[0] == "stopped"
 
     # The next beat repeats the same receipt; it must not restore the point.
@@ -692,7 +853,7 @@ async def test_workspace_requests_wait_for_a_cold_group(job_pool, job_store: Sto
     job, _ = await _covered(job_pool, job_store)
     assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
 
-    assert await job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"]) == ("cold", 2)
+    assert await _count_start(job_store, job) == ("cold", 2)
     # The fence never discards the checkpoint a cold group is restored from.
     assert (await _state(job_pool))["restore_checkpoint_id"] == "c" * 32
 
@@ -711,7 +872,7 @@ async def test_a_workspace_request_hands_on_a_group_its_late_checkpoint_covers(
         host="runner-a", thread_id=job["thread_id"], checkpoint=_receipt(group, job)
     )
 
-    assert await job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"]) == (
+    assert await _count_start(job_store, job) == (
         "cold",
         None,
     )
@@ -733,7 +894,7 @@ async def test_a_workspace_request_to_a_removed_hosts_group_starts_nothing(
     # Its checkpoint is not here yet, so the administrator agrees to leave it.
     assert await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True) == "ok"
 
-    assert await job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"]) == (
+    assert await _count_start(job_store, job) == (
         "host_revoked",
         None,
     )

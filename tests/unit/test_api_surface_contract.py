@@ -192,3 +192,23 @@ def test_the_served_openapi_is_the_committed_contract(served: dict[str, Any]) ->
         "then run `npm run generate:api-types` in apps/frontend for the web client's types,\n"
         "and say in the pull request what moved."
     )
+
+
+def test_every_route_that_takes_an_idempotency_key_refuses_a_blank_one() -> None:
+    """FastAPI drops the limits of a type declared with ``= Header(...)``, so each is asked."""
+    taken = {
+        route.path: header
+        for included in create_app().routes
+        if hasattr(included, "effective_route_contexts")
+        for route in included.effective_route_contexts()
+        if isinstance(route.original_route, APIRoute)
+        for header in route.original_route.dependant.header_params
+        if header.name == "idempotency_key"
+    }
+
+    assert len(taken) == 6
+    for path, header in taken.items():
+        kept, refused = header.validate(" key-1 ", {}, loc=("header",))
+        assert (kept, not refused) == ("key-1", True), path
+        for blank in ("", "   "):
+            assert header.validate(blank, {}, loc=("header",))[1], path

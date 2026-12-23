@@ -938,6 +938,7 @@ class ChameleonProvider(ComputeProvider):
         *,
         registration: Callable[[], Awaitable[NodeRegistration]] | None = None,
         unconfirmed_since: datetime | None = None,
+        before_create: Callable[[], Awaitable[None]] | None = None,
     ) -> bool:
         """Boot the instance once the lease starts, then give it the lease's floating IP.
 
@@ -958,7 +959,7 @@ class ChameleonProvider(ComputeProvider):
         if server is None:
             if unconfirmed_since and datetime.now(UTC) - unconfirmed_since < _BOOT_SETTLE:
                 return False
-            await self._boot(session, config, external_id, registration)
+            await self._boot(session, config, external_id, registration, before_create)
             return True
         if str(server.get("status") or "").upper() != "ACTIVE":
             return False
@@ -987,6 +988,7 @@ class ChameleonProvider(ComputeProvider):
         config: ChameleonConfig,
         external_id: str,
         registration: Callable[[], Awaitable[NodeRegistration]] | None,
+        before_create: Callable[[], Awaitable[None]] | None,
     ) -> None:
         if not (config.image_id and config.flavor_id and config.network_id and config.name):
             raise ProviderError("invalid_configuration", "The lease's boot settings are missing")
@@ -1013,6 +1015,8 @@ class ChameleonProvider(ComputeProvider):
             },
             "os:scheduler_hints": {"reservation": config.host_reservation_id},
         }
+        if before_create is not None:
+            await before_create()
         await self._api.call(session, "compute", "POST", "/servers", body)
 
     async def extend(self, ref: ResourceRef, request: ExtendRequest) -> ProviderReceipt:

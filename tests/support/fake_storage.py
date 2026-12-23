@@ -814,8 +814,12 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             self.queue_paused.setdefault(thread_id, reason)
 
     def _continue_if_idle(self, thread_id: str) -> None:
+        """Mirrors the store: a turn that is being stopped does not count as running."""
         turns = self._thread_turns(thread_id)
-        if turns and not self._thread_live(thread_id):
+        if turns and not any(
+            turn["state"] in ("queued", "running") and not turn.get("cancel_requested")
+            for turn in turns
+        ):
             self.queue_paused.pop(thread_id, None)
             self.queue_settled[thread_id] = turns[-1]["id"]
 
@@ -1685,7 +1689,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
         return self.thread_workspace_readiness.get(thread_id, True)
 
-    async def fence_workspace_start(self, *, thread_id: str) -> tuple[str, int | None] | None:
+    async def fence_workspace_start(
+        self, *, thread_id: str, host: str, generation: int
+    ) -> tuple[str, int | None] | None:
         self.workspace_start_fences.append(thread_id)
         for job in self.jobs.values():
             sandbox = job.get("thread_sandbox")
@@ -1695,6 +1701,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                     return None
                 if state == "host_revoked":
                     return state, None
+                if (sandbox["host"], sandbox["generation"]) != (host, generation):
+                    return "moved", None
                 return state, int(sandbox.get("start_seq") or 0) + 1
         return None
 
@@ -1720,7 +1728,11 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         return {"host": "runner-test", "sandbox_manager_url": "http://sandbox_manager.test:8092"}
 
     async def host_for_job(self, *, job_id: str) -> dict[str, Any] | None:
-        return {"host": "runner-test", "sandbox_manager_url": "http://sandbox_manager.test:8092"}
+        sandbox = self.jobs.get(job_id, {}).get("thread_sandbox") or {}
+        return {
+            "host": sandbox.get("host", "runner-test"),
+            "sandbox_manager_url": "http://sandbox_manager.test:8092",
+        }
 
     async def claim_job(
         self,
