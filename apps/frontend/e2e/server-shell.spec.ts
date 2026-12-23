@@ -292,10 +292,14 @@ test.describe('the sections of the app', () => {
     await page.route(/\/api\/(v1\/)?admin\//, (route) =>
       route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
     );
+    await page.route('**/api/v1/agent/usage/*', (route) =>
+      route.fulfill({ status: 503, json: { detail: 'Not part of this test' } }),
+    );
   });
 
   for (const [path, title] of [
     ['/archived', 'Archived tasks'],
+    ['/usage', 'Usage'],
     ['/settings/my-settings', 'General'],
     ['/admin', 'Overview'],
   ] as const) {
@@ -309,7 +313,7 @@ test.describe('the sections of the app', () => {
       const before = [await box(list), await box(page.locator('main'))];
       // The task list's own links, only where the task list is.
       await expect(page.getByRole('link', { name: 'Archived' })).toHaveCount(
-        path === '/archived' ? 1 : 0,
+        path === '/archived' || path === '/usage' ? 1 : 0,
       );
       release();
       await expect(heading(page)).toHaveText(title);

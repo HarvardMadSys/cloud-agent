@@ -1,4 +1,4 @@
-"""An owner's own containers and what they have used, for the Usage settings page.
+"""An owner's own containers and what they have used, for the Usage page.
 
 Nothing here names a host, container ID, image or generation: those describe the platform, not the
 owner's work.

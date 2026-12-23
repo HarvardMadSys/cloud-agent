@@ -10,6 +10,12 @@ import { SiteConfigProvider } from '@/components/providers/SiteConfigProvider';
 import { ThemeProvider } from '@/components/providers/ThemeProvider';
 import { NEUTRAL_SITE_CONFIG, type SiteBranding } from '@/config/site';
 import { announceProfileSaved } from '@/lib/api/profileEvents';
+import {
+  getContextInsights,
+  getOwnerContainers,
+  getOwnerResources,
+  getOwnerTokens,
+} from '@/lib/api/ownerUsage';
 import { getUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
@@ -41,6 +47,13 @@ vi.mock('react-hot-toast', () => ({ default: { error: vi.fn() } }));
 
 vi.mock('@/lib/api/userProfile', () => ({ getUserProfile: vi.fn() }));
 
+vi.mock('@/lib/api/ownerUsage', () => ({
+  getContextInsights: vi.fn(),
+  getOwnerContainers: vi.fn(),
+  getOwnerResources: vi.fn(),
+  getOwnerTokens: vi.fn(),
+}));
+
 vi.mock('@/components/providers', async () => {
   const { translate } = await import('@/lib/i18n/translate');
   return {
@@ -69,6 +82,8 @@ beforeEach(() => {
   logout.mockReset();
   vi.mocked(toast.error).mockReset();
   vi.mocked(getUserProfile).mockReset().mockResolvedValue(PROFILE);
+  for (const read of [getContextInsights, getOwnerContainers, getOwnerResources, getOwnerTokens])
+    vi.mocked(read).mockReset().mockRejectedValue(new Error('Not part of this test'));
   vi.stubGlobal(
     'matchMedia',
     vi.fn((media: string) => ({
@@ -470,14 +485,58 @@ describe('account menu sign-out', () => {
     const item = (menu: HTMLElement, name: string) =>
       within(menu).queryByRole('menuitem', { name });
 
-    it('offers Admin to an administrator, after My settings', async () => {
+    it('offers Usage to an account that may use agents, after My settings', async () => {
+      auth.user = {
+        id: 'ada',
+        agent_access: { allowed: true, permissions: ['agent.use'] },
+      };
+      renderMenu();
+      const menu = await openMenu();
+      const items = within(menu)
+        .getAllByRole('menuitem')
+        .map((entry) => entry.textContent);
+      expect(items.slice(0, 3)).toEqual(['My settings', 'Usage', 'Appearance']);
+      expect(item(menu, 'Usage')).toHaveAttribute('href', '/usage');
+
+      fireEvent.click(item(menu, 'Usage')!);
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+
+    it('reads what Usage opens on as the menu opens, once, and not its heaviest read', async () => {
+      const first = [getOwnerContainers, getOwnerTokens, getOwnerResources].map((read) =>
+        vi.mocked(read as () => Promise<object>).mockResolvedValue({}),
+      );
+      auth.user = {
+        id: 'reads-ahead',
+        agent_access: { allowed: true, permissions: ['agent.use'] },
+      };
+      renderMenu();
+      const trigger = await screen.findByRole('button', { name: 'Account menu: Ada Lovelace' });
+      expect(getOwnerContainers).not.toHaveBeenCalled();
+      for (let opened = 0; opened < 2; opened += 1) {
+        fireEvent.click(trigger);
+        await waitFor(() => first.forEach((read) => expect(read).toHaveBeenCalledOnce()));
+        await act(async () => fireEvent.click(trigger));
+      }
+      expect(getContextInsights).not.toHaveBeenCalled();
+    });
+
+    it('offers no Usage, and reads none, for an account that may not use agents', async () => {
+      auth.user = { id: 'waiting', agent_access: { allowed: false, permissions: [] } };
+      renderMenu();
+      expect(item(await openMenu(), 'Usage')).not.toBeInTheDocument();
+      await act(async () => undefined);
+      expect(getOwnerContainers).not.toHaveBeenCalled();
+    });
+
+    it('offers Admin to an administrator, after Usage', async () => {
       auth.user = { id: 'ada', agent_access: admin };
       renderMenu();
       const menu = await openMenu();
       const items = within(menu)
         .getAllByRole('menuitem')
         .map((entry) => entry.textContent);
-      expect(items.slice(0, 2)).toEqual(['My settings', 'Admin']);
+      expect(items.slice(0, 3)).toEqual(['My settings', 'Usage', 'Admin']);
       expect(item(menu, 'Admin')).toHaveAttribute('href', '/admin');
       expect(item(menu, 'Admin')).not.toHaveAttribute('aria-current');
       expect(item(menu, 'Admin')).not.toHaveAttribute('target');
@@ -498,23 +557,25 @@ describe('account menu sign-out', () => {
     });
 
     it.each([
-      ['/', null, null],
-      ['/job-1', null, null],
-      ['/admin', 'page', null],
-      ['/admin/runs/job-1', 'true', null],
-      ['/admin/users', 'true', null],
-      ['/administrator', null, null],
-      ['/settings/my-settings', null, 'page'],
-      ['/settings/plugins', null, 'page'],
+      ['/', null, null, null],
+      ['/job-1', null, null, null],
+      ['/admin', 'page', null, null],
+      ['/admin/runs/job-1', 'true', null, null],
+      ['/admin/usage', 'true', null, null],
+      ['/administrator', null, null, null],
+      ['/settings/my-settings', null, 'page', null],
+      ['/settings/plugins', null, 'page', null],
+      ['/usage', null, null, 'page'],
     ])(
-      'marks the current area on %s: Admin %s, My settings %s',
-      async (route, onAdmin, onSettings) => {
+      'marks the current area on %s: Admin %s, My settings %s, Usage %s',
+      async (route, onAdmin, onSettings, onUsage) => {
         auth.user = { id: 'ada', agent_access: admin };
         pathname = route;
         renderMenu();
         const menu = await openMenu();
         expect(item(menu, 'Admin')?.getAttribute('aria-current') ?? null).toBe(onAdmin);
         expect(item(menu, 'My settings')?.getAttribute('aria-current') ?? null).toBe(onSettings);
+        expect(item(menu, 'Usage')?.getAttribute('aria-current') ?? null).toBe(onUsage);
         expect(item(menu, 'Admin')?.classList.contains('font-medium')).toBe(onAdmin !== null);
       },
     );

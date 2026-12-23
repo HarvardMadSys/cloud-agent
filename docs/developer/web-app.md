@@ -87,27 +87,37 @@ dialog or sheet that opens over the page ends the motion at once, and the
 motion leaves no style behind on the page. With reduced motion the change is
 immediate (`pageEntrance.ts`).
 
-Opening Archived, a page of **My settings** or a page of Admin is a navigation,
-and the page on screen would stay until the route's own request had answered.
-Instead, the click draws the new page's heading and tab title at once, where
-the page has them, over an outline, and the sidebar marks it. The outline stays
+Opening Archived, Usage, a page of **My settings** or a page of Admin is a
+navigation, and the page on screen would stay until the route's own request had
+answered. Instead, the click draws the new page's heading and tab title at once,
+where the page has them, over an outline, and the sidebar marks it, or the
+account menu for Usage. The outline stays
 until the router has moved there or somewhere else; a click on the page still
 shown takes the reader back to it at once (`sectionOpening.ts`,
 `SectionStage.tsx`). The sidebar's and the account menu's links to these pages
 are `SectionLink`s. While one is in view it fetches the route's whole payload
 once, so a click usually sends the web server no request. The payload holds no
 account's data, as these pages read theirs from the API. A new settings page
-needs its heading and description in `SectionOutline.tsx`; the heading of an
-Admin page is its label in `adminSections.ts`.
+needs its heading and description in `SectionOutline.tsx`, where Usage has its
+own; the heading of an Admin page is its label in `adminSections.ts`.
 
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay
 in the same places as the reader moves between them; in **My settings** the
 sidebar holds the settings navigation instead of the task list. The account
-menu lists **My settings**, Admin for administrators only, and Status where the
-deployment has a status page, and marks the area the page is in. An item's
-`aria-current` is `page` on the page it opens and `true` elsewhere in that area
-(`AccountMenu.tsx`).
+menu lists **My settings**, Usage for an account that may use agents, Admin for
+administrators only, and Status where the deployment has a status page, and
+marks the area the page is in. An item's `aria-current` is `page` on the page it
+opens and `true` elsewhere in that area (`AccountMenu.tsx`).
+
+**Usage** (`/usage`) is the account's own figures: its containers, what they use
+now, its token and container-time history, and Context insights
+([The owner's Usage page](operations.md#the-owners-usage-page)). It holds
+nothing to configure, so it is a page beside **My settings** and not one of its
+pages, and the task list stays beside it. It is not the Usage page of Admin,
+which covers every account. `/settings/usage`, where it was, redirects to it
+(`next.config.js`), and the browser keeps a fragment such as
+`#settings-context-insights`.
 
 Moving between the settings pages does not wait for the API either. Each page
 shows the last answer the account got, and reads it again behind that. The
@@ -117,8 +127,7 @@ and a session that ends or changes drops them all. Once Settings is open
 and the browser is idle, it reads what the other pages open with, three
 requests at a time, so that the first click on one shows its content too
 ([`settingsPreload.ts`](../../apps/frontend/src/components/features/settings/settingsPreload.ts)).
-Context insights on the Usage page is not read ahead, because it is the heaviest
-read. A read sent before a change never replaces what the change left, and one
+A read sent before a change never replaces what the change left, and one
 that finishes while a profile is being edited leaves the edits alone. A kept
 Integrations answer older than eight minutes hides its links until it is read
 again, since the authorization they start is refused after ten. A new settings
@@ -126,6 +135,13 @@ page keeps its read with
 [`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it to the
 reads ahead
 ([`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-tabs.spec.ts)).
+
+Usage keeps its answers in the same way
+([`usageReads.ts`](../../apps/frontend/src/components/features/settings/usageReads.ts)).
+Opening the account menu reads what the page opens with, where nothing is kept
+yet ([`usePreloadedUsage.ts`](../../apps/frontend/src/components/features/settings/usePreloadedUsage.ts)).
+Context insights is not read ahead, because it is the heaviest read
+([`usage-settings.spec.ts`](../../apps/frontend/e2e/usage-settings.spec.ts)).
 
 ### Forks in the list
 
@@ -1530,7 +1546,7 @@ says what it counts and names the other view's number where the two differ:
 | Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |
 | Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
 | Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the latest run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
-| Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and **Settings → Usage** | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
+| Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and the **Usage** page | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
 | A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 
@@ -2079,7 +2095,7 @@ cleared, and the form asks for it again. After a change whose end is not known,
 the connections are not kept for the next visit
 ([`useConnectionList.ts`](../../apps/frontend/src/components/features/settings/useConnectionList.ts)).
 
-**Settings → Usage** draws each section once the lists above it are read, in the
+The **Usage** page draws each section once the lists above it are read, in the
 same way. A link to a section that is not drawn yet, such as the one `/context`
 gives to Context insights, reaches it when it is, unless the reader has scrolled
 or moved the focus since
