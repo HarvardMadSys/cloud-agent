@@ -2407,10 +2407,10 @@ permissions, and each object is written once.
   or an operation is open, the stop is not recorded; a later heartbeat records it
   once that work has ended.
 - A heartbeat that reports the container running takes the group's checkpoint out
-  of use. A Fork request sent again can start the container without advancing the
-  fence. When a heartbeat reports the container running and repeats a receipt
-  recorded under the current fence, that checkpoint becomes `superseded` and
-  never covers the group again.
+  of use. A Fork request sent again advances the fence, as the first one does.
+  When a heartbeat reports the container running and repeats a receipt recorded
+  under the current fence, that checkpoint becomes `superseded` and never covers
+  the group again.
 
 #### Restoring a removed host's sandboxes
 
@@ -2632,9 +2632,11 @@ group it cannot reconcile is logged as `shared_sandbox_reconcile_group_failed`
 without affecting the others. Closing a terminal by hand counts as activity, and
 a running container found with no attempt or deadline gets one fresh 30-minute
 window. A sandbox manager that restarts while a terminal is open stops the
-container under it. That sandbox gets the same window: unless it is used again,
-the control plane keeps it as running until the window ends and then records it
-as stopped.
+container under it. The control plane records that stop at once when a heartbeat
+brings a receipt that covers the group
+([Restorable checkpoints](#restorable-checkpoints)). Without one, the sandbox
+gets the same window: unless it is used again, the control plane keeps it as
+running until the window ends and then records it as stopped.
 
 #### Lost attempt leases
 
@@ -4416,6 +4418,12 @@ pages show only that the script failed, and its exit code. Any other failure of
 a preparation, such as one of Docker's, records only
 `sandbox manager failed unexpectedly` with the error's type and the route. Its
 message stays in the sandbox manager's log.
+
+A terminal's owner sees the same script message when the script runs because
+they opened a terminal, and never the text of a Docker or host error. When the
+workspace cannot be reached or started for a terminal, the owner sees only
+`terminal is unavailable`. The sandbox manager logs the cause as
+`terminal request failed`, with the environment's Secrets masked.
 
 The output of tests, preparation and actions is stored masked and bounded, with
 each NUL and unpaired surrogate replaced by U+FFFD, because Postgres stores

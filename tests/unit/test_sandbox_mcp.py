@@ -347,6 +347,17 @@ def test_an_admission_that_fails_never_blocks_the_member(manager, logged, caplog
     assert logged in caplog.text
 
 
+@pytest.mark.parametrize("step", ["service", "runner"])
+def test_an_admission_whose_servers_do_not_start_is_taken_back(step):
+    """A runner that was already up started them, without this launch's keys."""
+    manager = _Manager(fail_at=step)
+    assert not sandbox_mcp.admit_sandbox_mcp(
+        manager, _spec(), slot_id=2, credential="cred", servers=(PLAYWRIGHT,)
+    )
+    assert _steps(manager)[-1] == (["admit", "2"], 0)
+    assert json.loads(manager.calls[-1][1]["input_bytes"])["servers"] == []
+
+
 def test_servers_without_an_mcp_credential_are_revoked_not_admitted(caplog):
     manager = _Manager()
     with caplog.at_level(logging.WARNING):

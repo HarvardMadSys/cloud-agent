@@ -312,7 +312,7 @@ def test_an_environment_test_that_ends_at_capacity_frees_its_slot_at_once(servic
         tests.append(_HeldTest(*args, **kwargs))
         return tests[-1]
 
-    monkeypatch.setattr("cloud_agent_host.environment_tests.EnvironmentTestWorker", worker)
+    monkeypatch.setattr("cloud_agent_host.service.host_service.EnvironmentTestWorker", worker)
     loop = _Loop(monkeypatch)
     children = _Children()
     monkeypatch.setattr(host_service, "claim_payload", _full_queue(loop, children))
