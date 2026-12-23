@@ -1779,8 +1779,8 @@ and through later turns, until it exits or one of these ends it:
   connection changes, and after a turn in which Claude Code had to retry a model
   request or opened a turn of its own that did not end in time. The host then
   ends the commands it left, which the end of its process alone does not. After a
-  crash of the sandbox manager they can go on until the chat's next message or
-  until the sandbox stops.
+  crash of the sandbox manager they can go on, also in an archived task, until
+  the chat's next message or until the sandbox stops.
 
 A process that a command detached (`&`, `nohup` or `setsid` in a call that has
 returned) ends with the turn, and so does a `Monitor`. When a command ends

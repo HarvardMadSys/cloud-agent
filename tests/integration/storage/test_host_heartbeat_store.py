@@ -737,7 +737,7 @@ async def test_a_beat_closes_an_archived_chat_once_no_turn_or_fork_uses_it(ledge
     await _enrolled(ledger_store)
     chat = await seed(ledger_db, ledger_store, "asbx_live")
     thread_id = chat["thread_id"]
-    await _member(ledger_db, "asbx_live", chat, **_hot())
+    await _member(ledger_db, "asbx_live", chat, native_session_id="native", **_hot())
     retained = [_retained(chat, "asbx_live", running=True, terminal_count=0)]
     turn = await _running_attempt(ledger_db, chat)
     fork = await _fork_under_way(ledger_db, ledger_store, "asbx_live", chat)
@@ -763,11 +763,19 @@ async def test_a_beat_closes_an_archived_chat_once_no_turn_or_fork_uses_it(ledge
     await archive(True)
     assert await lost(attempt=turn) == []
     assert await lost(fork=fork) == []
-    assert await lost() == [thread_id]
-
-    # Restored before its host heard of it, the process goes on.
+    # Restored before a beat, the process goes on.
     await archive(False)
     assert await lost() == []
+    await archive(True)
+    assert await lost() == [thread_id]
+
+    # Restored after it, the next turn is offered no process: the host may still be closing this
+    # one, and names it until it has.
+    await archive(False)
+    assert await lost() == [thread_id]
+    member = await _membership(ledger_db, thread_id)
+    assert (member["residency_status"], member["residency_generation"]) == ("none", 2)
+    assert member["resident_state"] == "restarting"
 
 
 async def test_only_a_residency_still_open_is_offered_for_release(ledger_db, ledger_store):

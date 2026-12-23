@@ -11,6 +11,7 @@ from cloud_agent.storage._sql.sandbox_transitions import (
     ESTABLISH_RESIDENCY_MEMBERS_SQL,
     EXTEND_MEMBERS_SQL,
     REAP_EXPIRED_RESIDENCIES_MEMBERS_SQL,
+    RELEASE_ARCHIVED_MEMBERS_SQL,
     RELEASE_RESIDENCY_MEMBERS_SQL,
     RELEASE_SHARED_RESIDENCY_IF_QUIESCENT_MEMBERS_SQL,
 )
@@ -146,6 +147,7 @@ class PostgresResidencyRepository(ResidencyRepository):
                     threads,
                     generations,
                 )
+                await conn.execute(RELEASE_ARCHIVED_MEMBERS_SQL, threads, generations, host)
                 rows = await conn.fetch(
                     EXTEND_MEMBERS_SQL,
                     threads,

@@ -29,16 +29,6 @@ _OWNER_ACCESS_ENDED = local_access_ended(
     "(SELECT t.user_id FROM agent_threads t WHERE t.id = m.thread_id)"
 )
 
-#: Nor for an archived conversation between turns: its owner is done with it, so its agent's
-#: process ends, and the commands that the agent left in the background with it. A running turn
-#: or a Fork finishes first.
-_ARCHIVED_AND_IDLE = """(
-    m.active_attempt_id IS NULL AND m.fork_operation_id IS NULL
-    AND EXISTS (
-        SELECT 1 FROM agent_threads t WHERE t.id = m.thread_id AND t.archived_at IS NOT NULL
-    )
-)"""
-
 #: A connection a residency may still run on: the owner's, live, enabled, and
 #: at the revision the residency was started with. ``b`` is its generation-bound binding.
 _STILL_CURRENT = """EXISTS (
@@ -861,6 +851,31 @@ ESTABLISH_RESIDENCY_MEMBERS_SQL = f"""
                           m.residency_last_active_at AS last_active_at
                 """
 
+#: Ends the residencies of a beat whose conversations are archived, once no turn or Fork uses
+#: them: the owner is done with such a conversation, so its agent's process ends, and with it the
+#: commands the agent left in the background. The beat then finds nothing to extend and reports
+#: the residency lost. The generation moves on and the process is recorded as closed, so that a
+#: turn sent right after a restore starts a new one and never borrows the one the host is closing.
+RELEASE_ARCHIVED_MEMBERS_SQL = f"""
+                    UPDATE agent_thread_sandbox_memberships m
+                    SET residency_status = 'none',
+                        residency_generation = m.residency_generation + 1,
+                        residency_last_active_at = NOW(),
+                        resident_state = CASE
+                            WHEN m.native_state = 'lost' OR m.context_status = 'lost' THEN 'lost'
+                            {_CLOSED_RESIDENT_STATE}
+                        END,
+                        updated_at = NOW()
+                    FROM unnest($1::text[], $2::bigint[]) AS beat(thread_id, generation),
+                         agent_sandboxes g, agent_threads t
+                    WHERE m.thread_id = beat.thread_id
+                      AND m.residency_generation = beat.generation
+                      AND m.residency_status = 'hot'
+                      AND m.active_attempt_id IS NULL AND m.fork_operation_id IS NULL
+                      AND g.id = m.sandbox_id AND ($3::text IS NULL OR g.host = $3)
+                      AND t.id = m.thread_id AND t.archived_at IS NOT NULL
+                    """
+
 EXTEND_MEMBERS_SQL = f"""
                     UPDATE agent_thread_sandbox_memberships m
                     SET residency_lease_expires_at =
@@ -874,7 +889,6 @@ EXTEND_MEMBERS_SQL = f"""
                       AND m.residency_lease_expires_at > clock_timestamp()
                       AND g.id = m.sandbox_id AND ($4::text IS NULL OR g.host = $4)
                       AND NOT {_OWNER_ACCESS_ENDED}
-                      AND NOT {_ARCHIVED_AND_IDLE}
                     RETURNING m.thread_id, m.residency_generation
                     """
 
