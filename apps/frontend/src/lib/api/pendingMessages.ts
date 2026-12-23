@@ -180,6 +180,9 @@ export interface ThreadQueueApi {
   mid_turn_input_supported?: boolean;
 }
 
-export async function getThreadQueue(threadId: string): Promise<ThreadQueueApi> {
-  return queueJson(await fetchWithAuth(`${threadPath(threadId)}/messages`));
+export async function getThreadQueue(
+  threadId: string,
+  signal?: AbortSignal,
+): Promise<ThreadQueueApi> {
+  return queueJson(await fetchWithAuth(`${threadPath(threadId)}/messages`, { signal }));
 }

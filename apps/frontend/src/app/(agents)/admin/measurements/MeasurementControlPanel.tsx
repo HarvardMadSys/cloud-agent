@@ -32,6 +32,7 @@ import { useAdminView, useAgainAfterChange } from '../adminKept';
 import { profilingControl, type ProfilingControlRead } from '../reads/measurements';
 import { runnerPool } from '../reads/servers';
 import { FINE_PRINT, Notice } from '../console';
+import { awaitsRead, startRead } from '../pollRead';
 import { accessDenied, BUTTON, dateTime, INPUT, number, timeTitle } from '../shared';
 import { useAdminRead } from './useAdminRead';
 
@@ -165,6 +166,7 @@ export function MeasurementControlPanel({
 
   const [nowMs, setNowMs] = useState(() => performance.now());
 
+  /** The read in flight. */
   const readRequest = useRef<AbortController | null>(null);
   const writeRequest = useRef<AbortController | null>(null);
   const hasData = useRef(snapshot !== null);
@@ -196,7 +198,7 @@ export function MeasurementControlPanel({
   const load = useCallback(
     async (background: boolean) => {
       readRequest.current?.abort();
-      const controller = new AbortController();
+      const controller = startRead();
       readRequest.current = controller;
       if (!background) setLoading(true);
       setReadError(null);
@@ -209,6 +211,7 @@ export function MeasurementControlPanel({
         else if (background && hasData.current) setRefreshFailed(true);
         else setReadError(getErrorMessage(e));
       } finally {
+        if (readRequest.current === controller) readRequest.current = null;
         if (!controller.signal.aborted) setLoading(false);
       }
     },
@@ -221,7 +224,7 @@ export function MeasurementControlPanel({
     void load(hasData.current);
     const timer = setInterval(
       () => {
-        if (document.hidden) return;
+        if (document.hidden || awaitsRead(readRequest.current)) return;
         void load(true);
       },
       live ? LIVE_POLL_MS : IDLE_POLL_MS,

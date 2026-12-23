@@ -20,7 +20,7 @@ import { compactCount } from '@/components/features/settings/usagePresent';
 import type { Translator } from '@/lib/i18n/translate';
 import { CardInfo } from './CardInfo';
 import type { OpenPoint, OpenTurn } from './ContextSections';
-import { FileRow } from './FileActivityRows';
+import { FileReadError, FileRow } from './FileActivityRows';
 import { FilterChip } from './FilterChip';
 import { FILTER_LABEL, SORT_LABEL } from './fileActivityPresent';
 import { usePagedRead } from './usePagedRead';
@@ -206,20 +206,8 @@ function FileList({
 }) {
   const { t } = useLocale();
   const { pages, error, loading, moreError, hasMore, loadingMore, retry, loadMore } = list;
-  if (error) {
-    return (
-      <p className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-xs text-secondary">
-        {t('files.loadError')}
-        <button
-          type="button"
-          onClick={retry}
-          className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
-        >
-          {t('common.retry')}
-        </button>
-      </p>
-    );
-  }
+  const failed = error ? <FileReadError onRetry={retry} /> : null;
+  if (failed && pages.length === 0) return failed;
   if (loading) {
     return (
       <p className="border-t border-border px-3 py-2 text-xs text-muted">{t('common.loading')}</p>
@@ -228,41 +216,47 @@ function FileList({
   const files = pages.flatMap((page) => page.files);
   if (files.length === 0) {
     return (
-      <p className="border-t border-border px-3 py-2 text-xs text-secondary">
-        {t(narrowed ? 'files.noneMatching' : 'files.none')}
-      </p>
+      <>
+        {failed}
+        <p className="border-t border-border px-3 py-2 text-xs text-secondary">
+          {t(narrowed ? 'files.noneMatching' : 'files.none')}
+        </p>
+      </>
     );
   }
   return (
-    <ul
-      aria-label={t('files.title')}
-      className="flex max-h-80 flex-col gap-0.5 overflow-y-auto border-t border-border p-1 text-xs"
-    >
-      {files.map((file) => (
-        <FileRow
-          key={file.path}
-          row={file}
-          open={expanded.has(file.path)}
-          onToggle={() => onToggle(file.path)}
-          {...row}
-        />
-      ))}
-      {hasMore ? (
-        <li className="sticky bottom-0 flex shrink-0 items-center justify-center gap-2 bg-surface-raised/95 px-2 py-1 backdrop-blur">
-          {moreError ? (
-            <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => void loadMore()}
-            disabled={loadingMore}
-            className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
-          >
-            {t(loadingMore ? 'files.loadingMore' : moreError ? 'common.retry' : 'files.loadMore')}
-          </button>
-        </li>
-      ) : null}
-    </ul>
+    <>
+      {failed}
+      <ul
+        aria-label={t('files.title')}
+        className="flex max-h-80 flex-col gap-0.5 overflow-y-auto border-t border-border p-1 text-xs"
+      >
+        {files.map((file) => (
+          <FileRow
+            key={file.path}
+            row={file}
+            open={expanded.has(file.path)}
+            onToggle={() => onToggle(file.path)}
+            {...row}
+          />
+        ))}
+        {hasMore ? (
+          <li className="sticky bottom-0 flex shrink-0 items-center justify-center gap-2 bg-surface-raised/95 px-2 py-1 backdrop-blur">
+            {moreError ? (
+              <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => void loadMore()}
+              disabled={loadingMore}
+              className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
+            >
+              {t(loadingMore ? 'files.loadingMore' : moreError ? 'common.retry' : 'files.loadMore')}
+            </button>
+          </li>
+        ) : null}
+      </ul>
+    </>
   );
 }
 

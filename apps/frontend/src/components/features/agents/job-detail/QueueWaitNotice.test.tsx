@@ -175,3 +175,34 @@ it('asks again while waiting and keeps its answer when a read fails', async () =
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(getQueueStatus).toHaveBeenCalledTimes(3);
 });
+
+it('asks nothing while the page is hidden, and at once when it shows again', async () => {
+  vi.useFakeTimers();
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  try {
+    vi.mocked(getQueueStatus).mockResolvedValue({
+      stalled: null,
+      at_running_turn_cap: false,
+      waits_for_disk_space: false,
+    });
+    renderNotice(true);
+    await act(async () => {});
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    await act(async () => vi.advanceTimersByTimeAsync(QUEUE_STATUS_POLL_MS * 3));
+    expect(getQueueStatus).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(false);
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    expect(getQueueStatus).toHaveBeenCalledTimes(2);
+  } finally {
+    hidden.mockRestore();
+  }
+});
+
+it('waits for a slow answer instead of asking again', async () => {
+  vi.useFakeTimers();
+  vi.mocked(getQueueStatus).mockReturnValue(new Promise(() => {}));
+  renderNotice(true);
+  await act(async () => vi.advanceTimersByTimeAsync(QUEUE_STATUS_POLL_MS * 3));
+  expect(getQueueStatus).toHaveBeenCalledTimes(1);
+});

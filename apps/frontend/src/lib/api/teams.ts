@@ -38,6 +38,7 @@ export interface TeamInvitation {
 }
 
 interface CreatedInvitation {
+  invitation: TeamInvitation;
   /** Only in the response that created the link; never retrievable again. */
   token: string | null;
 }

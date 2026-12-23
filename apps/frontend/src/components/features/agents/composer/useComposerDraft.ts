@@ -175,13 +175,6 @@ interface ComposerDraftOptions {
   onSentElsewhere?: () => void;
 }
 
-export function useComposerDraft(options: ComposerDraftOptions) {
-  const draft = useComposerDraftStore(options);
-  const value = useComposerDraftValue(draft);
-  const { setValue, capture, acknowledge } = draft;
-  return { value, setValue, capture, acknowledge };
-}
-
 /**
  * The draft's current text, for the component that draws it. Nothing that component runs after a
  * keystroke may set state again unless something changed: React refuses an update after 50 nested
@@ -222,7 +215,7 @@ export function useDraftTextBox(
   );
 }
 
-/** `useComposerDraft` without the text: its owner is not drawn again on every keystroke. */
+/** A chat's draft, whose owner is not drawn again on every keystroke. */
 export function useComposerDraftStore({
   userId,
   threadId,

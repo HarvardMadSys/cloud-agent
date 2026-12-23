@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -63,7 +63,10 @@ beforeEach(() => {
   vi.mocked(listAccounts).mockReset();
   vi.mocked(listAccounts).mockResolvedValue({ accounts: [ADA, ALAN], total: 2 });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('accountChoice', () => {
   it('names an account by its name, then how it signs in', () => {
@@ -78,9 +81,11 @@ describe('UserFilter', () => {
   it('searches accounts once two characters are typed and applies the chosen account’s ID', async () => {
     const onChange = vi.fn();
     render(<Filter onChange={onChange} />);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     type('a');
-    await new Promise((done) => setTimeout(done, 300));
+    await act(() => vi.advanceTimersByTimeAsync(300));
     expect(listAccounts).not.toHaveBeenCalled();
+    vi.useRealTimers();
 
     type('al');
     await waitFor(() => expect(field()).toHaveAttribute('aria-expanded', 'true'));

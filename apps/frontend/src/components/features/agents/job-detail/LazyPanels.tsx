@@ -12,6 +12,10 @@ export const WorkspaceFiles = lazyPanel(
   () => import('../workspace/WorkspaceFiles').then((module) => module.WorkspaceFiles),
   'conversationPage.loadingFiles',
 );
+export const WorkspaceEnvironment = lazyPanel(
+  () => import('../environment/WorkspaceEnvironment').then((module) => module.WorkspaceEnvironment),
+  'conversationPage.loadingEnvironment',
+);
 export const TrajectoryView = lazyPanel(
   () => import('../trajectory/TrajectoryView').then((module) => module.TrajectoryView),
   'conversationPage.loadingTrajectory',

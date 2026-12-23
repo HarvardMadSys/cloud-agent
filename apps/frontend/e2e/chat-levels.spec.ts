@@ -435,15 +435,19 @@ test('the row being read stays where it is when the level changes', async ({ pag
 /** The mark of an agent that thinks (`ReasoningMark`). */
 const thinkingMark = (page: Page) => view(page).locator('[data-reasoning-mark="thinking"]');
 
+/** The line of the task's totals over the composer, whose own dot says that its time runs. */
+const totals = (page: Page) => view(page).getByRole('group', { name: 'Task totals', exact: true });
+
 /**
  * Everything on the page that says what the agent does now: its clocks, its region, and its marks,
- * a pulse or reasoning's own.
+ * a pulse or reasoning's own. The totals come later, and draw their one dot.
  */
 async function expectSaidOnce(page: Page) {
   const transcript = view(page);
   await expect(page.getByRole('status', { name: 'Agent status' })).toHaveCount(1);
   await expect(transcript.locator('[role="timer"]')).toHaveCount(1);
-  await expect(transcript.locator('.ui-pulse').or(thinkingMark(page))).toHaveCount(1);
+  await expect(totals(page).locator('.ui-pulse')).toHaveCount(1);
+  await expect(transcript.locator('.ui-pulse').or(thinkingMark(page))).toHaveCount(2);
 }
 
 const AGAIN = FINISHED.filter(({ id }) => id === 20);

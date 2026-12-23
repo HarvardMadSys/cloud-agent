@@ -5,6 +5,7 @@ import '@testing-library/jest-dom/vitest';
 // behind them change nothing the reader has typed or chosen.
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearAccountResources } from '@/components/features/profile/accountResource';
@@ -28,6 +29,7 @@ import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 
 import { carryIntoNewTask } from './newTaskDraft';
 import { TaskComposer } from './TaskComposer';
+import { composerDraftStorageKey } from './useComposerDraft';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -211,6 +213,28 @@ describe('a second New task page', () => {
     vi.mocked(getAgentConfig).mockReturnValue(new Promise(() => {}));
     render(<TaskComposer />);
     expect(screen.queryByRole('button', { name: /^Project:/ })).toBeNull();
+  });
+});
+
+describe('typing a task', () => {
+  it('draws each keystroke once and saves it as it is typed', async () => {
+    let commits = 0;
+    render(
+      <Profiler id="composer" onRender={() => (commits += 1)}>
+        <TaskComposer />
+      </Profiler>,
+    );
+    await waitFor(() => expect(project()).toBeInTheDocument());
+    await act(async () => {});
+    const draws: number[] = [];
+    for (const text of ['F', 'Fi', 'Fix']) {
+      const before = commits;
+      fireEvent.change(box(), { target: { value: text } });
+      draws.push(commits - before);
+      const saved = localStorage.getItem(composerDraftStorageKey('alice', 'new-task'));
+      expect(JSON.parse(JSON.parse(saved!).value)).toMatchObject({ task: text });
+    }
+    expect(draws).toEqual([1, 1, 1]);
   });
 });
 

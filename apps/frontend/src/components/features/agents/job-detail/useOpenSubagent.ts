@@ -4,12 +4,15 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
+import type { AgentEvent } from '../types';
 import { subagentStartedBy, turnActivityOverview } from '../conversation/activityOverview';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
 import type { SubagentOfCall } from '../conversation/SubagentSwitch';
-import { subagentSteps, subagentTranscript } from './subagentTranscripts';
+import { subagentSteps, useSubagentTranscripts } from './subagentTranscripts';
 import { trajectorySubagentOptions } from './trajectorySubagentOptions';
 import type { JobDetailPanels, SubagentTarget } from './useJobDetailPanels';
+
+const NO_EVENTS: AgentEvent[] = [];
 
 /**
  * The subagent open in Chat, and what reading it changes: Chat shows its conversation, the
@@ -52,13 +55,15 @@ export function useOpenSubagent({
   useEffect(() => {
     if (subagent !== null && !openSubagent) setSubagent(null);
   }, [openSubagent, setSubagent, subagent]);
-  const subagentEvents = useMemo(
-    () =>
-      openSubagent && openSubagentJobId
-        ? subagentTranscript(events, openSubagentJobId, openSubagent, threadJobs)
-        : [],
-    [events, openSubagent, openSubagentJobId, threadJobs],
-  );
+  const open = useMemo(() => (openSubagent ? [openSubagent] : []), [openSubagent]);
+  const [record] = useSubagentTranscripts({
+    enabled: openSubagentJobId !== undefined,
+    events,
+    jobId: openSubagentJobId ?? '',
+    subagents: open,
+    threadJobs,
+  });
+  const subagentEvents = record?.events ?? NO_EVENTS;
   const showingSubagent = tab === 'chat' && openSubagent !== undefined;
   // Every delegating call reads this through context, so it keeps one identity while the run
   // streams.
