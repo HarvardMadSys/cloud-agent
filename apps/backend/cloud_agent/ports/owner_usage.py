@@ -1,4 +1,4 @@
-"""Owner-scoped reads behind the Usage settings page."""
+"""Owner-scoped reads behind the Usage page."""
 
 from __future__ import annotations
 

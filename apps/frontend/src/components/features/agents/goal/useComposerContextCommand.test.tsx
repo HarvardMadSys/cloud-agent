@@ -80,9 +80,10 @@ it('/context explains there is no context yet, and sends and sets nothing', asyn
   fireEvent.keyDown(box, { key: 'Enter' });
   const dialog = await screen.findByRole('dialog', { name: 'Context' });
   expect(dialog).toHaveTextContent('There is no context yet');
+  expect(dialog).toHaveTextContent('Context insights on the Usage page');
   expect(screen.getByRole('link', { name: 'Open Context insights' })).toHaveAttribute(
     'href',
-    '/settings/usage#settings-context-insights',
+    '/usage#settings-context-insights',
   );
   expect(send).not.toHaveBeenCalled();
   expect(onApply).not.toHaveBeenCalled();

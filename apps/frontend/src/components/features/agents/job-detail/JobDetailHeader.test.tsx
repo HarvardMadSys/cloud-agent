@@ -201,22 +201,26 @@ it('rounds a count of thousands of changes, and gives the exact count as its des
   ).toHaveAccessibleDescription('2,464 个改动文件');
 });
 
-it('leaves the count empty until a read has answered, and says when it failed', () => {
+it('shows a dash for the count until a read has answered, and says when it failed', () => {
   const uncounted = { ...job, diffFiles: [] };
   const { rerender } = render(
     header('Fix the issue', { ...uncounted, workspaceGitMetadataPending: true }),
   );
 
   const changes = screen.getByRole('button', { name: 'Changes' });
+  const dash = "before:content-['']";
   expect(changes.textContent).toBe('Changes');
+  expect(changes.lastElementChild).toHaveClass(dash, 'min-w-[2ch]');
   expect(changes).toHaveAccessibleDescription('Counting changed files…');
 
   rerender(header('Fix the issue', { ...uncounted, workspaceGitMetadataFailed: true }));
   expect(changes.textContent).toBe('Changes');
+  expect(changes.lastElementChild).toHaveClass(dash, 'min-w-[2ch]');
   expect(changes).toHaveAccessibleDescription('Changed files could not be counted');
 
   rerender(header('Fix the issue', uncounted));
   expect(changes.textContent).toBe('Changes0');
+  expect(changes.lastElementChild).not.toHaveClass(dash);
   expect(changes).toHaveAccessibleDescription('0 changed files');
 });
 
@@ -258,6 +262,22 @@ it('keeps the places of Activity, the to-dos toggle and Stop where none of them 
     expect(place).toHaveClass('opacity-100');
     expect(place.parentElement).toHaveAttribute('data-shown', 'true');
   }
+});
+
+it('shows a dash while a live turn was read before it had a workspace, and 0 once it has ended', () => {
+  const unread = { ...job, diffFiles: [], workspaceGitAvailable: false };
+  const { rerender } = render(
+    header('Fix the issue', { ...unread, state: 'running' }, 'settingUp'),
+  );
+
+  const changes = screen.getByRole('button', { name: 'Changes' });
+  expect(changes.textContent).toBe('Changes');
+  expect(changes.lastElementChild).toHaveClass("before:content-['']");
+  expect(changes).toHaveAccessibleDescription('Changed files have not been counted yet');
+
+  rerender(header('Fix the issue', { ...unread, state: 'done' }));
+  expect(changes.textContent).toBe('Changes0');
+  expect(changes).toHaveAccessibleDescription('0 changed files');
 });
 
 it('shows Changes and the to-dos toggle with a count of zero', () => {

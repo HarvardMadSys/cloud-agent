@@ -93,6 +93,16 @@ def _provider_observation_is_fresh(observation: ResourceObservation) -> bool:
     return -30 <= age <= 300
 
 
+#: A ready node did not register its SSH host keys while it could.
+REGISTRATION_EXPIRED = "registration_expired"
+
+
+def _pool_gives_up(operation: dict[str, Any], allocation: dict[str, Any]) -> bool:
+    """Whether this is the auto-scaling pool's server, on which no Host was deployed yet."""
+    deployed = (operation.get("result") or {}).get("deployed")
+    return bool(allocation.get("autoscaling_owned")) and not deployed
+
+
 def registers_host_keys(allocation: dict[str, Any]) -> bool:
     """Whether this allocation's node supplies its own SSH host keys at first boot."""
     return (allocation.get("configuration") or {}).get("host_key_source") == "registration"
@@ -184,9 +194,7 @@ class ComputeAcquisition:
             return
         allocation, observation = confirmed
         node = allocation["nodes"][0]
-        observed_node = await self.registered_node(
-            operation, allocation, node, observation.nodes[0]
-        )
+        observed_node = await self._reachable_node(operation, allocation, observation)
         if observed_node is None:
             return
         profile = DeploymentProfile.model_validate(allocation["deployment_profile"])
@@ -336,7 +344,7 @@ class ComputeAcquisition:
             operation,
             "resource_ready",
             {"external_pending": False, **boot_wait_begins(_now())},
-            drop=("boot_timed_out",),
+            drop=("gave_up",),
         )
         self._require_one_node(allocation, observation)
         return True
@@ -368,10 +376,8 @@ class ComputeAcquisition:
         boots slowly. So is one whose Host was deployed: it booted before, and something else is
         wrong with it.
         """
-        deployed = (operation.get("result") or {}).get("deployed")
-        if allocation.get("autoscaling_owned") and not deployed:
-            await self.steps.checkpoint(operation, operation["step"], {"boot_timed_out": True})
-            await self._release_unready(operation, allocation, observation)
+        if _pool_gives_up(operation, allocation):
+            await self._give_up(operation, allocation, observation, BOOT_TIMEOUT)
         if not (operation.get("parameters") or {}).get("rotation_operation_id"):
             # The move that asked for a replacement node has its own limit and alert.
             await self.reconciler.rotation.notify_server(
@@ -385,6 +391,38 @@ class ComputeAcquisition:
             "it there, then choose Remove server and Force removal here.",
             diagnostics=self._diagnostics(allocation, observation, BOOT_TIMEOUT),
         )
+
+    async def _reachable_node(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+    ) -> NodeObservation | None:
+        """The ready node with the host key it registered, or None while waiting for that.
+
+        A node that never registers is of no use to the auto-scaling pool. Its boot script has
+        stopped trying by then, so the server is released as one that does not boot is.
+        """
+        try:
+            return await self.registered_node(
+                operation, allocation, allocation["nodes"][0], observation.nodes[0]
+            )
+        except ProviderError as exc:
+            if exc.code != REGISTRATION_EXPIRED or not _pool_gives_up(operation, allocation):
+                raise
+        await self._give_up(operation, allocation, observation, REGISTRATION_EXPIRED)
+        return None
+
+    async def _give_up(
+        self,
+        operation: dict[str, Any],
+        allocation: dict[str, Any],
+        observation: ResourceObservation,
+        reason: str,
+    ) -> None:
+        """Release the auto-scaling pool's server and keep why; always raises."""
+        await self.steps.checkpoint(operation, operation["step"], {"gave_up": reason})
+        await self._release_unready(operation, allocation, observation)
 
     async def _release_unready(
         self,
@@ -403,17 +441,17 @@ class ComputeAcquisition:
         observation: ResourceObservation,
     ) -> ProviderError:
         """Why an acquisition ended whose resource was released again."""
-        timed_out = bool((operation.get("result") or {}).get("boot_timed_out"))
+        gave_up = str((operation.get("result") or {}).get("gave_up") or "")
+        ended = {
+            BOOT_TIMEOUT: f"{provider_name(allocation.get('provider_id'))} did not make this "
+            "server ready within 2 hours",
+            REGISTRATION_EXPIRED: "This server did not register its SSH host keys in time",
+        }.get(gave_up, "The provider could not set up this resource")
         return ProviderError(
             "resource_failed",
-            f"{provider_name(allocation.get('provider_id'))} did not make this server ready "
-            "within 2 hours; it was released"
-            if timed_out
-            else "The provider could not set up this resource; it was released",
+            f"{ended}; it was released",
             diagnostics=self._diagnostics(
-                allocation,
-                observation,
-                BOOT_TIMEOUT if timed_out else "experiment_failed_no_provider_reason",
+                allocation, observation, gave_up or "experiment_failed_no_provider_reason"
             ),
         )
 
@@ -612,7 +650,7 @@ class ComputeAcquisition:
                 and registration.get("expired")
             )
             retried = any(
-                reason.get("code") == "registration_expired"
+                reason.get("code") == REGISTRATION_EXPIRED
                 for reason in operation.get("result", {}).get("blocked_reasons") or []
             )
             # An administrator retried after the node missed its window. The node posts the
@@ -631,7 +669,7 @@ class ComputeAcquisition:
                 not registration.get("registered_at") and registration.get("expired")
             ):
                 raise ProviderError(
-                    "registration_expired",
+                    REGISTRATION_EXPIRED,
                     "The node did not register its SSH host keys in time. Retry to give it "
                     "two more hours, then restart the node; or release the server.",
                 )

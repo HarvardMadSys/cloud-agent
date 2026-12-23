@@ -13,9 +13,10 @@ const connection = {
 };
 
 /**
- * Settings reads what its other pages open with ahead of a click (`settingsPreload.ts`), and takes
- * no answer for an answer. A spec that opens one of those pages routes its reads itself
- * (`settingsFixtures.ts`).
+ * Settings reads what its other pages open with ahead of a click (`settingsPreload.ts`), as the
+ * account menu does for Usage (`usePreloadedUsage.ts`), and takes no answer for an answer. A spec
+ * that opens one of those pages routes its reads itself (`settingsFixtures.ts`,
+ * `usageSettingsFixtures.ts`).
  */
 const READ_AHEAD = new Set([
   '/v1/auth/account',
@@ -300,7 +301,7 @@ export function createFixture() {
       });
     else if (api === '/v1/agent/insights') json(res, { avatar: null, suggestions: [] });
     else if (api === '/v1/agent/queue-status')
-      json(res, { stalled: null, at_running_turn_cap: false });
+      json(res, { stalled: null, at_running_turn_cap: false, waits_for_disk_space: false });
     else if (api === '/admin/agent/queue-status')
       json(res, { alarm: '', queue: {}, checked_at: new Date().toISOString() });
     else if (api === '/v1/agent/skills') json(res, { skills: [] });
@@ -493,7 +494,7 @@ export function createFixture() {
         branch: 'main',
         changes,
         change_count: changes.length,
-        patch: '',
+        patch: changes.map(({ path }) => `diff --git a/${path} b/${path}`).join('\n'),
         commits: [],
       });
     } else if (/\/thread$/.test(api)) {
