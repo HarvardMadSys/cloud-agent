@@ -53,6 +53,8 @@ vi.mock('@/lib/api/adminSandboxes', () => ({
 }));
 
 import { deferred } from '@/test/deferred';
+import { fakePollTimers } from '@/test/pollTimers';
+import { setPageHidden } from '@/test/pageVisibility';
 import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminReads';
 import { changeUnderWay } from '../../changeUnderWay';
 import AdminSandboxTrajectoryPage from './page';
@@ -382,7 +384,7 @@ describe('admin sandbox trajectory', () => {
   });
 
   it('does not let stale pagination overwrite a newer deletion tombstone', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     let resolveOlder!: (value: AdminSandboxTrajectory) => void;
     const olderPage = new Promise<AdminSandboxTrajectory>((resolve) => {
       resolveOlder = resolve;
@@ -441,7 +443,7 @@ describe('admin sandbox trajectory', () => {
   });
 
   it('deletes only a stopped sandbox and retains the completed trajectory', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.mocked(getAdminSandboxTrajectory)
       .mockResolvedValueOnce(trajectory())
       .mockResolvedValueOnce(
@@ -502,16 +504,18 @@ describe('admin sandbox trajectory', () => {
   });
 
   it('skips the deletion-status poll while the page is hidden', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     render(<AdminSandboxTrajectoryPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
     await screen.findByText(/The retained container will be deleted only/);
     const reads = vi.mocked(getAdminSandboxTrajectory).mock.calls.length;
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    setPageHidden(true);
 
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads);
-    hidden.mockReturnValue(false);
+    await act(async () => setPageHidden(false));
+    expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads + 1);
+    // That answer says the deletion is over.
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
     expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads + 1);
   });
@@ -831,7 +835,7 @@ describe('admin sandbox trajectory', () => {
     await screen.findByText('Main session');
     visit.unmount();
 
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.mocked(getAdminSandboxTrajectory)
       .mockRejectedValueOnce(out)
       .mockResolvedValueOnce(pending)

@@ -30,6 +30,7 @@ import type { EnvironmentConfig, EnvironmentTeam, SavedEnvironment } from '@/lib
 import { listTeams } from '@/lib/api/teams';
 import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import { usePoll } from '@/lib/usePoll';
 import { emptyEnvironment, MAX_ENVIRONMENT_NAME } from './emptyEnvironment';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { OwnerSelect } from './OwnerSelect';
@@ -203,11 +204,7 @@ export function EnvironmentManager() {
       item.snapshot?.state === 'building' ||
       ACTIVE_STATES.includes(item.latest_test?.state ?? ''),
   );
-  useEffect(() => {
-    if (!building) return;
-    const timer = setInterval(() => document.hidden || void load().catch(() => {}), 10_000);
-    return () => clearInterval(timer);
-  }, [building, load]);
+  usePoll(() => load(), building ? 10_000 : null);
   useEffect(() => {
     let active = true;
     void load({ opening: true }).catch((e) => {

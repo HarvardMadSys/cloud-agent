@@ -13,6 +13,7 @@ import {
 } from '@/lib/api/adminSettings';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { usePoll } from '@/lib/usePoll';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -120,14 +121,9 @@ export function useApplicationSettings({
   useEffect(() => {
     if (denied) return;
     void load();
-    const timer = setInterval(() => {
-      if (!document.hidden) void load();
-    }, 30_000);
-    return () => {
-      request.current?.abort();
-      clearInterval(timer);
-    };
+    return () => request.current?.abort();
   }, [denied, load]);
+  usePoll(load, denied ? null : 30_000);
 
   const read = useMemo(() => settingReader(snapshot, governingDrafts), [snapshot, governingDrafts]);
   const isSettingVisible = useCallback(

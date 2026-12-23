@@ -7,6 +7,7 @@ import {
   type CloudLabPreferredNodesSnapshot,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { usePoll } from '@/lib/usePoll';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
@@ -77,13 +78,12 @@ function usePreferredNodes() {
     mounted.current = true;
     const controller = new AbortController();
     void loadAvailability(controller.signal);
-    const timer = setInterval(() => document.hidden || void loadAvailability(), 60_000);
     return () => {
       mounted.current = false;
       controller.abort();
-      clearInterval(timer);
     };
   }, [loadAvailability]);
+  usePoll(loadAvailability, 60_000);
 
   return { availability, availabilityLoading, availabilityError };
 }

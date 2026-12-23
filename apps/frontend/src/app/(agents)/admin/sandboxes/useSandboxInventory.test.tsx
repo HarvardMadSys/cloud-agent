@@ -3,6 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { getAdminSandboxes } from '@/lib/api/adminSandboxes';
+import { setPageHidden } from '@/test/pageVisibility';
 
 import { ADMIN_UNANSWERED_CHANGE_MS } from '../adminReads';
 import { changeUnderWay } from '../changeUnderWay';
@@ -91,4 +92,28 @@ it('reads the list again once a change under way when it opened has ended', asyn
   expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
   await act(async () => end());
   expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
+});
+
+it('reads the list once a tab opened in the background is shown, also with auto refresh off', async () => {
+  vi.useFakeTimers();
+  vi.mocked(getAdminSandboxes).mockClear();
+  const options = {
+    revision: 0,
+    stateFilter: 'stopped' as const,
+    includeArchived: false,
+    denied: false,
+    denyAccess: vi.fn(),
+    autoRefreshRef: { current: false },
+    batchBusyRef: { current: false },
+    setLoading: vi.fn(),
+    setError: vi.fn(),
+    setSnapshot: vi.fn(),
+  };
+  setPageHidden(true);
+  renderHook(() => useSandboxInventory(options));
+  expect(getAdminSandboxes).not.toHaveBeenCalled();
+  await act(async () => setPageHidden(false));
+  expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
+  await act(() => vi.advanceTimersByTimeAsync(90_000));
+  expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
 });

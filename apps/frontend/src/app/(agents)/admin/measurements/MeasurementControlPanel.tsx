@@ -27,19 +27,18 @@ import {
   type ProfilingControlSnapshot,
 } from '@/lib/api/adminMeasurements';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { useLiveClock } from '@/lib/liveClock';
+import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 
 import { useAdminView, useAgainAfterChange } from '../adminKept';
 import { profilingControl, type ProfilingControlRead } from '../reads/measurements';
 import { runnerPool } from '../reads/servers';
 import { FINE_PRINT, Notice } from '../console';
-import { awaitsRead, startRead } from '../pollRead';
 import { accessDenied, BUTTON, dateTime, INPUT, number, timeTitle } from '../shared';
 import { useAdminRead } from './useAdminRead';
 
 const LIVE_POLL_MS = 5000;
 const IDLE_POLL_MS = 30000;
-/** The countdown is local between polls, so it has to tick on its own. */
-const TICK_MS = 1000;
 
 /** The host select's value for "All hosts"; the API takes a null target for it. */
 const ALL_HOSTS = '\u0000all-hosts';
@@ -127,10 +126,12 @@ function newRequestId(): string {
   );
 }
 
-/** When the run ends, on `performance.now()`. */
-function expiresAtMs({ control: { run }, readAtMs }: ProfilingControlRead): number | null {
-  if (run?.expires_at == null) return null;
-  return readAtMs + Math.max(0, run.seconds_remaining) * 1000;
+/** Until the run ends, at `nowMs` on `performance.now()`. */
+function secondsUntilEnd(read: ProfilingControlRead | null, nowMs: number): number | null {
+  if (read === null || read.control.run?.expires_at == null) return null;
+  // The clock may last have ticked before the read, and 600 seconds must not then show as 601.
+  const sinceReadMs = Math.max(0, nowMs - read.readAtMs);
+  return Math.max(0, Math.ceil(read.control.run.seconds_remaining - sinceReadMs / 1000));
 }
 
 /** The servers a run can be limited to: read when the form is opened, not with every poll. */
@@ -164,8 +165,6 @@ export function MeasurementControlPanel({
 
   const { hosts, hostsError } = useHostChoices(formOpen, onDenied);
 
-  const [nowMs, setNowMs] = useState(() => performance.now());
-
   /** The read in flight. */
   const readRequest = useRef<AbortController | null>(null);
   const writeRequest = useRef<AbortController | null>(null);
@@ -181,17 +180,9 @@ export function MeasurementControlPanel({
     [],
   );
 
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(performance.now()), TICK_MS);
-    return () => clearInterval(timer);
-  }, []);
-
   const applyControl = useCallback((next: ProfilingControlRead) => {
     hasData.current = true;
     setSnapshot(next);
-    // The clock is moved with the countdown: a poll landing just after a tick would otherwise
-    // render 601 seconds for a 600-second deadline.
-    setNowMs(performance.now());
     setRefreshFailed(false);
   }, []);
 
@@ -222,24 +213,12 @@ export function MeasurementControlPanel({
 
   useEffect(() => {
     void load(hasData.current);
-    const timer = setInterval(
-      () => {
-        if (document.hidden || awaitsRead(readRequest.current)) return;
-        void load(true);
-      },
-      live ? LIVE_POLL_MS : IDLE_POLL_MS,
-    );
-    return () => clearInterval(timer);
   }, [load, live, refreshKey]);
-
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) return;
-      void load(true);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [load]);
+  usePoll(
+    () => (awaitsRead(readRequest.current) ? undefined : load(true)),
+    live ? LIVE_POLL_MS : IDLE_POLL_MS,
+    { everyReturn: true },
+  );
   useAgainAfterChange(() => void load(true));
 
   const control = snapshot?.control ?? null;
@@ -249,8 +228,7 @@ export function MeasurementControlPanel({
     control?.configured && control.status === 'on' && control.run_active ? control.run : null;
   const collecting = activeRun !== null;
   const stoppedRun = control?.status === 'off' ? control.last_stopped_run : null;
-  const endsAtMs = snapshot && expiresAtMs(snapshot);
-  const secondsLeft = endsAtMs === null ? null : Math.max(0, Math.ceil((endsAtMs - nowMs) / 1000));
+  const secondsLeft = useLiveClock((nowMs) => secondsUntilEnd(snapshot, nowMs));
 
   const toggleGroup = (group: MeasurementOperationGroup) => {
     setGroups((current) =>

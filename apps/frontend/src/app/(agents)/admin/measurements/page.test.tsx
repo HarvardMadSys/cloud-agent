@@ -62,7 +62,7 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { group, host, page, row, run } from './measurementTestFixtures';
 import { deferred } from '@/test/deferred';
-import { STALLED_READ_MS } from '../pollRead';
+import { STALLED_READ_MS } from '@/lib/usePoll';
 import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { runnerPool } from '@/test/runnerPool';

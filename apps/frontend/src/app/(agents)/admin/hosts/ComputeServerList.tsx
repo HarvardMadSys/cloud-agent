@@ -7,6 +7,7 @@ import { Select } from '@/components/ui/Select';
 import { MoreIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
 import type { ComputeAllocation, ComputeCatalog, ComputeServerSnapshot } from '@/lib/api/compute';
+import { useLiveClock } from '@/lib/liveClock';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
@@ -14,7 +15,6 @@ import { TableScroll } from '@/components/ui/TableScroll';
 
 import { FILTER_ROW, FINE_PRINT, Meter } from '../console';
 import { Outlined, TableOutline } from '../outlines';
-import { useLiveClock } from '../liveClock';
 import { timeTitle } from '../shared';
 import { buttonClass, inputClass, remainingTime } from './compute-ui';
 import type { LoadCell, ServerLoad } from './serverLoad';

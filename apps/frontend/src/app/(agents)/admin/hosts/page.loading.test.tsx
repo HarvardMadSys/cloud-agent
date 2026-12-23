@@ -4,7 +4,11 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { getAgentRunnerHosts, type AgentRunnerHostPool } from '@/lib/api/admin';
+import {
+  getAgentRunnerHostCapacityHistory,
+  getAgentRunnerHosts,
+  type AgentRunnerHostPool,
+} from '@/lib/api/admin';
 import { deferred } from '@/test/deferred';
 import { capacity, host } from './capacityTestFixtures';
 import AdminHostsPage from './page';
@@ -17,6 +21,7 @@ vi.mock('@/components/providers', () => ({
 vi.mock('@/lib/api/admin', async (original) => ({
   ...(await original<typeof import('@/lib/api/admin')>()),
   getAgentRunnerHosts: vi.fn(),
+  getAgentRunnerHostCapacityHistory: vi.fn(),
 }));
 
 vi.mock('../AdminNavigation', () => ({ AdminNavigation: () => null }));
@@ -155,4 +160,19 @@ it('stops its clock while the tab is hidden, and is up to date as soon as it is 
   await pass(0);
   expect(screen.getByText('Capacity stale')).toBeVisible();
   expect(screen.getByText(/last reported 12m ago/)).toBeVisible();
+});
+
+it('leaves a slow history read to answer, and says that it loads until then', async () => {
+  vi.mocked(getAgentRunnerHosts).mockResolvedValue(POOL);
+  const slow = deferred<never>();
+  vi.mocked(getAgentRunnerHostCapacityHistory).mockReturnValue(slow.promise);
+  render(<AdminHostsPage />);
+  await pass(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Show details for runner-a' }));
+  await pass(45_000);
+  expect(getAgentRunnerHostCapacityHistory).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Loading history…')).toBeVisible();
+  await act(async () => slow.reject(new Error('History unavailable')));
+  expect(screen.getByText(/History unavailable/)).toBeVisible();
+  expect(screen.queryByText('Loading history…')).not.toBeInTheDocument();
 });

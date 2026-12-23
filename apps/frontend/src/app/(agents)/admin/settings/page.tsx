@@ -12,6 +12,7 @@ import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { archiveBucketRefusal, updateSandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { usePoll } from '@/lib/usePoll';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
@@ -345,11 +346,8 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
 
   useEffect(() => {
     void load();
-    const timer = setInterval(() => {
-      if (!document.hidden) void load();
-    }, 30_000);
-    return () => clearInterval(timer);
   }, [load]);
+  usePoll(load, 30_000);
   useAgainAfterChange(() => void load());
 
   /** Once `subject` is saved again or its draft is discarded. */
