@@ -153,6 +153,7 @@ export function MeasurementControlPanel({
 
   const [nowMs, setNowMs] = useState(() => performance.now());
 
+  /** The read in flight. */
   const readRequest = useRef<AbortController | null>(null);
   const writeRequest = useRef<AbortController | null>(null);
   const hasData = useRef(false);
@@ -204,6 +205,7 @@ export function MeasurementControlPanel({
         else if (background && hasData.current) setRefreshFailed(true);
         else setReadError(getErrorMessage(e));
       } finally {
+        if (readRequest.current === controller) readRequest.current = null;
         if (!controller.signal.aborted) setLoading(false);
       }
     },
@@ -216,7 +218,8 @@ export function MeasurementControlPanel({
     void load(hasData.current);
     const timer = setInterval(
       () => {
-        if (document.hidden) return;
+        // A tick that replaced a slower read would keep any answer from showing.
+        if (document.hidden || readRequest.current !== null) return;
         void load(true);
       },
       live ? LIVE_POLL_MS : IDLE_POLL_MS,
