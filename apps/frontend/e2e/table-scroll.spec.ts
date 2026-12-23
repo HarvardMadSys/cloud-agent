@@ -102,7 +102,6 @@ test('the scrollbar over the turns stays in view, drags to any column and takes 
   const top = (await page.locator('#agents-workspace').boundingBox())!.y;
   expect(place.y - top).toBeGreaterThanOrEqual(0);
   expect(place.y - top).toBeLessThan(10);
-  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/turns-bar.png` });
 
   // Its thumb goes to the middle, to the end, and back.
   const thumb = (place.width * place.width) / (place.width + far);
