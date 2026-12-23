@@ -338,6 +338,7 @@ describe('server acquisition UI', () => {
 
   it.each([
     '',
+    'data/sandboxes',
     '/mnt/data//sandboxes',
     '/mnt/../data',
     '/mnt/data;touch',

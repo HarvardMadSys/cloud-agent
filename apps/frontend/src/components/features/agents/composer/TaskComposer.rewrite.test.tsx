@@ -144,6 +144,17 @@ describe('Improve prompt in the new-task composer', () => {
     expect(taskBox()).toHaveValue(DRAFT);
   });
 
+  it('sends the draft while the improved prompt waits beside it', async () => {
+    vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
+    render(<TaskComposer />);
+    await readyToRun();
+    await act(async () => optimize());
+    expect(preview()!.textContent).toBe(OPTIMIZED);
+    fireEvent.click(runButton());
+    await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createAgentJob).mock.calls[0][0]).toMatchObject({ task_prompt: DRAFT });
+  });
+
   it('sends the improved prompt once it is used', async () => {
     vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
     render(<TaskComposer />);
