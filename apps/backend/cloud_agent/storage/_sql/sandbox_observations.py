@@ -425,6 +425,17 @@ ON CONFLICT (sandbox_id, day) DO UPDATE SET
     updated_at = NOW()
 """
 
+#: Retires the recorded checkpoint ``$2`` of each group ``$1`` that a beat carried
+#: for a container it reports running. The host had taken it before it sampled
+#: the container, so the container started again after it.
+SUPERSEDE_CHECKPOINTS_SQL = """
+UPDATE agent_sandbox_checkpoints AS c
+SET state = 'superseded'
+FROM unnest($1::text[], $2::text[]) AS carried(sandbox_id, id)
+WHERE c.id = carried.id AND c.sandbox_id = carried.sandbox_id
+  AND c.state IN ('reported', 'verified')
+"""
+
 #: ``deadline`` is :func:`running_deadline`'s mode and ``remaining`` an idle beat's
 #: time left.
 _CHUNK_RUNNING_DEADLINE = f"""CASE observed.deadline
