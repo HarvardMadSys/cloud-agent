@@ -97,6 +97,16 @@ class SessionForkRepository(Protocol):
         """Release a coordinator that failed before any host mutation began."""
         ...
 
+    async def fail_unstarted_session_fork(self, *, operation_id: str, error: str) -> bool:
+        """Fail a PREPARING Fork that has minted no residency, and free its source chat.
+
+        The host is asked to fork only under both residencies, so without them it has nothing
+        to recover and no process to stop. Its hidden child is deleted, and a replay reads
+        ``error``. Returns False, and changes nothing, when residencies were ever minted, when
+        another coordinator holds the Fork, and when it is not PREPARING.
+        """
+        ...
+
     async def record_session_fork_materialized(
         self, *, operation_id: str, coordinator_token: str, receipt: dict[str, Any]
     ) -> dict[str, Any] | None:

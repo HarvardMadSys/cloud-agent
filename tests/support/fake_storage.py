@@ -1082,7 +1082,15 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             None,
         )
         if existing is not None:
-            return existing
+            # As PostgreSQL: only the request that made the Fork knows the fence it took.
+            return {**existing, "start_seq": None}
+        if any(
+            row["source_thread_id"] == source["thread_id"]
+            and row["state"] in {"preparing", "materialized"}
+            for row in self.session_forks.values()
+        ):
+            raise ForkRefused("fork_in_progress")
+        sandbox["start_seq"] = sandbox.get("start_seq", 0) + 1
         operation_id = f"asfork_{len(self.session_forks) + 1:04d}"
         operation = {
             "id": operation_id,
@@ -1132,6 +1140,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 }
             ],
             "source_job": source,
+            "start_seq": sandbox["start_seq"],
         }
         self.session_forks[operation_id] = operation
         return operation
@@ -1152,6 +1161,27 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         operation["coordinator_lease_seconds"] = lease_seconds
         return True
 
+    async def release_session_fork_materialization(
+        self, *, operation_id: str, coordinator_token: str
+    ) -> bool:
+        operation = self.session_forks.get(operation_id)
+        if operation is None or operation.get("coordinator_token") != coordinator_token:
+            return False
+        operation["coordinator_token"] = None
+        return True
+
+    async def fail_unstarted_session_fork(self, *, operation_id: str, error: str) -> bool:
+        operation = self.session_forks.get(operation_id)
+        if (
+            operation is None
+            or operation["state"] != "preparing"
+            or operation.get("source_residency_generation") is not None
+            or operation.get("coordinator_token") is not None
+        ):
+            return False
+        operation.update(state="failed", last_error=error)
+        return True
+
     async def establish_session_fork_residencies(
         self, *, operation_id: str, coordinator_token: str, ttl_seconds: float
     ) -> dict[str, Any] | None:
@@ -1159,6 +1189,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         if operation is None or operation.get("coordinator_token") != coordinator_token:
             return None
         source = self.jobs[operation["source_job_id"]]
+        operation.update(source_residency_generation=11, target_residency_generation=12)
         return {
             "source": {
                 "thread_id": operation["source_thread_id"],

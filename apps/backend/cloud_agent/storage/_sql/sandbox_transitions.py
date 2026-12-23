@@ -585,6 +585,15 @@ REAP_STALLED_SESSION_FORKS_SOURCE_SQL = f"""
                     WHERE thread_id = $1 AND fork_operation_id = $2
                     """
 
+#: As above for a Fork that never reached the source's process, whose state stays as it is.
+FAIL_UNSTARTED_SESSION_FORK_SOURCE_SQL = """
+                    UPDATE agent_thread_sandbox_memberships
+                    SET native_state = CASE
+                            WHEN context_status = 'lost' THEN 'lost' ELSE 'ready' END,
+                        fork_operation_id = NULL, last_error = $3, updated_at = NOW()
+                    WHERE thread_id = $1 AND fork_operation_id = $2
+                    """
+
 REAP_STALLED_SESSION_FORKS_GROUP_SQL = f"""
                     UPDATE agent_sandboxes g
                     SET active_operation_count = GREATEST(active_operation_count - 1, 0),
