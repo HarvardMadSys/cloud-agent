@@ -53,6 +53,10 @@ REFRESH_LEASE_SECONDS = 60.0
 #: The token exchange as a whole; ``httpx``'s timeout bounds each operation.
 REFRESH_EXCHANGE_SECONDS = REFRESH_LEASE_SECONDS - 10.0
 
+#: How long a token renewed because its server refused the last one is not renewed for the same
+#: reason. A server that refuses every token would otherwise have one renewed for every call.
+REFUSED_RENEWAL_SECONDS = 300.0
+
 #: The first and the longest pause before a write that failed is tried again.
 _WRITE_PAUSE_SECONDS = (0.5, 8.0)
 
@@ -76,7 +80,10 @@ class RefreshRefused(RuntimeError):
 
 
 class GrantRefused(RefreshRefused):
-    """Raised when the token endpoint itself refused the grant: its owner has to sign in again."""
+    """Raised when the token endpoint says that the grant or its client has ended.
+
+    Its owner has to sign in again.
+    """
 
 
 @dataclass(frozen=True)
@@ -97,6 +104,15 @@ _refreshes: SharedRotations[RefreshOutcome] = SharedRotations(
     interrupted="this connection's refresh was interrupted; try again",
     settled=(RefreshRefused,),
 )
+
+
+#: The credential version each connection last got here because its server refused the one before,
+#: and when.
+_refused_renewals: dict[int, tuple[int, float]] = {}
+
+#: The claim of each connection's last refresh here that ended without a clear answer. Its lease
+#: runs on, and nothing will come of waiting for it.
+_unanswered: dict[int, int] = {}
 
 
 async def drain_refreshes() -> None:
@@ -165,6 +181,7 @@ async def refresh_credential(
         # A second call with a rotating refresh token would invalidate the holder's.
         return RefreshOutcome(refreshed=False, contended=True)
 
+    _unanswered.pop(int(claimed["id"]), None)
     try:
         token_request = _build_request(claimed, cipher=credential_cipher)
         payload = await _post(token_request, policy=policy or protected_policy())
@@ -180,6 +197,7 @@ async def refresh_credential(
         if not exc.uncertain:
             await _release(store, claimed)
         else:
+            _unanswered[int(claimed["id"])] = int(claimed["refresh_generation"])
             logger.warning(
                 "agent_mcp_refresh_outcome_unknown",
                 extra={
@@ -194,6 +212,7 @@ async def refresh_credential(
             extra={"event": "agent_mcp_refresh_failed", "connection_id": claimed["id"]},
         )
         # An unusable answer is the shape of an exchange that did happen, so the lease stays.
+        _unanswered[int(claimed["id"])] = int(claimed["refresh_generation"])
         raise RefreshRefused(
             f"this connection could not be refreshed: {exc}", uncertain=True
         ) from exc
@@ -356,14 +375,19 @@ async def ensure_fresh(
     *,
     row: Mapping[str, Any],
     policy: EgressPolicy | None = None,
+    put_off: bool = True,
 ) -> Mapping[str, Any]:
     """Return the row to use, refreshing its credential first if it is due.
+
+    A refresh starts ahead of the stored token's end. When it fails in a way that may pass, it is
+    ``put_off`` and the stored token returned while that still serves. A Test does not put it off:
+    it is asked whether the connection works, not for one more call.
 
     ``store`` must be the pool-backed repository: the refresh may outlive this call.
     """
     if not should_refresh(row):
         return row
-    return await _renewed(store, row=row, policy=policy, refused=False)
+    return await _renewed(store, row=row, policy=policy, put_off=put_off)
 
 
 def token_refused(exc: Exception) -> bool:
@@ -387,7 +411,9 @@ async def renew_refused(
 
     A token whose issuer named no end is renewed, because only the refusal shows that it has
     ended. One with a known end is renewed ahead of it by :func:`ensure_fresh`, so a refusal is
-    not about its age.
+    not about its age. Nor is the refusal of a token renewed for this reason a short while ago.
+
+    Raises :class:`RefreshRefused` when the renewal fails.
     """
     row = await store.get_mcp_connection(connection_id=connection_id)
     if row is None or _unusable(row) or not can_refresh(row):
@@ -397,18 +423,15 @@ async def renew_refused(
         return row
     if row.get("expires_at") is not None:
         return None
-    try:
-        return await _renewed(store, row=row, policy=policy, refused=True)
-    except RefreshRefused as refusal:
-        logger.warning(
-            "agent_mcp_refused_token_not_renewed",
-            extra={
-                "event": "agent_mcp_refused_token_not_renewed",
-                "connection_id": connection_id,
-                "kind": refusal.kind,
-            },
-        )
+    now = time.monotonic()
+    for renewed_id, (_, renewed_at) in list(_refused_renewals.items()):
+        if now - renewed_at >= REFUSED_RENEWAL_SECONDS:
+            del _refused_renewals[renewed_id]
+    if _refused_renewals.get(connection_id, (None, 0.0))[0] == credential_version:
         return None
+    renewed = await _renewed(store, row=row, policy=policy, put_off=False, refused=True)
+    _refused_renewals[connection_id] = (int(renewed["credential_version"]), now)
+    return renewed
 
 
 async def _renewed(
@@ -416,11 +439,12 @@ async def _renewed(
     *,
     row: Mapping[str, Any],
     policy: EgressPolicy | None,
-    refused: bool,
+    put_off: bool,
+    refused: bool = False,
 ) -> Mapping[str, Any]:
     """The row once this process's refresh of it has ended, or another worker's.
 
-    A token its server has ``refused`` is never returned again.
+    Without ``put_off``, the credential in ``row`` is never the one returned.
     """
     connection_id = int(row["id"])
     try:
@@ -429,14 +453,13 @@ async def _renewed(
             lambda: refresh_credential(store, row=row, policy=policy, refused=refused),
         )
     except RefreshRefused as exc:
-        # A refresh starts ahead of the stored token's end, and until then the token still serves.
-        # That covers a failure that may pass, and a credential stored since. A refused grant is
-        # reported at once: its owner has to sign in again.
+        # The stored token may still serve. That covers a failure that may pass, and a credential
+        # stored since. A refused grant is reported at once: its owner has to sign in again.
         current = await store.get_mcp_connection(connection_id=connection_id)
         if current is None or _unusable(current) or expiry_is_near(current.get("expires_at")):
             raise
         same = current.get("credential_version") == row.get("credential_version")
-        if same and (refused or not exc.may_pass):
+        if same and not (put_off and exc.may_pass):
             raise
         logger.warning(
             "agent_mcp_refresh_put_off",
@@ -451,7 +474,7 @@ async def _renewed(
         return await _after_contended_refresh(
             store,
             connection_id=connection_id,
-            refused_version=int(row.get("credential_version") or 1) if refused else None,
+            unwanted_version=None if put_off else int(row.get("credential_version") or 1),
         )
     if not outcome.refreshed:
         return row
@@ -465,11 +488,11 @@ def _unusable(row: Mapping[str, Any]) -> bool:
 
 
 async def _after_contended_refresh(
-    store: McpConnectionRepository, *, connection_id: int, refused_version: int | None = None
+    store: McpConnectionRepository, *, connection_id: int, unwanted_version: int | None = None
 ) -> Mapping[str, Any]:
     """Return the row as soon as its credential is live, waiting for the lease holder if it is not.
 
-    One that has expired is not live, nor is the ``refused_version`` its server refused.
+    One that has expired is not live, nor is the ``unwanted_version``.
     """
     loop = asyncio.get_running_loop()
     deadline = loop.time() + REFRESH_LEASE_SECONDS
@@ -477,13 +500,17 @@ async def _after_contended_refresh(
         current = await store.get_mcp_connection(connection_id=connection_id)
         if current is None or _unusable(current):
             raise RefreshRefused("this connection was disconnected or disabled")
-        refused = int(current.get("credential_version") or 1) == refused_version
-        if not refused and not expiry_is_near(current.get("expires_at")):
+        unwanted = int(current.get("credential_version") or 1) == unwanted_version
+        if not unwanted and not expiry_is_near(current.get("expires_at")):
             return current
         lease = current.get("refresh_lease_expires_at")
         remaining = deadline - loop.time()
-        if not lease or expiry_is_near(lease) or remaining <= 0:
-            raise RefreshRefused("the connection's credential expired before refresh completed")
+        unanswered = _unanswered.get(connection_id) == int(current.get("refresh_generation") or 0)
+        if not lease or expiry_is_near(lease) or remaining <= 0 or unanswered:
+            raise RefreshRefused(
+                "this connection's credential was not renewed in time; try again in a minute",
+                uncertain=True,
+            )
         await asyncio.sleep(min(1.0, remaining))
 
 
@@ -563,13 +590,20 @@ _NAMED_REFUSALS = frozenset(
 )
 
 
+#: The refusals that say the grant or its client has ended. The others are about this request.
+_GRANT_ENDED = frozenset(
+    {"bad_refresh_token", "invalid_client", "invalid_grant", "unauthorized_client"}
+)
+
+
 def _named_refusal(status: int, payload: bytes) -> str:
     """The OAuth error a response names, or an empty string.
 
     GitHub names it in a 200. A 5xx names none: a gateway in front of the issuer
-    produces it, and the issuer may have rotated the refresh token by then.
+    produces it, and the issuer may have rotated the refresh token by then. Nor do
+    a 408 and a 429, which are about the moment and not the request.
     """
-    if status >= 500:
+    if status >= 500 or status in (408, 429):
         return ""
     try:
         document = json.loads(payload or b"{}")
@@ -640,7 +674,8 @@ async def _post(
 
     status = reply.status
     if refusal := _named_refusal(status, reply.payload):
-        raise GrantRefused(f"the token endpoint answered {status} ({refusal})")
+        refused = GrantRefused if refusal in _GRANT_ENDED else RefreshRefused
+        raise refused(f"the token endpoint answered {status} ({refusal})")
     if status >= 400:
         raise RefreshRefused(f"the token endpoint answered {status}", uncertain=True)
     try:

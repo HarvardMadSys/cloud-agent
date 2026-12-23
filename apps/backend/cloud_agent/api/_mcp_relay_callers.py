@@ -318,12 +318,24 @@ async def with_renewed_token(
     """The same caller with a new token, or None when ``refusal`` is not about an aged one."""
     if not token_refused(refusal):
         return None
-    renewed = await renew_refused(
-        store.mcp,
-        connection_id=authorized.connection_id,
-        credential_version=authorized.connection.credential_version,
-        policy=policy_from_environment(),
-    )
+    try:
+        renewed = await renew_refused(
+            store.mcp,
+            connection_id=authorized.connection_id,
+            credential_version=authorized.connection.credential_version,
+            policy=policy_from_environment(),
+        )
+    except RefreshRefused as exc:
+        logger.warning(
+            "agent_mcp_refused_token_not_renewed",
+            extra={
+                "event": "agent_mcp_refused_token_not_renewed",
+                "job_id": authorized.job_id,
+                "alias": authorized.alias,
+                "kind": exc.kind,
+            },
+        )
+        return None
     if renewed is None:
         return None
     current = await resolve_live_binding(

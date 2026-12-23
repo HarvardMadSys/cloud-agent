@@ -22,6 +22,13 @@ def _key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _KEY)
 
 
+@pytest.fixture(autouse=True)
+def forget_refreshes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start each test without what this process remembers of earlier refreshes."""
+    monkeypatch.setattr(refresh, "_refused_renewals", {})
+    monkeypatch.setattr(refresh, "_unanswered", {})
+
+
 def _row(**overrides: Any) -> dict[str, Any]:
     cipher = mcp_cipher(_KEY)
     row: dict[str, Any] = {
@@ -798,6 +805,21 @@ class TestARefreshIsNotItsCallers:
         current = await refresh.ensure_fresh(store, row=row, policy=_ALLOW_LOOPBACK)
         assert mcp_cipher(_KEY).decrypt(current["access_token_ciphertext"]) == "callback-access"
 
+    @pytest.mark.parametrize("contended", [False, True])
+    @pytest.mark.asyncio
+    async def test_a_test_puts_no_refresh_off(self, monkeypatch, contended: bool) -> None:
+        """A refusal without a known name may be a grant that has ended."""
+        store = FakeStore(_row(token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
+        _client_that_answers(monkeypatch, status_code=200, text='{"error": "token_revoked"}')
+        if contended:
+            store.leased.add(0)
+        row = dict(store.row)
+        with pytest.raises(refresh.RefreshRefused) as raised:
+            await refresh.ensure_fresh(store, row=row, policy=_ALLOW_LOOPBACK, put_off=False)
+        assert raised.value.may_pass
+        current = await refresh.ensure_fresh(store, row=row, policy=_ALLOW_LOOPBACK)
+        assert mcp_cipher(_KEY).decrypt(current["access_token_ciphertext"]) == "old-access"
+
     @pytest.mark.asyncio
     async def test_a_disconnect_during_a_refresh_refuses_every_caller(self, monkeypatch) -> None:
         """The old token's remaining time is not a reason to use it."""
@@ -964,11 +986,20 @@ class TestARefusedGrant:
         [
             (503, '{"error": "invalid_grant"}'),
             (429, "slow down"),
+            (429, '{"error": "invalid_grant"}'),
+            (408, '{"error": "invalid_request"}'),
             (400, "<html>"),
             # The deployment's own client, which no owner can mend.
             (200, '{"error": "incorrect_client_credentials"}'),
         ],
-        ids=["outage", "rate-limited", "not-json", "github-client"],
+        ids=[
+            "outage",
+            "rate-limited",
+            "rate-limited-with-a-name",
+            "timed-out-with-a-name",
+            "not-json",
+            "github-client",
+        ],
     )
     @pytest.mark.asyncio
     async def test_no_other_answer_changes_the_status(
@@ -978,6 +1009,22 @@ class TestARefusedGrant:
         refusal = await self._refused(monkeypatch, store, status_code=status, text=text)
         assert refusal.uncertain
         assert store.row["status"] == "active"
+
+    @pytest.mark.parametrize(
+        "error", ["invalid_request", "invalid_scope", "invalid_target", "unsupported_grant_type"]
+    )
+    @pytest.mark.asyncio
+    async def test_a_refusal_of_the_request_alone_is_not_stored(
+        self, monkeypatch, error: str
+    ) -> None:
+        """It says nothing about the grant. The issuer did refuse it, so the lease is given back."""
+        store = FakeStore(_row(token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
+        refusal = await self._refused(
+            monkeypatch, store, status_code=400, text=f'{{"error": "{error}"}}'
+        )
+        assert not refusal.uncertain
+        assert store.row["status"] == "active"
+        assert store.released == [1]
 
     @pytest.mark.parametrize(
         "revision",
@@ -1070,13 +1117,58 @@ class TestATokenItsServerRefused:
         assert (issuer.presented, store.claims) == ([], 0)
 
     @pytest.mark.asyncio
+    async def test_a_token_just_renewed_for_a_refusal_is_not_renewed_again(
+        self, monkeypatch
+    ) -> None:
+        """A server that refuses every token must not spend a refresh token on every call."""
+        issuer = RotatingIssuer(monkeypatch)
+        issuer.answer.set()
+        store = FakeStore(_row(expires_at=None))
+
+        async def refused() -> Any:
+            version = store.row["credential_version"]
+            row = await refresh.renew_refused(store, connection_id=7, credential_version=version)
+            store.row["expires_at"] = None  # This issuer never names an end.
+            return row
+
+        assert await refused() is not None
+        assert [await refused() for _ in range(5)] == [None] * 5
+        assert len(issuer.presented) == 1
+        # A credential stored since is another one,
+        store.row["credential_version"] += 1
+        assert await refused() is not None
+        # and the renewed one may have ended by itself after a while.
+        version, renewed_at = refresh._refused_renewals[7]
+        refresh._refused_renewals[7] = (version, renewed_at - refresh.REFUSED_RENEWAL_SECONDS)
+        assert await refused() is not None
+        assert len(issuer.presented) == 3
+
+    @pytest.mark.asyncio
     async def test_a_refresh_that_fails_returns_no_refused_token(self, monkeypatch) -> None:
         import httpx
 
         store = FakeStore(_row(expires_at=None, token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
         monkeypatch.setattr(refresh, "protected_policy", lambda: _ALLOW_LOOPBACK)
         _client_that_fails(monkeypatch, httpx.ConnectError("connection refused"))
-        assert await self._renew(store) is None
+        for _ in range(2):
+            with pytest.raises(refresh.RefreshRefused) as raised:
+                await self._renew(store)
+            assert raised.value.may_pass
+
+    @pytest.mark.asyncio
+    async def test_a_refresh_that_ended_without_an_answer_is_not_waited_for(
+        self, monkeypatch
+    ) -> None:
+        """Its lease runs on for a minute, but nothing comes of it."""
+        store = FakeStore(_row(expires_at=None, token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
+        monkeypatch.setattr(refresh, "protected_policy", lambda: _ALLOW_LOOPBACK)
+        _client_that_answers(monkeypatch, status_code=502, text="bad gateway")
+        with pytest.raises(refresh.RefreshRefused, match="502"):
+            await self._renew(store)
+        store.row["refresh_lease_expires_at"] = datetime.now(UTC) + timedelta(minutes=1)
+        with pytest.raises(refresh.RefreshRefused, match="try again in a minute") as raised:
+            await asyncio.wait_for(self._renew(store), 0.5)
+        assert raised.value.may_pass
 
     @pytest.mark.asyncio
     async def test_another_workers_refresh_is_waited_for(self, monkeypatch) -> None:

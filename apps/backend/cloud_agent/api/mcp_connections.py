@@ -660,11 +660,19 @@ async def test_connection(
         ):
             raise _conflict("this connection changed during testing; reload and test again")
 
-    try:
-        row = dict(await ensure_fresh(job_store.mcp, row=row, policy=_policy()))
-    except RefreshRefused as exc:
-        await record_status(ConnectionStatus.ERROR.value, exc.kind, str(exc))
+    async def not_renewed(exc: RefreshRefused) -> TestResult:
+        """Report a failed renewal, and store it unless a later one may succeed.
+
+        The relay does not use a connection stored as failed, so it would never try that one.
+        """
+        if not exc.may_pass:
+            await record_status(ConnectionStatus.ERROR.value, exc.kind, str(exc))
         return TestResult(ok=False, error_kind=exc.kind, message=str(exc))
+
+    try:
+        row = dict(await ensure_fresh(job_store.mcp, row=row, policy=_policy(), put_off=False))
+    except RefreshRefused as exc:
+        return await not_renewed(exc)
     resolved = await resolve_connection(job_store.mcp, row=row, load_snapshot=False)
     if not resolved.usable:
         await record_status(ConnectionStatus.ERROR.value, resolved.error_kind.value, resolved.error)
@@ -701,6 +709,8 @@ async def test_connection(
             row = dict(renewed)
             resolved = await resolve_connection(job_store.mcp, row=row, load_snapshot=False)
             snapshot = await discover()
+    except RefreshRefused as exc:
+        return await not_renewed(exc)
     except (HostError, McpRegistryError, CredentialCipherError) as exc:
         kind = getattr(exc, "kind", ConnectionErrorKind.UNREACHABLE.value)
         await record_status(ConnectionStatus.ERROR.value, kind, str(exc))

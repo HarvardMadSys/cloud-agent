@@ -9,6 +9,7 @@ import pytest
 from fastapi import HTTPException
 from tests.unit.test_mcp_connections_api import FakeStore
 from tests.unit.test_mcp_host_sessions_and_results import Transport
+from tests.unit.test_mcp_refresh import forget_refreshes as forget_refreshes
 
 from cloud_agent.api import mcp_connections
 from cloud_agent.mcp import host, protocol, refresh
@@ -184,7 +185,8 @@ async def test_losing_refresh_cannot_mark_replacement_credential_as_failed(monke
 
 
 async def test_diagnostic_can_publish_with_its_own_refreshed_credential(monkeypatch):
-    async def refresh_before_discovery(store, *, row, policy):
+    async def refresh_before_discovery(store, *, row, policy, put_off):
+        assert not put_off
         await store.set_mcp_credential(
             connection_id=row["id"],
             expected_authorization_epoch=row["authorization_epoch"],
@@ -283,8 +285,10 @@ async def test_a_catalogue_past_its_bound_is_refused_and_not_stored(monkeypatch)
     assert row["id"] not in store.capabilities
 
 
-@pytest.mark.parametrize("renews", [True, False])
-async def test_a_test_renews_a_token_whose_end_was_never_announced(monkeypatch, renews):
+@pytest.mark.parametrize("renewal", ["succeeds", "refused", "may-pass"])
+async def test_a_test_renews_a_token_whose_end_was_never_announced(monkeypatch, renewal):
+    """What it stores decides whether the relay goes on using the connection."""
+    renews = renewal == "succeeds"
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "diagnostic-test-key")
     store = FakeStore()
     row = await store.create_mcp_connection(
@@ -308,8 +312,10 @@ async def test_a_test_renews_a_token_whose_end_was_never_announced(monkeypatch, 
 
     async def renew(store, *, row, refused, **kwargs):
         assert refused
-        if not renews:
+        if renewal == "refused":
             raise GrantRefused("the token endpoint answered 400 (invalid_grant)")
+        if renewal == "may-pass":
+            raise RefreshRefused("the token endpoint did not answer", kind="unreachable")
         await signed_in("new-token")
         return RefreshOutcome(refreshed=True)
 
@@ -324,6 +330,7 @@ async def test_a_test_renews_a_token_whose_end_was_never_announced(monkeypatch, 
         return Transport({"tools": []}), protocol.Handshake("2025-11-25")
 
     await signed_in("old-token")
+    store.connections[row["id"]]["status"] = "active"
     monkeypatch.setattr(refresh, "refresh_credential", renew)
     built = host.McpHost()
     monkeypatch.setattr(built, "_connect", connect)
@@ -335,5 +342,33 @@ async def test_a_test_renews_a_token_whose_end_was_never_announced(monkeypatch, 
     assert presented == ["old-token", "new-token"][: 1 + renews]
     stored = store.connections[row["id"]]
     assert (stored["status"], stored["error_kind"]) == (
-        ("active", "none") if renews else ("error", "needs_authorization")
+        ("error", "needs_authorization") if renewal == "refused" else ("active", "none")
     )
+    if renewal == "may-pass":
+        assert (result.error_kind, result.message) == (
+            "unreachable",
+            "the token endpoint did not answer",
+        )
+
+
+@pytest.mark.parametrize("may_pass", [True, False])
+async def test_a_due_refresh_that_may_work_later_is_reported_and_not_stored(monkeypatch, may_pass):
+    store = FakeStore()
+    row = await store.create_mcp_connection(
+        user_id="owner",
+        label="Docs",
+        transport="streamable-http",
+        location="remote",
+        auth_kind="oauth",
+    )
+    store.connections[row["id"]]["status"] = "active"
+
+    async def fails(*args, **kwargs):
+        raise RefreshRefused("not renewed", uncertain=may_pass)
+
+    monkeypatch.setattr(mcp_connections, "ensure_fresh", fails)
+    result = await mcp_connections.test_connection(
+        connection_id=row["id"], user={"user_id": "owner"}, store=store
+    )
+    assert (result.ok, result.message) == (False, "not renewed")
+    assert store.connections[row["id"]]["status"] == ("active" if may_pass else "error")

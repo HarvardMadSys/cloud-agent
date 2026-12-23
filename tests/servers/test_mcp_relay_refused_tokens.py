@@ -19,7 +19,10 @@ from tests.servers.test_mcp_relay_host import (
     store as store,
 )
 from tests.support.mcp_held_calls import held_confirm_rules as held_confirm_rules
-from tests.unit.test_mcp_refresh import FakeStore as CredentialStore
+from tests.unit.test_mcp_refresh import (
+    FakeStore as CredentialStore,
+    forget_refreshes as forget_refreshes,
+)
 
 from cloud_agent.mcp import host as host_module, refresh, runtime as mcp_runtime
 from cloud_agent.mcp.host import McpHost
@@ -154,6 +157,26 @@ async def test_a_renewed_token_that_is_refused_as_well_ends_the_call(client, ups
     assert "rejected this connection's credential" in reply["error"]["message"]
     assert len(upstream.sent) == 2
     assert len(upstream.token_requests) == 1
+
+
+async def test_a_server_that_refuses_every_token_costs_one_renewal(client, store, upstream) -> None:
+    """Each renewal replaces the refresh token, so not one for every call."""
+    upstream.accepted = set()
+    for _ in range(10):
+        assert "error" in await _call(client)
+    assert len(upstream.token_requests) == 1
+    assert len(upstream.sent) == 11
+
+
+async def test_a_renewal_that_may_work_later_is_tried_by_the_next_call(
+    client, store, upstream
+) -> None:
+    answer = upstream.token_answer
+    upstream.token_answer = refresh.RefreshRefused("no answer", kind="unreachable")
+    assert "rejected this connection's credential" in (await _call(client))["error"]["message"]
+    assert store.connections[8]["status"] == "active"
+    upstream.token_answer = answer
+    assert "result" in await _call(client)
 
 
 @pytest.mark.parametrize("why", ["forbidden", "failed", "known-end"])
