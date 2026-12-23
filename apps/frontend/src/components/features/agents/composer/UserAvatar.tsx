@@ -15,7 +15,7 @@ export function AvatarTile({
 }) {
   return (
     // A companion is a light disc, so its tile is light in the dark theme too.
-    <div className="h-12 w-12 shrink-0 overflow-hidden rounded-[14px] bg-surface-hover dark:bg-gray-100">
+    <div className="ui-new-task-avatar shrink-0 overflow-hidden bg-surface-hover dark:bg-gray-100">
       <AvatarImage imageDataUrl={imageDataUrl} companionDataUrl={companionDataUrl} />
     </div>
   );
