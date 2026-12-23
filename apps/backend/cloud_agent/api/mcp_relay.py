@@ -65,6 +65,7 @@ from cloud_agent.mcp.resources import (
 from cloud_agent.mcp.runtime import get_host as _host
 from cloud_agent.memory import memory_tool
 from cloud_agent.providers import web_search
+from cloud_agent_shared.storable_text import encodable_json
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -736,7 +737,9 @@ async def _host_web_search(
                 "content": [
                     {
                         "type": "text",
-                        "text": json.dumps(result, ensure_ascii=False, separators=(",", ":")),
+                        "text": json.dumps(
+                            encodable_json(result), ensure_ascii=False, separators=(",", ":")
+                        ),
                     }
                 ]
             },

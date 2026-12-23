@@ -16,6 +16,7 @@ from cloud_agent.mcp.jsonrpc import INVALID_PARAMS
 from cloud_agent.mcp.models import ConnectionErrorKind, ConnectionStatus, ExecutionLocation
 from cloud_agent.mcp.registry import resolve_for_thread
 from cloud_agent_shared.sandbox_mcp import MAX_SANDBOX_MCP_SERVERS
+from cloud_agent_shared.storable_text import finite_json, storable_json
 
 if TYPE_CHECKING:
     from cloud_agent.mcp.models import Capability
@@ -126,8 +127,10 @@ async def store_report(
 async def reply(payload: dict[str, Any], identity: dict[str, Any], store: Any) -> dict[str, Any]:
     """The relay's JSON-RPC reply to one report, from an authenticated member."""
     request_id = payload.get("id")
+    # Kept to show the owner, so what Postgres cannot store is replaced, in a name too.
+    params = finite_json(storable_json(payload.get("params")))
     try:
-        report = SandboxToolReport.model_validate(payload.get("params"))
+        report = SandboxToolReport.model_validate(params)
     except ValidationError as exc:
         error = {
             "code": INVALID_PARAMS,
