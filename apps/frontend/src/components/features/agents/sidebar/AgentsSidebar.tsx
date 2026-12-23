@@ -46,6 +46,7 @@ import { SearchControls } from './SearchControls';
 import { AddWorkspace } from './AddWorkspace';
 import { ActiveRowSlide, ROW_VIEW } from './ActiveRowBar';
 import { useRowGuard } from './useRowGuard';
+import { useRowPress } from './useRowPress';
 import { ARCHIVED_ROW, markedRow, useActiveRowKey } from './useActiveRowKey';
 import { useConversationReadState } from './useConversationReadState';
 import { useTasksAhead } from './useTasksAhead';
@@ -163,6 +164,7 @@ export function AgentsSidebar({
     searching,
   } = searchState;
   useSidebarRowMotion(scrollRef, { active, collapsed, searching });
+  useRowPress(scrollRef);
   const list = useConversationList({
     userId,
     refresh,
