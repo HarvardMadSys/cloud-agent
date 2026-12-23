@@ -607,10 +607,38 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
         one. The turn's stream reports it taken where the acceptance arrives, so an
         answer that is slow to come is not a refusal.
         """
+        request_id = self._request_id(STEER_REQUEST_PREFIX)
+        reply = turn.expect_reply(request_id)
+        sent = self._send_steer(request_id, turn, pending)
+        if not sent.accepted:
+            turn.forget_reply(request_id)
+            return sent
+        answer = reply.wait(STEER_REPLY_TIMEOUT_S)
+        if answer is None:
+            turn.forget_reply(request_id)
+            return InputOutcome(True)
+        error = answer.get("error")
+        if error is None:
+            return InputOutcome(True)
+        message = str(error.get("message") if isinstance(error, dict) else error)
+        # "no active turn to steer", or "expected active turn id `X` but found `Y`".
+        if "no active turn" in message or "expected active turn" in message:
+            return InputOutcome(False, INPUT_TURN_ENDED)
+        return InputOutcome(False, INPUT_REFUSED)
+
+    def inject_unanswered(
+        self, turn: JsonResidentTurn[CodexRuntime], pending: PendingInput
+    ) -> InputOutcome:
+        """Steer the turn without waiting; its stream still reports the message taken."""
+        return self._send_steer(self._request_id(STEER_REQUEST_PREFIX), turn, pending)
+
+    def _send_steer(
+        self, request_id: str, turn: JsonResidentTurn[CodexRuntime], pending: PendingInput
+    ) -> InputOutcome:
+        """Write one steer; accepted means only that it was written."""
         if not turn.protocol_turn_id:
             return InputOutcome(False, INPUT_TURN_ENDED)
-        request_id = self._request_id(STEER_REQUEST_PREFIX)
-        reply = turn.expect_steer(request_id, pending)
+        turn.expect_steer(request_id, pending)
         try:
             self._write_json(
                 {
@@ -625,20 +653,8 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
                 activation=turn,
             )
         except DriverError:
-            turn.forget_reply(request_id)
             return InputOutcome(False, INPUT_PROCESS_GONE)
-        answer = reply.wait(STEER_REPLY_TIMEOUT_S)
-        if answer is None:
-            turn.forget_reply(request_id)
-            return InputOutcome(True)
-        error = answer.get("error")
-        if error is None:
-            return InputOutcome(True)
-        message = str(error.get("message") if isinstance(error, dict) else error)
-        # "no active turn to steer", or "expected active turn id `X` but found `Y`".
-        if "no active turn" in message or "expected active turn" in message:
-            return InputOutcome(False, INPUT_TURN_ENDED)
-        return InputOutcome(False, INPUT_REFUSED)
+        return InputOutcome(True)
 
     def interrupt_turn(self, turn: JsonResidentTurn[CodexRuntime]) -> None:
         """Interrupt only the active Codex turn on the resident thread."""
