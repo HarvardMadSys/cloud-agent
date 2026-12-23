@@ -28,7 +28,12 @@ export const UI_SHIFT_LG_PX = 24;
 /** `--ui-stagger`: between the parts of a group that arrives together. */
 export const UI_STAGGER_MS = 30;
 /** At most this many parts are staggered; the rest arrive with the last of them. */
-export const UI_STAGGER_MOST = 4;
+const UI_STAGGER_MOST = 4;
+
+/** How long after the first the part at `index` of such a group starts. */
+export function staggerOf(index: number): number {
+  return Math.min(index, UI_STAGGER_MOST - 1) * UI_STAGGER_MS;
+}
 
 /**
  * The stylesheet's reduced-motion rule cannot switch off a script's animation, so it is asked here.

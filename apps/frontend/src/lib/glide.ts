@@ -1,19 +1,24 @@
 'use client';
 
 import { Component, type ReactNode, type RefObject } from 'react';
-import { copySize, inertCopy, isInertCopy } from '@/lib/exitGhost';
+import {
+  copySize,
+  correctPlace,
+  exitCopy,
+  inertCopy,
+  isInertCopy,
+  placeCopy,
+} from '@/lib/exitGhost';
+import { playFadeIn } from '@/lib/fade';
+import { menuOpenIn, scrollerOf, translationOf } from '@/lib/geometry';
 import {
   fadeAllowed,
   motionAllowed,
-  UI_DURATION_ENTER_MS,
-  UI_DURATION_EXIT_MS,
+  staggerOf,
   UI_DURATION_FAST_MS,
   UI_DURATION_SMOOTH_MS,
-  UI_EASE,
   UI_SHIFT_SM_PX,
   UI_SPRING_SMOOTH,
-  UI_STAGGER_MOST,
-  UI_STAGGER_MS,
 } from '@/lib/motion';
 
 /**
@@ -60,8 +65,7 @@ export function glideShift(element: Element): number {
   let shift = 0;
   for (const [moving, animation] of running) {
     if (animation.playState !== 'running' || !moving.contains(element)) continue;
-    const { transform } = getComputedStyle(moving);
-    if (transform && transform !== 'none') shift += new DOMMatrixReadOnly(transform).f;
+    shift += translationOf(moving).y;
   }
   return shift;
 }
@@ -106,13 +110,8 @@ function glide(element: HTMLElement, [from, to]: [string, string], delay = 0) {
 export function arriveInOrder(rows: readonly HTMLElement[]) {
   rows.forEach((row, index) => {
     if (!motionAllowed(row)) return;
-    const delay = Math.min(index, UI_STAGGER_MOST - 1) * UI_STAGGER_MS;
-    row.animate([{ opacity: 0 }, { opacity: 1 }], {
-      duration: UI_DURATION_ENTER_MS,
-      easing: UI_EASE,
-      delay,
-      fill: 'backwards',
-    });
+    const delay = staggerOf(index);
+    playFadeIn(row, { delay });
     slideFrom(row, UI_SHIFT_SM_PX, delay);
   });
 }
@@ -125,14 +124,8 @@ export function arriveInOrder(rows: readonly HTMLElement[]) {
  */
 export function fadeInPlace(element: HTMLElement, crossed = false) {
   if (!fadeAllowed(element)) return;
-  const moves = motionAllowed(element);
-  // To whatever opacity it has: a row outside a selected interval is faint.
-  element.animate([{ opacity: 0, offset: 0 }], {
-    duration: moves ? UI_DURATION_ENTER_MS : UI_DURATION_FAST_MS,
-    easing: UI_EASE,
-    delay: moves && crossed ? UI_DURATION_FAST_MS : 0,
-    fill: 'backwards',
-  });
+  // A row outside a selected interval is faint at rest.
+  playFadeIn(element, { toOwn: true, delay: crossed ? UI_DURATION_FAST_MS : 0 });
 }
 
 interface Box {
@@ -174,12 +167,9 @@ function inView(box: Box, view: Box): boolean {
   return box.top < view.top + view.height && box.top + box.height > view.top;
 }
 
-function scrollerOf(element: Element): Element {
-  for (let node = element.parentElement; node; node = node.parentElement) {
-    const { overflowY } = getComputedStyle(node);
-    if (overflowY === 'auto' || overflowY === 'scroll') return node;
-  }
-  return document.documentElement;
+/** What scrolls `element`: the page itself where nothing else does. */
+function pageOf(element: Element): Element {
+  return scrollerOf(element) ?? document.documentElement;
 }
 
 function viewOf(scroller: Element): Box {
@@ -193,10 +183,6 @@ function placedApart(element: HTMLElement): boolean {
   return (
     display === 'inline' || display === 'contents' || position === 'sticky' || position === 'fixed'
   );
-}
-
-function menuOpen(element: Element): boolean {
-  return element.querySelector('[aria-haspopup][aria-expanded="true"]') !== null;
 }
 
 /**
@@ -248,8 +234,11 @@ function* ancestors(element: Element, top: Element) {
     yield node;
 }
 
-/** Runs `then` once the page has been laid out again, before it is painted. */
-export function afterLayout(element: Element, then: () => void) {
+/**
+ * Runs `then` once the page has been laid out again, before it is painted. Returns what calls it
+ * off.
+ */
+export function afterLayout(element: Element, then: () => void): () => void {
   const observer = new ResizeObserver(() => {
     // Observers answer in the order they were made, so a scroll position an
     // earlier one keeps (`useConversationScroll`) is already written.
@@ -257,6 +246,7 @@ export function afterLayout(element: Element, then: () => void) {
     then();
   });
   observer.observe(element);
+  return () => observer.disconnect();
 }
 
 /** Draws what left where it was, cut to what was in view, and fades it out. */
@@ -272,21 +262,11 @@ export function fadeAway(
     view.top + view.height,
     Math.max(...shown.map(({ box }) => box.top + box.height)),
   );
-  const layer = document.createElement('div');
-  layer.setAttribute('data-exit-ghost', '');
-  layer.setAttribute('aria-hidden', 'true');
-  layer.setAttribute('inert', '');
+  const layer = inertCopy(document.createElement('div'));
+  layer.style.overflow = 'hidden';
   // Fixed, so it adds nothing to what the page can scroll.
-  Object.assign(layer.style, {
-    position: 'fixed',
-    top: `${top}px`,
-    left: `${view.left}px`,
-    width: `${view.width}px`,
-    height: `${Math.max(0, bottom - top)}px`,
-    margin: '0',
-    overflow: 'hidden',
-    pointerEvents: 'none',
-  });
+  const { left, width } = view;
+  placeCopy(layer, 'fixed', { top, left, width, height: Math.max(0, bottom - top) });
   for (const { element, box } of shown) {
     const copy = inertCopy(element);
     // Nor is it a row: what looks one up by its key must not find the copy.
@@ -294,30 +274,13 @@ export function fadeAway(
       row.removeAttribute(GLIDE_ROW);
     }
     copy.hidden = false;
-    Object.assign(copy.style, {
-      position: 'absolute',
-      top: `${box.top - top}px`,
-      left: `${box.left - view.left}px`,
-      width: `${box.width}px`,
-      maxWidth: 'none',
-      margin: '0',
-    });
+    const place = { top: box.top - top, left: box.left - left, width: box.width };
+    placeCopy(copy, 'absolute', place);
     layer.append(copy);
   }
   host.append(layer);
-  // Something above it with a transform or containment is what it is placed
-  // against, instead of the window.
-  const at = layer.getBoundingClientRect();
-  layer.style.top = `${top - (at.top - top)}px`;
-  layer.style.left = `${view.left - (at.left - view.left)}px`;
-  const remove = () => layer.remove();
-  layer
-    .animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: UI_DURATION_EXIT_MS,
-      easing: UI_EASE,
-      fill: 'forwards',
-    })
-    .finished.then(remove, remove);
+  correctPlace(layer, { top, left });
+  exitCopy(layer, { opacity: 1 });
 }
 
 /** Fades in what the change put beside `element`, in its place, at each level up to `root`. */
@@ -382,7 +345,7 @@ function stillThere(part: Part, element: Element): HTMLElement | null {
 export function glideAround(element: HTMLElement | null, options: GlideOptions = {}): void {
   if (!element?.isConnected || typeof ResizeObserver === 'undefined') return;
   if (!motionAllowed(element) || document.visibilityState === 'hidden') return;
-  const scroller = scrollerOf(element);
+  const scroller = pageOf(element);
   const root = options.within ?? childHolding(scroller, element);
   if (!(root instanceof HTMLElement) || !root.contains(element)) return;
   // One too large to copy leaves row by row instead: only what is in view is drawn.
@@ -413,14 +376,14 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
     const slides = moved.flatMap(({ target, from }): Slide[] => {
       const own = running.get(target);
       const at = boxOf(target);
-      const to = own ? { ...at, top: at.top - ownShift(target) } : at;
+      const to = own ? { ...at, top: at.top - translationOf(target).y } : at;
       if (!inView(from, view) && !inView(to, view)) return [];
       // From out of view, it comes in from just past the edge.
       const start = Math.max(view.top - to.height, Math.min(from.top, view.top + view.height));
       return Math.abs(start - to.top) >= 1 ? [{ target, to, by: start - to.top }] : [];
     });
     for (const { target, by } of slides) {
-      if (!placedApart(target) && !menuOpen(target)) slideFrom(target, by);
+      if (!placedApart(target) && !menuOpenIn(target)) slideFrom(target, by);
     }
     const known = new Set<Element>(parts.map((part) => part.element));
     for (const { target } of moved) known.add(target);
@@ -440,16 +403,13 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
  */
 export function arriveUnder(element: HTMLElement, before: Element | null): void {
   if (typeof ResizeObserver === 'undefined' || !motionAllowed(element)) return;
-  element.animate([{ opacity: 0 }, { opacity: 1 }], {
-    duration: UI_DURATION_ENTER_MS,
-    easing: UI_EASE,
-  });
+  playFadeIn(element);
   // `glideAround` was called before the change, so its observer has set `before` moving by now.
   afterLayout(element, () => {
     const to = boxOf(element);
-    const by = (before && ownShift(before)) || 2 * UI_SHIFT_SM_PX;
+    const by = (before && translationOf(before).y) || 2 * UI_SHIFT_SM_PX;
     slideFrom(element, by);
-    const page = childHolding(scrollerOf(element), element);
+    const page = childHolding(pageOf(element), element);
     if (page instanceof HTMLElement) clipWhileMoving(page, [{ to, by }]);
   });
 }
@@ -471,12 +431,6 @@ export function glideGround(ground: HTMLElement | null | undefined): void {
       glide(ground, [`scaleY(${height / to})`, 'scaleY(1)']);
     }
   });
-}
-
-/** How far below its place `element`'s own glide draws it, leaving out what holds it. */
-export function ownShift(element: Element): number {
-  const { transform } = getComputedStyle(element);
-  return transform && transform !== 'none' ? new DOMMatrixReadOnly(transform).f : 0;
 }
 
 /** The scroller's child that holds `element`, or the scroller where it is the element's parent. */

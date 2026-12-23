@@ -1,4 +1,7 @@
-import { motionAllowed, UI_DURATION_EXIT_MS, UI_DURATION_FAST_MS, UI_EASE } from '@/lib/motion';
+import { correctPlace } from '@/lib/exitGhost';
+import { playExit } from '@/lib/fade';
+import { translationOf } from '@/lib/geometry';
+import { motionAllowed } from '@/lib/motion';
 
 /**
  * An exit for something in the page that is too large or too alive to copy,
@@ -33,13 +36,6 @@ export interface Drawn {
   scrolled: Scroll[];
 }
 
-/** How far a transform has moved `element`. */
-export function movedBy(style: CSSStyleDeclaration): { x: number; y: number } {
-  if (!style.transform || style.transform === 'none') return { x: 0, y: 0 };
-  const { e, f } = new DOMMatrixReadOnly(style.transform);
-  return { x: e, y: f };
-}
-
 /**
  * How `element` is drawn now, or null where it is not. With `removable`, for
  * an element the change may take out of the page or empty, what is in it and
@@ -49,7 +45,7 @@ export function drawnNow(element: HTMLElement, removable = false): Drawn | null 
   if (!element.getClientRects().length) return null;
   const box = element.getBoundingClientRect();
   const style = getComputedStyle(element);
-  const { x, y } = movedBy(style);
+  const { x, y } = translationOf(element);
   const scrolled: Scroll[] = [];
   if (removable) {
     for (const part of element.querySelectorAll('*')) {
@@ -97,17 +93,6 @@ export interface LeaveOptions {
   onEnd?: () => void;
 }
 
-/** Something above the element may be what it is placed against, instead of the window. */
-function correctPlace({ element, left, top }: Drawn) {
-  const at = element.getBoundingClientRect();
-  const { x, y } = movedBy(getComputedStyle(element));
-  const right = left - (at.left - x);
-  const down = top - (at.top - y);
-  if (Math.abs(right) < 0.5 && Math.abs(down) < 0.5) return;
-  element.style.setProperty('left', `${left + right}px`, 'important');
-  element.style.setProperty('top', `${top + down}px`, 'important');
-}
-
 /**
  * Fades `seen.element` out from how it was drawn. Call it once the page has
  * hidden, emptied or removed it, before anything measures the page: until
@@ -142,24 +127,17 @@ export function leaveItself(seen: Drawn, options: LeaveOptions): Leaving {
   for (const [name, value] of Object.entries(style)) {
     element.style.setProperty(name, value, 'important');
   }
-  correctPlace(seen);
+  correctPlace(element, seen);
   if (added.length) {
     for (const node of added) if (node instanceof HTMLElement) stopEntrances(node);
     for (const [part, top, left] of seen.scrolled) part.scrollTo({ top, left });
   }
 
-  const moves = motionAllowed(element);
-  const to = seen.x + (moves ? (options.shift ?? 0) : 0);
-  const animation = element.animate(
-    [
-      { opacity: seen.opacity, transform: `translate(${seen.x}px, ${seen.y}px)` },
-      { opacity: 0, transform: `translate(${to}px, ${seen.y}px)` },
-    ],
-    {
-      duration: moves ? UI_DURATION_EXIT_MS : UI_DURATION_FAST_MS,
-      easing: UI_EASE,
-      fill: 'forwards',
-    },
+  const to = seen.x + (motionAllowed(element) ? (options.shift ?? 0) : 0);
+  const animation = playExit(
+    element,
+    { opacity: seen.opacity, transform: `translate(${seen.x}px, ${seen.y}px)` },
+    { opacity: 0, transform: `translate(${to}px, ${seen.y}px)` },
   );
   let ended = false;
   const end = () => {

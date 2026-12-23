@@ -1,8 +1,9 @@
 'use client';
 
 import { useLayoutEffect, type RefObject } from 'react';
-import { isInertCopy } from '@/lib/exitGhost';
-import { arriveInPlace, leaveAsCopy, placeIn, type PlaceIn } from '@/lib/inPlace';
+import { inInertCopy, isInertCopy } from '@/lib/exitGhost';
+import { menuOpenIn, placeIn, translationOf, type PlaceIn } from '@/lib/geometry';
+import { arriveInPlace, leaveAsCopy } from '@/lib/inPlace';
 import {
   fadeAllowed,
   motionAllowed,
@@ -78,7 +79,7 @@ interface Reading {
 function placesOf(root: HTMLElement, attribute: string): Places {
   const places: Places = new Map();
   for (const element of root.querySelectorAll<HTMLElement>(`[${attribute}]`)) {
-    if (element.closest('[data-exit-ghost]')) continue;
+    if (inInertCopy(element)) continue;
     const at = placeIn(root, element);
     if (!at) continue;
     const holder = element.parentElement?.closest<HTMLElement>(`[${FLIP_KEY}]`) ?? null;
@@ -104,15 +105,7 @@ function read(root: HTMLElement): Reading | null {
 
 /** How far a row still sliding is drawn from where it is laid out. */
 function drawnShift(element: HTMLElement, sliding: Map<HTMLElement, Animation>): number {
-  if (sliding.get(element)?.playState !== 'running') return 0;
-  const transform = getComputedStyle(element).transform;
-  if (!transform || transform === 'none' || typeof DOMMatrixReadOnly === 'undefined') return 0;
-  return new DOMMatrixReadOnly(transform).f;
-}
-
-/** Whether a menu opened from inside `element` is on screen. */
-function menuOpen(element: HTMLElement): boolean {
-  return element.querySelector('[aria-haspopup][aria-expanded="true"]') !== null;
+  return sliding.get(element)?.playState === 'running' ? translationOf(element).y : 0;
 }
 
 /** Whether anything but the copies of what left came or went. */
@@ -321,7 +314,7 @@ export function useFlipRows(list: RefObject<HTMLElement | null>, enabled = true)
         moves.set(child, (moves.get(child) ?? drawnShift(child, sliding)) - pulled);
       }
       for (const [element, from] of moves) {
-        if (!menuOpen(element)) slide(element, from);
+        if (!menuOpenIn(element)) slide(element, from);
       }
       for (const { element } of arriving(joined, was, now, toggled)) {
         arriveInPlace(element, root, element.getAttribute(FLIP_KEY) ?? '', 0);

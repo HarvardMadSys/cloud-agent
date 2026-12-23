@@ -15,16 +15,9 @@
 
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { AroundChange } from '@/lib/aroundChange';
+import { playFadeIn } from '@/lib/fade';
 import { drawnNow, leaveItself, type Drawn, type Leaving } from '@/lib/leaveItself';
-import {
-  fadeAllowed,
-  motionAllowed,
-  UI_DURATION_ENTER_MS,
-  UI_DURATION_FAST_MS,
-  UI_DURATION_SNAPPY_MS,
-  UI_EASE,
-  UI_SPRING_SMOOTH,
-} from '@/lib/motion';
+import { fadeAllowed, motionAllowed, UI_DURATION_SNAPPY_MS, UI_SPRING_SMOOTH } from '@/lib/motion';
 
 /** Marks the frame while its copies are drawn in its place (`globals.css`). */
 const MORPHING = 'data-morphing';
@@ -105,7 +98,7 @@ class ComposerMorphController {
       if (was && !returned.has(part)) {
         if (moves) this.slide(part, was.text);
       } else if (frame.contains(part)) {
-        this.fadeIn(part, was?.drawn.opacity ?? 0);
+        this.track(playFadeIn(part, { from: was?.drawn.opacity }));
       }
     }
     if (moves && Math.abs(box.top - seen.top) >= 1) this.moveEdge(seen.top, box);
@@ -132,11 +125,6 @@ class ComposerMorphController {
       },
     });
     this.leaving.set(part, leaving);
-  }
-
-  private fadeIn(part: HTMLElement, from: number) {
-    const duration = motionAllowed(part) ? UI_DURATION_ENTER_MS : UI_DURATION_FAST_MS;
-    this.track(part.animate([{ opacity: from }, { opacity: 1 }], { duration, easing: UI_EASE }));
   }
 
   private slide(part: HTMLElement, from: number) {

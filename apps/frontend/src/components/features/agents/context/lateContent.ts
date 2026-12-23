@@ -8,15 +8,8 @@
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 
-import {
-  fadeAllowed,
-  motionAllowed,
-  UI_DURATION_ENTER_MS,
-  UI_DURATION_FAST_MS,
-  UI_EASE,
-  UI_STAGGER_MOST,
-  UI_STAGGER_MS,
-} from '@/lib/motion';
+import { playFadeIn } from '@/lib/fade';
+import { fadeAllowed, staggerOf } from '@/lib/motion';
 
 /** The parts that came in the update now being drawn. */
 let coming: HTMLElement[] = [];
@@ -27,13 +20,7 @@ function fadeTogether() {
   );
   coming = [];
   parts.forEach((part, index) => {
-    const moves = motionAllowed(part);
-    part.animate([{ opacity: 0, offset: 0 }], {
-      duration: moves ? UI_DURATION_ENTER_MS : UI_DURATION_FAST_MS,
-      easing: UI_EASE,
-      delay: moves ? Math.min(index, UI_STAGGER_MOST - 1) * UI_STAGGER_MS : 0,
-      fill: 'backwards',
-    });
+    playFadeIn(part, { toOwn: true, delay: staggerOf(index) });
   });
 }
 
