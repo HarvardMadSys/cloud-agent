@@ -13,7 +13,7 @@ import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { accountTeams } from '../reads/users';
 import { Notice } from '../console';
-import { useAdminRead } from '../measurements/useAdminRead';
+import { useAdminRead } from '../useAdminRead';
 
 function TeamRow({
   accountId,

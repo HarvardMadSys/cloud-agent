@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { useAgainAfterChange, type AdminView } from '../adminKept';
-import { accessDenied } from '../shared';
+import { useAgainAfterChange, type AdminView } from './adminKept';
+import { accessDenied } from './shared';
 
 /** What a read answered, and which view and request it answers. */
 interface Answer<T> {

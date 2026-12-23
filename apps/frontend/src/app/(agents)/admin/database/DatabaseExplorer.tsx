@@ -20,11 +20,11 @@ import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { databaseTables } from '../reads/database';
 import { FINE_PRINT, PAGE_STACK } from '../console';
-import { useAdminRead } from '../measurements/useAdminRead';
 import { Below, Outlined } from '../outlines';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 import { accessDenied, BUTTON } from '../shared';
+import { useAdminRead } from '../useAdminRead';
 import { IconButton } from '@/components/ui/IconButton';
 
 const INPUT = 'ui-input disabled:opacity-50';

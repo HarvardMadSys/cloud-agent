@@ -1,8 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
@@ -25,7 +24,8 @@ import {
   selectionQuery,
   type MeasurementSelection,
 } from './selection';
-import { useAdminRead } from './useAdminRead';
+import { useAdminRead } from '../useAdminRead';
+import { useQueryFilters } from '../useQueryFilters';
 
 /**
  * The list of runs, and the run to read: the one the link names, else the newest. A link that names
@@ -45,44 +45,23 @@ function useRunToRead(
   return { runs, runId: newest, known: runs.answered };
 }
 
-/**
- * The selection is this view's state, written to the address bar with native history, so expanding
- * a sample re-reads only what depends on it. A URL this view did not write is read back into the
- * state.
- */
+const queryFromLink = ({ selection, error }: ReturnType<typeof selectionFromQuery>) =>
+  error ? null : selectionQuery(selection);
+
 export default function AdminMeasurementsPage() {
-  const query = useSearchParams().toString();
-  const [initial] = useState(() => selectionFromQuery(query));
-  const [selection, setSelection] = useState<MeasurementSelection>(initial.selection);
   // A link this page cannot serve is shown as it is until the admin chooses to read something else.
-  const [linkError, setLinkError] = useState<string | null>(initial.error);
+  const [{ selection, error: linkError }, setLink] = useQueryFilters(
+    selectionFromQuery,
+    queryFromLink,
+  );
   const [denied, setDenied] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const onDenied = useCallback(() => setDenied(true), []);
-  /** The query last read or written, so this view's own writes are not read back as links. */
-  const seen = useRef(query);
-
-  useEffect(() => {
-    if (query === seen.current) return;
-    seen.current = query;
-    const next = selectionFromQuery(query);
-    setSelection(next.selection);
-    setLinkError(next.error);
-  }, [query]);
-
-  useEffect(() => {
-    if (linkError) return;
-    const next = selectionQuery(selection);
-    if (next === seen.current) return;
-    seen.current = next;
-    const path = window.location.pathname;
-    window.history.replaceState(null, '', next ? `${path}?${next}` : path);
-  }, [selection, linkError]);
-
-  const update = useCallback((patch: Partial<MeasurementSelection>) => {
-    setLinkError(null);
-    setSelection((current) => ({ ...current, ...patch }));
-  }, []);
+  const update = useCallback(
+    (patch: Partial<MeasurementSelection>) =>
+      setLink((current) => ({ selection: { ...current.selection, ...patch }, error: null })),
+    [setLink],
+  );
 
   const { runs, runId, known } = useRunToRead(selection, refreshKey, onDenied, !linkError);
 

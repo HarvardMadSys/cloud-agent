@@ -24,10 +24,10 @@ import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { signupDomains } from '../../reads/users';
 import { DETAIL_COLUMN, Notice } from '../../console';
-import { useAdminRead } from '../../measurements/useAdminRead';
 import { AdminRequired } from '../../shared';
 import { TypedConfirmation } from '../../TypedConfirmation';
 import { FLAT_CONFIRMATION } from '../detail';
+import { useAdminRead } from '../../useAdminRead';
 
 function DomainList({ onDenied }: { onDenied: () => void }) {
   const t = useT();

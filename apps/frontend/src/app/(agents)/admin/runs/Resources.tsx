@@ -16,9 +16,9 @@ import { useAdminView } from '../adminKept';
 import { attemptResources } from '../reads/activity';
 import { turnSummaryRows } from './presentTurnResources';
 import { EMPTY_VALUE, FINE_PRINT } from '../console';
-import { useAdminRead } from '../measurements/useAdminRead';
 import { CAVEAT, SECTION_TEXT } from './detail';
 import { countOf } from '../shared';
+import { useAdminRead } from '../useAdminRead';
 
 const UNAVAILABLE = 'Unavailable';
 

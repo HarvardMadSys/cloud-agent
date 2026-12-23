@@ -1,8 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, Suspense, useCallback, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission } from '@/components/providers/AuthProvider';
@@ -21,12 +20,7 @@ import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui
 import { TableScroll } from '@/components/ui/TableScroll';
 import { CursorList } from '../CursorList';
 import { ActivityFilters } from './ActivityFilters';
-import {
-  queryFromSelection,
-  refreshedWindow,
-  selectionFromQuery,
-  type ActivitySelection,
-} from './filters';
+import { queryFromSelection, refreshedWindow, selectionFromQuery } from './filters';
 
 import { useAccounts } from '../accountNames';
 import { useAdminView } from '../adminKept';
@@ -40,6 +34,7 @@ import { UserCell } from '../runs/UserCell';
 import { SandboxResults } from '../sandboxes/SandboxResults';
 import { AdminRequired, ago, timeTitle, repoName } from '../shared';
 import { useCursorPages } from '../useCursorPages';
+import { useQueryFilters } from '../useQueryFilters';
 
 /**
  * The levels Activity lists, one selection at a time.
@@ -76,41 +71,6 @@ export default function AdminConversationsPage() {
   );
 }
 
-type SelectionChange = (current: ActivitySelection) => ActivitySelection;
-
-/**
- * The selection, read from the address bar and written back to it in place,
- * as People's filters are, so Back from a session or a turn, a reload or a
- * link opens the same rows. A query this page did not write (Back and Forward,
- * a link from Usage) replaces the selection; the one it wrote is on screen.
- */
-function useActivitySelection(): [ActivitySelection, (change: SelectionChange) => void] {
-  const query = useSearchParams().toString();
-  const [selection, setSelection] = useState(() => selectionFromQuery(query));
-  const written = useRef(query);
-  const latest = useRef(selection);
-  useEffect(() => {
-    latest.current = selection;
-  }, [selection]);
-  useEffect(() => {
-    if (query === written.current) return;
-    written.current = query;
-    setSelection(selectionFromQuery(query));
-  }, [query]);
-  const select = useCallback((change: SelectionChange) => {
-    const next = change(latest.current);
-    latest.current = next;
-    // A broken link stays on screen, and in the address bar, until the address changes.
-    if (!next.error) {
-      const nextQuery = queryFromSelection(next);
-      written.current = nextQuery;
-      window.history.replaceState(null, '', nextQuery ? `?${nextQuery}` : window.location.pathname);
-    }
-    setSelection(next);
-  }, []);
-  return [selection, select];
-}
-
 function ConversationsSkeleton() {
   return (
     <AdminPage>
@@ -125,7 +85,7 @@ function ConversationsList() {
   // for as long as the admin stays on this selection. Sessions and turns are
   // two readings of one selection: switching level keeps every filter, the
   // window included.
-  const [view, select] = useActivitySelection();
+  const [view, select] = useQueryFilters(selectionFromQuery, queryFromSelection);
   const { level, days, filters } = view;
   const [reading, setReading] = useState(!view.error);
   const [refreshKey, setRefreshKey] = useState(0);

@@ -27,11 +27,11 @@ import { TurnFacts } from '../TurnFacts';
 import { TurnFailure } from '../TurnFailure';
 import { duration, sampleResult } from '../../measurements/present';
 import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
-import { useAdminRead } from '../../measurements/useAdminRead';
 import { AdminRequired, dateTime } from '../../shared';
 import { DETAIL_COLUMN, DETAIL_LINK, WARNING_TEXT, DetailLines } from '../../console';
 import { RunStatus } from '../RunStatus';
 import { UsageSnapshot } from '../UsageSnapshot';
+import { useAdminRead } from '../../useAdminRead';
 
 /** How an earlier run of the turn ended, in the words an admin reads it in. */
 function earlierRun(attempt: AdminAttempt): string {

@@ -17,7 +17,7 @@ import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { accountCredentials } from '../reads/users';
 import { EMPTY_VALUE } from '../console';
-import { useAdminRead } from '../measurements/useAdminRead';
+import { useAdminRead } from '../useAdminRead';
 import { Section } from '@/components/ui/Section';
 
 /** The kinds in the order the page lists them, each under its own heading. */

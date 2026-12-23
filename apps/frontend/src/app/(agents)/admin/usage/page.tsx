@@ -1,8 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
@@ -14,7 +13,6 @@ import { useAdminView, type AdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
 import { usage } from '../reads/usage';
 import { FILTER_ROW, FINE_PRINT, Notice } from '../console';
-import { useAdminRead } from '../measurements/useAdminRead';
 import { AdminRequired, TOOLBAR_SELECT } from '../shared';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { RefreshButton } from '@/components/ui/RefreshButton';
@@ -27,13 +25,15 @@ import {
   PRESETS,
   presetKey,
   selectionFromQuery,
-  urlFor,
   windowFor,
+  usageQuery,
 } from './present';
 import { ArrowIcon, Ranking, type RankedDimension } from './Ranking';
 import { rankedCosts } from './rows';
 import { UsageSkeleton } from './UsageSkeleton';
 import { IconButton } from '@/components/ui/IconButton';
+import { useAdminRead } from '../useAdminRead';
+import { useQueryFilters } from '../useQueryFilters';
 
 const BASIS =
   'Turns created in this window, with the tokens their agents reported. Days are UTC. A running turn may not be fully counted yet.';
@@ -43,26 +43,6 @@ type IdentityKey = (typeof IDENTITY_KEYS)[number];
 const RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,26rem),1fr))]';
 // The cost column takes another 4rem.
 const WIDE_RANKINGS = 'grid-cols-[repeat(auto-fit,minmax(min(100%,30rem),1fr))]';
-
-export default function AdminUsagePage() {
-  const query = useSearchParams().toString();
-  // The router hands the panel's own address-bar write back here as a new query; only a query the
-  // panel did not write starts a new panel.
-  const written = useRef<string | null>(null);
-  const seen = useRef(query);
-  const [panel, setPanel] = useState({ query, version: 0 });
-  useEffect(() => {
-    if (query === seen.current) return;
-    seen.current = query;
-    if (query !== written.current) {
-      setPanel((current) => ({ query, version: current.version + 1 }));
-    }
-  }, [query]);
-  const onWrite = useCallback((next: string) => {
-    written.current = next;
-  }, []);
-  return <UsageView key={panel.version} initialQuery={panel.query} onWrite={onWrite} />;
-}
 
 interface UsageSelection {
   /** The length of a window that ends now; null for one with its own ends. */
@@ -125,48 +105,53 @@ function useUsage({ days, filters, refreshKey, enabled }: UsageSelection, onDeni
   };
 }
 
-function UsageView({
-  initialQuery,
-  onWrite,
-}: {
-  initialQuery: string;
-  onWrite: (query: string) => void;
-}) {
-  const linked = selectionFromQuery(initialQuery);
-  // Absolute, resolved once, so a reload of the same URL selects the same turns.
-  const [filters, setFilters] = useState<AdminUsageFilters>(() => linked.filters ?? windowFor(7));
-  const [windowKey, setWindowKey] = useState(() =>
-    linked.filters ? presetKey(linked.filters) : '7',
+interface UsageView {
+  /** Absolute, resolved once, so a reload of the same address selects the same turns. */
+  filters: AdminUsageFilters;
+  windowKey: string;
+  /** A linked window stays exactly as linked. One chosen here re-anchors at now on Refresh. */
+  linked: boolean;
+  /** Why the link in the address bar cannot be read. */
+  error: string | null;
+}
+
+function viewFromQuery(query: string): UsageView {
+  const { filters, linked, error } = selectionFromQuery(query);
+  if (!filters) return { filters: windowFor(7), windowKey: '7', linked, error };
+  return { filters, windowKey: presetKey(filters), linked, error };
+}
+
+const queryFromView = ({ filters, error }: UsageView) => (error ? null : usageQuery(filters));
+
+export default function AdminUsagePage() {
+  const [{ filters, windowKey, linked, error: linkError }, setView] = useQueryFilters(
+    viewFromQuery,
+    queryFromView,
   );
-  // A linked window stays exactly as linked. One chosen here re-anchors at now on Refresh.
-  const [linkedWindow, setLinkedWindow] = useState(linked.linked);
-  const [linkError, setLinkError] = useState<string | null>(linked.error);
+  const setFilters = useCallback(
+    (change: (filters: AdminUsageFilters) => AdminUsageFilters) =>
+      setView((view) => ({ ...view, filters: change(view.filters) })),
+    [setView],
+  );
   const [refreshKey, setRefreshKey] = useState(0);
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
 
-  const days = linkedWindow ? null : (PRESETS.find(({ key }) => key === windowKey)?.days ?? null);
+  const days = linked ? null : (PRESETS.find(({ key }) => key === windowKey)?.days ?? null);
   const { current, previous, shownFilters, error, loading } = useUsage(
     { days, filters, refreshKey, enabled: !linkError },
     onDenied,
   );
 
-  useEffect(() => {
-    // A link this page cannot serve stays in the address bar: replacing it would hide the link
-    // being reported.
-    if (linkError) return;
-    const next = urlFor(window.location.pathname, filters);
-    onWrite(next.slice(next.indexOf('?') + 1));
-    window.history.replaceState(null, '', next);
-  }, [filters, linkError, onWrite]);
-
   function chooseWindow(key: string) {
     const length = PRESETS.find((preset) => preset.key === key)?.days;
     if (!length) return;
-    setWindowKey(key);
-    setLinkedWindow(false);
-    setLinkError(null);
-    setFilters((selected) => ({ ...identities(selected), ...windowFor(length) }));
+    setView((view) => ({
+      filters: { ...identities(view.filters), ...windowFor(length) },
+      windowKey: key,
+      linked: false,
+      error: null,
+    }));
   }
 
   function refresh() {
@@ -174,9 +159,11 @@ function UsageView({
     setRefreshKey((value) => value + 1);
   }
 
-  const narrow = useCallback((dimension: RankedDimension, key: string) => {
-    setFilters((selected) => ({ ...selected, [dimension]: key }));
-  }, []);
+  const narrow = useCallback(
+    (dimension: RankedDimension, key: string) =>
+      setFilters((selected) => ({ ...selected, [dimension]: key })),
+    [setFilters],
+  );
 
   function widen(key: IdentityKey) {
     setFilters((selected) => {

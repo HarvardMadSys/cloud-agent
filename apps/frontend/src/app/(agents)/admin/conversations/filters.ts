@@ -137,8 +137,17 @@ export function selectionFromQuery(query: string, now: Date = new Date()): Activ
   };
 }
 
-/** The query for a selection, leaving out the default level and window. */
-export function queryFromSelection({ level, days, filters }: ActivitySelection): string {
+/**
+ * The query for a selection, leaving out the default level and window; null for a link that cannot
+ * be read, which stays in the address.
+ */
+export function queryFromSelection({
+  level,
+  days,
+  filters,
+  error,
+}: ActivitySelection): string | null {
+  if (error) return null;
   const params = new URLSearchParams();
   if (level !== 'sessions') params.set('level', level);
   const chosen = KEYS.filter((key) => filters[key]);

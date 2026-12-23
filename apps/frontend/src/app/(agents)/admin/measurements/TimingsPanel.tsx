@@ -20,7 +20,7 @@ import {
   type FormattedDuration,
 } from './present';
 import { runLabel } from './runLabel';
-import { useAdminRead } from './useAdminRead';
+import { useAdminRead } from '../useAdminRead';
 
 /** As tall as the menu of runs, whether or not there is one. */
 const RUN_ROW = `${FILTER_ROW} min-h-8 [@media(pointer:coarse)]:min-h-11`;

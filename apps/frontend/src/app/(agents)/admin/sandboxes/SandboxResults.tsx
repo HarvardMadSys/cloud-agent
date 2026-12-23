@@ -1,6 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
@@ -10,7 +19,6 @@ import { sandboxInventory } from '../reads/sandboxes';
 import { FINE_PRINT, PAGE_STACK } from '../console';
 import { Outlined } from '../outlines';
 import { Time, TOOLBAR_SELECT, countOf } from '../shared';
-import type { FilterChange } from '../users/filters';
 import { DEFAULT_SANDBOX_FILTERS, STATE_OPTIONS, type SandboxFilters } from './filters';
 import type { SandboxInventorySnapshot } from './inventorySync';
 import type { SandboxObservation } from './present';
@@ -25,7 +33,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { useServerNames } from '../serverNames';
 
-type FilterSetter = (change: FilterChange<SandboxFilters>) => void;
+type FilterSetter = Dispatch<SetStateAction<SandboxFilters>>;
 
 /** The filters the page keeps, or the list's own where the page keeps none. */
 function useFilters(

@@ -4,8 +4,8 @@ import { expect, it, vi } from 'vitest';
 
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
-import type { AdminView } from '../adminKept';
-import { changeUnderWay } from '../changeUnderWay';
+import type { AdminView } from './adminKept';
+import { changeUnderWay } from './changeUnderWay';
 import { useAdminRead } from './useAdminRead';
 
 const onDenied = () => {};
