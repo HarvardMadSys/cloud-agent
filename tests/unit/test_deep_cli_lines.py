@@ -7,6 +7,7 @@ import time
 from typing import Any
 
 import pytest
+from tests.support.native_answers import answer_question
 from tests.unit.test_acp_session import (
     _MODEL,
     _AcpProcess,
@@ -279,7 +280,7 @@ def test_a_question_whose_input_nests_past_the_recursion_limit_is_asked_and_answ
     turn.events_for_line(json.dumps(request))
     (pending,) = turn.pending_questions()
     question_id = pending["questions"][0]["id"]
-    assert turn.answer_question(pending["request_id"], {question_id: ["B"]}).accepted
+    assert answer_question(turn, pending["request_id"], {question_id: ["B"]}).accepted
 
     reply = json.loads(process.sent[-1])
     assert reply["response"]["request_id"] == "deep-question-1"
@@ -297,7 +298,7 @@ def test_a_plan_whose_input_nests_past_the_recursion_limit_is_approved(tmp_path)
     process, _session, turn, _request = _plan_turn(tmp_path, original)
 
     (pending,) = turn.pending_questions()
-    assert turn.answer_question(pending["request_id"], {"0": ["Approve plan"]}).accepted
+    assert answer_question(turn, pending["request_id"], {"0": ["Approve plan"]}).accepted
 
     reply = json.loads(process.sent[-1])
     assert reply["response"]["request_id"] == "plan-native-1"

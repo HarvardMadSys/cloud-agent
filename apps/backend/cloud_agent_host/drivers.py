@@ -410,15 +410,6 @@ class HarnessTurn(Generic[_RuntimeT]):
         with self._questions_lock:
             return [copy.deepcopy(question.snapshot) for question in self._questions.values()]
 
-    def answer_question(
-        self, request_id: str, answers: dict[str, list[str]], *, reject: bool = False
-    ) -> InputOutcome:
-        """Reply once to an exact active request without holding state over pipe I/O."""
-        claim = self.claim_question_answer(request_id, answers, reject=reject)
-        if isinstance(claim, InputOutcome):
-            return claim
-        return self.deliver_question_answer(claim)
-
     def claim_question_answer(
         self, request_id: str, answers: dict[str, list[str]], *, reject: bool = False
     ) -> _QuestionAnswerClaim | InputOutcome:
