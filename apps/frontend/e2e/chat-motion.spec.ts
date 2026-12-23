@@ -106,7 +106,13 @@ async function follow(page: Page, text: string) {
 /** The positions noted, and how many are strictly between the first and the last. */
 async function path(page: Page) {
   await settled(page.locator('body'));
-  const tops = await page.evaluate(() => (window as unknown as Noted).followed);
+  // A busy machine may not have noted yet where the element came to rest.
+  const tops = await page.evaluate(async () => {
+    const noted = (window as unknown as Noted).followed;
+    const atRest = noted.length + 2;
+    while (noted.length < atRest) await new Promise((next) => requestAnimationFrame(next));
+    return noted;
+  });
   const [first, last] = [tops[0], tops[tops.length - 1]];
   const [low, high] = [Math.min(first, last), Math.max(first, last)];
   return { first, last, between: tops.filter((top) => top > low + 1 && top < high - 1).length };
