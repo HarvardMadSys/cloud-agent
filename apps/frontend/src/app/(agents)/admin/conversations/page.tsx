@@ -154,7 +154,7 @@ function ConversationsList() {
     <div lang="en" className="min-w-0 flex-1">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <PageHeader
-          size="admin"
+          oneLine
           title="Activity"
           description="Explore sandboxes, sessions, and turns across users."
         />

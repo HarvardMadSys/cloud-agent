@@ -173,7 +173,7 @@ function UsageView({
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <PageHeader
-          size="admin"
+          oneLine
           title="Usage"
           description="Review the token usage agents reported across users, sessions, and agent turns."
           details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."

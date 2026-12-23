@@ -131,7 +131,7 @@ function AdminOutline({ path }: { path: string }) {
       <div className="min-w-0 flex-1">
         <section className={ADMIN_PAGE}>
           <PageHeader
-            size="admin"
+            oneLine
             title={translated ? t('adminAccounts.section') : (section?.label ?? '')}
             description=""
           />

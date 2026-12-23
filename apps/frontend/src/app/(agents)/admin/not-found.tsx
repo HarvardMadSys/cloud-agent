@@ -11,7 +11,7 @@ export default function AdminNotFound() {
   return (
     <div className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <PageHeader size="admin" title={t('notFound.title')} description={t('notFound.body')} />
+        <PageHeader oneLine title={t('notFound.title')} description={t('notFound.body')} />
         <AdminNavigation current="notFound" />
       </section>
     </div>

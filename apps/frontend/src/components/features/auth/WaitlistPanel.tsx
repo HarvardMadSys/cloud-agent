@@ -82,11 +82,7 @@ export function WaitlistPanel() {
         <p className="break-all text-sm text-secondary">
           {state.user?.email || state.user?.identity?.label}
         </p>
-        <PageHeader
-          size="waitlist"
-          title={t('waitlist.title', named)}
-          description={t('waitlist.description')}
-        />
+        <PageHeader title={t('waitlist.title', named)} description={t('waitlist.description')} />
       </div>
       {error && <AccountNotice error>{error}</AccountNotice>}
       {entry ? (

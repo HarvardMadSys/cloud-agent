@@ -467,7 +467,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     <div ref={content} lang="en" className="min-w-0 flex-1 overflow-x-clip">
       <section className={ADMIN_PAGE}>
         <PageHeader
-          size="admin"
+          oneLine
           title="Settings"
           description="Configure the workspace, its integrations, and the servers its agents run on."
           details="Each setting change is reviewed before it is saved, and applies to the whole deployment. Accounts, SSH keys, Server setup, provided models, and the GitHub App are saved when you add or change them."

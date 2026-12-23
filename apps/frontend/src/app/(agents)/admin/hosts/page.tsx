@@ -707,7 +707,7 @@ function HostsView() {
           header={(actions) => (
             <>
               <PageHeader
-                size="admin"
+                oneLine
                 title="Servers"
                 description="Manage compute resources, server capacity, and sandbox placement."
                 actions={actions}

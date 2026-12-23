@@ -27,9 +27,9 @@ function overflowing() {
   vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600);
 }
 
-describe("an admin page's header", () => {
+describe('a header with a one-line description', () => {
   it('says what the page is for on one line, with no (i) when the line holds all of it', () => {
-    render(<PageHeader size="admin" title="Servers" description="Manage compute resources." />);
+    render(<PageHeader oneLine title="Servers" description="Manage compute resources." />);
     expect(screen.getByText('Manage compute resources.')).toHaveClass('truncate');
     expect(screen.queryByRole('button', { name: 'About Servers' })).not.toBeInTheDocument();
   });
@@ -37,7 +37,7 @@ describe("an admin page's header", () => {
   it('opens what a page says beyond its one line from an (i)', () => {
     render(
       <PageHeader
-        size="admin"
+        oneLine
         title="Usage"
         description="Review the token usage agents reported."
         details="Providers may bill more."
@@ -52,11 +52,7 @@ describe("an admin page's header", () => {
   it('opens a description cut at the end of its line in full', () => {
     overflowing();
     render(
-      <PageHeader
-        size="admin"
-        title="Overview"
-        description="Applications waiting and failed turns."
-      />,
+      <PageHeader oneLine title="Overview" description="Applications waiting and failed turns." />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'About Overview' }));
     expect(screen.getByRole('dialog', { name: 'About Overview' })).toHaveTextContent(
@@ -70,7 +66,7 @@ describe("an admin page's header", () => {
       <LocaleProvider>
         <div lang="en">
           <PageHeader
-            size="admin"
+            oneLine
             title="Usage"
             description="Review the token usage agents reported."
             details="Providers may bill more."
@@ -92,7 +88,7 @@ describe('a page header', () => {
   it('names the page in its h1, with the mark beside it and the lines under it in order', () => {
     render(
       <PageHeader
-        size="admin"
+        oneLine
         back={<BackLink href="/admin/users">Back to Users</BackLink>}
         title="Grace Hopper"
         mark="Admin"
@@ -112,17 +108,10 @@ describe('a page header', () => {
     );
   });
 
-  it('shows a settings description in full, however long', () => {
+  it('shows its description in full, however long, unless asked for one line', () => {
     overflowing();
     render(<PageHeader title="Usage" description="What your tasks used." />);
     expect(screen.getByText('What your tasks used.')).not.toHaveClass('truncate');
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-  });
-
-  it("shows an admin detail page's description in full, however long", () => {
-    overflowing();
-    render(<PageHeader size="detail" title="Turn" description="Inspect one turn." />);
-    expect(screen.getByText('Inspect one turn.')).not.toHaveClass('truncate');
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 

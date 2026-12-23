@@ -6,44 +6,17 @@ import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { useCut } from '@/lib/useCut';
 import { InfoPopover } from './InfoPopover';
 
-interface Size {
-  title: string;
-  description: string;
-  /** Set where the description keeps to one line: the height of that line. */
-  line?: string;
-}
-
-const LARGE: Size = {
-  title: 'text-[1.75rem] leading-tight tracking-[-0.024em]',
-  description: 'mt-2 max-w-xl text-[15px] leading-[1.375rem]',
-};
-const SMALL: Size = {
-  title: 'text-[1.375rem] leading-7 tracking-[-0.02em]',
-  description: 'mt-1 text-[13px] leading-5',
-  line: 'h-5',
-};
-
-/** The size of each area's headers. This is the only place that says it. */
-const SIZES = {
-  settings: LARGE,
-  admin: SMALL,
-  /** An admin detail page: its description wraps. */
-  detail: { title: SMALL.title, description: 'mt-1 max-w-3xl text-sm leading-5' },
-  account: { title: 'text-2xl', description: 'mt-4 text-sm' },
-  waitlist: { title: 'text-2xl', description: 'mt-2 text-sm leading-6' },
-  invitation: { title: 'text-2xl tracking-tight', description: 'mt-2 text-sm leading-6' },
-  setup: { title: 'text-lg', description: 'mt-3 text-sm' },
-} satisfies Record<string, Size>;
+const DESCRIPTION = 'mt-2 text-[15px] leading-[1.375rem] text-secondary';
 
 /**
  * The top of a page: the way back, then the `h1` with what the page is for, and the page's actions
  * at the far end, or under them where there is no room.
  *
- * An `admin` header keeps one height whatever its page says: a description longer than its line is
- * cut, and an (i) beside it opens all of it, with `details`.
+ * With `oneLine`, as on Admin's index pages, the header keeps one height whatever its page says: a
+ * description longer than its line is cut, and an (i) beside it opens all of it, with `details`.
  */
 export function PageHeader({
-  size = 'settings',
+  oneLine = false,
   title,
   titleId,
   titleRef,
@@ -54,16 +27,17 @@ export function PageHeader({
   actions,
   children,
 }: {
-  size?: keyof typeof SIZES;
+  /** Keep the description to one line. */
+  oneLine?: boolean;
   title: string;
   titleId?: string;
   /** For a page that gives its heading focus, as once a failed read is retried. */
   titleRef?: Ref<HTMLHeadingElement>;
   /** A word beside the title that says what the thing is, such as Admin. */
   mark?: ReactNode;
-  /** Admin keeps its line while the text is empty. */
+  /** With `oneLine`, its line is kept while the text is empty. */
   description?: string;
-  /** What an admin page says beyond its description, behind the (i). */
+  /** What a page says beyond its one line, behind the (i). */
   details?: ReactNode;
   /** A `BackLink`. */
   back?: ReactNode;
@@ -71,7 +45,6 @@ export function PageHeader({
   /** Lines between the title and the description, such as a state and an ID. */
   children?: ReactNode;
 }) {
-  const look: Size = SIZES[size];
   return (
     <header className="flex min-w-0 flex-col gap-2">
       {back}
@@ -81,7 +54,7 @@ export function PageHeader({
             ref={titleRef}
             id={titleId}
             tabIndex={titleRef ? -1 : undefined}
-            className={`break-words font-semibold text-foreground focus:outline-none ${look.title}`}
+            className="break-words text-[1.75rem] font-semibold leading-tight tracking-[-0.024em] text-foreground focus:outline-none"
           >
             {title}
             {mark ? (
@@ -94,10 +67,10 @@ export function PageHeader({
             ) : null}
           </h1>
           {children}
-          {description === undefined ? null : look.line ? (
-            <OneLine title={title} text={description} details={details} look={look} />
+          {description === undefined ? null : oneLine ? (
+            <OneLine title={title} text={description} details={details} />
           ) : (
-            <p className={`text-pretty text-secondary ${look.description}`}>{description}</p>
+            <p className={`max-w-xl text-pretty ${DESCRIPTION}`}>{description}</p>
           )}
         </div>
         {actions ? (
@@ -108,23 +81,11 @@ export function PageHeader({
   );
 }
 
-function OneLine({
-  title,
-  text,
-  details,
-  look,
-}: {
-  title: string;
-  text: string;
-  details?: ReactNode;
-  look: Size;
-}) {
+function OneLine({ title, text, details }: { title: string; text: string; details?: ReactNode }) {
   const { line, cut, lang } = useCut(text);
   return (
     // On a touch screen the (i)'s larger target overhangs the line.
-    <div
-      className={`flex max-w-3xl items-center gap-1 text-secondary ${look.description} ${look.line}`}
-    >
+    <div className={`flex h-[1.375rem] max-w-3xl items-center gap-1 ${DESCRIPTION}`}>
       <span ref={line} className="min-w-0 truncate">
         {text}
       </span>

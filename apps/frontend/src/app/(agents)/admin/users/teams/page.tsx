@@ -155,7 +155,7 @@ function AdminTeams() {
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <PageHeader
-          size="admin"
+          oneLine
           title="Users"
           description="Every team on the platform, who is in it, and what changed."
           details="Owners and admins manage their teams from Settings."

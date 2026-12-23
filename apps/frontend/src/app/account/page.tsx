@@ -16,11 +16,7 @@ export default function AccountPage() {
   return (
     <LocalAccountGate>
       <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-8">
-        <PageHeader
-          size="account"
-          title={t('security.title')}
-          description={t('security.description')}
-        />
+        <PageHeader title={t('security.title')} description={t('security.description')} />
         {state.loading ? (
           <p role="status">{t('common.loading')}</p>
         ) : state.user ? (

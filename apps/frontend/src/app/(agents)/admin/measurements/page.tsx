@@ -105,7 +105,7 @@ export default function AdminMeasurementsPage() {
         <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
           <div className="min-w-0 flex-1 basis-80">
             <PageHeader
-              size="admin"
+              oneLine
               title="Measurements"
               description="Explore operation timings and investigate slow sandbox interactions."
             />

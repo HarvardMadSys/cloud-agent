@@ -321,7 +321,7 @@ export default function GitHubAppSetupPage() {
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <PageHeader
-          size="admin"
+          oneLine
           title="GitHub App"
           description="Let users connect GitHub and agents work on their repositories."
           back={<BackLink href={INTEGRATIONS_SETTINGS}>Back to Integrations settings</BackLink>}

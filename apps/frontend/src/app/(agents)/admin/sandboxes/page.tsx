@@ -41,7 +41,7 @@ function SandboxesView() {
           onFiltersChange={setFilters}
           head={(actions) => (
             <PageHeader
-              size="admin"
+              oneLine
               title="Sandboxes"
               description="Inspect retained environments, workload, and resource usage across servers."
               actions={actions}

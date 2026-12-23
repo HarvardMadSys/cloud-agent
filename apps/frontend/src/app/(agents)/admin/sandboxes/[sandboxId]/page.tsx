@@ -88,7 +88,6 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <PageHeader
-          size="detail"
           back={<BackLink href="/admin/sandboxes">All sandboxes</BackLink>}
           title={sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
           actions={

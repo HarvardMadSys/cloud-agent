@@ -186,7 +186,7 @@ function PeopleView() {
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <PageHeader
-          size="admin"
+          oneLine
           title={t('adminAccounts.section')}
           description={t('adminAccounts.description')}
           actions={<AccountTools />}

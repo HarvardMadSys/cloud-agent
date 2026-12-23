@@ -31,7 +31,7 @@ function DatabaseView({ onDenied }: { onDenied: () => void }) {
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <PageHeader
-          size="admin"
+          oneLine
           title="Database"
           description="Inspect stored records and manage database administration tools."
           actions={

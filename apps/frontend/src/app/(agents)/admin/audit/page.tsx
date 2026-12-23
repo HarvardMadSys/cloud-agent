@@ -97,7 +97,7 @@ export default function AdminAuditLogPage() {
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
         <PageHeader
-          size="admin"
+          oneLine
           title="Audit log"
           description="Who did what, to whom, and what came of it."
           actions={<AuditExport key={queryKey} query={query} definitions={definitions} />}

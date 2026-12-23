@@ -263,7 +263,6 @@ export default function AccountMailPage() {
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <PageHeader
-          size="detail"
           back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
           title={t('adminAccounts.tool.mail')}
           description={t('adminAccounts.mail.description')}

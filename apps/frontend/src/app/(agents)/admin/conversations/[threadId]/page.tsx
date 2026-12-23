@@ -171,7 +171,6 @@ function SessionHead({
 }) {
   return (
     <PageHeader
-      size="detail"
       back={back}
       title={conversation ? sessionHeading(conversation) : 'Session details'}
       description="Inspect session activity, agent turns, and resource usage."
