@@ -47,6 +47,24 @@ class Pass:
             )
 
 
+async def run_now_and_every(
+    interval_seconds: float,
+    operation: Callable[[], Awaitable[object]],
+    on_failure: Callable[[Exception], None],
+) -> None:
+    """Run ``operation`` now and then every ``interval_seconds`` until cancelled.
+
+    A failure goes to ``on_failure``, called inside the ``except`` so that it may
+    log with ``exc_info``, and the next run still comes.
+    """
+    while True:
+        try:
+            await operation()
+        except Exception as exc:
+            on_failure(exc)
+        await asyncio.sleep(interval_seconds)
+
+
 async def run_every(interval_seconds: float, *passes: Pass) -> None:
     """Wait ``interval_seconds``, run each pass in turn, and repeat until cancelled."""
     while True:

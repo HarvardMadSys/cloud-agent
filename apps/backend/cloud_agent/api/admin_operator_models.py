@@ -621,11 +621,15 @@ async def usage(
     await _live(store, connection_id)
     today = datetime.now(UTC).date()
     last = end or today
-    first = start or last - timedelta(days=6)
+    refused = typed_error(
+        422, "invalid_usage_range", f"Choose a range of at most {_MAX_USAGE_DAYS} days."
+    )
+    try:
+        first = start or last - timedelta(days=6)
+    except OverflowError:  # No default week before the year 1.
+        raise refused from None
     if first > last or (last - first).days >= _MAX_USAGE_DAYS:
-        raise typed_error(
-            422, "invalid_usage_range", f"Choose a range of at most {_MAX_USAGE_DAYS} days."
-        )
+        raise refused
     rows = await store.operator_models.operator_usage(
         connection_id=connection_id, start=first, end=last, limit=_MAX_USAGE_ROWS + 1
     )

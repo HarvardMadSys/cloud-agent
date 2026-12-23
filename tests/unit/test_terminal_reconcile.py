@@ -4,16 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import io
+import logging
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
 from tests.support.storage import OneFake
 
-from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+from cloud_agent.sandbox_manager.sandbox_manager_client import (
+    SandboxManagerClient,
+    SandboxManagerError,
+)
+from cloud_agent.workers import terminal_replay
 from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.terminal_replay import ReplayCursor, _reconcile_settled_terminals
+from cloud_agent_shared.logging_utils import TextLogFormatter
 
 pytestmark = pytest.mark.asyncio
 
@@ -65,6 +73,43 @@ async def test_a_settled_terminal_resume_retries_until_the_sandbox_manager_confi
         "athr_test",
         job_id="ajob_test",
     )
+
+
+async def test_a_pass_over_an_unreachable_host_logs_one_line_for_each_chat(
+    monkeypatch, store: SimpleNamespace
+) -> None:
+    """Every pass meets the same host again, so a traceback each time would fill the log."""
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("All connection attempts failed", request=request)
+
+    (row,) = store.terminal_resume_page.return_value
+    row["thread_sandbox"].update(
+        sandbox_id="asbx_test",
+        generation=1,
+        runtime_id="codex",
+        resident_slot_capacity=8,
+        memory_limit="6g",
+        cpu_limit="3",
+        disk_limit_mib=16384,
+        stop_timeout_seconds=20,
+        group_members=[{"thread_id": "athr_test", "resident_slot_id": 0}],
+    )
+    written = io.StringIO()
+    handler = logging.StreamHandler(written)
+    handler.setFormatter(TextLogFormatter())
+    monkeypatch.setattr(terminal_replay.logger, "handlers", [handler])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(refuse)) as client:
+        monkeypatch.setattr(
+            "cloud_agent.sandbox_manager.sandbox_manager_routing.sandbox_manager_for_host",
+            Mock(return_value=SandboxManagerClient("http://host-a:8092", "token", client=client)),
+        )
+        await _reconcile_settled_terminals(store, cursor=ReplayCursor())
+
+    (line,) = written.getvalue().splitlines()
+    assert "job_id=ajob_test" in line
+    assert line.endswith('exc="host-a:8092 ConnectError: All connection attempts failed"')
+    store.mark_terminal_resume_complete.assert_not_awaited()
 
 
 async def test_a_missing_owner_sandbox_manager_keeps_the_marker_for_retry(

@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.ports.operation_measurements import OperationMeasurements
+from cloud_agent_shared.event_payloads import flattened_event_payload
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -281,7 +282,8 @@ class PostgresOperationMeasurementRepository(OperationMeasurements):
             )
         if row is None:
             return None
-        return {**dict(row), "record": json.loads(row["record"])}
+        # One stored before ``MAX_RECORD_DEPTH`` may nest deeper than a response can.
+        return {**dict(row), "record": flattened_event_payload(json.loads(row["record"]))}
 
     @override
     async def summarize_operation_measurements(

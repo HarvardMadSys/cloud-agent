@@ -107,11 +107,10 @@ async def user_access_token(
 async def _renew(
     user_id: str, *, store: SourceControlRepository, app_credentials: Any
 ) -> LiveUserToken | None:
-    request_timeout_s = float(app_credentials.request_timeout_s)
     outcome = await when_unlocked(
         lambda: store.try_serialize_github_account(user_id=user_id),
         lambda session: _refresh(user_id, session, app_credentials=app_credentials),
-        request_timeout_s=request_timeout_s,
+        wait_s=refresh_lease_seconds(app_credentials.request_timeout_s),
         busy=UserTokenUnavailable("the user's GitHub token is being renewed elsewhere"),
     )
     if outcome is not Lost.LOST:

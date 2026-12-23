@@ -95,3 +95,5 @@ class RepoBranchesResponse(BaseModel):
 
     default: str | None = None
     branches: list[str] = Field(default_factory=list)
+    #: The repository may have branches that ``branches`` leaves out.
+    truncated: bool = False

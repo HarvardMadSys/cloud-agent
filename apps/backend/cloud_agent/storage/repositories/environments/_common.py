@@ -14,6 +14,7 @@ from cloud_agent.environments.environments import (
 from cloud_agent.storage._sql import environment_catalogue
 from cloud_agent.storage.repositories.environments.installations import runtime_only
 from cloud_agent_shared.environment import EnvironmentVariable, merge_variables
+from cloud_agent_shared.event_payloads import flattened_event_payload
 
 if TYPE_CHECKING:
     import builtins
@@ -24,6 +25,20 @@ if TYPE_CHECKING:
 
 def _json(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else value
+
+
+def readable_steps(steps: Any) -> Any:
+    """A host's report of the steps it ran, none nested deeper than a response can be."""
+    return [flattened_event_payload(step) for step in steps] if steps else steps
+
+
+def redacted_steps(redactor: Any, steps: Any) -> Any:
+    """A host's report of the steps it ran, without the binding's secrets.
+
+    Redacted first: flattening writes a nested value as JSON text, and the redactor knows a
+    secret escaped twice over but not a third time.
+    """
+    return readable_steps(redactor.payload(steps))
 
 
 def _id() -> str:
@@ -211,7 +226,7 @@ class EnvironmentRepositoryBase:
     @staticmethod
     def _environment_run_view(row: Mapping[str, Any]) -> dict[str, Any]:
         return {
-            k: (_json(v) if k == "steps" else v)
+            k: (readable_steps(_json(v)) if k == "steps" else v)
             for k, v in dict(row).items()
             if k not in {"fingerprint", "idempotency_key"}
         }

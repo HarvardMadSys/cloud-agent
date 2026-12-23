@@ -1,7 +1,8 @@
 """A parameter Postgres cannot take is refused with a 422 before any query reads it.
 
-A NUL in a path or query parameter, or an integer too wide for a ``bigint``,
-used to travel to the first query that read it and fail there with a 500.
+A NUL in a path or query parameter, an integer too wide for a ``bigint``, or a
+time whose offset takes it past the years UTC can hold, used to travel to the
+first query that read it and fail there with a 500.
 These go through the application ``create_app`` builds, over the real store,
 and only the account directory and the caller's identity stand in.
 """
@@ -34,6 +35,9 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 #: Wider than a ``bigint``, whose largest value is 9223372036854775807.
 WIDE = "99999999999999999999"
+#: Before the year 1 and after the year 9999, once converted to UTC.
+EARLY = "0001-01-01T00:00:00%2B05:00"
+LATE = "9999-12-31T23:00:00-05:00"
 
 
 @pytest_asyncio.fixture
@@ -85,6 +89,10 @@ async def http(pool, monkeypatch):
         "/v1/agent/jobs/{job}%00",
         "/v1/agent/jobs/{job}/events?after=" + WIDE,
         "/v1/agent/skills/" + WIDE,
+        "/admin/agent/audit-log?since=" + EARLY,
+        "/admin/agent/audit-log?until=" + LATE,
+        "/admin/agent/profiling-runs?since=" + EARLY,
+        "/admin/agent/profiling-runs?since=" + LATE,
     ],
 )
 async def test_a_parameter_postgres_cannot_take_is_refused(

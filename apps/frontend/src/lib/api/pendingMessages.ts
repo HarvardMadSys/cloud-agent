@@ -16,6 +16,7 @@ type PendingMessageState = 'queued' | 'held' | 'sending';
 export type QueuePausedReason = 'stopped' | 'failed' | 'archived';
 
 interface PendingMessageAttachmentApi {
+  id: number;
   path: string;
   size_bytes: number;
 }
@@ -132,7 +133,7 @@ export async function editPendingMessage(
   );
 }
 
-/** The uploads it held go back to being staged. */
+/** The uploads it held go back to being staged, where they count against their owner's quota. */
 export async function deletePendingMessage(
   threadId: string,
   messageId: string,

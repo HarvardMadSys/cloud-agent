@@ -8,6 +8,7 @@ from cloud_agent.domain.compute import observation_error_blocks
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
+from cloud_agent.storage._sql.hosts import cancel_enroll_tokens
 from cloud_agent.storage._sql.move_out import move_out_possible
 from cloud_agent.storage.repositories.compute._common import (
     ComputeRepositoryBase,
@@ -119,6 +120,9 @@ class HoldsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             )
             if not valid:
                 return False
+            # From here the Host takes work, and registering its name again would revoke
+            # its credential. A token from its setup must not be able to do that.
+            await cancel_enroll_tokens(conn, [host])
             await conn.execute(
                 "DELETE FROM agent_host_admission_holds WHERE host=$1 AND purpose='bootstrap' AND source_id=$2",
                 host,

@@ -338,9 +338,7 @@ async def test_an_unexpected_failure_after_the_claim_hands_the_job_back(
     # Stored values the response model will not accept, and that JSON cannot carry.
     metadata: Any = ["not", "a", "mapping"]
     if failing_step == "json":
-        metadata = {}
-        for _ in range(300):
-            metadata = {"deeper": metadata}
+        metadata = {"half": "\ud800"}  # half of a surrogate pair
 
     if failing_step == "mcp_bindings":
         monkeypatch.setattr(turn_claim, "resolve_for_thread", broken_read)

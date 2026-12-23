@@ -378,3 +378,24 @@ async def test_cancel_running_job_is_delivered_via_heartbeat_and_the_next_event_
     )
     assert finish.status_code == 200
     assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "cancelled"
+
+
+async def test_a_success_reported_before_settlement_is_refused_and_changes_nothing(api):
+    """The turn stays with its host, which can still finish it another way."""
+    client, _store, _pool = api
+    created = await client.post(
+        "/v1/agent/jobs",
+        json=on_connection({"repo": "owner/name", "task_prompt": "early", "model": _TEST_MODEL}),
+    )
+    job_id = created.json()["id"]
+    claim = await client.post("/v1/agent/worker/claim", json=_claim_body("w1"))
+    auth = {"Authorization": f"Bearer {claim.json()['worker_token']}"}
+    finish = f"/v1/agent/worker/jobs/{job_id}/finish"
+
+    early = await client.post(finish, json={"state": "succeeded"}, headers=auth)
+
+    assert early.status_code == 409, early.text
+    assert early.json()["detail"]["error"]["type"] == "turn_not_settled"
+    assert (await client.get(f"/v1/agent/jobs/{job_id}")).json()["state"] == "running"
+    failed = await client.post(finish, json={"state": "failed"}, headers=auth)
+    assert failed.status_code == 200, failed.text

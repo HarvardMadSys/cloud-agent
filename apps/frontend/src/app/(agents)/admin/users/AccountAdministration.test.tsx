@@ -151,6 +151,7 @@ describe('account decisions', () => {
       name: 'Lab',
       revision: 2,
       members: [{ user_id: 'member-1', role: 'admin', label: 'member@example.edu' }],
+      ineligible_members: 0,
     };
     vi.mocked(admin.listOwnedTeams).mockResolvedValue({ teams: [team] });
     vi.mocked(admin.transferOwnedTeam).mockResolvedValue({ teams: [] });
@@ -188,6 +189,7 @@ describe('account decisions', () => {
             { user_id: '01MEMBERONE', role: 'admin', label: null },
             { user_id: '01MEMBERTWO', role: 'member', label: null },
           ],
+          ineligible_members: 0,
         },
       ],
     });
@@ -203,6 +205,33 @@ describe('account decisions', () => {
     expect(
       screen.getByRole('button', { name: 'Hand Lab to Unnamed user (01MEMBERTWO)' }),
     ).toBeEnabled();
+  });
+  it('says how many members cannot take a team, and never that it has no other member', async () => {
+    const member = { user_id: 'member-1', role: 'member', label: 'member@example.edu' };
+    vi.mocked(admin.listOwnedTeams).mockResolvedValue({
+      teams: [
+        { id: 'team-a', name: 'A', revision: 1, members: [], ineligible_members: 1 },
+        { id: 'team-b', name: 'B', revision: 1, members: [member], ineligible_members: 2 },
+      ],
+    });
+    render(
+      <ActionEditor account={{ ...base, status: 'deleted' }} onDone={vi.fn()} onCancel={vi.fn()} />,
+    );
+    expect(
+      await screen.findByText(
+        '1 other member cannot take the team: the account is closed, suspended or not approved.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        '2 other members cannot take the team: their accounts are closed, suspended or not approved.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/No other member/)).not.toBeInTheDocument();
+    // Only the team with a member who can take it offers one.
+    expect(optionNames(screen.getByRole('combobox', { name: 'New owner' }))).toEqual([
+      'member@example.edu',
+    ]);
   });
   it('reports teams deleted and environments kept by an erasure', async () => {
     vi.mocked(admin.eraseAccount).mockResolvedValue({

@@ -88,6 +88,36 @@ describe('useBranchList', () => {
     expect(other.result.current.branch).toBe('dev');
   });
 
+  it('keeps an earlier choice that a list cut short leaves out', async () => {
+    vi.mocked(listRepoBranches).mockResolvedValue({
+      default: 'dev',
+      branches: ['dev', 'main'],
+      truncated: true,
+    });
+    const drafted = renderBranches({ repo: 'owner/a' }, { repo: 'owner/a', branch: 'zebra' });
+    await waitFor(() => expect(drafted.result.current.branchOptionsRepo).toBe('owner/a'));
+    expect(drafted.result.current).toMatchObject({
+      branches: ['dev', 'main', 'zebra'],
+      branch: 'zebra',
+      truncated: true,
+    });
+    const fresh = renderBranches({ repo: 'owner/a' });
+    await waitFor(() => expect(fresh.result.current.branchOptionsRepo).toBe('owner/a'));
+    expect(fresh.result.current).toMatchObject({ branches: ['dev', 'main'], branch: 'dev' });
+  });
+
+  it('says that the list was cut short only for the repository it was read for', async () => {
+    vi.mocked(listRepoBranches)
+      .mockResolvedValueOnce({ default: 'dev', branches: ['dev'], truncated: true })
+      .mockResolvedValueOnce({ default: 'main', branches: ['main'], truncated: false });
+    const hook = renderBranches({ repo: 'owner/a' });
+    await waitFor(() => expect(hook.result.current.truncated).toBe(true));
+    hook.rerender({ repo: 'owner/b' });
+    expect(hook.result.current.truncated).toBe(false);
+    await waitFor(() => expect(hook.result.current.branch).toBe('main'));
+    expect(hook.result.current.truncated).toBe(false);
+  });
+
   it('falls back to the first branch, then to none, without a default', async () => {
     vi.mocked(listRepoBranches).mockResolvedValueOnce({ default: null, branches: ['x', 'y'] });
     const first = renderBranches({ repo: 'owner/a' });

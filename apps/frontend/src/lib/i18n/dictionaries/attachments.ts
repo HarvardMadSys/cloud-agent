@@ -41,6 +41,7 @@ export const attachmentsEn = {
   'attach.dropTooDeep':
     '{count} dropped items were not attached: they are more than {depth} folders deep.',
   'attach.errorPath': 'unusable path',
+  'attach.errorNameTooLong': 'name too long, shorten it and attach again',
   'attach.errorEmpty': 'empty, not attached',
   'attach.errorFileTooLarge': 'over {limit}, not attached',
   'attach.errorTotalTooLarge': 'over the {limit} total, not attached',
