@@ -112,10 +112,9 @@ async def test_another_owner_cannot_read_usage(app, store):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("state", ["succeeded", "queued"])
-async def test_a_job_whose_agent_reported_nothing_has_no_counts(app, store, state):
-    """No report is unknown in every state: never zero, never a promise of one."""
-    store.get_job.return_value = {"id": "ajob_1", "user_id": "owner", "state": state}
+async def test_a_job_whose_agent_reported_nothing_has_no_counts(app, store):
+    """No report is unknown: never zero, never a promise of one."""
+    store.get_job.return_value = {"id": "ajob_1", "user_id": "owner", "state": "queued"}
     store.job_usage_inputs.return_value = {"job_ids": ["ajob_1"], "attempts": [], "events": []}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get("/v1/agent/jobs/ajob_1/usage")

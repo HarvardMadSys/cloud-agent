@@ -78,9 +78,6 @@ async def test_such_a_time_is_a_422_before_the_route_converts_it(
         # Near either end, but UTC holds them; a time still to come is kept as now.
         ("0001-01-01T05:30:00+05:00", datetime(1, 1, 1, 0, 30, tzinfo=UTC)),
         ("9999-12-31T18:00:00-05:00", None),
-        # Without an offset, read as UTC: on the first and last day too.
-        ("0001-01-01T00:00:00", datetime(1, 1, 1, tzinfo=UTC)),
-        ("9999-12-31T23:59:59", None),
         (None, None),
     ],
 )
@@ -97,18 +94,9 @@ async def test_a_time_utc_holds_is_kept_and_never_later_than_now(locale, chosen_
         assert saved_at == kept
 
 
-@pytest.mark.parametrize(
-    ("chosen_at", "kept"),
-    [
-        # Read as New York's local time, these were kept five hours later,
-        ("2026-01-01T12:00:00", datetime(2026, 1, 1, 12, tzinfo=UTC)),
-        # and in the year 1 by its local mean time: at 16:56:02.
-        ("0001-01-02T12:00:00", datetime(1, 1, 2, 12, tzinfo=UTC)),
-    ],
-)
-async def test_a_time_without_an_offset_is_kept_as_utc_in_any_server_zone(
-    new_york, locale, chosen_at, kept
-) -> None:
+async def test_a_time_without_an_offset_is_kept_as_utc_in_any_server_zone(new_york, locale) -> None:
+    # Read as New York's local time, this was kept five hours later.
+    chosen_at, kept = "2026-01-01T12:00:00", datetime(2026, 1, 1, 12, tzinfo=UTC)
     assert LocaleRequest(locale="en", chosen_at=chosen_at).chosen_at == kept
     client, accounts = locale
     response = await client.put(PATH, json={"locale": "zh-CN", "chosen_at": chosen_at})

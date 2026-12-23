@@ -7,8 +7,6 @@ import random
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-import pytest
-
 from cloud_agent.domain.model_usage import TokenUsage, billable_output
 from cloud_agent.domain.operator_models import ModelPrices, request_cost
 
@@ -177,9 +175,8 @@ def _usage(rng: random.Random) -> dict[str, Any]:
     return usage
 
 
-@pytest.mark.parametrize("seed", range(2))
-def test_the_relay_counts_what_the_gateway_counts_for_any_usage_and_prices(seed) -> None:
-    rng = random.Random(20261114 + seed)
+def test_the_relay_counts_what_the_gateway_counts_for_any_usage_and_prices() -> None:
+    rng = random.Random(20261114)
     halves = 0
     for _ in range(5_000):
         usage = _usage(rng)

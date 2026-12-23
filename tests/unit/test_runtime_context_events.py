@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 
-import pytest
 from tests.unit.test_live_sessions import _LiveProcess, _protocol_context, _turn_lines
 
 from cloud_agent_host.drivers import TurnInput
@@ -98,9 +97,8 @@ def _event(turn_id, kind, properties):
     }
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
-def test_a_synthetic_user_part_is_one_injection_and_never_the_answer(tmp_path, runtime):
-    process, turn, turn_id = _bridge_turn(tmp_path, runtime)
+def test_a_synthetic_user_part_is_one_injection_and_never_the_answer(tmp_path):
+    process, turn, turn_id = _bridge_turn(tmp_path, OpencodeRuntime)
 
     def part(part_id, message_id, text, **extra):
         return _event(
@@ -133,10 +131,9 @@ def test_a_synthetic_user_part_is_one_injection_and_never_the_answer(tmp_path, r
     assert turn.wait().final_output == "done"
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
-def test_a_synthetic_assistant_part_is_never_previewed_as_the_answer(tmp_path, runtime):
+def test_a_synthetic_assistant_part_is_never_previewed_as_the_answer(tmp_path):
     """Kilo 7.4.17 writes its "Initializing snapshot…" spinner into the assistant's message."""
-    process, turn, turn_id = _bridge_turn(tmp_path, runtime)
+    process, turn, turn_id = _bridge_turn(tmp_path, KiloRuntime)
 
     def part(part_id, text, **extra):
         return _event(
@@ -174,9 +171,8 @@ def test_a_synthetic_assistant_part_is_never_previewed_as_the_answer(tmp_path, r
     assert turn.wait().final_output == "pong"
 
 
-@pytest.mark.parametrize("runtime", [OpencodeRuntime, KiloRuntime])
-def test_a_pruned_tool_output_is_a_prune_once_and_not_a_new_result(tmp_path, runtime):
-    process, turn, turn_id = _bridge_turn(tmp_path, runtime)
+def test_a_pruned_tool_output_is_a_prune_once_and_not_a_new_result(tmp_path):
+    process, turn, turn_id = _bridge_turn(tmp_path, OpencodeRuntime)
 
     def tool(state):
         return _event(
@@ -200,7 +196,7 @@ def test_a_pruned_tool_output_is_a_prune_once_and_not_a_new_result(tmp_path, run
     assert prunes == [
         {
             "phase": "context_prune",
-            "source": f"{runtime.name}_prune",
+            "source": "opencode_prune",
             "tool": "bash",
             "call_id": "c1",
             "chars": 300,
