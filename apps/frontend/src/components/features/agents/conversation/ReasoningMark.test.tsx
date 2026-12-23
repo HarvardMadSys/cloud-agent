@@ -6,7 +6,8 @@ import postcss, { type AtRule, type Rule } from 'postcss';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { read } from '@/styles/colorTestSupport';
-import { LiveMark, ReasoningMark } from './ReasoningMark';
+import { LiveMark } from './LiveMark';
+import { ReasoningMark } from './ReasoningMark';
 
 afterEach(cleanup);
 

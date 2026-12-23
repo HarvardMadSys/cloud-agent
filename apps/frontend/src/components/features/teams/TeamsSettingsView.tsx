@@ -14,14 +14,8 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
-import {
-  createTeam,
-  listOwnJoinRequests,
-  listTeams,
-  newRequestKey,
-  type OwnJoinRequest,
-  type Team,
-} from '@/lib/api/teams';
+import { ownTeams } from '@/components/features/settings/settingsReads';
+import { createTeam, newRequestKey, type OwnJoinRequest, type Team } from '@/lib/api/teams';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { TeamDetails } from './TeamDetails';
 import { GHOST, INPUT, SECONDARY, formatTeamTime, teamErrorMessage } from './teamUi';
@@ -30,7 +24,7 @@ import '@/lib/i18n/dictionaries/teams';
 export function TeamsSettingsView() {
   const t = useT();
   const { state } = useAuth();
-  if (state.user?.id) return <Teams key={state.user.id} />;
+  if (state.user?.id) return <Teams key={state.user.id} account={state.user.id} />;
   return (
     <SettingsPage title={t('teams.title')} description={t('teams.description')}>
       <p className="mt-6 text-sm text-secondary">{t('teams.signIn')}</p>
@@ -38,40 +32,55 @@ export function TeamsSettingsView() {
   );
 }
 
-function Teams() {
+/** The one team there is opens by itself. */
+const onlyOne = (teams: Team[]) => (teams.length === 1 ? teams[0].id : null);
+
+function Teams({ account }: { account: string }) {
   const t = useT();
   const { locale } = useLocale();
-  const [teams, setTeams] = useState<Team[] | null>(null);
-  const [requests, setRequests] = useState<OwnJoinRequest[]>([]);
+  const [kept] = useState(() => ownTeams.last(account));
+  const [teams, setTeams] = useState<Team[] | null>(kept?.teams ?? null);
+  const [requests, setRequests] = useState<OwnJoinRequest[]>(kept?.requests ?? []);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
-  const [openTeamId, setOpenTeamId] = useState<string | null>(null);
+  const [openTeamId, setOpenTeamId] = useState(() => onlyOne(kept?.teams ?? []));
   const [creating, setCreating] = useState(false);
   const createButton = useRef<HTMLButtonElement>(null);
   const createFormId = useId();
-  const refresh = useCallback(() => setReload((value) => value + 1), []);
+  const retry = useCallback(() => setReload((value) => value + 1), []);
+  /** Something has changed since the teams on screen were read. */
+  const outdated = useRef(false);
+  const refresh = useCallback(() => {
+    outdated.current = true;
+    retry();
+  }, [retry]);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let current = true;
+    const opening = reload === 0;
     setFailed(false);
-    void Promise.all([listTeams(controller.signal), listOwnJoinRequests(controller.signal)])
-      .then(([nextTeams, nextRequests]) => {
-        if (controller.signal.aborted) return;
-        setTeams(nextTeams);
-        setRequests(nextRequests);
-        setOpenTeamId((current) =>
-          current && nextTeams.some((team) => team.id === current)
-            ? current
-            : nextTeams.length === 1
-              ? nextTeams[0].id
-              : null,
+    void (opening ? ownTeams.read(account) : ownTeams.reread(account))
+      .then((answer) => {
+        if (!current) return;
+        outdated.current = false;
+        setTeams(answer.teams);
+        setRequests(answer.requests);
+        // One closed since the page opened with it stays closed.
+        const only = onlyOne(answer.teams);
+        const closed = opening && kept !== null && only === onlyOne(kept.teams);
+        setOpenTeamId((open) =>
+          answer.teams.some((team) => team.id === open) ? open : closed ? null : only,
         );
       })
       .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
+        if (!current) return;
+        setFailed(true);
+        if (outdated.current) setTeams(null);
       });
-    return () => controller.abort();
-  }, [reload]);
+    return () => {
+      current = false;
+    };
+  }, [account, kept, reload]);
 
   const pending = requests.filter((request) => request.state === 'pending');
 
@@ -130,11 +139,14 @@ function Teams() {
       ) : null}
 
       {failed ? (
-        <RetryNotice className="mt-10 text-sm" message={t('teams.loadFailed')} onRetry={refresh} />
-      ) : teams === null ? (
-        <SettingsSection>
-          <SettingsLoading>{t('teams.loading')}</SettingsLoading>
-        </SettingsSection>
+        <RetryNotice className="mt-10 text-sm" message={t('teams.loadFailed')} onRetry={retry} />
+      ) : null}
+      {teams === null ? (
+        failed ? null : (
+          <SettingsSection>
+            <SettingsLoading>{t('teams.loading')}</SettingsLoading>
+          </SettingsSection>
+        )
       ) : teams.length === 0 ? (
         <SettingsSection>
           <SettingsGroup>
@@ -172,7 +184,7 @@ function Teams() {
                 </button>
                 {open ? (
                   <div id={`team-${team.id}`} data-disclosure-body="" className="pb-10">
-                    <TeamDetails team={team} onChanged={refresh} />
+                    <TeamDetails account={account} team={team} onChanged={refresh} />
                   </div>
                 ) : null}
               </Disclosing>

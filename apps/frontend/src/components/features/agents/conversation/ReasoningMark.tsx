@@ -1,5 +1,3 @@
-import type { TranslationKey } from '@/lib/i18n/translate';
-
 /** The right leaf of an open book, on a 24px grid whose middle is the spine. */
 const LEAF =
   'M12.65 9.1c0-.55.25-1.05.7-1.4 2-1.6 4.4-2.7 7-3.2a1.45 1.45 0 0 1 1.75 1.42v8.9c0 .72-.5 1.32' +
@@ -51,18 +49,5 @@ export function ReasoningMark({
         </>
       ) : null}
     </span>
-  );
-}
-
-/**
- * The mark beside what the agent does now: reasoning's own while it thinks, and otherwise a dot, in
- * the blue of everything under way. Either stands in the middle of the place it is given.
- */
-export function LiveMark({ said }: { said?: TranslationKey }) {
-  if (said === 'liveStatus.waiting') {
-    return <ReasoningMark thinking className="ui-icon-in text-accent" />;
-  }
-  return (
-    <span className="h-2 w-2 shrink-0 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none" />
   );
 }

@@ -7,6 +7,7 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 import {
   CONTEXT_SORTS,
@@ -24,6 +25,7 @@ import { Bar, ContextCompositionChart } from './ContextCompositionChart';
 import { ContextInsightsFilterBar, ContextProjectGroups } from './ContextInsightsFilters';
 import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { INSIGHTS_PAGE, usageInsights } from './settingsReads';
 import { Badge } from '@/components/ui/Badge';
 import { CompositionOutline } from './UsageOutlines';
 import {
@@ -43,7 +45,6 @@ import '@/lib/i18n/dictionaries/contextDashboard';
 
 /** How soon to ask again while runs are still being read. */
 export const PROFILING_RETRY_MS = 2_500;
-const PAGE = 25;
 
 const SORT_LABEL: Record<ContextSort, TranslationKey> = {
   recent: 'contextInsights.sort.recent',
@@ -54,22 +55,37 @@ const SORT_LABEL: Record<ContextSort, TranslationKey> = {
 
 /** The first page for a range, sort and filters, later pages on request, and a retry. */
 function useInsights(range: UsageRangePreset, sort: ContextSort, filters: ContextInsightsFilters) {
-  const [page, setPage] = useState<ContextInsightsPage | null>(null);
-  const [rows, setRows] = useState<ConversationContext[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const account = useSignedInAccount();
+  const [page, setPage] = useState<ContextInsightsPage | null>(() =>
+    usageInsights.last(account, range),
+  );
+  const [rows, setRows] = useState<ConversationContext[]>(page?.conversations ?? []);
+  const [cursor, setCursor] = useState<string | null>(page?.next_cursor ?? null);
   const [error, setError] = useState<TranslationKey | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(page === null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
   /** Whether Show more added rows, which a timed read then leaves as they are. */
   const extended = useRef(false);
   const latest = useRef(0);
+  /** Whether what is on screen is the last visit's, which this one reads again behind it. */
+  const opened = useRef(page !== null);
+  /** That read, until it ends. */
+  const behind = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
     const request = ++latest.current;
-    setLoading(true);
-    getContextInsights({ range, sort, filters, limit: PAGE, signal: controller.signal })
+    setLoading(!opened.current);
+    behind.current = opened.current ? request : 0;
+    opened.current = false;
+    // Only the section as it opens is kept for the next visit.
+    const read = () => {
+      if (sort === 'recent' && !hasFilters(filters)) return usageInsights.read(account, range);
+      const { signal } = controller;
+      return getContextInsights({ range, sort, filters, limit: INSIGHTS_PAGE, signal });
+    };
+    read()
       .then(
         (first) => {
           if (request !== latest.current) return;
@@ -86,9 +102,10 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
       )
       .finally(() => {
         if (request === latest.current) setLoading(false);
+        if (request === behind.current) behind.current = 0;
       });
     return () => controller.abort();
-  }, [range, sort, filters, attempt]);
+  }, [account, range, sort, filters, attempt]);
 
   // Another range, order or filter is another list.
   useEffect(() => {
@@ -110,12 +127,22 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
   const showMore = async (): Promise<string | undefined> => {
     if (!cursor || loadingMore) return undefined;
     setLoadingMore(true);
+    // The next page follows on from the rows on screen, so a first page still being read behind
+    // them no longer replaces them. The next visit opens with it.
+    if (behind.current) latest.current += 1;
+    behind.current = 0;
     const request = latest.current;
     // From here on: a timed read already under way must not replace the rows the page follows.
     const before = extended.current;
     extended.current = true;
     try {
-      const next = await getContextInsights({ range, sort, filters, cursor, limit: PAGE });
+      const next = await getContextInsights({
+        range,
+        sort,
+        filters,
+        cursor,
+        limit: INSIGHTS_PAGE,
+      });
       if (request !== latest.current) return undefined;
       setRows((current) => [...current, ...next.conversations]);
       setCursor(next.next_cursor);
@@ -193,7 +220,8 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
         <InsightsTiles page={page} loading={loading} />
         {page?.activity ? (
           <ContextActivityHeatmap
-            key={`${page.period.since}:${page.period.until}`}
+            // It draws whole days, so a later read of the same range changes only its cells.
+            key={`${page.period.since.slice(0, 10)}:${page.period.until.slice(0, 10)}`}
             since={page.period.since}
             until={page.period.until}
             activity={page.activity}

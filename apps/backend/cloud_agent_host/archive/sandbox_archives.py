@@ -6,6 +6,7 @@ the agent container.
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import logging
@@ -31,6 +32,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     is_sandbox_archive_conditional_conflict,
 )
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
+from cloud_agent_host.session_lifecycle import ARCHIVE_OPERATION_TIMEOUT_S
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import MAX_ARCHIVE_BYTES, SandboxArchivePolicy
 
@@ -72,7 +74,6 @@ RAW_BYTES_PER_ARCHIVE_BYTE: Final = 4
 DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES: Final = 20 * GIB
 # What archives leave free on the disk of their scratch space, which every sandbox shares.
 SCRATCH_DISK_RESERVE_BYTES: Final = GIB
-DEFAULT_ARCHIVE_OPERATION_TIMEOUT_S: Final = 12 * 60.0
 # The share of an operation's time that building its bundle may take. The upload has the rest.
 ARCHIVE_BUILD_TIME_SHARE: Final = 2 / 3
 INITIAL_ARCHIVE_MARKER_FORMAT_VERSION: Final = 2
@@ -124,7 +125,28 @@ class ArchiveBuildTooSlow(SandboxError):
     """
 
 
-_NO_SCRATCH_SPACE: Final = "the disk has too little free space to build a sandbox archive"
+class ArchiveNoSpace(SandboxError):
+    """The disk had room for only ``room_bytes`` of a workspace. There may be more next time.
+
+    ``free_bytes`` is what archives might take of the disk then, other running ones included.
+    """
+
+    def __init__(self, room_bytes: int, *, free_bytes: int) -> None:
+        super().__init__("the disk has too little free space to build a sandbox archive")
+        self.room_bytes = room_bytes
+        self.free_bytes = free_bytes
+
+
+def _disk_was_full(error: BaseException) -> bool:
+    """Whether ``error``, or one that led to it, found no space or no quota left to write."""
+    current: BaseException | None = error
+    for _ in range(8):
+        if current is None:
+            break
+        if isinstance(current, OSError) and current.errno in (errno.ENOSPC, errno.EDQUOT):
+            return True
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def free_scratch_bytes() -> int:
@@ -325,7 +347,7 @@ class SandboxArchiveService:
         max_upload_attempts: int = 3,
         retry_delay_s: float = 1.0,
         sleep: Callable[[float], None] = time.sleep,
-        operation_timeout_s: float = DEFAULT_ARCHIVE_OPERATION_TIMEOUT_S,
+        operation_timeout_s: float = ARCHIVE_OPERATION_TIMEOUT_S,
         clock: Callable[[], float] = time.monotonic,
         checkpoint_capture: SandboxCheckpointCapture | None = None,
         initial_uploads: InitialUploadSpool | None = None,
@@ -1028,7 +1050,7 @@ class SandboxArchiveService:
                     with suppress(_TooLargeAtLevel):
                         return write(compression_level=level, trial=True)
                 return write(compression_level=last, stream=stream)
-        except ArchiveExportTooLarge:
+        except (ArchiveExportTooLarge, ArchiveNoSpace):
             raise
         except SandboxError as exc:
             maximum = self._policy.max_archive_bytes
@@ -1094,8 +1116,9 @@ class SandboxArchiveService:
     ) -> Iterator[SpooledSandboxArchive]:
         """Spool one lifecycle point's streams within the limit and the disk's free space.
 
-        Streams over the limit raise :class:`ArchiveExportTooLarge`. Streams within it that the
-        disk has no room for raise a plain :class:`SandboxError`: there may be room next time.
+        Streams over the limit raise :class:`ArchiveExportTooLarge`, and streams within it that the
+        disk has no room for :class:`ArchiveNoSpace`. So does a disk or quota that others fill
+        before the bundle is written.
         """
         self._check_deadline(deadline)
         # Immutable sandbox and container facts only, so that the same stopped bytes stay
@@ -1136,11 +1159,12 @@ class SandboxArchiveService:
                 self._check_deadline(deadline)
 
         limit = RAW_BYTES_PER_ARCHIVE_BYTE * self._policy.max_archive_bytes
-        room = self._room_for_streams(operation)
-        with ExitStack() as stack:
+        free = free_scratch_bytes()
+        room = self._room_for_streams(operation, free)
+        with _full_disk_as_no_space(operation), ExitStack() as stack:
             try:
                 if room <= 0:
-                    raise SandboxError(_NO_SCRATCH_SPACE)
+                    raise ArchiveNoSpace(0, free_bytes=free)
                 spooled = stack.enter_context(
                     spool_sandbox_archive(
                         phase=phase,
@@ -1152,18 +1176,18 @@ class SandboxArchiveService:
                 )
             except ArchiveExportTooLarge as exc:
                 if room < limit:
-                    raise SandboxError(_NO_SCRATCH_SPACE) from exc
+                    raise ArchiveNoSpace(room, free_bytes=free) from exc
                 raise
             yield spooled
 
-    def _room_for_streams(self, operation: _Capture) -> int:
-        """How many uncompressed bytes the disk has room for, with the bundle made from them.
+    def _room_for_streams(self, operation: _Capture, free_bytes: int) -> int:
+        """How many uncompressed bytes ``free_bytes`` have room for, with the bundle made from them.
 
         What the other running captures may spool is taken as used. A bundle is no larger than its
         streams or the object limit.
         """
         assert operation.slot is not None
-        room = free_scratch_bytes() - self._capture_slots.reserved_beside(operation.slot)
+        room = free_bytes - self._capture_slots.reserved_beside(operation.slot)
         return max(room // 2, room - self._policy.max_archive_bytes)
 
     def _write(
@@ -1322,6 +1346,19 @@ class SandboxArchiveService:
             },
         )
         return receipt
+
+
+@contextmanager
+def _full_disk_as_no_space(operation: _Capture) -> Iterator[None]:
+    """Raise :class:`ArchiveNoSpace` for a build that found the disk or the quota full."""
+    try:
+        yield
+    except ArchiveNoSpace:
+        raise
+    except (SandboxError, OSError) as exc:
+        if not _disk_was_full(exc):
+            raise
+        raise ArchiveNoSpace(operation.raw_bytes, free_bytes=free_scratch_bytes()) from exc
 
 
 def _validate_preparation_id(value: str) -> None:

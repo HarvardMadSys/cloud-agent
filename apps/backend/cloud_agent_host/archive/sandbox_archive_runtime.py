@@ -15,10 +15,12 @@ from __future__ import annotations
 import hashlib
 import logging
 import threading
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
+from cloud_agent_host.archive.final_space_waits import FinalSpaceWaits
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveReceipt,
     SandboxArchiveS3Uploader,
@@ -28,6 +30,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
 from cloud_agent_host.archive.sandbox_archives import (
     DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES,
     ArchiveBuildTooSlow,
+    ArchiveNoSpace,
     SandboxArchiveService,
     SandboxInitialArchiveMarker,
     carried_by_checkpoint,
@@ -66,7 +69,7 @@ _FINAL_MARKER_KEYS = frozenset(
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from cloud_agent_host.archive.sandbox_archive_s3 import S3ArchiveClient
@@ -84,6 +87,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
     from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
+    from cloud_agent_shared.sandbox_incidents import UnarchivedKind
     from cloud_agent_shared.sandbox_restore import SandboxCheckpointMember
 
 
@@ -287,18 +291,20 @@ class SandboxArchiveController:
         service_factory: Callable[[SandboxArchivePolicy], SandboxArchiveService] | None = None,
         checkpoint_capture: SandboxCheckpointCapture | None = None,
         initial_upload_dir: Path | None = None,
-        on_too_large: Callable[[str, str, int], None] | None = None,
+        on_unarchived: Callable[[UnarchivedKind, str, str, int], None] | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Archive through ``s3_client``, shared by every policy's service and closed last.
 
-        ``on_too_large`` hears of each archive skipped for its size: the sandbox id, the container
-        id and the maximum archive size.
+        ``on_unarchived`` hears why a workspace was not archived, with the sandbox id, the
+        container id and the bytes that were allowed or that the disk had room for.
         """
         self._manager = manager
         self._namespace = namespace
         self._s3_client = s3_client
         self._checkpoint_capture = checkpoint_capture
-        self._on_too_large = on_too_large
+        self._on_unarchived = on_unarchived
+        self._space_waits = FinalSpaceWaits(free_bytes=free_scratch_bytes, clock=clock)
         # A first prompt waits only for its initial bundle to be durable here; a worker uploads it
         # after. Without a directory every capture stores its bundle before it returns.
         self._initial_uploads: InitialUploadSpool | None = None
@@ -527,6 +533,9 @@ class SandboxArchiveController:
                 preparation_id=effective_preparation_id,
                 marker_payload=payload,
             )
+        except ArchiveNoSpace as exc:
+            self._report_no_space(backend.spec, expected_container_id, exc)
+            raise
         finally:
             self._release(slot)
 
@@ -581,6 +590,9 @@ class SandboxArchiveController:
                     },
                 )
                 return {"enabled": True, "stored": False, "upload": "skipped"}
+        except ArchiveNoSpace as exc:
+            self._report_no_space(backend.spec, expected_container_id, exc)
+            raise
         finally:
             self._release(slot)
         if receipt.get("upload") == "pending":
@@ -815,6 +827,7 @@ class SandboxArchiveController:
 
     def _unpin_locked(self, key: _LifecycleKey) -> None:
         self._final_receipts.pop(key, None)
+        self._space_waits.finished(key[2])
         slot = self._final_pins.pop(key, None)
         if slot is not None:
             slot.pins.discard(key)
@@ -859,6 +872,14 @@ class SandboxArchiveController:
             if receipt is None:
                 try:
                     receipt = slot.service.queue_final(spec, inspection)
+                except ArchiveNoSpace as exc:
+                    self._report_no_space(
+                        spec,
+                        inspection.container_id,
+                        exc,
+                        incident=self._space_waits.failed(inspection.container_id, exc.free_bytes),
+                    )
+                    raise
                 except (ArchiveExportTooLarge, ArchiveBuildTooSlow) as exc:
                     # A retry would export the same bytes again; one that ran out of time gets a
                     # few. A checkpoint has the same object limit, so none is taken either.
@@ -911,11 +932,41 @@ class SandboxArchiveController:
         )
         return True
 
+    def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
+        """Which of the host's stopped containers a reconciliation leaves alone for now.
+
+        A stop that was asked for tries at once, and does not come here.
+        """
+        return self._space_waits.held(container_ids)
+
+    def _report_no_space(
+        self,
+        spec: ChatSandboxSpec,
+        container_id: str,
+        exc: ArchiveNoSpace,
+        *,
+        incident: bool = True,
+    ) -> None:
+        """Log a build the disk had no room for: the one line about it, whoever asked for it."""
+        logger.warning(
+            "sandbox archive not built: the disk has too little free space",
+            extra={
+                "event": "sandbox_archive_no_space",
+                "sandbox_id": spec.sandbox_id,
+                "generation": spec.generation,
+                "room_bytes": exc.room_bytes,
+            },
+        )
+        if incident and self._on_unarchived is not None:
+            self._on_unarchived("archive_no_space", spec.sandbox_id, container_id, exc.room_bytes)
+
     def _report_too_large(
         self, spec: ChatSandboxSpec, container_id: str, policy: SandboxArchivePolicy
     ) -> None:
-        if self._on_too_large is not None:
-            self._on_too_large(spec.sandbox_id, container_id, policy.max_archive_bytes)
+        if self._on_unarchived is not None:
+            self._on_unarchived(
+                "archive_too_large", spec.sandbox_id, container_id, policy.max_archive_bytes
+            )
 
     @staticmethod
     def _owe_checkpoint(

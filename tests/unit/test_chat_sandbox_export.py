@@ -15,6 +15,7 @@ import pytest
 
 from cloud_agent_host.container import chat_sandbox_workspace
 from cloud_agent_host.container.chat_sandbox_workspace import WorkspaceFilesMixin
+from cloud_agent_host.container.sandbox import SandboxError
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -58,6 +59,26 @@ def test_an_export_copies_what_the_client_writes(tmp_path: Path, clients: Any) -
     assert destination.getvalue() == b"archive"
     assert clients[0].returncode == 0
     assert clients[0].stdout.closed
+
+
+@pytest.mark.parametrize(
+    ("said", "number"),
+    [
+        ("Error response from daemon: mkdir /x: no space left on device", errno.ENOSPC),
+        ("write /dev/stdout: disk quota exceeded", errno.EDQUOT),
+        ("Error response from daemon: container is not running", None),
+    ],
+)
+def test_an_export_that_a_full_disk_ended_says_so(
+    tmp_path: Path, clients: Any, said: str, number: int | None
+) -> None:
+    manager = _manager(tmp_path, f"echo '{said}' >&2; exit 1")
+
+    with pytest.raises(SandboxError, match="archive export failed") as failed:
+        manager.export_archive(None, "/workspace", io.BytesIO(), max_bytes=1024)
+
+    assert getattr(failed.value.__cause__, "errno", None) == number
+    assert clients[0].returncode == 1
 
 
 @pytest.mark.parametrize("step", ["create", "register"])

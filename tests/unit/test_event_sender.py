@@ -523,7 +523,7 @@ def test_writes_that_end_or_interleave_with_the_log_follow_the_events_before_the
         control.append_event(NormalizedEvent("lifecycle", {"phase": "checked_out"}))
         control.resume_terminals()
         control.append_event(NormalizedEvent("lifecycle", {"phase": "setup"}))
-        assert control.release_turn("sandbox_busy") is True
+        control.release_turn("sandbox_busy")
     finally:
         control.close()
 

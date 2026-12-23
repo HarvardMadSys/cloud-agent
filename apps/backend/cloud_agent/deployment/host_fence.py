@@ -69,7 +69,7 @@ async def _record(audit: AuditRepository, *, drained: bool, host: str) -> None:
     action = "agent.runner_host.drain" if drained else "agent.runner_host.undrain"
     try:
         await audit.record_admin_action(
-            action=action,
+            action="agent.runner_host.drain" if drained else "agent.runner_host.undrain",
             actor_id=ACTOR,
             admin_ip=ADMIN_IP,
             details={"host": host},

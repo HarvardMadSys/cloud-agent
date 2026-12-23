@@ -15,20 +15,30 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from cloud_agent.application import compute_pool_readiness as readiness
 from cloud_agent.application.compute_clock import moment as _moment
+from cloud_agent.application.compute_pool_boots import (
+    BOOT_TIMEOUTS,
+    MAX_BOOT_TIMEOUTS,
+    boot_timeouts,
+    counted_boots,
+    kept_boots,
+)
 from cloud_agent.application.running_turn_exceptions import running_turn_exceptions_may_exist
+from cloud_agent.deployment.operational_health import deliver_event
 from cloud_agent.domain.chameleon import DEFAULT_CHAMELEON_NODE_TYPES
 from cloud_agent.domain.compute import fingerprint
+from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
 from cloud_agent.schemas.compute import CloudLabDefaults
 from cloud_agent.settings import integer_setting
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.ports.host_pool import HostPoolRepository
 
+logger = get_logger(__name__)
 
 _GIB = 1024**3
 _MIN_SLOTS = 2
@@ -172,6 +182,18 @@ def _grow(action: str, silent: set[str]) -> _Plan:
     return _Plan(decision, "grow")
 
 
+def _without_growth(plan: _Plan, timeouts: int) -> tuple[str, str, _Plan]:
+    """The blocker of a pool whose servers do not boot, and its plan without a new server."""
+    message = (
+        f"{timeouts} servers in a row did not boot within 2 hours and were released. The pool "
+        "adds no more. Check its account, node types and profile at the provider. To let it "
+        "try again, save a change to its settings, or turn auto-scaling off and on."
+    )
+    if plan.action == "grow":
+        plan = _Plan({"action": "blocked", "reason": BOOT_TIMEOUTS})
+    return BOOT_TIMEOUTS, message, plan
+
+
 def _reporting(slot_status: list[dict[str, Any]]) -> set[str]:
     """The members whose Hosts report now."""
     return {item["allocation_id"] for item in slot_status if item["silent_since"] is None}
@@ -260,8 +282,10 @@ class CloudLabAutoscaler:
         repository: ComputeResourceRepository,
         host_pool: HostPoolRepository,
         expected_deployment_sha: str | None = None,
+        alert: Callable[[str, dict[str, str]], Awaitable[None]] = deliver_event,
     ) -> None:
         self.repository = repository
+        self.alert = alert
         self.host_pool = host_pool
         self.expected_deployment_sha = (
             os.environ.get("AGENT_DEPLOYMENT_SHA", "")
@@ -315,6 +339,7 @@ class CloudLabAutoscaler:
         idle_since = (_moment(runtime.get("idle_since")) or now) if idle else None
         cooldown_until = _moment(runtime.get("cooldown_until"))
 
+        boots = counted_boots(runtime.get("last_decision") or {}, members)
         blocker_code, blocker_message, decision, in_flight = _autoscale_gate(
             members, enabled=enabled, active_host=active_host
         )
@@ -330,12 +355,14 @@ class CloudLabAutoscaler:
                 idle_since=idle_since,
                 cooling_down=cooldown_until is not None and cooldown_until > now,
             )
+        if enabled and blocker_code is None and boot_timeouts(boots) >= MAX_BOOT_TIMEOUTS:
+            blocker_code, blocker_message, plan = _without_growth(plan, boot_timeouts(boots))
 
         updates = {
             "pressure_since": pressure_since,
             "idle_since": idle_since,
             "cooldown_until": cooldown_until,
-            "last_decision": plan.decision,
+            "last_decision": {**plan.decision, **boots},
             "blocker_code": blocker_code,
             "blocker_message": blocker_message,
             "queue_pressure": pressure,
@@ -345,6 +372,8 @@ class CloudLabAutoscaler:
         updated = await self._update_runtime(runtime, updates)
         if updated is None:
             return
+        if boot_timeouts(runtime.get("last_decision")) < MAX_BOOT_TIMEOUTS <= boot_timeouts(boots):
+            await self._report_boot_timeouts(policy, boot_timeouts(boots))
         if plan.action == "grow":
             await self._queue_scale_up(policy=policy, runtime=updated, decision=plan.decision)
         elif plan.action == "shrink":
@@ -568,6 +597,24 @@ class CloudLabAutoscaler:
             ),
         )
 
+    async def _report_boot_timeouts(self, policy: Mapping[str, Any], count: int) -> None:
+        """Alert once that the pool stopped; a failed delivery does not stop the pass."""
+        details = {
+            "provider": str(policy.get("provider_id") or "cloudlab"),
+            "reason": f"{count} servers in a row not ready after 2 hours",
+        }
+        logger.warning("compute_pool_boot_timeouts", extra=details)
+        try:
+            await self.alert("compute_pool_boot_timeouts", details)
+        except Exception as exc:
+            logger.warning(
+                "compute_alert_delivery_failed",
+                extra={
+                    "event": "compute_pool_boot_timeouts",
+                    "error_type": type(exc).__name__,
+                },
+            )
+
     async def _queue_scale_up(
         self,
         *,
@@ -639,7 +686,7 @@ class CloudLabAutoscaler:
                 allocation=allocation,
                 parameters=parameters,
                 requested_by="system:cloudlab-autoscaler",
-                decision=decision,
+                decision={**decision, **kept_boots(runtime)},
                 cooldown_seconds=int(_seconds(policy, "cooldown_seconds")),
             )
         except ValueError as exc:
@@ -674,6 +721,7 @@ class CloudLabAutoscaler:
                 decision={
                     "action": "scale_down_idle",
                     "allocation_id": allocation_id,
+                    **kept_boots(runtime),
                 },
                 cooldown_seconds=int(_seconds(policy, "cooldown_seconds")),
             )
@@ -690,7 +738,7 @@ class CloudLabAutoscaler:
                 "pressure_since": _moment(runtime.get("pressure_since")),
                 "idle_since": _moment(runtime.get("idle_since")),
                 "cooldown_until": _moment(runtime.get("cooldown_until")),
-                "last_decision": {"action": "blocked", "reason": code},
+                "last_decision": {"action": "blocked", "reason": code, **kept_boots(runtime)},
                 "blocker_code": code,
                 "blocker_message": (
                     "The autoscaling action was refused by the current durable policy or "

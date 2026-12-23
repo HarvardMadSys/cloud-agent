@@ -18,6 +18,28 @@
     U+A720-A7FF;
 }
 
+/*
+ * The signed-out page's titles, fetched by that page alone. The fallback is given Zilla Slab's
+ * width and height, so a title does not move when the font arrives.
+ */
+@font-face {
+  font-family: 'Zilla Slab';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url('./fonts/zilla-slab-latin-600-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Zilla Slab Fallback';
+  font-weight: 600;
+  src: local('Times New Roman Bold'), local('Times New Roman');
+  size-adjust: 100.8%;
+  ascent-override: 93.2%;
+  descent-override: 25.8%;
+  line-gap-override: 0%;
+}
+
 @layer base {
   :root {
     --ui-surface: 255 255 255;

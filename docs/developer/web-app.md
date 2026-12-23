@@ -109,6 +109,24 @@ deployment has a status page, and marks the area the page is in. An item's
 `aria-current` is `page` on the page it opens and `true` elsewhere in that area
 (`AccountMenu.tsx`).
 
+Moving between the settings pages does not wait for the API either. Each page
+shows the last answer the account got, and reads it again behind that. The
+answers are kept in the browser's memory under the account they were read for
+([`settingsReads.ts`](../../apps/frontend/src/components/features/settings/settingsReads.ts)),
+and a session that ends or changes drops them all. Once Settings is open
+and the browser is idle, it reads what the other pages open with, three
+requests at a time, so that the first click on one shows its content too
+([`settingsPreload.ts`](../../apps/frontend/src/components/features/settings/settingsPreload.ts)).
+Context insights on the Usage page is not read ahead, because it is the heaviest
+read. A read sent before a change never replaces what the change left, and one
+that finishes while a profile is being edited leaves the edits alone. A kept
+Integrations answer older than eight minutes hides its links until it is read
+again, since the authorization they start is refused after ten. A new settings
+page keeps its read with
+[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it to the
+reads ahead
+([`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-tabs.spec.ts)).
+
 ### Forks in the list
 
 A Fork or an Edit & rewind stands under the conversation it was copied from,

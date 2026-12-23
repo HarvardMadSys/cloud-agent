@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Protocol
 from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
@@ -87,6 +89,13 @@ class GroupArchivePolicy(Protocol):
         """Whether an earlier manager was killed before it took this container's checkpoint."""
         ...
 
+    def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
+        """Which of the host's containers a reconciliation leaves alone until the disk has room.
+
+        Asked once for each reconciliation, with every container of the host.
+        """
+        ...
+
     def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
         """Drop what is kept for a sandbox whose container, older than ``before``, is gone."""
         ...
@@ -158,6 +167,10 @@ class NullArchivePolicy:
     def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
         """No checkpoint is taken here."""
         return False
+
+    def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
+        """No final needs space."""
+        return frozenset()
 
     def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
         """Nothing is kept."""
@@ -236,6 +249,10 @@ class ControllerArchivePolicy:
     def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
         """Read the controller's record of what is still owed."""
         return self.controller.owes_checkpoint(spec, inspection)
+
+    def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
+        """Read, and give the next turn to one of, the finals the controller found no room for."""
+        return self.controller.finals_waiting_for_space(container_ids)
 
     def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
         """Drop the controller's owed checkpoint and waiting initial archives."""

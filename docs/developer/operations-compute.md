@@ -215,12 +215,13 @@ reservation search cannot tell beforehand: a project whose reservations need
 approval gets no slot before the next business morning, even with nodes free
 now. So Cloud Agent submits the first listed type and waits for CloudLab to place
 a node, and the server takes the experiment only then. An experiment CloudLab
-fails before placing a node is deleted and the next listed type submitted; the
-acquisition skips a type it could not place for an hour, and when no listed type
-is left it waits until the first hour has passed. CloudLab may still hold a
-deleted experiment's name, so each later attempt's experiment name ends in its
-type's place in the list, counting from 00, such as `ca-1a2b3c4d5e-03`. The
-fallback holds for a server an administrator adds as for autoscaling. A replacement node tries its renewal
+fails before placing a node, or leaves without one for two hours, is deleted and
+the next listed type submitted; the acquisition skips a type it could not place
+for an hour, and when no listed type is left it waits until the first hour has
+passed. CloudLab may still hold a deleted experiment's name, so each later
+attempt's experiment name ends in its type's place in the list, counting from
+00, such as `ca-1a2b3c4d5e-03`. The fallback holds for a server an administrator
+adds as for autoscaling. A replacement node tries its renewal
 policy's types one candidate at a time. Cloud Agent never reserves a node.
 
 ### Sandbox storage path
@@ -754,6 +755,13 @@ gives the reason.
   minutes before it adds another for waiting turns, because this one may soon
   serve them. They start once its acquisition has ended. The time a release update
   runs does not count, nor does time the control plane itself was away.
+- **Servers that do not boot.** A server its provider does not make ready within
+  two hours is released, and the pool adds another. After three in a row the pool
+  adds no more, though it still releases idle servers; **Current status** says so,
+  and `compute_pool_boot_timeouts` alerts once. Check the account, the node types
+  and the profile at the provider, then save a change to the pool's settings, or
+  turn auto-scaling off and on. A server that becomes ready starts the count
+  again.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.
@@ -805,6 +813,14 @@ chosen under **SSH key**.
    when it started meanwhile. A status read that times out, fails on the
    provider's side or is rate limited leaves the operation's message as it
    was, and is reported only after reads have failed for 10 minutes.
+   A server its provider has not shown ready within two hours stops as `blocked`
+   with `boot_timeout`, and `compute_server_boot_timeout` alerts. Time the control
+   plane was away or the operation was stopped counts as ten minutes at most. Look
+   the server up at the provider, then retry to wait two more hours. If it will
+   not boot, delete it there, then
+   [force its removal](operations.md#removing-a-server). One that the auto-scaling
+   pool added is released instead, unless its Host was already installed: its
+   operation ends as `failed` with that reason, and the pool can add another.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or

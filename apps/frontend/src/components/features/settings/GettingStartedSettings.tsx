@@ -1,7 +1,8 @@
 'use client';
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { keptComposerConfig } from '@/components/features/agents/composer/keptComposerConfig';
 import { useFirstRun, useFirstRunSteps } from '@/components/features/agents/firstRun';
 import {
   StepAction,
@@ -9,7 +10,9 @@ import {
   stepLabel,
   type ShownStep,
 } from '@/components/features/agents/GettingStartedSteps';
+import { lastAgentConfig } from '@/components/features/agents/lastAgentConfig';
 import { useT } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { SettingsGroup, SettingsRow } from './layout';
 import { StatusText } from '@/components/ui/StatusText';
@@ -31,6 +34,21 @@ const GITHUB_ABOUT = {
 
 const ACTION =
   'ui-button min-h-8 shrink-0 aria-disabled:cursor-wait aria-disabled:opacity-70 [@media(pointer:coarse)]:min-h-11';
+
+/** The steps; until `/config` is read for them, as the app's last read of it has them. */
+function useSteps() {
+  const account = useSignedInAccount();
+  const steps = useFirstRunSteps();
+  const { configRead } = useFirstRun();
+  const unknown = steps === null;
+  // Before paint. It is taken once the steps have been asked for, and `configRead` changes then.
+  useLayoutEffect(() => {
+    if (!unknown || !account) return;
+    const last = keptComposerConfig(account)?.config ?? lastAgentConfig(account);
+    if (last) configRead(last);
+  }, [account, unknown, configRead]);
+  return steps;
+}
 
 /**
  * One step as a row. A step that leaves for GitHub first opens a sentence on what GitHub will be
@@ -141,7 +159,7 @@ function StepRow({
 /** The steps to a first task. Until `/config` is in, every step is listed as still ahead. */
 export function GettingStartedProgress() {
   const t = useT();
-  const steps = useFirstRunSteps() ?? UNKNOWN;
+  const steps = useSteps() ?? UNKNOWN;
   const [open, setOpen] = useState<ShownStep['id'] | null>(null);
   const next = steps.find((step) => step.done === false)?.id;
   return (
