@@ -3,7 +3,7 @@
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useSettledCount } from './useSettledCount';
+import { useSettledValue } from './useSettledValue';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
@@ -11,14 +11,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('useSettledCount', () => {
-  it('collapses a burst of additions into one reload', () => {
-    const hook = renderHook(({ count }) => useSettledCount(count), {
-      initialProps: { count: 0 },
-    });
+const settledCount = (count: number, ms = 1500) =>
+  renderHook((props: { count: number; ms: number }) => useSettledValue(props.count, props.ms), {
+    initialProps: { count, ms },
+  });
+
+describe('useSettledValue', () => {
+  it('collapses a burst of changes into one', () => {
+    const hook = settledCount(0);
 
     for (const count of [1, 2, 3, 4, 5]) {
-      hook.rerender({ count });
+      hook.rerender({ count, ms: 1500 });
       act(() => void vi.advanceTimersByTime(200));
     }
 
@@ -28,12 +31,10 @@ describe('useSettledCount', () => {
     expect(hook.result.current).toBe(5);
   });
 
-  it('settles once the writes stop', () => {
-    const hook = renderHook(({ count }) => useSettledCount(count), {
-      initialProps: { count: 0 },
-    });
+  it('settles once the changes stop', () => {
+    const hook = settledCount(0);
 
-    hook.rerender({ count: 1 });
+    hook.rerender({ count: 1, ms: 1500 });
     act(() => void vi.advanceTimersByTime(1499));
     expect(hook.result.current).toBe(0);
 
@@ -42,12 +43,16 @@ describe('useSettledCount', () => {
   });
 
   it('stops scheduling once it has caught up', () => {
-    const hook = renderHook(({ count }) => useSettledCount(count), {
-      initialProps: { count: 3 },
-    });
+    const hook = settledCount(3);
 
     expect(hook.result.current).toBe(3);
-    act(() => void vi.advanceTimersByTime(5000));
-    expect(hook.result.current).toBe(3);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('follows at once with no wait', () => {
+    const hook = settledCount(0, 0);
+
+    hook.rerender({ count: 1, ms: 0 });
+    expect(hook.result.current).toBe(1);
   });
 });

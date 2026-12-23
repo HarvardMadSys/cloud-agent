@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
+import { useId, useRef, useState, type CSSProperties } from 'react';
 import { useT } from '@/components/providers';
 import { SwapFade } from '@/components/ui/SwapFade';
 import { PlusIcon } from '@/components/ui/icons';
 import type { WorkInsights, WorkSuggestion } from '@/lib/api/insights';
 import type { Translator } from '@/lib/i18n/translate';
 import { motionAllowed } from '@/lib/motion';
+import { useSettledValue } from '@/lib/useSettledValue';
 import { SUGGESTIONS_ROOM } from './NewTaskHeading';
 
 /** The suggestions the server makes, by id, and their keys in `homeSuggestions.ts`. */
@@ -41,19 +42,12 @@ function worded(suggestion: WorkSuggestion, t: Translator) {
 const NOTE_DELAY_MS = 60;
 
 /**
- * `note`, once it has stood for `NOTE_DELAY_MS`: a pointer crossing the chips
- * starts no fade for each one it passes, and the newest replaces what was
- * waiting. With reduced motion there is no fade to pace, so it is said at once.
+ * A pointer crossing the chips starts no fade for each one it passes. With reduced motion there is
+ * no fade to pace, so the note is said at once.
  */
 function useSettledNote(note: string): string {
-  const [said, setSaid] = useState(note);
   const paced = typeof document !== 'undefined' && motionAllowed(document.documentElement);
-  useEffect(() => {
-    if (!paced || said === note) return undefined;
-    const timer = setTimeout(() => setSaid(note), NOTE_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [paced, said, note]);
-  return paced ? said : note;
+  return useSettledValue(note, paced ? NOTE_DELAY_MS : 0);
 }
 
 /**

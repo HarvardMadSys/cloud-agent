@@ -5,7 +5,7 @@
 // workspace's Git diff), the scan's window (never all history). A delta the record did not carry is
 // a dash, never a zero.
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
@@ -19,6 +19,7 @@ import {
 import { compactCount } from '@/components/features/usage/usagePresent';
 import type { Translator } from '@/lib/i18n/translate';
 import { usePoll } from '@/lib/usePoll';
+import { useSearchText } from '@/lib/useSearchText';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { FileReadError, FileRow } from './FileActivityRows';
 import { FilterChip } from './FilterChip';
@@ -29,7 +30,6 @@ import { CHANGE_INK } from '@/components/features/agents/changeInks';
 import { SearchField } from '@/components/ui/SearchField';
 
 const PAGE = 25;
-const FILE_SEARCH_DEBOUNCE_MS = 250;
 /** How often a shown section re-reads while its conversation has a running turn. */
 const ACTIVE_REFRESH_MS = 60_000;
 
@@ -59,15 +59,9 @@ export function FileActivity({
 }) {
   const { t } = useLocale();
   const [query, setQuery] = useState<Query>(DEFAULT_QUERY);
-  const [typed, setTyped] = useState('');
-  useEffect(() => {
-    if (typed === query.q) return undefined;
-    const timer = window.setTimeout(
-      () => setQuery((q) => ({ ...q, q: typed })),
-      FILE_SEARCH_DEBOUNCE_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [typed, query.q]);
+  const [typed, setTyped] = useSearchText(query.q, (words) =>
+    setQuery((q) => ({ ...q, q: words })),
+  );
   const [refreshes, setRefreshes] = useState(0);
   usePoll(() => setRefreshes((count) => count + 1), active ? ACTIVE_REFRESH_MS : null);
   const readRevision = `${jobId}:${revision}:${refreshes}`;

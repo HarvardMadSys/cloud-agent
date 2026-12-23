@@ -12,6 +12,7 @@ import {
 } from '@/lib/api/agents';
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { FLIP_KEY, useFlipRows } from '@/lib/useFlipRows';
+import { useSearchText } from '@/lib/useSearchText';
 import { useSkeleton } from '@/lib/useSkeleton';
 import { projectKey } from '@/lib/temporaryWorkspace';
 import { APIError, failureText } from '@/lib/utils/errors';
@@ -42,8 +43,8 @@ const isFiltered = ({ search, repo, state }: AgentSessionListOptions) =>
 
 export function ArchivedTasksView() {
   const { t } = useLocale();
-  const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
+  const [search, setSearch] = useSearchText(query, setQuery);
   const [repo, setRepo] = useState('');
   const [state, setState] = useState<ConversationState | ''>('');
   const [projects, setProjects] = useState<ArchiveProject[]>([]);
@@ -63,11 +64,6 @@ export function ArchivedTasksView() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const actionRequest = useRef<AbortController | null>(null);
   const loadedFilters = useRef<AgentSessionListOptions | null>(null);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setQuery(search.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [search]);
 
   useEffect(
     () =>
@@ -178,7 +174,6 @@ export function ArchivedTasksView() {
   }, []);
   function clearFilters() {
     setSearch('');
-    setQuery('');
     setRepo('');
     setState('');
   }
