@@ -20,9 +20,13 @@ import { agentConfig } from '@/test/connectionConfig';
 import { expectWaiting, held, press } from '@/test/heldRequest';
 import { setBrowserLocale } from '@/test/browserLocale';
 import { savedEnvironment } from '@/test/environments';
+/** How a copy is named: by its key, but where a test sets the words. */
+const words = vi.hoisted(() => ({ copyName: null as ((name: string) => string) | null }));
 vi.mock('@/components/providers', () => ({
-  useT: () => (key: string, vars?: { team?: string }) =>
-    key === 'environment.ownerTeam' ? `${key} ${vars?.team}` : key,
+  useT: () => (key: string, vars?: { team?: string; name?: string }) => {
+    if (key === 'environment.copyName' && words.copyName) return words.copyName(vars!.name!);
+    return key === 'environment.ownerTeam' ? `${key} ${vars?.team}` : key;
+  },
   useLocale: () => ({ locale: 'zh-CN' }),
 }));
 vi.mock('@/components/DocumentTitle', () => ({ useDocumentTitle: () => {} }));
@@ -80,6 +84,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  words.copyName = null;
 });
 
 it('groups environments by repository with their default and test state', async () => {
@@ -363,6 +368,26 @@ it('copies with one idempotency key per request and opens the copy', async () =>
   const [first, second] = vi.mocked(copyEnvironment).mock.calls;
   expect(first[4]).toBe(second[4]);
   expect(first.slice(0, 4)).toEqual(['env', 3, 'org/web', 'environment.copyName']);
+});
+
+it.each([
+  ['keeps a name that fits', 'a'.repeat(75), `${'a'.repeat(75)} copy`],
+  ['shortens one that does not', 'a'.repeat(80), `${'a'.repeat(75)} copy`],
+  ['leaves no space where it cut', `${'a'.repeat(74)} bbbbb`, `${'a'.repeat(74)} copy`],
+  ['cuts no character in half', `${'a'.repeat(74)}🚀🚀`, `${'a'.repeat(74)} copy`],
+])('suggests a name for a copy that the service accepts: %s', async (_, name, suggested) => {
+  words.copyName = (original) => `${original} copy`;
+  vi.mocked(listEnvironments).mockResolvedValue({
+    globals: environment({ id: 'global', repo: null, name: 'Global' }),
+    environments: [environment({ name })],
+  });
+  render(<EnvironmentManager />);
+  fireEvent.click(await screen.findByRole('button', { name: 'environment.manageItem' }));
+  fireEvent.click(screen.getByRole('menuitem', { name: 'environment.copy' }));
+  const box = screen.getByRole('textbox', { name: 'environment.name' });
+  expect(box).toHaveValue(suggested);
+  // As the editor's own box does.
+  expect(box).toHaveAttribute('maxLength', '80');
 });
 
 it("gives focus to a copy's row once its editor closes, or else back to the row it came from", async () => {

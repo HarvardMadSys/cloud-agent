@@ -5,6 +5,7 @@ import { useT } from '@/components/providers';
 import type { Translator } from '@/lib/i18n/translate';
 import { Select } from '@/components/ui/Select';
 import type { EnvironmentConfig, EnvironmentTeam } from '@/lib/api/environments';
+import { MAX_ENVIRONMENT_NAME } from './emptyEnvironment';
 import { OwnerSelect } from './OwnerSelect';
 
 /** The dialog's title and the line under it: what is edited, its repository and its version. */
@@ -55,7 +56,7 @@ export function EnvironmentFields({
           placeholder={t('environment.namePlaceholder')}
           value={value.name}
           disabled={readOnly}
-          maxLength={80}
+          maxLength={MAX_ENVIRONMENT_NAME}
           onChange={(e) => change({ ...value, name: e.target.value })}
         />
       </FormField>
