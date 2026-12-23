@@ -565,7 +565,7 @@ async def test_erasing_deletes_a_team_the_account_owns_alone(storage, pool):
 async def test_a_shared_team_is_handed_to_a_member_before_its_owner_is_erased(storage, pool):
     """repro [C] with a member: the remedy is named, taken, and nobody else loses anything."""
     owner = await make_account(storage, "owner@lab.edu")
-    member = await make_account(storage, "member@lab.edu")
+    member = await make_account(storage, "member@lab.edu", admission="approved")
     await _team(pool, "team-shared", owner, member)
     async with pool.acquire() as conn:
         await conn.execute(

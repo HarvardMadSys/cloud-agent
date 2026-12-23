@@ -490,7 +490,7 @@ class GitLabOAuthClient:
             lambda session: self._rotate_under_lock(
                 session, user_id=user_id, connection_id=connection_id
             ),
-            request_timeout_s=self.request_timeout_s,
+            wait_s=refresh_lease_seconds(self.request_timeout_s),
             busy=GitLabTokenUnavailable("The GitLab token is being refreshed. Try again shortly."),
         )
         if outcome is not Lost.LOST:

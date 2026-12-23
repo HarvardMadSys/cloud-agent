@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isSafeUploadPath, uploadPathFor } from './attachmentPath';
+import { isSafeUploadPath, isUploadNameTooLong, uploadPathFor } from './attachmentPath';
 import { formatBytes } from './attachmentLimits';
 
 const MAX = 512;
@@ -41,9 +41,28 @@ describe('isSafeUploadPath', () => {
   );
 
   it('refuses a path longer than the server will accept', () => {
-    expect(isSafeUploadPath('a'.repeat(MAX), MAX)).toBe(true);
-    expect(isSafeUploadPath('a'.repeat(MAX + 1), MAX)).toBe(false);
+    const longest = `${'a/'.repeat(MAX / 2 - 1)}bc`;
+    expect(longest).toHaveLength(MAX);
+    expect(isSafeUploadPath(longest, MAX)).toBe(true);
+    expect(isSafeUploadPath(`${longest}d`, MAX)).toBe(false);
   });
+
+  it.each(['a'.repeat(255), '文'.repeat(85), `docs/${'文'.repeat(85)}/${'b'.repeat(255)}`])(
+    'accepts names as long as the sandbox can write (%#)',
+    (path) => {
+      expect(isUploadNameTooLong(path)).toBe(false);
+      expect(isSafeUploadPath(path, MAX)).toBe(true);
+    },
+  );
+
+  // Counted in bytes: macOS and Windows store the second and third, the sandbox does not.
+  it.each(['a'.repeat(256), `${'文'.repeat(86)}.pdf`, `${'文'.repeat(86)}/notes.md`])(
+    'refuses a file or folder name the sandbox cannot write (%#)',
+    (path) => {
+      expect(isUploadNameTooLong(path)).toBe(true);
+      expect(isSafeUploadPath(path, MAX)).toBe(false);
+    },
+  );
 });
 
 describe('uploadPathFor', () => {

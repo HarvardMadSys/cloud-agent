@@ -73,6 +73,7 @@ def turn(
     turn_no: int = 1,
     archived_at: str | None = None,
     runtime: str = "claude-code",
+    cancel_requested: bool = False,
 ) -> dict[str, Any]:
     """One turn of the conversation, with only the fields a decision reads."""
     return {
@@ -81,6 +82,7 @@ def turn(
         "user_id": "user-1",
         "repo": REPO,
         "state": state,
+        "cancel_requested": cancel_requested,
         "turn_no": turn_no,
         "turn_source": turn_source,
         "goal_id": goal_id,
@@ -1102,6 +1104,41 @@ async def test_an_owner_wakeup_does_not_re_judge_the_turn_that_paused_the_goal()
     queued = store.queued_rounds()
     assert len(queued) == 1
     assert queued[0]["goal_round"] == 1
+
+
+@pytest.mark.parametrize(
+    ("outcome", "decision", "goal_state"),
+    [("complete", "complete", ("complete", None)), (None, "pause", ("paused", "cancelled"))],
+)
+async def test_a_stopped_round_is_judged_before_the_message_sent_after_it(
+    outcome: str | None, decision: str, goal_state: tuple[str, str | None]
+):
+    """The goal answers to the turn its owner stopped, not to one that came later."""
+    store = FakeStore(
+        goal=goal_row(rounds_used=1),
+        turns=[
+            turn(id="job-1", input_seq_at_create=1),
+            turn(
+                id="job-2",
+                turn_source="goal",
+                goal_id=GOAL_ID,
+                round_kind="work",
+                report_parse="valid" if outcome else "absent",
+                report_outcome=outcome,
+                input_seq_at_create=1,
+                turn_no=2,
+                cancel_requested=True,
+            ),
+        ],
+        input_seq=1,
+    )
+    store.pending_messages.waiting.append("do this instead")
+    store.goal_wakeups.arm(trigger="finish", trigger_ref="job:job-2")
+
+    assert await _consume(store) == decision
+
+    assert (store.goal["state"], store.goal["pause_reason"]) == goal_state
+    assert store.queued_rounds() == []
 
 
 async def test_a_wakeup_is_not_parked_behind_a_turn_that_already_finished():

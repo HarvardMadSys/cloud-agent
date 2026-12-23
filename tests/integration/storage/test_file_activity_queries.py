@@ -313,29 +313,31 @@ async def test_a_multiedit_reads_its_pairs_from_the_real_projection(ledger_db, l
     assert (row.added_unknown_ops, row.removed_unknown_ops) == (0, 0)
 
 
-@pytest.mark.parametrize("replace_all", ["true", None, 1], ids=["string", "null", "number"])
-async def test_an_odd_replace_all_does_not_hide_the_other_files(
+@pytest.mark.parametrize("replace_all", [True, "true", "True", 1, False, None, 0])
+async def test_an_odd_replace_all_reads_alike_in_an_edit_and_a_multiedit(
     ledger_db, ledger_store, replace_all
 ):
     """A call is stored as the model wrote it, also when the tool refuses it."""
-    [job] = await conversation(ledger_db, ledger_store, "fa_odd_pair")
+    [job] = await conversation(ledger_db, ledger_store, "fa_odd_replace")
     pair = {"old_string": "one", "new_string": "two", "replace_all": replace_all}
     await events(
         ledger_db,
         job,
         [
-            call("Read", "r1", file_path="/w/a.py"),
-            result("r1"),
-            call("MultiEdit", "m1", file_path="/w/b.py", edits=[pair]),
+            call("Edit", "e1", file_path="/w/edit.py", **pair),
+            result("e1"),
+            call("MultiEdit", "m1", file_path="/w/multi.py", edits=[pair]),
             result("m1"),
         ],
     )
     view = await _view(ledger_store, job)
     assert view is not None
-    [edited] = [row for row in view.files if row.path.endswith("b.py")]
-    assert view.totals.files == 2
     # How many lines a replacement of every match changed is not known.
-    assert edited.added_unknown_ops == (1 if replace_all == "true" else 0)
+    unknown = 1 if replace_all else 0
+    assert {row.path.rsplit("/", 1)[-1]: row.added_unknown_ops for row in view.files} == {
+        "edit.py": unknown,
+        "multi.py": unknown,
+    }
 
 
 async def test_codex_file_change_notifications_are_read_from_raw_rows(ledger_db, ledger_store):

@@ -12,7 +12,11 @@ from cloud_agent.domain.execution import CANCELLED, QUEUED, RUNNING, TERMINAL_ST
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
 from cloud_agent.ports.attempt_commands import AttemptCommands
 from cloud_agent.storage._sql.fences import leased_attempt_sql
-from cloud_agent.storage._sql.goals import arm_finish_wakeup, goal_after_terminal
+from cloud_agent.storage._sql.goals import (
+    arm_finish_wakeup,
+    arm_stopped_turn_wakeup,
+    goal_after_terminal,
+)
 from cloud_agent.storage._sql.hosts import LIVE_ATTEMPT_HOST, release_host_slot
 from cloud_agent.storage._sql.jobs import (
     fail_discontinuous_follow_ups,
@@ -146,8 +150,8 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                     )
                 # Close the retained-sandbox turn boundary in the job outcome's transaction.
                 # Finishing before settlement is either an admitted, ambiguous turn (LOST) or
-                # a pre-admission failure (STOPPING). Also the crash backstop: the reaper no
-                # longer visits a terminal job's ``active_attempt_id``.
+                # a pre-admission failure, which leaves the chat its context. Also the crash
+                # backstop: the reaper no longer visits a terminal job's ``active_attempt_id``.
                 member = await conn.fetchrow(
                     TRANSITION_MEMBERS_SQL, job_id, attempt_id, thread_id, detail
                 )
@@ -241,6 +245,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                 # The owner's waiting messages wait too: the turn after this one is theirs to
                 # start, not the queue's.
                 await conn.execute(PAUSE_QUEUE_SQL, [row["thread_id"]], QUEUE_PAUSED_STOPPED)
+                await arm_stopped_turn_wakeup(conn, thread_id=row["thread_id"], job_id=job_id)
             if state == QUEUED:
                 await conn.execute(
                     "UPDATE agent_jobs SET state = 'cancelled', cancel_requested = TRUE, "
@@ -258,7 +263,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                 await fail_discontinuous_follow_ups(conn, parent_job_id=job_id)
                 return CANCELLED
             if state == RUNNING:
-                # No goal write: ``transition`` decides when the turn reaches a terminal state.
+                # No goal write: the wakeup above decides once the turn has ended.
                 await conn.execute(
                     "UPDATE agent_jobs SET cancel_requested = TRUE, updated_at = NOW() "
                     "WHERE id = $1",
