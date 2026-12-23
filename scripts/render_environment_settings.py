@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from cloud_agent.setting_definition import Setting
 from cloud_agent.settings import GENERATED_ON_FIRST_START, SETTINGS
 from cloud_agent_shared.host_settings import HOST_SETTINGS, HostSetting
+
+if TYPE_CHECKING:
+    from cloud_agent.setting_definition import Setting
 
 INVENTORY = Path(__file__).resolve().parents[1] / "ENVIRONMENT.md"
 BEGIN = "<!-- host-settings:begin: generated, edit the registry instead -->"
