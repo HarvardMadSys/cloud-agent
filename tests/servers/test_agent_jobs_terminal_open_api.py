@@ -334,7 +334,12 @@ async def test_an_opened_terminal_runs_with_the_chats_environment_as_a_created_o
     bound = BoundEnvironment(
         binding_id="aenvb_team", variables=[EnvironmentVariable(name="TOKEN", value="v")]
     )
-    job = {"id": "job", "thread_id": "thread", "environment_binding_id": "aenvb_team"}
+    job = {
+        "id": "job",
+        "thread_id": "thread",
+        "environment_binding_id": "aenvb_team",
+        "thread_sandbox": {"host": "runner-a", "generation": 1},
+    }
     stream = _FiniteTerminalStream(b'event: output\ndata: {"seq":1,"data":"aGk="}\n\n')
     broker = SimpleNamespace(
         create_terminal=AsyncMock(return_value=_terminal_session_descriptor()),

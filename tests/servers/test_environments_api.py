@@ -282,7 +282,12 @@ async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypa
     """A stop that finds no terminal yet must not leave the one created after it running."""
     from cloud_agent.api import _owner_auth, workspace
 
-    job = {"id": "job", "thread_id": "thread", "environment_binding_id": "bound"}
+    job = {
+        "id": "job",
+        "thread_id": "thread",
+        "environment_binding_id": "bound",
+        "thread_sandbox": {"host": "runner-a", "generation": 1},
+    }
     starting = {"id": "run", "state": "starting", "terminal_id": None, "binding_id": "bound"}
     final = {**starting, "state": "stopped"}
 
@@ -337,7 +342,7 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
     from cloud_agent.sandbox_manager import sandbox_manager_routing
     from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 
-    group = {"state": "stopped", "start_seq": _START - 1}
+    group = {"state": "stopped", "host": "runner-a", "generation": 3, "start_seq": _START - 1}
     job = {
         "id": "job",
         "user_id": "alice",
@@ -385,7 +390,9 @@ async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monke
     broker.register_shared_sandbox.assert_awaited_once()
     if answers:
         assert (response.status_code, response.json()) == (200, receipt)
-        sandbox.fence_workspace_start.assert_awaited_once_with(thread_id="thread")
+        sandbox.fence_workspace_start.assert_awaited_once_with(
+            thread_id="thread", host="runner-a", generation=3
+        )
     else:
         assert response.status_code == 503
         sandbox.fence_workspace_start.assert_not_awaited()
@@ -510,6 +517,7 @@ async def test_empty_binding_terminal_does_not_prepare_or_interrupt_a_running_tu
         "thread_id": "thread",
         "state": "running",
         "environment_binding_id": "empty",
+        "thread_sandbox": {"host": "runner-a", "generation": 1},
     }
     broker = SimpleNamespace(
         prepare_environment=AsyncMock(side_effect=SandboxManagerError(409, "SessionBusy")),

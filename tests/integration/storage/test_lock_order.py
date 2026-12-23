@@ -443,7 +443,9 @@ async def test_a_removal_counts_a_hosts_groups_under_their_locks(job_pool, job_s
         try:
             async with request.transaction():
                 # The request's fence, held until it is forwarded to the host.
-                fenced = await fence_sandbox_start(request, group["sandbox_id"])
+                fenced = await fence_sandbox_start(
+                    request, group["sandbox_id"], host="runner-a", generation=1
+                )
                 assert fenced is not None and fenced[0] == "stopped"
                 removing = asyncio.create_task(job_store.host_pool.remove_host(host="runner-a"))
                 await _blocked_by(job_pool, await request.fetchval("SELECT pg_backend_pid()"))

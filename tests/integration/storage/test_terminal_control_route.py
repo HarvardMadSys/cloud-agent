@@ -218,7 +218,9 @@ async def test_the_route_reads_past_a_group_row_another_transaction_holds(
             job_store.sandbox.terminal_control_route(job_id=job["id"], user_id=_OWNER), timeout=5
         )
         fence = asyncio.create_task(
-            job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"])
+            job_store.sandbox.fence_workspace_start(
+                thread_id=job["thread_id"], host="runner-a", generation=1
+            )
         )
         # The general path's fence waits for the row; the read above did not.
         await _waiting_on(job_pool, holder_pid)
@@ -272,7 +274,6 @@ async def test_a_group_on_a_removed_host_is_reported_without_being_handed_on(
 
     assert (route.group_state, route.host_revoked) == ("stopped", True)
     assert (await _state(job_pool))["state"] == "stopped"
-    assert await job_store.sandbox.fence_workspace_start(thread_id=job["thread_id"]) == (
-        "cold",
-        None,
-    )
+    assert await job_store.sandbox.fence_workspace_start(
+        thread_id=job["thread_id"], host="runner-a", generation=1
+    ) == ("cold", None)

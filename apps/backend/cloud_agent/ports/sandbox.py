@@ -568,7 +568,9 @@ class SandboxRepository(Protocol):
         """
         ...
 
-    async def fence_workspace_start(self, *, thread_id: str) -> tuple[str, int | None] | None:
+    async def fence_workspace_start(
+        self, *, thread_id: str, host: str, generation: int
+    ) -> tuple[str, int | None] | None:
         """Count a start a workspace request may cause; return state and fence.
 
         Opening a file, a terminal or a Git view of a stopped group starts its
@@ -577,9 +579,14 @@ class SandboxRepository(Protocol):
         the last stop stops covering the group from that moment on, and the
         request carries the new ``start_seq`` so the next one does. A request
         that cannot start the container must not take it: the manager would
-        never hear of the count, and no later checkpoint would name it. ``None``
-        when the chat has no group, and ``host_revoked`` with no fence when
-        its host has left the pool: nothing may start it there.
+        never hear of the count, and no later checkpoint would name it.
+
+        ``host`` is the host the request goes to, and ``generation`` the group's
+        when the caller read it. If another host has taken the group since,
+        nothing is counted: the state is ``moved``, or the group's own while a
+        checkpoint still holds it. ``None`` when the chat has no group, and
+        ``host_revoked`` with no fence when its host has left the pool: nothing
+        may start it there.
         """
         ...
 

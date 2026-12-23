@@ -26,16 +26,28 @@ from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerErr
 class _Sandbox:
     def __init__(self, state: str | None, start_seq: int | None = 27) -> None:
         self.state = state
-        self.start_seq = None if state == "host_revoked" else start_seq
+        self.start_seq = None if state in ("host_revoked", "moved") else start_seq
         self.fenced: list[str] = []
 
-    async def fence_workspace_start(self, *, thread_id: str) -> tuple[str, int | None] | None:
+    async def fence_workspace_start(
+        self, *, thread_id: str, host: str, generation: int
+    ) -> tuple[str, int | None] | None:
+        assert (host, generation) == ("runner-a", 3), "where the request goes"
         self.fenced.append(thread_id)
         return None if self.state is None else (self.state, self.start_seq)
 
 
 def _store(state: str | None) -> Any:
-    return SimpleNamespace(host_pool=None, sandbox=_Sandbox(state))
+    return SimpleNamespace(sandbox=_Sandbox(state))
+
+
+#: The job as its request read it, before any fence: one start behind.
+_JOB: Any = {
+    "id": "ajob_one",
+    "user_id": "owner",
+    "thread_id": "athr_one",
+    "thread_sandbox": {"state": "stopped", "host": "runner-a", "generation": 3, "start_seq": 26},
+}
 
 
 @pytest.mark.asyncio
@@ -43,7 +55,7 @@ def _store(state: str | None) -> Any:
 async def test_a_request_fences_the_group_before_it_reaches_the_host(state):
     store = _store(state)
 
-    start_seq = await fence_workspace_start(store, {"thread_id": "athr_one"})
+    start_seq = await fence_workspace_start(store, _JOB)
 
     assert store.sandbox.fenced == ["athr_one"]
     # The request carries the fence it took, not the one its job was read at.
@@ -54,7 +66,7 @@ async def test_a_request_fences_the_group_before_it_reaches_the_host(state):
 @pytest.mark.parametrize("state", ["restoring"])
 async def test_a_moved_group_answers_that_a_message_restores_it(state):
     with pytest.raises(HTTPException) as refused:
-        await fence_workspace_start(_store(state), {"thread_id": "athr_one"})
+        await fence_workspace_start(_store(state), _JOB)
 
     assert refused.value.status_code == 409
     assert refused.value.detail["error"]["type"] == "workspace_restoring"
@@ -64,15 +76,25 @@ async def test_a_moved_group_answers_that_a_message_restores_it(state):
 async def test_a_job_without_a_conversation_fences_nothing():
     store = _store("cold")
 
-    await fence_workspace_start(store, {"thread_id": None})
+    await fence_workspace_start(store, {**_JOB, "thread_id": None})
 
     assert store.sandbox.fenced == []
 
 
 @pytest.mark.asyncio
+async def test_a_group_another_host_just_took_is_refused_until_it_is_read_again():
+    """The request would reach the host it left, and start the container it left there."""
+    with pytest.raises(HTTPException) as refused:
+        await fence_workspace_start(_store("moved"), _JOB)
+
+    assert refused.value.status_code == 409
+    assert refused.value.detail["error"]["type"] == "workspace_not_ready"
+
+
+@pytest.mark.asyncio
 async def test_a_group_on_a_removed_host_is_refused():
     with pytest.raises(HTTPException) as refused:
-        await fence_workspace_start(_store("host_revoked"), {"thread_id": "athr_one"})
+        await fence_workspace_start(_store("host_revoked"), _JOB)
 
     assert refused.value.status_code == 409
     error = refused.value.detail["error"]
@@ -126,20 +148,14 @@ class _Workspace:
         assert (job_id, user_id) == ("ajob_one", "owner")
         return self._read
 
-    async def fence_workspace_start(self, *, thread_id: str) -> tuple[str, int | None]:
+    async def fence_workspace_start(
+        self, *, thread_id: str, host: str, generation: int
+    ) -> tuple[str, int | None]:
+        assert (host, generation) == ("runner-a", 3)
         self.happened.append(("counted", thread_id))
         if self._read.host_revoked:
             return "host_revoked", None
         return str(self._read.group_state), 27
-
-
-#: The job as its request read it, before any fence: one start behind.
-_JOB: Any = {
-    "id": "ajob_one",
-    "user_id": "owner",
-    "thread_id": "athr_one",
-    "thread_sandbox": {"state": "stopped", "start_seq": 26},
-}
 
 
 @pytest.mark.asyncio
@@ -197,6 +213,21 @@ async def test_a_group_a_checkpoint_holds_is_refused_before_a_host_hears_of_it(
 
     assert refused.value.status_code == 409
     assert refused.value.detail["error"]["type"] == "workspace_restoring"
+    assert workspace.happened == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("prepare", [_sandbox_manager_for_job, _registered_sandbox_manager])
+async def test_a_group_taken_since_the_job_was_read_is_told_to_neither_host(monkeypatch, prepare):
+    """The new host would be told the old host's container, and the old one has lost the chat."""
+    taken = {"host": "runner-b", "sandbox_manager_url": "http://runner-b.test:8092"}
+    workspace = _Workspace(monkeypatch, group_state="running", host=taken)
+
+    with pytest.raises(HTTPException) as refused:
+        await prepare(workspace, _JOB)
+
+    assert refused.value.status_code == 409
+    assert refused.value.detail["error"]["type"] == "workspace_not_ready"
     assert workspace.happened == []
 
 
