@@ -127,6 +127,9 @@ class FakeS3:
     max_put_bytes: int = MAX_PUT_BYTES
     #: Answer the next completion with an error inside a 200, as S3 may.
     complete_error: str | None = None
+    #: How many completions get a 409, as while another write of their key is under way. S3 then
+    #: wants a new upload with all its parts.
+    complete_conflicts: int = 0
     versions: dict[str, list[StoredObject]] = field(default_factory=dict)
     uploads: dict[str, _Upload] = field(default_factory=dict)
     #: ``(operation, key, status)`` of every request that passed authentication.
@@ -386,6 +389,9 @@ class FakeS3:
         if stated is not None and int(stated) != sum(len(body) for body in bodies):
             raise S3Refusal(400, "InvalidRequest", "x-amz-mp-object-size is not the parts' size")
         self._check_absent(request, key)
+        if self.complete_conflicts:
+            self.complete_conflicts -= 1
+            raise S3Refusal(409, "ConditionalRequestConflict", "a conflicting operation occurred")
         if self.complete_error is not None:
             code, self.complete_error = self.complete_error, None
             return httpx.Response(200, content=_error_xml(code, "completion failed"))

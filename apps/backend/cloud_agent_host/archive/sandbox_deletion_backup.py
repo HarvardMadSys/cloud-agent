@@ -30,7 +30,7 @@ from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
 from cloud_agent_host.upload_import import forget_deleted_container_uploads
-from cloud_agent_shared.sandbox_archive_settings import MAX_DELETION_ARCHIVE_BYTES
+from cloud_agent_shared.sandbox_archive_settings import GIB, MAX_DELETION_ARCHIVE_BYTES
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -50,8 +50,13 @@ MAX_PENDING_ARCHIVES = 4
 # Exports and uploads running at once, so a burst of deletions does not take all of a host's disk
 # and network bandwidth from its running sandboxes.
 MAX_CONCURRENT_TRANSFERS = 2
+# The most a deletion's archive leaves free: enough for the builds of the other archives, which
+# take up to this much scratch space at once (``DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES``).
+_LARGEST_RESERVE_BYTES = 20 * GIB
 # How long the export's hash waits for more of the export once it has caught up.
 _FOLLOW_POLL_S = 0.05
+# How long a stopped export waits for its hash to end.
+_ABANDONED_WAIT_S = 0.5
 # The archive is a tar of ``manifest.json`` and the root filesystem export. A prepared request keeps
 # the export and the tar's bytes before it, not a second copy of the export: the upload sends those
 # bytes, the export, and the tar's end in turn.
@@ -105,6 +110,7 @@ class SandboxDeletionBackupService:
         self._exporting: dict[str, int] = {}
         # Requests whose abort waits for a running export or upload to stop.
         self._aborting: set[str] = set()
+        self._ending = threading.Event()
         self._transfers = threading.BoundedSemaphore(MAX_CONCURRENT_TRANSFERS)
 
     def _directory(self, identity: ArchiveIdentity) -> Path:
@@ -175,17 +181,31 @@ class SandboxDeletionBackupService:
         finally:
             self._aborting.discard(request_id)
 
-    def _go_on_exporting(self, request_id: str, missing_bytes: int) -> None:
-        """Refuse to write ``missing_bytes`` more of an export that has no room or was aborted.
+    def end_transfers(self) -> None:
+        """Stop the exports and uploads that run, and begin no other: this manager ends.
 
-        Archives leave the disk the same reserve as every other archive does, for the sandboxes
-        that run on it. What the other exports have yet to write counts as taken.
+        No request is aborted. An archive that was packed stays with its receipts, and the next
+        manager goes on with its request.
         """
+        self._ending.set()
+
+    def _go_on(self, request_id: str) -> None:
+        """Refuse to go on with an export or upload that is to stop."""
+        if self._ending.is_set():
+            raise SandboxError("sandbox manager is shutting down")
         if request_id in self._aborting:
             raise SessionLeaseLost("sandbox archive request was aborted")
+
+    def _go_on_exporting(self, request_id: str, missing_bytes: int) -> None:
+        """Refuse to write ``missing_bytes`` more of an export that has no room or is to stop.
+
+        What the other exports have yet to write counts as taken.
+        """
+        self._go_on(request_id)
         with self._slots:
             others = sum(self._exporting.values()) - self._exporting.get(request_id, 0)
-            free = shutil.disk_usage(self._state_dir).free - SCRATCH_DISK_RESERVE_BYTES - others
+            disk = shutil.disk_usage(self._state_dir)
+            free = disk.free - _disk_reserve_bytes(disk.total) - others
             if free < missing_bytes:
                 raise ArchiveNoSpace(max(0, free), free_bytes=max(0, free))
             self._exporting[request_id] = missing_bytes
@@ -212,6 +232,8 @@ class SandboxDeletionBackupService:
                 if abandoned.is_set():
                     raise SandboxError("sandbox archive export was abandoned")
                 if finished:
+                    # Here and not in the export's thread, which can stop waiting for it.
+                    os.fsync(stream.fileno())
                     return digest.hexdigest(), size
                 written.wait(_FOLLOW_POLL_S)
 
@@ -243,18 +265,20 @@ class SandboxDeletionBackupService:
                     max_bytes=max(0, self._max_bytes - _HASH_CHUNK_BYTES),
                     check=lambda missing: self._go_on_exporting(identity.request_id, missing),
                 )
-                # A docker export cannot be stopped partway, so a hash that failed early is only
-                # seen here.
+                # A hash that failed while the export was written is only seen here.
                 if outcome and isinstance(outcome[0], BaseException):
                     raise outcome[0]
                 output.flush()
-                os.fsync(output.fileno())
+                written.set()
+                while follower.is_alive():
+                    self._go_on_exporting(identity.request_id, 0)
+                    follower.join(_FOLLOW_POLL_S)
             except BaseException:
                 abandoned.set()
+                # It ends at once, unless the disk still writes the export: that may take minutes,
+                # and nobody needs the file.
+                follower.join(_ABANDONED_WAIT_S)
                 raise
-            finally:
-                written.set()
-                follower.join()
         [hashed] = outcome
         if isinstance(hashed, BaseException):
             raise hashed
@@ -330,7 +354,8 @@ class SandboxDeletionBackupService:
                 and not (candidate / "abort.json").exists()
             )
             if pending >= MAX_PENDING_ARCHIVES:
-                raise SessionBusy(
+                # Not :class:`SessionBusy`, which would end the request: a slot comes free.
+                raise SandboxError(
                     f"host already has {MAX_PENDING_ARCHIVES} pending sandbox archives"
                 )
             self._exporting[request_id] = 0
@@ -364,12 +389,15 @@ class SandboxDeletionBackupService:
                 generation=identity.generation,
                 container_id=identity.expected_container_id,
             )
-        return self._prepare_answer(record)
+        return self._prepare_answer(record, list(self._uploads(directory)))
 
     @staticmethod
-    def _prepare_answer(record: dict[str, Any]) -> dict[str, Any]:
-        """The archive's receipt, with the parts the control plane signs requests for."""
-        return {**record["receipt"], **record["parts"]}
+    def _prepare_answer(record: dict[str, Any], uploads: list[str]) -> dict[str, Any]:
+        """The archive's receipt, with the parts the control plane signs requests for.
+
+        ``uploads`` are the uploads parts were sent to, which the control plane aborts.
+        """
+        return {**record["receipt"], **record["parts"], "upload_ids": uploads}
 
     def prepare(self, identity: ArchiveIdentity) -> dict[str, Any]:
         """Export a complete filesystem and native-state bundle while stopped.
@@ -384,6 +412,7 @@ class SandboxDeletionBackupService:
         if receipt is not None:
             return receipt
         with self._transfers, self._requests.hold(identity.request_id):
+            self._go_on(identity.request_id)
             receipt = self._prepared_receipt(identity)
             if receipt is not None:
                 return receipt
@@ -443,7 +472,7 @@ class SandboxDeletionBackupService:
                 "parts": asdict(parts),
             }
             record(directory / "prepare.json", prepared)
-            return self._prepare_answer(prepared)
+            return self._prepare_answer(prepared, [])
         except BaseException:
             self._remove_archive(directory)
             self._supervisor.abort_archive(
@@ -472,6 +501,7 @@ class SandboxDeletionBackupService:
         # From the arrival of the requests: this may wait for a transfer.
         deadline = upload_deadline(parts)
         with self._transfers, self._requests.hold(identity.request_id):
+            self._go_on(identity.request_id)
             directory, record = self._prepared(identity)
             self._match_receipt(record, sha256, size_bytes)
             self._supervisor.begin_archive(
@@ -485,14 +515,17 @@ class SandboxDeletionBackupService:
             pieces, stored_bytes = self._stored_archive(directory)
             # Not hashed again: S3 refuses a part unlike the SHA-256 its signed request carries.
             if stored_bytes != size_bytes:
-                raise SandboxError("prepared sandbox archive changed on disk")
+                raise SessionLeaseLost("prepared sandbox archive changed on disk")
+            if upload_id not in self._uploads(directory):
+                # Before S3 gets a part: a killed manager leaves its upload named too.
+                self._note_sent(directory, record, upload_id, set())
             etags = send_parts(
                 pieces,
                 parts,
                 checksums,
                 size_bytes,
                 deadline=deadline,
-                stopped=lambda: identity.request_id in self._aborting,
+                stopped=lambda: self._ending.is_set() or identity.request_id in self._aborting,
                 transport=self._s3_transport,
             )
             self._note_sent(directory, record, upload_id, set(etags))
@@ -501,22 +534,22 @@ class SandboxDeletionBackupService:
                 "parts": [{"number": number, "etag": etag} for number, etag in etags.items()],
             }
 
+    def _uploads(self, directory: Path) -> dict[str, list[int]]:
+        """The parts S3 accepted of each upload parts were sent to, by its id."""
+        return self._read(directory / "sent.json") or {}
+
     def _note_sent(
         self, directory: Path, record: dict[str, Any], upload_id: str, accepted: set[int]
     ) -> None:
         """Keep which parts S3 accepted; with the last of one upload's, record the archive as sent.
 
         Written before the control plane hears of the parts, so an upload it can complete is one
-        that :meth:`commit` finds recorded.
+        that :meth:`commit` finds recorded. Two uploads can run in turn, when a control plane that
+        lost the request does not know it yet, and either may be the one completed.
         """
-        sent = self._read(directory / "sent.json") or {}
-        if sent.get("upload_id") == upload_id:
-            accepted = accepted | set(sent["parts"])
-        self._append(
-            directory / "sent.json",
-            {"upload_id": upload_id, "parts": sorted(accepted)},
-            replace=True,
-        )
+        sent = self._uploads(directory)
+        accepted = accepted | set(sent.get(upload_id, ()))
+        self._append(directory / "sent.json", {**sent, upload_id: sorted(accepted)}, replace=True)
         if len(accepted) == len(record["parts"]["part_sha256s"]):
             self._append(directory / "upload.json", {"receipt": record["receipt"]})
 
@@ -539,13 +572,13 @@ class SandboxDeletionBackupService:
             self._remove_archive(directory)
             return {**record["receipt"], "deleted": True}
 
-    @staticmethod
-    def _abort_receipt(identity: ArchiveIdentity) -> dict[str, Any]:
+    def _abort_receipt(self, identity: ArchiveIdentity) -> dict[str, Any]:
         return {
             "request_id": identity.request_id,
             "container_id": identity.expected_container_id,
             "archive_key": identity.archive_key,
             "aborted": True,
+            "upload_ids": list(self._uploads(self._directory(identity))),
         }
 
     def abort(self, identity: ArchiveIdentity) -> dict[str, Any]:
@@ -722,6 +755,15 @@ class _RequestLocks:
                     self._held[request_id] = (lock, users)
                 else:
                     del self._held[request_id]
+
+
+def _disk_reserve_bytes(total_bytes: int) -> int:
+    """What a deletion's archive leaves free on a disk of ``total_bytes``.
+
+    More than the other archives do: it may stay for hours, and the sandboxes that run on the disk,
+    and their own archives, need room meanwhile.
+    """
+    return max(SCRATCH_DISK_RESERVE_BYTES, min(total_bytes // 20, _LARGEST_RESERVE_BYTES))
 
 
 def _sync_directory(directory: Path) -> None:

@@ -11,11 +11,13 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
+from cloud_agent.domain.sandbox_deletion import DELETION_RETRY_MAX_ATTEMPTS
 from cloud_agent.logging_utils import JsonLogFormatter
 from cloud_agent.ports.sandbox import DeletionFailureDecision
 from cloud_agent.sandbox_archive.sandbox_archive import (
     ArchiveParts,
     ArchiveReceipt,
+    SandboxArchiveMissing,
     SandboxArchiveVerificationError,
 )
 from cloud_agent.sandbox_manager import sandbox_manager_routing
@@ -29,7 +31,7 @@ KEY = "sandbox-archives/group/request/archive.tar"
 URI = f"s3://test-archive-bucket/{KEY}"
 
 
-def setup(monkeypatch, *, state="pending"):
+def setup(monkeypatch, *, state="pending", attempt=1):
     """Build strict port-shaped fakes and track destructive ordering."""
     events = []
     claim = {
@@ -41,7 +43,9 @@ def setup(monkeypatch, *, state="pending"):
         "deletion_request_id": "request",
         "deletion_claim_token": "claim-token",
         "deletion_attempt_correlation_id": "00000000-0000-0000-0000-000000000001",
-        "deletion_attempt_number": 1,
+        "deletion_attempt_number": attempt,
+        "deletion_retry_count": attempt,
+        "deletion_retry_started_at": datetime.now(UTC),
         "deletion_state": state,
         "deletion_archive_key": URI if state == "archived" else None,
         "deletion_sha256": SHA256 if state == "archived" else None,
@@ -118,7 +122,7 @@ def setup(monkeypatch, *, state="pending"):
 
     async def verify(*_):
         if state == "pending" and "complete_upload" not in events:
-            raise SandboxArchiveVerificationError("no object is stored yet")
+            raise SandboxArchiveMissing("no object is stored yet")
         events.append("verify")
         return ArchiveReceipt(URI, "version")
 
@@ -709,7 +713,9 @@ async def test_stalled_telemetry_is_bounded_and_does_not_gate_deletion(monkeypat
 
 @pytest.mark.asyncio
 async def test_failure_diagnostics_do_not_change_retry_or_cleanup_policy(monkeypatch, caplog):
-    store, sandbox_manager, archives, _events = setup(monkeypatch)
+    store, sandbox_manager, archives, _events = setup(
+        monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS
+    )
     sandbox_manager.upload_sandbox_deletion_archive.side_effect = SandboxManagerError(
         503, "private https://signed.invalid/token"
     )
@@ -755,23 +761,28 @@ async def test_unknown_failure_state_write_does_not_claim_lease_expired(monkeypa
 
 
 @pytest.mark.asyncio
-async def test_upload_failure_preserves_container_and_releases_only_accepted_claim(monkeypatch):
-    store, sandbox_manager, archives, _ = setup(monkeypatch)
+@pytest.mark.parametrize("attempt", [1, DELETION_RETRY_MAX_ATTEMPTS])
+async def test_upload_failure_preserves_container_and_releases_only_accepted_claim(
+    monkeypatch, attempt
+):
+    """The host drops the archive it packed only once no attempt follows."""
+    store, sandbox_manager, archives, _ = setup(monkeypatch, attempt=attempt)
+    last = attempt == DELETION_RETRY_MAX_ATTEMPTS
     sandbox_manager.upload_sandbox_deletion_archive.side_effect = RuntimeError("private signed URL")
     assert await run(store, archives)
     sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
     archives.complete_upload.assert_not_awaited()
     archives.abort_upload.assert_awaited_once_with(KEY, "upload-id")
     store.sandbox.record_admin_sandbox_archive.assert_not_awaited()
-    sandbox_manager.abort_sandbox_deletion.assert_awaited_once()
+    assert sandbox_manager.abort_sandbox_deletion.await_count == last
     failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
-    assert failure["retain_pending"] is False
+    assert failure["retain_pending"] is not last
     assert "private signed URL" not in failure["error"]
 
 
 @pytest.mark.asyncio
 async def test_expired_claim_cannot_abort_a_newer_workers_host_barrier(monkeypatch):
-    store, sandbox_manager, archives, _ = setup(monkeypatch)
+    store, sandbox_manager, archives, _ = setup(monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS)
     sandbox_manager.upload_sandbox_deletion_archive.side_effect = RuntimeError("upload failed")
     store.sandbox.renew_admin_sandbox_deletion_claim.return_value = False
     assert await run(store, archives)
@@ -781,7 +792,7 @@ async def test_expired_claim_cannot_abort_a_newer_workers_host_barrier(monkeypat
 
 @pytest.mark.asyncio
 async def test_failed_abort_keeps_request_retryable_and_admission_closed(monkeypatch):
-    store, sandbox_manager, archives, _ = setup(monkeypatch)
+    store, sandbox_manager, archives, _ = setup(monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS)
     sandbox_manager.upload_sandbox_deletion_archive.side_effect = RuntimeError("upload failed")
     sandbox_manager.abort_sandbox_deletion.side_effect = RuntimeError("host unreachable")
     assert await run(store, archives)
@@ -834,7 +845,10 @@ async def test_wrong_container_receipt_never_uploads_or_deletes(monkeypatch):
 @pytest.mark.asyncio
 async def test_s3_verification_failure_never_permits_deletion(monkeypatch):
     store, sandbox_manager, archives, _ = setup(monkeypatch)
-    archives.verify_archive.side_effect = SandboxArchiveVerificationError("wrong checksum")
+    archives.verify_archive.side_effect = [
+        SandboxArchiveMissing("no object is stored yet"),
+        SandboxArchiveVerificationError("wrong checksum"),
+    ]
     assert await run(store, archives)
     archives.complete_upload.assert_awaited_once()
     sandbox_manager.commit_sandbox_deletion.assert_not_awaited()
@@ -905,7 +919,7 @@ async def test_requests_that_stay_due_do_not_stop_the_deleted_session_sweep(monk
             swept_again.set()
         return 0
 
-    async def always_due(_store):
+    async def always_due(_store, *, packing):
         # Failing requests retried a minute later can leave one due at every pass.
         await asyncio.sleep(0)
         return True
@@ -925,6 +939,78 @@ async def test_requests_that_stay_due_do_not_stop_the_deleted_session_sweep(monk
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+@pytest.mark.asyncio
+async def test_a_packing_that_takes_hours_holds_up_no_discard_and_no_sweep(monkeypatch):
+    passes = {"sweep": 0, "quick": 0, "packing": 0}
+    ahead = asyncio.Event()
+
+    def passed(name):
+        passes[name] += 1
+        if min(passes["sweep"], passes["quick"]) > 2:
+            ahead.set()
+
+    async def sweep(_store):
+        passed("sweep")
+        return 0
+
+    async def delete(_store, *, packing):
+        passed("packing" if packing else "quick")
+        if packing:
+            await asyncio.Event().wait()
+        return False
+
+    monkeypatch.setattr(worker, "retire_deleted_session_sandboxes", sweep)
+    monkeypatch.setattr(worker, "delete_one_archived_sandbox", delete)
+    task = asyncio.create_task(
+        worker.coordinate_sandbox_deletions(
+            SimpleNamespace(),  # type: ignore[arg-type]
+            interval_seconds=0.01,
+            deleted_sessions_interval_seconds=0.01,
+        )
+    )
+    try:
+        await asyncio.wait_for(ahead.wait(), timeout=2)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    # One archive waits behind another.
+    assert passes["packing"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("renewal", ["raises", "hangs"])
+async def test_work_ends_before_a_claim_that_cannot_be_renewed_expires(monkeypatch, renewal):
+    store, sandbox_manager, archives, _ = setup(monkeypatch)
+    monkeypatch.setattr(worker, "CLAIM_TTL_SECONDS", 1.0)
+    monkeypatch.setattr(worker, "CLAIM_MARGIN_SECONDS", 0.5)
+    monkeypatch.setattr(worker, "CLAIM_RENEWAL_SECONDS", 0.05)
+    renewed = [True, True]
+
+    async def renew(**_fence):
+        if renewed:
+            return renewed.pop()
+        if renewal == "hangs":
+            await asyncio.Event().wait()
+        raise OSError("the database is away")
+
+    async def hours(*_args):
+        await asyncio.Event().wait()
+
+    store.sandbox.renew_admin_sandbox_deletion_claim = AsyncMock(side_effect=renew)
+    sandbox_manager.upload_sandbox_deletion_archive.side_effect = hours
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    assert await asyncio.wait_for(run(store, archives), timeout=5)
+    # Two renewals extended the claim; the work ended before it could have expired.
+    assert 0.55 < loop.time() - started < 1.1
+    archives.abort_upload.assert_awaited_once_with(KEY, "upload-id")
+    # Another worker may have the request soon, so the host keeps what it packed for it.
+    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    failure = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
+    assert (failure["retry_class"], failure["retain_pending"]) == ("transient", True)
 
 
 def _sweep_store(policy):

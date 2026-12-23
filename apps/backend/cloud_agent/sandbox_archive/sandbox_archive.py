@@ -45,6 +45,10 @@ _SHA256 = re.compile(r"[0-9a-fA-F]{64}\Z")
 #: A SHA-256 digest in base64, as S3 writes it.
 _PART_SHA256 = re.compile(r"[A-Za-z0-9+/]{43}=\Z")
 _BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\Z")
+#: What S3 answers to a completion whose parts are not those it got, or cannot make one object.
+_REFUSED_PARTS_CODES = frozenset(
+    {"BadDigest", "EntityTooSmall", "InvalidPart", "InvalidPartOrder", "InvalidRequest"}
+)
 #: Lifecycle archives use the ``v1/`` and ``v2/`` key spaces beside it.
 DELETION_ARCHIVE_PREFIX = f"{SANDBOX_ARCHIVE_PREFIX}/deletion"
 
@@ -57,8 +61,15 @@ class SandboxArchiveUnavailable(SandboxArchiveError):
     """No archive bucket is configured for this deployment."""
 
 
+class SandboxArchiveMissing(SandboxArchiveError):
+    """No object is stored at the key.
+
+    S3 also answers so to a credential that may read the object but not list its bucket.
+    """
+
+
 class SandboxArchiveVerificationError(SandboxArchiveError):
-    """The stored object does not attest the expected complete archive."""
+    """What S3 stored is not the expected complete archive; no retry changes that."""
 
 
 class _ArchivePolicySource(Protocol):
@@ -191,12 +202,21 @@ def _archive_checksum(sha256: Any, size_bytes: Any) -> str:
     return base64.b64encode(bytes.fromhex(sha256)).decode("ascii")
 
 
+def _s3_code(exc: BotoCoreError | ClientError) -> str:
+    """S3's error code, or what kept the SDK from getting an answer."""
+    code = exc.response.get("Error", {}).get("Code") if isinstance(exc, ClientError) else None
+    return code or type(exc).__name__
+
+
 def _log_s3_failure(action: str, exc: BotoCoreError | ClientError) -> None:
     """Log S3's error code, without its text."""
-    code = exc.response.get("Error", {}).get("Code") if isinstance(exc, ClientError) else None
-    logger.warning(
-        "Sandbox archive upload was not %s", action, extra={"error": code or type(exc).__name__}
-    )
+    logger.warning("Sandbox archive upload was not %s", action, extra={"error": _s3_code(exc)})
+
+
+def deletion_archive_key(sandbox_id: str, request_id: str, *, prefix: str) -> str:
+    """Name the request's object, before the host produces its bytes."""
+    segments = (prefix.strip("/"), _identifier(sandbox_id), _identifier(request_id), "archive.tar")
+    return "/".join(filter(None, segments))
 
 
 def _identifier(value: str) -> str:
@@ -249,17 +269,7 @@ class S3SandboxArchiveStore:
     def key_for(self, sandbox_id: str, request_id: str) -> str:
         """Name the request object before the host produces its archive bytes."""
         self._require_available()
-        key = "/".join(
-            filter(
-                None,
-                (
-                    self.configuration.prefix.strip("/"),
-                    _identifier(sandbox_id),
-                    _identifier(request_id),
-                    "archive.tar",
-                ),
-            )
-        )
+        key = deletion_archive_key(sandbox_id, request_id, prefix=self.configuration.prefix)
         if len(key.encode("utf-8")) > 1024:
             raise SandboxArchiveError("The configured archive object key exceeds the S3 limit")
         return key
@@ -325,6 +335,10 @@ class S3SandboxArchiveStore:
 
         A failure is only logged. The object may be there all the same, from an earlier attempt or
         because the answer was lost, and :meth:`verify_archive` decides that.
+
+        Raises:
+            SandboxArchiveVerificationError: S3 refused the parts as not those it got.
+
         """
 
         def complete() -> None:
@@ -347,11 +361,14 @@ class S3SandboxArchiveStore:
         except (BotoCoreError, ClientError) as exc:
             _log_s3_failure("completed", exc)
             await self.abort_upload(key, upload_id)
+            if _s3_code(exc) in _REFUSED_PARTS_CODES:
+                raise SandboxArchiveVerificationError("S3 refused the archive's parts") from None
 
     async def abort_upload(self, key: str, upload_id: str) -> None:
         """Have S3 drop an unfinished upload's parts; the bucket's lifecycle rule covers a failure.
 
-        An upload that did complete has nothing left to drop.
+        An upload that did complete, or was dropped before, has nothing left to drop. A part that
+        was still on its way then may be stored after it, until the upload is dropped again.
         """
         try:
             await asyncio.to_thread(
@@ -360,7 +377,8 @@ class S3SandboxArchiveStore:
                 )
             )
         except (BotoCoreError, ClientError) as exc:
-            _log_s3_failure("aborted", exc)
+            if _s3_code(exc) != "NoSuchUpload":
+                _log_s3_failure("aborted", exc)
 
     async def verify_archive(
         self, key: str, sha256: str, size_bytes: int, composite_sha256: str | None = None
@@ -371,8 +389,13 @@ class S3SandboxArchiveStore:
         (:attr:`ArchiveParts.composite_sha256`), and ``sha256`` for one stored with a single PUT.
 
         A persisted URI keeps its original bucket and prefix. Callers must obtain it from the
-
         control-plane deletion record, never from a browser or host-selected location.
+
+        Raises:
+            SandboxArchiveMissing: S3 has no object there.
+            SandboxArchiveVerificationError: The object is not that archive.
+            SandboxArchiveError: S3 did not answer, or not with the object's state.
+
         """
         whole = _archive_checksum(sha256, size_bytes)
         checksum, checksum_type = (
@@ -418,10 +441,13 @@ class S3SandboxArchiveStore:
 
         try:
             remote = await asyncio.to_thread(inspect)
-        except (BotoCoreError, ClientError):
-            raise SandboxArchiveVerificationError(
-                "Unable to verify the sandbox archive in S3"
-            ) from None
+        except (BotoCoreError, ClientError) as exc:
+            answer = (
+                exc.response.get("ResponseMetadata", {}) if isinstance(exc, ClientError) else {}
+            )
+            if answer.get("HTTPStatusCode") in {403, 404}:
+                raise SandboxArchiveMissing("S3 has no object at the archive's key") from None
+            raise SandboxArchiveError("Unable to verify the sandbox archive in S3") from None
         actual_checksum = remote.get("ChecksumSHA256")
         actual_size = remote.get("ContentLength")
         if (

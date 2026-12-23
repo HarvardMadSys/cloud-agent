@@ -24,6 +24,7 @@ from cloud_agent_host.archive.sandbox_archive_presigned import (
     S3ArchiveUnreachable,
     SignedArchiveRequest,
 )
+from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_shared.sandbox_archive_settings import MIB
 
 if TYPE_CHECKING:
@@ -71,6 +72,10 @@ def archive_checksums(chunks: Iterable[bytes], part_bytes: int) -> tuple[str, Pa
     if room < part_bytes:
         parts.append(b64encode(part.digest()).decode())
     return whole.hexdigest(), PartChecksums(part_bytes, parts)
+
+
+def _part_sha256(part: bytes) -> str:
+    return b64encode(hashlib.sha256(part).digest()).decode()
 
 
 def _read_range(pieces: Sequence[bytes | Path], start: int, length: int) -> bytes:
@@ -138,7 +143,11 @@ def send_parts(
 
     A part S3 refused or never got is left out, and so is one not begun by ``deadline``, when its
     request is about to expire: the control plane signs those again. S3 checks each body against the
-    SHA-256 its request is signed with.
+    SHA-256 its request is signed with. ``stopped`` ends the parts being sent too.
+
+    Raises:
+        SessionLeaseLost: The archive on disk is not what was hashed, so no attempt can send it.
+
     """
 
     def send(number: int) -> tuple[int, str] | None:
@@ -157,12 +166,14 @@ def send_parts(
             )
         except (S3ArchiveError, S3ArchiveUnreachable) as exc:
             logger.warning("Sandbox archive part %d was not stored: %s", number, exc)
+            if _part_sha256(body) != checksums.part_sha256s[number - 1]:
+                raise SessionLeaseLost("prepared sandbox archive changed on disk") from None
             return None
         return (number, str(answer["ETag"])) if answer.get("ETag") else None
 
     with (
         contextlib.closing(
-            PresignedS3ArchiveClient(_GivenRequests(requests), transport=transport)
+            PresignedS3ArchiveClient(_GivenRequests(requests), transport=transport, stopped=stopped)
         ) as client,
         ThreadPoolExecutor(_PART_WORKERS, thread_name_prefix="sandbox-archive-part") as workers,
     ):

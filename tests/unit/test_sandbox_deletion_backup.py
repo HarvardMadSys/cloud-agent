@@ -37,6 +37,7 @@ from cloud_agent_host.supervisor import group_lifecycle
 from cloud_agent_host.supervisor.group_lifecycle import Blocker
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
+from cloud_agent_shared.sandbox_archive_settings import GIB
 
 
 class _Manager:
@@ -91,6 +92,16 @@ class _Manager:
         self.require_stopped_archive(spec, container_id=container_id)
         self.removals += 1
         self.current = None
+
+
+@pytest.fixture(autouse=True)
+def _roomy_disk(monkeypatch):
+    """The disk of the machine that runs the tests may be nearly full."""
+    monkeypatch.setattr(
+        deletion_backup.shutil,
+        "disk_usage",
+        lambda _path: SimpleNamespace(total=1_000 * GIB, free=500 * GIB),
+    )
 
 
 @pytest.fixture
@@ -454,13 +465,13 @@ def test_upload_leaves_the_checksum_to_s3_instead_of_hashing_again(archive_setup
     monkeypatch.setattr(service, "_digest", unhashed)
     monkeypatch.setattr(deletion_backup, "archive_checksums", unhashed)
     # The same size, other bytes: only S3's check of the signed checksum
-    # stands between them and the object.
+    # stands between them and the object. Sending them again cannot help.
     export.write_bytes(b"X" + original[1:])
-    _calls, damaged = _upload(service, identity, receipt, handler=s3)
-    assert damaged["parts"] == []
+    with pytest.raises(SessionLeaseLost, match="changed on disk"):
+        _upload(service, identity, receipt, handler=s3)
     assert not (service._directory(identity) / "upload.json").exists()
     export.write_bytes(original + b"!")
-    with pytest.raises(SandboxError, match="changed on disk"):
+    with pytest.raises(SessionLeaseLost, match="changed on disk"):
         _upload(service, identity, receipt, handler=s3)
     export.write_bytes(original)
     _calls, uploaded = _upload(service, identity, receipt, handler=s3)
@@ -532,6 +543,8 @@ def test_upload_failure_never_deletes_and_abort_releases_barrier(archive_setup):
         "container_id": identity.expected_container_id,
         "archive_key": identity.archive_key,
         "aborted": True,
+        # What S3 got after its upload was dropped is dropped again.
+        "upload_ids": ["upload-1"],
     }
     # A control-plane crash or lost abort acknowledgment replays this exact
     # receipt before releasing its durable admission fence.
@@ -551,6 +564,7 @@ def test_abort_before_prepare_also_returns_complete_identity_receipt(archive_set
         "container_id": identity.expected_container_id,
         "archive_key": identity.archive_key,
         "aborted": True,
+        "upload_ids": [],
     }
     assert service.abort(identity) == expected
     assert service.abort(identity) == expected
@@ -721,7 +735,10 @@ def test_a_container_goes_only_once_s3_accepted_every_part_of_one_upload(archive
     with pytest.raises(SessionLeaseLost, match="not been uploaded"):
         commit()
     assert manager.removals == 0
-    _upload(service, identity, receipt, handler=accept({1}), upload_id="second")
+    # The first upload may still be the one that is completed: neither forgets its parts.
+    _upload(service, identity, receipt, handler=accept(set()), upload_id="third")
+    _upload(service, identity, receipt, handler=accept(every - {1}), upload_id="first")
+    assert service.prepare(identity)["upload_ids"] == ["first", "second", "third"]
     assert commit()["deleted"]
 
 
@@ -789,12 +806,217 @@ def test_an_abort_ends_a_running_upload_after_the_parts_in_flight(archive_setup)
         assert len(running.result(timeout=10)[1]["parts"]) == len(calls) <= 8
 
 
+# -- the manager ends while a transfer runs ---------------------------------------------
+
+
+def _until_ending(service, reached):
+    """Say that a phase got here, and go on once the manager ends."""
+    reached.set()
+    assert service._ending.wait(10)
+
+
+def _next_manager(archive_setup):
+    """The manager after this one, over the same state directory and container."""
+    manager, _supervisor, service, _identity, spec, members = archive_setup
+    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor.register_manifest(spec, members, expected_container_id="container-1")
+    return SandboxDeletionBackupService(supervisor, state_dir=service._state_dir)
+
+
+@pytest.mark.parametrize("phase", ["export", "hash", "disk", "seal"])
+def test_an_ending_manager_stops_an_export_and_the_next_one_packs_again(
+    archive_setup, monkeypatch, phase
+):
+    manager, _supervisor, service, identity, *_ = archive_setup
+    reached = threading.Event()
+    release = threading.Event()
+    export, fsync = manager.export_stopped_archive, os.fsync
+    chunks = deletion_backup._archive_chunks
+
+    def exporting(spec, *, check, **kwargs):
+        answer = export(spec, check=check, **kwargs)
+        if phase == "export":
+            _until_ending(service, reached)
+            check(0)
+            raise AssertionError("the export went on")
+        return answer
+
+    def reading(path, written, abandoned):
+        _until_ending(service, reached)
+        assert release.wait(10)
+        raise SandboxError("nobody waits for this hash")
+
+    def syncing(descriptor):
+        if "rootfs" in os.readlink(f"/proc/self/fd/{descriptor}"):
+            reached.set()
+            assert release.wait(10)
+        fsync(descriptor)
+
+    def sealing(*pieces):
+        for index, chunk in enumerate(chunks(*pieces)):
+            if index == 1:
+                _until_ending(service, reached)
+            assert index < 3, "the archive was hashed to its end"
+            yield chunk
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(1) as pool:
+        patch.setattr(manager, "export_stopped_archive", exporting)
+        if phase == "hash":
+            patch.setattr(service, "_digest", reading)
+        elif phase == "disk":
+            patch.setattr(deletion_backup.os, "fsync", syncing)
+        elif phase == "seal":
+            patch.setattr(deletion_backup, "_archive_chunks", sealing)
+        running = pool.submit(service.prepare, identity)
+        assert reached.wait(10)
+        started = time.monotonic()
+        service.end_transfers()
+        with pytest.raises(SandboxError, match="shutting down"):
+            running.result(timeout=5)
+        assert time.monotonic() - started < 2
+        release.set()
+    # The partial export is gone, and nothing says that the request was aborted.
+    assert list(service._directory(identity).iterdir()) == []
+    with pytest.raises(SandboxError, match="shutting down"):
+        service.prepare(identity)
+    assert _next_manager(archive_setup).prepare(identity)["request_id"] == "delete-1"
+
+
+def test_an_ending_manager_stops_an_upload_and_the_next_one_sends_the_rest(archive_setup):
+    _manager, _supervisor, service, identity, *_ = archive_setup
+    service._part_bytes = 256
+    receipt = service.prepare(identity)
+    sending = threading.Event()
+
+    def s3(request):
+        _until_ending(service, sending)
+        return httpx.Response(200, headers={"ETag": '"etag"'})
+
+    with ThreadPoolExecutor(1) as pool:
+        running = pool.submit(_upload, service, identity, receipt, handler=s3)
+        assert sending.wait(10)
+        service.end_transfers()
+        calls, answer = running.result(timeout=5)
+    accepted = {part["number"] for part in answer["parts"]}
+    assert len(calls) == len(accepted) <= 8
+    with pytest.raises(SandboxError, match="shutting down"):
+        _upload(service, identity, receipt)
+    assert not (service._directory(identity) / "abort.json").exists()
+
+    service = _next_manager(archive_setup)
+    again = service.prepare(identity)
+    assert again == {**receipt, "upload_ids": ["upload-1"]}
+    rest = {
+        number: signed for number, signed in _signed_parts(again).items() if number not in accepted
+    }
+    _upload(service, identity, again, parts=rest)
+    deleted = service.commit(identity, sha256=receipt["sha256"], size_bytes=receipt["size_bytes"])
+    assert deleted["deleted"]
+
+
+def test_an_upload_is_named_before_s3_gets_a_part_of_it(archive_setup):
+    """A manager killed meanwhile could not say afterwards which upload to abort."""
+    _manager, _supervisor, service, identity, *_ = archive_setup
+    receipt = service.prepare(identity)
+
+    def killed(_request):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        _upload(service, identity, receipt, handler=killed)
+    assert _next_manager(archive_setup).prepare(identity)["upload_ids"] == ["upload-1"]
+
+
+def test_a_part_on_its_way_stops_too_when_the_manager_ends(archive_setup):
+    """On a slow connection one part takes a minute."""
+    _manager, _supervisor, service, identity, *_ = archive_setup
+    # All of the archive in one part, of more than one piece.
+    _manager.export_stopped_archive = lambda _spec, *, output, **_kwargs: (
+        output.write(b"x" * 2_000_000) and {"Id": "container-1"}
+    )
+    receipt = service.prepare(identity)
+    got = []
+
+    class _SlowS3(httpx.BaseTransport):
+        def handle_request(self, request):
+            for piece in request.stream:
+                got.append(len(piece))
+                service.end_transfers()
+            raise AssertionError("the part was sent to its end")
+
+    service._s3_transport = _SlowS3()
+    answer = service.upload(
+        identity,
+        sha256=receipt["sha256"],
+        size_bytes=receipt["size_bytes"],
+        upload_id="upload-1",
+        parts=_signed_parts(receipt),
+    )
+    assert answer["parts"] == []
+    assert len(got) == 1
+
+
+@pytest.mark.parametrize("phase", ["prepare", "upload"])
+def test_an_ending_manager_begins_no_transfer_that_waited_for_its_turn(archive_setup, phase):
+    manager, _supervisor, service, identity, *_ = archive_setup
+    receipt = service.prepare(identity) if phase == "upload" else None
+    exports = manager.exports
+    service._transfers = watched = _WatchedTransfers(1)
+    with watched, ThreadPoolExecutor(1) as pool:
+        assert watched.asked.acquire(timeout=10)
+        if receipt is None:
+            waiting = pool.submit(service.prepare, identity)
+        else:
+            waiting = pool.submit(_upload, service, identity, receipt)
+        assert watched.asked.acquire(timeout=10)
+        service.end_transfers()
+        assert not waiting.done()
+        watched.release()
+        with pytest.raises(SandboxError, match="shutting down"):
+            waiting.result(timeout=5)
+        watched.acquire()
+    assert manager.exports == exports
+    assert not (service._directory(identity) / "sent.json").exists()
+
+
+@pytest.mark.parametrize(
+    ("disk", "reserve"),
+    [
+        (10 * GIB, SCRATCH_DISK_RESERVE_BYTES),
+        (100 * GIB, 5 * GIB),
+        (4_000 * GIB, 20 * GIB),
+    ],
+)
+def test_an_export_leaves_the_running_sandboxes_their_share_of_the_disk(
+    archive_setup, monkeypatch, disk, reserve
+):
+    manager, _supervisor, service, identity, *_ = archive_setup
+    export = manager.export_stopped_archive
+
+    def sized(spec, *, check, **kwargs):
+        check(1_000)
+        return export(spec, check=check, **kwargs)
+
+    free = [reserve + 999]
+    monkeypatch.setattr(manager, "export_stopped_archive", sized)
+    monkeypatch.setattr(
+        deletion_backup.shutil,
+        "disk_usage",
+        lambda _path: SimpleNamespace(total=disk, free=free[0]),
+    )
+    with pytest.raises(ArchiveNoSpace):
+        service.prepare(identity)
+    assert manager.exports == 0
+    free[0] += 1
+    assert service.prepare(identity)["size_bytes"] > 0
+
+
 def _free_bytes(monkeypatch, free):
     """Leave ``free()`` bytes of the disk beyond what archives always leave free."""
     monkeypatch.setattr(
         deletion_backup.shutil,
         "disk_usage",
-        lambda _path: SimpleNamespace(free=SCRATCH_DISK_RESERVE_BYTES + free()),
+        lambda _path: SimpleNamespace(total=0, free=SCRATCH_DISK_RESERVE_BYTES + free()),
     )
 
 
@@ -894,6 +1116,7 @@ def test_the_export_is_hashed_as_it_is_written_and_read_back_once(archive_setup,
         "size_bytes": len(content),
         "part_bytes": deletion_backup.ARCHIVE_PART_BYTES,
         "part_sha256s": [base64.b64encode(hashlib.sha256(content).digest()).decode()],
+        "upload_ids": [],
     }
 
 
@@ -1074,8 +1297,10 @@ def test_an_export_in_progress_holds_one_of_the_four_archive_slots(tmp_path):
     with ThreadPoolExecutor(1) as pool:
         first = pool.submit(service.prepare, identities[0])
         assert manager.started.acquire(timeout=10)
-        with pytest.raises(SessionBusy, match="4 pending"):
+        with pytest.raises(SandboxError, match="4 pending") as full:
             service.prepare(identities[1])
+        # One comes free, so the request is tried again and does not end.
+        assert not isinstance(full.value, SessionBusy)
         release.set()
         assert first.result(timeout=10)["request_id"] == "delete-0"
     assert manager.exports == 1

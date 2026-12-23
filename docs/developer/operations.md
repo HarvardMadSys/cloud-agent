@@ -383,9 +383,17 @@ gives the host a presigned request for each part, valid for five minutes and
 bound to the part's length and SHA-256. It signs again every part that S3 has
 not accepted, so an upload can take longer than one signature lasts. Only the
 control plane completes the upload, with `If-None-Match: *`, which leaves an
-object that is already at the key as it is. A failed attempt aborts its upload.
-After a control plane that was killed, the bucket's
-`AbortIncompleteMultipartUpload` rule removes the parts.
+object that is already at the key as it is.
+
+After an error of S3 or the network, the host keeps the packed archive, and the
+next attempt sends it in a new upload. If S3 has stored the object by then, no
+part is sent again. After the last automatic attempt, and after an error that
+another attempt cannot solve, such as a different object at the key, the host
+deletes the packed archive. A failed attempt aborts its upload, and the next
+attempt or the end of the request aborts it again, because S3 may store a part
+that arrived during the first abort. The bucket's
+`AbortIncompleteMultipartUpload` rule removes the parts that are left when
+neither could, for example after a host was lost.
 
 Before deleting, the control plane reads `HeadObject` with
 `ChecksumMode=ENABLED`; ETags and supplied metadata do not count. For an object
@@ -397,12 +405,19 @@ with one PUT, it requires the SHA-256 of the whole object.
 
 An archive may have up to **100 GiB**; the container of a larger one is kept.
 Neither the container nor the archive is compressed on the way, so the limit
-bounds the disk space and the time one deletion takes on a host. The host
-refuses an archive that would leave less than 1 GiB of the disk under
-`AGENT_SANDBOX_ARCHIVE_STATE_DIR` free, checks again while it packs, and gives
-the space back when it stops. An hour is the most one export may take. The
-control plane handles one deletion at a time, so others wait while a large
-archive is packed and sent.
+bounds the disk space and the time one deletion takes on a host. An hour is the
+most one export may take. The archive stays on the disk under
+`AGENT_SANDBOX_ARCHIVE_STATE_DIR` until it is stored, which can take hours. The
+host therefore leaves 5% of that disk free, at least 1 GiB and at most 20 GiB,
+for the running sandboxes and their own archives. It refuses to pack a sandbox
+that does not fit, and stops when the disk fills up meanwhile. The request is
+then tried again like after an error of S3. So is one that finds four deletions'
+archives on its host already.
+
+The control plane has one archive packed and sent at a time, so an archive waits
+until the ones before it are stored. **Delete without archive**, the removal of a
+container whose archive is stored already, and the sweep of deleted chats do not
+wait for it.
 
 Use a private bucket with public access blocked, encryption, retention and
 recovery access. Other principals must keep the objects immutable too: a bucket
@@ -740,11 +755,11 @@ workspace and native session files) has been uploaded to the
 **Sandbox archives** bucket and verified
 ([Sandbox archive storage](#sandbox-archive-storage)). New turns, Fork and
 workspace operations wait while the archive is prepared. An archive over 100 GiB
-is refused, and so is one the host has no disk space for; the details say which.
-A refusal or a failed upload keeps the container. The host removes the container
-only after the object's checksum and length match and the receipt is committed;
-if the host reports the container missing or changed first, the request fails for
-operator review. Once an archive is verified, an uncertain
+is refused. One that the host has no disk space for is tried again, and the
+details say so. A refusal or a failed upload keeps the container. The host
+removes the container only after the object's checksum and length match and the
+receipt is committed; if the host reports the container missing or changed first,
+the request fails for operator review. Once an archive is verified, an uncertain
 deletion acknowledgement keeps admission blocked and retries the same request,
 and the sandbox manager keeps its deletion receipts on its persistent volume
 across restarts.
@@ -795,13 +810,17 @@ but deleted native sessions cannot resume. Each row shows a deletion as pending,
 failed or deleted, and a finished one leaves the default inventory
 (**Include removed sandboxes** lists it).
 
-**How requests run.** One worker handles deletion requests one at a time, in
-order. Only transient failures retry, with backoff from one minute to one hour,
-for up to eight claims or 24 hours. A stopped request stays fenced. After you fix
-the cause, **Resume deletion** starts a new retry window for the same request,
-keeping its archive or discard choice and any verified receipt. The details show
-each request's attempts (host, last confirmed stage, outcome, failure code); this
-history is best-effort and never holds up a deletion.
+**How requests run.** The control plane works on two requests at a time: one that
+has its sandbox packed and sent to S3, and one of all others. Each kind is
+handled in order. Only transient failures retry, with backoff from one minute to
+one hour, for up to eight claims or 24 hours. If the last of them reached the
+host but left no verified archive, the request fails, the host deletes what it
+had packed, and you can request either deletion again. Any other stopped request
+stays fenced. After you fix the cause, **Resume deletion** starts a new retry
+window for the same request, keeping its archive or discard choice and any
+verified receipt. The details show each request's attempts (host, last confirmed
+stage, outcome, failure code); this history is best-effort and never holds up a
+deletion.
 
 ### Removing a stale entry
 
@@ -2271,7 +2290,9 @@ deploy, works in this order:
 1. It cuts the requests that are still open after 5 seconds, such as an open
    terminal or a running turn. The step that such a request is in is finished, and
    its later steps are not begun, so a fork or the opening of a terminal can end
-   between two of its steps.
+   between two of its steps. Only the packing or the upload of a deletion's
+   archive is stopped. The next Sandbox Manager goes on with a packed archive, and
+   packs the sandbox again if it was not packed to the end.
 2. It stops the running sandboxes, up to eight at once, and tries once more those
    that Docker refused to stop. It uploads no archive of these sandboxes yet; the
    upload of archives queued earlier goes on meanwhile.
@@ -2285,8 +2306,8 @@ When a Sandbox Manager is killed during step 3, as by the shorter window of a
 direct Compose operation, nothing of the sandboxes it had stopped is lost: the
 next one finishes their archives and checkpoints. A sandbox that it had not begun
 to stop gets no clean stop. That can happen when a step that is still being
-finished, such as a deletion's backup or the preparation of an environment, takes
-longer than the window.
+finished, such as the preparation of an environment, takes longer than the
+window.
 
 **Workspaces too large to archive.** The maximum archive size counts compressed
 bytes. Docker hands the workspace over uncompressed, so a host also limits those

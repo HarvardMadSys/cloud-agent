@@ -371,7 +371,7 @@ async def test_head_failure_cannot_return_a_receipt_or_echo_provider_sensitive_t
     client.head_object.side_effect = ClientError(
         {"Error": {"Code": "AccessDenied", "Message": "provider-sensitive-detail"}}, "HeadObject"
     )
-    with pytest.raises(SandboxArchiveVerificationError, match="Unable to verify") as error:
+    with pytest.raises(SandboxArchiveError, match="Unable to verify") as error:
         await archives.verify_archive(KEY, DIGEST, SIZE)
     assert "provider-sensitive-detail" not in str(error.value)
 

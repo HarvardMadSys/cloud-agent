@@ -416,6 +416,38 @@ async def test_claim_serves_a_newer_request_before_older_ones_due_again(ledger_d
     assert retry is not None and retry["id"] == "asbx_old_a"
 
 
+async def test_a_claim_can_leave_out_what_takes_hours_or_all_else(ledger_db, ledger_store):
+    """One deletion's archive must not hold up a discard, or the rest of an archived deletion."""
+
+    async def claim_all(**selection):
+        claims = []
+        while claim := await ledger_store.sandbox.claim_due_admin_sandbox_deletion(
+            ttl_seconds=3600, **selection
+        ):
+            claims.append(claim)
+        return claims
+
+    for sandbox_id in ("asbx_pack", "asbx_stored", "asbx_cleanup", "asbx_discard"):
+        await seed(ledger_db, ledger_store, sandbox_id, state="stopped")
+        discard = sandbox_id == "asbx_discard"
+        assert await request_delete(ledger_store, sandbox_id, discard=discard) == "accepted"
+    claims = {claim["id"]: claim for claim in await claim_all()}
+    assert len(claims) == 4
+    assert await checkpoint_archive(ledger_store, claims["asbx_stored"])
+    assert await ledger_store.sandbox.renew_admin_sandbox_deletion_claim(
+        **worker_fence(claims["asbx_cleanup"]), for_cleanup=True, cleanup_archive_key="key"
+    )
+    async with ledger_db.acquire() as conn:
+        await conn.execute("UPDATE agent_sandboxes SET deletion_claim_expires_at=NULL")
+
+    assert [claim["id"] for claim in await claim_all(packing=True)] == ["asbx_pack"]
+    assert {claim["id"] for claim in await claim_all(packing=False)} == {
+        "asbx_stored",
+        "asbx_cleanup",
+        "asbx_discard",
+    }
+
+
 async def test_deletion_receipt_rechecks_claim_expiry_after_a_plain_row_lock(
     ledger_db, ledger_store
 ):

@@ -65,26 +65,31 @@ def test_archive_export_rejects_oversize_and_changed_identity_after_export(monke
 
 
 def _sized_export(monkeypatch, sizes):
-    """A manager whose Docker answers ``sizes`` for the stopped container, and its exports."""
+    """A manager whose Docker answers ``sizes`` for the stopped container, and its exports.
+
+    Without ``sizes`` Docker goes on measuring the container until it is killed.
+    """
     spec = _spec()
     manager = ChatSandboxManager(ContainerBackend(image="image", sandbox_namespace="deployment-a"))
     labels = {**spec.docker_labels(), CHAT_NAMESPACE_LABEL: "deployment-a"}
     exports = []
 
     def run(argv, *, timeout):
-        if "--size" in argv:
-            assert argv[-1] == "sha256:container-one"
-            return SimpleNamespace(returncode=0, stdout=sizes, stderr="")
         return SimpleNamespace(
             returncode=0, stdout=_inspect_payload(spec, status="exited", labels=labels), stderr=""
         )
 
-    class ExportProcess:
-        """An export that writes 10 bytes and goes on until it is killed."""
+    class DockerProcess:
+        """An export writes 10 bytes and goes on until it is killed."""
 
         returncode = None
 
         def __init__(self, argv, *, stdout, stderr):
+            assert argv[-1] == "sha256:container-one"
+            if "--size" in argv and sizes is not None:
+                stdout.write(sizes.encode())
+                self.returncode = 0
+                return
             stdout.write(b"0123456789")
             stdout.flush()
             exports.append(self)
@@ -99,7 +104,7 @@ def _sized_export(monkeypatch, sizes):
             return self.returncode
 
     monkeypatch.setattr(manager.exact, "run", run)
-    monkeypatch.setattr(chat_sandbox_mod.subprocess, "Popen", ExportProcess)
+    monkeypatch.setattr(chat_sandbox_mod.subprocess, "Popen", DockerProcess)
 
     def export(output, *, max_bytes, check):
         return manager.export_stopped_archive(
@@ -145,4 +150,35 @@ def test_an_export_is_checked_for_what_it_has_yet_to_write_and_can_be_stopped(
     ):
         export(output, max_bytes=100, check=check)
     assert checked == missing
+    assert [process.returncode for process in exports] == [-9]
+
+
+def test_the_measuring_of_a_container_can_be_stopped(monkeypatch, tmp_path):
+    """Docker walks all its files, which takes minutes for a large one."""
+    export, processes = _sized_export(monkeypatch, None)
+    monkeypatch.setattr(chat_sandbox_mod, "_ARCHIVE_SIZE_TIMEOUT_S", 1.0)
+    measuring = []
+
+    def check(_missing):
+        measuring.append(processes[0].returncode is None)
+        raise SandboxError("the manager ends")
+
+    with (
+        (tmp_path / "rootfs.tar").open("wb") as output,
+        pytest.raises(SandboxError, match="the manager ends"),
+    ):
+        export(output, max_bytes=100, check=check)
+    assert measuring == [True]
+    assert [process.returncode for process in processes] == [-9]
+
+
+def test_an_export_that_takes_too_long_is_refused_for_good(monkeypatch, tmp_path):
+    """Another attempt would take as long, so the control plane must not make eight of them."""
+    export, exports = _sized_export(monkeypatch, "20 50\n")
+    monkeypatch.setattr(chat_sandbox_mod, "_ARCHIVE_EXPORT_TIMEOUT_S", 0.0)
+    with (
+        (tmp_path / "rootfs.tar").open("wb") as output,
+        pytest.raises(ArchiveExportTooLarge, match="too long"),
+    ):
+        export(output, max_bytes=100, check=lambda _missing: None)
     assert [process.returncode for process in exports] == [-9]

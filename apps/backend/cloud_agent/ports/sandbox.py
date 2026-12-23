@@ -107,9 +107,13 @@ class SandboxRepository(Protocol):
         ...
 
     async def claim_due_admin_sandbox_deletion(
-        self, *, ttl_seconds: float
+        self, *, ttl_seconds: float, packing: bool | None = None
     ) -> dict[str, Any] | None:
-        """Lease one pending or archive-verified deletion, within its persisted retry budget."""
+        """Lease one pending or archive-verified deletion, within its persisted retry budget.
+
+        ``packing`` leases only one whose sandbox its host has yet to pack and send, which may take
+        hours, or only one that needs neither.
+        """
         ...
 
     async def update_admin_sandbox_deletion_attempt_stage(

@@ -17,6 +17,7 @@ import threading
 import time
 from collections import namedtuple
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -31,11 +32,18 @@ from tests.support.fake_s3 import (
     serve_sdk,
 )
 
+from cloud_agent.domain.sandbox_deletion import (
+    DELETION_RETRY_MAX_ATTEMPTS,
+    DELETION_RETRY_WINDOW_SECONDS,
+    DeletionFailure,
+    decide_deletion_failure,
+)
 from cloud_agent.ports.sandbox import DeletionFailureDecision
 from cloud_agent.sandbox_archive.sandbox_archive import (
     ArchiveParts,
     S3SandboxArchiveStore,
     SandboxArchiveConfiguration,
+    SandboxArchiveMissing,
     SandboxArchiveVerificationError,
     regional_s3_client,
 )
@@ -55,11 +63,11 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import ProcessBackend
-from cloud_agent_host.sandbox_manager import create_app
+from cloud_agent_host.sandbox_manager import _shut_down, create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
-from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
+from cloud_agent_shared.sandbox_archive_settings import GIB, SandboxArchivePolicy
 
 PART_BYTES = 1024
 CONTAINER_ID = "container-1"
@@ -141,12 +149,22 @@ class _Ledger:
         self.failures: list[dict] = []
         self.owned = True
         self.renewals = 0
+        self.attempts = 0
+        self.requested_at = datetime.now(UTC)
+        #: Automatic retries stopped until an administrator resumes the request.
+        self.stopped = False
+        self.cleanup_key: str | None = None
         self.recover_reclaimed_admin_sandbox_discard = AsyncMock(return_value=False)
         self.update_admin_sandbox_deletion_attempt_stage = AsyncMock()
 
-    async def claim_due_admin_sandbox_deletion(self, *, ttl_seconds):
-        if self.state not in {"pending", "archived"}:
+    def resume(self):
+        """What an administrator's Resume deletion does."""
+        self.stopped, self.attempts = False, 0
+
+    async def claim_due_admin_sandbox_deletion(self, *, ttl_seconds, packing=None):
+        if self.stopped or self.state not in {"pending", "archived"}:
             return None
+        self.attempts += 1
         return {
             "id": "sandbox-1",
             "origin_thread_id": "thread-origin",
@@ -160,6 +178,11 @@ class _Ledger:
             "deletion_sha256": self.archive.get("sha256"),
             "deletion_composite_sha256": self.archive.get("composite_sha256"),
             "deletion_size_bytes": self.archive.get("size_bytes"),
+            "deletion_attempt_number": self.attempts,
+            "deletion_retry_count": self.attempts,
+            "deletion_retry_started_at": self.requested_at,
+            "deletion_cleanup_required": self.cleanup_key is not None,
+            "deletion_cleanup_archive_key": self.cleanup_key,
         }
 
     async def record_admin_sandbox_archive(self, **values):
@@ -170,40 +193,35 @@ class _Ledger:
         self.state = "deleted"
         return True
 
-    async def renew_admin_sandbox_deletion_claim(self, **_values):
+    async def renew_admin_sandbox_deletion_claim(
+        self, *, for_cleanup=False, cleanup_archive_key=None, **_values
+    ):
         self.renewals += 1
+        if self.owned and for_cleanup:
+            self.cleanup_key = cleanup_archive_key
         return self.owned
 
     async def fail_admin_sandbox_deletion(self, **values):
         self.failures.append(values)
-        if not values["retain_pending"]:
+        decision = decide_deletion_failure(
+            DeletionFailure(
+                deletion_state=self.state,
+                retry_count=self.attempts,
+                window_open=True,
+                retain_pending=values["retain_pending"],
+                retry_class=values["retry_class"],
+                error=values["error"],
+            )
+        )
+        self.stopped = decision.retry_stopped
+        if not (decision.retry_scheduled or decision.retry_stopped):
             self.state = "failed"
         return DeletionFailureDecision(
             recorded=True,
-            retry_scheduled=values["retain_pending"],
+            retry_scheduled=decision.retry_scheduled,
             retry_at=None,
-            terminal_reason=None,
+            terminal_reason=decision.terminal_reason,
         )
-
-
-class _Client(SandboxManagerClient):
-    """The control plane's client, for a host whose container has always stopped."""
-
-    async def shared_chat_sandbox_status(self, thread_id, *, timeout=60):
-        return {
-            "thread_id": thread_id,
-            "origin_thread_id": thread_id,
-            "sandbox_id": "sandbox-1",
-            "generation": 2,
-            "container_id": CONTAINER_ID,
-            "running": False,
-            "docker_status": "stopped",
-            "terminal_count": 0,
-            "operation_count": 0,
-            "busy": False,
-            "group_busy": False,
-            "snapshotting": False,
-        }
 
 
 class _Killed(BaseException):
@@ -240,6 +258,8 @@ class Deletion:
         self.sent: list[int] = []
         #: Host routes whose next answer is lost, after the host did what it asks.
         self.lost_answers: list[str] = []
+        #: Fields of a host route's answers that arrive changed.
+        self.changed_answers: dict[str, dict] = {}
         self.restart_host()
         monkeypatch.setattr(worker, "PARTS_PER_CALL", 3)
         monkeypatch.setattr(worker, "RETRY_PAUSES_SECONDS", (0, 0, 0))
@@ -247,11 +267,16 @@ class Deletion:
             worker.S3SandboxArchiveStore, "for_deployment", AsyncMock(return_value=self.archives)
         )
         monkeypatch.setattr(worker, "sandbox_manager_for_host", lambda _host: self.client)
+        # The disk of the machine that runs the tests may be nearly full.
+        _free(monkeypatch, 500 * GIB)
 
-    def restart_host(self):
-        """Start the host's sandbox manager over what an earlier one left on disk."""
+    def restart_host(self, *, told=True):
+        """Start the host's sandbox manager over what an earlier one left on disk.
+
+        Its runner has not told it of the sandbox yet without ``told``.
+        """
         supervisor = SharedChatSessionSupervisor(self.docker)
-        if self.docker.current is not None:
+        if self.docker.current is not None and told:
             member = SharedMemberManifest(
                 thread_id="thread-origin", native_session_id="native", resident_slot_id=0
             )
@@ -260,12 +285,12 @@ class Deletion:
             supervisor, state_dir=self.state_dir, s3_transport=httpx.MockTransport(self._s3)
         )
         self.service._part_bytes = PART_BYTES
-        app = create_app(
+        self.app = create_app(
             token="host-secret", backend=ProcessBackend(), shared_session_supervisor=supervisor
         )
-        app.state.context.deletion_backup = self.service
-        self._app = httpx.ASGITransport(app=app)
-        self.client = _Client(
+        self.app.state.context.deletion_backup = self.service
+        self.app_transport = httpx.ASGITransport(app=self.app)
+        self.client = SandboxManagerClient(
             "http://host",
             "host-secret",
             client=httpx.AsyncClient(transport=httpx.MockTransport(self._host)),
@@ -279,8 +304,11 @@ class Deletion:
             return answer or self.bucket.handle(request)
 
     async def _host(self, request):
-        answer = await self._app.handle_async_request(request)
+        answer = await self.app_transport.handle_async_request(request)
         route = request.url.path.rpartition("/")[2]
+        if route in self.changed_answers:
+            await answer.aread()
+            return httpx.Response(200, json={**answer.json(), **self.changed_answers[route]})
         if route in self.lost_answers:
             self.lost_answers.remove(route)
             raise httpx.ReadError("connection reset")
@@ -322,6 +350,20 @@ class Deletion:
         assert self.docker.removed_after == []
         assert self.ledger.archive == {}
         assert self.bucket.uploads == {}
+
+
+def _upload_body(archive, upload_id, signed):
+    """What the control plane sends the host for some parts."""
+    return {
+        "request_id": "delete-1",
+        "generation": 2,
+        "expected_container_id": CONTAINER_ID,
+        "archive_key": KEY,
+        "sha256": archive.sha256,
+        "size_bytes": archive.size_bytes,
+        "upload_id": upload_id,
+        "parts": signed,
+    }
 
 
 @pytest.fixture
@@ -369,7 +411,8 @@ async def test_a_file_that_changed_on_the_hosts_disk_never_becomes_an_archive(de
     deletion.check_kept()
     assert deletion.bucket.versions == {}
     assert deletion.ledger.state == "failed"
-    assert deletion.ledger.failures[0]["failure_code"] == "archive_service_failed"
+    [failure] = deletion.ledger.failures
+    assert (failure["sandbox_manager_status"], failure["retry_class"]) == (409, "operator_action")
     # Its container is free again, and its request ended.
     assert (deletion.directory / "abort.json").exists()
 
@@ -405,14 +448,27 @@ def test_no_part_is_begun_when_its_request_is_about_to_expire():
     )
 
 
-async def test_an_object_already_at_the_key_is_never_replaced(deletion):
+@pytest.mark.parametrize("appears", ["before the upload", "during it"])
+async def test_an_object_already_at_the_key_is_never_replaced(deletion, appears):
     other = StoredObject(b"other", "version-0", '"etag"', "text/plain", {}, None, {})
-    deletion.bucket.versions[KEY] = [other]
+
+    def write(_number=0, _request=None):
+        deletion.bucket.versions[KEY] = [other]
+
+    if appears == "during it":
+        deletion.on_part = write
+    else:
+        write()
     assert await deletion.attempt()
     assert deletion.bucket.versions[KEY] == [other]
-    assert "PreconditionFailed" in [code for code, _message in deletion.bucket.refused]
+    refused = [code for code, _message in deletion.bucket.refused]
+    assert ("PreconditionFailed" in refused) is (appears == "during it")
+    assert (deletion.sent == []) is (appears == "before the upload")
     deletion.check_kept()
-    assert deletion.ledger.failures[0]["failure_code"] == "archive_verification_failed"
+    # Another object stays there, so no attempt can follow.
+    assert deletion.ledger.state == "failed"
+    [failure] = deletion.ledger.failures
+    assert failure["failure_code"] == "archive_verification_failed"
 
 
 @pytest.mark.parametrize("wrong", ["etag", "checksum", "part missing", "part added", "size"])
@@ -423,17 +479,7 @@ async def test_a_part_list_unlike_what_s3_stored_creates_no_object(deletion, wro
     upload_id = await deletion.archives.start_upload(KEY)
     signed = await deletion.archives.sign_parts(KEY, upload_id, archive, list(range(1, count + 1)))
     sent = await deletion.client.upload_sandbox_deletion_archive(
-        "thread-origin",
-        {
-            "request_id": "delete-1",
-            "generation": 2,
-            "expected_container_id": CONTAINER_ID,
-            "archive_key": KEY,
-            "sha256": archive.sha256,
-            "size_bytes": archive.size_bytes,
-            "upload_id": upload_id,
-            "parts": signed,
-        },
+        "thread-origin", _upload_body(archive, upload_id, signed)
     )
     etags = {part["number"]: part["etag"] for part in sent["parts"]}
     sums = archive.part_sha256s
@@ -449,11 +495,12 @@ async def test_a_part_list_unlike_what_s3_stored_creates_no_object(deletion, wro
     else:
         archive = replace(archive, size_bytes=archive.size_bytes - 1)
 
-    await deletion.archives.complete_upload(KEY, upload_id, archive, etags)
+    with pytest.raises(SandboxArchiveVerificationError):
+        await deletion.archives.complete_upload(KEY, upload_id, archive, etags)
 
     assert deletion.bucket.versions == {}
     assert deletion.bucket.uploads == {}
-    with pytest.raises(SandboxArchiveVerificationError):
+    with pytest.raises(SandboxArchiveMissing):
         await deletion.archives.verify_archive(
             KEY, archive.sha256, archive.size_bytes, archive.composite_sha256
         )
@@ -525,12 +572,11 @@ async def test_a_deletion_goes_on_after_the_control_plane_ended_at_any_step(
     _once_after(owner, name, raised, monkeypatch, before=step == "all parts")
     with monkeypatch.context() as patch, pytest.raises(type(raised)):
         if ending == "killed":
-            # A killed process cleans nothing up; the lifecycle rule drops its upload.
+            # A killed process cleans nothing up; the next attempt drops its upload.
             patch.setattr(worker, "_record_failure", AsyncMock())
             patch.setattr(deletion.archives, "abort_upload", AsyncMock())
         await deletion.attempt()
-    left_over = set(deletion.bucket.uploads)
-    assert left_over == set() or ending == "killed"
+    assert deletion.bucket.uploads == {} or ending == "killed"
     assert (deletion.docker.current is None) is (step == "removed")
     deletion.sent.clear()
     if host_restarts:
@@ -538,8 +584,6 @@ async def test_a_deletion_goes_on_after_the_control_plane_ended_at_any_step(
 
     assert await deletion.attempt()
 
-    assert set(deletion.bucket.uploads) == left_over
-    deletion.bucket.uploads.clear()
     deletion.check_deleted()
     assert deletion.docker.exports == 1
     assert (deletion.sent == []) is (step in {"completed", "recorded", "removed"})
@@ -570,18 +614,294 @@ async def test_a_host_that_restarts_while_it_packs_packs_again(deletion):
 
     deletion.docker.exported = restart
     deletion.monkeypatch.setattr(worker, "RETRY_PAUSES_SECONDS", (0,))
-    app = deletion._app
+    app = deletion.app_transport
 
     async def die(request):
+        if not request.url.path.endswith("/prepare"):
+            return await app.handle_async_request(request)
         with pytest.raises(OSError, match="was killed"):
             await app.handle_async_request(request)
         deletion.restart_host()
         raise httpx.ReadError("connection reset")
 
-    deletion._app = SimpleNamespace(handle_async_request=die)
+    deletion.app_transport = SimpleNamespace(handle_async_request=die)
     assert await deletion.attempt()
     deletion.check_deleted()
     assert deletion.docker.exports == 2
+
+
+# -- what one failure leaves for the next attempt ---------------------------------------
+
+
+async def test_a_conflict_at_the_completion_is_tried_again_with_the_same_packed_archive(
+    deletion, caplog
+):
+    deletion.bucket.complete_conflicts = 1
+    assert await deletion.attempt()
+    deletion.check_kept()
+    [failure] = deletion.ledger.failures
+    assert (failure["retry_class"], failure["retain_pending"]) == ("transient", True)
+    assert failure["cleanup_outcome"] == "not_required"
+    assert await deletion.attempt()
+    deletion.check_deleted()
+    assert deletion.docker.exports == 1
+    # The second attempt aborts the first one's upload again, which is no failure to report.
+    logged = [record.getMessage() for record in caplog.records]
+    assert "Sandbox archive upload was not completed" in logged
+    assert "Sandbox archive upload was not aborted" not in logged
+
+
+def _failing(deletion, operation, status, *, times=1):
+    """Have S3 answer ``status`` to the control plane's next calls of ``operation``."""
+    client = deletion.archives._client
+    call = getattr(client, operation)
+    left = [times]
+
+    def answer(**request):
+        if left[0] and (operation != "head_object" or KEY in deletion.bucket.versions):
+            left[0] -= 1
+            raise ClientError(
+                {"Error": {"Code": str(status)}, "ResponseMetadata": {"HTTPStatusCode": status}},
+                operation,
+            )
+        return call(**request)
+
+    deletion.monkeypatch.setattr(client, operation, answer)
+
+
+@pytest.mark.parametrize("status", [500, 403])
+async def test_a_failed_look_at_the_stored_object_sends_no_part_again(deletion, status):
+    _failing(deletion, "head_object", status)
+    assert await deletion.attempt()
+    assert deletion.docker.current is not None
+    assert deletion.ledger.failures[0]["retry_class"] == "transient"
+    deletion.sent.clear()
+    assert await deletion.attempt()
+    deletion.check_deleted()
+    assert deletion.sent == []
+
+
+@pytest.mark.parametrize("operation", ["create_multipart_upload", "complete_multipart_upload"])
+async def test_an_upload_s3_keeps_failing_ends_with_the_retries_and_frees_the_host(
+    deletion, operation
+):
+    _failing(deletion, operation, 503, times=100)
+    for attempt in range(1, DELETION_RETRY_MAX_ATTEMPTS + 1):
+        assert deletion.ledger.state == "pending"
+        assert await deletion.attempt()
+        # The host keeps the archive for as long as another attempt follows.
+        kept = (deletion.directory / "container-rootfs.tar").exists()
+        assert kept is (attempt < DELETION_RETRY_MAX_ATTEMPTS)
+    deletion.check_kept()
+    assert deletion.docker.exports == 1
+    assert deletion.ledger.state == "failed"
+    assert deletion.ledger.failures[-1]["cleanup_outcome"] == "acknowledged"
+    # Its slot and its container are free: an administrator can ask again.
+    again = replace(deletion.identity, request_id="delete-2")
+    assert deletion.service.prepare(again)["size_bytes"] > 0
+
+
+async def test_the_last_attempt_is_also_the_one_the_retry_window_leaves_no_time_after(deletion):
+    deletion.bucket.complete_conflicts = 1
+    deletion.ledger.requested_at -= timedelta(seconds=DELETION_RETRY_WINDOW_SECONDS - 30)
+    assert await deletion.attempt()
+    deletion.check_kept()
+    assert deletion.ledger.state == "failed"
+    assert (deletion.directory / "abort.json").exists()
+
+
+@pytest.mark.parametrize("packed", [False, True])
+async def test_a_host_that_stays_away_leaves_a_request_that_can_be_resumed(deletion, packed):
+    if packed:
+        deletion.bucket.complete_conflicts = 1
+        assert await deletion.attempt()
+
+    async def away(_request):
+        raise httpx.ConnectError("connection refused")
+
+    deletion.app_transport, online = (
+        SimpleNamespace(handle_async_request=away),
+        (deletion.app_transport),
+    )
+    while await deletion.attempt():
+        pass
+    assert deletion.ledger.attempts == DELETION_RETRY_MAX_ATTEMPTS
+    assert (deletion.ledger.state, deletion.ledger.stopped) == ("pending", True)
+    deletion.app_transport = online
+    deletion.ledger.resume()
+    assert await deletion.attempt()
+    deletion.check_deleted()
+    assert deletion.docker.exports == 1
+
+
+async def test_archives_disabled_after_the_packing_free_the_host(deletion):
+    deletion.bucket.complete_conflicts = 1
+    assert await deletion.attempt()
+    enabled = worker.S3SandboxArchiveStore.for_deployment
+    enabled.return_value = S3SandboxArchiveStore(SandboxArchiveConfiguration())
+    assert await deletion.attempt()
+    deletion.check_kept()
+    assert deletion.ledger.state == "failed"
+    assert (deletion.directory / "abort.json").exists()
+
+
+async def test_parts_that_reach_s3_after_the_abort_are_dropped_too(deletion):
+    """S3 may store a part that was on its way when its upload was aborted."""
+    client = deletion.archives._client
+    abort = client.abort_multipart_upload
+    late = set()
+
+    def abort_with_a_part_on_its_way(**request):
+        upload = deletion.bucket.uploads.get(request["UploadId"])
+        answer = abort(**request)
+        if request["UploadId"] not in late:
+            late.add(request["UploadId"])
+            deletion.bucket.uploads[request["UploadId"]] = upload
+        return answer
+
+    deletion.monkeypatch.setattr(client, "abort_multipart_upload", abort_with_a_part_on_its_way)
+    deletion.bucket.complete_conflicts = 2
+    assert await deletion.attempt()
+    first = set(deletion.bucket.uploads)
+    assert first
+    # The next attempt drops the last one's upload, and the end of the request its own.
+    deletion.ledger.attempts = DELETION_RETRY_MAX_ATTEMPTS - 1
+    assert await deletion.attempt()
+    assert len(late) == 2
+    deletion.check_kept()
+    assert deletion.ledger.state == "failed"
+
+
+@pytest.mark.parametrize("completes", ["first", "second"])
+async def test_two_workers_on_one_request_leave_an_archive_the_host_accepts(deletion, completes):
+    """One lost its claim and does not know it yet, so both have the host send parts in turn."""
+    archive = ArchiveParts.from_receipt(deletion.service.prepare(deletion.identity))
+    numbers = list(range(1, len(archive.part_sha256s) + 1))
+    half = len(numbers) // 2
+    uploads = {name: await deletion.archives.start_upload(KEY) for name in ("first", "second")}
+    etags = {}
+
+    async def send(name, chosen):
+        upload_id = uploads[name]
+        signed = await deletion.archives.sign_parts(KEY, upload_id, archive, chosen)
+        answer = await deletion.client.upload_sandbox_deletion_archive(
+            "thread-origin", _upload_body(archive, upload_id, signed)
+        )
+        if name == completes:
+            etags.update({part["number"]: part["etag"] for part in answer["parts"]})
+
+    for name, chosen in (
+        ("first", numbers[:half]),
+        ("second", numbers[:half]),
+        ("first", numbers[half:]),
+        ("second", numbers[half:]) if completes == "second" else ("second", numbers[:1]),
+    ):
+        await send(name, chosen)
+    await deletion.archives.complete_upload(KEY, uploads[completes], archive, etags)
+    assert await deletion.attempt()
+    deletion.check_deleted()
+    assert deletion.ledger.failures == []
+
+
+# -- the host's manager ends ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("phase", ["pack", "upload"])
+async def test_a_manager_that_ends_and_stays_away_is_waited_for_without_an_administrator(
+    deletion, phase
+):
+    """Its shutdown waits for neither an export nor an upload, which can take hours."""
+    context = deletion.app.state.context
+    reached = threading.Event()
+
+    def until_the_manager_ends(*_args):
+        reached.set()
+        assert deletion.service._ending.wait(10)
+
+    if phase == "pack":
+        deletion.docker.exported = until_the_manager_ends
+    else:
+        deletion.on_part = until_the_manager_ends
+    cut = asyncio.Event()
+    running = deletion.app_transport
+
+    async def cut_off(request):
+        """As uvicorn does with the requests that are open when the manager ends."""
+        answer = asyncio.ensure_future(running.handle_async_request(request))
+        await asyncio.wait(
+            {answer, asyncio.ensure_future(cut.wait())}, return_when="FIRST_COMPLETED"
+        )
+        if cut.is_set():
+            answer.cancel()
+            raise httpx.RemoteProtocolError("Server disconnected")
+        return await answer
+
+    async def away(_request):
+        raise httpx.ConnectError("connection refused")
+
+    deletion.app_transport = SimpleNamespace(handle_async_request=cut_off)
+    attempt = asyncio.create_task(deletion.attempt())
+    assert await asyncio.to_thread(reached.wait, 10)
+    cut.set()
+    deletion.app_transport = SimpleNamespace(handle_async_request=away)
+    started = time.monotonic()
+    await _shut_down(
+        context, archive_started=False, terminals_started=False, resource_collector=None
+    )
+    assert time.monotonic() - started < 3
+    assert await asyncio.wait_for(attempt, timeout=10)
+    assert not (deletion.directory / "abort.json").exists()
+    assert (deletion.directory / "container-rootfs.tar").exists() is (phase == "upload")
+    # The next two attempts find no manager, and one that knows no sandbox yet.
+    assert await deletion.attempt()
+    deletion.restart_host(told=False)
+    assert await deletion.attempt()
+    assert [failure["retry_class"] for failure in deletion.ledger.failures] == ["transient"] * 3
+    assert deletion.ledger.state == "pending"
+    deletion.docker.exported = lambda: None
+    deletion.on_part = None
+    deletion.restart_host()
+    assert await deletion.attempt()
+    deletion.check_deleted()
+    assert deletion.docker.exports == (2 if phase == "pack" else 1)
+
+
+# -- what the control plane checks of a host's answers ----------------------------------
+
+
+@pytest.mark.parametrize("route", ["prepare", "upload"])
+@pytest.mark.parametrize("field", ["request_id", "container_id", "archive_key"])
+async def test_an_answer_for_another_request_or_container_completes_nothing(deletion, route, field):
+    deletion.changed_answers[route] = {field: "another"}
+    assert await deletion.attempt()
+    deletion.check_kept()
+    assert deletion.bucket.versions == {}
+    assert (deletion.sent == []) is (route == "prepare")
+    [failure] = deletion.ledger.failures
+    assert failure["retry_class"] == "operator_action"
+
+
+@pytest.mark.parametrize("changed", [{"sha256": "0" * 64}, {"size_bytes": 1}])
+async def test_an_upload_answer_for_other_bytes_completes_nothing(deletion, changed):
+    deletion.changed_answers["upload"] = changed
+    assert await deletion.attempt()
+    deletion.check_kept()
+    assert deletion.bucket.versions == {}
+
+
+@pytest.mark.parametrize("held_by", ["delete-1", "another"])
+async def test_a_sandbox_held_for_another_request_is_not_archived(deletion, held_by):
+    """The host holds it for this one too, from an earlier attempt, and answers it busy."""
+    deletion.service.prepare(replace(deletion.identity, request_id=held_by))
+    status = await deletion.client.shared_chat_sandbox_status("thread-origin")
+    assert (status["group_busy"], status["archive_request_id"]) == (True, held_by)
+    assert await deletion.attempt()
+    if held_by == "delete-1":
+        deletion.check_deleted()
+    else:
+        deletion.check_kept()
+        [failure] = deletion.ledger.failures
+        assert failure["failure_code"] == "stop_verification_rejected"
 
 
 async def test_a_claim_is_renewed_while_the_host_packs_and_a_lost_one_ends_the_upload(
@@ -624,11 +944,11 @@ async def test_a_host_without_room_for_the_archive_refuses_before_it_exports(del
     assert deletion.docker.exports == 0
     [failure] = deletion.ledger.failures
     assert "too little free disk space" in failure["error"]
-    assert (failure["sandbox_manager_status"], failure["retry_class"]) == (507, "operator_action")
-    # An administrator who freed some space asks again, with a new request.
+    # Another deletion's archive may be what fills the disk.
+    assert (failure["sandbox_manager_status"], failure["retry_class"]) == (507, "transient")
     _free(monkeypatch, SCRATCH_DISK_RESERVE_BYTES + 50_000)
-    again = replace(deletion.identity, request_id="delete-2")
-    assert deletion.service.prepare(again)["size_bytes"] > 0
+    assert await deletion.attempt()
+    deletion.check_deleted()
 
 
 async def test_a_sandbox_over_the_limit_is_refused_with_the_limit_in_the_error(deletion):

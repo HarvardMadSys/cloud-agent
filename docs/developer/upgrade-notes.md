@@ -499,7 +499,11 @@ an earlier release had already verified in S3 finish as before, and so does
 
 The archive's S3 identity needs `s3:AbortMultipartUpload` on
 `cloud-agent/sandbox/deletion/*`. A bucket set up as
-[operations](operations.md#sandbox-archives) describes grants it already.
+[operations](operations.md#sandbox-archives) describes grants it already. Check
+that the bucket's `AbortIncompleteMultipartUpload` rule covers that prefix. It
+now matters for these archives too: it removes the parts of an upload that
+neither the control plane nor a later attempt could abort, up to 100 GiB each,
+which S3 keeps and charges for otherwise.
 
 The downgrade drops the column. A control plane of the earlier release cannot
 verify an archive stored in parts, so let deletions finish before it.

@@ -436,7 +436,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
 
     @override
     async def claim_due_admin_sandbox_deletion(
-        self, *, ttl_seconds: float
+        self, *, ttl_seconds: float, packing: bool | None = None
     ) -> dict[str, Any] | None:
         if ttl_seconds <= 0:
             raise ValueError("deletion claim TTL must be positive")
@@ -489,6 +489,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 ttl_seconds,
                 DELETION_RETRY_MAX_ATTEMPTS,
                 DELETION_RETRY_WINDOW_SECONDS,
+                packing,
             )
             if row is None:
                 return None

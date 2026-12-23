@@ -151,6 +151,9 @@ CLAIM_DUE_DELETION_SQL = f"""
                       AND last_activity_at = deletion_last_activity_at
                       AND (deletion_retry_at IS NULL OR deletion_retry_at <= NOW())
                       AND (deletion_claim_expires_at IS NULL OR deletion_claim_expires_at <= clock_timestamp())
+                      AND ($5::boolean IS NULL OR $5 = (
+                          deletion_state = {DeletionState.PENDING.sql}
+                          AND NOT deletion_discard AND NOT deletion_cleanup_required))
                     ORDER BY deletion_retry_at, deletion_requested_at, id
                     FOR UPDATE SKIP LOCKED LIMIT 1
                 )

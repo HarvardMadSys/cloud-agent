@@ -274,6 +274,7 @@ async def _shut_down(
     if context.archive_controller is not None:
         # The next manager takes them from their records; until then only their chats wait.
         cleanup("checkpoints_left", context.archive_controller.leave_checkpoints)
+    cleanup("deletion_transfers", context.deletion_backup.end_transfers)
     # A canceled request still owns its executor call: drain every admitted mutation first.
     await context.endpoint_calls.seal_and_wait()
     cleanup("command_pool", lambda: context.command_pool.shutdown(wait=False))
