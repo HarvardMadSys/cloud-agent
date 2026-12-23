@@ -8,6 +8,7 @@ import {
   type RuntimeUpgrades,
 } from '@/lib/api/adminRuntimeUpgrades';
 import { deferred } from '@/test/deferred';
+import { STALLED_READ_MS } from '../pollRead';
 import { useRuntimeUpgrades } from './useRuntimeUpgrades';
 
 vi.mock('@/lib/api/adminRuntimeUpgrades', () => ({
@@ -51,6 +52,19 @@ it('waits for a read slower than its tick, and shows its answer', async () => {
   await pass(30_000);
   expect(getRuntimeUpgrades).toHaveBeenCalledTimes(2);
   await act(async () => slow.resolve(upgrades('updated')));
+  expect(result.current.items?.[0].upgrade?.state).toBe('updated');
+});
+
+it('replaces a read that has not answered within the limit', async () => {
+  vi.mocked(getRuntimeUpgrades)
+    .mockResolvedValueOnce(upgrades('downloading'))
+    .mockReturnValueOnce(deferred<RuntimeUpgrades>().promise)
+    .mockResolvedValue(upgrades('updated'));
+  const { result } = show();
+  await pass(0);
+  await pass(3_000 + STALLED_READ_MS);
+  expect(getRuntimeUpgrades).toHaveBeenCalledTimes(3);
+  expect(vi.mocked(getRuntimeUpgrades).mock.calls[1][0]?.aborted).toBe(true);
   expect(result.current.items?.[0].upgrade?.state).toBe('updated');
 });
 

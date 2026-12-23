@@ -27,12 +27,13 @@ import RemoveComputeServer from './RemoveComputeServer';
 import ServerDetail, { HostFeedback, RemovalSection, type ServerTab } from './ServerDetail';
 import ServersHead from './ServersHead';
 import { OperationList } from './ServerOperations';
-import ComputeServerList, { State, type ComputeServerGroup } from './ComputeServerList';
+import ComputeServerList, { LiveState, type ComputeServerGroup } from './ComputeServerList';
 import { addServerBlocked, NO_SECRET_STORE } from './InventoryActions';
 import { buttonClass, inputClass, OperationDetails, Panel } from './compute-ui';
 import { allocationHosts, serverStatus } from './serverStatus';
 import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
 import { useDrawn } from '../outlines';
+import { awaitsRead, startRead } from '../pollRead';
 import { accessDenied, Time } from '../shared';
 import type { ServerLoad } from './serverLoad';
 
@@ -167,7 +168,7 @@ export default function ComputeResources({
   const refresh = useCallback(async () => {
     const current = ++generation.current;
     reading.current?.abort();
-    const controller = new AbortController();
+    const controller = startRead();
     reading.current = controller;
     const { signal } = controller;
     const superseded = () => !mounted.current || current !== generation.current;
@@ -208,8 +209,7 @@ export default function ComputeResources({
     mounted.current = true;
     void refresh();
     const timer = setInterval(() => {
-      // A tick that replaced a slower read would keep any answer from showing.
-      if (!document.hidden && reading.current === null) void refresh();
+      if (!document.hidden && !awaitsRead(reading.current)) void refresh();
     }, 10_000);
     return () => {
       mounted.current = false;
@@ -448,11 +448,10 @@ export default function ComputeResources({
         <Panel
           title={currentAllocation.name}
           status={
-            <State
-              label={serverStatus(
-                currentAllocation,
-                allocationHosts(currentAllocation, distribution),
-              )}
+            <LiveState
+              read={() =>
+                serverStatus(currentAllocation, allocationHosts(currentAllocation, distribution))
+              }
             />
           }
           onClose={closeServer}

@@ -17,6 +17,7 @@ import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
 import { FINE_PRINT } from '../console';
+import { awaitsRead, startRead } from '../pollRead';
 import { ReviewChangesDialog, type ReviewOutcome } from '../settings/ReviewChangesDialog';
 import { SETTINGS_VIEW } from '../settings/settingRows';
 import { EditButton, EditingBadge, useReview } from '../settings/ReviewedEditing';
@@ -140,7 +141,7 @@ export default function CloudLabAutoscaling({
     async (replaceDraft: boolean) => {
       const generation = ++loadGeneration.current;
       reading.current?.abort();
-      const controller = new AbortController();
+      const controller = startRead();
       reading.current = controller;
       try {
         const next = await getCloudLabAutoscaling(controller.signal);
@@ -167,8 +168,7 @@ export default function CloudLabAutoscaling({
     mounted.current = true;
     void load(false);
     const timer = setInterval(() => {
-      // A tick that replaced a slower read would keep any answer from showing.
-      if (!savingRef.current && !document.hidden && reading.current === null) void load(false);
+      if (!savingRef.current && !document.hidden && !awaitsRead(reading.current)) void load(false);
     }, 10_000);
     return () => {
       mounted.current = false;

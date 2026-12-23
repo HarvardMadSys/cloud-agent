@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
+import { STALLED_READ_MS } from '../pollRead';
 import { deferred } from '@/test/deferred';
 import ComputeResources from './ComputeResources';
 import { PROVIDERS_UNREAD } from './InventoryActions';
@@ -103,18 +104,31 @@ function snapshot(observedAt: string): ComputeServerSnapshot {
 }
 
 it('waits for a read slower than its tick, and shows its answer', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
   const slow = deferred<ComputeServerSnapshot>();
   vi.mocked(api.getComputeServers).mockReturnValueOnce(slow.promise);
   const onInventory = vi.fn();
   render(<ComputeResources onHostsChanged={vi.fn()} onInventory={onInventory} />);
-  await act(async () => vi.advanceTimersByTimeAsync(120_000));
+  await act(async () => vi.advanceTimersByTimeAsync(STALLED_READ_MS - 1));
   for (const read of reads) expect(read).toHaveBeenCalledOnce();
 
   await act(async () => slow.resolve(snapshot('slow')));
   expect(onInventory).toHaveBeenCalledExactlyOnceWith(snapshot('slow'));
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   for (const read of reads) expect(read).toHaveBeenCalledTimes(2);
+});
+
+it('replaces a read that has not answered within the limit', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+  vi.mocked(api.getComputeServers)
+    .mockReturnValueOnce(deferred<ComputeServerSnapshot>().promise)
+    .mockResolvedValueOnce(snapshot('next'));
+  const onInventory = vi.fn();
+  render(<ComputeResources onHostsChanged={vi.fn()} onInventory={onInventory} />);
+  await act(async () => vi.advanceTimersByTimeAsync(STALLED_READ_MS));
+  for (const read of reads) expect(read).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(api.getComputeServers).mock.calls[0][0]?.aborted).toBe(true);
+  expect(onInventory).toHaveBeenCalledExactlyOnceWith(snapshot('next'));
 });
 
 it('reads again after a change rather than wait for a read sent before it', async () => {

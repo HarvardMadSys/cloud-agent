@@ -23,6 +23,7 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 
 import { EMPTY_VALUE, FINE_PRINT, Notice } from '../console';
+import { LiveText } from '../liveClock';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import { Time } from '../shared';
 import {
@@ -115,7 +116,7 @@ export default function ComputeResourcePanel({
           <StatStrip label="Lease">
             <Stat
               label={allocation.provider_id === 'existing_ssh' ? 'Lease' : 'Confirmed expiry'}
-              value={leaseValue(allocation)}
+              value={<LiveText read={() => leaseValue(allocation)} />}
               note={allocation.expires_at ? <Time value={allocation.expires_at} /> : undefined}
             />
           </StatStrip>
