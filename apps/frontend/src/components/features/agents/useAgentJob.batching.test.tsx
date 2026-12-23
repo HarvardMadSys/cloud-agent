@@ -18,6 +18,7 @@ import {
 import { event, flushStream, stayOpen } from '@/test/agentStreamTestHelpers';
 import { deferred } from '@/test/deferred';
 import { useAgentJob } from './useAgentJob';
+import { threadFields } from '@/test/agentJobs';
 
 afterEach(() => {
   cleanup();
@@ -35,7 +36,7 @@ describe('streamed frame batching', () => {
     vi.mocked(getAgentJobThread).mockImplementation(
       async (id) =>
         ({
-          thread_id: id === first.id ? first.thread_id : second.thread_id,
+          ...threadFields(id === first.id ? first.thread_id : second.thread_id),
           jobs: [id === first.id ? first : second],
           messages: [],
         }) as AgentThreadApi,

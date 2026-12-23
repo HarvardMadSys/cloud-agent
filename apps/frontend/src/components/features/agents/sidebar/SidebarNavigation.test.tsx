@@ -18,10 +18,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentConversationApi, AgentJobApi, AgentSessionListOptions } from '@/lib/api/agents';
 import type { AgentProjectApi, AgentThreadApi } from '@/lib/api/agents/threads';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, threadFields } from '@/test/agentJobs';
 import { chooseRowAction, openViewOptions } from '@/test/sidebarRows';
 function threadOf(title: string, job: AgentJobApi): AgentThreadApi {
-  return { thread_id: job.thread_id, title, jobs: [job], messages: [] };
+  return { ...threadFields(job.thread_id), title, jobs: [job], messages: [] };
 }
 const api = vi.hoisted(() => ({
   list: vi.fn(),

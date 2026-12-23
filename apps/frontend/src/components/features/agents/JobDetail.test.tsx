@@ -62,7 +62,7 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { listThreadQuestions } from '@/lib/api/questions';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, threadFields } from '@/test/agentJobs';
 
 import { installSideChatLocks } from './conversation/sideChatTestSupport';
 import { FirstRunProvider } from './firstRun';
@@ -161,7 +161,7 @@ function sideChatFixture() {
   vi.mocked(getAgentJobThread).mockImplementation(async (id) => {
     const job = jobs.get(id)!;
     return {
-      thread_id: job.thread_id!,
+      ...threadFields(job.thread_id!),
       jobs: [...jobs.values()].filter((row) => row.thread_id === job.thread_id),
       messages: [],
     };

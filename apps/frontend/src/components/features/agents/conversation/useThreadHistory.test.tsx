@@ -7,10 +7,11 @@ import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import { createShownTasks } from '@/lib/api/shownTasks';
 import { APIError } from '@/lib/utils/errors';
 import { useThreadHistory } from './useThreadHistory';
+import { threadFields } from '@/test/agentJobs';
 
 afterEach(cleanup);
 const page = (thread: string, next: string | null): AgentThreadApi => ({
-  thread_id: thread,
+  ...threadFields(thread),
   jobs: [],
   messages: [],
   next_cursor: next,

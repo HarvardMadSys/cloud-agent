@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AgentJobApi, AgentThreadApi } from '@/lib/api/agents';
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import { createShownTasks } from '@/lib/api/shownTasks';
-import { RUNNING_JOB } from '@/test/agentJobs';
+import { RUNNING_JOB, threadFields } from '@/test/agentJobs';
 import { createThreadHistoryReader, mergeThreadHistory, withWholePrompts } from './threadHistory';
 
 /** A stored turn. The reader looks only at its id, number, revision and preview flag. */
@@ -12,7 +12,7 @@ function turnRow(turn: number, fields: Partial<AgentJobApi> = {}): AgentJobApi {
 
 function page(turns: number[], next: string | null, sync = 'tail'): AgentThreadApi {
   return {
-    thread_id: 'thread',
+    ...threadFields('thread'),
     next_cursor: next,
     sync_cursor: sync,
     jobs: turns.map((turn) => turnRow(turn)),

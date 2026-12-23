@@ -16,6 +16,7 @@ import { toDisplayJob } from './adapt/jobAdapter';
 import { clearScreenshotListings } from './conversation/TurnScreenshots';
 import { JobDetail } from './JobDetail';
 import { buildTrajectorySteps } from './trajectory/trajectorySteps';
+import { threadFields } from '@/test/agentJobs';
 
 vi.mock('./trajectory/trajectorySteps', async (importOriginal) => {
   const original = await importOriginal<typeof import('./trajectory/trajectorySteps')>();
@@ -71,7 +72,7 @@ function fixture(jobs = [rawJob('history-turn', 1), rawJob('current-turn', 2)]) 
     ),
   );
   const thread: AgentThreadApi = {
-    thread_id: current.thread_id!,
+    ...threadFields(current.thread_id!),
     jobs,
     messages: jobs.flatMap((job) => [
       {

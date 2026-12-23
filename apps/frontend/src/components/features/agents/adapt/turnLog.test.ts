@@ -8,7 +8,7 @@ import type {
 } from '@/lib/api/agents';
 
 import { eventStream } from '@/test/agentEventStream';
-import { RUNNING_JOB } from '@/test/agentJobs';
+import { RUNNING_JOB, threadFields } from '@/test/agentJobs';
 
 import { createDisplayJobAdapter, toDisplayJob } from './jobAdapter';
 import { TranscriptFold } from './transcriptFold';
@@ -89,7 +89,7 @@ describe('a running turn projected as it streams', () => {
     };
     const earlier = [...stored('job-1', 1, 11, 1), ...stored('job-2', 2, 12, 1000)];
     const thread: AgentThreadApi = {
-      thread_id: 'thread-1',
+      ...threadFields('thread-1'),
       jobs: [
         { ...JOB, id: 'job-1', turn_no: 1, state: 'succeeded' },
         { ...JOB, id: 'job-2', turn_no: 2, state: 'succeeded' },

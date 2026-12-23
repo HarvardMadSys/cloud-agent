@@ -12,7 +12,7 @@ import {
   type AgentThreadApi,
 } from '@/lib/api/agents';
 import { useAgentJob } from './useAgentJob';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, threadFields } from '@/test/agentJobs';
 
 afterEach(() => {
   cleanup();
@@ -37,7 +37,7 @@ const job = (turn: number) =>
   });
 function page(turns: number[], next: string | null): AgentThreadApi {
   return {
-    thread_id: 'thread',
+    ...threadFields('thread'),
     jobs: turns.map(job),
     messages: turns.map((turn) => ({
       id: turn,

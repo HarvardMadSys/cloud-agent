@@ -13,7 +13,7 @@ import {
 } from '@/lib/api/agents';
 import { openTask, resetTaskOpenings } from './taskOpening';
 import { useAgentJob } from './useAgentJob';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, threadFields } from '@/test/agentJobs';
 import { deferred } from '@/test/deferred';
 
 vi.mock('@/lib/api/agents', () => ({
@@ -38,7 +38,7 @@ const finished = jobRow({
   current_attempt_id: null,
 });
 const thread = {
-  thread_id: finished.thread_id,
+  ...threadFields(finished.thread_id),
   jobs: [finished],
   messages: [],
 } as AgentThreadApi;

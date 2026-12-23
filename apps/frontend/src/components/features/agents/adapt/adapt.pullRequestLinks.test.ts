@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { toDisplayJob } from './jobAdapter';
-import { RUNNING_JOB as JOB } from '@/test/agentJobs';
+import { RUNNING_JOB as JOB, threadFields } from '@/test/agentJobs';
 
 const PR = 'https://github.com/o/n/pull/44';
 
@@ -37,7 +37,7 @@ describe('pull request links', () => {
       published_pr_url: PR,
     };
     const second = { ...first, id: 'ajob_2', turn_no: 2, published_pr_url: 'javascript:alert(1)' };
-    const thread = { thread_id: 'thread_1', jobs: [first, second], messages: [] };
+    const thread = { ...threadFields('thread_1'), jobs: [first, second], messages: [] };
 
     expect(toDisplayJob(first, { thread }).prUrl).toBe(PR);
     expect(toDisplayJob(second, { thread }).prUrl).toBe(PR);

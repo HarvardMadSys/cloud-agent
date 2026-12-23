@@ -1,8 +1,15 @@
-import type { AgentJobApi } from '@/lib/api/agents';
+import type { AgentJobApi, AgentThreadApi } from '@/lib/api/agents';
 import type { ApiSchemas } from '@/lib/api/generated';
 
 export function jobRow(fields: Partial<AgentJobApi>): AgentJobApi {
   return { attempt_telemetry: [], ...fields } as AgentJobApi;
+}
+
+/** What a thread read carries besides its jobs and messages: here, a temporary chat's. */
+export function threadFields(
+  threadId: string,
+): Pick<AgentThreadApi, 'thread_id' | 'title' | 'repo'> {
+  return { thread_id: threadId, title: 'Conversation', repo: null };
 }
 
 // Most turn rows the tests build start here. Typed against the published schema as well, a field

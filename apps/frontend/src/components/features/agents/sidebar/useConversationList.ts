@@ -28,7 +28,7 @@ export function conversationRow(row: AgentConversationApi): SidebarConversation 
     job: { ...recordedJob(row.job), title: row.title },
     jobIds: [row.job.id],
     archived: row.archived,
-    lastActivityAt: row.last_activity_at,
+    lastActivityAt: row.last_activity_at ?? null,
     forked: isCopy(row.job.title_source, row.forked_from_thread_id),
     forkedFrom: row.forked_from_thread_id ?? undefined,
   };

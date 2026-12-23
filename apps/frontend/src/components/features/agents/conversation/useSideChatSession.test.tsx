@@ -11,6 +11,7 @@ import type { AgentJob } from '../types';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { useSideChatSession } from './useSideChatSession';
 import { sideChatKeys } from './sideChatStorage';
+import { threadFields } from '@/test/agentJobs';
 
 vi.mock('@/lib/api/agents', () => ({
   forkAgentJob: vi.fn(),
@@ -57,7 +58,7 @@ beforeEach(() => {
   vi.mocked(getAgentJob).mockResolvedValue(anchor);
   vi.mocked(forkAgentJob).mockResolvedValue(copied);
   vi.mocked(getAgentJobThread).mockResolvedValue({
-    thread_id: 'side',
+    ...threadFields('side'),
     jobs: [copied],
     messages: [],
   });
@@ -235,7 +236,7 @@ describe('native side chat session', () => {
     });
     const next = { ...copied, id: 'side-3', turn_no: 3, forked_from_job_id: null };
     vi.mocked(getAgentJobThread).mockResolvedValue({
-      thread_id: 'side',
+      ...threadFields('side'),
       jobs: [copied, next],
       messages: [],
     });
@@ -300,7 +301,7 @@ describe('native side chat session', () => {
         ...(mismatch === 'thread' ? { thread_id: 'other-thread' } : {}),
       };
       vi.mocked(getAgentJobThread).mockResolvedValue({
-        thread_id: 'side',
+        ...threadFields('side'),
         jobs: [foreign],
         messages: [],
       });
@@ -443,7 +444,7 @@ describe('automatic code review', () => {
     first.unmount();
     second.unmount();
     vi.mocked(getAgentJobThread).mockResolvedValue({
-      thread_id: 'side',
+      ...threadFields('side'),
       jobs: [copied, reviewJob],
       messages: [],
     });
@@ -463,7 +464,7 @@ describe('automatic code review', () => {
     first.unmount();
     // The server committed the first message even though its reply was lost.
     vi.mocked(getAgentJobThread).mockResolvedValue({
-      thread_id: 'side',
+      ...threadFields('side'),
       jobs: [copied, reviewJob],
       messages: [],
     });
@@ -515,7 +516,7 @@ describe('automatic code review', () => {
     await waitFor(() => expect(result.current.error).toBe('sideChat.invalidChild'));
     expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ reviewSent: true });
     vi.mocked(getAgentJobThread).mockResolvedValue({
-      thread_id: 'side',
+      ...threadFields('side'),
       jobs: [copied, reviewJob],
       messages: [],
     });

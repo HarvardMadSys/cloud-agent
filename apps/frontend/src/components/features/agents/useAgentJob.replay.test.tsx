@@ -14,7 +14,7 @@ import {
 } from '@/lib/api/agents';
 import { StreamRefusedError } from '@/lib/api/reconnect';
 import { APIError } from '@/lib/utils/errors';
-import { jobRow } from '@/test/agentJobs';
+import { jobRow, threadFields } from '@/test/agentJobs';
 import { resumeAfter } from './conversation/threadHistory';
 import { useAgentJob } from './useAgentJob';
 
@@ -53,7 +53,7 @@ function stored(id: number, job: AgentJobApi): AgentThreadEventApi {
 function serve(turns: AgentJobApi[], log: AgentThreadEventApi[]) {
   vi.mocked(getAgentJob).mockImplementation(async (id) => turns.find((job) => job.id === id)!);
   vi.mocked(getAgentJobThread).mockImplementation(
-    async () => ({ thread_id: 'thread', jobs: [...turns], messages: [] }) as AgentThreadApi,
+    async () => ({ ...threadFields('thread'), jobs: [...turns], messages: [] }) as AgentThreadApi,
   );
   vi.mocked(listAllAgentThreadEvents).mockImplementation(async (_id, options) =>
     log.filter((row) => row.id > (options?.after ?? 0)).sort((a, b) => a.id - b.id),
