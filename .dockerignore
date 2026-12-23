@@ -16,13 +16,17 @@ node_modules
 apps/frontend/node_modules
 .next
 apps/frontend/.next
+apps/frontend/test-results
+apps/frontend/playwright-report
 out
 *.tsbuildinfo
 
-.env
-.env.*
-*.pem
-*.key
+# At any depth: the web build copies apps/frontend whole, and Next puts a
+# .env.production it finds there into the image.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
 
 workspaces
 .DS_Store
