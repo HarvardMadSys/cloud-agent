@@ -45,6 +45,12 @@ const nextConfig = {
   async headers() {
     return [{ source: '/:path*', headers: SECURITY_HEADERS }];
   },
+  // Where the Usage page was. Not a page that calls `redirect()`: that one moves the reader in the
+  // browser, and a section the link names is then not scrolled to. Temporary, so that no browser
+  // keeps it for good.
+  async redirects() {
+    return [{ source: '/settings/usage', destination: '/usage', permanent: false }];
+  },
 };
 
 module.exports = nextConfig;

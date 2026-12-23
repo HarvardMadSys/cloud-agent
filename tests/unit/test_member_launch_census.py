@@ -71,10 +71,10 @@ def _children(pid: int) -> set[int]:
         if not name.isdigit():
             continue
         try:
-            raw = Path(f"/proc/{name}/stat").read_text()
+            raw = Path(f"/proc/{name}/stat").read_bytes()
         except OSError:
             continue
-        if int(raw.rsplit(") ", 1)[1].split()[1]) == pid:
+        if int(raw.rsplit(b") ", 1)[1].split()[1]) == pid:
             found.add(int(name))
     return found
 

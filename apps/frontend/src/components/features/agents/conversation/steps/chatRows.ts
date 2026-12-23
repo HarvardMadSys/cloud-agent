@@ -16,6 +16,7 @@ import {
   type LifecycleEvent,
 } from '../transcriptStatus';
 import { failedSteps, rowSteps } from './rowOutcome';
+import { GROUP_ROWS } from './types';
 import type {
   ChatBlock,
   ChatRow,
@@ -23,9 +24,12 @@ import type {
   SetupChatRow,
   StepCall,
   StepChatRow,
+  StepGroupBlock,
   SubagentChatRow,
   WorkStretchBlock,
 } from './types';
+
+type RowBlock = Extract<ChatBlock, { kind: 'row' }>;
 
 export interface ChatRowOptions {
   jobId: string;
@@ -234,6 +238,38 @@ export function standardRows(rows: readonly ChatRow[]): ChatRow[] {
   return drawn;
 }
 
+/**
+ * `rows` with those that follow each other as work, and nothing the reader is told between them,
+ * put into groups. A group is named by its first row, so it stays the same one as the run grows.
+ */
+export function groupedRows(rows: readonly ChatRow[]): (StepGroupBlock | RowBlock)[] {
+  const blocks: (StepGroupBlock | RowBlock)[] = [];
+  for (const row of rows) {
+    if (row.kind === 'event' || row.kind === 'setup') {
+      blocks.push({ kind: 'row', row });
+      continue;
+    }
+    const last = blocks.at(-1);
+    if (last?.kind === 'group') last.rows.push(row);
+    else blocks.push({ kind: 'group', key: `group:${row.key}`, rows: [row] });
+  }
+  return blocks;
+}
+
+/**
+ * How many of a group's rows are drawn while the rest is folded under its last line. The rows in
+ * `kept` that follow the first few are drawn too.
+ */
+export function rowsBeforeFold(
+  { rows }: StepGroupBlock,
+  kept: ReadonlySet<string> = new Set(),
+): number {
+  let drawn = GROUP_ROWS;
+  while (drawn < rows.length && kept.has(rows[drawn].key)) drawn += 1;
+  // The line would take the room of a single row.
+  return rows.length > drawn + 1 ? drawn : rows.length;
+}
+
 /** Words of the agent's to the reader. */
 function isSpoken(row: ChatRow): boolean {
   return row.kind === 'event' && row.event.kind === 'message' && row.event.text.trim() !== '';
@@ -349,6 +385,5 @@ export function chatBlocks(
   { live = false, completed = false }: Partial<ChatRowOptions>,
 ): ChatBlock[] {
   if (level === 'compact') return compactBlocks(rows, live, completed);
-  const drawn = level === 'detailed' ? rows : standardRows(rows);
-  return drawn.map((row) => ({ kind: 'row', row }));
+  return groupedRows(level === 'detailed' ? rows : standardRows(rows));
 }

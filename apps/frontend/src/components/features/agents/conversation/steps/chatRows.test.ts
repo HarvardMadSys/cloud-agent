@@ -9,7 +9,7 @@ import { eventBlockKey } from '../conversationTurnNavigation';
 import { chatBlocks, chatRows, standardRows, type ChatRowOptions } from './chatRows';
 import { failedSteps } from './rowOutcome';
 import { readStep } from './stepReading';
-import type { ChatBlock, ChatRow, WorkStretchBlock } from './types';
+import type { ChatBlock, ChatRow, StepGroupBlock, WorkStretchBlock } from './types';
 
 const jobId = 'ajob_1';
 const t: Translator = (key, vars) => translate('en', key, vars);
@@ -82,6 +82,7 @@ const names = (events: AgentEvent[], options: Partial<ChatRowOptions> = {}) =>
 function compact(events: AgentEvent[], options: Partial<ChatRowOptions> = {}): string[] {
   return chatBlocks(chatRows(events, { jobId, ...options }), 'compact', options).map((block) => {
     if (block.kind === 'row') return rowName(block.row);
+    if (block.kind === 'group') throw new Error('Compact draws no group of its own');
     return `[${block.steps} steps, ${block.failed} failed${block.notes ? ', notes' : ''}]`;
   });
 }
@@ -141,6 +142,13 @@ function expectLevelsAdd(events: AgentEvent[], options: Partial<ChatRowOptions>)
     if (rowsOf(standard).length > 0) expect(anchorsOf(rowsOf(standard)).sort()).toEqual(anchors);
   }
   for (const row of nested(rows)) expect(row.anchors[0]).toBe(row.key);
+  // Work stands in groups, never two where one would do, and nothing said is in one.
+  for (const drawn of [standard, detailed]) {
+    drawn.forEach((block, index) => {
+      if (block.kind === 'row') expect(['event', 'setup']).toContain(block.row.kind);
+      else expect(drawn[index + 1]?.kind).not.toBe('group');
+    });
+  }
   const drawnKeys = [...small.map((b) => (b.kind === 'row' ? b.row.key : b.key)), ...keysOf(rows)];
   const stretches = small.filter((block): block is WorkStretchBlock => block.kind === 'stretch');
   // A stretch's key is never a row's, or opening one would open the other.
@@ -174,6 +182,21 @@ function expectStableKeys(events: AgentEvent[]) {
     expect(new Set(keys).size).toBe(keys.length);
     expect(isInOrder(previous, keys)).toBe(true);
     previous = keys;
+  }
+}
+
+/** A group keeps its name as events are appended, and only grows. */
+function expectStableGroups(events: AgentEvent[], level: 'standard' | 'detailed') {
+  let groups: StepGroupBlock[] = [];
+  for (let length = 1; length <= events.length; length += 1) {
+    const rows = chatRows(events.slice(0, length), { jobId, live: true });
+    const blocks = chatBlocks(rows, level, { live: true });
+    const next = blocks.filter((block): block is StepGroupBlock => block.kind === 'group');
+    for (const { key, rows: before } of groups) {
+      const grown = next.find((group) => group.key === key);
+      expect(isInOrder(keysOf(before), keysOf(grown?.rows ?? []))).toBe(true);
+    }
+    groups = next;
   }
 }
 
@@ -325,6 +348,7 @@ describe('a level only adds', () => {
     for (const state of options ? [options] : states) expectLevelsAdd(events, state);
     expectStableKeys(events);
     expectStableLines(events);
+    for (const level of ['standard', 'detailed'] as const) expectStableGroups(events, level);
   });
 
   it('in generated runs of every kind', () => {
@@ -334,6 +358,7 @@ describe('a level only adds', () => {
       for (const state of states) expectLevelsAdd(events, state);
       expectStableKeys(events);
       expectStableLines(events);
+      expectStableGroups(events, 'detailed');
       for (const row of nested(chatRows(events, { jobId }))) kinds.add(rowName(row).split(':')[0]);
     }
     // The runs are worth the test only if they hold what they are meant to.
