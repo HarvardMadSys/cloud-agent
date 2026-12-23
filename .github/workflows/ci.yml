@@ -13,8 +13,9 @@ on:
   pull_request:
     branches: [main, dev]
 
-# A pull request from a fork runs every job on a disposable GitHub-hosted VM. One
-# from a branch of this repository, whose author can push here anyway, runs its
+# A pull request from a fork runs every job on a disposable GitHub-hosted VM, and
+# so does Dependabot's, which brings in other projects' code. Any other from a
+# branch of this repository, whose author can push here anyway, runs its
 # general jobs on the persistent `chameleon` pool, because the organization gets
 # only 20 hosted VMs at once. Both get a read-only token and no secrets. Pushes
 # and manual dispatches prefer the persistent pools (.github/actions/runner-pools).
@@ -55,6 +56,7 @@ jobs:
       general: >-
         ${{ github.event_name == 'pull_request' &&
         (github.event.pull_request.head.repo.full_name == github.repository &&
+        github.event.pull_request.user.login != 'dependabot[bot]' &&
         '["self-hosted","Linux","X64","chameleon"]' || '["ubuntu-24.04"]') ||
         steps.pools.outputs.general }}
       arm64: ${{ steps.pools.outputs.arm64 }}
@@ -755,7 +757,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           # Each pool runner has a cache path, and so an entry, of its own: a
-          # pull request there would miss, then upload 200MB.
+          # pull request there would usually miss, then upload 200MB.
           cache: ${{ (github.event_name != 'pull_request' || runner.environment == 'github-hosted') && 'npm' || '' }}
           cache-dependency-path: apps/frontend/package-lock.json
 
@@ -969,7 +971,7 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           # Each pool runner has a cache path, and so an entry, of its own: a
-          # pull request there would miss, then upload 200MB.
+          # pull request there would usually miss, then upload 200MB.
           cache: ${{ (github.event_name != 'pull_request' || runner.environment == 'github-hosted') && 'npm' || '' }}
           cache-dependency-path: apps/frontend/package-lock.json
 

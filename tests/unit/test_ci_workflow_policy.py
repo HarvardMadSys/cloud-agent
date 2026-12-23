@@ -46,6 +46,7 @@ def _expression(
     cell: dict,
     *,
     fork: bool = False,
+    author: str = "collaborator",
     runner_environment: str = "github-hosted",
     pools_online: bool = True,
 ) -> Any:
@@ -66,6 +67,7 @@ def _expression(
                 event,
                 cell,
                 fork=fork,
+                author=author,
                 pools_online=pools_online,
             )
         )
@@ -81,6 +83,7 @@ def _expression(
     head_repository = "contributor/cloud-agent" if fork else repository
     for name, replacement in {
         "github.event.pull_request.head.repo.full_name": head_repository,
+        "github.event.pull_request.user.login": author,
         "github.repository": repository,
         "github.event_name": event,
         "runner.environment": runner_environment,
@@ -188,6 +191,13 @@ def test_only_this_repositorys_pull_requests_reach_a_pool_and_only_for_general_j
             pool = not fork and name in GENERAL
             expected = POOLS_ONLINE["general"] if pool else [hosted]
             assert _runner_labels(job, "pull_request", cell, fork=fork) == expected, (name, cell)
+
+
+def test_a_dependabot_pull_request_stays_off_the_pool() -> None:
+    """Its branch is in this repository, but the code it brings in is not from here."""
+    general = "${{ fromJSON(needs.changes.outputs.general) }}"
+    assert _expression(general, "pull_request", {}, author="dependabot[bot]") == ["ubuntu-24.04"]
+    assert _expression(general, "pull_request", {}) == POOLS_ONLINE["general"]
 
 
 def test_a_pull_request_on_the_pool_saves_no_dependency_cache() -> None:

@@ -286,7 +286,7 @@ with `gh run cancel <run-id>`, and the newest push's run starts.
 
 Every run splits the default tier, the PostgreSQL tier, the frontend unit
 tests and `Web builds` over two runners each (`Tests (1/2)` and so on): hosted
-VMs for a pull request from a fork, and the general jobs' runners (see Runners
+VMs for a pull request from a fork or Dependabot, and the general jobs' runners (see Runners
 and forks below) for everything else. `scripts/ci_shard.py` deals whole test
 files to the pytest shards; Vitest and Playwright use `--shard`. Each
 `Web builds` shard runs one of the two build guards and half of the browser
@@ -345,14 +345,16 @@ and without them build from scratch, more slowly.
 #### Runners and forks
 
 A pull request from a fork runs every job on disposable GitHub-hosted VMs
-(`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04` otherwise). One from a
-branch of this repository runs its general jobs (lint, tests, web checks, web
+(`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04` otherwise), and so does
+Dependabot's, which brings in other projects' code. Any other from a branch of
+this repository runs its general jobs (lint, tests, web checks, web
 builds and docs) on the self-hosted `chameleon` pool, and its image jobs,
 secret scan and Docker checks on hosted VMs. The organization gets 20 hosted
 VMs at once, and pull requests waited up to 19 minutes for one while the pool
 was idle. Those general jobs do not ask whether the pool is online: while it is
 down they wait, and a pull request that changes the `general` output of
-`Classify Changes` in `ci.yml` back to `ubuntu-24.04` runs hosted itself.
+`Classify Changes` in `ci.yml` back to `ubuntu-24.04`, together with the test
+that pins it (`tests/unit/test_ci_workflow_policy.py`), runs hosted itself.
 
 Either kind of pull request gets a read-only token that checkout does not
 persist, anonymous registry pulls and no secrets. A job on the pool is still
