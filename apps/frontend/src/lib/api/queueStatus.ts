@@ -6,6 +6,8 @@ export interface OwnerQueueStatus {
   stalled: QueueStall | null;
   /** False while `stalled` is set. */
   at_running_turn_cap: boolean;
+  /** The server has no room to save the chat's files. False while `stalled` is set. */
+  waits_for_disk_space: boolean;
 }
 
 export interface AdminQueueStatus {

@@ -49,6 +49,7 @@ from cloud_agent_host.service.attempt_lease import (
 )
 from cloud_agent_host.service.local_settings import _chat_idle_timeout_s
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
+from cloud_agent_host.session_lifecycle import CONFLICT_DISK_FULL
 from cloud_agent_host.setup import run_setup
 from cloud_agent_host.turn import prepared_workspace
 from cloud_agent_host.turn.acquire_retry import (
@@ -93,6 +94,7 @@ from cloud_agent_shared.operation_profiling import SANDBOX_MANAGER_PRODUCER
 from cloud_agent_shared.runtime_catalog import release_runtimes
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.sandbox_restore import RESTORE_FAILED_RELEASE_REASON
+from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
 from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
@@ -487,7 +489,10 @@ class _SharedLiveAttempt:
                 raise HandBack(SNAPSHOT_LOAD_UNANSWERED, str(exc)) from exc
             if exc.status_code == 409:
                 # A conflict that lasts, a stale lease, or one that outlasted the retries.
-                raise HandBack("sandbox_busy", f"sandbox busy: {exc}") from exc
+                full = exc.conflict == CONFLICT_DISK_FULL
+                raise HandBack(
+                    DISK_FULL_RELEASE_REASON if full else "sandbox_busy", f"sandbox busy: {exc}"
+                ) from exc
             self.context_invalid = self.has_context and exc.status_code == 410
             raise
         self.lease = lease

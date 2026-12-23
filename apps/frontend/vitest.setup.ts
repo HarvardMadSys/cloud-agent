@@ -20,7 +20,11 @@ vi.mock('@/lib/api/serverNames', () => ({
 }));
 
 vi.mock('@/lib/api/queueStatus', () => ({
-  getQueueStatus: vi.fn(async () => ({ stalled: null, at_running_turn_cap: false })),
+  getQueueStatus: vi.fn(async () => ({
+    stalled: null,
+    at_running_turn_cap: false,
+    waits_for_disk_space: false,
+  })),
   getAdminQueueStatus: vi.fn(async () => ({ alarm: '', queue: {}, checked_at: '' })),
 }));
 

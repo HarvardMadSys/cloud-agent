@@ -2264,7 +2264,10 @@ The sandbox gets an `archive_no_space` [incident](#sandbox-incidents), at most o
 an hour while the stop waits, and the host logs `sandbox_archive_no_space` for
 every try. Free disk space on the host. The host's next try starts about 10
 minutes after the last one has ended, or sooner. A chat waits for its turn, which
-can take that long for each stop before it.
+can take that long for each stop before it. A message sent to such a chat stays
+queued, and the chat says that the server has no room to save its files. The host
+refuses to delete such a sandbox, with or without an archive, until its stop is
+archived.
 
 Building may take 8 of the 12 minutes an archive operation has. A clean stop that
 runs out of them is tried again too. If its workspace holds more uncompressed

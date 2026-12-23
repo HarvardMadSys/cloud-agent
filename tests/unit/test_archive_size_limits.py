@@ -40,6 +40,7 @@ from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.sandbox_incidents import SandboxIncidents
+from cloud_agent_host.session_lifecycle import SessionBusy, conflict_kind
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.errors import SandboxError
@@ -410,6 +411,34 @@ def test_a_stop_that_is_asked_for_does_not_wait_for_the_next_try(
     assert len(bucket.keys("final")) == 1
     container_id = docker.items[_spec().container_name].container_id
     assert controller.finals_waiting_for_space({container_id}) == frozenset()
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_a_refused_start_says_that_the_disk_is_full(
+    monkeypatch: pytest.MonkeyPatch, restarted: bool
+) -> None:
+    disk = SimpleNamespace(free=0)
+    monkeypatch.setattr(sandbox_archives.shutil, "disk_usage", lambda _path: disk)
+    docker, bucket = _running(os.urandom(_LIMIT // 2)), _Bucket()
+    time_now = SimpleNamespace(s=0)
+    supervisor, controller = _host(docker, bucket, clock=lambda: time_now.s)
+    controller.apply(_policy())
+    supervisor.register_manifest(_spec(), _members())
+    with pytest.raises(SandboxError, match="too little free space"):
+        supervisor.stop_if_idle("athr_source", generation=1)
+    if restarted:
+        supervisor, controller = _host(docker, bucket, clock=lambda: time_now.s)
+        controller.apply(_policy())
+        supervisor.start()
+
+    with pytest.raises(SessionBusy) as refused:
+        _start_again(supervisor)
+    assert conflict_kind(refused.value) == "disk_full"
+
+    disk.free = 100 * SCRATCH_DISK_RESERVE_BYTES
+    time_now.s = 60
+    supervisor.reconcile()
+    _start_again(supervisor)
 
 
 @pytest.mark.parametrize("prepared", [False, True])

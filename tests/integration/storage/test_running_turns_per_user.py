@@ -109,6 +109,26 @@ async def test_a_claim_handed_back_frees_the_owners_place(job_pool, job_store):
     assert again is not None and again["id"] == first["id"]
 
 
+async def test_a_queued_turn_says_why_its_last_attempt_was_handed_back(job_pool, job_store):
+    turn = await _create_job(job_store)
+    reads = job_store.conversation_queries
+
+    async def reason(owner: str = "user-1") -> str | None:
+        return await reads.last_release_reason(job_id=turn["id"], user_id=owner)
+
+    assert await reason() is None
+    for given in ("sandbox_disk_full", "sandbox_busy"):
+        claim = await _claim(job_store, cap=0)
+        assert claim is not None
+        # A host has it again, so it is not waiting.
+        assert await reason() is None
+        assert await job_store.attempt_commands.release_claim(
+            job_id=claim["id"], attempt_id=claim["attempt_id"], reason=given
+        )
+        assert await reason() == given
+        assert await reason("user-2") is None
+
+
 async def test_a_turn_asked_to_stop_counts_until_it_ends(job_pool, job_store):
     """It still holds its host's slot."""
     await _create_job(job_store)

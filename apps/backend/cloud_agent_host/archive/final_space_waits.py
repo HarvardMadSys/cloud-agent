@@ -108,6 +108,11 @@ class FinalSpaceWaits:
                 self._failures = 0
                 self._retry_at = self._clock()
 
+    def waiting(self, container_id: str) -> bool:
+        """Whether this container's final still waits for room."""
+        with self._lock:
+            return container_id in self._waits
+
     def held(self, container_ids: Collection[str]) -> frozenset[str]:
         """Which of the host's containers a reconciliation leaves alone.
 

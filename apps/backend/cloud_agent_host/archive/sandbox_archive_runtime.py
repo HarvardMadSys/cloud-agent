@@ -953,6 +953,10 @@ class SandboxArchiveController:
         """
         return self._space_waits.held(container_ids)
 
+    def final_waits_for_space(self, container_id: str) -> bool:
+        """Whether the disk had no room for this stopped container's final archive."""
+        return self._space_waits.waiting(container_id)
+
     def _report_no_space(
         self,
         spec: ChatSandboxSpec,

@@ -75,6 +75,8 @@ export const composerEn = {
     'No server that can run this turn is online right now. It stays queued and starts when one is back.',
   'jobPage.queueStall.notStarting':
     'Turns are waiting and none is running on this service right now. This one stays queued and starts when they do.',
+  'jobPage.queueStall.diskFull':
+    "The server has no room right now to save this chat's files from its last run. This turn stays queued and starts once they are saved.",
   'jobPage.terminal': 'Terminal',
   'jobPage.files': 'Files',
   'jobPage.loading': 'Loading task…',
