@@ -114,7 +114,6 @@ SHARED_MCP_STEPS = (
     "Isolate uv cache dir",
     "Install uv",
     "Drop this run's containers and image",
-    "Drop this pull request's builder",
 )
 
 
@@ -206,7 +205,7 @@ def test_each_mcp_cell_removes_only_what_it_started() -> None:
     naming = str(step("Name this cell", job="mcp")["run"])
     assert "matrix.case" in naming and "GITHUB_RUN_ATTEMPT" in naming
     assert 'echo "DOCKER_CONFIG=${RUNNER_TEMP}/docker-config" >> "${GITHUB_ENV}"' in naming
-    assert steps[-1]["name"] == "Drop this pull request's builder"
+    assert steps[-1]["name"] == "Drop this run's containers and image"
     assert not any("secrets." in str(candidate) for candidate in steps)
 
 

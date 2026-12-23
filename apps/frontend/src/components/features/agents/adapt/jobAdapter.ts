@@ -5,13 +5,14 @@ import type {
   AgentThreadEventApi,
   AgentThreadMessageApi,
 } from '@/lib/api/agents';
+import { promptTitle } from '@/lib/cutText';
 import { isRecord } from '@/lib/record';
 import type { AgentAttempt, AgentEvent, AgentHistoryTurn, AgentJob } from '../types';
 import {
   workspaceGitProjection,
   type WorkspaceGitOptions,
 } from '../workspace/workspaceGitMetadata';
-import { promptTitle, recordedJob } from './recordedJob';
+import { recordedJob } from './recordedJob';
 import {
   displayHistoryTurn,
   extendsRecords,
@@ -216,7 +217,7 @@ function adaptJob(
 
   return {
     ...recordedJob(job),
-    title: job.title ?? options.thread?.title ?? promptTitle(job),
+    title: job.title ?? options.thread?.title ?? promptTitle(job.task_prompt),
     ...projectAttempts(job, log),
     events: transcriptRows(log.rows, facts?.messagesByJob.get(job.id) ?? [], historyLoading),
     ...liveFields(log),

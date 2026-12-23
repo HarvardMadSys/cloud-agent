@@ -107,16 +107,16 @@ GROUP_STATE_TRANSITIONS: Mapping[GroupState, frozenset[GroupState]] = {
 #: The column's default.
 INITIAL_DELETION_STATE = DeletionState.NONE
 
-#: As :data:`GROUP_STATE_TRANSITIONS`, for ``deletion_state``. An ``archived`` request always holds
-#: an archive, so it never goes back to ``pending``.
+#: As :data:`GROUP_STATE_TRANSITIONS`, for ``deletion_state``. An ``archived`` request keeps
+#: its state when an attempt fails, until it is resumed and completes.
 DELETION_STATE_TRANSITIONS: Mapping[DeletionState, frozenset[DeletionState]] = {
     DeletionState.NONE: frozenset({DeletionState.PENDING}),
     DeletionState.PENDING: frozenset(
         {DeletionState.ARCHIVED, DeletionState.DELETED, DeletionState.FAILED}
     ),
-    DeletionState.ARCHIVED: frozenset({DeletionState.DELETED, DeletionState.FAILED}),
+    DeletionState.ARCHIVED: frozenset({DeletionState.DELETED}),
     DeletionState.DELETED: frozenset(),
-    DeletionState.FAILED: frozenset({DeletionState.PENDING, DeletionState.ARCHIVED}),
+    DeletionState.FAILED: frozenset({DeletionState.PENDING}),
 }
 
 

@@ -19,7 +19,7 @@ import type {
 } from '@/lib/api/environments';
 import { failure, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { ACTIVE_STATES } from './EnvironmentStatus';
-import { variableEdits } from './VariableEditor';
+import { keepTyped, savedForm } from './keepTyped';
 import { actionProblem, EnvironmentActions } from './EnvironmentActions';
 import { useEnvironmentTestRun } from './useEnvironmentTestRun';
 import { EnvironmentDialogFooter } from './EnvironmentDialogFooter';
@@ -68,9 +68,10 @@ export function EnvironmentDialog({
   const titleId = useId();
   const global = initial.repo === null;
   const [value, setValue] = useState(initial);
-  const [variables, setVariables] = useState<VariableEdit[]>(() =>
-    variableEdits(initial.variables),
-  );
+  const [variables, setVariables] = useState<VariableEdit[]>(() => savedForm(initial).variables);
+  // The form now, and as the request that is out was sent: what differs was typed meanwhile.
+  const form = useRef({ value, variables });
+  const asked = useRef(form.current);
   const [tab, setTab] = useState<Tab>('variables');
   const [busy, setBusy] = useState(false);
   // Said as it is shown: the effects that set it need no `t`.
@@ -135,20 +136,26 @@ export function EnvironmentDialog({
   useEnvironmentTestRun(run, setRun, setError);
 
   function change(next: EnvironmentConfig) {
+    form.current = { ...form.current, value: next };
     setValue(next);
     setDirty(true);
     setSaved(false);
   }
   function changeVariables(next: VariableEdit[]) {
+    form.current = { ...form.current, variables: next };
     setVariables(next);
     setDirty(true);
     setSaved(false);
   }
   function adopt(next: EnvironmentConfig) {
-    setValue(next);
-    setVariables(variableEdits(next.variables));
-    setDirty(false);
-    setSaved(true);
+    const fresh = savedForm(next);
+    const typed = form.current !== asked.current;
+    form.current = typed ? keepTyped(asked.current, form.current, fresh) : fresh;
+    asked.current = fresh;
+    setValue(form.current.value);
+    setVariables(form.current.variables);
+    setDirty(typed);
+    setSaved(!typed);
     setHistory(null);
     onSaved(next);
   }
@@ -179,6 +186,7 @@ export function EnvironmentDialog({
   // keyboard user keeps their place.
   async function perform(action: () => Promise<unknown>) {
     if (busy) return;
+    asked.current = form.current;
     setBusy(true);
     setError(null);
     setSaved(false);

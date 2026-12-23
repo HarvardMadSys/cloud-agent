@@ -70,6 +70,9 @@ def runtime(**changes: Any) -> dict[str, Any]:
     return value
 
 
+RETIREMENTS = {"retire", "discard"}
+
+
 def member(
     allocation_id: str,
     *,
@@ -88,6 +91,8 @@ def member(
         "latest_operation_kind": operation_kind,
         "latest_operation_state": operation_state,
         "latest_operation_message": None,
+        "latest_retire_kind": operation_kind if operation_kind in RETIREMENTS else None,
+        "latest_retire_state": operation_state if operation_kind in RETIREMENTS else None,
         "latest_acquire_state": operation_state if acquire_state is None else acquire_state,
         "host": f"host-{allocation_id}",
         "slots_total": 6,

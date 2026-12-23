@@ -47,9 +47,38 @@ async def test_a_sign_in_stores_whose_client_it_used_and_only_that_clients_secre
     assert await mcp_store.mcp.set_mcp_client_registration(
         connection_id=connection["id"],
         user_id=_OWNER,
+        issuer="https://issuer.example.com",
         client_id="the-owners",
         client_secret_ciphertext=None,
     )
     supplied = await mcp_store.mcp.get_mcp_connection(connection_id=connection["id"])
     assert supplied is not None
     assert supplied["registration"] == "preregistered"
+
+
+async def test_a_client_and_its_secret_stay_with_their_issuer(mcp_store: Storage) -> None:
+    """Two issuers may know the platform by one client id, and only one of them its secret."""
+    connection = await _connect(mcp_store, _OWNER, auth_kind="oauth", access_token=None)
+
+    async def supplied(issuer: str) -> bool:
+        return await mcp_store.mcp.set_mcp_client_registration(
+            connection_id=connection["id"],
+            user_id=_OWNER,
+            issuer=issuer,
+            client_id="cloud-agent",
+            client_secret_ciphertext="former-secret",
+        )
+
+    assert await supplied("https://issuer.example.com")
+    assert not await supplied("https://new-issuer.example.com")
+    assert await mcp_store.mcp.set_mcp_credential(
+        connection_id=connection["id"],
+        expected_authorization_epoch=connection["authorization_epoch"],
+        access_token_ciphertext="access",
+        issuer="https://new-issuer.example.com",
+        auth_config_patch={"client_id": "cloud-agent"},
+    )
+    row = await mcp_store.mcp.get_mcp_connection(connection_id=connection["id"])
+    assert row is not None
+    assert row["issuer"] == "https://new-issuer.example.com"
+    assert row["client_secret_ciphertext"] is None

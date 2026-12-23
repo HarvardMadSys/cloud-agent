@@ -67,6 +67,11 @@ describe('recorded tool summaries', () => {
     expect(summary.startsWith('Write: src/')).toBe(true);
     expect(summary.endsWith('…')).toBe(true);
     expect(summary.length).toBeLessThanOrEqual(180);
+    // The cut falls inside an emoji for one of the two, and leaves no half of it.
+    for (const start of ['', 'x']) {
+      const command = start + '😀'.repeat(200);
+      expect(toolSummary(tool('Bash', { command }))).not.toMatch(/\p{Cs}/u);
+    }
   });
 });
 

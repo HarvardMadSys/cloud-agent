@@ -258,7 +258,8 @@ def _context_for(
 
     An owner's write authorizes the next round itself, so the last turn's result
     is not judged: a resume would otherwise read the round its pause cancelled
-    and pause straight back. A person's turn never carries a report.
+    and pause straight back. Nor is which goal it worked on, or a new objective
+    would never get its first round. A person's turn never carries a report.
     """
     if turn is None:
         return GoalContext(
@@ -280,7 +281,7 @@ def _context_for(
         max_rounds=goal["max_rounds"],
         rounds_used=goal["rounds_used"],
         turn_job_id=turn["id"],
-        turn_goal_id=turn["goal_id"],
+        turn_goal_id=None if owner_triggered else turn["goal_id"],
         turn_state="succeeded" if owner_triggered else turn["state"],
         turn_stopped=turn["cancel_requested"] and not owner_triggered,
         report_parse=report_parse,

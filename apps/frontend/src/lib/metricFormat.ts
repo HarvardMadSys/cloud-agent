@@ -17,7 +17,7 @@ export function trim(value: number): string {
 /** 420ms, 4.2s, 42s, 2m 5s. */
 export function formatDuration(ms: number | null | undefined): string | null {
   if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return null;
-  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (Math.round(ms) < 1000) return `${Math.round(ms)}ms`;
   const seconds = rounded(ms / 1000);
   if (seconds < 60) return `${trim(seconds)}s`;
   const minutes = Math.floor(seconds / 60);

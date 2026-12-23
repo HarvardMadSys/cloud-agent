@@ -17,11 +17,7 @@ COPY apps/frontend/ ./
 # Every `NEXT_PUBLIC_*` the app reads: one missing here keeps the code's
 # fallback whatever a deployment sets. The defaults still build a working image.
 ARG NEXT_PUBLIC_AGENT_API_URL=/api
-ARG NEXT_PUBLIC_BUILD_SHA=
-ARG NEXT_PUBLIC_BUILD_TIMESTAMP=
 ENV NEXT_PUBLIC_AGENT_API_URL=$NEXT_PUBLIC_AGENT_API_URL \
-    NEXT_PUBLIC_BUILD_SHA=$NEXT_PUBLIC_BUILD_SHA \
-    NEXT_PUBLIC_BUILD_TIMESTAMP=$NEXT_PUBLIC_BUILD_TIMESTAMP \
     NEXT_TELEMETRY_DISABLED=1
 
 RUN npm run build

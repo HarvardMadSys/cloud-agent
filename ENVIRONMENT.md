@@ -438,7 +438,7 @@ the registry, run `uv run python scripts/render_environment_settings.py`;
 | `AGENT_WORKSPACE_FILE_PREVIEW_MAX_KIB` | File preview size limit | 512 KiB | 1 to 512 KiB | Largest file preview returned by the workspace browser. Applies to new requests. |
 | `AGENT_WORKSPACE_COMMAND_OUTPUT_MAX_MIB` | Command output size limit | 2 MiB | 1 to 2 MiB | Maximum output from a workspace command or Git inspection. Larger command output stops the command. |
 | `AGENT_WORKSPACE_DIRECTORY_MAX_ENTRIES` | Directory listing limit | 5,000 | 1 to 5,000 | Maximum entries returned for one directory in the workspace browser. Applies to new requests. |
-| `AGENT_WORKSPACE_DOWNLOAD_MAX_MIB` | Workspace download size limit | 1,024 MiB | 1 to 16,384 MiB | Largest workspace one archive download may hold, before compression; a larger one is refused. Applies to new requests. |
+| `AGENT_WORKSPACE_DOWNLOAD_MAX_MIB` | Workspace download size limit | 1,024 MiB | 1 to 16,384 MiB | Largest workspace one download may hold, before compression. Its Git data counts too, though it is left out. Applies to new requests. |
 | `AGENT_TERMINAL_BUFFER_MAX_MIB` | Terminal output buffer size | 2 MiB | 1 to 2 MiB | Output history retained for reconnecting terminal viewers. Applies to open terminals too. |
 | `AGENT_TERMINAL_BUFFER_MAX_EVENTS` | Terminal output buffer events | 4,096 | 2 to 4,096 | Maximum events retained in a terminal's output history. Applies to open terminals too. |
 | `AGENT_TERMINAL_OUTPUT_MAX_MIB` | Terminal total output limit | 32 MiB | 1 to 32 MiB | Total output allowed during one terminal's lifetime. An open terminal exceeding a lower limit stops on its next output. |
@@ -719,8 +719,6 @@ absolute URL is accepted for cross-origin routing.
 | Variable | Compose build argument | Notes |
 |---|---|---|
 | `NEXT_PUBLIC_AGENT_API_URL` | Set to `/api` | Browser API base, fixed at `/api` on the same origin. A build that needs a cross-origin control plane passes an absolute URL, which needs control-plane CORS with credentials because authentication uses a session cookie. |
-| `NEXT_PUBLIC_BUILD_SHA` | `BUILD_SHA` | Optional build identity, baked in by the deploy script. |
-| `NEXT_PUBLIC_BUILD_TIMESTAMP` | `BUILD_TIMESTAMP` | Optional build identity. |
 
 ### Runtime: the deployment's identity
 

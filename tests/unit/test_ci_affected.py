@@ -51,7 +51,7 @@ def _plan(*paths: str, event: str = "pull_request", status: str = "M", **texts: 
 def test_only_a_pull_request_narrows(event: str) -> None:
     result = _plan(f"{WEB}src/components/Button.tsx", "docs/index.md", event=event)
     assert result == Plan(reasons=result.reasons)
-    assert result.outputs()["narrow"] == "false"
+    assert result.outputs()["pytest"] == "all"
     assert result.outputs()["web_build"] == "true"
 
 
@@ -71,7 +71,7 @@ def test_only_a_pull_request_narrows(event: str) -> None:
 )
 def test_a_change_to_ci_itself_runs_everything(path: str) -> None:
     result = _plan(f"{WEB}src/components/Button.tsx", path)
-    assert not result.narrow
+    assert result.web_tests == "all"  # narrowed, only the ones the component affects
     assert result.outputs() == Plan().outputs()
 
 
@@ -348,7 +348,7 @@ def test_the_builds_skip_only_changes_no_build_reads(path: str, built: bool) -> 
 def test_a_huge_change_runs_the_web_checks_in_full() -> None:
     paths = [f"{WEB}src/c{index}.ts" for index in range(ci_affected.MAX_LISTED + 1)]
     result = _plan(*paths)
-    assert result.narrow and result.pytest == "readers"
+    assert result.pytest == "readers"  # still narrowed, unlike a full run
     assert (result.web_tests, result.web_lint, result.web_format) == ("all", "all", "all")
     assert result.web_build and result.web_changed == []
 
@@ -541,8 +541,6 @@ def test_every_output_reaches_the_jobs_that_read_it() -> None:
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
     outputs = jobs["changes"]["outputs"]
     for name in Plan().outputs():
-        if name == "narrow":
-            continue
         assert outputs[name] == f"${{{{ steps.affected.outputs.{name} }}}}"
     step = _steps("changes")["Select what a pull request's changes can affect"]
     assert "ci_affected.py plan" in step["run"] and "tee -a" in step["run"]

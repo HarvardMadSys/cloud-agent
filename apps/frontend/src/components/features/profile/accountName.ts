@@ -1,4 +1,5 @@
 import type { UserProfile } from '@/lib/api/userProfile';
+import { cutText } from '@/lib/cutText';
 
 export type ProfileNames = Pick<UserProfile, 'first_name' | 'last_name'>;
 
@@ -31,7 +32,7 @@ export function accountDisplayName(
 /** A full name as First and Last: its first word is First and the rest is Last. */
 export function splitName(name: string | null | undefined): ProfileNames {
   const [first = '', ...rest] = name?.trim().split(/\s+/) ?? [];
-  const fit = (part: string) => part.slice(0, PROFILE_NAME_MAX_LENGTH).trimEnd();
+  const fit = (part: string) => cutText(part, PROFILE_NAME_MAX_LENGTH).trimEnd();
   return { first_name: fit(first), last_name: fit(rest.join(' ')) };
 }
 

@@ -226,7 +226,11 @@ class FakeStore(AllCapabilities):
         previous = row["auth_config"] or {}
         row["auth_config"] = {**previous, **(kwargs.get("auth_config_patch") or {})}
         secret, client_id = kwargs.get("client_secret_ciphertext"), previous.get("client_id")
-        if secret is not None or client_id not in (None, row["auth_config"].get("client_id")):
+        if (
+            secret is not None
+            or client_id not in (None, row["auth_config"].get("client_id"))
+            or row["issuer"] not in (None, kwargs.get("issuer") or row["issuer"])
+        ):
             row["client_secret_ciphertext"] = secret
         for key in (
             "expires_at",
@@ -264,21 +268,17 @@ class FakeStore(AllCapabilities):
         row["launch_spec"] = kwargs["launch_spec"]
         return True
 
-    async def set_mcp_client_registration(
-        self,
-        *,
-        connection_id: int,
-        user_id: str,
-        client_id: str,
-        client_secret_ciphertext: str | None,
-    ) -> bool:
-        row = self.connections.get(connection_id)
-        if row is None or row["user_id"] != user_id:
+    async def set_mcp_client_registration(self, **kwargs: Any) -> bool:
+        row = self.connections.get(kwargs["connection_id"])
+        if row is None or row["user_id"] != kwargs["user_id"]:
+            return False
+        if row["issuer"] not in (None, kwargs["issuer"]):
             return False
         previous = (row["auth_config"] or {}).get("client_id")
-        row["auth_config"] = {**(row["auth_config"] or {}), "client_id": client_id}
-        if client_secret_ciphertext or previous != client_id:
-            row["client_secret_ciphertext"] = client_secret_ciphertext
+        row["auth_config"] = {**(row["auth_config"] or {}), "client_id": kwargs["client_id"]}
+        if kwargs["client_secret_ciphertext"] or previous != kwargs["client_id"]:
+            row["client_secret_ciphertext"] = kwargs["client_secret_ciphertext"]
+        row["issuer"] = kwargs["issuer"]
         row["registration"] = "preregistered"
         row["oauth_generation"] += 1
         return True

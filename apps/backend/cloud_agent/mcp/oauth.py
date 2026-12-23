@@ -83,10 +83,12 @@ def authorization_server_metadata_urls(issuer: str) -> tuple[str, ...]:
         ) from exc
     base = f"{parts.scheme}://{parts.netloc}"
     path = parts.path.rstrip("/")
-    return (
+    candidates = (
         f"{base}{AS_METADATA_WELL_KNOWN}{path}",
         f"{base}{OIDC_METADATA_WELL_KNOWN}{path}",
     )
+    # OpenID Connect Discovery puts its document under the issuer's path, not before it.
+    return (*candidates, f"{base}{path}{OIDC_METADATA_WELL_KNOWN}") if path else candidates
 
 
 def parse_protected_resource_metadata(
@@ -454,6 +456,11 @@ def default_scopes(
     return server_metadata.scopes_supported
 
 
+def same_issuer(left: str, right: str | None) -> bool:
+    """Whether two issuers are one, whichever of them was written with a trailing slash."""
+    return right is not None and left.rstrip("/") == right.rstrip("/")
+
+
 async def discover_authorization_server(
     fetch: Callable[..., Awaitable[Mapping[str, Any]]],
     *,
@@ -461,30 +468,33 @@ async def discover_authorization_server(
     policy: EgressPolicy,
     issuer: str | None = None,
 ) -> tuple[ProtectedResourceMetadata | None, AuthorizationServerMetadata]:
-    """Find the authorization server for one MCP endpoint, unless its ``issuer`` is known.
+    """Find the authorization server that one MCP endpoint names now.
 
+    ``issuer`` is the one its last sign-in used: kept while the endpoint still lists it, and used
+    when the endpoint's own metadata cannot be read.
     ``fetch`` reads one metadata document (``transports.fetch_metadata``).
     """
     resource_metadata: ProtectedResourceMetadata | None = None
     last_error: Exception | None = None
-    if issuer is None:
-        for candidate in protected_resource_metadata_urls(resource_url):
-            try:
-                payload = await fetch(candidate, policy=policy)
-                resource_metadata = parse_protected_resource_metadata(payload, expect=resource_url)
-                break
-            except RuntimeError as exc:
-                last_error = exc
-        if resource_metadata is None:
-            raise OAuthError(
-                f"could not find this server's authorization server metadata: {last_error}",
-                kind="protocol_incompatible",
-            )
-        if not resource_metadata.authorization_servers:
+    for candidate in protected_resource_metadata_urls(resource_url):
+        try:
+            payload = await fetch(candidate, policy=policy)
+            resource_metadata = parse_protected_resource_metadata(payload, expect=resource_url)
+            break
+        except RuntimeError as exc:
+            last_error = exc
+    if resource_metadata is not None:
+        servers = resource_metadata.authorization_servers
+        if not servers:
             raise OAuthError(
                 "this server publishes resource metadata but names no authorization server"
             )
-        issuer = resource_metadata.authorization_servers[0]
+        issuer = next((server for server in servers if same_issuer(server, issuer)), servers[0])
+    elif issuer is None:
+        raise OAuthError(
+            f"could not find this server's authorization server metadata: {last_error}",
+            kind="protocol_incompatible",
+        )
 
     for candidate in authorization_server_metadata_urls(issuer):
         try:

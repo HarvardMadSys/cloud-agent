@@ -302,12 +302,31 @@ def pinned_addresses(host: str) -> tuple[str, ...]:
 
 
 def validate_endpoint(raw: str, policy: EgressPolicy) -> NormalizedEndpoint:
-    """Validate a URL and its scheme against ``policy``, without resolving it."""
+    """Validate a URL, its scheme against ``policy`` and its host name, without resolving it."""
     endpoint = normalize_url(raw)
     if endpoint.scheme not in policy.schemes:
         allowed = ", ".join(policy.schemes)
         raise EndpointRejected(f"{endpoint.scheme} is not allowed here; use one of: {allowed}")
+    if not _is_resolvable_name(endpoint.host):
+        raise EndpointRejected("that URL's host is not a valid name", kind="unreachable")
     return endpoint
+
+
+def _is_resolvable_name(host: str) -> bool:
+    """Whether ``getaddrinfo`` can be asked for ``host``.
+
+    It raises ``UnicodeError``, not ``OSError``, for a name with an empty label or one
+    over 63 characters. ``dial_host`` strips the outer dots, so those are checked here.
+    """
+    if ":" in host:
+        return True
+    if host.startswith(".") or host.endswith(".."):
+        return False
+    try:
+        dial_host(host).encode("idna")
+    except UnicodeError:
+        return False
+    return True
 
 
 async def resolve_checked(endpoint: NormalizedEndpoint, policy: EgressPolicy) -> tuple[str, ...]:

@@ -14,11 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import functools
-import json
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 import httpx
 
@@ -39,6 +38,7 @@ from cloud_agent.source_control.token_renewal import SharedRotations
 
 if TYPE_CHECKING:
     from cloud_agent.mcp.net_policy import EgressPolicy
+    from cloud_agent.mcp.transports import Reply
     from cloud_agent.ports.mcp import McpConnectionRepository
 
 logger = get_logger(__name__)
@@ -78,6 +78,11 @@ class RefreshRefused(RuntimeError):
         """Whether a later attempt may succeed without its owner signing in again."""
         return self.uncertain or self.kind == ConnectionErrorKind.UNREACHABLE.value
 
+    @property
+    def needs_owner(self) -> bool:
+        """Whether only the owner can mend the connection, so that trying again is no use."""
+        return not self.may_pass
+
 
 class GrantRefused(RefreshRefused):
     """Raised when the token endpoint says that the grant or its client has ended.
@@ -88,6 +93,11 @@ class GrantRefused(RefreshRefused):
 
 class RequestRefused(RefreshRefused):
     """Raised when the token endpoint refused the request, which says nothing about the grant."""
+
+    @property
+    @override
+    def needs_owner(self) -> bool:
+        return False
 
 
 @dataclass(frozen=True)
@@ -601,22 +611,19 @@ _GRANT_ENDED = frozenset(
 )
 
 
-def _named_refusal(status: int, payload: bytes) -> str:
+def _named_refusal(reply: Reply) -> str:
     """The OAuth error a response names, or an empty string.
 
     GitHub names it in a 200. A 5xx names none: a gateway in front of the issuer
     produces it, and the issuer may have rotated the refresh token by then. Nor do
     a 408 and a 429, which are about the moment and not the request.
     """
-    if status >= 500 or status in (408, 429):
+    if reply.status >= 500 or reply.status in (408, 429):
         return ""
     try:
-        document = json.loads(payload or b"{}")
+        error = reply.document().get("error")
     except ValueError:
         return ""
-    if not isinstance(document, Mapping):
-        return ""
-    error = document.get("error")
     return error if isinstance(error, str) and error in _NAMED_REFUSALS else ""
 
 
@@ -678,7 +685,7 @@ async def _post(
         ) from exc
 
     status = reply.status
-    if refusal := _named_refusal(status, reply.payload):
+    if refusal := _named_refusal(reply):
         refused = GrantRefused if refusal in _GRANT_ENDED else RequestRefused
         raise refused(f"the token endpoint answered {status} ({refusal})")
     if status >= 400:

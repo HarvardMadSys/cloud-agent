@@ -207,6 +207,111 @@ async def test_an_original_node_that_cannot_restart_alerts_and_keeps_claims_paus
     assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
 
 
+def _shifted_clock(monkeypatch):
+    """The rotation's clock; the returned function moves it forward."""
+    real_now = compute_rotation._now
+    offset = timedelta(0)
+
+    def advance(**elapsed):
+        nonlocal offset
+        offset += timedelta(**elapsed)
+
+    monkeypatch.setattr(compute_rotation, "_now", lambda: real_now() + offset)
+    return advance
+
+
+@pytest.mark.parametrize("slow_step", ["stage", "deploy"])
+async def test_a_second_takeover_gets_its_own_time_to_come_online(
+    host_pool_db, host_pool_store, hosts, monkeypatch, slow_step
+):
+    """Neither the first takeover nor a slow start counts against the second one's wait."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    r.nodes.fail_start_on = {"t1-node"}
+    advance = _shifted_clock(monkeypatch)
+    original = getattr(r.nodes, slow_step)
+
+    async def slow(node, *args, **kwargs):
+        if node.display_name == "t2-node":
+            advance(minutes=30)
+        return await original(node, *args, **kwargs)
+
+    monkeypatch.setattr(r.nodes, slow_step, slow)
+    polls = []
+
+    async def serving(host, node, *_, since):
+        if node.display_name != "t2-node":
+            return True
+        polls.append(since)
+        return len(polls) > 1
+
+    monkeypatch.setattr(r.worker.reconciler.rotation, "_serving", serving)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+
+    rotation = await rotation_of(r, r.allocation_id)
+    assert rotation["state"] == "succeeded", rotation
+    assert [attempt["node_type"] for attempt in rotation["result"]["attempts"]] == ["t1"]
+
+
+async def test_a_retry_restarts_an_original_node_that_never_came_back(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    r.nodes.fail_final_copy = True
+    advance = _shifted_clock(monkeypatch)
+
+    async def serving(*_, **__):
+        if r.nodes.calls.count(("deploy", "first-node")) > 2:
+            return True
+        advance(minutes=11)
+        return False
+
+    monkeypatch.setattr(r.worker.reconciler.rotation, "_serving", serving)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+    rotation = await rotation_of(r, r.allocation_id)
+    assert rotation["state"] == "blocked", rotation
+    assert r.nodes.calls.count(("deploy", "first-node")) == 2
+
+    await r.repo.retry_operation(rotation["id"])
+    await run_all(r, host_pool_db)
+
+    assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
+    assert r.nodes.calls.count(("deploy", "first-node")) == 3
+
+
+async def test_a_slow_restart_leaves_the_original_node_time_to_come_back(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    r.nodes.fail_final_copy = True
+    advance = _shifted_clock(monkeypatch)
+    original = r.nodes.deploy
+
+    async def deploy(node, *args, **kwargs):
+        if node.display_name == "first-node":
+            advance(minutes=11)
+        return await original(node, *args, **kwargs)
+
+    monkeypatch.setattr(r.nodes, "deploy", deploy)
+    polls = 0
+
+    async def serving(*_, **__):
+        nonlocal polls
+        polls += 1
+        return polls > 1
+
+    monkeypatch.setattr(r.worker.reconciler.rotation, "_serving", serving)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+
+    rotation = await rotation_of(r, r.allocation_id)
+    assert rotation["state"] == "succeeded", rotation
+
+
 async def test_an_unexpected_failure_before_the_stop_resumes_claims(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):

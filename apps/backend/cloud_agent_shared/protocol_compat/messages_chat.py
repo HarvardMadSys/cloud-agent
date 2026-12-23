@@ -493,6 +493,9 @@ class OpenAIToAnthropicStreamTranslator:
         yield from self._emit_held()
         yield from self._close_blocks()
         stop_reason = _FINISH_REASON_MAP.get(self._finish_reason or "stop", "end_turn")
+        # As in ``openai_response_to_anthropic``: a tool call finished with "stop".
+        if stop_reason == "end_turn" and self._tool_arguments:
+            stop_reason = "tool_use"
         yield self._sse(
             "message_delta",
             {

@@ -524,13 +524,7 @@ class PostgresConversationCommands(ConversationCommands):
             client_request_id,
         )
         if existing is not None:
-            if wakeup_id is not None:
-                await conn.execute(
-                    "UPDATE agent_goal_wakeups SET state = 'processed', "
-                    "lease_owner = NULL, lease_expires_at = NULL, updated_at = NOW() "
-                    "WHERE id = $1",
-                    wakeup_id,
-                )
+            await _wakeup_processed(conn, wakeup_id)
             # A replayed wakeup finds the round it already produced.
             return None
         parent = await conn.fetchrow(
@@ -582,15 +576,21 @@ class PostgresConversationCommands(ConversationCommands):
             prompt,
         )
         await conn.execute("UPDATE agent_threads SET updated_at = NOW() WHERE id = $1", thread_id)
-        if wakeup_id is not None:
-            # The obligation and the turn it produced, one commit.
-            await conn.execute(
-                "UPDATE agent_goal_wakeups SET state = 'processed', lease_owner = NULL, "
-                "lease_expires_at = NULL, updated_at = NOW() WHERE id = $1",
-                wakeup_id,
-            )
+        # The obligation and the turn it produced, one commit.
+        await _wakeup_processed(conn, wakeup_id)
         row = await conn.fetchrow(f"{JOB_SELECT} WHERE j.id = $1", job_id)
         return job_row_to_dict(row)
+
+
+async def _wakeup_processed(conn: Any, wakeup_id: str | None) -> None:
+    """Close the wakeup a round answers, if one asked for it."""
+    if wakeup_id is None:
+        return
+    await conn.execute(
+        "UPDATE agent_goal_wakeups SET state = 'processed', lease_owner = NULL, "
+        "lease_expires_at = NULL, updated_at = NOW() WHERE id = $1",
+        wakeup_id,
+    )
 
 
 async def insert_follow_up(

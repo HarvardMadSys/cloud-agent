@@ -205,7 +205,7 @@ async def test_a_batchs_side_effects_run_in_its_order(job_store, job_pool):
             **fence,
             events=[
                 ("lifecycle", {"phase": "workspace_ready"}, 5),
-                ("lifecycle", {"phase": "workspace_finalizing"}, 6),
+                ("lifecycle", {"phase": "workspace_preparing"}, 6),
             ],
         )
         assert await usage_hints() == [], "no usage, no hint"

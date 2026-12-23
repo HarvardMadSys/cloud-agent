@@ -29,16 +29,6 @@ export interface Draft {
   nodeTypes: string;
 }
 
-const READY_STATES = new Set(['active', 'online', 'ready']);
-const PROVISIONING_STATES = new Set([
-  'acquiring',
-  'deploying',
-  'enrolling',
-  'pending',
-  'provisioning',
-]);
-const RETIRING_STATES = new Set(['releasing', 'retiring']);
-
 export type NodeTypeDefaults = Record<AutoscalingProviderId, string[]>;
 
 /** Each provider's default node-type list, from the catalog. */
@@ -259,9 +249,9 @@ function memberBlockerMessage(status: SlotStatus): string {
 /** The pool's members by state, its applied slots, and why it or a slot update is blocked. */
 function poolStatus(snapshot: CloudLabAutoscalingSnapshot) {
   const counts = {
-    ready: snapshot.members.filter((member) => READY_STATES.has(member.state)).length,
-    provisioning: snapshot.members.filter((member) => PROVISIONING_STATES.has(member.state)).length,
-    retiring: snapshot.members.filter((member) => RETIRING_STATES.has(member.state)).length,
+    ready: snapshot.members.filter((member) => member.state === 'active').length,
+    provisioning: snapshot.members.filter((member) => member.state === 'provisioning').length,
+    retiring: snapshot.members.filter((member) => member.state === 'retiring').length,
   };
   const slots = snapshot.runtime.slot_status.reduce(
     (total, status) => total + (status.applied_slots ?? 0),

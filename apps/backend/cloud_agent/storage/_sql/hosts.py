@@ -440,6 +440,12 @@ RESTORE_POINT_SQL = """EXISTS (
 #: Whether group ``g`` was handed over and lives in its checkpoint.
 HANDED_OVER_GROUP_SQL = f"(g.state = {GroupState.COLD.sql} AND {RESTORE_POINT_SQL})"
 
+#: Whether the host that group ``g`` names still holds it: not deleted, nor handed over,
+#: which leaves the name of the host it last ran on.
+RETAINED_GROUP_SQL = (
+    f"(g.deletion_state <> {DeletionState.DELETED.sql} AND NOT {HANDED_OVER_GROUP_SQL})"
+)
+
 #: Whether the container that host ``$1`` holds for group ``g`` under
 #: generation ``x.generation`` and Docker id ``x.container_id`` may be removed
 #: now: nothing will ever start it again, and the group's data no longer

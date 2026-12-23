@@ -369,6 +369,29 @@ def test_git_view_never_lazily_fetches_through_a_planted_promisor(backend, tmp_p
     assert not ssh_ran.exists()
 
 
+def test_git_view_lists_commits_whose_text_holds_tabs_and_line_separators(backend, tmp_path):
+    repo = _repo(tmp_path / "ws")
+    subject = "tab\there, next\x85line, line\u2028separator, form\x0cfeed"
+    _git(
+        "commit",
+        "-q",
+        "--allow-empty",
+        "--author=A\tB <a@example.com>",
+        "-F-",
+        cwd=repo,
+        stdin=subject,
+    )
+
+    commits = run_git(backend, repo)["commits"]
+
+    assert [(commit["subject"], commit["author"]) for commit in commits] == [
+        (subject, "A\tB"),
+        ("first", "T"),
+    ]
+    assert commits[0]["sha"] == _git("rev-parse", "HEAD", cwd=repo).strip()
+    assert commits[0]["authored_at"].startswith("2023-11-14T")
+
+
 def test_git_view_does_not_run_git_under_a_submodule_s_own_config(backend, tmp_path):
     repo = _repo(tmp_path / "ws")
     sub = _repo(repo / "sub")

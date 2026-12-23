@@ -2,6 +2,7 @@
 // nothing is folded, deduplicated, or hidden, unknown types included.
 
 import { asText } from './payload';
+import { cutText } from '@/lib/cutText';
 import { asRecord } from '@/lib/record';
 import type { StoredEvent } from './trajectorySteps';
 
@@ -50,8 +51,7 @@ const ACTOR_BY_TYPE: Record<string, TrajectoryRow['actor']> = {
 };
 
 /**
- * Lifecycle phases in which the platform prepares, saves or publishes the container and its
- * workspace.
+ * Lifecycle phases in which the platform prepares or saves the container and its workspace.
  */
 const WORKSPACE_PHASES: ReadonlySet<string> = new Set([
   'started',
@@ -61,18 +61,12 @@ const WORKSPACE_PHASES: ReadonlySet<string> = new Set([
   'workspace_created',
   'checked_out',
   'base_imported',
-  'context_restored',
   'uploads_imported',
   'setup',
   'environment_prepared',
   'workspace_ready',
-  'workspace_finalizing',
   'shared_tool_errors_observed',
   'shared_workspace_settled',
-  'publishing',
-  'published',
-  'shared_snapshot_publishing',
-  'shared_snapshot_published',
 ]);
 
 /** Lifecycle phases the agent session reports about itself. */
@@ -114,7 +108,7 @@ export function preview(value: unknown, limit = 160): string {
 export function boundedLine(value: unknown, limit = 160): { text: string; full: boolean } {
   const text = asText(value).replace(/\s+/g, ' ').trim();
   return text.length > limit
-    ? { text: `${text.slice(0, limit - 1)}…`, full: true }
+    ? { text: `${cutText(text, limit - 1)}…`, full: true }
     : { text, full: false };
 }
 

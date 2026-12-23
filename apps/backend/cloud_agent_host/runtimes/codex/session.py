@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.drivers import (
+    INTERRUPT_REQUEST_PREFIX,
     STEER_REQUEST_PREFIX,
     DriverError,
     InputOutcome,
@@ -53,8 +54,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-#: How long a steer waits for the CLI to say it took the message. The reply is
-#: read by the turn's own stream, which never pauses while a turn is live.
+#: How long a steer waits for the CLI to say it took the message. Only the turn's
+#: own stream reads the reply, so a steer sent before that stream is read never waits.
 STEER_REPLY_TIMEOUT_S = 10.0
 
 #: The item types that are a tool the agent used.
@@ -695,7 +696,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             raise DriverError("Codex turn id is not available for interrupt")
         self._write_json(
             {
-                "id": self._request_id("interrupt"),
+                "id": self._request_id(INTERRUPT_REQUEST_PREFIX),
                 "method": "turn/interrupt",
                 "params": {
                     "threadId": self.runtime.session_id,

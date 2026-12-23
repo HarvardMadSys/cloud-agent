@@ -64,7 +64,7 @@ def compute_admission(row: Any) -> tuple[bool, bool]:
         not row["held"]
         and row["desired_state"] == "present"
         and row["scope_complete"]
-        and row["observed_state"] in ("ready", "active", "running")
+        and row["observed_state"] == "ready"
     )
     claims = not row["all_held"] and row["release_committed_at"] is None
     if row["observed_state"] in ("terminated", "absent", "failed"):

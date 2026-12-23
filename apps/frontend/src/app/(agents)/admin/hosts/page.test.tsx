@@ -12,7 +12,7 @@ vi.mock('@/lib/api/adminSettings', () => ({
   }),
 }));
 
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ReactNode } from 'react';
@@ -68,7 +68,6 @@ import {
   undrainAgentRunnerHost,
 } from '@/lib/api/admin';
 
-import { formatAge, runtimeMenu } from './format';
 import AdminHostsPage from './page';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 import { answerConfirmations } from '@/test/dialogs';
@@ -1221,6 +1220,25 @@ describe('polling and actions', () => {
     }
   });
 
+  it('keeps the error and its Retry while polls fail with no pool to show', async () => {
+    vi.useFakeTimers();
+    // The first poll replaces a first read that never answers.
+    mocked.list.mockReturnValueOnce(new Promise(() => {}));
+    mocked.list.mockRejectedValue(new Error('gateway down'));
+    renderPage();
+    for (let poll = 0; poll < 2; poll += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(screen.getByText('gateway down')).toBeInTheDocument();
+      expect(screen.queryByText(/Refresh failed/)).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Loading servers')).not.toBeInTheDocument();
+    }
+    mocked.list.mockResolvedValue(pool([host()]));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole('rowheader', { name: 'runner-a' })).toBeInTheDocument();
+    expect(screen.queryByText('gateway down')).not.toBeInTheDocument();
+  });
+
   it('pins the curve source when the panel opens rather than following the newest reporter', async () => {
     // Two environments behind one physical name, both reporting. Left to pick
     // the newest fresh observation on every poll, the curve would swap between
@@ -1299,30 +1317,6 @@ describe('polling and actions', () => {
     landPoll(pool([host()]));
     await vi.advanceTimersByTimeAsync(0);
     expect(screen.getByRole('button', { name: 'Cancel removal' })).toBeInTheDocument();
-  });
-});
-
-describe('formatting', () => {
-  it('reports poll age in the largest unit that stays readable', () => {
-    expect(formatAge(12)).toBe('12s ago');
-    expect(formatAge(120)).toBe('2m ago');
-    expect(formatAge(7200)).toBe('2h ago');
-    expect(formatAge(172800)).toBe('2d ago');
-  });
-});
-
-describe('version and image cells', () => {
-  it('unions menus across hosts without losing the default ordering', () => {
-    const menu = runtimeMenu([
-      host({ runtime_versions_available: { 'claude-code': ['2.1.220'] } }),
-      host({
-        runtime_versions_available: { 'claude-code': ['2.1.220', '2.1.235'], pi: ['0.73.1'] },
-      }),
-    ] as never);
-    expect(menu).toEqual([
-      ['claude-code', ['2.1.220', '2.1.235']],
-      ['pi', ['0.73.1']],
-    ]);
   });
 });
 

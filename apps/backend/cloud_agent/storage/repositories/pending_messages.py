@@ -652,7 +652,7 @@ class PostgresPendingMessageRepository(PendingMessageRepository):
                 else row["reasoning_effort"],
                 state,
                 # The source travels with the model: a changed model takes
-                # the source sent with it, null being the Gateway.
+                # the source sent with it, null when none was.
                 (changes.get("model_connection_id") if changes.get("model") else None)
                 if "model" in changes
                 else row["model_connection_id"],

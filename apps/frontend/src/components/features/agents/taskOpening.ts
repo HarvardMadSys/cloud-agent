@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AgentJobApi } from '@/lib/api/agents';
+import { promptTitle } from '@/lib/cutText';
 
 /**
  * A task being opened: what is known about it before its page has read it. Until then the page
@@ -77,7 +78,7 @@ export function onceRested(read: () => void): () => void {
 
 /** What a task just created from the text `sent` is called until it has a title. */
 export function untilNamed(job: AgentJobApi, sent: string): string {
-  return job.title ?? sent.split('\n')[0].slice(0, 80);
+  return job.title ?? promptTitle(sent);
 }
 
 /** The opening of a task just created from the text `sent`, which `firstMessage` also draws. */

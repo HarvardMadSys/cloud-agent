@@ -2614,7 +2614,7 @@ async def test_retained_workspace_readiness_is_a_durable_thread_wide_fence(
         attempt_id=claim["attempt_id"],
         lease_generation=claim["lease_generation"],
         event_type="lifecycle",
-        payload={"phase": "workspace_finalizing"},
+        payload={"phase": "workspace_preparing"},
     )
     assert await job_store.sandbox.thread_workspace_ready(thread_id=job["thread_id"]) is False
 

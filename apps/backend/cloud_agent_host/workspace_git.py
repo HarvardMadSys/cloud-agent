@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 import secrets
 import shlex
+from itertools import batched
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
@@ -232,7 +233,7 @@ def _patch_commands(target: str, separator: str) -> str:
         f"--ignore-submodules=dirty --submodule=short --binary {target} || overall_status=$?; "
         "unset GIT_INDEX_FILE; "
         f"{separator}"
-        "git --no-pager log -20 --pretty=format:'%H%x09%h%x09%s%x09%an%x09%aI' || "
+        "git --no-pager log -20 -z --pretty=format:'%H%x00%h%x00%s%x00%an%x00%aI' || "
         "overall_status=$?; "
     )
 
@@ -341,10 +342,11 @@ def run_git(
     )
     branch, changes = _status_view(status_text)
     fields = ("sha", "short_sha", "subject", "author", "authored_at")
+    # Split at NUL only: a subject or a name may hold tabs and any line separator.
     commits = [
         dict(zip(fields, parts, strict=True))
-        for line in log.splitlines()
-        if len(parts := line.split("\t", 4)) == len(fields)
+        for parts in batched(log.split("\0"), len(fields))
+        if len(parts) == len(fields)
     ]
     return {
         "available": True,

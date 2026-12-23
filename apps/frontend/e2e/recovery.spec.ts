@@ -18,8 +18,6 @@ async function openFork(page: Page) {
   await page.getByRole('dialog').getByRole('button', { name: 'Fork', exact: true }).click();
 }
 
-// Only an attempt that a host network change aborted is retried; see network-change.ts.
-test.describe.configure({ retries: 1 });
 test.beforeEach(async ({ page }) => {
   page.on('dialog', (dialog) => dialog.accept());
 });

@@ -324,6 +324,23 @@ def test_a_starting_member_gets_private_files_and_the_include_comes_first(
     assert (home / ".ssh" / "config").read_text().count("Include ") == 1
 
 
+def test_the_members_own_ssh_config_is_kept_byte_for_byte(tmp_path: Path) -> None:
+    home = tmp_path / "home" / "agent-member-1"
+    (home / ".ssh").mkdir(parents=True)
+    (tmp_path / "members" / "1").mkdir(parents=True)
+    own = b"# caf\xe9\n# one\xe2\x80\xa8line\nHost personal\n"
+    (home / ".ssh" / "config").write_bytes(own)
+
+    result = _run(
+        host_ssh._MEMBER_SCRIPT, _localize(host_ssh.write_payload(1, [_server()]), tmp_path)
+    )
+
+    assert result.returncode == 0, result.stderr
+    include, _, rest = (home / ".ssh" / "config").read_bytes().partition(b"\n")
+    assert include.startswith(b"Include ")
+    assert rest == own
+
+
 def test_narrowing_only_removes_what_the_newest_state_no_longer_allows(tmp_path: Path) -> None:
     (tmp_path / "members" / "1").mkdir(parents=True)
     gpu, db = _server("gpu"), _server("db")

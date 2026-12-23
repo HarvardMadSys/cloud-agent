@@ -576,7 +576,8 @@ one answers `503`, like any job.
 `GET /v1/agent/jobs/{job_id}/workspace/archive` downloads any retained chat's
 `/workspace` as a gzipped tar. The host compresses it to disk first, so a
 workspace over `workspace_download_max_mib` (default 1024 MiB, before
-compression) is refused with `413` instead of arriving truncated.
+compression) is refused with `413` instead of arriving truncated. Its Git data
+counts toward the limit, though the download leaves it out.
 
 ### Conversation titles
 
@@ -2247,7 +2248,9 @@ workspace over either limit is not archived, and its chat continues:
 
 The sandbox gets an `archive_too_large` [incident](#sandbox-incidents), and the
 host's log says in `detail` what was over its limit. Raising the maximum archive
-size raises the limit on uncompressed bytes with it.
+size raises the limit on uncompressed bytes with it. The limit applies when an
+archive, checkpoint or environment snapshot is made: lowering it leaves the ones
+already stored restorable.
 
 **Disk space and time for an archive.** A host builds archives on the disk that
 holds its containers. One build takes up to five times the maximum archive size
@@ -2498,7 +2501,9 @@ stored like a checkpoint.
   is queued when a new task had none, its lockfiles changed, the owner asked
   (**Prebuild again**, which first deletes the current snapshots), or an
   environment test passed, and only one per installation is queued or running
-  at a time. Prebuilds use environment-run slots. After a failed build, tasks
+  at a time. Prebuilds use environment-run slots. A build whose install script
+  initialises a submodule fails, since a snapshot keeps none of the repository
+  and so not that submodule. After a failed build, tasks
   queue none for that installation for 6 hours, and a prebuild no host started
   within a day is failed.
 - **Use.** A new group uses a snapshot only on a host whose sandbox image is the

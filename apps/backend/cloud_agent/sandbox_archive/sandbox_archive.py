@@ -89,6 +89,31 @@ class SandboxArchiveConfiguration:
         )
 
 
+def regional_s3_client(source: SandboxArchivePolicy | SandboxArchiveConfiguration) -> Any:
+    """The SDK client archives are signed with: the saved key, or the standard chain.
+
+    It signs for the bucket's regional endpoint. S3 answers the SDK's default, the global one,
+    with a redirect that hosts do not follow, or refuses it in a region opened since 2019.
+    """
+    credentials = (
+        {
+            "aws_access_key_id": source.aws_access_key_id,
+            "aws_secret_access_key": source.aws_secret_access_key,
+        }
+        if source.aws_access_key_id
+        else {}
+    )
+    config = Config(
+        signature_version="s3v4",
+        s3={"addressing_style": "virtual", "us_east_1_regional_endpoint": "regional"},
+        connect_timeout=5,
+        read_timeout=30,
+        retries={"mode": "standard", "total_max_attempts": 2},
+        ignore_configured_endpoint_urls=True,
+    )
+    return boto3.client("s3", region_name=source.region or None, config=config, **credentials)
+
+
 @dataclass(frozen=True)
 class ArchiveUpload:
     """One PUT capability; its required headers must be sent unchanged."""
@@ -167,29 +192,7 @@ class S3SandboxArchiveStore:
 
     def _get_client(self) -> _S3Client:
         if self._client is None:
-            configuration = self.configuration
-            credentials = (
-                {
-                    "aws_access_key_id": configuration.aws_access_key_id,
-                    "aws_secret_access_key": configuration.aws_secret_access_key,
-                }
-                if configuration.aws_access_key_id
-                else {}
-            )
-            self._client = cast(
-                "_S3Client",
-                boto3.client(
-                    "s3",
-                    region_name=configuration.region or None,
-                    config=Config(
-                        signature_version="s3v4",
-                        connect_timeout=5,
-                        read_timeout=30,
-                        retries={"max_attempts": 2, "mode": "standard"},
-                    ),
-                    **credentials,
-                ),
-            )
+            self._client = cast("_S3Client", regional_s3_client(self.configuration))
         return self._client
 
     def key_for(self, sandbox_id: str, request_id: str) -> str:

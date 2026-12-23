@@ -220,7 +220,7 @@ describe('Settings → Compute', () => {
     await waitFor(() => expect(within(setup).getByText('Control-plane key')).toBeVisible());
     const sshKey = screen.getByRole('region', { name: 'SSH key' });
     await waitFor(() =>
-      expect(within(sshKey).getByLabelText('SSH key every server signs in with')).toHaveTextContent(
+      expect(within(sshKey).getByLabelText('SSH key new servers sign in with')).toHaveTextContent(
         'Control-plane key',
       ),
     );

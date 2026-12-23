@@ -1070,11 +1070,13 @@ async def test_host_release_waits_for_an_exclusive_machine(monkeypatch, blocker)
             {"kind": "acquire", "state": "running", "request_id": "busy"}
         ]
     else:
+        # The newest rollout already went to this release.
         h.repository.list_operations.return_value = [
             {
                 "kind": "upgrade",
                 "state": "succeeded",
                 "request_id": f"host-release:{h.allocation['id']}:{RELEASE.sha}",
+                "parameters": {"deployment_sha": RELEASE.sha},
             }
         ]
     await h.reconciler.schedule()

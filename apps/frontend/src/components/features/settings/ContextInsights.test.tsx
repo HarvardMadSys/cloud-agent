@@ -247,125 +247,59 @@ describe('ContextInsights', () => {
     );
   });
 
-  describe('while runs are still being read', () => {
-    const PENDING = { pending_attempts: 9, pending_capped: false, complete: false };
-    const ids = (from: number, count: number) =>
-      Array.from({ length: count }, (_, index) => row(`${from + index}`));
-    const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
-
-    beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    });
-
-    it('asks again as soon as a tab hidden meanwhile is shown', async () => {
-      vi.mocked(getContextInsights).mockResolvedValue(page({ profiling: PENDING }));
-      show();
-      await pass(0);
-      const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
-      const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-      fireEvent(document, new Event('visibilitychange'));
-      await pass(PROFILING_RETRY_MS * 4);
-      expect(getContextInsights).toHaveBeenCalledTimes(1);
-
-      hidden.mockReturnValue(false);
-      state.mockReturnValue('visible');
-      fireEvent(document, new Event('visibilitychange'));
-      await pass(0);
-      expect(getContextInsights).toHaveBeenCalledTimes(2);
-      await pass(PROFILING_RETRY_MS);
-      expect(getContextInsights).toHaveBeenCalledTimes(3);
-      hidden.mockRestore();
-      state.mockRestore();
-    });
-
-    it('keeps the rows Show more added, and reads as many again', async () => {
-      const all = ids(0, 60);
-      vi.mocked(getContextInsights).mockImplementation(async ({ cursor, limit = 25 }) => {
-        const from = Number(cursor ?? 0);
-        const to = from + limit;
-        return page({
-          profiling: PENDING,
-          conversations: all.slice(from, to),
-          next_cursor: to < all.length ? `${to}` : null,
-        });
-      });
-      show();
-      await pass(0);
-      for (const shown of [50, 60]) {
-        fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
-        await pass(0);
-        expect(screen.getAllByRole('listitem')).toHaveLength(shown);
-      }
-      vi.mocked(getContextInsights).mockClear();
-      await pass(PROFILING_RETRY_MS);
-      expect(vi.mocked(getContextInsights).mock.calls.map(([options]) => options)).toEqual([
-        expect.objectContaining({ limit: 50 }),
-        expect.objectContaining({ cursor: '50', limit: 10 }),
-      ]);
-      expect(screen.getAllByRole('listitem')).toHaveLength(60);
-
-      // Another ranking starts from its first page.
-      fireEvent.click(screen.getByRole('combobox', { name: 'Sort by' }));
-      fireEvent.click(
-        within(screen.getByRole('listbox')).getByRole('option', { name: 'Largest context' }),
-      );
-      await pass(0);
-      expect(getContextInsights).toHaveBeenLastCalledWith(
-        expect.objectContaining({ sort: 'peak', limit: 25 }),
-      );
-      expect(screen.getAllByRole('listitem')).toHaveLength(25);
-    });
-
-    it('lets a slow Show more finish before asking again', async () => {
-      vi.mocked(getContextInsights).mockResolvedValue(page({ profiling: PENDING }));
-      show();
-      await pass(0);
-      const more = deferred<ContextInsightsPage>();
-      vi.mocked(getContextInsights).mockReturnValueOnce(more.promise);
-      fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
-      await pass(PROFILING_RETRY_MS * 4);
-      expect(getContextInsights).toHaveBeenCalledTimes(2);
-      await act(async () => more.resolve(page({ conversations: [row('c')], next_cursor: null })));
-      expect(screen.getByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
-      await pass(PROFILING_RETRY_MS);
-      expect(getContextInsights).toHaveBeenCalledTimes(3);
-    });
-  });
-
-  it('keeps the last visit’s rows and those of Show more while runs are still being read', async () => {
+  it('asks again as soon as a tab hidden meanwhile is shown', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
-    const pending = { pending_attempts: 9, pending_capped: false, complete: false };
-    const all = Array.from({ length: 40 }, (_, index) => row(`${index}`));
-    const part = (from: number, to: number) =>
-      page({
-        profiling: pending,
-        conversations: all.slice(from, to),
-        next_cursor: to < all.length ? `${to}` : null,
-      });
-    usageInsights.keep('alice', part(0, 25), 'all');
-    const behind = deferred<ContextInsightsPage>();
-    vi.mocked(getContextInsights)
-      .mockReturnValueOnce(behind.promise)
-      .mockImplementation(async ({ cursor, limit = 25 }) => {
-        const from = Number(cursor ?? 0);
-        return part(from, from + limit);
-      });
+    vi.mocked(getContextInsights).mockImplementation(async () =>
+      page({ profiling: { pending_attempts: 9, pending_capped: false, complete: false } }),
+    );
     show();
-    expect(screen.getAllByRole('listitem')).toHaveLength(25);
-    // A retry joins the read still behind the rows, and sends no second one.
-    await pass(PROFILING_RETRY_MS);
+    await pass(0);
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    fireEvent(document, new Event('visibilitychange'));
+    await pass(PROFILING_RETRY_MS * 4);
     expect(getContextInsights).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    hidden.mockReturnValue(false);
+    state.mockReturnValue('visible');
+    fireEvent(document, new Event('visibilitychange'));
     await pass(0);
-    expect(screen.getAllByRole('listitem')).toHaveLength(40);
-    await act(async () => behind.resolve(part(0, 25)));
-    expect(screen.getAllByRole('listitem')).toHaveLength(40);
-
+    expect(getContextInsights).toHaveBeenCalledTimes(2);
     await pass(PROFILING_RETRY_MS);
-    expect(getContextInsights).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 40 }));
-    expect(screen.getAllByRole('listitem')).toHaveLength(40);
+    expect(getContextInsights).toHaveBeenCalledTimes(3);
+    hidden.mockRestore();
+    state.mockRestore();
+  });
+
+  it('keeps the rows of Show more, also one being read, when it asks again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    const reading = (pending_attempts: number) =>
+      page({ profiling: { pending_attempts, pending_capped: false, complete: false } });
+    vi.mocked(getContextInsights).mockResolvedValue(reading(120));
+    show();
+    await screen.findByText(/Attempts still to read: 120\./);
+    const more = deferred<ContextInsightsPage>();
+    vi.mocked(getContextInsights).mockReturnValueOnce(more.promise);
+    vi.mocked(getContextInsights).mockResolvedValue(reading(60));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await act(() => vi.advanceTimersByTimeAsync(PROFILING_RETRY_MS));
+    await act(async () => more.resolve(page({ conversations: [row('c')], next_cursor: null })));
+    expect(screen.getByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(PROFILING_RETRY_MS));
+    expect(screen.getByText(/Attempts still to read: 60\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+
+    // Another order is another list.
+    fireEvent.click(screen.getByRole('combobox', { name: 'Sort by' }));
+    fireEvent.click(
+      within(screen.getByRole('listbox')).getByRole('option', { name: 'Largest context' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'Conversation c' })).not.toBeInTheDocument(),
+    );
   });
 
   it('reads another ranking and continues a list from its cursor', async () => {

@@ -9,7 +9,6 @@ from uuid import uuid4
 from pydantic import ValidationError
 
 from cloud_agent.domain.compute import move_out_window_seconds, provisioned_storage_path
-from cloud_agent.domain.sandbox_group import DeletionState
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
@@ -17,6 +16,7 @@ from cloud_agent.schemas.compute import RenewalPolicy
 from cloud_agent.storage._sql import environment_runs
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
+from cloud_agent.storage._sql.hosts import RETAINED_GROUP_SQL
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.compute._common import ComputeRepositoryBase, _json, _row
 
@@ -247,6 +247,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                       latest.id AS latest_operation_id,latest.kind AS latest_operation_kind,
                       latest.state AS latest_operation_state,
                       latest.message AS latest_operation_message,
+                      retire.kind AS latest_retire_kind,retire.state AS latest_retire_state,
                       acquire.id AS latest_acquire_operation_id,
                       acquire.state AS latest_acquire_state,
                       acquire.message AS latest_acquire_message,
@@ -270,6 +271,12 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                    WHERE n.allocation_id=m.allocation_id
                    ORDER BY rh.host LIMIT 1
                ) h ON TRUE
+               LEFT JOIN LATERAL (
+                   SELECT o.kind,o.state
+                   FROM agent_compute_operations o
+                   WHERE o.allocation_id=m.allocation_id AND o.kind IN ('retire','discard')
+                   ORDER BY o.created_at DESC,o.id DESC LIMIT 1
+               ) retire ON TRUE
                LEFT JOIN LATERAL (
                    SELECT o.id,o.kind,o.state,o.message
                    FROM agent_compute_operations o
@@ -315,6 +322,10 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                         member["latest_operation_state"]
                     ),
                     "latest_operation_message": member["latest_operation_message"],
+                    "latest_retire_kind": member["latest_retire_kind"],
+                    "latest_retire_state": self._public_operation_state(
+                        member["latest_retire_state"]
+                    ),
                     "latest_acquire_operation_id": member["latest_acquire_operation_id"],
                     "latest_acquire_state": self._public_operation_state(
                         member["latest_acquire_state"]
@@ -855,8 +866,8 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.AUTOSCALING_MEMBER_NOT_IDLE)
             host_names = [host["host"] for host in hosts]
             if await conn.fetchval(
-                "SELECT 1 FROM agent_sandboxes "
-                f"WHERE host=ANY($1::text[]) AND deletion_state<>{DeletionState.DELETED.sql} LIMIT 1",
+                "SELECT 1 FROM agent_sandboxes g "
+                f"WHERE g.host=ANY($1::text[]) AND {RETAINED_GROUP_SQL} LIMIT 1",
                 host_names,
             ):
                 raise StorageConflict(ConflictCode.AUTOSCALING_MEMBER_NOT_IDLE)

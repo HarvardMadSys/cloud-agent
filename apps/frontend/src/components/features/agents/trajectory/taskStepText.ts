@@ -3,7 +3,7 @@
 
 import type { Translator } from '@/lib/i18n/translate';
 
-import { recordedTasks } from '../conversation/toolActivity';
+import { isMcpCall, recordedTasks, toolKey } from '../conversation/toolActivity';
 import { asParsedRecord, firstText, parseJsonText } from './payload';
 import type { TrajectoryStep } from './trajectorySteps';
 
@@ -16,10 +16,6 @@ const STATUS_KEY = {
   completed: 'trajectory.task.status.completed',
   deleted: 'trajectory.task.status.deleted',
 } as const;
-
-function toolKey(tool: string): string {
-  return tool.split(/\.|__/).at(-1)?.toLowerCase() ?? '';
-}
 
 function statusText(t: Translator, status: string | undefined): string | undefined {
   if (!status) return undefined;
@@ -79,6 +75,7 @@ function listText(t: Translator, input: unknown): string | null {
 /** Null for any other step and for a call whose arguments say too little to put in words. */
 export function taskStepText(t: Translator, step: TrajectoryStep): string | null {
   if (step.kind !== 'tool' || !step.toolName || step.payloadValue === undefined) return null;
+  if (isMcpCall(step.toolName, step.mcpServer)) return null;
   const key = toolKey(step.toolName);
   const input = asParsedRecord(step.payloadValue);
   if (key === 'taskcreate') return createdText(t, step, input);

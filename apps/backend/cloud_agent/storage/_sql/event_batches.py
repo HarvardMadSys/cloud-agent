@@ -58,7 +58,7 @@ async def _set_phase(
         await conn.execute(
             "UPDATE agent_attempts SET terminal_ready = TRUE WHERE id = $1", attempt_id
         )
-    elif phase in {"workspace_preparing", "workspace_finalizing"}:
+    elif phase == "workspace_preparing":
         await conn.execute(
             "UPDATE agent_attempts SET terminal_ready = FALSE WHERE id = $1", attempt_id
         )

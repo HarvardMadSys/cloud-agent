@@ -219,10 +219,13 @@ class McpConnectionRepository(Protocol):
         *,
         connection_id: int,
         user_id: str,
+        issuer: str | None,
         client_id: str,
         client_secret_ciphertext: str | None,
     ) -> bool:
-        """Record the OAuth client its owner supplied for a connection to authorize as.
+        """Record the OAuth client its owner supplied for a connection to authorize as at ``issuer``.
+
+        ``None`` stands for one not known yet. False when the connection has another issuer.
 
         It is stored as ``preregistered``, so a later sign-in keeps it for as
         long as the issuer knows it.

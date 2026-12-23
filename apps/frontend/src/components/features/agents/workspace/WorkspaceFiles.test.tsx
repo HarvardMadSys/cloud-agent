@@ -11,6 +11,7 @@ import {
   type AgentJobFilesApi,
 } from '@/lib/api/agents';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { APIError } from '@/lib/utils/errors';
 import { toDiffFileDetails } from '../adapt/diff';
@@ -934,6 +935,8 @@ describe('Markdown files', () => {
       line === 3999 ? 'last shown line' : line === 4000 ? 'first hidden line' : `line ${line}`,
     );
     respondWithText((path) => (path === 'long.md' ? lines.join('\n') : '# not a heading'));
+    // The count is in the app's language, whatever the browser's.
+    setBrowserNumberLocale('de-DE');
     render(<WorkspaceFiles job={JOB} active requestedPath="long.md" />);
     const pane = screen.getByLabelText('Workspace files');
 

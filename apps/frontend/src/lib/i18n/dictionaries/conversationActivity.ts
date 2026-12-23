@@ -61,7 +61,6 @@ export const conversationActivityEn = english({
   'subagent.instructions': 'Instructions from the main agent',
   'subagent.fromMain': 'From the main agent',
   'subagent.activity': 'Subagent activity',
-  'subagent.switch': 'Switch to subagent',
   'subagent.empty': 'No activity has been recorded for this subagent.',
   'subagent.calls.one': '1 call',
   'subagent.calls.other': '{count} calls',

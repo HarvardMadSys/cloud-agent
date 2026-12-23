@@ -110,6 +110,10 @@
       "rules": { "complexity": ["error", 31] }
     },
     {
+      "files": ["src/components/features/agents/conversation/toolActivity.ts"],
+      "rules": { "complexity": ["error", 32] }
+    },
+    {
       "files": [
         "src/components/features/agents/job-detail/JobComposer.tsx",
         "src/components/features/agents/mcp/McpConnectionsSection.tsx"
@@ -119,7 +123,6 @@
     {
       "files": [
         "src/components/features/agents/composer/RepositoryPicker.tsx",
-        "src/components/features/agents/conversation/toolActivity.ts",
         "src/components/features/agents/conversation/useSideChatSession.ts"
       ],
       "rules": { "complexity": ["error", 34] }
@@ -152,7 +155,7 @@
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
-      "rules": { "complexity": ["error", 49] }
+      "rules": { "complexity": ["error", 47] }
     }
   ]
 }

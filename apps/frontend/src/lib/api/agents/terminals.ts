@@ -1,6 +1,6 @@
 import { fetchWithAuth, jsonOrThrow } from '../client';
 import { jsonRequest, requestJson, requestOk } from '../request';
-import { pause } from '../reconnect';
+import { pause, reconnectDelay, retryAfterMs } from '../reconnect';
 import { splitFrames, type SseFrame } from '../sse';
 import { STREAM_IDLE_TIMEOUT_MS, watchConnection, type WatchedConnection } from '../streamWatchdog';
 import { APIError } from '@/lib/utils/errors';
@@ -339,6 +339,8 @@ export async function streamAgentTerminal(
   let cursor = Math.max(0, options.after ?? 0);
   let exited = false;
   let reconnectAttempts = 0;
+  // What the last refused connection asked to wait at least.
+  let retryFloorMs = 0;
 
   const dispatch = ({ event, data }: SseFrame): void => {
     try {
@@ -373,7 +375,8 @@ export async function streamAgentTerminal(
 
   const waitToReconnect = async (): Promise<boolean> => {
     if (options.signal?.aborted) return false;
-    const delayMs = Math.min(100 * 2 ** reconnectAttempts, 5_000);
+    const delayMs = reconnectDelay(Math.min(100 * 2 ** reconnectAttempts, 5_000), retryFloorMs);
+    retryFloorMs = 0;
     reconnectAttempts = Math.min(reconnectAttempts + 1, 6);
     await pause(delayMs, options.signal);
     return !options.signal?.aborted;
@@ -401,6 +404,7 @@ export async function streamAgentTerminal(
         if (!resp.ok) {
           // A temporarily unavailable host or a rate limit must not disable a retained terminal.
           reconnectable = resp.status === 429 || (resp.status >= 500 && resp.status < 600);
+          retryFloorMs = retryAfterMs(resp);
           await jsonOrThrow(resp);
           return;
         }

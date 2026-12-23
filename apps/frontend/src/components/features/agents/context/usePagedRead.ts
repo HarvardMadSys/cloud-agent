@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { UNANSWERED_READ_MS } from '../unansweredRead';
+import { readPages } from './readPages';
 
 interface Shown<P> {
   key: string;
@@ -56,15 +57,16 @@ export function usePagedRead<P extends { next_cursor: string | null }>(
       setLoadingMore(depth > Math.max(1, held.current));
       setMoreError(false);
       const readAll = async () => {
-        const pages: P[] = [];
-        let cursor: string | undefined;
-        do {
-          const page = await readPage(cursor, signal);
-          if (signal.aborted) return;
-          run.heardAt = Date.now();
-          if (page) pages.push(page);
-          cursor = page?.next_cursor ?? undefined;
-        } while (cursor && pages.length < run.depth);
+        const pages = await readPages(
+          () => run.depth,
+          async (cursor) => {
+            const page = await readPage(cursor ?? undefined, signal);
+            signal.throwIfAborted();
+            run.heardAt = Date.now();
+            return page;
+          },
+          (page) => page.next_cursor,
+        );
         setShown({ key, pages, error: false });
         held.current = pages.length;
         run.depth = Math.max(1, pages.length);

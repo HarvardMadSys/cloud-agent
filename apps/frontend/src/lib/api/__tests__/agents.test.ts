@@ -18,6 +18,7 @@ import {
 } from '../agents';
 import * as client from '../client';
 import { contractErrors } from './contract';
+import { drawReconnectsAt } from '../reconnectTestSupport';
 import { FINISHED, frame, jsonResponse, sseResponse } from '../responseTestSupport';
 
 describe('agents api', () => {
@@ -389,6 +390,7 @@ describe('agents api', () => {
     'recovers from a terminal attach HTTP %i with backoff and the last output cursor',
     async (status) => {
       vi.useFakeTimers();
+      drawReconnectsAt(1);
       try {
         fetchWithAuth
           .mockResolvedValueOnce(sseResponse(['event: output\ndata: {"seq":8,"data":"YQ=="}\n\n']))
@@ -430,6 +432,32 @@ describe('agents api', () => {
       }
     },
   );
+
+  it('waits out a terminal refusal’s Retry-After, then draws the rest at random', async () => {
+    vi.useFakeTimers();
+    drawReconnectsAt(0);
+    try {
+      fetchWithAuth.mockResolvedValue(
+        new Response('{}', { status: 503, headers: { 'Retry-After': '30' } }),
+      );
+      const stop = new AbortController();
+      const stream = streamAgentTerminal('job-1', 'term-1', {
+        onAttached: vi.fn(),
+        signal: stop.signal,
+        onOutput: vi.fn(),
+        onReset: vi.fn(),
+        onExit: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(30_049);
+      expect(fetchWithAuth).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetchWithAuth).toHaveBeenCalledTimes(2);
+      stop.abort();
+      await stream;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it.each([404])('does not retry a permanent terminal attach HTTP %i', async (status) => {
     vi.useFakeTimers();

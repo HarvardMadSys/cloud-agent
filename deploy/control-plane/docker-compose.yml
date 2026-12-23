@@ -467,8 +467,6 @@ services:
       args:
         # The same origin; the edge in front routes it.
         NEXT_PUBLIC_AGENT_API_URL: /api
-        NEXT_PUBLIC_BUILD_SHA: ${BUILD_SHA:-}
-        NEXT_PUBLIC_BUILD_TIMESTAMP: ${BUILD_TIMESTAMP:-}
     # Display values only (`apps/frontend/src/config/site.server.ts`): never put
     # a secret here. An empty value hides its link; an illegal one is refused at
     # render time.

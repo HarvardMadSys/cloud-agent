@@ -117,6 +117,7 @@ interface AdminSandboxDeletionAttempt {
   attempt_number: number;
   stage:
     | 'sandbox_manager_resolution'
+    | 'stop_verification'
     | 'archive_prepare'
     | 'upload_authorization'
     | 'archive_upload'

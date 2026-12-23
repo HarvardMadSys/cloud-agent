@@ -73,7 +73,7 @@ StorageAdminMissingReason = Literal[
 #: reason must not cost the report its CPU, memory and inventory.
 STORAGE_MISSING_REASONS = frozenset(get_args(StorageMissingReason))
 InventoryStatus = Literal["available", "partial", "unavailable"]
-Freshness = Literal["fresh", "stale", "unavailable"]
+Freshness = Literal["fresh", "stale"]
 
 
 class HostCapacityInventory(BaseModel):

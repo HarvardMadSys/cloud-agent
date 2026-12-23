@@ -5,7 +5,7 @@
 // first page and cover every matching conversation.
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
@@ -46,7 +46,6 @@ import '@/lib/i18n/dictionaries/contextDashboard';
 
 /** How soon to ask again while runs are still being read. */
 export const PROFILING_RETRY_MS = 2_500;
-const MAX_PAGE = 50;
 
 const SORT_LABEL: Record<ContextSort, TranslationKey> = {
   recent: 'contextInsights.sort.recent',
@@ -54,32 +53,6 @@ const SORT_LABEL: Record<ContextSort, TranslationKey> = {
   compactions: 'contextInsights.sort.compactions',
   requests: 'contextInsights.sort.requests',
 };
-
-interface InsightsQuery {
-  account: string | undefined;
-  range: UsageRangePreset;
-  sort: ContextSort;
-  filters: ContextInsightsFilters;
-}
-
-/** The first page, and with it as many rows as `shown`, so a repeated read keeps what is shown. */
-async function readShown({ account, ...query }: InsightsQuery, shown: number, signal: AbortSignal) {
-  // Only the section as it opens is kept for the next visit.
-  const opening = query.sort === 'recent' && !hasFilters(query.filters) && shown <= INSIGHTS_PAGE;
-  const limit = Math.min(MAX_PAGE, Math.max(INSIGHTS_PAGE, shown));
-  const first = await (opening
-    ? usageInsights.read(account, query.range)
-    : getContextInsights({ ...query, limit, signal }));
-  let rows = first.conversations;
-  let cursor = first.next_cursor;
-  while (cursor && shown > MAX_PAGE && rows.length < shown && !signal.aborted) {
-    const left = Math.min(MAX_PAGE, shown - rows.length);
-    const next = await getContextInsights({ ...query, cursor, limit: left, signal });
-    rows = [...rows, ...next.conversations];
-    cursor = next.next_cursor;
-  }
-  return { first, rows, cursor };
-}
 
 /** The first page for a range, sort and filters, later pages on request, and a retry. */
 function useInsights(range: UsageRangePreset, sort: ContextSort, filters: ContextInsightsFilters) {
@@ -93,28 +66,13 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
   const [loading, setLoading] = useState(page === null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  /** Whether Show more added rows, which a timed read then leaves as they are. */
+  const extended = useRef(false);
   const latest = useRef(0);
-  const shown = useRef(rows.length);
   /** Whether what is on screen is the last visit's, which this one reads again behind it. */
   const opened = useRef(page !== null);
   /** That read, until it ends. */
   const behind = useRef(0);
-
-  const show = useCallback((read: Awaited<ReturnType<typeof readShown>>) => {
-    shown.current = read.rows.length;
-    setPage(read.first);
-    setRows(read.rows);
-    setCursor(read.cursor);
-    setError(null);
-  }, []);
-
-  // Another ranking starts from its first page.
-  useEffect(
-    () => () => {
-      shown.current = 0;
-    },
-    [account, range, sort, filters],
-  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -122,10 +80,22 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
     setLoading(!opened.current);
     behind.current = opened.current ? request : 0;
     opened.current = false;
-    readShown({ account, range, sort, filters }, shown.current, controller.signal)
+    // Only the section as it opens is kept for the next visit.
+    const read = () => {
+      if (sort === 'recent' && !hasFilters(filters)) return usageInsights.read(account, range);
+      const { signal } = controller;
+      return getContextInsights({ range, sort, filters, limit: INSIGHTS_PAGE, signal });
+    };
+    read()
       .then(
-        (read) => {
-          if (request === latest.current) show(read);
+        (first) => {
+          if (request !== latest.current) return;
+          setPage(first);
+          if (!extended.current) {
+            setRows(first.conversations);
+            setCursor(first.next_cursor);
+          }
+          setError(null);
         },
         (cause: unknown) => {
           if (!controller.signal.aborted && request === latest.current) setError(errorKey(cause));
@@ -136,24 +106,24 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
         if (request === behind.current) behind.current = 0;
       });
     return () => controller.abort();
-  }, [account, range, sort, filters, attempt, show]);
+  }, [account, range, sort, filters, attempt]);
 
-  // Ask again while the ranking is incomplete; a later read profiles more runs. A read the owner
-  // asked for goes first: the poll stops for it, and starts again once it has answered.
-  const incomplete = page !== null && !page.profiling.complete && !error;
-  const polling = incomplete && !loading && !loadingMore;
+  // Another range, order or filter is another list.
   useEffect(() => {
-    if (!polling) return undefined;
-    return pollWhileVisible(async (signal) => {
-      try {
-        const read = await readShown({ account, range, sort, filters }, shown.current, signal);
-        if (!signal.aborted) show(read);
-      } catch (cause) {
-        if (!signal.aborted) setError(errorKey(cause));
-      }
-      return PROFILING_RETRY_MS;
+    extended.current = false;
+  }, [range, sort, filters]);
+
+  // Ask again while the ranking is incomplete; a later read profiles more runs. Not while Show more
+  // is reading, whose rows a newer read would drop.
+  const incomplete = page !== null && !page.profiling.complete && !error;
+  useEffect(() => {
+    if (!incomplete || loadingMore) return undefined;
+    // Once per answer: a hidden tab asks when it is shown.
+    return pollWhileVisible(async () => {
+      setAttempt((value) => value + 1);
+      return null;
     }, PROFILING_RETRY_MS);
-  }, [polling, account, range, sort, filters, show]);
+  }, [incomplete, loadingMore, page]);
 
   /** Reads the next page; once the last is read, returns its first row. */
   const showMore = async (): Promise<string | undefined> => {
@@ -164,6 +134,9 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
     if (behind.current) latest.current += 1;
     behind.current = 0;
     const request = latest.current;
+    // From here on: a timed read already under way must not replace the rows the page follows.
+    const before = extended.current;
+    extended.current = true;
     try {
       const next = await getContextInsights({
         range,
@@ -173,12 +146,14 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
         limit: INSIGHTS_PAGE,
       });
       if (request !== latest.current) return undefined;
-      shown.current += next.conversations.length;
       setRows((current) => [...current, ...next.conversations]);
       setCursor(next.next_cursor);
       return next.next_cursor ? undefined : next.conversations[0]?.thread_id;
     } catch (cause) {
-      if (request === latest.current) setError(errorKey(cause));
+      if (request === latest.current) {
+        extended.current = before;
+        setError(errorKey(cause));
+      }
       return undefined;
     } finally {
       setLoadingMore(false);

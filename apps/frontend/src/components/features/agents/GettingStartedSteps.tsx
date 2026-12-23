@@ -265,18 +265,16 @@ function StepAhead({
  */
 export function GettingStartedStepList({
   steps,
-  label,
   className,
 }: {
   steps: ShownStep[];
-  label?: string;
   className?: string;
 }) {
   const t = useT();
   const [open, setOpen] = useState<FirstRunStepId | null>(null);
   const next = steps.find((step) => step.done === false)?.id;
   return (
-    <ol aria-label={label} className={className}>
+    <ol className={className}>
       {steps.map((step, index) =>
         step.done ? (
           <li key={step.id} className={`${ITEM} text-secondary`}>

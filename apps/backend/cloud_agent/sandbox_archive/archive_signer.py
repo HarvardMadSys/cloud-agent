@@ -18,10 +18,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 from urllib.parse import parse_qs, urlsplit
 
-import boto3
-from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
+from cloud_agent.sandbox_archive.sandbox_archive import regional_s3_client
 from cloud_agent.schemas.archive_requests import ARCHIVE_REQUEST_EXPIRES_S
 
 if TYPE_CHECKING:
@@ -67,26 +66,7 @@ class SignedRequest:
 
 def default_s3_client(policy: SandboxArchivePolicy) -> _S3Client:
     """The SDK client a policy signs with: its saved key, or the standard chain."""
-    credentials = (
-        {
-            "aws_access_key_id": policy.aws_access_key_id,
-            "aws_secret_access_key": policy.aws_secret_access_key,
-        }
-        if policy.aws_access_key_id
-        else {}
-    )
-    config = Config(
-        signature_version="s3v4",
-        s3={"addressing_style": "virtual", "us_east_1_regional_endpoint": "regional"},
-        connect_timeout=5,
-        read_timeout=30,
-        retries={"mode": "standard", "total_max_attempts": 2},
-        ignore_configured_endpoint_urls=True,
-    )
-    return cast(
-        "_S3Client",
-        boto3.client("s3", region_name=policy.region, config=config, **credentials),
-    )
+    return cast("_S3Client", regional_s3_client(policy))
 
 
 class ArchiveSigner:
@@ -166,8 +146,7 @@ class ArchiveSigner:
     def require_versioning(self, policy: SandboxArchivePolicy) -> None:
         """Refuse unless the policy's bucket keeps object versions.
 
-        || Raises:
-
+        Raises:
             ArchiveVersioningDisabled: S3 answered, and versioning is not ``Enabled``.
 
             ArchiveStorageUnavailable: S3 could not be asked.

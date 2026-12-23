@@ -83,8 +83,8 @@ export function SshKeySummary({
       ) : (
         <div role="alert" className="pt-2.5">
           <p className={WARNING_TEXT}>
-            Choose the SSH key every server signs in with, under SSH key in Settings → Compute,
-            before adding this server.
+            Choose the SSH key new servers sign in with, under SSH key in Settings → Compute, before
+            adding this server.
           </p>
           <Link className={`${buttonClass} mt-3`} href={href}>
             Open SSH key settings

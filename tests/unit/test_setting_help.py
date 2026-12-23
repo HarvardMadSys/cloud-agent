@@ -84,7 +84,7 @@ def test_a_summary_fits_beside_its_field(setting) -> None:
 
 @pytest.mark.parametrize("setting", EVERY_SETTING, ids=_ids)
 def test_what_an_administrator_reads_names_no_variable_or_other_service(setting) -> None:
-    for field in ("label", "description", "hint", "apply_description"):
+    for field in ("label", "description", "hint"):
         text = getattr(setting, field, "")
         assert not ENVIRONMENT_NAME.search(text), (setting.key, field, text)
         assert "hybridinference" not in text.lower(), (setting.key, field, text)

@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { LanguageMenu } from '@/test/locale';
@@ -87,6 +88,14 @@ describe('Git panel diff length', () => {
     expect(screen.queryByText(/Diff limited/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Show / })).not.toBeInTheDocument();
     expect(diffRegion('package-lock.json')).toHaveFocus();
+  });
+
+  it('writes its counts in the app’s language, not the browser’s', () => {
+    setBrowserNumberLocale('de-DE');
+    render(<GitPanel job={job([LOCKFILE])} active />);
+    expect(screen.getByText('Diff limited to the first 4,000 of 8,001 lines.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show 4,000 more lines' }));
+    expect(screen.getByRole('button', { name: 'Show the remaining 1 line' })).toBeInTheDocument();
   });
 
   it('draws each stacked file from its own first 4,000 lines, and more of one leaves the other as it was', () => {

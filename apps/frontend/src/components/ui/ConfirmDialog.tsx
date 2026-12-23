@@ -1,6 +1,6 @@
 'use client';
 
-import type { ReactNode, RefObject } from 'react';
+import type { ReactNode } from 'react';
 import { DialogFrame } from './DialogFrame';
 import { ErrorText } from './ErrorText';
 
@@ -24,7 +24,6 @@ export interface ConfirmDialogProps {
   /** Why the last yes failed. */
   error?: ReactNode;
   lang?: string;
-  returnFocus?: RefObject<HTMLElement>;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -44,7 +43,6 @@ export function ConfirmDialog({
   busy = false,
   error,
   lang,
-  returnFocus,
   onCancel,
   onConfirm,
 }: ConfirmDialogProps) {
@@ -59,7 +57,6 @@ export function ConfirmDialog({
       onClose={onCancel}
       busy={busy}
       initialFocus={`button[data-${initialFocus}]`}
-      returnFocus={returnFocus}
       lang={lang}
       bodyDescribes
       footer={

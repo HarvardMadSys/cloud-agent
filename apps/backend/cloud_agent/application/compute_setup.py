@@ -257,7 +257,8 @@ class AutomaticComputeSetup:
         defaults = {key: value for key, value in request.items() if key != "request_id"}
         status["defaults"] = defaults
         status["pending_request_id"] = None
-        if saved.get("source_commit") == status["deployment_sha"]:
+        # A finished setup stays finished when one of its slots is removed later.
+        if saved.get("source_commit") == status["deployment_sha"] and not saved.get("completed"):
             request_id = request.get("request_id")
             rows = [
                 row

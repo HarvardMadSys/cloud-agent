@@ -142,6 +142,54 @@ async def test_a_failed_turn_ends_with_the_reason_its_sandbox_printed(api: Api, 
     }
 
 
+@pytest.mark.parametrize(
+    ("report", "goal"),
+    [
+        (
+            r'{"version":1,"outcome":"complete","reason":"ran\u0000it","evidence":["ok\u0000"]}',
+            ("complete", None),
+        ),
+        (
+            r'{"version":1,"outcome":"complete","reason":"ran\ud83dit","evidence":["ok\ud83d"]}',
+            ("complete", None),
+        ),
+        (
+            '{"version":1,"outcome":"complete","reason":"ran it","' + "k" * 600 + '":1}',
+            ("paused", "report_invalid"),
+        ),
+    ],
+    ids=["nul", "surrogate", "long-field-name"],
+)
+async def test_a_round_ends_whatever_its_goal_report_spells(
+    api: Api, report: str, goal: tuple[str, str | None]
+):
+    """The message itself is plain text: only the JSON inside it decodes to such characters."""
+    job = await api.create(goal={"objective": "it works"})
+    await api.run(job)
+    turn = await api.start((await api.turns(job["thread_id"]))[-1])
+    text = f"Done.\n\n```cloud-agent-goal-report\n{report}\n```"
+    said = await _post(
+        api,
+        turn,
+        "events:batch",
+        {"events": [{"event_type": "message", "payload": {"text": text}, "event_seq": 1}]},
+    )
+    assert said.status_code == 201, said.text
+
+    await api.finish(turn)
+
+    row = await api.pool.fetchrow(
+        "SELECT state, goal_report_reason, goal_report_evidence FROM agent_jobs WHERE id = $1",
+        turn["job_id"],
+    )
+    assert row["state"] == "succeeded"
+    if goal[0] == "complete":
+        assert row["goal_report_reason"] == "ran\ufffdit"
+        assert json.loads(row["goal_report_evidence"]) == ["ok\ufffd"]
+    after = await api.store.goals.get_goal(thread_id=job["thread_id"])
+    assert after is not None and (after["state"], after["pause_reason"]) == goal
+
+
 #: What an environment's setup script or saved command printed, and what is kept.
 _PRINTED, _KEPT = _OUTPUT["nul"]
 
@@ -261,7 +309,7 @@ async def test_a_saved_command_that_printed_a_nul_reports_its_result(api: Api, m
         }
     )
     monkeypatch.setattr(
-        environments, "_action_context", AsyncMock(return_value=(job, sandbox_manager, None))
+        environments, "_action_context", AsyncMock(return_value=(job, sandbox_manager))
     )
 
     looked = await api.client.get(f"/v1/agent/environment-action-runs/{run['id']}")

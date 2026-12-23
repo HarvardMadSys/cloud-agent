@@ -159,7 +159,7 @@ def _peak_of_walking(value: Any) -> int:
     """The most the walk over ``value`` held at once, as tracemalloc counts it."""
     tracemalloc.start()
     try:
-        deque(_parameters._strings(value), maxlen=0)
+        deque(_parameters._scalars(value), maxlen=0)
         return tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()

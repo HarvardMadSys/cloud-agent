@@ -171,7 +171,7 @@ class RunnerPoolMixin(HostPoolBase, HostPoolRepository):
                 f"""
                 SELECT DISTINCT host
                 FROM agent_sandboxes
-                WHERE state <> {GroupState.LOST.sql}
+                WHERE state NOT IN ({GroupState.LOST.sql}, {GroupState.COLD.sql})
                 """
             )
         active = None if policy is None else policy["active_host"]
