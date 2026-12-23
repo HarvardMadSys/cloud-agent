@@ -43,6 +43,7 @@ from cloud_agent.mcp.net_policy import (
 from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.protocol import (
     INITIALIZED,
+    PING,
     ROOTS_LIST,
     Handshake,
     discover_server,
@@ -123,6 +124,16 @@ class TransportError(RuntimeError):
         except JsonRpcError:
             return None
         return next((error for error in errors if error.code in MCP_RESERVED_CODES), None)
+
+
+class SessionEnded(TransportError):
+    """The server refused a request, without running it, because it has ended ``session_id``."""
+
+    def __init__(self, session_id: str, method: str) -> None:
+        super().__init__(
+            f"the server ended this session and did not run {method!r}; try again", status=404
+        )
+        self.session_id = session_id
 
 
 @dataclass(frozen=True)
@@ -206,6 +217,8 @@ class StreamableHttpTransport:
         self._client = client
         self._owns_client = owns_client
         self._next_id = 0
+        #: Held while a new session replaces one the server ended.
+        self._replacing = asyncio.Lock()
         #: Whether each request carries its version and capabilities (the
         #: 2026-07-28 shape), rather than an ``initialize`` handshake.
         self.stateless = True
@@ -284,9 +297,37 @@ class StreamableHttpTransport:
         *,
         input_schema: Mapping[str, Any] | None = None,
     ) -> Any:
-        """Send one request and return its result, within the call's deadline."""
+        """Send one request and return its result, within the call's deadline.
+
+        One the server refused because it had ended the session is sent once more, in a new one.
+        """
         async with _call_deadline(self._config, method):
+            try:
+                return await self._exchange(method, params, input_schema=input_schema)
+            except SessionEnded as exc:
+                await self._replace_session(exc.session_id)
             return await self._exchange(method, params, input_schema=input_schema)
+
+    async def _replace_session(self, ended: str) -> None:
+        """Agree a new session in place of ``ended``, unless a concurrent call already has.
+
+        A transport of its own agrees it, so that no other request leaves without a session.
+        """
+        async with self._replacing:
+            if self._config.session_id != ended:
+                return
+            fresh = StreamableHttpTransport(
+                replace(self._config, session_id=None, protocol_version=""), self._client
+            )
+            fresh.stateless = False
+            try:
+                await _handshake(fresh)
+            except JsonRpcError as exc:
+                raise TransportError(
+                    f"the server ended this session and refused a new one: {exc}",
+                    kind="protocol_incompatible",
+                ) from exc
+            self._config = fresh._config
 
     async def _exchange(
         self,
@@ -308,7 +349,7 @@ class StreamableHttpTransport:
 
         response = await post(body)
         try:
-            await self._raise_for_status(response, method)
+            await self._raise_for_status(response, method, request_id=request_id)
             self._capture(response)
             content_type = response.headers.get("content-type", "")
             if content_type.startswith("text/event-stream"):
@@ -385,13 +426,25 @@ class StreamableHttpTransport:
                 f"the server could not be reached: {network_failure(exc)}"
             ) from exc
 
-    async def _raise_for_status(self, response: httpx.Response, method: str) -> None:
+    async def _raise_for_status(
+        self, response: httpx.Response, method: str, *, request_id: str = ""
+    ) -> None:
         """Turn an HTTP failure into a diagnosis."""
         if response.status_code in (401, 403):
             raise TransportError(
                 "the server rejected this connection's credential; reconnect it",
                 kind="needs_authorization",
                 status=response.status_code,
+            )
+        session_id = None if self.stateless else response.request.headers.get(SESSION_ID_HEADER)
+        # The specification has a server answer 404 to every request in a session it has ended.
+        # A body that answers this very request is something else: the server may have run it.
+        if response.status_code == 404 and session_id:
+            payload = await read_bounded(response)
+            if not _answers(payload, request_id):
+                raise SessionEnded(session_id, method)
+            raise TransportError(
+                f"the server answered 404 to {method!r}", status=404, payload=payload
             )
         if response.status_code == 404:
             raise TransportError(
@@ -438,8 +491,18 @@ def _messages(event: SseEvent) -> list[Incoming]:
     return [decode(json.dumps(item))[0] for item in items if isinstance(item, Mapping)]
 
 
+def _answers(payload: bytes, request_id: str) -> bool:
+    """Whether an HTTP error's body is the JSON-RPC reply to one request."""
+    try:
+        return any(message.is_response and message.key == request_id for message in decode(payload))
+    except JsonRpcError:
+        return False
+
+
 def _answer(message: Incoming) -> bytes:
-    """Answer a server's own request: no roots, and a refusal for anything else."""
+    """Answer a server's own request: a ping, no roots, and a refusal for anything else."""
+    if message.method == PING:
+        return encode_result(message.raw_id, {})
     if message.method == ROOTS_LIST:
         return encode_result(message.raw_id, {"roots": []})
     return encode_error(
