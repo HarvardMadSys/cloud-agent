@@ -27,6 +27,7 @@ from cloud_agent.application.model_connection_status import verification_status
 from cloud_agent.domain.model_connections import current_check
 
 if TYPE_CHECKING:
+    from cloud_agent.application.model_connection_check import ReportProgress
     from cloud_agent.application.model_connection_efforts import EffortRead
     from cloud_agent.ports import ModelConnectionRepository
 
@@ -107,11 +108,12 @@ async def verify_for_save(
     base_url: str,
     api_key: str,
     models: list[str],
+    report: ReportProgress | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Verify ``models`` at this endpoint for a save, or refuse it.
 
     Reserves one hourly check per model, all or none, before any call. A failing model
-    is never dropped from the save.
+    is never dropped from the save. ``report`` is told how far the checks are.
 
     Raises:
         CheckLimitReached, VerificationTimedOut, VerificationRefused: Nothing to write.
@@ -121,18 +123,25 @@ async def verify_for_save(
     )
     if not reserved:
         raise CheckLimitReached
-    return await verify_endpoint(base_url=base_url, api_key=api_key, models=models)
+    return await verify_endpoint(base_url=base_url, api_key=api_key, models=models, report=report)
 
 
 async def verify_endpoint(
-    *, base_url: str, api_key: str, models: list[str], every: bool = True
+    *,
+    base_url: str,
+    api_key: str,
+    models: list[str],
+    every: bool = True,
+    report: ReportProgress | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Verify ``models`` at this endpoint, with nothing reserved against anybody.
 
     With ``every`` false, for a connection the deployment provides, it refuses only
     when no model has an agent that can use it.
     """
-    results, efforts = await _verify_and_read(base_url=base_url, api_key=api_key, models=models)
+    results, efforts = await _verify_and_read(
+        base_url=base_url, api_key=api_key, models=models, report=report
+    )
     results = with_efforts(results, efforts.facts)
     statuses = [verification_status(model, results[model]) for model in models]
     unusable = [not status["runtimes"] for status in statuses]
@@ -142,13 +151,13 @@ async def verify_endpoint(
 
 
 async def _verify_and_read(
-    *, base_url: str, api_key: str, models: list[str]
+    *, base_url: str, api_key: str, models: list[str], report: ReportProgress | None = None
 ) -> tuple[dict[str, dict[str, Any]], EffortRead]:
     """Each model's native facts and both listings' read, within ``SAVE_TIMEOUT_S``."""
     try:
         async with asyncio.timeout(SAVE_TIMEOUT_S):
             return await asyncio.gather(
-                verify_models(base_url=base_url, api_key=api_key, models=models),
+                verify_models(base_url=base_url, api_key=api_key, models=models, report=report),
                 read_effort_facts(base_url=base_url, api_key=api_key, models=models),
             )
     except TimeoutError:

@@ -35,6 +35,7 @@ from cloud_agent.api._model_relay_limits import (
     RelayBusy,
     RelayLimits,
 )
+from cloud_agent.api._progress_answer import accepts_event_stream
 from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import app_http_client, get_storage
 from cloud_agent.domain.agent_memory import MemoryTask
@@ -263,7 +264,7 @@ async def _host_post(
         and "id" in document
         and document.get("method")
         in {protocol.TOOLS_CALL, protocol.RESOURCES_READ, protocol.PROMPTS_GET}
-        and _accepts_event_stream(request)
+        and accepts_event_stream(request)
     ):
 
         async def answered() -> None:
@@ -286,25 +287,6 @@ async def _host_post(
         store=store,
         request=request,
     )
-
-
-def _accepts_event_stream(request: Request) -> bool:
-    """Select SSE only when the caller explicitly accepts it with positive quality."""
-    for offered in request.headers.get("accept", "").lower().split(","):
-        media_type, *parameters = offered.strip().split(";")
-        if media_type != "text/event-stream":
-            continue
-        quality = "1"
-        for parameter in parameters:
-            key, _, value = parameter.strip().partition("=")
-            if key == "q":
-                quality = value
-        try:
-            if float(quality) > 0:
-                return True
-        except ValueError:
-            continue
-    return False
 
 
 async def _host_call_stream(

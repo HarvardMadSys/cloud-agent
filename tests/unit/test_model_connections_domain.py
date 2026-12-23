@@ -632,6 +632,7 @@ def _save(
     request_s: float,
     places: int = 1000,
     a_minute: int = 1000,
+    report: Any = None,
 ) -> tuple[list[str], float]:
     """Each API's outcome and the seconds a save took, from a provider with these limits."""
     busy = 0
@@ -669,7 +670,7 @@ def _save(
 
     async def save() -> tuple[list[str], float]:
         results = await model_connection_check.verify_models(
-            base_url=_BASE, api_key=_KEY, models=[f"m{i}" for i in range(models)]
+            base_url=_BASE, api_key=_KEY, models=[f"m{i}" for i in range(models)], report=report
         )
         found = [
             api["category"] for facts in results.values() for api in facts["protocols"].values()
@@ -708,6 +709,39 @@ def test_checks_with_no_time_left_to_repeat_keep_their_rate_limit(monkeypatch):
     monkeypatch.setattr(model_connection_check, "_REPEAT_BY_S", 0.0)
     found, _ = _save(monkeypatch, a_minute=60, request_s=5.0)
     assert set(found) == {"supported", "rate_limited"}
+
+
+def _changes(reports: list[dict[str, Any]], model: str) -> list[str]:
+    """The states ``model`` went through, each named once as it began."""
+    states = [
+        entry["state"] for data in reports for entry in data["models"] if entry["model"] == model
+    ]
+    return [state for i, state in enumerate(states) if i == 0 or state != states[i - 1]]
+
+
+def test_a_model_put_back_in_the_queue_is_reported_waiting_again(monkeypatch):
+    reports: list[dict[str, Any]] = []
+    _save(monkeypatch, places=12, request_s=5.0, report=reports.append)
+
+    assert _changes(reports, "m0") == ["waiting", "checking", "checked"]
+    assert _changes(reports, "m7") == ["waiting", "checking", "waiting", "checking", "checked"]
+
+
+@pytest.mark.parametrize("repeat_by_s", [180.0, 65.0, 0.0])
+def test_the_count_of_checked_models_never_goes_back(monkeypatch, repeat_by_s):
+    """A model whose check is repeated is not checked until no repeat is left."""
+    monkeypatch.setattr(model_connection_check, "_REPEAT_BY_S", repeat_by_s)
+    reports: list[dict[str, Any]] = []
+    _save(monkeypatch, a_minute=60, request_s=5.0, report=reports.append)
+
+    checked = [sum(entry["state"] == "checked" for entry in r["models"]) for r in reports]
+    assert checked == sorted(checked)
+    assert (checked[0], checked[-1]) == (0, 16)
+    # With time to repeat, some models are asked again.
+    asked_again = [
+        m for m in (f"m{i}" for i in range(16)) if _changes(reports, m)[2:4] != ["checked"]
+    ]
+    assert asked_again
 
 
 async def test_the_newest_models_are_put_back_and_run_again(monkeypatch):

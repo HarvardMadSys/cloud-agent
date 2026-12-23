@@ -130,15 +130,28 @@ export function rebased(
   };
 }
 
-/** Whether saving calls the provider: a new connection, key or Base URL, or an added model. */
+/** Whether every model is verified: for a new connection, key or Base URL. */
+function verifiesAll(connection: ModelConnection | undefined, fields: ConnectionFields): boolean {
+  if (!connection) return true;
+  const changes = connectionChanges(connection, fields);
+  return changes.base_url !== undefined || changes.api_key !== undefined;
+}
+
+/** The models that saving verifies: all of them, or those added. */
+export function modelsToVerify(
+  connection: ModelConnection | undefined,
+  fields: ConnectionFields,
+): string[] {
+  if (!connection || verifiesAll(connection, fields)) return fields.models;
+  return fields.models.filter((model) => !connection.models.includes(model));
+}
+
+/** Whether saving calls the provider. */
 export function needsVerification(
   connection: ModelConnection | undefined,
   fields: ConnectionFields,
 ): boolean {
-  if (!connection) return true;
-  const changes = connectionChanges(connection, fields);
-  if (changes.base_url !== undefined || changes.api_key !== undefined) return true;
-  return fields.models.some((model) => !connection.models.includes(model));
+  return verifiesAll(connection, fields) || modelsToVerify(connection, fields).length > 0;
 }
 
 export function newConnection(fields: ConnectionFields): ModelConnectionInput {

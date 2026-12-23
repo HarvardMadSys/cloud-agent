@@ -2,6 +2,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { APIError, worded } from '@/lib/utils/errors';
 import type { ModelEffortOfferApi } from './agents/config';
 import { fetchWithAuth } from './client';
+import { fetchWithProgress } from './progressAnswer';
 import { getJson, jsonOrThrowKeeping, jsonRequest, requestJson, requestOk } from './request';
 
 export type ModelProtocol = 'chat_completions' | 'responses' | 'anthropic_messages';
@@ -191,9 +192,41 @@ export async function listModelConnections(): Promise<ModelConnectionList> {
   return getJson(ROOT);
 }
 
+/** `checked` says that the model's check ended, not what it found. */
+export type ModelCheckState = 'waiting' | 'checking' | 'checked';
+
+/** How far a save is with each model it verifies. */
+export type ModelChecks = Readonly<Record<string, ModelCheckState>>;
+
+const CHECK_STATES: readonly unknown[] = ['waiting', 'checking', 'checked'];
+
+function modelChecks(progress: Record<string, unknown>): ModelChecks {
+  const models = Array.isArray(progress.models) ? progress.models : [];
+  return Object.fromEntries(
+    models
+      .filter((item) => typeof item?.model === 'string' && CHECK_STATES.includes(item.state))
+      .map((item) => [item.model, item.state]),
+  );
+}
+
+/** Saves, telling `onChecks`, when given, the state of each model being verified. */
+async function save(
+  to: string,
+  init: RequestInit,
+  onChecks?: (checks: ModelChecks) => void,
+): Promise<ModelConnection> {
+  if (!onChecks) return connectionJson(await fetchWithAuth(to, init));
+  return connectionJson(
+    await fetchWithProgress(to, init, (progress) => onChecks(modelChecks(progress))),
+  );
+}
+
 /** Verifies every model first; a refusal stores nothing. */
-export async function createModelConnection(input: ModelConnectionInput): Promise<ModelConnection> {
-  return connectionJson(await fetchWithAuth(ROOT, jsonRequest('POST', input)));
+export async function createModelConnection(
+  input: ModelConnectionInput,
+  onChecks?: (checks: ModelChecks) => void,
+): Promise<ModelConnection> {
+  return save(ROOT, jsonRequest('POST', input), onChecks);
 }
 
 /**
@@ -203,8 +236,9 @@ export async function createModelConnection(input: ModelConnectionInput): Promis
 export async function updateModelConnection(
   id: string,
   changes: Partial<ModelConnectionInput> & { enabled?: boolean },
+  onChecks?: (checks: ModelChecks) => void,
 ): Promise<ModelConnection> {
-  return connectionJson(await fetchWithAuth(path(id), jsonRequest('PATCH', changes)));
+  return save(path(id), jsonRequest('PATCH', changes), onChecks);
 }
 
 /**

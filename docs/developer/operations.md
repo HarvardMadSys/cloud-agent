@@ -3737,8 +3737,12 @@ accepted risks.
   nothing. An edit that lost a race answers `409 model_connection_changed`.
   Verification has a 240-second deadline
   (`504 model_connection_verification_timeout`), which every proxy in front of
-  the API must allow. Renaming, removing models, enabling and disabling make no
-  provider call.
+  the API must allow. A client that sends `Accept: text/event-stream`, as the web
+  app does, gets an event stream once verification starts: a `progress` event
+  with each model's state (`waiting`, `checking` or `checked`) at every change,
+  then an `answer` event with the status and body of the plain answer. Leaving
+  the stream does not stop the save. Renaming, removing models, enabling and
+  disabling make no provider call.
 - **Network rules.** Verification runs only on the owner's explicit save, with
   at most six provider requests per model and one of the owner's 20 hourly
   checks. A request the provider rate limits (429) is asked again at most twice,

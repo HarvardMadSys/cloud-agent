@@ -13,12 +13,13 @@ from __future__ import annotations
 import hmac
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._progress_answer import answer_with_progress
 from cloud_agent.api._sensitive_routes import SensitiveRoute, encodable_422
 from cloud_agent.api.deps import get_storage, require_store
 from cloud_agent.api.errors import error_detail, typed_error
@@ -68,6 +69,7 @@ from cloud_agent_shared.model_connections import (
 )
 
 if TYPE_CHECKING:
+    from cloud_agent.application.model_connection_check import ReportProgress
     from cloud_agent.application.model_connection_efforts import EffortRead
     from cloud_agent.ports import HostPoolRepository, ModelConnectionRepository
 
@@ -467,9 +469,29 @@ _VERIFY_RESPONSES: dict[int | str, dict[str, Any]] = {
     504: {"description": "Verification outlasted the save's bound; nothing was saved."},
 }
 
+#: For the saves that stream their progress (``answer_with_progress``).
+_SAVE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "description": (
+            "The saved connection. A client that accepts `text/event-stream` is sent, once "
+            "verification starts, a `progress` event at each change, "
+            '`{"models": [{"model", "state"}]}` with the state `waiting`, `checking` or '
+            "`checked`, and then one `answer` event with the `status` and `body` of the answer."
+        ),
+        "content": {"text/event-stream": {"schema": {"type": "string"}}},
+    },
+    **_VERIFY_RESPONSES,
+}
+
 
 async def _verified(
-    store: _Storage, user_id: str, *, base_url: str, api_key: str, models: list[str]
+    store: _Storage,
+    user_id: str,
+    *,
+    base_url: str,
+    api_key: str,
+    models: list[str],
+    report: ReportProgress | None,
 ) -> dict[str, dict[str, Any]]:
     """Every model's facts at this endpoint, or the HTTP refusal that saves nothing."""
     try:
@@ -479,6 +501,7 @@ async def _verified(
             base_url=base_url,
             api_key=api_key,
             models=models,
+            report=report,
         )
     except CheckLimitReached:
         raise typed_error(
@@ -505,21 +528,38 @@ async def _name_taken(store: _Storage, user_id: str, name: str, *, other_than: s
     return any(row["name"].lower() == name.lower() and row["id"] != other_than for row in rows)
 
 
-@router.post("", response_model=ModelConnectionView, status_code=201, responses=_VERIFY_RESPONSES)
+@router.post("", response_model=ModelConnectionView, status_code=201, responses=_SAVE_RESPONSES)
 async def create_connection(
     body: ModelConnectionCreate,
+    request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _Storage | None = Depends(get_storage),
-) -> ModelConnectionView:
+) -> ModelConnectionView | Response:
     """Verify every model, then add the connection; nothing is stored if one fails."""
     _require_enabled()
-    store = require_store(store)
+    live = require_store(store)
+    return await answer_with_progress(
+        request, lambda report: _created(live, user, body, report), status_code=201
+    )
+
+
+async def _created(
+    store: _Storage,
+    user: dict[str, Any],
+    body: ModelConnectionCreate,
+    report: ReportProgress | None,
+) -> ModelConnectionView:
     cipher = _cipher()
     if await _name_taken(store, user["user_id"], body.name):
         raise _taken(body.name)
     await _model_taken(store, user["user_id"], body.models)
     checks = await _verified(
-        store, user["user_id"], base_url=body.base_url, api_key=body.api_key, models=body.models
+        store,
+        user["user_id"],
+        base_url=body.base_url,
+        api_key=body.api_key,
+        models=body.models,
+        report=report,
     )
     try:
         row = await store.model_connections.create_model_connection(
@@ -538,21 +578,33 @@ async def create_connection(
     return _view(row)
 
 
-@router.patch("/{connection_id}", response_model=ModelConnectionView, responses=_VERIFY_RESPONSES)
+@router.patch("/{connection_id}", response_model=ModelConnectionView, responses=_SAVE_RESPONSES)
 async def update_connection(
     connection_id: str,
     body: ModelConnectionUpdate,
+    request: Request,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _Storage | None = Depends(get_storage),
-) -> ModelConnectionView:
+) -> ModelConnectionView | Response:
     """Edit, rotate the key of, enable or disable a connection.
 
     Committed only if every model to verify passes and the connection did not change meanwhile
     (409). A new Base URL needs ``api_key`` in the same request (422
     ``model_connection_key_required``).
     """
-    store = require_store(store)
-    user_id = user["user_id"]
+    live = require_store(store)
+    return await answer_with_progress(
+        request, lambda report: _updated(live, user["user_id"], connection_id, body, report)
+    )
+
+
+async def _updated(
+    store: _Storage,
+    user_id: str,
+    connection_id: str,
+    body: ModelConnectionUpdate,
+    report: ReportProgress | None,
+) -> ModelConnectionView:
     row = await _live(store, user_id, connection_id)
     new_key = (
         body.api_key if body.api_key is not None and not _same_key(row, body.api_key) else None
@@ -577,7 +629,7 @@ async def update_connection(
         # removing models still work.
         _require_enabled()
     updated = (
-        await _commit_verified(store, user_id, row, plan)
+        await _commit_verified(store, user_id, row, plan, report)
         if plan.verify
         else await _commit_unverified(store, user_id, connection_id, plan.changes)
     )
@@ -586,7 +638,11 @@ async def update_connection(
 
 
 async def _commit_verified(
-    store: _Storage, user_id: str, row: dict[str, Any], plan: EditPlan
+    store: _Storage,
+    user_id: str,
+    row: dict[str, Any],
+    plan: EditPlan,
+    report: ReportProgress | None = None,
 ) -> dict[str, Any]:
     """Verify what ``plan`` adds at the endpoint it would use, then commit it guarded by ``row``."""
     name = plan.changes.get("name")
@@ -599,6 +655,7 @@ async def _commit_verified(
         base_url=plan.changes.get("base_url", row["base_url"]),
         api_key=plan.new_key if plan.new_key is not None else _key(row),
         models=plan.verify,
+        report=report,
     )
     checks = fresh if plan.endpoint_changed else {**kept_checks(row, models), **fresh}
     changes = dict(plan.changes)

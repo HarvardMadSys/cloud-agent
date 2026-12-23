@@ -76,8 +76,9 @@ def validation_answer(errors: Sequence[Mapping[str, Any]]) -> JSONResponse:
 
 
 def no_store(response: Response) -> Response:
-    """Mark a response as non-cacheable."""
-    response.headers["Cache-Control"] = "no-store"
+    """Mark a response as non-cacheable, keeping an event stream's ``no-transform``."""
+    kept = "no-transform" in response.headers.get("Cache-Control", "")
+    response.headers["Cache-Control"] = "no-store, no-transform" if kept else "no-store"
     return response
 
 

@@ -46497,6 +46497,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The saved connection. A client that accepts `text/event-stream` is sent, once verification starts, a `progress` event at each change, `{\"models\": [{\"model\", \"state\"}]}` with the state `waiting`, `checking` or `checked`, and then one `answer` event with the `status` and `body` of the answer."
+          },
           "201": {
             "content": {
               "application/json": {
@@ -46738,9 +46748,14 @@
                 "schema": {
                   "$ref": "#/components/schemas/ModelConnectionView"
                 }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
               }
             },
-            "description": "Successful Response"
+            "description": "The saved connection. A client that accepts `text/event-stream` is sent, once verification starts, a `progress` event at each change, `{\"models\": [{\"model\", \"state\"}]}` with the state `waiting`, `checking` or `checked`, and then one `answer` event with the `status` and `body` of the answer."
           },
           "422": {
             "content": {
