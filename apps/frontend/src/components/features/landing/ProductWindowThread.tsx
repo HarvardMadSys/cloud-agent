@@ -13,6 +13,7 @@ import {
 } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { ReasoningMark } from '../agents/conversation/ReasoningMark';
 import type { DemoExample, DemoFrame, DemoStep } from './demoScript';
 import {
   ChangesIcon,
@@ -71,13 +72,17 @@ function StepRow({ step, started, done }: { step: DemoStep; started: boolean; do
   );
 }
 
-/** The line at the end of the chat while the agent works and runs no call. */
-function Thinking() {
+/**
+ * The line at the end of the chat while the agent works and runs no call. `live` stops the mark of
+ * a line that is laid out but does not show.
+ */
+function Thinking({ live = true }: { live?: boolean }) {
   const t = useT();
   return (
     <>
       <span className={styles.stepIcon}>
-        <i className={styles.liveDot} />
+        {/* The app's own mark, at the size of the icons here. */}
+        <ReasoningMark thinking={live} className="scale-[0.875] text-accent" />
       </span>
       {t('landing.demo.thinkingLine')}
     </>
@@ -143,7 +148,7 @@ function PullRequestTurn({ frame, example }: TurnProps) {
           className={`${styles.thinking} ${styles.openedBusy}`}
           data-shown={frame.row === 'busy'}
         >
-          <Thinking />
+          <Thinking live={frame.row === 'busy'} />
         </span>
         <span className={styles.openedDone} data-shown={frame.row === 'opened'}>
           <span className={styles.prLine}>

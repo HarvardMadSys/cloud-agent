@@ -337,6 +337,12 @@ function giveTask(example: DemoExample): Beat[] {
   ];
 }
 
+/**
+ * How long a turn thinks before it acts: the mark's pages turn and its book fills, in the first
+ * half of its loop. Between two calls the line is only up long enough to read.
+ */
+const THINKING_MS = 1600;
+
 function followWork(example: DemoExample): Beat[] {
   const beats: Beat[] = [
     {
@@ -353,8 +359,7 @@ function followWork(example: DemoExample): Beat[] {
     { wait: 440, patch: { worked: 'running', pane: 'terminal' } },
   ];
   example.steps.forEach((step, index) => {
-    // Long enough to read that the agent is thinking between two calls.
-    beats.push({ wait: 420, patch: { stepsStarted: index + 1 } });
+    beats.push({ wait: index ? 420 : THINKING_MS, patch: { stepsStarted: index + 1 } });
     beats.push({ wait: step.ms, patch: { stepsDone: index + 1 } });
   });
   beats.push({ wait: 380, patch: { worked: 'done' } });
@@ -368,7 +373,7 @@ function reviewResult(): Beat[] {
     { wait: 420, patch: { row: 'shown' } },
     { wait: 1150, patch: { row: 'pressed' } },
     { wait: 170, patch: { row: 'busy' } },
-    { wait: 900, patch: { row: 'opened' } },
+    { wait: THINKING_MS, patch: { row: 'opened' } },
     { wait: 1400, patch: { checksPassed: true } },
   ];
 }

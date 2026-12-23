@@ -42,6 +42,10 @@ const suggestion = () => demo().querySelector('[data-demo="suggestion"]');
 const rewrite = () => demo().querySelector('[data-demo="rewrite"]');
 const ask = () => demo().querySelector('[data-demo="ask"]');
 const pullRequest = () => demo().querySelector<HTMLElement>('[data-demo="pr"]');
+/** The app's own mark of reasoning, where its pages turn. */
+const thinking = () => [
+  ...demo().querySelectorAll<HTMLElement>('[data-reasoning-mark="thinking"]'),
+];
 const CHOSEN_STARTS = 700;
 
 function beatTimeIn(stage: DemoStage, matches: (patch: Partial<DemoFrame>) => boolean): number {
@@ -325,7 +329,12 @@ describe('the signed-out home page', () => {
     expect(within(demo()).getByText('Stop')).toBeInTheDocument();
     expect(within(demo()).getByText('Queue')).toBeInTheDocument();
 
-    await advance(stageDuration(first, 1));
+    // Between two calls it thinks.
+    await advance(400);
+    expect(thinking()).toHaveLength(1);
+
+    await advance(stageDuration(first, 1) - 400);
+    expect(thinking()).toHaveLength(0);
     expect(within(demo()).queryByText('Stop')).not.toBeInTheDocument();
     expect(within(demo()).queryByText('Queue')).not.toBeInTheDocument();
     expect(step('memory · memory_save')).toHaveAttribute('data-done', 'true');
@@ -349,8 +358,15 @@ describe('the signed-out home page', () => {
     expect(composer()).toHaveTextContent('Open a draft pull request.');
     expect(ask()).toHaveAttribute('data-in', 'false');
 
-    await advance(reviewed - asking - 100);
+    const opening = beatTimeIn(2, (patch) => patch.row === 'busy');
+    await advance(opening - asking);
+    expect(row()).toHaveAttribute('data-state', 'busy');
+    expect(thinking()).toHaveLength(1);
+    expect(pullRequest()).toContainElement(thinking()[0]);
+
+    await advance(reviewed - opening - 100);
     expect(row()).toHaveAttribute('data-state', 'opened');
+    expect(thinking()).toHaveLength(0);
     expect(ask()).toHaveAttribute('data-in', 'true');
     expect(ask()).toHaveTextContent('Open a draft pull request.');
     // The changes are the last turn's to show.
