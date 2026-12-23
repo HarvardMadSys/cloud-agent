@@ -29,6 +29,7 @@ export function useRuntimeUpgrades({
   const [waitingOn, setWaitingOn] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The read in flight. */
   const request = useRef<AbortController | null>(null);
   const mounted = useMountedRef();
   const states = useRef(new Map<string, string>());
@@ -68,6 +69,8 @@ export function useRuntimeUpgrades({
       if (!controller.signal.aborted) adopt(next);
     } catch (cause) {
       if (!controller.signal.aborted) fail(cause);
+    } finally {
+      if (request.current === controller) request.current = null;
     }
   }, [adopt, fail]);
 
@@ -82,7 +85,8 @@ export function useRuntimeUpgrades({
     if (!enabled) return undefined;
     const timer = setInterval(
       () => {
-        if (!document.hidden) void load();
+        // A tick that replaced a slower read would keep any answer from showing.
+        if (!document.hidden && request.current === null) void load();
       },
       downloading ? DOWNLOADING_POLL_MS : IDLE_POLL_MS,
     );

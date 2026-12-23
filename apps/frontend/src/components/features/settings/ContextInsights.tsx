@@ -5,7 +5,7 @@
 // first page and cover every matching conversation.
 
 import Link from 'next/link';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import {
@@ -18,6 +18,7 @@ import {
   type UsageRangePreset,
 } from '@/lib/api/ownerUsage';
 import type { TranslationKey } from '@/lib/i18n/translate';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 import { contextHref, contextBar } from '../agents/context/contextPresent';
 import { ContextActivityHeatmap, HeatmapFrame } from './ContextActivityHeatmap';
 import { Bar, ContextCompositionChart } from './ContextCompositionChart';
@@ -44,6 +45,7 @@ import '@/lib/i18n/dictionaries/contextDashboard';
 /** How soon to ask again while runs are still being read. */
 export const PROFILING_RETRY_MS = 2_500;
 const PAGE = 25;
+const MAX_PAGE = 50;
 
 const SORT_LABEL: Record<ContextSort, TranslationKey> = {
   recent: 'contextInsights.sort.recent',
@@ -51,6 +53,30 @@ const SORT_LABEL: Record<ContextSort, TranslationKey> = {
   compactions: 'contextInsights.sort.compactions',
   requests: 'contextInsights.sort.requests',
 };
+
+interface InsightsQuery {
+  range: UsageRangePreset;
+  sort: ContextSort;
+  filters: ContextInsightsFilters;
+}
+
+/** The first page, and with it as many rows as `shown`, so a repeated read keeps what is shown. */
+async function readShown(query: InsightsQuery, shown: number, signal: AbortSignal) {
+  const first = await getContextInsights({
+    ...query,
+    limit: Math.min(MAX_PAGE, Math.max(PAGE, shown)),
+    signal,
+  });
+  let rows = first.conversations;
+  let cursor = first.next_cursor;
+  while (cursor && shown > MAX_PAGE && rows.length < shown && !signal.aborted) {
+    const limit = Math.min(MAX_PAGE, shown - rows.length);
+    const next = await getContextInsights({ ...query, cursor, limit, signal });
+    rows = [...rows, ...next.conversations];
+    cursor = next.next_cursor;
+  }
+  return { first, rows, cursor };
+}
 
 /** The first page for a range, sort and filters, later pages on request, and a retry. */
 function useInsights(range: UsageRangePreset, sort: ContextSort, filters: ContextInsightsFilters) {
@@ -62,19 +88,29 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const latest = useRef(0);
+  const shown = useRef(0);
+
+  const show = useCallback((read: Awaited<ReturnType<typeof readShown>>) => {
+    shown.current = read.rows.length;
+    setPage(read.first);
+    setRows(read.rows);
+    setCursor(read.cursor);
+    setError(null);
+  }, []);
+
+  // Another ranking starts from its first page.
+  useEffect(() => {
+    shown.current = 0;
+  }, [range, sort, filters]);
 
   useEffect(() => {
     const controller = new AbortController();
     const request = ++latest.current;
     setLoading(true);
-    getContextInsights({ range, sort, filters, limit: PAGE, signal: controller.signal })
+    readShown({ range, sort, filters }, shown.current, controller.signal)
       .then(
-        (first) => {
-          if (request !== latest.current) return;
-          setPage(first);
-          setRows(first.conversations);
-          setCursor(first.next_cursor);
-          setError(null);
+        (read) => {
+          if (request === latest.current) show(read);
         },
         (cause: unknown) => {
           if (!controller.signal.aborted && request === latest.current) setError(errorKey(cause));
@@ -84,17 +120,24 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
         if (request === latest.current) setLoading(false);
       });
     return () => controller.abort();
-  }, [range, sort, filters, attempt]);
+  }, [range, sort, filters, attempt, show]);
 
-  // Ask again while the ranking is incomplete; a later read profiles more runs.
+  // Ask again while the ranking is incomplete; a later read profiles more runs. A read the owner
+  // asked for goes first: the poll stops for it, and starts again once it has answered.
   const incomplete = page !== null && !page.profiling.complete && !error;
+  const polling = incomplete && !loading && !loadingMore;
   useEffect(() => {
-    if (!incomplete) return undefined;
-    const timer = window.setTimeout(() => {
-      if (document.visibilityState === 'visible') setAttempt((value) => value + 1);
+    if (!polling) return undefined;
+    return pollWhileVisible(async (signal) => {
+      try {
+        const read = await readShown({ range, sort, filters }, shown.current, signal);
+        if (!signal.aborted) show(read);
+      } catch (cause) {
+        if (!signal.aborted) setError(errorKey(cause));
+      }
+      return PROFILING_RETRY_MS;
     }, PROFILING_RETRY_MS);
-    return () => window.clearTimeout(timer);
-  }, [incomplete, page]);
+  }, [polling, range, sort, filters, show]);
 
   /** Reads the next page; once the last is read, returns its first row. */
   const showMore = async (): Promise<string | undefined> => {
@@ -104,6 +147,7 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
     try {
       const next = await getContextInsights({ range, sort, filters, cursor, limit: PAGE });
       if (request !== latest.current) return undefined;
+      shown.current += next.conversations.length;
       setRows((current) => [...current, ...next.conversations]);
       setCursor(next.next_cursor);
       return next.next_cursor ? undefined : next.conversations[0]?.thread_id;

@@ -61,6 +61,7 @@ import {
   summarizeProfilingRun,
 } from '@/lib/api/adminMeasurements';
 import { group, host, page, row, run } from './measurementTestFixtures';
+import { deferred } from '@/test/deferred';
 import AdminMeasurementsPage from './page';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { runnerPool } from '@/test/runnerPool';
@@ -958,6 +959,30 @@ describe('measurement collection control', () => {
         await vi.advanceTimersByTimeAsync(5000);
       });
       expect(vi.mocked(getProfilingControl).mock.calls.length).toBeGreaterThan(liveReads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits for a control read slower than its poll, and shows its answer', async () => {
+    vi.useFakeTimers();
+    try {
+      live = control({ status: 'on', run_active: true, run: controlRun() });
+      render(<AdminMeasurementsPage />);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(50);
+      });
+      const before = vi.mocked(getProfilingControl).mock.calls.length;
+      const slow = deferred<ProfilingControlSnapshot>();
+      vi.mocked(getProfilingControl).mockReturnValueOnce(slow.promise);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+      });
+      expect(getProfilingControl).toHaveBeenCalledTimes(before + 1);
+      expect(within(card()).getByRole('button', { name: 'Turn off' })).toBeEnabled();
+      live = control();
+      await act(async () => slow.resolve(live));
+      expect(within(card()).getByRole('button', { name: 'Turn on' })).toBeEnabled();
     } finally {
       vi.useRealTimers();
     }

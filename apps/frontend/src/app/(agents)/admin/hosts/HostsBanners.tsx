@@ -7,6 +7,21 @@
 import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { Notice, WARNING_TEXT } from '../console';
+import { useLiveClock } from '../liveClock';
+import { liveAgeSeconds } from './capacity';
+import { formatAge } from './format';
+
+interface QuietServer {
+  host: string;
+  /** How long it had been silent when the page read it, at `readAtMs` on the monotonic clock. */
+  secondsSinceSeen: number;
+  readAtMs: number;
+}
+
+/** Counts up by itself, so that the page around it is not drawn again every second. */
+function QuietAge({ secondsSinceSeen, readAtMs }: QuietServer) {
+  return useLiveClock((nowMs) => formatAge(liveAgeSeconds(secondsSinceSeen, nowMs - readAtMs)));
+}
 
 export default function HostsBanners({
   error,
@@ -17,8 +32,8 @@ export default function HostsBanners({
   error: string | null;
   onRetry: () => void;
   notice: string | null;
-  /** The pinned server, when it has stopped reporting, and how long ago it last did. */
-  quiet: { host: string; age: string } | undefined;
+  /** The pinned server, when it has stopped reporting. */
+  quiet: QuietServer | undefined;
 }) {
   return (
     <>
@@ -26,8 +41,8 @@ export default function HostsBanners({
       {notice && <Notice>{notice}</Notice>}
       {quiet && (
         <p className={WARNING_TEXT}>
-          {quiet.host} last reported {quiet.age}. New chats may be unavailable. Existing retained
-          chats stay on their owning server.
+          {quiet.host} last reported <QuietAge {...quiet} />. New chats may be unavailable. Existing
+          retained chats stay on their owning server.
         </p>
       )}
     </>

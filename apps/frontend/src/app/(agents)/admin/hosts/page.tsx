@@ -68,15 +68,11 @@ import { HostTableHead, StaleReadNote, TableSkeleton } from './HostTableHead';
 import PlacementControl from './PlacementControl';
 import UnavailableServers from './UnavailableServers';
 import hostStyles from './host-controls.module.css';
-import {
-  type HostGroupCapacity,
-  groupCapacityFacts,
-  liveAgeSeconds,
-  monotonicNow,
-} from './capacity';
-import { countOf, curveSource, curveSourceHosts, formatAge, serverInventory } from './format';
+import { type HostGroupCapacity, groupCapacityFacts, lastExpiryMs, monotonicNow } from './capacity';
+import { countOf, curveSource, curveSourceHosts, serverInventory } from './format';
 import { serverLoad } from './serverLoad';
 import { AdminNavigation } from '../AdminNavigation';
+import { useLiveClock } from '../liveClock';
 import { accessDenied, ADMIN_CONFIRM, AdminRequired } from '../shared';
 import { ADMIN_PAGE } from '../adminPage';
 
@@ -87,10 +83,6 @@ const QUIET_HOST_SECONDS = 300;
 // Well under the staleness threshold, so a host that stops heartbeating is
 // reported as stale within a poll or two of actually becoming so.
 const REFRESH_MS = 30_000;
-
-// Re-evaluate staleness once a second so a reading crosses the freshness
-// threshold promptly even when refreshes are failing.
-const AGE_TICK_MS = 1_000;
 
 const DEFAULT_EXECUTION_PROFILE = 'untrusted-kata-v1';
 
@@ -158,7 +150,6 @@ function HostsView() {
   const [denied, setDenied] = useState(false);
   /** A failed background poll: the last good numbers stay, flagged. */
   const [refreshFailed, setRefreshFailed] = useState(false);
-  const [nowMs, setNowMs] = useState(monotonicNow);
 
   const [expanded, setExpanded] = useState<string | null>(null);
   /** Which enrollment's curve the open panel shows; null means the default. */
@@ -170,6 +161,8 @@ function HostsView() {
   const [historyError, setHistoryError] = useState<string | null>(null);
 
   const mounted = useRef(true);
+  /** Whether there is a pool on screen for a failed poll to leave there. */
+  const hasPool = useRef(false);
   const poolRequest = useRef<AbortController | null>(null);
   /** The newest poll, so a slow one cannot land on a newer answer. */
   const pollSeq = useRef(0);
@@ -177,14 +170,6 @@ function HostsView() {
   const appliedSeq = useRef(0);
   const historyRequest = useRef<AbortController | null>(null);
   const historyTargetRef = useRef<HistoryTarget | null>(null);
-
-  // The local half of every age on the page. `performance.now()` cannot be
-  // moved by a clock adjustment, which is the property that matters: an
-  // operator watching a sick machine must not see its age go backwards.
-  useEffect(() => {
-    const timer = setInterval(() => setNowMs(monotonicNow()), AGE_TICK_MS);
-    return () => clearInterval(timer);
-  }, []);
 
   useEffect(() => {
     mounted.current = true;
@@ -198,6 +183,10 @@ function HostsView() {
   const applyPool = useCallback((next: AgentRunnerHostPool) => {
     const hosts = next.hosts;
     const nextEpochs = new Map(hosts.map((host) => [host.host, host.capacity_epoch] as const));
+    hasPool.current = true;
+    setLoading(false);
+    setError(null);
+    setRefreshFailed(false);
     setPool({
       hosts,
       executionProfile: next.execution_profile,
@@ -220,6 +209,7 @@ function HostsView() {
     historyRequest.current?.abort();
     pollSeq.current += 1;
     historyTargetRef.current = null;
+    hasPool.current = false;
     setDenied(true);
     setPool(null);
     setHistory(null);
@@ -235,8 +225,10 @@ function HostsView() {
 
   const load = useCallback(
     async (background = false) => {
-      if (!background) setLoading(true);
-      setError(null);
+      if (!background) {
+        setLoading(true);
+        setError(null);
+      }
       poolRequest.current?.abort();
       const controller = new AbortController();
       poolRequest.current = controller;
@@ -250,7 +242,6 @@ function HostsView() {
         if (seq !== pollSeq.current || applied !== appliedSeq.current) return;
         applyPool(next);
         appliedSeq.current += 1;
-        setRefreshFailed(false);
       } catch (e) {
         if (!mounted.current || controller.signal.aborted) return;
         if (accessDenied(e)) {
@@ -261,10 +252,12 @@ function HostsView() {
         // than replacing it with an error: the numbers going stale is a
         // smaller lie than the page claiming there is nothing there. The
         // indication matters, though — unlabelled stale numbers are the lie.
-        if (background) setRefreshFailed(true);
+        // With no pool yet there is nothing to leave there, only the error.
+        if (background && hasPool.current) setRefreshFailed(true);
         else setError(getErrorMessage(e));
       } finally {
-        if (mounted.current && seq === pollSeq.current && !background) setLoading(false);
+        // A background poll may have replaced the load that set it.
+        if (mounted.current && seq === pollSeq.current) setLoading(false);
       }
     },
     [applyPool, clearAll],
@@ -338,8 +331,7 @@ function HostsView() {
   const executionProfile = pool?.executionProfile ?? DEFAULT_EXECUTION_PROFILE;
   const hostSettings = pool?.hostSettings ?? {};
   const settingDefinitions = pool?.hostSettingDefinitions ?? [];
-  // Memoised so the inventory below is not rebuilt on every age tick: the
-  // pool object only changes when a response lands.
+  // Memoised so the inventory below is rebuilt only when a response lands.
   const hosts = useMemo(() => pool?.hosts ?? [], [pool]);
   const servers = useMemo(
     () => serverInventory(hosts, executionProfile),
@@ -366,7 +358,12 @@ function HostsView() {
         (executionProfile === 'trusted-v1' || host.sandbox_runtime === 'io.containerd.kata.v2'),
     ),
   );
-  const elapsedMs = pool === null ? 0 : Math.max(0, nowMs - pool.appliedAtMs);
+  // The local half of staleness. `performance.now()` cannot be moved by a clock
+  // adjustment, which is the property that matters: an operator watching a sick
+  // machine must not see its age go backwards. It ticks every second, but the
+  // page is drawn again only when a reading expires.
+  const readAtMs = pool?.appliedAtMs ?? 0;
+  const elapsedMs = useLiveClock((nowMs) => lastExpiryMs(hosts, nowMs - readAtMs));
 
   const openServer = expanded === null ? null : (servers.find((s) => s.name === expanded) ?? null);
   const openFacts = openServer === null ? null : groupCapacityFacts(openServer.members, elapsedMs);
@@ -443,7 +440,6 @@ function HostsView() {
         pollSeq.current += 1;
         appliedSeq.current += 1;
         applyPool(next);
-        setRefreshFailed(false);
         setNotice(typeof ok === 'function' ? ok(next) : ok);
       } catch (e) {
         if (!mounted.current) return;
@@ -740,7 +736,8 @@ function HostsView() {
                 quiet={
                   staleActive && {
                     host: staleActive.host,
-                    age: formatAge(liveAgeSeconds(staleActive.seconds_since_seen, elapsedMs)),
+                    secondsSinceSeen: staleActive.seconds_since_seen,
+                    readAtMs,
                   }
                 }
               />

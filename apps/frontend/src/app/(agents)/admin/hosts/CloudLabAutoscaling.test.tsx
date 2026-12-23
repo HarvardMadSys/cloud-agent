@@ -912,6 +912,30 @@ describe('CloudLab auto-scaling panel', () => {
     expect(project).toBeEnabled();
   });
 
+  it('waits for a poll slower than its tick, and cancels it when it is closed', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const slow = deferred<CloudLabAutoscalingSnapshot>();
+    vi.mocked(api.getCloudLabAutoscaling)
+      .mockResolvedValueOnce(autoscaling())
+      .mockReturnValueOnce(slow.promise)
+      .mockReturnValueOnce(deferred<CloudLabAutoscalingSnapshot>().promise);
+    const { unmount } = render(
+      <CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />,
+    );
+    await screen.findByText('Revision 3');
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(api.getCloudLabAutoscaling).toHaveBeenCalledTimes(2);
+    const { policy, ...rest } = autoscaling();
+    await act(async () => slow.resolve({ ...rest, policy: { ...policy, revision: 9 } }));
+    expect(screen.getByText('Revision 9')).toBeInTheDocument();
+
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    const signal = vi.mocked(api.getCloudLabAutoscaling).mock.calls[2][0];
+    expect(signal?.aborted).toBe(false);
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
   it('ignores a poll started before a successful save', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const initial = autoscaling();
