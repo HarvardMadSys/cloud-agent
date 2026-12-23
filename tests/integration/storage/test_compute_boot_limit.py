@@ -205,7 +205,7 @@ async def test_a_release_cut_short_after_its_answer_keeps_its_reason_and_is_coun
     r = await _stuck(host_pool_store, hosts, monkeypatch)
     await _look(r, host_pool_db)
     await _pool(r, host_pool_db)
-    save = r.worker.reconciler._save_observation
+    save = r.worker.reconciler.save_observation
 
     async def stopped(operation, allocation, observation):
         if observation.state == "terminated":
@@ -213,7 +213,7 @@ async def test_a_release_cut_short_after_its_answer_keeps_its_reason_and_is_coun
         return await save(operation, allocation, observation)
 
     with monkeypatch.context() as patched:
-        patched.setattr(r.worker.reconciler, "_save_observation", stopped)
+        patched.setattr(r.worker.reconciler, "save_observation", stopped)
         cut_short = await _look(r, host_pool_db, waited=BOOT_LIMIT)
     assert (cut_short["state"], cut_short["step"]) == ("waiting", "releasing_failed")
 

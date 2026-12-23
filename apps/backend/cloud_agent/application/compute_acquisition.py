@@ -201,7 +201,7 @@ class ComputeAcquisition:
         if observed_node is None:
             return
         profile = DeploymentProfile.model_validate(allocation["deployment_profile"])
-        intent = self.reconciler._bootstrap_intent(operation, allocation, node)
+        intent = self.reconciler.bootstrap_intent(operation, allocation, node)
         if operation.get("parameters", {}).get("rotation_operation_id"):
             # A replacement node: staged and filled with a copy, never started here.
             await self.reconciler.rotation.stage_candidate(
@@ -216,7 +216,7 @@ class ComputeAcquisition:
             readiness = await self.bootstrap.readiness(observed_node, profile, intent)
             blocked_reasons = None if readiness.ready else readiness.blocked_reasons
         if blocked_reasons is not None:
-            await self.reconciler._bootstrap_blocked(
+            await self.reconciler.bootstrap_blocked(
                 operation,
                 blocked_reasons,
                 diagnostics=self._diagnostics(allocation, observation, "experiment_ready"),
@@ -245,7 +245,7 @@ class ComputeAcquisition:
         """
         observation: ResourceObservation | None
         if allocation.get("external_id"):
-            ref = self.reconciler._ref(allocation)
+            ref = self.reconciler.resource_ref(allocation)
             acknowledged = acknowledged_release(operation, ref)
             if acknowledged is not None:
                 # An earlier run deleted this failed resource and stopped before it recorded
@@ -292,7 +292,9 @@ class ComputeAcquisition:
         self, operation: dict[str, Any], allocation: dict[str, Any], provider: ComputeProvider
     ) -> ProviderReceipt:
         """Find an earlier run's create; send it again only if it is known never to have happened."""
-        resolution = await provider.recover_acquire(self.reconciler._intent(operation, allocation))
+        resolution = await provider.recover_acquire(
+            self.reconciler.operation_intent(operation, allocation)
+        )
         if resolution.outcome == "not_created":
             return await self._create(operation, allocation, provider)
         if resolution.receipt is not None:
@@ -468,7 +470,7 @@ class ComputeAcquisition:
         allocation = await self.steps.allocation(allocation["id"])
         # Read again immediately before the Host binding, and store that snapshot so the
         # repository can guard the commit against it under its compute-entry lock.
-        latest = await provider.inspect(self.reconciler._ref(allocation))
+        latest = await provider.inspect(self.reconciler.resource_ref(allocation))
         if not _provider_observation_is_fresh(latest):
             await self._wait_for_resource(
                 operation, "Waiting for a fresh provider observation before bootstrapping the host."
@@ -505,7 +507,7 @@ class ComputeAcquisition:
         observation: ResourceObservation,
     ) -> None:
         """Save an observation; refuse a resource that ended, or failed and is now released."""
-        await self.reconciler._save_observation(operation, allocation, observation)
+        await self.reconciler.save_observation(operation, allocation, observation)
         if observation.state == "terminated":
             if operation.get("step") == "releasing_failed":
                 await self.steps.checkpoint(
@@ -741,7 +743,9 @@ class ComputeAcquisition:
         provider = self.commands.registry.get(allocation["provider_id"]).provider
         await self.steps.checkpoint(operation, "releasing_unplaced", {"external_pending": True})
         try:
-            receipt = await provider.release(ref, self.reconciler._intent(operation, allocation))
+            receipt = await provider.release(
+                ref, self.reconciler.operation_intent(operation, allocation)
+            )
         except ProviderError as exc:
             if exc.code != "request_rejected":
                 raise
@@ -802,14 +806,16 @@ class ComputeAcquisition:
             return
         # The caller's copy predates the identity this acquisition just saved.
         allocation = await self.steps.allocation(allocation["id"])
-        ref = self.reconciler._ref(allocation)
+        ref = self.reconciler.resource_ref(allocation)
         observation = acknowledged_release(operation, ref)
         if observation is None:
             await self.steps.checkpoint(operation, "releasing_failed", {"external_pending": True})
-            receipt = await provider.release(ref, self.reconciler._intent(operation, allocation))
+            receipt = await provider.release(
+                ref, self.reconciler.operation_intent(operation, allocation)
+            )
             await self.reconciler.release.keep_receipt(operation, ref, receipt)
             observation = receipt.observation or await provider.inspect(ref)
-        await self.reconciler._save_observation(operation, allocation, observation)
+        await self.reconciler.save_observation(operation, allocation, observation)
         if observation.state != "terminated":
             raise ProviderError(
                 "release_pending",
@@ -870,7 +876,7 @@ class ComputeAcquisition:
         """Submit the acquisition once; a definite refusal resets the step for a retry."""
         provider = self.commands.registry.get(allocation["provider_id"]).provider
         try:
-            request = self.reconciler._request(allocation)
+            request = self.reconciler.acquire_request(allocation)
             unplaced = unplaced_types(operation, _now())
             if unplaced:
                 skip = tuple(dict.fromkeys(entry["node_type"] for entry in unplaced))
@@ -904,7 +910,9 @@ class ComputeAcquisition:
             # create is never sent again automatically.
             await self.steps.checkpoint(operation, "acquiring", {"unresolved_names_vary": True})
         try:
-            return await provider.acquire(request, self.reconciler._intent(operation, allocation))
+            return await provider.acquire(
+                request, self.reconciler.operation_intent(operation, allocation)
+            )
         except (ProviderError, ComputeSecretError) as exc:
             if isinstance(exc, ProviderError) and exc.diagnostics:
                 # The rejection resets the step below: keep where this attempt failed.
