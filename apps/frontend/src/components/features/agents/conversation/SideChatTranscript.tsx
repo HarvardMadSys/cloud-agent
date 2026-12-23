@@ -6,6 +6,7 @@ import { HistoryTurn } from './ChatMessages';
 import type { ConversationTurnDescription } from './conversationTurnNavigation';
 import { LiveAgentStatus } from './LiveAgentStatus';
 import { ThreadHistoryButton } from './ThreadHistoryButton';
+import type { TranscriptPresentation } from './transcriptPresentation';
 import type { ThreadHistoryControl } from './useThreadHistory';
 
 export function SideChatTranscript({
@@ -14,12 +15,14 @@ export function SideChatTranscript({
   turns,
   liveTurn,
   current,
+  presentation,
 }: {
   history?: ThreadHistoryControl;
   active: boolean;
   turns: readonly ConversationTurnDescription[];
   liveTurn: ConversationTurnDescription | undefined;
   current: AgentJob | null;
+  presentation?: TranscriptPresentation;
 }) {
   return (
     <div className="flex-1 px-5 pt-3">
@@ -30,6 +33,7 @@ export function SideChatTranscript({
             key={turn.key}
             turn={turn}
             busy={false}
+            presentation={presentation}
             live={turn === liveTurn}
             running={turn === liveTurn && current ? { job: current } : undefined}
             startedAt={turn.jobId === current?.id ? current.startedAt : turn.startedAt}
