@@ -295,6 +295,22 @@ describe('CommandExecutions', () => {
     await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(3));
   });
 
+  it('says that the next page could not be read, and reads it again on Retry', async () => {
+    mocked.mockResolvedValueOnce(page({ page: { total: 3, next_cursor: 'next' } }));
+    mocked.mockRejectedValueOnce(new Error('offline'));
+    mocked.mockResolvedValue(page({ executions: [execution({ id: '1:c4' })] }));
+    renderSection();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    const failed = 'The rest of the list could not be read.';
+    expect(await screen.findByText(failed)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    const list = screen.getByRole('list', { name: 'Command executions' });
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(4));
+    expect(mocked.mock.calls[2][1]).toMatchObject({ cursor: 'next' });
+    expect(screen.queryByText(failed)).not.toBeInTheDocument();
+  });
+
   it('says how much of the conversation this read covered', async () => {
     mocked.mockResolvedValue(
       page({
@@ -446,6 +462,39 @@ it('refreshes a running turn with a request whose signal stays live, and renders
         within(within(list).getAllByRole('listitem')[0]).getByText(/Completed/),
       ).toBeInTheDocument(),
     );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('reads again the pages Show more added, and keeps them until all are read', async () => {
+  const rows = (id: number, next: string | null) =>
+    page({
+      executions: [execution({ id: `1:c${id}`, command: `run ${id}` })],
+      page: { total: 2, next_cursor: next },
+    });
+  mocked.mockResolvedValueOnce(rows(1, 'old'));
+  mocked.mockResolvedValueOnce(rows(2, null));
+  let resolveLast: ((value: ThreadCommandsApi) => void) | undefined;
+  mocked.mockResolvedValueOnce(rows(3, 'new'));
+  mocked.mockImplementationOnce(() => new Promise((resolve) => (resolveLast = resolve)));
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    renderSection({ active: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    const list = screen.getByRole('list', { name: 'Command executions' });
+    const commands = () =>
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => /run \d/.exec(item.textContent ?? '')?.[0]);
+    await waitFor(() => expect(commands()).toEqual(['run 1', 'run 2']));
+
+    await vi.advanceTimersByTimeAsync(5_100);
+    await waitFor(() => expect(mocked).toHaveBeenCalledTimes(4));
+    expect(mocked.mock.calls[3][1]).toMatchObject({ cursor: 'new' });
+    expect(commands()).toEqual(['run 1', 'run 2']);
+    resolveLast!(rows(1, null));
+    await waitFor(() => expect(commands()).toEqual(['run 3', 'run 1']));
   } finally {
     vi.useRealTimers();
   }
