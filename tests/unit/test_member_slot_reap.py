@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from functools import partial
 from types import SimpleNamespace
@@ -17,6 +18,7 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_members import MEMBER_REAPER_TARGET
 from cloud_agent_host.container.sandbox import ContainerBackend
+from cloud_agent_host.member_setup.member_preparation import REQUEST_ENV
 from cloud_agent_host.subscription_sign_in import member_login_dir
 
 _SPEC = ChatSandboxSpec(
@@ -52,7 +54,7 @@ def test_member_replacement_reaps_pidfile_group_and_every_same_uid_leftover(monk
     assert "stat -c %u:%g:%a" in calls[0][0][2]
     assert calls[1][0][:3] == ["python3", "-I", "-c"]
     assert calls[1][1]["user_uid"] == MEMBER_UID_BASE
-    reap, stale = json.loads(calls[1][1]["input_bytes"])
+    reap, stale = json.loads(calls[1][1]["env"][REQUEST_ENV])
     assert reap["argv"] == ["python3", "-I", MEMBER_REAPER_TARGET, "reap", str(MEMBER_UID_BASE)]
     assert reap["input"] == "" and reap["reaps"], "only the runner itself joins the baseline"
     assert "resident-*.pid" in stale["argv"][2]
@@ -89,13 +91,14 @@ def _reap_here(tmp_path, *, thread_id):
     reaper = tmp_path / "reaper.py"
     reaper.write_text("")
 
-    def exec_capture(spec, argv, *, input_bytes=None, **kwargs):
+    def exec_capture(spec, argv, *, env, **kwargs):
         # The member tmpfs, here a directory. The reap itself is the reaper's
         # own tests' to exercise.
         local = [part.replace(MEMBER_TMPFS_ROOT, str(root)) for part in argv]
-        stdin = (input_bytes or b"").replace(MEMBER_TMPFS_ROOT.encode(), str(root).encode())
-        stdin = stdin.replace(MEMBER_REAPER_TARGET.encode(), str(reaper).encode())
-        return subprocess.run(local, input=stdin, capture_output=True, check=False)
+        steps = env[REQUEST_ENV].replace(MEMBER_TMPFS_ROOT, str(root))
+        steps = steps.replace(MEMBER_REAPER_TARGET, str(reaper))
+        environment = {**os.environ, REQUEST_ENV: steps}
+        return subprocess.run(local, env=environment, capture_output=True, check=False)
 
     manager = SimpleNamespace(
         exec_capture=exec_capture,

@@ -5,9 +5,13 @@ Each exec costs about 100 ms on runc and 100-300 ms through kata-agent, so
 :data:`RUNNER`. Each command keeps its own argv, input, timeout and error, and a
 failure stops the queue unless its step is soft.
 
+The queue reaches the runner in :data:`REQUEST_ENV`, never on stdin: Kata's exec
+transport can close an exec's output when its stdin closes, which loses the reports
+after the first command's.
+
 The owner's inference credentials never join a queue: a process an earlier launch
 left running as this UID lives until the reap kills it, and could read the runner's
-input through ``/proc`` meanwhile.
+environment through ``/proc`` meanwhile.
 """
 
 from __future__ import annotations
@@ -15,11 +19,12 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import logging
 import sys
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.guest_json import load_guest_json
 
 if TYPE_CHECKING:
@@ -29,8 +34,16 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
     from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 
-#: Reads its steps as JSON on stdin and writes each one's exit status (``null``
-#: for a timeout) and stderr as a line of JSON when it ends.
+logger = logging.getLogger(__name__)
+
+#: Carries the queue to :data:`RUNNER`, which keeps it from the steps themselves.
+REQUEST_ENV = "CLOUD_AGENT_MEMBER_STEPS"
+#: Linux refuses an exec whose environment holds one string over 128 KiB, its name
+#: included. A longer queue runs one step at a time.
+REQUEST_LIMIT_BYTES = 120 * 1024
+
+#: Reads its steps as JSON from :data:`REQUEST_ENV` and writes each one's exit status
+#: (``null`` for a timeout) and stderr as a line of JSON when it ends.
 RUNNER = r"""
 import base64
 import json
@@ -44,12 +57,13 @@ with open("/proc/self/environ", "rb") as handle:
     environment = dict(
         entry.split(b"=", 1) for entry in handle.read().split(b"\0") if b"=" in entry
     )
+steps = json.loads(environment.pop(b"CLOUD_AGENT_MEMBER_STEPS"))
 # As the reaper names a process, so that a reap run from here spares this one.
 with open("/proc/self/stat", encoding="ascii") as handle:
     started = handle.read().rsplit(") ", 1)[1].split()[19]
 runner = f"{os.getpid()} {started}\n".encode("ascii")
 
-for step in json.loads(sys.stdin.buffer.read()):
+for step in steps:
     data = None if step["input"] is None else base64.b64decode(step["input"])
     if step["reaps"]:
         data = (data or b"") + runner
@@ -124,6 +138,8 @@ class MemberPreparation:
         self._uid = user_uid
         self._gid = user_gid
         self._steps: list[MemberStep] = []
+        #: Cleared once a runner lost reports; the rest then runs one step at a time.
+        self._batches = True
 
     @property
     def pending(self) -> bool:
@@ -165,36 +181,52 @@ class MemberPreparation:
         """Each step's outcome, up to the one that stopped the exec."""
         if any(step.reaps for step in steps):
             self._manager.ensure_member_process_reaper(self._spec)
-        # Kata's exec transport can close its output when interactive stdin
-        # closes, losing reports after the first child exits, so the queue runs
-        # as individual commands there.
-        if len(steps) == 1 or self._manager.backend.runtime == KATA_RUNTIME:
-            step = steps[0]
-            result = self._exec(list(step.argv), step.timeout_s, step.input_bytes)
-            return [_Outcome(result.returncode, result.stderr)]
+        request = _request(steps)
+        if len(steps) == 1 or not self._batches or len(request) > REQUEST_LIMIT_BYTES:
+            return [self._execute_alone(steps[0])]
         result = self._exec(
             ["python3", "-I", "-c", RUNNER],
             sum(step.timeout_s for step in steps) + _RUNNER_SLACK_S,
-            _request(steps),
+            env={REQUEST_ENV: request},
         )
         outcomes = _outcomes(result.stdout, len(steps))
         stopped = bool(outcomes) and outcomes[-1].status != 0 and not steps[len(outcomes) - 1].soft
         if len(outcomes) < len(steps) and not stopped:
             if result.returncode == 0:
-                raise SandboxError(
-                    "member preparation returned an incomplete report "
-                    f"({len(outcomes)} of {len(steps)} steps); outcome is unknown"
+                # Every step ran, and the reports of the last ones were lost. Each launch runs
+                # the same steps over what the last one left, so they can run again.
+                logger.warning(
+                    "member preparation returned %s of %s reports; running the rest one by one",
+                    len(outcomes),
+                    len(steps),
+                    extra={
+                        "event": "member_preparation_reports_lost",
+                        "sandbox_id": self._spec.sandbox_id,
+                    },
                 )
-            # The runner failed inside the next step; attribute the failure there.
-            outcomes.append(_Outcome(result.returncode, result.stderr))
+                self._batches = False
+                outcomes.append(self._execute_alone(steps[len(outcomes)]))
+            else:
+                # The runner failed inside the next step; attribute the failure there.
+                outcomes.append(_Outcome(result.returncode, result.stderr))
         return outcomes
 
+    def _execute_alone(self, step: MemberStep) -> _Outcome:
+        result = self._exec(list(step.argv), step.timeout_s, input_bytes=step.input_bytes)
+        return _Outcome(result.returncode, result.stderr)
+
     def _exec(
-        self, argv: list[str], timeout_s: float, input_bytes: bytes | None
+        self,
+        argv: list[str],
+        timeout_s: float,
+        *,
+        input_bytes: bytes | None = None,
+        env: dict[str, str] | None = None,
     ) -> subprocess.CompletedProcess[bytes]:
         return self._manager.exec_capture(
             self._spec,
             argv,
+            env=env,
             workdir="/",
             timeout_s=timeout_s,
             input_bytes=input_bytes,
@@ -228,7 +260,7 @@ def _failure(step: MemberStep, outcome: _Outcome) -> Exception:
     return step.failure(outcome.stderr)
 
 
-def _request(steps: Sequence[MemberStep]) -> bytes:
+def _request(steps: Sequence[MemberStep]) -> str:
     return json.dumps(
         [
             {
@@ -244,7 +276,7 @@ def _request(steps: Sequence[MemberStep]) -> bytes:
             }
             for step in steps
         ]
-    ).encode("utf-8")
+    )
 
 
 def _outcomes(stdout: bytes, limit: int) -> list[_Outcome]:

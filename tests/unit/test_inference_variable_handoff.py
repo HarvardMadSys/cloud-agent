@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from functools import partial
@@ -229,16 +230,20 @@ def test_a_launch_without_them_leaves_no_earlier_credentials_in_the_slot(tmp_pat
     reaper = tmp_path / "reaper.py"
     reaper.write_text("")
 
-    def exec_capture(spec, argv, *, input_bytes=None, **kwargs):
+    def exec_capture(spec, argv, *, input_bytes=None, env=None, **kwargs):
         if argv[0] in (LAUNCHER, GATEWAY):  # the browser service, sandbox MCP: not this test's
             return subprocess.CompletedProcess(argv, 0, b"", b"")
         # The member tmpfs, here a directory: run the container command locally.
-        # A member's preparation reaches its one exec as input, and the reap
+        # A member's preparation reaches its one exec in a variable, and the reap
         # itself is the reaper's own tests' to exercise.
         local = [part.replace(MEMBER_TMPFS_ROOT, str(root)) for part in argv]
-        stdin = (input_bytes or b"").replace(MEMBER_TMPFS_ROOT.encode(), str(root).encode())
-        stdin = stdin.replace(MEMBER_REAPER_TARGET.encode(), str(reaper).encode())
-        return subprocess.run(local, input=stdin, capture_output=True, check=False)
+        environment = dict(os.environ)
+        for name, value in (env or {}).items():
+            local_value = value.replace(MEMBER_TMPFS_ROOT, str(root))
+            environment[name] = local_value.replace(MEMBER_REAPER_TARGET, str(reaper))
+        return subprocess.run(
+            local, input=input_bytes or b"", env=environment, capture_output=True, check=False
+        )
 
     manager = SimpleNamespace(
         exec_capture=exec_capture,
