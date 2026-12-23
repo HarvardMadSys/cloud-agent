@@ -1095,7 +1095,7 @@ describe('AgentsLayout permissions', () => {
 
   it.each([undefined, { allowed: false, permissions: [] }] as const)(
     'does not admit an admin from role alone with decision %j',
-    (decision) => {
+    async (decision) => {
       role = 'admin';
       access = decision ? { allowed: decision.allowed, permissions: [] } : undefined;
       render(
@@ -1103,9 +1103,13 @@ describe('AgentsLayout permissions', () => {
           <p>private workspace</p>
         </AgentsLayout>,
       );
-      expect(screen.queryByText('private workspace')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
-      expect(screen.getByTestId('waitlist-panel')).toBeInTheDocument();
+      const refused = () => {
+        expect(screen.queryByText('private workspace')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('sidebar-stub')).not.toBeInTheDocument();
+      };
+      refused();
+      expect(await screen.findByTestId('waitlist-panel')).toBeInTheDocument();
+      refused();
     },
   );
 });

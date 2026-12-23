@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import NotFound from '@/app/not-found';
-import { WaitlistPanel } from '@/components/features/auth/WaitlistPanel';
 
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
@@ -53,6 +52,11 @@ import { SIDEBAR_COLLAPSED_STORAGE_KEY } from '@/lib/sidebarPlace';
 // it ahead of time: a signed-in home page would download it for nothing (`preloadLandingPage`).
 const LandingPage = dynamic(() =>
   import('@/components/features/landing/LandingPage').then((module) => module.LandingPage),
+);
+
+// For an account that waits for access, so no other reader downloads it.
+const WaitlistPanel = dynamic(() =>
+  import('@/components/features/auth/WaitlistPanel').then((module) => module.WaitlistPanel),
 );
 
 /**
