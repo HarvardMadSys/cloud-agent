@@ -339,6 +339,27 @@ describe('live agent status', () => {
     ]);
   });
 
+  it('stays at work past a result that did not end the turn', () => {
+    const reader = liveStatusReader(job)!;
+    const read = (record: AgentJobEventApi) => {
+      reader.read(record);
+      return [reader.stage(), reader.status()?.note];
+    };
+    read(event(1, 'message', { text: 'started' }));
+    // Claude Code answered while a subagent of its own still runs in the background.
+    expect(read(event(2, 'lifecycle', { phase: 'result', settles_turn: false }))).toEqual([
+      'agent',
+      'Waiting for LLM response',
+    ]);
+    const subagentCall = { id: 'a', parent_tool_use_id: 'toolu_agent' };
+    expect(read(event(3, 'tool_use', subagentCall))).toEqual(['agent', 'Running tool call']);
+    // A Codex subagent's own turn ended.
+    expect(
+      read(event(4, 'lifecycle', { phase: 'result', agent_thread_id: 'thread_child' })),
+    ).toEqual(['agent', 'Running tool call']);
+    expect(read(event(5, 'lifecycle', { phase: 'result' }))).toEqual(['settled', undefined]);
+  });
+
   it('wires the live stage through the API adapter, and leaves it out once the turn ends', () => {
     const api = { ...job, task_prompt: 'Fix tests', repo: 'owner/repo', runtime: 'pi' };
     const events = [event(1, 'lifecycle', { phase: 'started' })];

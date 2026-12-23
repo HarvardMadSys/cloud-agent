@@ -1160,10 +1160,17 @@ class SshHostBootstrap:
         removed = result.get("probes_removed")
         if result.get("quiesced") is not True or not isinstance(removed, int):
             reason = _remote_reason(result.get("reason"))
+            retryable = reason in {None, "host_quiesce_failed"}
             raise ProviderError(
                 reason or "host_quiesce_failed",
-                "The releasing Host's runner could not be stopped",
-                retryable=reason in {None, "host_quiesce_failed"},
+                "The runner on this server's node could not be stopped."
+                + (
+                    " The release tries again by itself. If Docker is stopped on the node, as "
+                    "after a move to a replacement, start it there."
+                    if retryable
+                    else ""
+                ),
+                retryable=retryable,
             )
         return removed
 

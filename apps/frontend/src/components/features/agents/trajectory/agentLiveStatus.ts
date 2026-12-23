@@ -245,6 +245,17 @@ function readStart(phase: string, payload: Record<string, unknown>, activity: Ac
   }
 }
 
+/**
+ * A `result` that ends less than the turn: Claude Code's while its background work goes on, and a
+ * Codex subagent's own.
+ */
+function endsLessThanTheTurn(payload: Record<string, unknown>): boolean {
+  return (
+    payload.phase === 'result' &&
+    (payload.settles_turn === false || Boolean(payload.agent_thread_id))
+  );
+}
+
 function readBoundary(
   event: AgentJobEventApi,
   payload: Record<string, unknown>,
@@ -255,7 +266,7 @@ function readBoundary(
     const phase = String(payload.phase);
     if (BEGINNING_PHASES.includes(phase)) activity.begun = true;
     readStart(phase, payload, activity);
-    if (SETTLING_PHASES.includes(phase)) {
+    if (SETTLING_PHASES.includes(phase) && !endsLessThanTheTurn(payload)) {
       pendingTools.clear();
       activity.response = undefined;
       activity.settled = true;

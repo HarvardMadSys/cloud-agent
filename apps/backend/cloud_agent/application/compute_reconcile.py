@@ -90,6 +90,9 @@ _CAPACITY_RECHECK_SECONDS = 300
 # after each further one with the same code at the same step, up to the cap.
 _RETRY_FIRST_SECONDS = 30
 _RETRY_BACKOFF_CAP_SECONDS = 600
+#: A release that cannot stop its node's runner goes on by itself once Docker answers there. After
+#: ``_FAILED_RUNS`` tries it alerts, because after a move somebody has to start Docker.
+_RUNNER_NOT_STOPPED = "host_quiesce_failed"
 #: The code of an error that no handler expected.
 _INTERNAL_ERROR = "internal_error"
 # So many failed runs stop an operation that may hold back its server's others:
@@ -1393,6 +1396,12 @@ class ComputeReconciler:
                 )
             )
             state = "failed" if terminal_acquire else "waiting" if retryable else "blocked"
+            alert_again: dict[str, Any] = {}
+            if code == _RUNNER_NOT_STOPPED and streak is not None:
+                if streak["count"] == 1:
+                    alert_again = self.untold(operation, code)
+                elif streak["count"] >= _FAILED_RUNS:
+                    await self.report_failing(operation, code, f"waits: {code}")
             held = missed_read(operation, code, provider_id) if retryable else None
             message, shown = held or (
                 str(exc),
@@ -1409,6 +1418,7 @@ class ComputeReconciler:
                     **({"external_pending": False} if terminal_acquire else {}),
                     **provider_diagnostic_result(exc, operation, outcome=state),
                     **shown,
+                    **alert_again,
                     **({"retry_streak": streak} if streak is not None else {}),
                 },
                 retry=None
