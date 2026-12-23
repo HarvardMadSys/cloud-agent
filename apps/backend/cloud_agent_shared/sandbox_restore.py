@@ -9,6 +9,7 @@ from typing import Annotated, Any, Final, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key, recorded_version_id
+from cloud_agent_shared.storable_fields import DbBigint
 
 #: The start fence a workspace request took. It labels only the run that request
 #: is admitted to, and a start under a fence sealed by a stop is refused.
@@ -68,7 +69,7 @@ class SandboxCheckpointReceipt(BaseModel):
 
     checkpoint_id: str = Field(..., pattern=r"^[0-9a-f]{32}$")
     sandbox_id: str = Field(..., min_length=1, max_length=128)
-    generation: int = Field(..., ge=1)
+    generation: DbBigint = Field(..., ge=1)
     container_id: str = Field(..., min_length=12, max_length=128)
     base_image: str = Field(..., min_length=1, max_length=256)
     runtime_id: str = Field(..., min_length=1, max_length=128)
@@ -81,16 +82,18 @@ class SandboxCheckpointReceipt(BaseModel):
     #: The version S3 committed, which a restore reads exactly.
     version_id: str = Field(..., min_length=1, max_length=1024)
     sha256: str = Field(..., pattern=r"^[0-9a-f]{64}$")
-    size_bytes: int = Field(..., ge=1)
-    new_layer_bytes: int = Field(..., ge=0)
+    size_bytes: DbBigint = Field(..., ge=1)
+    new_layer_bytes: DbBigint = Field(..., ge=0)
     layer_count: int = Field(..., ge=1, le=1024)
     created_at: datetime
     members: list[SandboxCheckpointMember] = Field(default_factory=list, max_length=128)
-    durations_ms: dict[str, int] = Field(default_factory=dict, max_length=16)
+    durations_ms: dict[str, Annotated[DbBigint, Field(ge=0)]] = Field(
+        default_factory=dict, max_length=16
+    )
     format_version: Literal[1] = CHECKPOINT_FORMAT_VERSION
     #: The start fence of the run this checkpoint ends. It covers the group only
     #: while that fence is current; ``None`` never does.
-    start_seq: int | None = Field(None, ge=0)
+    start_seq: DbBigint | None = Field(None, ge=0)
 
     @field_validator("version_id")
     @classmethod

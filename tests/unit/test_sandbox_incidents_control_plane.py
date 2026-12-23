@@ -21,6 +21,7 @@ from cloud_agent.application.sandbox_incidents import (
     sandbox_notes,
 )
 from cloud_agent.schemas.hosts import RetainedSandboxBeat
+from cloud_agent_host.service import incident_relay
 from cloud_agent_shared.sandbox_incidents import parse_incidents
 
 
@@ -77,6 +78,20 @@ def test_a_malformed_incident_is_dropped_and_the_beat_is_read() -> None:
     )
     assert [incident.kind for incident in group.incidents] == ["out_of_memory"]
     assert parse_incidents("not a list") == []
+
+
+def test_an_incident_postgres_could_not_store_is_dropped_or_cleaned() -> None:
+    """One would fail the write of every incident the beat carries, on each later beat too."""
+    kept = parse_incidents(
+        [
+            _incident("mcp_server_failed", alias="a\x00b\ud800", phase="start"),
+            {**_incident("out_of_memory"), "observed_at": 1e300},
+            _incident("out_of_memory", scope="member", thread_id="th\x00"),
+        ]
+    )
+    assert [incident.details for incident in kept] == [
+        {"alias": "a\ufffdb\ufffd", "phase": "start"}
+    ]
 
 
 async def test_new_rows_that_broke_a_turn_are_shown_in_the_turns_they_concern() -> None:
@@ -151,6 +166,49 @@ async def test_the_heartbeat_confirms_what_it_stored(client) -> None:
     assert response.status_code == 200, response.text
     assert response.json()["incidents"] == "accepted"
     assert [row["event_type"] for row in stored[0]["incidents"]] == ["incident.browser_crashed"]
+
+
+async def test_a_sandbox_left_out_of_every_beat_does_not_hold_back_the_others_incidents(
+    client, caplog, monkeypatch
+) -> None:
+    """The host forgets what an answer accepts, so what is lost with a sandbox is logged."""
+    monkeypatch.setattr(incident_relay, "_carried", {})
+    monkeypatch.setattr(incident_relay, "_confirmed", {})
+    async_client, store = client
+    credential = await _enroll(async_client, store)
+    stored: list[dict] = []
+
+    async def record(**kwargs: Any) -> list[dict]:
+        stored.append(kwargs)
+        return []
+
+    store.record_sandbox_incidents = record
+    good = {**_live_group(("th-1", 1)), "incidents": [_incident("browser_crashed")]}
+    bad = {
+        **_live_group(("th-2", 1)),
+        "sandbox_id": "sb-2",
+        "generation": 2**63,
+        "incidents": [_incident("out_of_memory"), _incident("no_such_kind")],
+    }
+
+    for _ in range(2):  # the same sandbox is unusable in the next beat too
+        incident_relay.reset_carried()
+        rows = [{**group, "incidents": incident_relay.carry(group)} for group in (good, bad)]
+        with caplog.at_level("WARNING"):
+            response = await async_client.post(
+                "/v1/agent/host/heartbeat",
+                json={"retained_sandboxes": rows},
+                headers={"Authorization": f"Bearer {credential}"},
+            )
+        assert response.status_code == 200, response.text
+        incident_relay.settle(response.json()["incidents"])
+
+    assert incident_relay._confirmed[good["sandbox_id"]] == ["id-browser_crashed-1"] * 2
+    assert {row["sandbox_id"] for row in stored} == {good["sandbox_id"]}
+    lines = [r for r in caplog.records if r.getMessage() == "agent_host_beat_rows_dropped"]
+    assert [(line.incidents_dropped, line.incidents) for line in lines] == [
+        (1, ["'sb-2' out_of_memory id-out_of_memory-1"])
+    ] * 2
 
 
 # -- what the agent is told ------------------------------------------------------------

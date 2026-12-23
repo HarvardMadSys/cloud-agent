@@ -481,7 +481,8 @@ def reported_values(raw: Any) -> dict[str, int | float] | None:
             continue
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             continue
-        if not math.isfinite(value) or not 0 <= value <= _MAX_REPORTED_VALUE:
+        # The range first: ``isfinite`` cannot read an integer wider than a float.
+        if not 0 <= value <= _MAX_REPORTED_VALUE or not math.isfinite(value):
             continue
         kept[key] = int(value) if float(value).is_integer() else float(value)
     return kept

@@ -72,6 +72,12 @@ def test_merged_aliases_are_not_expanded():
     assert time.perf_counter() - started < 2
 
 
+def test_a_document_that_is_not_utf_8_text_is_refused():
+    """Half of a surrogate pair, which JSON can spell and UTF-8 cannot."""
+    with pytest.raises(SkillError, match="UTF-8"):
+        parse_skill_document(DOCUMENT + "\udcff")
+
+
 def test_a_document_of_blank_lines_is_refused_in_linear_time():
     """It is parsed on the API's event loop, where a quadratic match took 20 seconds."""
     started = time.perf_counter()

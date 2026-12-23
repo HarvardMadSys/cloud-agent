@@ -1,7 +1,6 @@
-"""A cursor whose time UTC cannot hold is refused like any other bad cursor.
+"""A cursor whose time, number or text no query can take is refused like any other bad cursor.
 
-A cursor is not signed, so a caller can write one. No query can take such a
-time, and the request would answer 500.
+A cursor is not signed, so a caller can write one, and the request would answer 500.
 """
 
 from __future__ import annotations
@@ -14,12 +13,15 @@ import pytest
 
 from cloud_agent.context.context_insights import ContextInsightsCursor
 from cloud_agent.domain.cursors import decode_cursor
+from cloud_agent.schemas.admin_conversations import ConversationTurnsCursor
 from cloud_agent.schemas.notification_state import decode_notification_cursor, notification_scope
 from cloud_agent.storage._sql.sessions import decode_conversation_cursor, decode_session_cursor
 from cloud_agent.usage.owner_usage import OwnerContainerCursor
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from pydantic import BaseModel
 
 STORED = "2026-12-20T10:00:00+00:00"
 
@@ -74,3 +76,23 @@ def test_a_time_utc_cannot_hold_makes_a_bad_cursor(
     assert decode(cursor(fields), scope) is not None
     with pytest.raises(ValueError, match=r"^Invalid"):
         decode(cursor({**fields, name: time}), scope)
+
+
+@pytest.mark.parametrize(
+    ("schema", "fields", "name", "value"),
+    [
+        (ContextInsightsCursor, _INSIGHTS, "number", 2**63),
+        (ContextInsightsCursor, _INSIGHTS, "number", -(2**63) - 1),
+        (ContextInsightsCursor, _INSIGHTS, "thread_id", "athr\x00"),
+        (ConversationTurnsCursor, {"before_turn_no": 1}, "before_turn_no", 2**31),
+    ],
+)
+def test_a_number_or_text_postgres_cannot_hold_makes_a_bad_cursor(
+    schema: type[BaseModel], fields: dict[str, Any], name: str, value: object
+) -> None:
+    def cursor(values: dict[str, Any]) -> str:
+        return base64.urlsafe_b64encode(json.dumps({"scope": "s", **values}).encode()).decode()
+
+    assert decode_cursor(cursor(fields), schema, "s") is not None
+    with pytest.raises(ValueError, match=r"^Invalid"):
+        decode_cursor(cursor({**fields, name: value}), schema, "s")

@@ -931,6 +931,29 @@ async def test_a_boot_still_unconfirmed_is_not_sent_again_until_it_settles(site,
     assert _server_posts(site) == 1 and len(minted) == 1
 
 
+async def test_a_boot_is_recorded_just_before_it_is_sent(site, provider):
+    ref = await acquired(provider)
+    recorded: list[int] = []
+
+    async def record() -> None:
+        recorded.append(_server_posts(site))
+
+    # The lease has not started: nothing is created, so nothing is recorded.
+    assert await provider.advance(ref, registration=_mint, before_create=record) is False
+    assert recorded == []
+    site.leases[ref.external_id]["status"] = "ACTIVE"
+
+    async def cannot_record() -> None:
+        raise RuntimeError("the database is gone")
+
+    with pytest.raises(RuntimeError):
+        await provider.advance(ref, registration=_mint, before_create=cannot_record)
+    assert _server_posts(site) == 0
+
+    assert await provider.advance(ref, registration=_mint, before_create=record) is True
+    assert recorded == [0] and _server_posts(site) == 1
+
+
 async def test_only_a_one_host_lease_can_be_attached(site, provider):
     ref = await acquired(provider)
     lease = site.leases[ref.external_id]
