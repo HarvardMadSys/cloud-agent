@@ -226,9 +226,7 @@ export function ToolTimingTable({
                   <td className="break-words py-1 pr-3 align-top text-gray-800 dark:text-gray-200">
                     {timing.tool}
                     {timing.isError ? (
-                      <span className="ml-1 text-rose-600 dark:text-rose-400">
-                        {t('measurements.failed')}
-                      </span>
+                      <span className="ml-1 text-status-error">{t('measurements.failed')}</span>
                     ) : null}
                   </td>
                   <td className="max-w-0 py-1 pr-3 align-top font-mono text-secondary">

@@ -79,33 +79,3 @@ export function BackToLogin() {
     </Link>
   );
 }
-export function AccountField({
-  id,
-  label,
-  hint,
-  action,
-  children,
-}: {
-  id: string;
-  label: string;
-  hint?: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <label className="block text-sm font-medium" htmlFor={id}>
-          {label}
-        </label>
-        {action}
-      </div>
-      {children}
-      {hint && (
-        <p className="text-xs leading-5 text-secondary" id={`${id}-hint`}>
-          {hint}
-        </p>
-      )}
-    </div>
-  );
-}

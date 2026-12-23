@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { useAuth } from '@/components/providers';
 import { hasAgentPermission, useSignedInAccount } from '@/components/providers/AuthProvider';
@@ -25,7 +26,7 @@ import { ScreenMessage } from '@/components/ui/ScreenMessage';
 import { readAdminSettings, settingsChanged } from '../../adminReads';
 import { ADMIN_PAGE } from '../../adminPage';
 import { DETAIL_COLUMN, PAGE_STACK } from '../../console';
-import { FieldRow, SETTING_HELP, SETTING_LABEL, SETTING_ROW } from '../settingRows';
+import { SETTING_HELP, SETTING_LABEL, SETTING_ROW } from '../settingRows';
 import { INTEGRATIONS_SETTINGS } from '../githubAppLinks';
 
 /** GitHub refuses a longer App name. */
@@ -144,20 +145,20 @@ function CreateForm() {
               </span>
             </label>
           )}
-          <FieldRow
+          <FormField
+            layout="setting"
             label="App name"
             hint="Unique on GitHub. Users see it when they connect and in agents’ commits."
           >
             <input
               id="github-app-name"
-              aria-label="App name"
               className={inputClass}
               value={name}
               maxLength={MAX_NAME}
               required
               onChange={(event) => setName(event.target.value)}
             />
-          </FieldRow>
+          </FormField>
           <fieldset className={SETTING_ROW}>
             <legend className="sr-only">Owner</legend>
             <span aria-hidden="true" className={`${SETTING_LABEL} sm:pt-3`}>

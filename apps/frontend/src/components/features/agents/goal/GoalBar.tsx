@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { clearAgentGoal, pauseAgentGoal, resumeAgentGoal } from '@/lib/api/agents';
 import type { AgentGoal } from '../types';
 import { useT } from '@/components/providers';
@@ -13,6 +14,7 @@ import { GoalActionsMenu } from './GoalActionsMenu';
 import type { GoalLimitsApi, GoalPauseReason } from '@/lib/api/agents';
 import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { CheckIcon } from '@/components/ui/icons';
 
 const BUTTON = 'ui-button text-[13px] [@media(pointer:coarse)]:min-h-11';
 const PLAIN_BUTTON = `${BUTTON} ui-button-ghost`;
@@ -289,30 +291,29 @@ function GoalEditor({
         }
       }}
     >
-      <label htmlFor={fieldId} className="mb-1.5 block text-xs text-secondary">
-        {t('goal.objective')}
-      </label>
-      <textarea
-        id={fieldId}
-        ref={field}
-        rows={2}
-        value={draft}
-        readOnly={busy}
-        maxLength={maxChars}
-        aria-invalid={tooLong || undefined}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={(event) => {
-          // An IME's Escape cancels the candidate it is showing, not the edit.
-          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-          // The objective may run to several lines, so Enter is a newline and Cmd/Ctrl+Enter
-          // saves.
-          if (event.key === 'Enter' && hasPrimaryModifier(event)) {
-            event.preventDefault();
-            if (canSave) onSave(trimmed);
-          }
-        }}
-        className="block w-full resize-y rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-base leading-relaxed text-gray-900 focus:border-focus focus:outline-none focus:ring-1 focus:ring-focus dark:border-white/10 dark:bg-gray-900 dark:text-gray-100 sm:text-sm"
-      />
+      <FormField label={t('goal.objective')}>
+        <textarea
+          id={fieldId}
+          ref={field}
+          rows={2}
+          value={draft}
+          readOnly={busy}
+          maxLength={maxChars}
+          aria-invalid={tooLong || undefined}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            // An IME's Escape cancels the candidate it is showing, not the edit.
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            // The objective may run to several lines, so Enter is a newline and Cmd/Ctrl+Enter
+            // saves.
+            if (event.key === 'Enter' && hasPrimaryModifier(event)) {
+              event.preventDefault();
+              if (canSave) onSave(trimmed);
+            }
+          }}
+          className="ui-input w-full text-base leading-relaxed sm:text-sm"
+        />
+      </FormField>
       <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
         <button type="button" disabled={busy} onClick={onCancel} className={PLAIN_BUTTON}>
           {t('goal.editCancel')}
@@ -417,6 +418,7 @@ function ResumeIcon() {
 }
 
 function StatusIcon({ kind }: { kind: 'active' | 'waiting' | 'paused' | 'complete' }) {
+  if (kind === 'complete') return <CheckIcon size={12} />;
   return (
     <svg
       aria-hidden="true"
@@ -426,9 +428,7 @@ function StatusIcon({ kind }: { kind: 'active' | 'waiting' | 'paused' | 'complet
       strokeWidth={1.8}
       className="h-3 w-3 shrink-0"
     >
-      {kind === 'complete' ? (
-        <path strokeLinecap="round" strokeLinejoin="round" d="m5 12 4 4L19 6" />
-      ) : kind === 'paused' ? (
+      {kind === 'paused' ? (
         <path strokeLinecap="round" d="M9 5v14M15 5v14" />
       ) : kind === 'waiting' ? (
         <>

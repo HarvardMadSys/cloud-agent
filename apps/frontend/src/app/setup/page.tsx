@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import ApplicationSettings from '../(agents)/admin/settings/ApplicationSettings';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -60,18 +61,17 @@ export default function SetupPage() {
             setDenied(false);
           }}
         >
-          <label htmlFor="recovery-token" className="text-sm font-medium">
-            Administrator recovery token
-          </label>
-          <input
-            id="recovery-token"
-            type="password"
-            required
-            autoComplete="off"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            className="ui-input mt-2 w-full"
-          />
+          <FormField label="Administrator recovery token">
+            <input
+              id="recovery-token"
+              type="password"
+              required
+              autoComplete="off"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              className="ui-input w-full"
+            />
+          </FormField>
           <button type="submit" className="ui-button ui-button-primary mt-4 w-full sm:w-auto">
             Unlock setup
           </button>

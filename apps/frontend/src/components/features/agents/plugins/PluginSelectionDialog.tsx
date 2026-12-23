@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
+import { FormField } from '@/components/ui/FormField';
 import type { AgentPluginInputApi } from '@/lib/api/agents';
 import {
   MAX_PLUGINS,
@@ -142,8 +143,10 @@ export function PluginSelectionDialog({
         <p className="mb-5 text-sm text-secondary">{t('plugins.empty')}</p>
       )}
       <form onSubmit={add} className="space-y-4">
-        <label className="block text-sm font-medium text-foreground" htmlFor={`${id}-plugin`}>
-          {t(nativeMarketplace ? 'plugins.plugin' : 'plugins.package')}
+        <FormField
+          label={t(nativeMarketplace ? 'plugins.plugin' : 'plugins.package')}
+          hint={nativeMarketplace ? undefined : t('plugins.packageHint')}
+        >
           <input
             ref={name}
             id={`${id}-plugin`}
@@ -160,20 +163,11 @@ export function PluginSelectionDialog({
             disabled={!!blockedReason}
             autoComplete="off"
             spellCheck={false}
-            className="ui-focus-ring mt-1 w-full rounded-lg border border-border bg-transparent px-3 py-2 text-sm disabled:opacity-50"
+            className="ui-input w-full"
           />
-          {nativeMarketplace ? null : (
-            <span className="mt-1 block text-xs font-normal text-secondary">
-              {t('plugins.packageHint')}
-            </span>
-          )}
-        </label>
+        </FormField>
         {nativeMarketplace ? (
-          <label
-            className="block text-sm font-medium text-foreground"
-            htmlFor={`${id}-marketplace`}
-          >
-            {t('plugins.marketplace')}
+          <FormField label={t('plugins.marketplace')} hint={t('plugins.marketplaceHint')}>
             <input
               id={`${id}-marketplace`}
               value={marketplace}
@@ -187,12 +181,9 @@ export function PluginSelectionDialog({
               disabled={!!blockedReason}
               autoComplete="off"
               spellCheck={false}
-              className="ui-focus-ring mt-1 w-full rounded-lg border border-border bg-transparent px-3 py-2 text-sm disabled:opacity-50"
+              className="ui-input w-full"
             />
-            <span className="mt-1 block text-xs font-normal text-secondary">
-              {t('plugins.marketplaceHint')}
-            </span>
-          </label>
+          </FormField>
         ) : null}
         {error ? (
           <ErrorText role="alert" className="text-sm">

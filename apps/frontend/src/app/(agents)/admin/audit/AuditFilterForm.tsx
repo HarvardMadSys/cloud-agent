@@ -4,7 +4,9 @@
 
 import { useEffect, useId, useState } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
+import { SearchField } from '@/components/ui/SearchField';
 
 import { FILTER_ROW, QUICK_VIEW } from '../console';
 import { BUTTON, INPUT, TOOLBAR_SELECT } from '../shared';
@@ -25,7 +27,6 @@ function draftOf(filters: AuditFilters): Draft {
 
 const CHIP = `ui-focus-ring ${QUICK_VIEW}`;
 const FIELD = 'flex min-w-0 flex-[1_1_9rem] sm:max-w-[11rem] sm:basis-40';
-const DAY = 'flex min-w-0 items-center gap-2 text-xs text-secondary';
 
 export function AuditFilterForm({
   filters,
@@ -80,17 +81,14 @@ export function AuditFilterForm({
         }}
         className={FILTER_ROW}
       >
-        <label className="flex min-w-0 flex-[1_1_21rem] sm:max-w-sm">
-          <span className="sr-only">Search</span>
-          <input
-            type="search"
-            value={draft.q}
-            maxLength={200}
-            placeholder="Search names, ids, actions, reasons, details"
-            onChange={(event) => edit({ q: event.target.value })}
-            className={`${INPUT} text-ellipsis`}
-          />
-        </label>
+        <SearchField
+          value={draft.q}
+          onChange={(q) => edit({ q })}
+          label="Search"
+          placeholder="Search names, ids, actions, reasons, details"
+          maxLength={200}
+          className="flex-[1_1_22.5rem] sm:max-w-[25.5rem]"
+        />
         <div className="flex min-w-0 flex-[1_1_11rem] sm:max-w-[14rem]">
           <span id={actionLabel} className="sr-only">
             Action
@@ -130,8 +128,7 @@ export function AuditFilterForm({
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {/* No min or max: auditQuery reads a backwards range forwards, and either bound would
               make the browser refuse the whole form for it. */}
-          <label className={DAY}>
-            From
+          <FormField layout="inline" label="From">
             <input
               type="date"
               title="A day in your time zone"
@@ -139,9 +136,8 @@ export function AuditFilterForm({
               onChange={(event) => edit({ from: event.target.value })}
               className={INPUT}
             />
-          </label>
-          <label className={DAY}>
-            To
+          </FormField>
+          <FormField layout="inline" label="To">
             <input
               type="date"
               title="A day in your time zone"
@@ -149,7 +145,7 @@ export function AuditFilterForm({
               onChange={(event) => edit({ to: event.target.value })}
               className={INPUT}
             />
-          </label>
+          </FormField>
         </div>
         <button type="submit" className={BUTTON}>
           Apply filters

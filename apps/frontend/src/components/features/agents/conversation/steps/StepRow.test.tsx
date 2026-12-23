@@ -128,13 +128,13 @@ describe('StepRow', () => {
   it('says in words, a mark and red that a step failed, and nothing of the kind otherwise', () => {
     const { rerender } = render(step());
     expect(screen.queryByText('Call failed')).toBeNull();
-    expect(result()).not.toHaveClass('text-rose-700');
+    expect(result()).not.toHaveClass('text-status-error');
 
     read({ failed: true, result: '5 failed, 1 passed' });
     rerender(step({ row: rowOf(call({ resultState: 'failed', outputIsError: true })) }));
     expect(toggle()).toHaveAccessibleName(/Call failed.*Run the tests.*5 failed, 1 passed/);
     expect(document.querySelector('[data-outcome="failed"]')).not.toBeNull();
-    expect(result()).toHaveClass('text-rose-700');
+    expect(result()).toHaveClass('text-status-error');
   });
 
   it('keeps its actions outside its toggle, and nests no control in another', () => {

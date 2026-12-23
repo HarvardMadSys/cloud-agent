@@ -442,7 +442,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
         ? target
         : target.querySelector<HTMLElement>('input, select, textarea, button');
       if (control?.matches(':disabled')) {
-        control = control.closest<HTMLElement>('label, form') ?? target;
+        control = control.closest<HTMLElement>('[data-form-field], label, form') ?? target;
         control.tabIndex = -1;
       }
       (control ?? target).focus();

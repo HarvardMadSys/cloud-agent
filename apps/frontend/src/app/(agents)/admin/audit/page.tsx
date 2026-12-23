@@ -1,5 +1,6 @@
 'use client';
 
+import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -20,7 +21,7 @@ import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE } from '../adminPage';
-import { PAGE_STACK, Status } from '../console';
+import { PAGE_STACK } from '../console';
 import { AdminRequired, LoadMore, Time } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../users/filters';
@@ -229,11 +230,11 @@ function AuditResult({ entry }: { entry: AdminAuditLogEntry }) {
   const result = describeResult(entry);
   const stale = describeStale(entry);
   if (outcome === 'refused' || outcome === 'failed') {
-    return <Status tone="bad">{outcome === 'refused' ? 'Refused' : 'Failed'}</Status>;
+    return <StatusText tone="error">{outcome === 'refused' ? 'Refused' : 'Failed'}</StatusText>;
   }
   if (stale) {
     return (
-      <Status tone="warning">
+      <StatusText tone="warning">
         <span>
           <span
             title={`No update in more than ${STALE_AFTER_HOURS} hours`}
@@ -243,14 +244,14 @@ function AuditResult({ entry }: { entry: AdminAuditLogEntry }) {
           </span>
           : still in progress, no update for <Time value={stale.since}>{stale.age}</Time>
         </span>
-      </Status>
+      </StatusText>
     );
   }
   if (result === null) {
     return <span className="text-secondary">{outcome === 'replayed' ? 'No change' : 'Done'}</span>;
   }
-  if (entry.result === 'failed') return <Status tone="bad">{result}</Status>;
-  if (entry.result === null) return <Status tone="active">{result}</Status>;
+  if (entry.result === 'failed') return <StatusText tone="error">{result}</StatusText>;
+  if (entry.result === null) return <StatusText tone="info">{result}</StatusText>;
   return <span className="text-secondary">{result}</span>;
 }
 

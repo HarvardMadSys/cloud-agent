@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState, type ComponentProps } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import {
@@ -19,6 +20,8 @@ import { storedOnClock as record } from '@/test/storedEvents';
 import { AgentReadProvider } from '../AgentReadProvider';
 import { ConversationMetricsProvider } from '../job-detail/conversationMetrics';
 import { RunDetails } from './RunDetails';
+import { StepTabs } from './StepDetailParts';
+import { RUN_TABS, type RunTab } from './trajectoryInspectorTabs';
 import type { StoredEvent } from './trajectorySteps';
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
@@ -131,7 +134,14 @@ interface Shown {
   eventsFailed?: boolean;
 }
 
-function panel({ job = row(), events = [], ...reading }: Shown, jobs: AgentJobApi[]) {
+function panel(
+  { job = row(), events = [], ...reading }: Shown,
+  jobs: AgentJobApi[],
+  tabs: Pick<ComponentProps<typeof RunDetails>, 'tab' | 'onSelectTab'> = {
+    tab: 'measurements',
+    onSelectTab: vi.fn(),
+  },
+) {
   return (
     <AgentReadProvider>
       <ConversationMetricsProvider
@@ -142,10 +152,8 @@ function panel({ job = row(), events = [], ...reading }: Shown, jobs: AgentJobAp
         <RunDetails
           jobId="job-1"
           turnNo={1}
-          tab="measurements"
-          onSelectTab={vi.fn()}
           onOpenGitDiff={() => {}}
-          {...{ job, events, ...reading }}
+          {...{ job, events, ...tabs, ...reading }}
         />
       </ConversationMetricsProvider>
     </AgentReadProvider>
@@ -299,6 +307,34 @@ it('reads nothing for a run without an attempt', async () => {
 
   expect(screen.getByText('This run has no recorded attempts.')).toBeInTheDocument();
   expect(read).not.toHaveBeenCalled();
+});
+
+it('lists the attempt the row names when neither the timings nor the events came', async () => {
+  timings.mockRejectedValue(new APIError('INTERNAL_ERROR', 'No', 500));
+  read.mockResolvedValue(telemetry(7));
+  const job = row({ current_attempt_id: 7 });
+  render(panel({ job }, [job]));
+  expect(await screen.findByText(/peak memory/)).toBeInTheDocument();
+  expect(screen.queryByText('This run has no recorded attempts.')).toBeNull();
+});
+
+it('moves the focus to the tab that "Open tab" opens', async () => {
+  read.mockResolvedValue(telemetry(7));
+  function Tabs() {
+    const [tab, setTab] = useState<RunTab>('overview');
+    return (
+      <>
+        <StepTabs idPrefix="run-job-1" tabs={RUN_TABS} active={tab} onSelect={setTab} />
+        {panel({}, [row()], { tab, onSelectTab: setTab })}
+      </>
+    );
+  }
+  render(<Tabs />);
+  const section = screen
+    .getByRole('heading', { name: 'Measurements' })
+    .closest('section') as HTMLElement;
+  fireEvent.click(within(section).getByRole('button', { name: 'Open tab' }));
+  expect(screen.getByRole('tab', { name: 'Measurements' })).toHaveFocus();
 });
 
 it('lists an attempt of an earlier turn that stored no event, by its number', async () => {

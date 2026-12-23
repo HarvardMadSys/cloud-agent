@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
+import { SearchField } from '@/components/ui/SearchField';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { FILTER_ROW, QUICK_VIEW } from '../console';
 import type { Density } from './density';
@@ -116,23 +117,6 @@ function DensityToggle({
   );
 }
 
-function SearchIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      fill="currentColor"
-      className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted"
-    >
-      <path
-        fillRule="evenodd"
-        d="M9 3.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM2 9a7 7 0 1112.452 4.391l3.328 3.329a.75.75 0 11-1.06 1.06l-3.329-3.328A7 7 0 012 9z"
-        clipRule="evenodd"
-      />
-    </svg>
-  );
-}
-
 export function Toolbar({
   filters,
   onChange,
@@ -180,18 +164,15 @@ export function Toolbar({
   return (
     <div className="flex flex-col gap-3">
       <div className={`${FILTER_ROW} gap-x-4 [container-type:inline-size]`}>
-        <div className="relative w-full sm:w-72 sm:max-w-80 sm:grow">
-          <SearchIcon />
-          <input
-            className="ui-input h-9 w-full text-ellipsis pl-8 text-sm"
-            type="search"
-            aria-label={t('adminAccounts.search')}
-            placeholder={t('adminAccounts.searchPlaceholder')}
-            maxLength={320}
-            value={search}
-            onChange={(e) => type(e.target.value)}
-          />
-        </div>
+        <SearchField
+          size="lg"
+          className="w-full sm:w-72 sm:max-w-80 sm:grow"
+          label={t('adminAccounts.search')}
+          placeholder={t('adminAccounts.searchPlaceholder')}
+          maxLength={320}
+          value={search}
+          onChange={type}
+        />
         <Views counts={counts} filters={filters} onChange={onChange} />
       </div>
       <div className={FILTER_ROW}>

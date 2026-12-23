@@ -5,6 +5,7 @@ import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
 import { Callout } from '@/components/ui/Callout';
+import { CheckIcon } from '@/components/ui/icons';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { siteMisconfiguredReason } from '../adapt/jobState';
 import { ChangesIcon, OpenPageIcon } from '../conversation/messageIcons';
@@ -233,15 +234,7 @@ function FirstRunOutcome() {
         aria-hidden="true"
         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-status-success ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/10 dark:ring-emerald-500/25"
       >
-        <svg
-          className="h-3.5 w-3.5"
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={2.5}
-        >
-          <path strokeLinecap="round" strokeLinejoin="round" d="m6 12 4 4 8-9" />
-        </svg>
+        <CheckIcon size={14} />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-gray-900 dark:text-gray-50">

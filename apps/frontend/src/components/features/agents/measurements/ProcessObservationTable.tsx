@@ -103,7 +103,7 @@ export function ProcessObservationTable({
         </div>
       ) : null}
       {!complete ? (
-        <p className="mt-1 text-[12px] text-amber-700 dark:text-amber-400">
+        <p className="mt-1 text-[12px] text-status-warning">
           {t('measurements.processesIncomplete')}
         </p>
       ) : null}

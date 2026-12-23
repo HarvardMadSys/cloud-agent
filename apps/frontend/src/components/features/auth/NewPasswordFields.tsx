@@ -1,6 +1,6 @@
 'use client';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
-import { AccountField } from './AccountFrame';
 import { PasswordInput, PasswordRules } from './PasswordInput';
 export function NewPasswordFields({
   password,
@@ -19,7 +19,10 @@ export function NewPasswordFields({
   const t = useT();
   return (
     <>
-      <AccountField id="password" label={label ?? t('account.password')}>
+      <FormField
+        label={label ?? t('account.password')}
+        hint={<PasswordRules value={password} hint={t('account.passwordRules')} />}
+      >
         <PasswordInput
           id="password"
           className="ui-input w-full"
@@ -27,15 +30,11 @@ export function NewPasswordFields({
           required
           minLength={8}
           maxLength={1024}
-          aria-describedby="password-rules"
           value={password}
           onChange={(e) => onPassword(e.target.value)}
         />
-        <div className="text-xs leading-5 text-secondary" id="password-rules">
-          <PasswordRules value={password} hint={t('account.passwordRules')} />
-        </div>
-      </AccountField>
-      <AccountField id="confirm-password" label={t('account.confirmPassword')}>
+      </FormField>
+      <FormField label={t('account.confirmPassword')}>
         <PasswordInput
           id="confirm-password"
           className="ui-input w-full"
@@ -45,7 +44,7 @@ export function NewPasswordFields({
           value={confirm}
           onChange={(e) => onConfirm(e.target.value)}
         />
-      </AccountField>
+      </FormField>
     </>
   );
 }

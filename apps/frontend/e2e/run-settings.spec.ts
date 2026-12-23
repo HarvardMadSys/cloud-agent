@@ -180,7 +180,7 @@ for (const touch of [false, true]) {
         const middle = (element: Element | null | undefined) =>
           rect(element).top + rect(element).height / 2;
         const column = rect(root.querySelector('[data-run-setting="model"]'));
-        const field = rect(root.querySelector('[role="combobox"]')?.parentElement);
+        const field = rect(root.querySelector('[data-search-field]'));
         const reasoning = root.querySelector('[data-run-setting="reasoning"]');
         const selected = getComputedStyle(root.querySelector('[aria-selected="true"]')!);
         return {

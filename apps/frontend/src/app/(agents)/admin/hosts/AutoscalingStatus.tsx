@@ -1,18 +1,20 @@
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
+import { StatusText } from '@/components/ui/StatusText';
 import type { BlockedReason, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { Fact, Facts } from '@/components/ui/Facts';
 
 import { Time } from '../shared';
 import { formatDecision, memberSlots } from './autoscalingPolicy';
-import { FINE_PRINT, Stat, StatStrip, Status } from '../console';
+import { FINE_PRINT } from '../console';
 import { Reasons } from './compute-ui';
 
 const MEMBER_TONES = {
-  active: 'good',
-  provisioning: 'active',
+  active: 'success',
+  provisioning: 'info',
   retiring: 'warning',
-  blocked: 'bad',
-  released: 'off',
+  blocked: 'error',
+  released: 'neutral',
 } as const;
 
 /** The pool as the control plane last observed it: counts, queue, last decision and members. */
@@ -85,9 +87,9 @@ export default function AutoscalingStatus({
                 <span className="font-medium text-foreground">
                   {member.host ?? member.allocation_id}
                 </span>
-                <Status tone={MEMBER_TONES[member.state] ?? 'off'}>
+                <StatusText tone={MEMBER_TONES[member.state] ?? 'neutral'}>
                   {member.moving_out ? `${member.state}, moving out` : member.state}
-                </Status>
+                </StatusText>
               </div>
               <p className={`mt-0.5 ${FINE_PRINT}`}>
                 {member.deployment_profile} · {memberSlots(member, snapshot)}

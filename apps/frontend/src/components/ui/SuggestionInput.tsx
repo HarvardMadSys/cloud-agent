@@ -14,11 +14,12 @@ import {
   type RefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { assignRef, Check, menuName, POPUP_CLASS } from './menuParts';
+import { assignRef, menuName, POPUP_CLASS } from './menuParts';
 import { keepInView, pageLanguage, popoverContainer, useAnchoredPopover } from './anchoredPopover';
 import { useTopLayerEscape } from './useTopLayerEscape';
 import { MENU_SCROLL, menuOptionClass } from './menuStyles';
 import { MODAL_POPUP } from './useModalDialog';
+import { CheckIcon } from '@/components/ui/icons';
 
 interface SuggestionInputProps extends InputHTMLAttributes<HTMLInputElement> {
   /** Values offered while typing; the field still takes any text. */
@@ -101,7 +102,7 @@ function SuggestionList({
             className={menuOptionClass(suggestion === value, index === position)}
           >
             <span className="min-w-0 flex-1 break-words">{suggestion}</span>
-            {suggestion === value ? <Check /> : null}
+            {suggestion === value ? <CheckIcon /> : null}
           </div>
         ))}
       </div>

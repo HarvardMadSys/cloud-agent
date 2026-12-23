@@ -1,6 +1,6 @@
 import type { AdminToken, AdminTokenScope } from '@/lib/api/adminTokens';
 
-import type { StatusTone } from '../console';
+import type { StatusTone } from '@/components/ui/StatusText';
 
 export const SCOPES: { value: AdminTokenScope; label: string; description: string }[] = [
   {
@@ -53,12 +53,12 @@ export function day(iso: string): string {
 }
 
 const BADGES: Record<string, { label: string; tone: StatusTone }> = {
-  active: { label: 'Active', tone: 'good' },
-  expired: { label: 'Expired', tone: 'off' },
-  revoked: { label: 'Revoked', tone: 'off' },
+  active: { label: 'Active', tone: 'success' },
+  expired: { label: 'Expired', tone: 'neutral' },
+  revoked: { label: 'Revoked', tone: 'neutral' },
   key_rotated: {
     label: 'Ended: the session secret was rotated',
-    tone: 'off',
+    tone: 'neutral',
   },
   owner_not_admin: {
     label: 'Owner is not an admin',
@@ -70,7 +70,7 @@ export function stateBadge(token: AdminToken): { label: string; tone: StatusTone
   return (
     (token.state && BADGES[token.state]) ?? {
       label: 'State unknown',
-      tone: 'off',
+      tone: 'neutral',
     }
   );
 }

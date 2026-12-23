@@ -33,6 +33,11 @@ export interface AgentThreadEventsPage {
   next_cursor: number;
 }
 
+/** Whether no event follows the page that was read after event `after`. */
+export function endsEvents(page: AgentThreadEventsPage, after = 0): boolean {
+  return page.events.length < PAGE || page.next_cursor <= after;
+}
+
 export async function listAgentThreadEvents(
   jobId: string,
   after = 0,
@@ -70,7 +75,7 @@ export async function listAllAgentThreadEvents(
     signal?.throwIfAborted();
     events.push(...page.events);
     if (page.events.length) onPage?.(page.events);
-    if (page.events.length < PAGE || page.next_cursor <= cursor) return events;
+    if (endsEvents(page, cursor)) return events;
     cursor = page.next_cursor;
   }
 }

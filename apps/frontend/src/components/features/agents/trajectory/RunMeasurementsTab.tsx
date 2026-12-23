@@ -157,7 +157,10 @@ export function RunMeasurementsTab({
   const t = useT();
   const events = new Map(attempts);
   // An attempt that stored no event can still have been measured.
-  const ids = [...new Set([...attemptNumbers.keys(), ...events.keys()])].sort((a, b) => a - b);
+  const known = [...attemptNumbers.keys(), ...events.keys()];
+  // The row names its latest attempt even when neither the timings nor the events came.
+  if (job?.current_attempt_id) known.push(job.current_attempt_id);
+  const ids = [...new Set(known)].sort((a, b) => a - b);
   const title = (id: number) => {
     const attempt = attemptNumbers.get(id);
     return attempt === undefined

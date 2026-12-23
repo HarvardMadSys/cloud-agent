@@ -9,6 +9,7 @@ import {
   MENU_ROW_DESTRUCTIVE,
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
+import { MoreIcon, TrashIcon } from '@/components/ui/icons';
 import { ArchiveIcon } from './ArchiveControls';
 
 /** The pin of a row's Pin action, at the size and stroke of `ArchiveIcon`; filled while pinned. */
@@ -101,7 +102,7 @@ export function TaskRowMenu({
         onKeyDown={contain(popup.triggerKeyDown)}
         className={className}
       >
-        <ArchiveIcon name="more" />
+        <MoreIcon />
       </button>
       {open ? (
         // `data-row-action` keeps a press on the panel from dragging the row, and the empty title
@@ -146,7 +147,7 @@ export function TaskRowMenu({
             className={MENU_ROW_DESTRUCTIVE}
             onClick={choose(onDelete)}
           >
-            <ArchiveIcon name="delete" />
+            <TrashIcon />
             {t('sidebar.deleteForever')}
           </button>
         </div>

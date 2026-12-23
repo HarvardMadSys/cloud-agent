@@ -164,7 +164,7 @@ def _run_turn(
         runtime=get_runtime("claude-code"),
         job=replace(_JOB, setup_script=setup_script, **(job_changes or {})),
         control=control,
-        heart=heart or SimpleNamespace(cancel_requested=False, lease_lost=False),
+        heart=heart or SimpleNamespace(cancel_requested=False, lease_lost=False, ttl=120.0),
         backend=backend,
         host="host-a",
         agent_timeout_s=30,

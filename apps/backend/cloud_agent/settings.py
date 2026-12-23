@@ -442,7 +442,7 @@ SETTINGS: tuple[Setting, ...] = (
         "turns.max_queued_per_user",
         "Queued turns per user",
         "Operations",
-        0,
+        20,
         0,
         10_000,
         description=(
@@ -460,7 +460,7 @@ SETTINGS: tuple[Setting, ...] = (
         "turns.max_running_per_user",
         "Running turns per user",
         "Operations",
-        0,
+        4,
         0,
         10_000,
         description=(

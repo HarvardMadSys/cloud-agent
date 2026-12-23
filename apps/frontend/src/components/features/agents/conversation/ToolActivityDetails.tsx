@@ -1,10 +1,12 @@
 'use client';
 
+import { Badge } from '@/components/ui/Badge';
+import type { StatusTone } from '@/components/ui/StatusText';
 import { useId, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
-import { CheckIcon } from '@/components/features/settings/icons';
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Markdown } from '@/components/ui/Markdown';
+import { CheckIcon } from '@/components/ui/icons';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import {
   recordedAgentStates,
@@ -67,21 +69,18 @@ export function statusLabel(t: Translator, value?: string): string {
   return Object.hasOwn(STATUS_LABELS, value) ? t(STATUS_LABELS[value]) : value;
 }
 
-export function Status({ value }: { value?: string }) {
+const STATUS_TONES: Record<string, StatusTone> = {
+  completed: 'success',
+  failed: 'error',
+  errored: 'error',
+  in_progress: 'info',
+  running: 'info',
+};
+
+export function Status({ value = '' }: { value?: string }) {
   const t = useT();
-  const tone =
-    value === 'completed'
-      ? 'bg-emerald-50 text-status-success dark:bg-emerald-500/10'
-      : value === 'failed' || value === 'errored'
-        ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-400'
-        : value === 'in_progress' || value === 'running'
-          ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400'
-          : 'bg-gray-100 text-gray-500 dark:bg-white/5 dark:text-gray-400';
-  return (
-    <span className={`shrink-0 rounded px-1.5 py-0.5 text-[12px] ${tone}`}>
-      {statusLabel(t, value)}
-    </span>
-  );
+  const tone = Object.hasOwn(STATUS_TONES, value) ? STATUS_TONES[value] : 'neutral';
+  return <Badge tone={tone}>{statusLabel(t, value)}</Badge>;
 }
 
 export const MARKED = new Set(['completed', 'in_progress', 'pending']);
@@ -97,7 +96,7 @@ function TaskMark({ status }: { status?: string }) {
           : 'border-gray-300 text-muted dark:border-gray-600'
       }`}
     >
-      {done ? <CheckIcon className="h-2.5 w-2.5" /> : status === 'in_progress' ? '•' : ''}
+      {done ? <CheckIcon size={12} /> : status === 'in_progress' ? '•' : ''}
     </span>
   );
 }

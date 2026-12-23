@@ -6,7 +6,7 @@
 import type { ReactNode } from 'react';
 
 /** The ink of a failed step: its mark, and why it failed. */
-export const FAILED_INK = 'text-rose-700 dark:text-rose-400';
+export const FAILED_INK = 'text-status-error';
 
 /**
  * Measured by the row's own width, since a panel beside Chat can leave it a phone's width on a wide

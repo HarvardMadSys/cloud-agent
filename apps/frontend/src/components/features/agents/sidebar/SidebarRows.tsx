@@ -25,6 +25,7 @@ import { ActiveRowBar } from './ActiveRowBar';
 import { taskFlipKey, taskFlipUnder } from './useSidebarRowMotion';
 import { EagerLink } from '@/components/ui/EagerLink';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { PlusIcon } from '@/components/ui/icons';
 export function Highlight({ text, query }: { text: string; query: string }) {
   if (!query) return <>{text}</>;
   const pieces = [];
@@ -582,17 +583,7 @@ export function ProjectFolder({
           title={t('sidebar.newTaskIn', { project: projectLabel(repo, t) })}
           className={`${SIDEBAR_ROW_ICON_BUTTON} opacity-0 focus:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 max-md:h-11 max-md:w-11 max-md:opacity-100 [@media(pointer:coarse)]:opacity-100`}
         >
-          <svg
-            className="h-[15px] w-[15px]"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.4}
-            strokeLinecap="round"
-            aria-hidden="true"
-          >
-            <path d="M8 3.5v9M3.5 8h9" />
-          </svg>
+          <PlusIcon />
         </EagerLink>
       </div>
       {expanded && (

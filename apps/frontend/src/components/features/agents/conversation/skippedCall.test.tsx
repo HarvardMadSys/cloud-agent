@@ -65,7 +65,7 @@ describe('an edit that had nothing to change', () => {
       expect(stepToggle('Edit app.ts').innerHTML).not.toMatch(/rose|amber|status-error/);
 
       expect(stepToggle('Run npm run lint')).toHaveTextContent('Call failed');
-      expect(stepResult('Run npm run lint')).toHaveClass('text-rose-700');
+      expect(stepResult('Run npm run lint')).toHaveClass('text-status-error');
     },
   );
 

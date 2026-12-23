@@ -65,9 +65,9 @@ export type CallOutcome =
 // or skipped call is grey: none of them is a fault.
 const OUTCOME_TONES: Record<CallOutcome, string> = {
   received: 'text-muted',
-  failed: 'text-rose-700 dark:text-rose-400',
+  failed: 'text-status-error',
   skipped: 'text-muted',
-  waiting: 'text-amber-700 dark:text-amber-400',
+  waiting: 'text-status-info',
   stopped: 'text-muted',
   cancelled: 'text-muted',
   not_recorded: 'text-muted',

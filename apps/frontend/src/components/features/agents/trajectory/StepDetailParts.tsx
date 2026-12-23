@@ -4,6 +4,7 @@
 // it is shown as text, never as HTML, and the copy actions copy exactly what was recorded.
 
 import { useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers';
@@ -70,6 +71,18 @@ export async function copyText(text: string, what: string, t: Translator): Promi
 }
 
 /** A block whose heading, where it has one, can jump to the tab that expands it. */
+/**
+ * Opens another tab from inside a panel, which takes the pressed button away with it, and moves
+ * the focus to the tab that is now open.
+ */
+function openTab(button: HTMLElement, open: () => void) {
+  const inspector = button.closest('[role="tabpanel"]')?.parentElement;
+  flushSync(open);
+  // The panel that is open now names its tab.
+  const tab = inspector?.querySelector('[role="tabpanel"]')?.getAttribute('aria-labelledby');
+  if (tab) document.getElementById(tab)?.focus();
+}
+
 export function DetailSection({
   title,
   onOpen,
@@ -88,7 +101,7 @@ export function DetailSection({
           {onOpen ? (
             <button
               type="button"
-              onClick={onOpen}
+              onClick={(event) => openTab(event.currentTarget, onOpen)}
               className="rounded px-1 text-[12px] text-secondary transition-colors hover:text-foreground"
             >
               {t('stepDetails.openTab')}

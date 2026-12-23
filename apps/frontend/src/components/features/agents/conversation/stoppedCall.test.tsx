@@ -140,7 +140,7 @@ describe('a call that failed', () => {
       const row = openRow('Run npm run lint', presentation);
 
       expect(stepToggle('Run npm run lint')).toHaveTextContent('Call failed');
-      expect(stepResult('Run npm run lint')).toHaveClass('text-rose-700');
+      expect(stepResult('Run npm run lint')).toHaveClass('text-status-error');
       expect(within(row).getByRole('group', { name: 'Result' })).toHaveTextContent('2 errors');
     },
   );

@@ -7,14 +7,9 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { announce } from '@/lib/announce';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
-import {
-  SettingsBadge,
-  SettingsGroup,
-  SettingsRow,
-  SettingsSection,
-  StatusText,
-  type StatusTone,
-} from '@/components/features/settings/layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
+import { Badge } from '@/components/ui/Badge';
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import { RowMenu } from '@/components/ui/RowMenu';
 import {
   createInvitation,
@@ -430,7 +425,7 @@ function Person({ person }: { person: TeamPerson & { you?: boolean } }) {
       <span className="min-w-0">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="min-w-0 break-words">{nameOf(person)}</span>
-          {person.you ? <SettingsBadge>{t('teams.members.you')}</SettingsBadge> : null}
+          {person.you ? <Badge>{t('teams.members.you')}</Badge> : null}
         </span>
         {person.display_name && person.email && person.email !== person.display_name ? (
           <span className="block break-words text-[13px] font-normal leading-5 text-secondary">

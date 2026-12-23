@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import type { AgentConfigApi } from '@/lib/api/agents';
+import { CloseIcon } from '@/components/ui/icons';
 import { ModelConnectionNotice } from './ModelConnectionNotice';
 import { PLAN_SIGN_IN_HINT } from './planSignIn';
 import { modelsModeName } from './providedModels';
@@ -65,16 +66,7 @@ export function PlanBadge({
           }}
           className="ui-focus-ring ui-press inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full hover:bg-accent/10 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
         >
-          <svg
-            aria-hidden
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.8}
-            className="h-3.5 w-3.5"
-          >
-            <path strokeLinecap="round" d="M6 6l8 8M14 6l-8 8" />
-          </svg>
+          <CloseIcon size={14} />
         </button>
       ) : null}
     </span>

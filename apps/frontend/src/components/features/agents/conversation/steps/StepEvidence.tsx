@@ -213,7 +213,7 @@ function StepResult({
   const about = (
     <>
       {whole ? null : (
-        <p role="note" className={`text-[12px] text-amber-700 dark:text-amber-300 ${LINES}`}>
+        <p role="note" className={`text-[12px] text-status-warning ${LINES}`}>
           {t('step.outputCut')}
         </p>
       )}

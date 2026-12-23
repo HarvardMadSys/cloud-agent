@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { useT } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
+import { FormField } from '@/components/ui/FormField';
 import { MENU_ACTIONS, MENU_POSITIONED, MENU_ROW, menuRowClass } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -16,9 +17,10 @@ import {
 import { onAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { failure, say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { ForkMenuItem } from '../fork/ForkMenuItem';
-import { DownloadIcon, saveTaskLog } from '../trajectory/taskLog';
+import { saveTaskLog } from '../trajectory/taskLog';
 import type { AgentJob } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { DownloadIcon, MoreIcon } from '@/components/ui/icons';
 
 export function ThreadActions({
   job,
@@ -167,11 +169,7 @@ export function ThreadActions({
           onKeyDown={popup.triggerKeyDown}
           className="ui-icon-button ui-button-ghost"
         >
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
-            <circle cx="5" cy="12" r="1.75" />
-            <circle cx="12" cy="12" r="1.75" />
-            <circle cx="19" cy="12" r="1.75" />
-          </svg>
+          <MoreIcon size={20} />
         </button>
       </Tooltip>
       {open && (
@@ -239,7 +237,7 @@ export function ThreadActions({
             onClick={() => void downloadSessionLog()}
           >
             {t(downloading ? 'taskActions.downloadingLog' : 'taskActions.downloadLog')}
-            <DownloadIcon className="ml-auto h-3.5 w-3.5 text-muted" />
+            <DownloadIcon size={14} className="ml-auto text-muted" />
           </button>
           {error && (
             <ErrorText role="alert" className="px-3 py-2 text-xs">
@@ -281,19 +279,17 @@ export function ThreadActions({
             </>
           }
         >
-          <label htmlFor={`${id}-input`} className="mb-2 block text-sm text-secondary">
-            {t('taskActions.title')}
-          </label>
-          <input
-            ref={input}
-            id={`${id}-input`}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            maxLength={160}
-            required
-            readOnly={busy}
-            className="ui-input w-full"
-          />
+          <FormField label={t('taskActions.title')}>
+            <input
+              ref={input}
+              value={title}
+              onChange={(event) => setTitle(event.target.value)}
+              maxLength={160}
+              required
+              readOnly={busy}
+              className="ui-input w-full"
+            />
+          </FormField>
           {error && (
             <ErrorText role="alert" className="mt-3 text-sm">
               {say(t, error)}

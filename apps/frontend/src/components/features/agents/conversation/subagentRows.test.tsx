@@ -134,7 +134,7 @@ describe("a subagent's calls in the main conversation", () => {
     expect(within(subagent('Check the docs')).getByText('Failed')).toBeVisible();
     const plan = subagent('Plan the fix');
     expect(within(plan).getByText('Pairing unknown')).toBeVisible();
-    expect(plan.querySelector('.text-rose-700')).toBeNull();
+    expect(plan.querySelector('.text-status-error')).toBeNull();
   });
 
   it('switch to the subagent and inspect the call that started it', () => {
