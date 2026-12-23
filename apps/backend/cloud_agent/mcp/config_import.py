@@ -357,6 +357,7 @@ def _draft(
     declared_inputs: Mapping[str, Any],
 ) -> ImportDraft:
     warnings: list[str] = []
+    entry = _with_codex_keys(entry)
     url = _first_string(entry, "url", "serverUrl", "endpoint", "httpUrl")
     command = _first_string(entry, "command")
     declared_type = (_first_string(entry, "type", "transport") or "").lower()
@@ -428,6 +429,55 @@ def _draft(
         )
 
     raise ImportError_("the entry names neither a URL nor a command")
+
+
+_VARIABLE_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _with_codex_keys(entry: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Fold the keys only Codex writes into ``headers`` and ``env``, as references to fill in.
+
+    ``bearer_token_env_var`` and ``env_http_headers`` name variables whose values go in a header,
+    ``http_headers`` holds fixed headers, and ``env_vars`` names variables a program is given.
+    """
+    codex_keys = ("bearer_token_env_var", "http_headers", "env_http_headers", "env_vars")
+    if not any(entry.get(key) is not None for key in codex_keys):
+        return entry
+    headers = _mapping(entry.get("headers"), "headers")
+    env = _mapping(entry.get("env"), "env")
+    added: dict[str, str] = {}
+    token = entry.get("bearer_token_env_var")
+    if token is not None:
+        added["Authorization"] = f"Bearer ${{{_variable(token, 'bearer_token_env_var')}}}"
+    for header_name, value in _mapping(entry.get("http_headers"), "http_headers").items():
+        added[str(header_name)] = _text(value, "http_headers")
+    for header_name, value in _mapping(entry.get("env_http_headers"), "env_http_headers").items():
+        added[str(header_name)] = f"${{{_variable(value, 'env_http_headers')}}}"
+    taken = {str(header_name).lower() for header_name in headers}
+    for header_name, value in added.items():
+        if header_name.lower() in taken:
+            raise ImportError_(f"the entry gives the header {_shown_key(header_name)} twice")
+        taken.add(header_name.lower())
+        headers[header_name] = value
+    for variable in _string_list(entry.get("env_vars"), "env_vars"):
+        env.setdefault(_variable(variable, "env_vars"), f"${{{variable}}}")
+    return {**entry, "headers": headers or None, "env": env or None}
+
+
+def _mapping(raw: Any, field_name: str) -> dict[Any, Any]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ImportError_(f"{field_name} must be an object")
+    return dict(raw)
+
+
+def _variable(raw: Any, field_name: str) -> str:
+    """The name of an environment variable a Codex key gives, refused when it cannot be one."""
+    if not isinstance(raw, str) or not _VARIABLE_NAME.fullmatch(raw):
+        shown = _shown_key(raw) if isinstance(raw, str) else "a value that is not text"
+        raise ImportError_(f"{field_name} names {shown}, which is not an environment variable")
+    return raw
 
 
 def _refuse_lost_headers(declared: Mapping[str, Any], *, kept: HeaderAuth | None) -> None:
