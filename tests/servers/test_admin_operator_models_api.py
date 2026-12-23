@@ -849,7 +849,12 @@ async def test_usage_is_requests_tokens_and_cost_per_day_account_and_model(admin
 
 @pytest.mark.parametrize(
     "span",
-    [{"from": "2026-11-12", "to": "2026-11-01"}, {"from": "2026-01-01", "to": "2026-11-12"}],
+    [
+        {"from": "2026-11-12", "to": "2026-11-01"},
+        {"from": "2026-01-01", "to": "2026-11-12"},
+        # The calendar has no default week before it.
+        {"to": "0001-01-03"},
+    ],
 )
 async def test_a_usage_range_is_bounded(admin, span) -> None:
     view = await _created(admin)
