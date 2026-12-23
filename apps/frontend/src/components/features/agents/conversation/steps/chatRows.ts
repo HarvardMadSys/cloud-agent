@@ -239,28 +239,16 @@ function isSpoken(row: ChatRow): boolean {
   return row.kind === 'event' && row.event.kind === 'message' && row.event.text.trim() !== '';
 }
 
-/** Calls by which Claude Code asks the owner, who answers above the message box. */
-const ASKS_OWNER = new Set(['AskUserQuestion', 'ExitPlanMode']);
-
-function awaitsOwner(row: ChatRow): boolean {
-  return (
-    row.kind === 'step' &&
-    row.calls.every(({ event }) => ASKS_OWNER.has(event.tool) && event.resultState === 'waiting')
-  );
-}
-
 /**
  * Where the final answer is: every message after the last step, or in a completed turn without one
  * its last message. A running turn's newest message is one too, so an answer shows as it is
- * written, and so does what the agent said before a question that waits for the owner. An attempt
- * that was replaced did not answer, unless none after it worked or spoke.
+ * written. An attempt that was replaced did not answer, unless none after it worked or spoke.
  */
-function answerRows(rows: readonly ChatRow[], live: boolean, completed: boolean): Set<number> {
+function answerRows(rows: readonly ChatRow[], completed: boolean): Set<number> {
   const last = rows.findLast((row) => rowSteps(row) > 0 || isSpoken(row));
   const isAnswer = (row: ChatRow) => isSpoken(row) && row.attemptNo === last?.attemptNo;
   const answer = new Set<number>();
-  const worked = (row: ChatRow) => rowSteps(row) > 0 && !(live && awaitsOwner(row));
-  for (let index = rows.length - 1; index >= 0 && !worked(rows[index]); index -= 1) {
+  for (let index = rows.length - 1; index >= 0 && rowSteps(rows[index]) === 0; index -= 1) {
     if (isAnswer(rows[index])) answer.add(index);
   }
   if (completed && answer.size === 0) answer.add(rows.findLastIndex(isAnswer));
@@ -311,7 +299,7 @@ function nameStretches(stretches: readonly WorkStretchBlock[], first: string): v
 }
 
 function compactBlocks(rows: readonly ChatRow[], live: boolean, completed: boolean): ChatBlock[] {
-  const answer = answerRows(rows, live, completed);
+  const answer = answerRows(rows, completed);
   const blocks: ChatBlock[] = [];
   let folded: ChatRow[] = [];
   let first = 0;

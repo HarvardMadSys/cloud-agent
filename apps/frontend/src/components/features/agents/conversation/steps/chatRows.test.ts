@@ -507,24 +507,6 @@ describe('Compact', () => {
     });
   });
 
-  it('keeps what the agent said before a question in view while the question waits', () => {
-    for (const tool of ['AskUserQuestion', 'ExitPlanMode']) {
-      const before = [...run('ls'), say('Two ways: a flag or a file.')];
-      const asked = (options?: CallOptions) =>
-        shown([...before, ...call(tool, { questions: [] }, options)], RUNNING_JOB);
-      expect(compact(asked({ waiting: true }), { live: true })).toEqual([
-        '[1 steps, 0 failed]',
-        'message: Two ways: a flag or a file.',
-        '[1 steps, 0 failed]',
-      ]);
-      // Answered, it is work like any other.
-      expect(compact(asked(), { live: true })).toEqual(['[2 steps, 0 failed]']);
-    }
-    // A call that only runs is no question.
-    const running = shown([say('Next.'), ...run('ls', { waiting: true })], RUNNING_JOB);
-    expect(compact(running, { live: true })).toEqual(['[1 steps, 0 failed]']);
-  });
-
   it('keeps the name of the line under way when the agent goes on after a message', () => {
     const last = (log: Recorded[]) => {
       const live = { live: true };

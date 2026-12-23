@@ -320,7 +320,6 @@ interface HistoryTurnProps {
   onFork?: (jobId: string) => void;
   onRewind?: (jobId: string, prompt: string) => void;
   onOpenRun?: (jobId: string, turnNo: number) => void;
-  onOpenMeasurements?: (jobId: string, turnNo: number) => void;
   presentation?: TranscriptPresentation;
   onInspectEvent?: InspectEvent;
   results?: ReactNode;
@@ -342,7 +341,6 @@ export function historyTurnParts({
   onFork,
   onRewind,
   onOpenRun,
-  onOpenMeasurements,
   presentation,
   onInspectEvent,
   results,
@@ -436,9 +434,6 @@ export function historyTurnParts({
       <TurnActionRow
         jobId={jobId}
         onOpenRun={onOpenRun ? () => onOpenRun(jobId, turn.displayNo) : undefined}
-        onOpenMeasurements={
-          onOpenMeasurements ? () => onOpenMeasurements(jobId, turn.displayNo) : undefined
-        }
         className="mb-4"
       />
     ),

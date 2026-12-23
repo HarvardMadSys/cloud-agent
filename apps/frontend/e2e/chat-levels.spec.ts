@@ -186,36 +186,6 @@ test('Standard is the level of an account that chose none, and a chosen level is
   await expect(levelControl(page)).toHaveText('Activity: Compact');
 });
 
-for (const width of [390, 1100]) {
-  test(`Detailed alone leads straight to a run's measurements, at ${width}px`, async ({
-    page,
-    request,
-  }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await open(page, request, FINISHED);
-    const measurements = view(page).getByRole('button', { name: 'Measurements', exact: true });
-    const execution = view(page).getByRole('button', { name: 'View execution', exact: true });
-    for (const level of ['Compact', 'Standard'] as const) {
-      await chooseLevel(page, level);
-      await expect(execution).toBeVisible();
-      await expect(measurements).toHaveCount(0);
-    }
-    await chooseLevel(page, 'Detailed');
-    // One row, with View execution where it was.
-    const [first, second] = [await box(execution), await box(measurements)];
-    expect(second.y).toBe(first.y);
-    expect(second.x).toBeGreaterThan(first.x);
-    await expectNoSidewaysOverflow(page);
-
-    await measurements.click();
-    await expect(page.getByRole('tab', { name: 'Measurements' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-    await expect(page.getByRole('heading', { name: 'Run 1 measurements' })).toBeVisible();
-  });
-}
-
 test('each level shows its share of one finished run', async ({ page, request }) => {
   await open(page, request, FINISHED);
   const transcript = view(page);

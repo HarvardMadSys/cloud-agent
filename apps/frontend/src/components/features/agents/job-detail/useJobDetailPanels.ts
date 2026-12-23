@@ -379,19 +379,14 @@ export function useJobDetailPanels({
   }, []);
 
   const openRun = useCallback(
-    (jobId: string, turnNo: number, tab: RunTab = 'overview') => {
+    (jobId: string, turnNo: number) => {
       rememberInspectorTrigger();
       setWorkspaceOpen(false);
-      setInspector({ kind: 'run', jobId, turnNo, tab });
+      setInspector({ kind: 'run', jobId, turnNo, tab: 'overview' });
       setTab('trajectory');
       setFocusJobId(jobId);
     },
     [rememberInspectorTrigger, setWorkspaceOpen],
-  );
-
-  const openMeasurements = useCallback(
-    (jobId: string, turnNo: number) => openRun(jobId, turnNo, 'measurements'),
-    [openRun],
   );
 
   // The Context view names a request by its stored event: open its step when this page has read
@@ -544,7 +539,6 @@ export function useJobDetailPanels({
     openContextView,
     inspectTranscriptEvent,
     openRun,
-    openMeasurements,
     selectInspectorTab,
   };
 }
