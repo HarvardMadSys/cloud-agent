@@ -139,9 +139,9 @@ before `CI Gate` permits a release, using uniquely tagged images and never the
 deployed stack. Any other commit builds both images from the same repository
 files as a release that passed it. The packages those builds download are not
 pinned; a deployment's `prepare` runs the same check on the published images, on
-its own host, before it drains anything. The workflow sends no pull request to
-that machine, but a pull request can edit the workflow; until the runner groups
-are restricted, the machine's job-started hook is what refuses one from a fork
+its own host, before it drains anything. The workflow sends no pull request from
+a fork to that machine, but a fork can edit the workflow; until the runner groups
+are restricted, the machine's job-started hook is what refuses it
 ([Runners and forks](development.md#runners-and-forks)). A local Docker test is
 not evidence that the Kata-host check passed: use the named CI job's result,
 from the newest run that did not skip it.
