@@ -88,10 +88,17 @@ FIELDS = [
     ),
 ]
 
-#: A NUL in each field, and the other character no connection can store in one of them.
+#: The characters no connection can store, and how a refusal names each.
+CHARACTERS = [
+    pytest.param("\x00", "a NUL character", id="nul"),
+    pytest.param("\ud800", "half of a surrogate pair", id="surrogate"),
+]
+_NUL, _SURROGATE = CHARACTERS
+
+#: A NUL in each field, and the other character in one of them.
 REFUSED = [
-    *(pytest.param(*field.values, "\x00", "a NUL character", id=field.id) for field in FIELDS),
-    pytest.param(*FIELDS[0].values, "\ud800", "half of a surrogate pair", id="surrogate"),
+    *(pytest.param(*field.values, *_NUL.values, id=field.id) for field in FIELDS),
+    pytest.param(*FIELDS[0].values, *_SURROGATE.values, id="surrogate"),
 ]
 
 #: A Codex configuration, whose TOML escapes a NUL as JSON does (and refuses a
