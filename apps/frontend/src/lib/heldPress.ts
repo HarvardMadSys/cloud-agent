@@ -15,7 +15,7 @@ export function holdPresses(
 ): () => void {
   let pressed: { control: Element; x: number; y: number; drift: number } | null = null;
   const press = (event: PointerEvent) => {
-    const control = pressedBy(event);
+    const control = event.button === 0 ? pressedBy(event) : null;
     // A finger that drifted too far for a tap has no click.
     const drift = event.pointerType === 'touch' ? Infinity : STILL_PX;
     pressed =
@@ -23,7 +23,7 @@ export function holdPresses(
         ? { control, x: event.clientX, y: event.clientY, drift }
         : null;
   };
-  const scrolled = () => {
+  const forget = () => {
     pressed = null;
   };
   const click = (event: MouseEvent) => {
@@ -39,11 +39,13 @@ export function holdPresses(
     was.control.dispatchEvent(new MouseEvent('click', event));
   };
   root.addEventListener('pointerdown', press, true);
-  root.addEventListener('wheel', scrolled, { passive: true });
+  root.addEventListener('pointercancel', forget, true);
+  root.addEventListener('wheel', forget, { passive: true });
   root.addEventListener('click', click, true);
   return () => {
     root.removeEventListener('pointerdown', press, true);
-    root.removeEventListener('wheel', scrolled);
+    root.removeEventListener('pointercancel', forget, true);
+    root.removeEventListener('wheel', forget);
     root.removeEventListener('click', click, true);
   };
 }
