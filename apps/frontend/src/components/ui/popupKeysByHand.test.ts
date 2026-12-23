@@ -17,8 +17,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       'components/ui/useDismissOutside.ts': 'the hook',
       // These listen to presses for something other than closing a popup.
       'components/ui/Tooltip.tsx': 'a press anywhere hides a tooltip a touch opened',
-      [`${AGENTS}/conversation/useConversationScroll.ts`]: 'a reader holding the scrollbar',
-      [`${AGENTS}/trajectory/useTrajectoryScroll.ts`]: 'a reader holding the scrollbar',
+      'lib/scroll.ts': 'a reader holding the scrollbar',
       [`${AGENTS}/job-detail/TaskOpeningView.tsx`]: 'keeps focus out of a view that is leaving',
       [`${AGENTS}/job-detail/composerRest.ts`]: 'whether focus came from a press',
       [`${AGENTS}/sidebar/useRowGuard.ts`]: 'where the pointer is over the list',
@@ -50,15 +49,17 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       'components/ui/TableScrollbar.tsx': 'a scrollbar',
       [`${AGENTS}/useResizablePane.ts`]: 'the width of a pane',
       [`${AGENTS}/sidebar/useSidebarReorder.ts`]: 'Alt and an arrow move a row',
-      [`${AGENTS}/conversation/useConversationScroll.ts`]: 'the keys that scroll',
-      [`${AGENTS}/trajectory/useTrajectoryScroll.ts`]: 'the keys that scroll',
+      'lib/scroll.ts': 'the keys that scroll',
     },
   },
   {
     name: 'a key of an input method',
     use: 'isComposingText in lib/keyboardShortcuts',
     pattern: /\.isComposing\b|\bkeyCode\b/,
-    allowed: { 'lib/keyboardShortcuts.ts': 'the check' },
+    allowed: {
+      'lib/keyboardShortcuts.ts': 'the check',
+      'components/ui/SearchField.tsx': 'whether the text typed is finished, not a key',
+    },
   },
   {
     name: 'files dropped on the page',
