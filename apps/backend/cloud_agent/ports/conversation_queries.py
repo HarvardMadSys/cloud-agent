@@ -86,6 +86,16 @@ class ConversationQueries(Protocol):
         """
         ...
 
+    async def last_release_reason(
+        self, *, job_id: str, user_id: str, max_age_s: float
+    ) -> str | None:
+        """Why this owner's turn was handed back, if that was at most ``max_age_s`` ago.
+
+        This is about the last attempt that ended, also while a host tries the turn again.
+        ``None`` if it was not handed back, for a turn that has ended, and for another owner's.
+        """
+        ...
+
     async def owner_changes(
         self, *, user_id: str, job_ids: list[str], thread_ids: list[str]
     ) -> dict[str, list[dict[str, Any]]]:

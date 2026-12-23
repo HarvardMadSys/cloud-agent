@@ -96,6 +96,10 @@ class GroupArchivePolicy(Protocol):
         """
         ...
 
+    def final_waits_for_space(self, container_id: str) -> bool:
+        """Whether this container's final archive waits until the disk has room."""
+        ...
+
     def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
         """Drop what is kept for a sandbox whose container, older than ``before``, is gone."""
         ...
@@ -171,6 +175,10 @@ class NullArchivePolicy:
     def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
         """No final needs space."""
         return frozenset()
+
+    def final_waits_for_space(self, container_id: str) -> bool:
+        """No final needs space."""
+        return False
 
     def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
         """Nothing is kept."""
@@ -253,6 +261,10 @@ class ControllerArchivePolicy:
     def finals_waiting_for_space(self, container_ids: Collection[str]) -> frozenset[str]:
         """Read, and give the next turn to one of, the finals the controller found no room for."""
         return self.controller.finals_waiting_for_space(container_ids)
+
+    def final_waits_for_space(self, container_id: str) -> bool:
+        """Read it from the finals the controller found no room for."""
+        return self.controller.final_waits_for_space(container_id)
 
     def forget(self, sandbox_id: str, *, before: int | None = None) -> None:
         """Drop the controller's owed checkpoint and waiting initial archives."""

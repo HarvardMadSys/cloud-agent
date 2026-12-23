@@ -22,14 +22,23 @@ from cloud_agent.deployment.operational_health import (
     QueueStatusReader,
 )
 from cloud_agent.settings import integer_setting
+from cloud_agent_shared.shared_protocol import DISK_FULL_RELEASE_REASON
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable
+
     from cloud_agent.ports import ConversationQueries, HostPoolRepository
 
 logger = logging.getLogger(__name__)
 
-#: How long counting an owner's running turns may take before the answer goes without it.
-OWNER_COUNT_TIMEOUT_S = 5
+#: How long a read about the owner's own turns may take before the answer goes without it.
+OWNER_READ_TIMEOUT_S = 5
+
+#: How long a hand-back for want of disk space says why the turn waits. A turn that a host still
+#: takes is handed back again sooner, within 135 s at the longest: it may be claimed after 30 s, a
+#: host asks for work every 5 s, the turn's process has 60 s to start, and its request for the
+#: sandbox waits at a conflict for 30 and 10 s. Past that nobody has tried it, for another reason.
+DISK_FULL_REASON_MAX_AGE_S = 150
 
 OwnerQueueStall = Literal["execution_unconfigured", "queued_without_host", "queue_not_starting"]
 
@@ -54,6 +63,15 @@ class OwnerQueueStatus(BaseModel):
             "so their queued turns wait for one to end. The turn named by "
             "`job_id` is not counted. Always false while `stalled` is set: that "
             "is the reason to show."
+        )
+    )
+    waits_for_disk_space: bool = Field(
+        description=(
+            "Whether the turn named by `job_id` waits because its server has no "
+            "room to save the chat's files from its last run, which happens "
+            f"before the chat runs again. It says what the server found in the "
+            f"last {DISK_FULL_REASON_MAX_AGE_S} seconds, also while it tries "
+            "the turn again. Always false while `stalled` is set."
         )
     )
 
@@ -117,14 +135,39 @@ async def _at_running_turn_cap(
     cap = integer_setting("turns.max_running_per_user")
     if store is None or not (cap or running_turn_exceptions_may_exist()):
         return False
-    try:
-        async with asyncio.timeout(OWNER_COUNT_TIMEOUT_S):
-            return await store.conversation_queries.at_running_turn_cap(
+    return bool(
+        await _owner_read(
+            "owner_running_turns_read_failed",
+            store.conversation_queries.at_running_turn_cap(
                 user_id=user_id, default_cap=cap, except_job_id=waiting_job_id
-            )
-    except Exception:
-        logger.warning("owner_running_turns_read_failed", exc_info=True)
+            ),
+        )
+    )
+
+
+async def _waits_for_disk_space(
+    store: _QueueStorage | None, user_id: str, waiting_job_id: str | None
+) -> bool:
+    """Whether a host has just handed this turn back for want of disk space; a failed read is no."""
+    if store is None or waiting_job_id is None:
         return False
+    reason = await _owner_read(
+        "owner_release_reason_read_failed",
+        store.conversation_queries.last_release_reason(
+            job_id=waiting_job_id, user_id=user_id, max_age_s=DISK_FULL_REASON_MAX_AGE_S
+        ),
+    )
+    return reason == DISK_FULL_RELEASE_REASON
+
+
+async def _owner_read[Answer](failed_event: str, read: Awaitable[Answer]) -> Answer | None:
+    """One read about the owner's turns, or ``None`` when it fails or takes too long."""
+    try:
+        async with asyncio.timeout(OWNER_READ_TIMEOUT_S):
+            return await read
+    except Exception:
+        logger.warning(failed_event, exc_info=True)
+        return None
 
 
 @router.get("/v1/agent/queue-status", response_model=OwnerQueueStatus, tags=["jobs"])
@@ -142,11 +185,14 @@ async def owner_queue_status(
     status = await reader.status(None if store is None else store.host_pool)
     if status.alarm in OWNER_VISIBLE_ALARMS:
         return OwnerQueueStatus(
-            stalled=cast("OwnerQueueStall", status.alarm), at_running_turn_cap=False
+            stalled=cast("OwnerQueueStall", status.alarm),
+            at_running_turn_cap=False,
+            waits_for_disk_space=False,
         )
     return OwnerQueueStatus(
         stalled=None,
         at_running_turn_cap=await _at_running_turn_cap(store, user["user_id"], job_id),
+        waits_for_disk_space=await _waits_for_disk_space(store, user["user_id"], job_id),
     )
 
 

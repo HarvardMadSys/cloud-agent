@@ -20273,11 +20273,17 @@
             ],
             "description": "Null when turns are starting. Otherwise why none can: `execution_unconfigured` (the deployment cannot hand turns to any server until an administrator finishes its setup), `queued_without_host` (no server that may run a waiting turn is online) or `queue_not_starting` (turns wait and none runs).",
             "title": "Stalled"
+          },
+          "waits_for_disk_space": {
+            "description": "Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set.",
+            "title": "Waits For Disk Space",
+            "type": "boolean"
           }
         },
         "required": [
           "stalled",
-          "at_running_turn_cap"
+          "at_running_turn_cap",
+          "waits_for_disk_space"
         ],
         "title": "OwnerQueueStatus",
         "type": "object"
