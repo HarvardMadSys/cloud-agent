@@ -1300,7 +1300,9 @@ class _StreamedTransport(_Transport):
 
 
 class _StreamedTransportFactory(_TransportFactory):
-    def open(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> _StreamedTransport:
+    def open(
+        self, spec: ChatSandboxSpec, launch: ResidentLaunch, *, deadline=None
+    ) -> _StreamedTransport:
         self.opened.append(launch)
         transport = _StreamedTransport(launch)
         self.transports.append(transport)
@@ -1520,7 +1522,9 @@ def test_a_turn_refused_at_admission_closes_the_window_it_opened():
             return turn
 
     class Factory(_TransportFactory):
-        def open(self, spec: ChatSandboxSpec, launch: ResidentLaunch) -> _Transport:
+        def open(
+            self, spec: ChatSandboxSpec, launch: ResidentLaunch, *, deadline=None
+        ) -> _Transport:
             self.opened.append(launch)
             transport = LeaseLosingTransport(launch)
             self.transports.append(transport)

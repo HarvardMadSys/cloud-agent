@@ -15,6 +15,7 @@ from cloud_agent_host.event_sender import OrderedSender
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.measurement_delivery import DELIVERY_TIMEOUT_S
 from cloud_agent_host.runtimes import NormalizedEvent  # noqa: TC001 — Public method introspection.
+from cloud_agent_host.stream_redaction import StreamRedactors
 from cloud_agent_shared.event_payloads import (
     NUMBER_NOTICE,
     flattened_event_payload,
@@ -26,6 +27,8 @@ from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+
+    from cloud_agent_host.stream_redaction import Row
 
 # Heartbeats must answer before the lease runs out.
 _HEARTBEAT_TIMEOUT_S = 10.0
@@ -142,8 +145,7 @@ class ControlPlane:
         self._event_seq = 0
         self._secret_values: dict[str, str] = merged_secrets(secrets or {})
         self._redactor = SecretRedactor(self._secret_values)
-        self._preview_redactors: dict[str, SecretRedactor] = {}
-        self._preview_contexts: dict[str, tuple[str, dict[str, Any]]] = {}
+        self._streams = StreamRedactors()
         # The numbers, the redactors' state and the queue share one order under this.
         self._appending = threading.Lock()
         self._events = OrderedSender(self._upload)
@@ -168,15 +170,14 @@ class ControlPlane:
         return self._redactor
 
     def add_secrets(self, values: Mapping[str, str]) -> None:
-        """Mask ``values`` too, from the next write on, open previews' held-back tails included."""
+        """Mask ``values`` too, from the next write on, open streams' held-back tails included."""
         with self._appending:
             merged = merged_secrets(self._secret_values, values)
             if merged == self._secret_values:
                 return
             self._secret_values = merged
             self._redactor = SecretRedactor(merged)
-            for stream_id, redactor in tuple(self._preview_redactors.items()):
-                self._preview_redactors[stream_id] = redactor.continued(merged)
+            self._streams.add_secrets(merged)
 
     def close(self) -> None:
         """Stop the event sender, dropping what is still queued, and release the connections."""
@@ -228,43 +229,14 @@ class ControlPlane:
         here by the next append, whose event is still queued first unless the lease was
         lost: it is often the ending turn's error, delivered by the finish that follows.
         """
-        reported = event.payload if isinstance(event.payload, dict) else {}
         with self._appending:
-            payload = self._redactor.payload(event.payload)
-            if isinstance(reported.get("delta"), str):
-                if not self._redact_delta(event, payload):
-                    return
-            elif isinstance(reported.get("preview_id"), str):
-                self._end_preview(reported["preview_id"])
+            self._queue(self._streams.rows(event, self._redactor, self._secret_values))
+
+    def _queue(self, rows: list[Row]) -> None:
+        """Number and queue ``rows``, already masked; the caller holds ``_appending``."""
+        for event_type, payload in rows:
             self._event_seq += 1
-            self._events.put(_event_json(event.event_type, payload, self._event_seq))
-
-    def _redact_delta(self, event: NormalizedEvent, payload: dict[str, Any]) -> bool:
-        """Mask a streamed piece with its stream's redactor; whether it is worth sending.
-
-        The redactor holds back a tail that might begin a secret. A piece held back whole
-        is not sent, but a reset is, since it replaces what was shown.
-        """
-        delta: str = event.payload["delta"]
-        stream_id = str(
-            event.payload.get("preview_id") or event.payload.get("id") or event.event_type
-        )
-        if event.payload.get("reset") or stream_id not in self._preview_redactors:
-            self._preview_redactors[stream_id] = SecretRedactor(self._secret_values)
-        payload["delta"] = self._preview_redactors[stream_id].feed(delta)
-        self._preview_contexts[stream_id] = (
-            event.event_type,
-            {k: v for k, v in payload.items() if k not in {"delta", "reset"}},
-        )
-        return bool(payload["delta"] or event.payload.get("reset"))
-
-    def _end_preview(self, preview_id: str) -> None:
-        """Forget a preview once its complete message is reported, held-back tail included.
-
-        Sent at the attempt's end, that tail would show as an answer of its own.
-        """
-        self._preview_redactors.pop(preview_id, None)
-        self._preview_contexts.pop(preview_id, None)
+            self._events.put(_event_json(event_type, payload, self._event_seq))
 
     def flush(self) -> None:
         """Wait until every queued event is stored, or raise what made the sender give up."""
@@ -273,22 +245,13 @@ class ControlPlane:
     def _drain_events(self) -> None:
         """Deliver every queued event ahead of a write that ends the attempt.
 
-        What each open preview's redactor holds back is queued first. A drain that was
+        What each open stream's redactor holds back is queued first. A drain that was
         given up on does not stop the ending write: an unrecorded event must not strand
         the attempt as running. A lost lease is final.
         """
         try:
             with self._appending:
-                for stream_id, redactor in tuple(self._preview_redactors.items()):
-                    final = redactor.flush()
-                    if final:
-                        event_type, payload = self._preview_contexts[stream_id]
-                        self._event_seq += 1
-                        self._events.put(
-                            _event_json(event_type, {**payload, "delta": final}, self._event_seq)
-                        )
-                self._preview_redactors.clear()
-                self._preview_contexts.clear()
+                self._queue(self._streams.drain())
             self.flush()
         except LeaseLost:
             raise

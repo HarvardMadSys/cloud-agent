@@ -1972,9 +1972,9 @@ async def test_the_claim_hands_over_the_owners_connection_and_no_sandbox_grant(
     assert "sandbox_token" not in body
     assert body["model_connection"]["connection_id"] == CONNECTION_ID
 
-    from cloud_agent.tokens import SCOPE_FULL, parse_worker_token
+    from cloud_agent.tokens import parse_worker_token
 
-    assert parse_worker_token(body["worker_token"])["scope"] == SCOPE_FULL
+    assert parse_worker_token(body["worker_token"])["job_id"] == body["job_id"]
 
 
 async def test_the_sandbox_credential_cannot_write_job_state(client: AsyncClient):

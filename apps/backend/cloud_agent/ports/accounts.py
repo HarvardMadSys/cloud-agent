@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from contextlib import AbstractAsyncContextManager
     from datetime import datetime
     from typing import Any
@@ -126,11 +127,13 @@ class PasswordReset:
 
 @dataclass(frozen=True)
 class ErasureResult:
-    """An erased account, the Agent rows deleted per table, and archives left in the bucket."""
+    """An erased account, the Agent rows deleted per table, and the objects left in the bucket."""
 
     account: AccountRecord
     deleted: dict[str, int]
     retained_archives: list[str]
+    #: Its environment snapshots' objects, which no host learns to delete any more.
+    retained_snapshots: list[str] = field(default_factory=list)
     #: Teams it owned alone, deleted with it, and team environments it made,
     #: now its team owner's.
     deleted_teams: list[str] = field(default_factory=list)
@@ -680,8 +683,13 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
-    async def submit_application(self, *, account_id: str, purpose: str) -> AccountRecord:
-        """Apply, or resubmit after a rejection or revocation; repeating pending is a no-op."""
+    async def submit_application(
+        self, *, account_id: str, purpose: str
+    ) -> tuple[AccountRecord, bool]:
+        """Apply, or resubmit after a rejection or revocation; repeating pending is a no-op.
+
+        The flag says whether this call made the application pending.
+        """
         ...
 
     async def apply_admin_action(
@@ -816,17 +824,24 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         ...
 
     async def open_terminations(self, *, limit: int) -> list[tuple[str, int]]:
-        """Revocations whose cleanup is not yet acknowledged, oldest first: ``(account, generation)``."""
+        """Revocations whose cleanup is not yet acknowledged, as ``(account, generation)``.
+
+        Never attempted first, then the longest since their last attempt, so one that
+        keeps failing takes its turn behind the others.
+        """
         ...
 
-    async def termination_revision(self, *, account_id: str, generation: int) -> int | None:
-        """The record's current revision, read by a pass before it starts its cleanup."""
+    async def begin_termination_attempt(self, *, account_id: str, generation: int) -> int | None:
+        """Count one cleanup attempt before it starts; the record's current revision.
+
+        Counted at the start, so an attempt that hangs, fails or is cut off counts too.
+        """
         ...
 
     async def record_termination_attempt(
         self, *, account_id: str, generation: int, revision: int, complete: bool, outcome: str
     ) -> bool:
-        """Count one cleanup attempt; close the record only at the revision the pass read.
+        """Record how an attempt ended; close the record only at the revision the pass read.
 
         The comparison is made under the row's lock in the UPDATE itself, so a
         reopen that commits first is seen here and a later one reopens a
@@ -848,8 +863,14 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         code_hash: bytes,
         expire_s: int,
         cooldown_s: int,
+        limits: Sequence[tuple[str, int, int]],
     ) -> int | None:
-        """Reserve an inactive code; seconds to wait if the number is cooling down.
+        """Reserve an inactive code; seconds to wait if the number may not be sent one yet.
+
+        ``limits`` are the number's own ``(bucket, window_s, limit)`` counters. Only a
+        request past the cooldown counts, in the reservation's transaction, and it counts
+        whether or not the code will be sent, so a limit never tells who has an account.
+        One over a limit leaves the open code usable.
 
         ``None`` refuses the request outright: the account it names is gone,
         deleted or (for an account purpose) not active. Any earlier open code
@@ -868,6 +889,10 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         number's cooldown: a request answers the same whether or not the
         number has an account, as HybridInference's attempts table makes it.
         """
+        ...
+
+    async def phone_code_requested(self, phone_hash: bytes) -> bool:
+        """Whether a code asked for this number, sent or not, has not expired yet."""
         ...
 
     async def consume_phone_code(

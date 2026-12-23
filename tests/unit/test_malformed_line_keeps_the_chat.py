@@ -34,7 +34,7 @@ class _Factory(StandInTransportFactory):
         self._state_dir = state_dir
         self._lines = lines
 
-    def open(self, spec: Any, launch: ResidentLaunch) -> ResidentTransport[Any]:  # type: ignore[override]
+    def open(self, spec: Any, launch: ResidentLaunch, *, deadline=None) -> ResidentTransport[Any]:  # type: ignore[override]
         del spec
         process, session = opened_session(launch.runtime_id, self._state_dir)
         process.feed += [json.dumps(line) for line in self._lines]

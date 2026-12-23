@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
-from tests.support.uploads import build_upload_archive
 
 from cloud_agent.attachments.models import (
     MAX_ATTACHMENT_PATH_LENGTH,
@@ -33,7 +32,15 @@ from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.git.source_archive import (
     DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES,
     upload_archive_size,
+    write_upload_archive,
 )
+
+
+def _upload_archive(files: list[tuple[str, bytes]], **limits: int) -> bytes:
+    """What the host imports for ``files``."""
+    archive = io.BytesIO()
+    write_upload_archive(files, archive, **limits)
+    return archive.getvalue()
 
 
 class _Store:
@@ -207,7 +214,7 @@ def test_the_sandbox_holds_the_newest_upload_at_each_path(
     current = current_uploads(rows)
     assert [row["id"] for row in current] == kept
     # The archive the host builds refuses a repeated path; this list never has one.
-    build_upload_archive([(row["path"], b"x") for row in current])
+    _upload_archive([(row["path"], b"x") for row in current])
 
 
 def test_a_conversation_is_bounded_by_what_the_host_will_import() -> None:
@@ -230,7 +237,7 @@ def test_the_conversation_cap_fits_the_host_archive_with_its_worst_headers() -> 
     for index in range(MAX_THREAD_ATTACHMENT_FILES):
         prefix = f"{folder}{index:04d}/"
         files.append((prefix + "f" * (MAX_ATTACHMENT_PATH_LENGTH - len(prefix)), b"x"))
-    overhead = len(build_upload_archive(files)) - len(files)
+    overhead = len(_upload_archive(files)) - len(files)
     assert MAX_THREAD_ATTACHMENT_BYTES + overhead <= DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES
 
 
@@ -252,7 +259,7 @@ def test_a_conversation_never_holds_more_than_the_host_imports() -> None:
     assert [safe_attachment_path(row["path"]) for row in rows] == [path for path, _ in files]
 
     with pytest.raises(SandboxError, match="upload import size limit"):
-        build_upload_archive(files)
+        _upload_archive(files)
     with pytest.raises(AttachmentError, match="Start a new chat"):
         check_thread_total(rows)
 
@@ -268,7 +275,7 @@ def test_a_conversation_never_holds_more_than_the_host_imports() -> None:
         middle = (low + high + 1) // 2
         low, high = (middle, high) if accepted(middle) else (low, middle - 1)
     assert accepted(low) and not accepted(low + 1)
-    build_upload_archive(files[:low])
+    _upload_archive(files[:low])
 
 
 @pytest.mark.parametrize(
@@ -284,7 +291,7 @@ def test_a_conversation_never_holds_more_than_the_host_imports() -> None:
 def test_the_claim_measures_the_upload_archive_exactly(files: list[tuple[str, bytes]]) -> None:
     """The control plane holds paths and sizes; its count is the archive's own length."""
     sized = [(path, len(content)) for path, content in files]
-    assert upload_archive_size(sized) == len(build_upload_archive(files))
+    assert upload_archive_size(sized) == len(_upload_archive(files))
 
 
 def test_the_server_bounds_the_selection_as_well_as_the_browser() -> None:
@@ -309,7 +316,7 @@ def _members(blob: bytes) -> dict[str, tarfile.TarInfo]:
 
 def test_uploads_are_root_owned_and_unwritable_by_the_sandbox() -> None:
     """The sandbox allows no read-only mounts, so mode and owner are the lock."""
-    members = _members(build_upload_archive([("a.txt", b"hello"), ("specs/api.md", b"x")]))
+    members = _members(_upload_archive([("a.txt", b"hello"), ("specs/api.md", b"x")]))
     assert members["a.txt"].mode == 0o444
     assert members["specs"].isdir()
     assert members["specs"].mode == 0o555
@@ -318,7 +325,7 @@ def test_uploads_are_root_owned_and_unwritable_by_the_sandbox() -> None:
 
 def test_intermediate_directories_are_emitted_rather_than_implied() -> None:
     """Extraction would otherwise create them with its own, writable, defaults."""
-    members = _members(build_upload_archive([("a/b/c/deep.txt", b"x")]))
+    members = _members(_upload_archive([("a/b/c/deep.txt", b"x")]))
     assert [name for name in members if members[name].isdir()] == ["a", "a/b", "a/b/c"]
 
 
@@ -326,19 +333,19 @@ def test_intermediate_directories_are_emitted_rather_than_implied() -> None:
 def test_the_archive_refuses_a_path_that_escapes_the_upload_directory(path: str) -> None:
     """A second refusal, on the host, after the control plane's own."""
     with pytest.raises(SandboxError):
-        build_upload_archive([(path, b"x")])
+        _upload_archive([(path, b"x")])
 
 
 def test_the_archive_refuses_two_members_with_the_same_path() -> None:
     """Which of the two won would otherwise depend on extraction order."""
     with pytest.raises(SandboxError):
-        build_upload_archive([("a.txt", b"one"), ("a.txt", b"two")])
+        _upload_archive([("a.txt", b"one"), ("a.txt", b"two")])
 
 
 def test_the_archive_refuses_more_than_its_own_size_limit() -> None:
     """The host keeps a bound of its own if the control plane's ever slips."""
     with pytest.raises(SandboxError):
-        build_upload_archive([("big.bin", b"x" * 2048)], max_bytes=1024)
+        _upload_archive([("big.bin", b"x" * 2048)], max_bytes=1024)
 
 
 def test_uploads_land_outside_the_worktree_so_they_cannot_reach_a_pull_request() -> None:

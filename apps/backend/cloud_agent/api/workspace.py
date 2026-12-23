@@ -54,7 +54,7 @@ from cloud_agent.api.workspace_errors import (
 from cloud_agent.application.kept_logins import keep_terminal_sign_in, keeps_sign_in
 from cloud_agent.application.subscriptions import subscription_offer
 from cloud_agent.application.terminal_coordination import resume_settled_terminal
-from cloud_agent.environments.environments import EnvironmentAccessRevoked
+from cloud_agent.environments.environments import EnvironmentAccessRevoked, EnvironmentNotFound
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.measurement import measurement_writer
 from cloud_agent.measurement.operation_measurement import (
@@ -810,6 +810,25 @@ async def list_agent_job_terminals(
 _SSE_FRAME_END = b"\n\n"
 
 
+def _terminal_stream_guard(
+    request: Request, user: dict[str, Any], job: JobRow, store: _WorkspaceStorage | None
+) -> Callable[[], Awaitable[bool]]:
+    """An owner stream's check that also ends once the team whose values the shell holds is left."""
+    user_id = str(user["user_id"])
+    binding_id = job.get("environment_binding_id")
+    if not binding_id:
+        return owner_stream_guard(request, user_id)
+
+    async def binding_held() -> bool:
+        try:
+            await require_store(store).environments.require_binding_access(user_id, str(binding_id))
+        except (EnvironmentAccessRevoked, EnvironmentNotFound):
+            return False
+        return True
+
+    return owner_stream_guard(request, user_id, binding_held)
+
+
 async def _relay_terminal_stream(
     upstream: SandboxManagerStream,
     request: Request,
@@ -935,7 +954,7 @@ async def stream_agent_job_terminal(
     )
     return StreamingResponse(
         _relay_terminal_stream(
-            upstream, request, owner_stream_guard(request, str(user["user_id"]))
+            upstream, request, _terminal_stream_guard(request, user, job, store)
         ),
         media_type="text/event-stream",
         headers=headers,
@@ -1012,7 +1031,7 @@ async def open_agent_job_terminal(
         _relay_terminal_stream(
             upstream,
             request,
-            owner_stream_guard(request, str(user["user_id"])),
+            _terminal_stream_guard(request, user, job, store),
             first=_session_frame(session),
         ),
         media_type="text/event-stream",

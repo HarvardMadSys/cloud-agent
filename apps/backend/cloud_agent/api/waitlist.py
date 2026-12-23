@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     local_accounts,
+    local_flows,
     require_json,
     waitlist_entry,
 )
@@ -39,14 +40,17 @@ async def read_application(
 async def submit_application(
     body: WaitlistSubmitRequest,
     request: Request,
+    background: BackgroundTasks,
     user: dict[str, Any] = Depends(get_current_user),
 ) -> WaitlistEntry:
     """Apply, or apply again after a rejection or revocation."""
-    record = await local_accounts(request).submit_application(
+    record, applied = await local_accounts(request).submit_application(
         account_id=user["user_id"], purpose=body.purpose.strip()
     )
     logger.info(
         "agent_local_application_submitted",
         extra={"event": "agent_local_application_submitted", "user_id": record.id},
     )
+    if applied:
+        await local_flows(request, background).notify_admins(record)
     return waitlist_entry(record)

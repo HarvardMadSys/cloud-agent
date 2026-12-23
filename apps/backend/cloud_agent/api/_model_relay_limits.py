@@ -1,5 +1,7 @@
 """What the model relay holds at once: requests in flight, the bodies it read, and their decoding.
 
+The MCP relay counts its own requests and bodies with the same :class:`RelayLimits`.
+
 A request past a bound is answered at once, with a time to try again. Requests are counted
 before the placeholder's turn is looked up or any body is read; body bytes until handed to the
 provider. Per process and in memory, like ``api._stream_slots``: what is protected is this
@@ -165,9 +167,11 @@ class RelaySlot:
         if more <= 0 or self._released:
             return
         if self._residency.held + more > self._limits.residency_body_bytes:
-            raise RelayBusy("This task is already sending the model relay as much as it may.")
+            raise RelayBusy(
+                f"This task is already sending the {self._limits.name} relay as much as it may."
+            )
         if self._limits.held + more > self._limits.body_bytes:
-            raise RelayBusy("The model relay is receiving as much as it can hold.")
+            raise RelayBusy(f"The {self._limits.name} relay is receiving as much as it can hold.")
         self._residency.held += more
         self._limits.held += more
         self._held = size
@@ -204,6 +208,7 @@ class RelayLimits:
     def __init__(
         self,
         *,
+        name: str = "model",
         per_residency: int = RESIDENCY_MAX_IN_FLIGHT,
         total: int = MAX_IN_FLIGHT,
         residency_body_bytes: int = RESIDENCY_MAX_BODY_BYTES,
@@ -211,7 +216,11 @@ class RelayLimits:
         inline_read_bytes: int = INLINE_READ_BYTES,
         lane: ReadLane | None = None,
     ) -> None:
-        """Start with nothing in flight; a test passes smaller limits, or its own lane."""
+        """Start with nothing in flight; a test passes smaller limits, or its own lane.
+
+        ``name`` is the relay a refusal names.
+        """
+        self.name = name
         self.per_residency = per_residency
         self.total = total
         self.residency_body_bytes = residency_body_bytes
@@ -226,19 +235,18 @@ class RelayLimits:
         """Count one more request in flight for residency ``key``, or refuse it."""
         residency = self._residencies.get(key)
         if residency is not None and residency.in_flight >= self.per_residency:
-            raise RelayBusy(f"This task already has {self.per_residency} model requests in flight.")
+            raise RelayBusy(
+                f"This task already has {self.per_residency} {self.name} requests in flight."
+            )
         if self.in_flight >= self.total:
-            raise RelayBusy("The model relay has as many requests in flight as it can serve.")
+            raise RelayBusy(
+                f"The {self.name} relay has as many requests in flight as it can serve."
+            )
         if residency is None:
             residency = self._residencies[key] = _Residency()
         residency.in_flight += 1
         self.in_flight += 1
         return RelaySlot(self, key, residency)
-
-    def residency_in_flight(self, key: Hashable) -> int:
-        """How many requests residency ``key`` has in flight."""
-        residency = self._residencies.get(key)
-        return 0 if residency is None else residency.in_flight
 
     def close(self) -> None:
         """End the lane's process; nothing else is held past a request."""

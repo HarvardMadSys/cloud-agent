@@ -393,6 +393,11 @@
             "title": "Retained Archives",
             "type": "integer"
           },
+          "retained_snapshots": {
+            "description": "Environment snapshots that stay in storage after erasure.",
+            "title": "Retained Snapshots",
+            "type": "integer"
+          },
           "running_turns": {
             "description": "Turns running now; ending access asks them to stop.",
             "title": "Running Turns",
@@ -454,6 +459,7 @@
           "sandboxes",
           "unsettled_environment_runs",
           "retained_archives",
+          "retained_snapshots",
           "team_environments",
           "termination_open"
         ],
@@ -14835,7 +14841,7 @@
         "type": "object"
       },
       "EraseAccountResponse": {
-        "description": "An erased account, the Agent rows removed per table, and archives left in storage.",
+        "description": "An erased account, the Agent rows removed per table, and the objects left in storage.",
         "properties": {
           "account": {
             "$ref": "#/components/schemas/AccountEntry"
@@ -14869,12 +14875,20 @@
             },
             "title": "Retained Archives",
             "type": "array"
+          },
+          "retained_snapshots": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Retained Snapshots",
+            "type": "array"
           }
         },
         "required": [
           "account",
           "deleted",
-          "retained_archives"
+          "retained_archives",
+          "retained_snapshots"
         ],
         "title": "EraseAccountResponse",
         "type": "object"
@@ -38450,7 +38464,7 @@
     },
     "/v1/admin/accounts/{account_id}/erase": {
       "post": {
-        "description": "Erase a deleted account and all its Agent data; its id typed out again confirms it.\n\nSandbox deletion archives stay in the bucket; their keys come back for the operator.",
+        "description": "Erase a deleted account and all its Agent data; its id typed out again confirms it.\n\nSandbox deletion archives and environment snapshots stay in the bucket; their keys come\nback for the operator.",
         "operationId": "erase_account_v1_admin_accounts__account_id__erase_post",
         "parameters": [
           {
@@ -54972,7 +54986,7 @@
     },
     "/v1/session/logout": {
       "post": {
-        "description": "End the browser's active session, then clear the cookie with its last account.\n\nUnauthenticated, so an expired session can sign out. The server-side row is revoked\nfirst; a store that cannot revoke it answers 503.",
+        "description": "End the browser's active session, then clear the cookie with its last account.\n\nUnauthenticated, so an expired session can sign out. The server-side row is revoked\nfirst; a store that cannot revoke it answers 503. A tab left on another account\nis refused with 409, so it does not end the session of the one now active.",
         "operationId": "session_logout_v1_session_logout_post",
         "responses": {
           "200": {

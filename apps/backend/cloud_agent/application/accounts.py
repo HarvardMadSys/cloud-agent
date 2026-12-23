@@ -351,6 +351,11 @@ class LocalAccountFlows:
         if account.status != "deleted" and account.email:
             await self.mail_token(account.id, account.email, "account_exists")
 
+    async def notify_admins(self, account: AccountRecord) -> None:
+        """Tell the administrators that this account's application waits for them."""
+        if self._notify_admins is not None:
+            await self._notify_admins(account)
+
     async def after_verified_identity(self, account_id: str, *, applied: bool) -> SignUpOutcome:
         """Apply the approval policy once an identity is (or may be) verified.
 
@@ -369,8 +374,8 @@ class LocalAccountFlows:
             if approved is not None:
                 return SignUpOutcome(account=approved, waits_for_approval=False)
         waits = account.admission_status == "pending"
-        if waits and applied and account.identity_verified and self._notify_admins is not None:
-            await self._notify_admins(account)
+        if waits and applied and account.identity_verified:
+            await self.notify_admins(account)
         return SignUpOutcome(account=account, waits_for_approval=waits)
 
     async def sign_in(self, identifier: str, password: str) -> SignedIn:

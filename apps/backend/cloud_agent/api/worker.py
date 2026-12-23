@@ -94,7 +94,6 @@ from cloud_agent.source_control.source_control_runtime import (
     SourceControlRuntime,  # noqa: TC001 — FastAPI resolves it.
 )
 from cloud_agent.tokens import (
-    SCOPE_FULL,
     InvalidAgentToken,
     SigningKeyMissing,
     mint_residency_mcp_token,
@@ -196,8 +195,6 @@ def _worker_claims(authorization: str | None, job_id: str) -> dict[str, Any]:
     except SigningKeyMissing as exc:
         # The token may be good: a runner takes a 401 as final but retries a 503.
         raise credentials_unverifiable("worker") from exc
-    if claims.get("scope") != SCOPE_FULL:
-        raise typed_error(403, "insufficient_scope", "This credential may not report job state.")
     if claims["job_id"] != job_id:
         raise _lease_lost()
     return {key: claims[key] for key in ("attempt_id", "lease_generation")}

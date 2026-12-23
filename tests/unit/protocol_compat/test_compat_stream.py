@@ -6,7 +6,6 @@ import json
 from typing import Any
 
 import pytest
-from tests.support.client_frames import parse_frames
 
 from cloud_agent_shared.protocol_compat.gate import prepare
 from cloud_agent_shared.protocol_compat.stream import (
@@ -24,6 +23,18 @@ def _chunk(delta: dict[str, Any] | None = None, finish: str | None = None, **cho
     return {"choices": [{"index": 0, "delta": delta or {}, "finish_reason": finish, **choice}]}
 
 
+def _parse_frames(frames: list[str]) -> list[dict[str, Any]]:
+    """The JSON payloads of SSE frames, in order: what a client parser reads."""
+    payloads: list[dict[str, Any]] = []
+    for frame in frames:
+        for line in frame.splitlines():
+            if line.startswith("data:"):
+                data = line[5:].strip()
+                if data and data != "[DONE]":
+                    payloads.append(json.loads(data))
+    return payloads
+
+
 def _run(client: str, payloads: list[Any], *, names=None) -> list[dict]:
     stream = ClientStream(client, model="m", request_body={"model": "m"}, names=names)
     frames: list[str] = []
@@ -33,7 +44,7 @@ def _run(client: str, payloads: list[Any], *, names=None) -> list[dict]:
         else:
             frames += stream.feed(payload)
     frames += stream.finish()
-    return parse_frames(frames)
+    return _parse_frames(frames)
 
 
 def _outcome(client: str, events: list[dict]) -> str:

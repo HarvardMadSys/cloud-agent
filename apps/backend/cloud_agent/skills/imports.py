@@ -76,12 +76,14 @@ def parse_skill_document(content: str) -> SkillContent:
     if "\x00" in content:
         raise SkillError("SKILL.md must be UTF-8 text without NUL characters.")
     normalized = content.lstrip("\ufeff").replace("\r\n", "\n")
-    match = re.match(r"\A---\s*\n(.*?)\n---[ \t]*(?:\n|$)(.*)\Z", normalized, re.DOTALL)
+    match = re.match(r"\A---[^\S\n]*\n(.*?)\n---[ \t]*(?:\n|$)(.*)\Z", normalized, re.DOTALL)
     if not match:
         raise SkillError("SKILL.md needs YAML frontmatter with name and description.")
     try:
-        metadata = yaml.safe_load(match[1])
-    except yaml.YAMLError as exc:
+        # Text only, which is all a name and a description are: the safe loader would also
+        # expand merged aliases, where a few hundred bytes can fill the process's memory.
+        metadata = yaml.load(match[1], Loader=yaml.BaseLoader)
+    except (yaml.YAMLError, RecursionError) as exc:
         raise SkillError("SKILL.md has invalid YAML frontmatter.") from exc
     if not isinstance(metadata, dict):
         raise SkillError("SKILL.md needs name and description in its frontmatter.")

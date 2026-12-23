@@ -624,6 +624,17 @@ phone-code checks and the sign-in provider count them in none: their tokens
 and codes cannot be guessed, or are limited per number, and a shared window
 would only let one caller lock everyone out.
 
+A code request refused by its 60-second wait uses up nothing of the number's
+hourly and daily limits. One past the wait counts whether or not a code is
+sent, and a closed account's number is answered as one without an account, so
+the limits tell nothing about who has one. A number's checks count only while a
+code asked for it is unexpired, so guesses made before then cannot lock its
+owner out.
+
+The sign-in history keeps the first refused sign-in from an address in each 15
+minutes, not every one, and likewise the first phone code tried when none was
+outstanding.
+
 ## The HTTP surface
 
 Errors use the usual envelope, `{"detail": {"error": {"type", "message"}}}`.
@@ -716,16 +727,21 @@ other members still use refuses erasure (`team_transfer_required`) until an
 administrator hands it to a member from the account's review panel, choosing
 the member first; no member is chosen for you.
 Invitations the account issued are revoked, and a team environment it made
-stays with the team, recorded as the team owner's.
+stays with the team, recorded as the team owner's. An environment it made in a
+team since deleted is erased with its scripts and values. The conversations
+former members ran on it already refuse new turns; they lose the pinned
+configuration and the copies of its values, a repository default naming it is
+cleared, and hosts delete the snapshots those members built from it.
 
 Erasure removes every row of the account's Agent data and never another
-owner's row; a row of another owner that refers to the account's data blocks
-it. Identifiers, password, sessions, tokens, codes, sign-in events and mail
+owner's row; any other row of another owner that refers to the account's data
+blocks it. Goal wakeups and operation measurements of its conversations go too. Identifiers, password, sessions, tokens, codes, sign-in events and mail
 recipients go too. The admin audit trail keeps every row about the account.
 The account row stays as an erased tombstone that every gate denies and that
 can never be reopened. The erasure's own audit row lists what was removed and
-the sandbox deletion archives left in the bucket, which follow the bucket's
-retention policy. Ids in columns that name a person without owning a row
+the sandbox deletion archives and environment snapshots left in the bucket,
+which follow the bucket's retention policy: no host learns to delete those
+snapshots once their rows are gone. Ids in columns that name a person without owning a row
 (team owners and creators, team audit actors and targets, invitation creators,
 join-request deciders) stay, and resolve to nobody.
 
@@ -739,7 +755,7 @@ opens this table:
 | Can sign in | Yes, to see the decision and apply again | No; shown the suspension message | No; signed out and taken off every browser | No, never again |
 | Agent access | Withdrawn, administrator too | Withdrawn, administrator too | Withdrawn, administrator too | None; the account is gone |
 | Running work | Stopped | Stopped | Stopped | Must have stopped first |
-| Data kept | Yes | Yes | Yes | No; only the audit log and sandbox archives stay |
+| Data kept | Yes | Yes | Yes | No; only the audit log, sandbox archives and environment snapshots stay |
 | Undone by | Approve access again | Restore account, then approve access | Reopen account, then approve access | Nothing: it cannot be undone |
 
 The confirmation of **Withdraw access**, **Suspend account** and **Close
@@ -757,7 +773,8 @@ stopped, a termination pass not yet finished, sandboxes not deleted,
 environment runs waiting for their host to clean up, environment actions still
 running, and teams other members use. It also lists what erasure settles: the
 teams the account owns alone, which are deleted, the team environments it made,
-which stay with their teams, and the sandbox archives that stay in the bucket.
+which stay with their teams, and the sandbox archives and environment
+snapshots that stay in the bucket.
 The counts are read again after a team is handed over or an erasure is refused,
 and every 5 seconds while the account's work is still being stopped (turns,
 the termination pass, running sandboxes, host cleanup or environment actions),
@@ -801,14 +818,18 @@ terminals, kills them and lifts the freeze. Groups shared with another owner's
 chat are never touched.
 
 A background pass retries open records every 30 seconds, up to 50 accounts per
-pass, under a per-account advisory lock. It closes a record once terminal
-cleanup is acknowledged and none of the account's turns runs. Approving the
-account or granting it administration needs that lock and no open record
-(otherwise 409 `access_cleanup_pending`), so a late pass never stops work that
-a newer approval allows. Restoring access replays nothing: cancelled turns
-stay cancelled, and paused goals and queues wait for their owner. No step has
-a wall-clock deadline: a failing host or a backlog delays completion, and the
-open record keeps blocking re-approval.
+pass, under a per-account advisory lock. It takes the records never attempted
+first, then those waiting longest since their last attempt, and stops work left
+without a record alongside them. An attempt waits at most 5 seconds for hosts
+to close member processes and 10 seconds for each sandbox group's terminals, so
+a host that never answers does not keep the pass from other accounts. The pass
+closes a record once terminal cleanup is acknowledged and none of the account's
+turns runs. Approving the account or granting it administration needs that lock
+and no open record (otherwise 409 `access_cleanup_pending`), so a late pass
+never stops work that a newer approval allows. Restoring access replays nothing: cancelled turns
+stay cancelled, and paused goals and queues wait for their owner. Completion has
+no wall-clock deadline: a failing host or a backlog delays it, and the open
+record keeps blocking re-approval.
 
 | Work | When it is refused or checked (default settings) |
 |---|---|

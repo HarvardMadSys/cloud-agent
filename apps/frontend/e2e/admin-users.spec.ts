@@ -449,6 +449,7 @@ test('suspending says what it stops before it applies, and the four actions comp
     sandboxes: 1,
     unsettled_environment_runs: 0,
     retained_archives: 0,
+    retained_snapshots: 0,
     team_environments: 0,
     termination_open: false,
   };

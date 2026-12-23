@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import secrets
+import time
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, NoReturn
 
@@ -40,6 +41,7 @@ from cloud_agent_host.session_lifecycle import (
     SessionChanged,
     SessionLeaseLost,
     conflict_deadline,
+    resident_start_deadline,
 )
 from cloud_agent_host.supervisor.group_lifecycle import Operation
 from cloud_agent_host.supervisor.shared_session_state import (
@@ -348,7 +350,12 @@ class MemberSessions:
         *,
         borrow_only: bool = False,
     ) -> SharedSessionDescriptor:
-        """Open, or with ``borrow_only`` only reuse, the member's transport."""
+        """Open, or with ``borrow_only`` only reuse, the member's transport.
+
+        Given up before the runner stops waiting: neither a turn lock another call holds nor
+        a CLI that never answers may keep this thread.
+        """
+        deadline = resident_start_deadline(plugins=bool(launch.plugins))
         recorder = start_stage_recording(profiling)
         call_id = context_call_id(profiling)
         with self._state.lock:
@@ -358,7 +365,9 @@ class MemberSessions:
             group.lifecycle.admit(Operation.MUTATION)
         # The member lock, not the group's, leaves siblings able to initialize and run
         # meanwhile. The lease is checked again around the launch.
-        with member.turn_lock:
+        if not member.turn_lock.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            raise SessionBusy(f"chat {thread_id!r} is still busy with its last turn or start")
+        try:
             resident_action = self.ensure_transport(
                 group,
                 member,
@@ -366,7 +375,10 @@ class MemberSessions:
                 observer=recorder,
                 lease_token=token,
                 borrow_only=borrow_only,
+                deadline=deadline,
             )
+        finally:
+            member.turn_lock.release()
         with self._state.lock:
             return self._state.descriptor(
                 group,
@@ -1136,12 +1148,14 @@ class MemberSessions:
         observer: StageRecorder | None = None,
         lease_token: str | None = None,
         borrow_only: bool = False,
+        deadline: float | None = None,
     ) -> str:
         """Open or reuse this member's transport, reporting which one it was.
 
         ``lease_token`` names the activation a leased caller opens it for; a fork opens its
         unleased source and target without one. ``borrow_only`` marks a probe, which carries
         none of the residency's credentials: a process it opened would run without them.
+        ``deadline`` is when an unanswering CLI is given up (:meth:`ResidentTransportFactory.open`).
         """
         with self._state.lock:
             current_group, current_member = self._state.member(member.thread_id)
@@ -1185,7 +1199,7 @@ class MemberSessions:
             with contextlib.suppress(Exception):
                 current.close()
         with substage(observer, "cli_spawn"):
-            transport = self._transport_factory.open(group.spec, launch)
+            transport = self._transport_factory.open(group.spec, launch, deadline=deadline)
         self._refuse_unfenced_process(transport, launch)
         with self._state.lock:
             launch_invalid = (

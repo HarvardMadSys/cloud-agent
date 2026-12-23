@@ -514,7 +514,9 @@ async def test_signing_a_browser_out_of_everything_ends_every_session(storage, p
     assert (len(browser.accounts), live) == (len(members), 0)
 
 
-async def _reserve(storage: Storage, *, purpose="login", account=None, code="123456", cool=60):
+async def _reserve(
+    storage: Storage, *, purpose="login", account=None, code="123456", cool=60, limits=()
+):
     phone = "+8613800138000"
     challenge = tokens.new_session_id()
     retry = await storage.local_accounts.reserve_phone_code(
@@ -525,6 +527,7 @@ async def _reserve(storage: Storage, *, purpose="login", account=None, code="123
         code_hash=tokens.phone_code_hash(phone, purpose, account, code),
         expire_s=300,
         cooldown_s=cool,
+        limits=limits,
     )
     return challenge, retry
 
@@ -572,6 +575,21 @@ async def test_a_number_cools_down_across_purposes_and_a_deleted_owner_is_refuse
     await act(storage, account_id, "delete")
     _challenge, refused = await _reserve(storage, purpose="bind", account=account_id, cool=0)
     assert refused is None
+
+
+async def test_concurrent_requests_never_exceed_a_numbers_send_limits(storage, pool):
+    hour, day = ("phone_send", 10**7, 3), ("phone_send_day", 10**8, 5)
+    results = await asyncio.gather(
+        *(_reserve(storage, cool=0, limits=(hour, day)) for _ in range(6))
+    )
+    waits = [wait for _challenge, wait in results]
+    assert waits.count(0) == 3 and all(wait >= 0 for wait in waits)
+    async with pool.acquire() as conn:
+        counted = await conn.fetchval(
+            "SELECT hits FROM agent_local_auth_rate_limits WHERE bucket = 'phone_send_day'"
+        )
+    # What the hour refused uses up nothing of the day.
+    assert counted == 3
 
 
 async def test_a_new_code_replaces_the_open_one(storage):

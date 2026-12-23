@@ -22,6 +22,7 @@ from cloud_agent.accounts.policy import require_email_verification, terms_url
 from cloud_agent.accounts.setup import new_setup_code, normalize_setup_code
 from cloud_agent.accounts.signup_cookie import remember_signup, signed_up_here
 from cloud_agent.accounts.sms import sms_enabled
+from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api._local_auth import (
     LocalAuthRoute,
     address_windows,
@@ -153,9 +154,23 @@ async def record_sign_in(
     identifier: str,
     account_id: str | None,
     failure: str | None,
+    limited: bool = True,
 ) -> None:
-    """Best-effort sign-in event; a failure to record never breaks the sign-in."""
+    """Best-effort sign-in event; a failure to record never breaks the sign-in.
+
+    An attempt no abuse window let through (not ``limited``) could be repeated without end,
+    so only the first of its kind from an address in fifteen minutes is recorded.
+    """
     try:
+        if not limited and await local_accounts(request).hit_rate_limit(
+            bucket="login_event",
+            key_hash=rate_limit_key(
+                "login_event", f"{method}\x00{failure}\x00{client_bucket(request) or ''}"
+            ),
+            window_s=FIFTEEN_MIN,
+            limit=1,
+        ):
+            return
         await local_accounts(request).record_login_event(
             account_id=account_id,
             method=method,
@@ -339,7 +354,12 @@ async def sign_in(
     except HTTPException as exc:
         if exc.status_code == 429:
             await record_sign_in(
-                request, method="password", identifier=key, account_id=None, failure="rate_limited"
+                request,
+                method="password",
+                identifier=key,
+                account_id=None,
+                failure="rate_limited",
+                limited=False,
             )
         raise
     flows = local_flows(request)

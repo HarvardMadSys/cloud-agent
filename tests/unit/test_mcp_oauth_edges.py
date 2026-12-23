@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
@@ -474,3 +475,37 @@ class TestScopesAndRevocation:
         else:
             assert "access_type" not in params
             assert "prompt" not in params
+
+
+@pytest.mark.parametrize(
+    "expires_in", [1e300, float("inf"), float("nan"), 10**400, "inf", "soon", [3600], None, 0]
+)
+def test_a_lifetime_that_names_no_date_keeps_the_tokens(expires_in: Any) -> None:
+    """The issuer may already have replaced the refresh token this answer carries."""
+    tokens = oauth.parse_token_response(
+        {"access_token": "a", "refresh_token": "r", "expires_in": expires_in}
+    )
+    assert (tokens.access_token, tokens.refresh_token, tokens.expires_at) == ("a", "r", None)
+
+
+def test_a_lifetime_sent_as_text_is_read() -> None:
+    before = datetime.now(UTC)
+    expires_at = oauth.parse_token_response({"access_token": "a", "expires_in": "3600"}).expires_at
+    assert expires_at is not None
+    assert timedelta(0) <= expires_at - before - timedelta(hours=1) < timedelta(minutes=1)
+
+
+async def test_an_issuer_that_is_no_url_is_refused_in_words() -> None:
+    """A server's resource document names the issuer, so it can be anything."""
+    fetcher = _Fetcher(
+        {
+            "https://mcp.example.com/.well-known/oauth-protected-resource/mcp": {
+                "resource": "https://mcp.example.com/mcp",
+                "authorization_servers": ["https://[x"],
+            }
+        }
+    )
+    with pytest.raises(oauth.OAuthError, match="not a valid URL"):
+        await oauth.discover_authorization_server(
+            fetcher, resource_url="https://mcp.example.com/mcp", policy=_policy()
+        )

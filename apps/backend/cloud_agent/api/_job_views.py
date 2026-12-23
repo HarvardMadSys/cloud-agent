@@ -98,7 +98,9 @@ def _goal_view(goal: dict[str, Any] | None) -> GoalView | None:
 
 
 def mid_turn_input_supported(job: Mapping[str, Any]) -> bool:
-    """Whether a message can be sent into ``job``'s turn while it runs."""
+    """Whether a message can be sent into ``job``'s turn while it runs: not while it stops."""
+    if job.get("cancel_requested"):
+        return False
     sandbox = job.get("thread_sandbox") or {}
     return sandbox.get("mid_turn_input_capable") is True
 

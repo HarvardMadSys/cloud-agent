@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -162,6 +163,13 @@ def test_ordinary_code_assigning_a_key_or_token_is_no_assigned_secret(code: str)
     # ``token=...`` is one the memory tools refuse too; the rest are memories.
     if not code.startswith("token"):
         assert note_memory(f"Write `{code}` in the cache layer.") is not None
+
+
+def test_repeated_assignments_are_scanned_in_linear_time() -> None:
+    """Sandbox code writes the notes, and the API scans them on its event loop."""
+    started = time.perf_counter()
+    assert ASSIGNED_SECRET.search("a_key=" * 20_000) is None
+    assert time.perf_counter() - started < 2
 
 
 def test_ordinary_notes_about_keys_and_tokens_still_make_memories() -> None:

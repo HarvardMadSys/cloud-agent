@@ -464,6 +464,26 @@ async def test_an_opened_terminals_stream_ends_once_its_owner_is_not_admitted(
     assert sandbox_manager.stream.closed is True
 
 
+async def test_a_terminals_stream_ends_once_its_owner_left_the_environments_team(
+    store: FakeStorage, monkeypatch
+):
+    """The shell holds the team's values, so its output is a former member's no longer."""
+    binding = "bound"
+    job = {"environment_binding_id": binding}
+    asked: list[Any] = []
+    monkeypatch.setattr(
+        agent_workspace, "owner_stream_guard", lambda _request, _user, *also: asked.append(also)
+    )
+    user = {"user_id": _OWNER}
+    agent_workspace._terminal_stream_guard(None, user, {}, store)  # type: ignore[arg-type]
+    agent_workspace._terminal_stream_guard(None, user, job, store)  # type: ignore[arg-type]
+    without_team, (still_member,) = asked
+    assert without_team == ()
+    assert await still_member() is True
+    store.revoked_team_bindings = {binding}  # type: ignore[attr-defined]
+    assert await still_member() is False
+
+
 class _Connected:
     async def is_disconnected(self) -> bool:
         return False

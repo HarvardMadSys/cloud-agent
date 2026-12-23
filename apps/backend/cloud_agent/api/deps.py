@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     import httpx
 
     from cloud_agent.ports import AuditRepository
-    from cloud_agent.ports.accounts import SessionOwner
+    from cloud_agent.ports.accounts import BrowserState, SessionOwner
     from cloud_agent.storage.assembly import Storage
     from cloud_agent.workers.job_event_signal import JobEventSignal
     from cloud_agent.workers.mcp_decision_signal import McpDecisionSignal
@@ -337,6 +337,17 @@ def pinned_local_account(request: Request) -> str | None:
     return value.strip() or None
 
 
+def refuse_switched_account(request: Request, browser: BrowserState) -> None:
+    """409 when the request pins an account that is not the browser's active one."""
+    pinned = pinned_local_account(request)
+    if pinned is not None and pinned != browser.active_account_id:
+        raise typed_error(
+            409,
+            "account_switched",
+            "This browser switched to another account. Reload to continue.",
+        )
+
+
 async def local_session_owner(
     request: Request, authorization: str | None, storage: Any = None
 ) -> SessionOwner | None:
@@ -374,13 +385,7 @@ async def _read_local_session(
         browser = await storage.local_accounts.browser_state(browser_hash(token))
         request.state.local_browser = browser
         if browser is not None:
-            pinned = pinned_local_account(request)
-            if pinned is not None and pinned != browser.active_account_id:
-                raise typed_error(
-                    409,
-                    "account_switched",
-                    "This browser switched to another account. Reload to continue.",
-                )
+            refuse_switched_account(request, browser)
             member = browser.member(browser.active_account_id)
             if member is not None and member.session_live:
                 owner = SessionOwner(

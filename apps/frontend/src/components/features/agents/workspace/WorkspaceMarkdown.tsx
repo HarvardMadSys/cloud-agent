@@ -10,14 +10,11 @@ import {
   type JSX,
   type ReactNode,
 } from 'react';
-import ReactMarkdown, {
-  defaultUrlTransform,
-  type Components,
-  type ExtraProps,
-} from 'react-markdown';
+import { defaultUrlTransform, type Components, type ExtraProps } from 'react-markdown';
 import type { PluggableList } from 'unified';
 
 import { useT } from '@/components/providers';
+import { BoundedMarkdown } from '@/components/ui/BoundedMarkdown';
 import { MarkdownCode, MarkdownPre } from '@/components/ui/Markdown';
 import { REMARK_PLUGINS } from '@/components/ui/markdownBlocks';
 import { workspaceLinkPath } from '@/lib/workspaceLink';
@@ -409,14 +406,13 @@ export function WorkspaceMarkdown({
   // Parsing is the costly part, and only the text changes what it builds.
   const document = useMemo(
     () => (
-      <ReactMarkdown
+      <BoundedMarkdown
         remarkPlugins={REMARK_PLUGINS}
         rehypePlugins={REHYPE_PLUGINS}
         components={COMPONENTS}
         urlTransform={documentUrl}
-      >
-        {text}
-      </ReactMarkdown>
+        text={text}
+      />
     ),
     [text],
   );

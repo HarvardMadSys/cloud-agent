@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+
 import pytest
 from tests.support.agent_jobs import (
     claim_job as _claim,
@@ -10,7 +12,7 @@ from tests.support.agent_jobs import (
 )
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_restores import ARCHIVE_HOST, claim_on_host, settled_stopped_group
-from tests.support.uploads import build_upload_archive, thread_uploads
+from tests.support.uploads import thread_uploads
 
 from cloud_agent.attachments import models
 from cloud_agent.attachments.models import (
@@ -20,6 +22,7 @@ from cloud_agent.attachments.models import (
 )
 from cloud_agent.attachments.selection import resolve_attachments
 from cloud_agent.storage.repositories import attachments as attachment_repository
+from cloud_agent_shared.git.source_archive import write_upload_archive
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -165,7 +168,7 @@ async def test_a_file_attached_again_replaces_the_earlier_one_in_the_sandbox(job
         assert found is not None
         files.append(found[:2])
     assert files == [("report.csv", b"v2")]
-    build_upload_archive(files)
+    write_upload_archive(files, io.BytesIO())
 
 
 async def test_the_turn_that_attached_a_file_last_wins_not_the_newest_upload(job_pool, job_store):

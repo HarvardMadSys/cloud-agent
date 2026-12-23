@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from tests.support.native_answers import answer_question
 from tests.unit.test_live_sessions import _live, _LiveProcess, _turn_lines
 
 from cloud_agent_host.drivers import TurnInput
@@ -79,7 +80,7 @@ def test_native_request_retains_wire_identity_and_answers_once(tmp_path, runtime
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(
             pool.map(
-                lambda _: turn.answer_question(pending["request_id"], {question_id: ["B"]}),
+                lambda _: answer_question(turn, pending["request_id"], {question_id: ["B"]}),
                 range(2),
             )
         )
@@ -87,7 +88,9 @@ def test_native_request_retains_wire_identity_and_answers_once(tmp_path, runtime
     assert len(process.sent) == before + 1
     assert json.loads(process.sent[-1]) == response
     assert turn.pending_questions() == []
-    assert turn.answer_question(pending["request_id"], {question_id: ["A"]}).reason == INPUT_REFUSED
+    assert (
+        answer_question(turn, pending["request_id"], {question_id: ["A"]}).reason == INPUT_REFUSED
+    )
     if runtime == "claude":
         argv = spawned[0][0]
         assert argv[argv.index("--permission-prompt-tool") + 1] == "stdio"
@@ -104,7 +107,7 @@ def test_invalid_answers_leave_request_pending(tmp_path, runtime, answers):
     question_id = pending["questions"][0]["id"]
     answers = {question_id if key == "correct" else key: value for key, value in answers.items()}
     before = len(process.sent)
-    assert turn.answer_question(pending["request_id"], answers).reason == INPUT_REFUSED
+    assert answer_question(turn, pending["request_id"], answers).reason == INPUT_REFUSED
     assert len(process.sent) == before
     assert turn.pending_questions() == [pending]
 
@@ -113,7 +116,7 @@ def test_invalid_answers_leave_request_pending(tmp_path, runtime, answers):
 def test_reject_sends_native_skip_and_cancel_closes_requests(tmp_path, runtime):
     process, _session, turn, request, _response, _spawned = _turn(tmp_path, runtime)
     (pending,) = turn.pending_questions()
-    assert turn.answer_question(pending["request_id"], {}, reject=True).accepted
+    assert answer_question(turn, pending["request_id"], {}, reject=True).accepted
     reply = json.loads(process.sent[-1])
     if runtime == "claude":
         assert reply["response"]["response"]["behavior"] == "deny"
@@ -121,7 +124,7 @@ def test_reject_sends_native_skip_and_cancel_closes_requests(tmp_path, runtime):
         assert reply == {"id": request["id"], "result": {"answers": {}}}
     turn.interrupt()
     assert turn.pending_questions() == []
-    assert turn.answer_question(pending["request_id"], {}, reject=True).reason == INPUT_TURN_ENDED
+    assert answer_question(turn, pending["request_id"], {}, reject=True).reason == INPUT_TURN_ENDED
 
 
 @pytest.mark.parametrize("runtime", ["claude", "codex"])
@@ -175,7 +178,7 @@ def test_terminal_native_boundary_clears_question_before_yielding(tmp_path, runt
     process.feed = _turn_lines(terminal)
     next(turn.raw_lines())
     assert turn.pending_questions() == []
-    assert turn.answer_question(pending["request_id"], {}, reject=True).reason == INPUT_TURN_ENDED
+    assert answer_question(turn, pending["request_id"], {}, reject=True).reason == INPUT_TURN_ENDED
 
 
 def _http_turn(tmp_path, runtime=OpencodeRuntime):
@@ -214,7 +217,7 @@ def _http_turn(tmp_path, runtime=OpencodeRuntime):
 def test_http_questions_preserve_order_and_restore_failed_posts(tmp_path, runtime):
     process, turn, _request = _http_turn(tmp_path, runtime)
     (pending,) = turn.pending_questions()
-    assert turn.answer_question(pending["request_id"], {"0": ["A", "B"]}).accepted
+    assert answer_question(turn, pending["request_id"], {"0": ["A", "B"]}).accepted
     command = json.loads(process.sent[-1])
     assert command["request_id"] == "que-1"
     assert command["answers"] == [["A", "B"]]
@@ -224,8 +227,8 @@ def test_http_questions_preserve_order_and_restore_failed_posts(tmp_path, runtim
     )
     (restored,) = turn.pending_questions()
     assert restored["request_id"] != pending["request_id"]
-    assert turn.answer_question(pending["request_id"], {"0": ["B"]}).reason == INPUT_REFUSED
-    assert turn.answer_question(restored["request_id"], {"0": ["B"]}).accepted
+    assert answer_question(turn, pending["request_id"], {"0": ["B"]}).reason == INPUT_REFUSED
+    assert answer_question(turn, restored["request_id"], {"0": ["B"]}).accepted
     command = json.loads(process.sent[-1])
     turn.events_for_line(json.dumps({"bridge": "question_answered", "id": command["id"]}))
     assert turn.pending_questions() == []
@@ -234,7 +237,7 @@ def test_http_questions_preserve_order_and_restore_failed_posts(tmp_path, runtim
 def test_http_native_resolution_prevents_late_error_reopening(tmp_path):
     process, turn, request = _http_turn(tmp_path)
     (pending,) = turn.pending_questions()
-    turn.answer_question(pending["request_id"], {"0": ["B"]})
+    answer_question(turn, pending["request_id"], {"0": ["B"]})
     command = json.loads(process.sent[-1])
     request["event"] = {
         "type": "question.replied",
@@ -292,7 +295,7 @@ def test_an_http_question_of_another_session_or_without_an_id_is_left_alone(tmp_
 def test_an_http_question_can_be_rejected_by_its_reader(tmp_path):
     process, turn, _request = _http_turn(tmp_path)
     (pending,) = turn.pending_questions()
-    assert turn.answer_question(pending["request_id"], {}, reject=True).accepted
+    assert answer_question(turn, pending["request_id"], {}, reject=True).accepted
     command = json.loads(process.sent[-1])
     assert (command["request_id"], command["reject"], command["answers"]) == ("que-1", True, [])
 
@@ -301,7 +304,7 @@ def test_late_question_command_error_cannot_replace_a_newer_restoration(tmp_path
     process, turn, request = _http_turn(tmp_path)
     turn.events_for_line(json.dumps(request))
     (original,) = turn.pending_questions()
-    assert turn.answer_question(original["request_id"], {"0": ["B"]}).accepted
+    assert answer_question(turn, original["request_id"], {"0": ["B"]}).accepted
     command = json.loads(process.sent[-1])
 
     # A concurrently reconciled known pre-delivery failure has already made
@@ -438,7 +441,7 @@ def test_claude_plan_approval_matches_the_pinned_native_contract(tmp_path):
     process, _session, turn, request, response, _spawned = _turn(tmp_path, "claude", "plan")
     (pending,) = turn.pending_questions()
     assert request["request"]["input"]["plan"] in pending["questions"][0]["question"]
-    assert turn.answer_question(pending["request_id"], {"0": ["Approve plan"]}).accepted
+    assert answer_question(turn, pending["request_id"], {"0": ["Approve plan"]}).accepted
     assert json.loads(process.sent[-1]) == response
 
 
@@ -473,7 +476,7 @@ def test_claude_plan_approval_waits_and_preserves_native_input(tmp_path, origina
     original["plan"] = "changed"
     question["options"][0]["label"] = "changed"
     answers = {question["id"]: ["Approve plan"]}
-    assert turn.answer_question(pending["request_id"], answers).accepted
+    assert answer_question(turn, pending["request_id"], answers).accepted
     assert json.loads(process.sent[-1]) == {
         "type": "control_response",
         "response": {
@@ -483,7 +486,7 @@ def test_claude_plan_approval_waits_and_preserves_native_input(tmp_path, origina
         },
     }
     assert turn.pending_questions() == []
-    assert turn.answer_question(pending["request_id"], answers).reason == INPUT_REFUSED
+    assert answer_question(turn, pending["request_id"], answers).reason == INPUT_REFUSED
     turn.events_for_line(json.dumps(request))
     assert turn.pending_questions() == []
     assert len(process.sent) == before + 1
@@ -506,7 +509,7 @@ def test_claude_plan_approval_waits_and_preserves_native_input(tmp_path, origina
 def test_claude_declining_plan_sends_native_denial(tmp_path, answers, reject, message):
     process, _session, turn, _request = _plan_turn(tmp_path, {})
     (pending,) = turn.pending_questions()
-    assert turn.answer_question(pending["request_id"], answers, reject=reject).accepted
+    assert answer_question(turn, pending["request_id"], answers, reject=reject).accepted
     reply = json.loads(process.sent[-1])
     assert reply["response"]["request_id"] == "plan-native-1"
     assert reply["response"]["response"] == {"behavior": "deny", "message": message}
@@ -518,7 +521,7 @@ def test_claude_plan_approval_requires_the_explicit_choice(tmp_path, answer):
     process, _session, turn, _request = _plan_turn(tmp_path, {})
     (pending,) = turn.pending_questions()
     before = len(process.sent)
-    assert turn.answer_question(pending["request_id"], {"0": answer}).reason == INPUT_REFUSED
+    assert answer_question(turn, pending["request_id"], {"0": answer}).reason == INPUT_REFUSED
     assert turn.pending_questions() == [pending]
     assert len(process.sent) == before
 
@@ -535,7 +538,7 @@ def test_claude_plan_approval_cannot_survive_its_native_boundary(tmp_path, bound
     turn.events_for_line(json.dumps(request))
     assert turn.pending_questions() == []
     before = len(process.sent)
-    assert not turn.answer_question(pending["request_id"], {"0": ["Approve plan"]}).accepted
+    assert not answer_question(turn, pending["request_id"], {"0": ["Approve plan"]}).accepted
     assert len(process.sent) == before
 
 
@@ -557,7 +560,7 @@ def test_claude_plan_preview_is_bounded_without_truncating_native_input(tmp_path
     text = pending["questions"][0]["question"]
     assert len(text) == 10_000
     assert text.endswith("[Plan preview truncated.]")
-    assert turn.answer_question(pending["request_id"], {"0": ["Approve plan"]}).accepted
+    assert answer_question(turn, pending["request_id"], {"0": ["Approve plan"]}).accepted
     assert json.loads(process.sent[-1])["response"]["response"]["updatedInput"] == original
 
 
@@ -579,7 +582,7 @@ def test_codex_string_and_number_request_ids_remain_distinct(tmp_path):
     pending = turn.pending_questions()
     assert len(pending) == 2
     for question in pending:
-        assert turn.answer_question(question["request_id"], {"approach": ["B"]}).accepted
+        assert answer_question(turn, question["request_id"], {"approach": ["B"]}).accepted
     replies = [json.loads(line)["id"] for line in process.sent[-2:]]
     assert replies == [41, "41"]
 
@@ -591,7 +594,7 @@ def test_claude_multiple_answers_are_keyed_by_original_question_text(tmp_path):
     question["multiSelect"] = True
     turn.events_for_line(json.dumps(request))
     pending = turn.pending_questions()[-1]
-    assert turn.answer_question(pending["request_id"], {"0": ["A", "B"]}).accepted
+    assert answer_question(turn, pending["request_id"], {"0": ["A", "B"]}).accepted
     reply = json.loads(process.sent[-1])
     assert reply["response"]["response"]["updatedInput"]["answers"] == {"Which approach?": "A, B"}
 

@@ -103,17 +103,25 @@ _TEMPORARY_SCOPE = re.compile(
 )
 
 
+#: Refused before it is read, whatever its whitespace would collapse to: an agent may send as
+#: much as the MCP relay accepts, and this runs on the relay's event loop.
+_RAW_CONTENT_LIMIT = 100 * MEMORY_CONTENT_LIMIT
+_TOO_LONG = "Memory content must be at most 240 characters."
+
+
 def normalize_memory(content: str) -> str:
     """Accept one lasting rule without credentials, within the size limit."""
     if not isinstance(content, str):
         raise ValueError("Memory content must be text.")
+    if len(content) > _RAW_CONTENT_LIMIT:
+        raise ValueError(_TOO_LONG)
     content = normalize_text(content)
     if not content:
         raise ValueError("Memory content must not be empty.")
     if CREDENTIAL.search(content):
         raise ValueError("Memory content must not contain credentials.")
     if len(content) > MEMORY_CONTENT_LIMIT:
-        raise ValueError("Memory content must be at most 240 characters.")
+        raise ValueError(_TOO_LONG)
     if _TEMPORARY_SCOPE.search(content.replace("`", "")):
         raise ValueError("Memory must not be limited to a temporary task.")
     return content
