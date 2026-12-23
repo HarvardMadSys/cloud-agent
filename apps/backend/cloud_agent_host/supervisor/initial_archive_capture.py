@@ -21,7 +21,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     RetainedChatLost,
 )
-from cloud_agent_host.container.chat_sandbox_writers import _side_by_side
+from cloud_agent_host.container.chat_sandbox_writers import side_by_side
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import (
@@ -119,7 +119,7 @@ class InitialArchiveCapture:
                 expected_container_id=expected_container_id,
             ),
         ]
-        manifest, marker = _side_by_side(calls)
+        manifest, marker = side_by_side(calls)
         if isinstance(manifest, BaseException):
             raise manifest
         return manifest, marker
