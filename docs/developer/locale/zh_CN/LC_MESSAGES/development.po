@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 00:25+0000\n"
+"POT-Creation-Date: 2026-12-23 01:10+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -767,21 +767,22 @@ msgstr ""
 
 #: ../developer/development.md:287
 msgid ""
-"Every run splits the default tier, the PostgreSQL tier, the frontend unit"
-" tests and `Web builds` over two runners each (`Tests (1/2)` and so on): "
-"hosted VMs for a pull request from a fork or Dependabot, and the general "
-"jobs' runners (see Runners and forks below) for everything else. "
-"`scripts/ci_shard.py` deals whole test files to the pytest shards; Vitest"
-" and Playwright use `--shard`. Each `Web builds` shard runs one of the "
-"two build guards and half of the browser tests. To run one shard locally:"
+"Every run splits the default tier, the PostgreSQL tier and the frontend "
+"unit tests over two runners each (`Tests (1/2)` and so on), and `Web "
+"builds` over four: hosted VMs for a pull request from a fork or "
+"Dependabot, and the general jobs' runners (see Runners and forks below) "
+"for everything else. `scripts/ci_shard.py` deals whole test files to the "
+"pytest shards; Vitest and Playwright use `--shard`. Each `Web builds` "
+"shard runs a quarter of the browser tests, and the first two each run one"
+" of the two build guards as well. To run one shard locally:"
 msgstr ""
-"每次运行都会把默认测试层、PostgreSQL 测试层、前端单元测试和 `Web builds` 各自拆到两个 runner 上（显示为 "
-"`Tests (1/2)` 等）：来自 fork 或 Dependabot 的 pull request 用托管虚拟机，其余都用通用任务的 "
-"runner（见下文的 runner 与 fork）。`scripts/ci_shard.py` 把整个测试文件分配给各个 pytest "
-"分片；Vitest 和 Playwright 使用 `--shard`。每个 `Web builds` "
-"分片运行两个构建守卫中的一个，以及一半的浏览器测试。在本地运行其中一个分片："
+"每次运行都会把默认测试层、PostgreSQL 测试层和前端单元测试各自拆到两个 runner 上（显示为 `Tests (1/2)` 等），把 "
+"`Web builds` 拆到四个 runner 上：来自 fork 或 Dependabot 的 pull request "
+"用托管虚拟机，其余都用通用任务的 runner（见下文的 runner 与 fork）。`scripts/ci_shard.py` "
+"把整个测试文件分配给各个 pytest 分片；Vitest 和 Playwright 使用 `--shard`。每个 `Web builds` "
+"分片运行四分之一的浏览器测试，前两个分片还各运行两个构建守卫中的一个。在本地运行其中一个分片："
 
-#: ../developer/development.md:300
+#: ../developer/development.md:301
 msgid ""
 "Within those jobs, a pull request runs only what its changes can affect. "
 "`scripts/ci_affected.py` decides this in `Classify Changes`, and prints "
@@ -808,7 +809,7 @@ msgstr ""
 " 应用的改动只涉及单元测试、Markdown、ESLint 棘轮文件或 OpenAPI 快照时，跳过 `Web "
 "builds`。TypeScript 始终检查整个程序。"
 
-#: ../developer/development.md:314
+#: ../developer/development.md:315
 msgid ""
 "Everything runs whenever these rules cannot tell what a change affects: "
 "for a push to `dev` or `main`, a manual dispatch, a change to CI itself "
@@ -825,7 +826,7 @@ msgstr ""
 "无法读取的 diff。ESLint 的配置（从仓库根目录到任意深度）或某个棘轮文件的共享限制改变，或者新增了页面时，ESLint "
 "检查所有文件；Prettier 在自身配置或 `.editorconfig` 改变时检查所有文件。"
 
-#: ../developer/development.md:323
+#: ../developer/development.md:324
 msgid ""
 "Every run of the whole default tier records which test files read `docs/`"
 " or `apps/frontend/` (`tests/support/repository_reads.py`), and fails "
@@ -836,7 +837,7 @@ msgstr ""
 "`apps/frontend/`（`tests/support/repository_reads.py`）；如果其中某个文件没有被选入这类改动要运行的测试，运行就会失败。把报出的文件加入"
 " `tests/reads_docs_or_web.txt`。查看一个分支会运行哪些检查："
 
-#: ../developer/development.md:333
+#: ../developer/development.md:334
 msgid ""
 "Of the 15 real-CLI MCP cases, Kilo's three run as separate `MCP "
 "conformance (kilo, …)` jobs and the other twelve in the sandbox image "
@@ -859,11 +860,11 @@ msgstr ""
 "检查也从最新的构建信息开始。该工作流与 CI 分开运行，不会导致 CI 失败；但 CI 的沙箱构建在任何事件下（包括推送到 "
 "`dev`）都会导入它的镜像层，没有这些镜像层时就要从头构建，速度更慢。"
 
-#: ../developer/development.md:345
+#: ../developer/development.md:346
 msgid "Runners and forks"
 msgstr "runner 与 fork"
 
-#: ../developer/development.md:347
+#: ../developer/development.md:348
 msgid ""
 "A pull request from a fork runs every job on disposable GitHub-hosted VMs"
 " (`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04` otherwise), and "
@@ -887,7 +888,7 @@ msgstr ""
 "`ci.yml` 中 `Classify Changes` 的 `general` 输出改回 "
 "`ubuntu-24.04`，并同时修改固定该行为的测试（`tests/unit/test_ci_workflow_policy.py`），它自己就会在托管虚拟机上运行。"
 
-#: ../developer/development.md:359
+#: ../developer/development.md:360
 msgid ""
 "Either kind of pull request gets a read-only token that checkout does not"
 " persist, anonymous registry pulls and no secrets. A job on the pool is "
@@ -901,7 +902,7 @@ msgstr ""
 "`docker` 组在所在机器上拥有 root "
 "权限，而且任务留下的东西会保留在机器上。因此，任何能向本仓库推送分支的人，都能在那里运行未经审查的代码，并接触到那台机器上后续任务持有的内容，包括其他仓库的任务。这是为了缩短排队时间而接受的风险；发布也正因如此不使用该池。"
 
-#: ../developer/development.md:367
+#: ../developer/development.md:368
 msgid ""
 "Pushes to `dev` and `main` and authorized manual dispatches prefer the "
 "self-hosted pools: the first job of each workflow asks the API whether a "
@@ -928,7 +929,7 @@ msgstr ""
 "checks` 在任何事件下也在那里运行，因为它的测试限制了容器可用的时间，而池中有一台机器的 Docker 会卡住，超出这个限制。CI "
 "不持有任何发布凭据：它的令牌是只读的，在这些 runner 上它唯一的机密是拉取镜像时用的 Docker Hub 登录凭据。"
 
-#: ../developer/development.md:382
+#: ../developer/development.md:383
 msgid ""
 "Publication never uses the self-hosted pools, and neither does the [fast-"
 "forward to `main`](../../.github/workflows/sync-main.yml), whose push "
@@ -963,7 +964,7 @@ msgstr ""
 "池上的任务可以写入这个缓存。产物目录把发布用的 runner 与 CI 的分开（`publish_runner_labels` 与 "
 "`runner_labels` 并列），并拒绝该单元架构的托管 Ubuntu 虚拟机以外的任何 runner。"
 
-#: ../developer/development.md:402
+#: ../developer/development.md:403
 msgid ""
 "Each publish job builds in a fresh builder under its own `RUNNER_TEMP`. "
 "The only layers a release reuses are its own registry cache, a "
@@ -974,7 +975,7 @@ msgstr ""
 "构建。发布唯一复用的镜像层来自它自己的镜像仓库缓存，也就是只有发布工作流会写入的 `buildcache-<artifact>-<ISO "
 "week>` 标签，所以每周的第一次发布会从头构建。"
 
-#: ../developer/development.md:407
+#: ../developer/development.md:408
 msgid ""
 "The `chameleon` runners are shared: other repositories of the "
 "organization send jobs to the same label, and GitHub gives each job to "
@@ -1012,7 +1013,7 @@ msgstr ""
 " --check` 不做任何改动：它报告机器还缺少什么，包括缺少 `/dev/kvm`、可用磁盘不足 40 GiB，以及 `.env` "
 "没有指定这个 hook 的 runner，并在机器能接收所有任务之前以非零状态退出。"
 
-#: ../developer/development.md:429
+#: ../developer/development.md:430
 msgid ""
 "A fork can edit workflow files, so the runner expressions checked in here"
 " are not a security boundary. The boundary is GitHub's runner-group "
@@ -1024,13 +1025,13 @@ msgstr ""
 "组配置，仓库测试无法设置或验证它；issue [#464](https://github.com/HarvardMadSys/cloud-"
 "agent/issues/464) 跟踪剩余的管理员工作："
 
-#: ../developer/development.md:435
+#: ../developer/development.md:436
 msgid ""
 "Move the persistent pools from the repository into an organization runner"
 " group."
 msgstr "把持久 runner 池从仓库移到组织级的 runner 组。"
 
-#: ../developer/development.md:437
+#: ../developer/development.md:438
 msgid ""
 "Allow that group only the trusted workflow references on `refs/heads/dev`"
 " and `refs/heads/main` for CI. Publication and the [fast-forward to "
@@ -1042,19 +1043,19 @@ msgstr ""
 "`main`](../../.github/workflows/sync-main.yml)不需要自托管 runner，所以不要把它们加进来。拒绝"
 " pull request 的 merge 和 head 引用以及其他所有工作流文件。"
 
-#: ../developer/development.md:442
+#: ../developer/development.md:443
 msgid ""
 "Until then, require approval for fork workflows from every external "
 "contributor, not only first-time ones."
 msgstr "在此之前，要求所有外部贡献者（不只是首次贡献者）的 fork 工作流都必须经过批准。"
 
-#: ../developer/development.md:444
+#: ../developer/development.md:445
 msgid ""
 "Verify with an untrusted fork that edits a workflow to request a "
 "persistent runner: it must stay ineligible."
 msgstr "用一个不受信任的 fork 修改工作流、请求持久 runner 来验证：它必须仍然不符合使用条件。"
 
-#: ../developer/development.md:447
+#: ../developer/development.md:448
 msgid ""
 "If the organization cannot restrict runner groups by workflow reference, "
 "remove the persistent runners from the repository's eligible groups and "
@@ -1067,7 +1068,7 @@ msgstr ""
 "组中移除，并在一个单独的受限仓库中运行可信的 CI；或者换成不带凭据、只跑一个任务的可丢弃 runner。仅靠 fork "
 "审批是不够的：批准一次测试运行，绝不能因此获得访问可信 CI 主机或任何凭据的权限。"
 
-#: ../developer/development.md:454
+#: ../developer/development.md:455
 msgid ""
 "Until the runner groups are restricted, the runners refuse a fork's code "
 "themselves. Every runner that `provision.sh` set up runs [`deploy/ci-"
@@ -1094,7 +1095,7 @@ msgstr ""
 "步骤也不会运行。其他任务都照常运行：推送、手动触发、定时运行、合并队列，以及来自本仓库分支的 pull "
 "request。这些分支的作者本来就能推送到本仓库，按设计也可以把任务派到这些 runner 池。"
 
-#: ../developer/development.md:468
+#: ../developer/development.md:469
 msgid ""
 "The hook is an interim measure and protects only the runners that load "
 "it. The `image-verify-arm64` runners, which `provision.sh` does not set "
@@ -1111,11 +1112,11 @@ msgstr ""
 " 不做检查，所以这类工作流不能在这些 runner 上检出 pull request "
 "的代码。上面列出的管理员工作仍然必须完成，包括要求所有外部贡献者的 fork 工作流都经过批准。"
 
-#: ../developer/development.md:476
+#: ../developer/development.md:477
 msgid "Changing an API"
 msgstr "修改 API"
 
-#: ../developer/development.md:478
+#: ../developer/development.md:479
 msgid ""
 "`apps/backend/openapi.json` is the committed snapshot of the API this "
 "service serves. The web client's types and contract tests are checked "
@@ -1126,7 +1127,7 @@ msgstr ""
 "`apps/backend/openapi.json` 是本服务所提供 API 的已提交快照。Web 客户端的类型和契约测试都以它为准，所以路由或"
 " schema 的改动会在审查中体现为这个文件的变化。有意修改之后，在仓库根目录重新生成它并运行接口面测试："
 
-#: ../developer/development.md:500
+#: ../developer/development.md:501
 msgid ""
 "The web client's schema types, `apps/frontend/src/lib/api/generated.ts`, "
 "are generated from the snapshot. Run `npm run generate:api-types` in "
@@ -1137,7 +1138,7 @@ msgstr ""
 "`apps/frontend` 中运行 `npm run generate:api-types` "
 "并提交结果；只要该文件与快照生成的内容不一致，前端测试就会失败。"
 
-#: ../developer/development.md:505
+#: ../developer/development.md:506
 msgid ""
 "Review the diff and explain its compatibility implications in the pull "
 "request. The surface tests also reject duplicate registrations and "
@@ -1147,7 +1148,7 @@ msgstr ""
 "审查差异，并在 pull request 中说明兼容性影响。接口面测试还会拒绝重复注册和互相重叠的 agent "
 "接口路由。快照只记录变化；是否兼容由行为测试和审查决定。"
 
-#: ../developer/development.md:510
+#: ../developer/development.md:511
 msgid ""
 "The shared protocols in `apps/backend/cloud_agent_shared/` are a separate"
 " contract between the control plane and hosts. When you change them, "
@@ -1156,11 +1157,11 @@ msgstr ""
 "`apps/backend/cloud_agent_shared/` "
 "中的共享协议是控制平面与主机之间的另一份契约。修改它时，要一起审查协议版本、能力和运行时版本固定值。"
 
-#: ../developer/development.md:514
+#: ../developer/development.md:515
 msgid "Packaging and documentation"
 msgstr "打包与文档"
 
-#: ../developer/development.md:516
+#: ../developer/development.md:517
 msgid ""
 "When you add or move a package, review package discovery in "
 "`pyproject.toml`, the mypy and linter roots, Docker `COPY` paths, and the"
@@ -1173,7 +1174,7 @@ msgstr ""
 " `.github/workflows/ci.yml` 中的路径分类器。仅凭本地导入无法证明构建出的镜像包含了它的依赖；CI "
 "会构建并启动部分镜像，它的分类器测试会从 Dockerfile 推导共享包的路径。"
 
-#: ../developer/development.md:522
+#: ../developer/development.md:523
 msgid ""
 "Schema changes are explicit Alembic revisions on the chain that starts at"
 " `apps/backend/migrations/versions/0141_schema_baseline.py` ([why it "
@@ -1190,7 +1191,7 @@ msgstr ""
 " 下的各个部分从不修改：schema 的改动总是一个新的修订。服务启动时从不创建或修改 schema，也没有可用于自动生成的 SQLAlchemy"
 " 模型元数据。[数据库 schema](database-schema.md) 逐一说明了每张表，也列出了改动 schema 的步骤。"
 
-#: ../developer/development.md:531
+#: ../developer/development.md:532
 msgid "Update the guide that owns a changed configuration, command or behavior:"
 msgstr "改动了配置、命令或行为时，更新负责它的指南："
 
@@ -1242,7 +1243,7 @@ msgstr "发布产物与验证"
 msgid "[Release guide](../../deploy/release/README.md)"
 msgstr "[发布指南](../../deploy/release/README.md)"
 
-#: ../developer/development.md:541
+#: ../developer/development.md:542
 #, python-brace-format
 msgid ""
 "This site is built with Sphinx and MyST from `docs/developer/`. List a "
@@ -1263,7 +1264,7 @@ msgstr ""
 "`make docs-verify`；CI 的 Docs Build "
 "任务运行的是同一个目标。本站也以简体中文发布，所以修改英文后要同时更新译文（见[翻译文档](translations.md)）。"
 
-#: ../developer/development.md:551
+#: ../developer/development.md:552
 msgid ""
 "Design records go in [`docs/agents/specs/`](../agents/specs/) under the "
 "rules in [AGENTS.md](../../AGENTS.md#4-workflow). When the implementation"

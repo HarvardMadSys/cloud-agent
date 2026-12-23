@@ -1,8 +1,9 @@
 """Sharded CI jobs still run every test exactly once per commit.
 
-Every event splits the slow tiers over two runners, except a pull request
-whose default tier is only the few test files that read docs/ or the web app.
-The split itself is `scripts/ci_shard.py`'s and is tested there. What is pinned here is the wiring around it: each shard
+Every event splits the slow tiers over two runners, and `Web builds` over four,
+except a pull request whose default tier is only the few test files that read
+docs/ or the web app. The split itself is `scripts/ci_shard.py`'s and is tested
+there. What is pinned here is the wiring around it: each shard
 asks for the tier that its pytest then runs, the steps that must run once per
 commit run in one shard or in a job without shards, and a shard cannot report
 checks it skipped as green. Each step that builds a node image first builds the
@@ -31,8 +32,7 @@ from tests.external.test_host_release_real_docker import (
 
 WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml"
 SHARDED = ("test", "test-db", "check", "web-build")
-SHARDS = [1, 2]
-SHARD = "${{ matrix.shard }}/2"
+SHARDS = {"test-db": 2, "check": 2, "web-build": 4}
 
 
 def _jobs() -> dict:
@@ -56,8 +56,10 @@ def test_every_event_splits_the_slow_jobs(job: str) -> None:
         assert definition["env"]["SHARD"] == "${{ matrix.shard }}/${{ strategy.job-total }}"
         assert definition["env"]["PYTEST_SELECTION"] == "${{ needs.changes.outputs.pytest }}"
     else:
-        assert definition["strategy"]["matrix"]["shard"] == SHARDS
-        assert definition["env"]["SHARD"] == SHARD
+        total = SHARDS[job]
+        assert definition["strategy"]["matrix"]["shard"] == list(range(1, total + 1))
+        assert definition["env"]["SHARD"] == f"${{{{ matrix.shard }}}}/{total}"
+        assert definition["name"].endswith(f"${{{{ matrix.shard }}}}/{total})")
     assert "${{ matrix.shard }}" in definition["name"], "each shard needs its own check name"
 
 
@@ -126,7 +128,7 @@ def test_once_per_commit_steps_run_in_the_shard_the_gate_expects(
     definition = _step("check", step)
     assert definition["id"] == check
     assert definition["if"] == f"matrix.shard == {shard}"
-    assert shard in SHARDS
+    assert 1 <= shard <= SHARDS["check"]
     gate = _step("check", "Every check passed")
     assert gate["env"]["CHECK_SHARDS"].split() == [
         f"{name}={owner}" for name, (_, owner) in WEB_QUICK_CHECKS.items()
@@ -148,6 +150,7 @@ def test_each_build_check_runs_in_the_shard_the_gate_expects(
     definition = _step("web-build", step)
     assert definition["id"] == check
     assert definition["if"] == f"matrix.shard == {shard}"
+    assert 1 <= shard <= SHARDS["web-build"]
     gate = _step("web-build", "Every check passed")
     assert gate["env"]["CHECK_SHARDS"].split() == [
         f"{name}={owner}" for name, (_, owner) in WEB_BUILD_CHECKS.items()
@@ -156,9 +159,9 @@ def test_each_build_check_runs_in_the_shard_the_gate_expects(
 
 
 def test_the_browser_suite_is_split_over_the_build_shards() -> None:
-    """Each shard runs its half, shard 2 in the runtime check's artifact, shard 1 in its own."""
+    """Each shard runs its quarter, shard 2 in the runtime check's artifact, the rest in their own."""
     install = _step("web-build", "Install the browser")
-    assert install["env"]["BUILD"] == "${{ matrix.shard == 1 }}"
+    assert install["env"]["BUILD"] == "${{ matrix.shard != 2 }}"
     assert "node e2e/server.mjs --build-only" in install["run"]
     browser = _step("web-build", "Browser recovery regressions")
     assert browser["run"] == 'npm run test:browser -- --shard="${SHARD}"'
@@ -187,7 +190,7 @@ def _gone(pid: int) -> bool:
 
 @pytest.mark.parametrize("download", ["fails", "hangs"])
 def test_a_download_that_fails_or_hangs_stops_the_build(tmp_path: Path, download: str) -> None:
-    """Shard 1 builds while the browser downloads; no build outlives the step.
+    """Every shard but one builds while the browser downloads; no build outlives the step.
 
     The download has a time limit of its own, far below the job's, so a hung
     one fails the step at once. Here the limit is a second, the build a
@@ -244,25 +247,27 @@ def test_a_cancelled_step_stops_the_build(tmp_path: Path) -> None:
     ("shard", "outcomes", "passes"),
     [
         # What each shard really reports: its own check ran, the other skipped.
-        ("1/2", {"server-only": "success", "runtime-config": "skipped"}, True),
-        ("2/2", {"server-only": "skipped", "runtime-config": "success"}, True),
-        # A shard skipping the check it owns hides that check from both.
-        ("1/2", {"server-only": "skipped", "runtime-config": "success"}, False),
-        ("2/2", {"server-only": "success", "runtime-config": "skipped"}, False),
-        ("2/2", {"server-only": "skipped", "runtime-config": "failure"}, False),
-        # Every shard runs its half of the browser suite.
+        ("1/4", {"server-only": "success", "runtime-config": "skipped"}, True),
+        ("2/4", {"server-only": "skipped", "runtime-config": "success"}, True),
+        ("3/4", {"server-only": "skipped", "runtime-config": "skipped"}, True),
+        ("4/4", {"server-only": "skipped", "runtime-config": "skipped"}, True),
+        # A shard skipping the check it owns hides that check from all.
+        ("1/4", {"server-only": "skipped", "runtime-config": "success"}, False),
+        ("2/4", {"server-only": "success", "runtime-config": "skipped"}, False),
+        ("2/4", {"server-only": "skipped", "runtime-config": "failure"}, False),
+        # Every shard runs its quarter of the browser suite.
         (
-            "1/2",
+            "1/4",
             {"server-only": "success", "runtime-config": "skipped", "browser": "failure"},
             False,
         ),
         (
-            "1/2",
+            "1/4",
             {"server-only": "success", "runtime-config": "skipped", "browser": "skipped"},
             False,
         ),
         (
-            "2/2",
+            "2/4",
             {"server-only": "skipped", "runtime-config": "success", "browser-install": "failure"},
             False,
         ),
