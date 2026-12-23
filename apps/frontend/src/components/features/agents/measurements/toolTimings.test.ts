@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { AgentEvent } from '../types';
+import type { AgentEvent, ToolUseEvent } from '../types';
 import { toolTimings } from './toolTimings';
 
 describe('toolTimings', () => {
@@ -46,6 +46,51 @@ describe('toolTimings', () => {
     ];
     expect(toolTimings(twice, 1)).toHaveLength(4);
     expect(toolTimings(twice)).toHaveLength(5);
+  });
+
+  it('pairs no result with a call id recorded twice, or answered twice, in one attempt', () => {
+    const at = (second: number) => `2026-08-19T10:00:${String(second).padStart(2, '0')}.000Z`;
+    const call = (id: string, second: number): ToolUseEvent => ({
+      kind: 'tool_use',
+      tool: 'Bash',
+      detail: 'make',
+      id,
+      attemptNo: 1,
+      at: at(second),
+    });
+    const result = (id: string, second: number, isError: boolean): AgentEvent => ({
+      kind: 'tool_result',
+      text: isError ? 'boom' : 'ok',
+      toolUseId: id,
+      isError,
+      attemptNo: 1,
+      at: at(second),
+    });
+    const unverified = (timings: ReturnType<typeof toolTimings>) =>
+      timings.map(({ ms, isError }) => ({ ms, isError }));
+
+    expect(unverified(toolTimings([call('c1', 0), call('c1', 1), result('c1', 9, true)]))).toEqual([
+      { ms: null, isError: false },
+      { ms: null, isError: false },
+    ]);
+    expect(
+      unverified(toolTimings([call('c2', 0), result('c2', 3, false), result('c2', 9, true)])),
+    ).toEqual([{ ms: null, isError: false }]);
+    // The adapter's own verdict holds when the other record is not in view.
+    expect(
+      unverified(
+        toolTimings([{ ...call('c3', 0), resultState: 'unknown' }, result('c3', 4, true)]),
+      ),
+    ).toEqual([{ ms: null, isError: false }]);
+    // The same id once in each of two attempts is two calls, each answered once.
+    expect(
+      toolTimings([
+        call('c4', 0),
+        result('c4', 2, false),
+        { ...call('c4', 5), attemptNo: 2 },
+        { ...result('c4', 8, false), attemptNo: 2 },
+      ]).map(({ ms }) => ms),
+    ).toEqual([2_000, 3_000]);
   });
 
   it('marks a failed call from either the result or the tool row', () => {
