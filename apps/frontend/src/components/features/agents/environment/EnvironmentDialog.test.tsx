@@ -48,6 +48,8 @@ function open(initial: EnvironmentConfig = config, onClose = vi.fn()) {
 
 it('requires explicit Plain classification before importing a short value', async () => {
   vi.mocked(previewEnvironmentImport).mockResolvedValue({
+    revision: 1,
+    global_revision: 0,
     variables: [{ name: 'DEBUG', operation: 'add', secret: true, secret_allowed: false }],
   });
   vi.mocked(importEnvironmentVariables).mockResolvedValue({ ...config, revision: 2 });
@@ -69,7 +71,11 @@ it('requires explicit Plain classification before importing a short value', asyn
 
 it('saves a new environment before previewing an import into it', async () => {
   vi.mocked(saveEnvironment).mockResolvedValue({ ...config, id: 'created' });
-  vi.mocked(previewEnvironmentImport).mockResolvedValue({ variables: [] });
+  vi.mocked(previewEnvironmentImport).mockResolvedValue({
+    revision: 1,
+    global_revision: 0,
+    variables: [],
+  });
   open({ ...config, id: null, name: 'Fresh', revision: 0 });
   fireEvent.click(screen.getByRole('button', { name: 'environment.importEnv' }));
   expect(screen.getByText('environment.importSavesFirst')).toBeInTheDocument();
@@ -78,6 +84,48 @@ it('saves a new environment before previewing an import into it', async () => {
   await waitFor(() => expect(previewEnvironmentImport).toHaveBeenCalledWith('created', 1, 'A=1'));
   expect(saveEnvironment).toHaveBeenCalledOnce();
 });
+
+it.each([
+  ['an environment', config, ['env', 1, 5]],
+  ['the global variables', { ...globals, id: 'global', revision: 4 }, [null, 5, 5]],
+])(
+  'imports into %s once it is previewed again after the global variables changed elsewhere',
+  async (_, initial, [id, revision, globalRevision]) => {
+    const variables = [{ name: 'REGION', operation: 'add', secret: false, secret_allowed: true }];
+    const previewed = (globals: number) => ({
+      revision: initial.repo === null ? globals : 1,
+      global_revision: globals,
+      variables,
+    });
+    vi.mocked(previewEnvironmentImport)
+      .mockResolvedValueOnce(previewed(4))
+      .mockResolvedValueOnce(previewed(5));
+    vi.mocked(importEnvironmentVariables)
+      .mockRejectedValueOnce(new Error('Global variables changed; preview the import again'))
+      .mockResolvedValueOnce({ ...config, revision: 2 });
+    open(initial);
+    fireEvent.click(screen.getByRole('button', { name: 'environment.importEnv' }));
+    fireEvent.change(screen.getByLabelText('environment.dotenv'), {
+      target: { value: 'REGION=east' },
+    });
+    const preview = screen.getByRole('button', { name: 'environment.previewImport' });
+    fireEvent.click(preview);
+    fireEvent.click(await screen.findByRole('button', { name: 'environment.confirmImportOne' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('preview the import again');
+
+    fireEvent.click(preview);
+    await waitFor(() => expect(preview).toHaveAttribute('aria-disabled', 'false'));
+    fireEvent.click(screen.getByRole('button', { name: 'environment.confirmImportOne' }));
+    await waitFor(() => expect(importEnvironmentVariables).toHaveBeenCalledTimes(2));
+    expect(importEnvironmentVariables).toHaveBeenLastCalledWith(
+      id,
+      revision,
+      globalRevision,
+      'REGION=east',
+      ['REGION'],
+    );
+  },
+);
 
 it('asks before discarding unsaved changes', async () => {
   const onClose = open();
