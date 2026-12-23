@@ -164,7 +164,7 @@ async def _empty_agent_tables(conn: Any) -> None:
 
     ``TRUNCATE`` gives each of some 120 tables and 650 indexes a new file, most of a second,
     for a test that wrote a few rows. Deleting them takes a millisecond, but keeps the file
-    and the planner's row count. So a table that grew or was analysed is truncated, and no
+    and the planner's row count. So a table that grew or was analysed (never: -1) is truncated, and no
     test's plans depend on the one before.
     """
     names = [
@@ -179,7 +179,7 @@ async def _empty_agent_tables(conn: Any) -> None:
     await conn.execute(f"LOCK TABLE {', '.join(names)} IN ACCESS EXCLUSIVE MODE")
     to_truncate = await conn.fetchval(
         "SELECT EXISTS (SELECT 1 FROM pg_class WHERE oid = ANY($1::text[]::regclass[]) "
-        "AND (reltuples > 0 OR pg_relation_size(oid) > $2))",
+        "AND (reltuples >= 0 OR pg_relation_size(oid) > $2))",
         names,
         _DELETE_UP_TO_BYTES,
     )
