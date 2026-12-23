@@ -5,11 +5,14 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { AdminSandboxState } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 
 import { adminChangesSeen, useAgainAfterChange } from '../adminKept';
 import { inventoryFilters, sandboxInventory } from '../reads/sandboxes';
 import { accessDenied } from '../shared';
 import { readInventory, type SandboxInventorySnapshot } from './inventorySync';
+
+const REFRESH_MS = 30_000;
 
 interface Options {
   revision: number;
@@ -58,62 +61,47 @@ export function useSandboxInventory(options: Options) {
       // open says what came of it.
       if (snapshot) setSnapshot(snapshot);
     }
+    let opened = false;
     let disposed = false;
-    let accessRevoked = false;
-    let request: AbortController | null = null;
-
-    function unavailable() {
-      return Boolean(
-        request || accessRevoked || disposed || batchBusyRef.current || document.hidden,
-      );
-    }
-
-    async function load() {
-      if (unavailable()) return;
-      const controller = new AbortController();
-      request = controller;
-      setLoading(true);
-      setError(null);
-      try {
-        const known = cached.current.snapshot;
-        const seen = adminChangesSeen();
-        const filters = inventoryFilters(stateFilter, includeArchived);
-        const snapshot = await (known
-          ? readInventory(filters, known, controller.signal)
-          : sandboxInventory.read(account, stateFilter, includeArchived));
-        if (!disposed && !controller.signal.aborted && !batchBusyRef.current) {
-          cached.current = { scope, snapshot };
-          setSnapshot(snapshot);
-          if (known && seen === adminChangesSeen())
-            sandboxInventory.keep(account, snapshot, stateFilter, includeArchived);
+    const stop = pollWhileVisible(
+      async (signal) => {
+        // The list that opens is read also with auto refresh off.
+        if (batchBusyRef.current || (opened && !autoRefreshRef.current)) return REFRESH_MS;
+        setLoading(true);
+        setError(null);
+        try {
+          const known = cached.current.snapshot;
+          const seen = adminChangesSeen();
+          const filters = inventoryFilters(stateFilter, includeArchived);
+          const snapshot = await (known
+            ? readInventory(filters, known, signal)
+            : sandboxInventory.read(account, stateFilter, includeArchived));
+          if (!signal.aborted && !batchBusyRef.current) {
+            cached.current = { scope, snapshot };
+            setSnapshot(snapshot);
+            if (known && seen === adminChangesSeen())
+              sandboxInventory.keep(account, snapshot, stateFilter, includeArchived);
+          }
+        } catch (error) {
+          if (signal.aborted) return REFRESH_MS;
+          if (accessDenied(error)) {
+            cached.current.snapshot = null;
+            denyAccess();
+            return null;
+          }
+          setError(getErrorMessage(error));
+        } finally {
+          if (!disposed) setLoading(false);
         }
-      } catch (error) {
-        if (disposed || controller.signal.aborted) return;
-        if (accessDenied(error)) {
-          accessRevoked = true;
-          cached.current.snapshot = null;
-          denyAccess();
-        } else setError(getErrorMessage(error));
-      } finally {
-        if (!disposed) setLoading(false);
-        request = null;
-      }
-    }
-
-    function visibilityChanged() {
-      if (document.hidden) request?.abort();
-      else if (autoRefreshRef.current) void load();
-    }
-    void load();
-    const timer = setInterval(() => {
-      if (autoRefreshRef.current && !document.hidden) void load();
-    }, 30_000);
-    document.addEventListener('visibilitychange', visibilityChanged);
+        opened ||= !signal.aborted;
+        return REFRESH_MS;
+      },
+      0,
+      { everyReturn: true },
+    );
     return () => {
       disposed = true;
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', visibilityChanged);
-      request?.abort();
+      stop();
     };
   }, [
     account,

@@ -53,6 +53,7 @@ import { getComputeServers } from '@/lib/api/compute';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { answerConfirmations } from '@/test/dialogs';
+import { fakePollTimers } from '@/test/pollTimers';
 
 type InventoryPage = Awaited<ReturnType<typeof getAdminSandboxes>>;
 const observedAt = '2026-10-10T10:00:00Z';
@@ -337,7 +338,7 @@ describe('running sandbox inventory', () => {
   });
 
   it('clears private inventory and stops fleet polling if a sandbox detail read loses admin access', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.mocked(getAdminSandbox).mockRejectedValue(new APIError('FORBIDDEN', 'no', 403));
     render(<AdminSandboxesPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
@@ -554,7 +555,7 @@ describe('running sandbox inventory', () => {
   });
 
   it('marks a host heartbeat stale after three missed thirty-second heartbeats', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.setSystemTime(new Date(observedAt));
     render(<AdminSandboxesPage />);
     await screen.findByText('sandbox-one');
@@ -567,7 +568,7 @@ describe('running sandbox inventory', () => {
   });
 
   it('uses server observation time for freshness when the browser system clock is skewed', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.setSystemTime(new Date('2046-10-10T10:00:00Z'));
     render(<AdminSandboxesPage />);
     await screen.findByText('sandbox-one');
@@ -581,7 +582,7 @@ describe('running sandbox inventory', () => {
   });
 
   it('includes the time spent loading later pages in the first page’s heartbeat age', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.setSystemTime(new Date(observedAt));
     const rest = deferred<InventoryPage>();
     vi.mocked(getAdminSandboxes)
@@ -670,7 +671,7 @@ describe('running sandbox inventory', () => {
   });
 
   it('polls every thirty seconds and stops polling on unmount', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     const view = render(<AdminSandboxesPage />);
     await screen.findByText('sandbox-one');
     await act(async () => vi.advanceTimersByTimeAsync(29_999));
@@ -683,7 +684,7 @@ describe('running sandbox inventory', () => {
   });
 
   it('does not start overlapping polling requests while a complete inventory is loading', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     const pending = deferred<InventoryPage>();
     vi.mocked(getAdminSandboxes).mockReturnValueOnce(pending.promise);
     render(<AdminSandboxesPage />);
@@ -851,7 +852,7 @@ describe('running sandbox inventory', () => {
   });
 
   it('ages retained resource measurements out of totals while a refresh fails', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'performance', 'setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.setSystemTime(new Date(observedAt));
     vi.mocked(getAdminSandboxes).mockResolvedValueOnce(
       page([sandbox({ resource_usage: usage({ age_seconds: 89 }) })]),
@@ -1149,7 +1150,7 @@ describe('sandbox inventory controls', () => {
   });
 
   it('pauses automatic polling while retaining manual refresh and resumes thirty-second polling', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     render(<AdminSandboxesPage />);
     await screen.findByText('sandbox-one');
     const autoRefresh = screen.getByRole('checkbox', { name: 'Auto-refresh' });
@@ -1171,7 +1172,7 @@ describe('sandbox inventory controls', () => {
   });
 
   it('keeps a pending inventory read valid when automatic polling is paused', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     const pending = deferred<InventoryPage>();
     vi.mocked(getAdminSandboxes).mockReturnValueOnce(pending.promise);
     render(<AdminSandboxesPage />);

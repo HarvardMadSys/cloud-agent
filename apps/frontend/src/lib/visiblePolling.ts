@@ -4,6 +4,11 @@ interface VisiblePoll {
   now(): void;
 }
 
+export interface PollOptions {
+  /** Read each time the page is shown again, also where no read is due yet. */
+  everyReturn?: boolean;
+}
+
 /**
  * A single-flight poll that reads only while the page is visible.
  *
@@ -17,6 +22,7 @@ interface VisiblePoll {
 export function pollWhileVisible(
   read: (signal: AbortSignal) => Promise<number | null>,
   initialDelay = 0,
+  { everyReturn = false }: PollOptions = {},
 ): VisiblePoll {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -50,7 +56,10 @@ export function pollWhileVisible(
     }
   };
   const visibility = () => {
-    if (!document.hidden) return wake();
+    if (!document.hidden) {
+      if (everyReturn && due !== null) due = Date.now();
+      return wake();
+    }
     clearTimeout(timer);
     controller?.abort();
   };

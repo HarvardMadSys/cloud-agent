@@ -24,6 +24,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { held } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
+import { fakePollTimers } from '@/test/pollTimers';
 
 import { SEARCH_DEBOUNCE_MS } from './ContextInsightsFilters';
 import { CONTAINER_REFRESH_MS, UsageSections } from './UsageSections';
@@ -266,7 +267,7 @@ describe('UsageSections', () => {
         next_cursor: end < 101 ? String(end) : null,
       });
     });
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     section();
     fireEvent.click(await screen.findByRole('button', { name: 'Show 51 more' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Show 1 more' }));
@@ -280,6 +281,25 @@ describe('UsageSections', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(101);
     expect(screen.getByText('fresh-100')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Show/ })).not.toBeInTheDocument();
+  });
+
+  it('does not drop the rows of a slow Show more for a refresh that falls due meanwhile', async () => {
+    const more = held<OwnerContainerList>();
+    vi.mocked(getOwnerContainers).mockImplementation(async ({ cursor } = {}) =>
+      cursor
+        ? more.promise
+        : list({ total_count: 2, containers: [box({ chats: [], repo: 'one' })], next_cursor: '1' }),
+    );
+    fakePollTimers();
+    section();
+    fireEvent.click(await screen.findByRole('button', { name: 'Show 1 more' }));
+    await act(async () => vi.advanceTimersByTimeAsync(CONTAINER_REFRESH_MS));
+    await act(async () =>
+      more.resolve(
+        list({ total_count: 2, containers: [box({ id: 'asbx_2', chats: [], repo: 'two' })] }),
+      ),
+    );
+    expect(screen.getByText('two')).toBeInTheDocument();
   });
 
   it('reads a cache hit rate or reasoning it cannot know as a dash, not zero', async () => {

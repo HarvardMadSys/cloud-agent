@@ -55,10 +55,10 @@ const REFUSAL =
 const LOCKED = new APIError('archive_bucket_locked', REFUSAL, 409);
 
 function watchReads() {
-  const timers = vi.spyOn(globalThis, 'setInterval');
+  const timers = vi.spyOn(globalThis, 'setTimeout');
   return async function readAgain() {
     const reads = read.mock.calls.length;
-    const polls = timers.mock.calls.filter(([, ms]) => ms === 30_000);
+    const polls = timers.mock.calls.filter(([, ms = 0]) => ms > 29_000 && ms <= 30_000);
     await act(async () => polls.forEach(([run]) => (run as () => void)()));
     await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(reads));
   };

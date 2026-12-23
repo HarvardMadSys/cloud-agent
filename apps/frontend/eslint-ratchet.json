@@ -87,12 +87,14 @@
       "rules": { "complexity": ["error", 25] }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
+      "files": [
+        "src/app/(agents)/admin/hosts/ComputeResources.tsx",
+        "src/app/(agents)/admin/hosts/page.tsx"
+      ],
       "rules": { "complexity": ["error", 26] }
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/page.tsx",
         "src/app/(agents)/admin/measurements/SamplesPanel.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/mcp/McpAddDialog.tsx",
@@ -122,16 +124,14 @@
     },
     {
       "files": [
+        "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
         "src/components/features/agents/composer/RepositoryPicker.tsx",
         "src/components/features/agents/conversation/useSideChatSession.ts"
       ],
       "rules": { "complexity": ["error", 34] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
-        "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": { "complexity": ["error", 35] }
     },
     {

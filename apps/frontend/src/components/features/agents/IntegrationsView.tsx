@@ -25,6 +25,7 @@ import {
   type TranslationKey,
   type Translator,
 } from '@/lib/i18n/translate';
+import { usePoll } from '@/lib/usePoll';
 import { forgetComposerConfig } from './composer/keptComposerConfig';
 import { forgetAgentConfig } from './lastAgentConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
@@ -328,14 +329,7 @@ export function IntegrationsView({
   const githubUnavailable = providers.some(
     (provider) => provider.provider === 'github' && provider.load_status === 'unavailable',
   );
-  useEffect(() => {
-    if (!githubUnavailable) return undefined;
-    const timer = window.setInterval(
-      () => document.hidden || void load({ quiet: true }),
-      SOURCE_CONTROL_RECHECK_MS,
-    );
-    return () => window.clearInterval(timer);
-  }, [githubUnavailable, load]);
+  usePoll(() => load({ quiet: true }), githubUnavailable ? SOURCE_CONTROL_RECHECK_MS : null);
 
   async function disconnectGitHub() {
     setDisconnecting(GITHUB_ACCOUNT);

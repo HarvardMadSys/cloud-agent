@@ -55,6 +55,7 @@ import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { useLiveClock } from '@/lib/liveClock';
+import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 
@@ -248,7 +249,7 @@ function HostsView() {
       const requested = historyTargetRef.current;
       if (requested === null) return;
       historyRequest.current?.abort();
-      const controller = new AbortController();
+      const controller = startRead();
       historyRequest.current = controller;
       if (!background) setHistoryLoading(true);
       setHistoryError(null);
@@ -279,7 +280,11 @@ function HostsView() {
         }
         setHistoryError(getErrorMessage(e));
       } finally {
-        if (mounted.current) setHistoryLoading(false);
+        // One that a later read replaced leaves the loading state to it.
+        if (historyRequest.current === controller) {
+          historyRequest.current = null;
+          if (mounted.current) setHistoryLoading(false);
+        }
       }
     },
     [clearAll],
@@ -287,11 +292,6 @@ function HostsView() {
 
   useEffect(() => {
     void load(shown.current);
-    const timer = setInterval(() => {
-      if (document.hidden) return;
-      void load(true);
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
   }, [load]);
   useAgainAfterChange(() => void load(true));
 
@@ -299,15 +299,7 @@ function HostsView() {
   // when the pinned host goes quiet. Fetched once, the ages freeze at whatever
   // they were when the tab was opened and the warning can never appear for a
   // machine that dies afterwards, which is exactly when an operator is looking.
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) return;
-      void load(true);
-      void loadHistory(true);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [load, loadHistory]);
+  usePoll(() => load(true), REFRESH_MS, { everyReturn: true });
 
   const executionProfile = pool?.executionProfile ?? DEFAULT_EXECUTION_PROFILE;
   const hostSettings = pool?.hostSettings ?? {};
@@ -375,8 +367,6 @@ function HostsView() {
   const historyEpoch = openServer === null ? null : (openSource?.capacity_epoch ?? null);
   const historyTarget: HistoryTarget | null =
     historyHost === null ? null : { host: historyHost, epoch: historyEpoch, range };
-  const historyTargetKey =
-    historyHost === null ? null : `${historyHost}\u0000${historyEpoch ?? ''}\u0000${range}`;
 
   useEffect(() => {
     historyTargetRef.current =
@@ -393,14 +383,11 @@ function HostsView() {
     void loadHistory();
   }, [historyHost, historyEpoch, range, loadHistory]);
 
-  useEffect(() => {
-    if (historyTargetKey === null) return;
-    const timer = setInterval(() => {
-      if (document.hidden) return;
-      void loadHistory(true);
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [historyTargetKey, loadHistory]);
+  usePoll(
+    () => (awaitsRead(historyRequest.current) ? undefined : loadHistory(true)),
+    historyHost === null ? null : REFRESH_MS,
+    { everyReturn: true },
+  );
 
   // Every action returns the whole pool, so they all end the same way. An
   // action whose effect is visible on the row it changed passes no notice:

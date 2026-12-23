@@ -12,6 +12,7 @@ import {
   type OwnerContainerList,
   type UsageRangePreset,
 } from '@/lib/api/ownerUsage';
+import { usePoll } from '@/lib/usePoll';
 import { BelowRead } from '@/components/ui/BelowRead';
 import { ContextInsights } from './ContextInsights';
 import { UsageHistory } from './UsageHistory';
@@ -181,11 +182,9 @@ function Containers({ onRead }: { onRead: () => void }) {
 
   useEffect(() => {
     void refresh({ opening: true });
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh({ quiet: true });
-    }, CONTAINER_REFRESH_MS);
-    return () => window.clearInterval(timer);
   }, [refresh]);
+  // Not while Show more is reading: only the last read sent shows its rows.
+  usePoll(() => (loadingMore ? undefined : refresh({ quiet: true })), CONTAINER_REFRESH_MS);
 
   async function showMore() {
     if (!cursor || loadingMore) return;

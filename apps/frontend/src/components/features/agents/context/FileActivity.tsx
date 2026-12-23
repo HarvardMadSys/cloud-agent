@@ -18,6 +18,7 @@ import {
 } from '@/lib/api/agents';
 import { compactCount } from '@/components/features/usage/usagePresent';
 import type { Translator } from '@/lib/i18n/translate';
+import { usePoll } from '@/lib/usePoll';
 import type { OpenPoint, OpenTurn } from './ContextSections';
 import { FileReadError, FileRow } from './FileActivityRows';
 import { FilterChip } from './FilterChip';
@@ -39,29 +40,6 @@ interface Query {
 }
 
 const DEFAULT_QUERY: Query = { sort: 'active', filter: 'all', q: '' };
-
-/** Advances once a minute while a turn runs; a tick due while the page is hidden waits for it. */
-function useRefreshTick(active: boolean): number {
-  const [tick, setTick] = useState(0);
-  useEffect(() => {
-    if (!active) return undefined;
-    let pending = false;
-    const bump = () => {
-      pending = document.visibilityState !== 'visible';
-      if (!pending) setTick((value) => value + 1);
-    };
-    const onVisible = () => {
-      if (pending) bump();
-    };
-    const timer = window.setInterval(bump, ACTIVE_REFRESH_MS);
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [active]);
-  return tick;
-}
 
 export function FileActivity({
   jobId,
@@ -90,7 +68,9 @@ export function FileActivity({
     );
     return () => window.clearTimeout(timer);
   }, [typed, query.q]);
-  const readRevision = `${jobId}:${revision}:${useRefreshTick(active)}`;
+  const [refreshes, setRefreshes] = useState(0);
+  usePoll(() => setRefreshes((count) => count + 1), active ? ACTIVE_REFRESH_MS : null);
+  const readRevision = `${jobId}:${revision}:${refreshes}`;
   const list = usePagedRead<FileActivityApi>(
     [conversationKey, query.sort, query.filter, query.q].join('\u0000'),
     readRevision,
