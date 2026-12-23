@@ -850,17 +850,25 @@ waits twice as long after each further error, up to 10 minutes. The server's
 other operations go on meanwhile, unless this one still has an unanswered
 request at the provider. At the sixth such error, each less than an hour after
 the one before, it ends as `blocked` for you to retry; a read goes on instead,
-because it holds nothing back. Two kinds end as `unknown` at the first such
-error: an acquisition whose create request is not settled, because its resource
-may exist, and a node replacement whose own recovery failed. An `unknown`
-operation holds back every other operation of its server, reads and renewals
-included, until you retry or resolve it.
+because it holds nothing back. An acquisition whose create request is not settled
+ends as `unknown` at the first such error, because its resource may exist. An
+`unknown` operation holds back every other operation of its server, reads and
+renewals included, until you retry or resolve it.
 
-The alert `compute_operation_failing` is sent once when an operation ends in one
-of these ways, at a read's sixth error, and when the release of an abandoned
-replacement node stops for any reason. It names the Host or server and the kind
-of operation; the control plane's log has the type of an internal error under
-`compute_operation_failed`.
+An internal error in the steps of a node replacement stops it at once, or after
+the takeover repeats only the cleanup, as
+[Automatic CloudLab node replacement](#automatic-cloudlab-node-replacement)
+describes. An error outside those steps, such as one while the server's record is
+read before they begin, runs the replacement again, and the third stops it in the
+same way: claims resume unless its Host had begun to stop, and it alerts. A retry
+starts the count again.
+
+The alert `compute_operation_failing` is sent once when another operation ends in
+one of these ways, at a read's sixth error, when a replacement cannot be stopped
+after six errors, when a release has read the server nine times in a row without
+its whole node list, and when the release of an abandoned replacement node stops
+for any reason. It names the Host or server and the kind of operation; the control
+plane's log has the type of an internal error under `compute_operation_failed`.
 
 | Result | Recovery |
 | --- | --- |
@@ -910,6 +918,19 @@ networks or volumes, an offline sandbox manager, and any file under the Host's
 state directory other than its enrollment credential, checkpoint receipts and
 confirmed removal receipts block it. Only a CloudLab node whose host-key
 registration never completed needs no inventory.
+
+While the provider does not list every node of the server, as during a restart of
+the server or maintenance at the provider, the release waits
+(`resource_scope_incomplete`). It reads the server again after 30 seconds, then
+less often, down to every 10 minutes, and goes on by itself once the list is
+whole. The server's renewals wait for the list too.
+After nine such reads in a row, about 45 minutes, `compute_operation_failing` is
+sent once and the operation says what you can do: check the server at the
+provider, cancel the release to keep the server, or, if the machine is gone,
+[force its removal](operations.md#removing-a-server). A release that has already
+asked the provider to delete the server cannot be cancelled. The release of an
+abandoned replacement node does not need the list, because that node never ran its
+Host.
 
 Before the inventory, release removes the stopped containers left by groups that
 moved away (handed over through a checkpoint, restored elsewhere or deleted),

@@ -8,7 +8,7 @@ from cloud_agent.application.compute_acquisition import registers_host_keys
 from cloud_agent.application.compute_release import recorded_evidence, release_evidence
 from cloud_agent.application.release_inventory import quiesce_and_scan
 from cloud_agent.application.superseded_removal import superseded_refusal
-from cloud_agent.domain.compute import provider_resource_absent
+from cloud_agent.domain.compute import provider_resource_absent, retirement_cancellable
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
@@ -19,6 +19,11 @@ if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
 
 logger = get_logger("cloud_agent.application.compute_reconcile")
+
+_SCOPE_INCOMPLETE = "resource_scope_incomplete"
+# So many reads of a release in a row without the server's whole node list, about 45 minutes,
+# need an administrator: a restart takes less, and a deleted instance is never listed again.
+_INCOMPLETE_READS = 9
 
 
 class ComputeRetirement:
@@ -42,6 +47,53 @@ class ComputeRetirement:
 
     async def retire(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Commit the release once nothing depends on the server, then release its resource."""
+        try:
+            await self._retire(operation, allocation)
+        except ProviderError as exc:
+            if exc.code != _SCOPE_INCOMPLETE or not exc.retryable:
+                raise
+            raise await self._node_list_incomplete(operation, exc) from exc
+
+    async def _node_list_incomplete(
+        self, operation: dict[str, Any], exc: ProviderError
+    ) -> ProviderError:
+        """Count one more read without the whole node list; return the refusal to record.
+
+        The release waits for as long as it takes, because the list may come back, as after
+        maintenance at the provider. At the ``_INCOMPLETE_READS``-th read in a row it alerts
+        once, and from then on it says what an administrator can do.
+        """
+        reads = int((operation.get("result") or {}).get("incomplete_reads") or 0) + 1
+        await self.steps.checkpoint(operation, operation["step"], {"incomplete_reads": reads})
+        if reads < _INCOMPLETE_READS:
+            return exc
+        if reads == _INCOMPLETE_READS:
+            await self.reconciler._report_failing(operation, f"waits: {exc.code}")
+        result = operation["result"]
+        cancellable = retirement_cancellable(
+            operation["kind"], "waiting", result
+        ) and not result.get("external_pending")
+        return ProviderError(
+            exc.code,
+            "The provider still does not list every node of this server. The release goes on by "
+            "itself once it does. Check the server at the provider. "
+            + ("To keep the server, cancel the release. " if cancellable else "")
+            + "If the machine is gone, remove the server by force.",
+            retryable=True,
+            diagnostics=exc.diagnostics,
+        )
+
+    async def node_list_was_whole(self, operation: dict[str, Any]) -> None:
+        """End the run of incomplete lists: the next one counts, waits and alerts from the start."""
+        result = operation.get("result") or {}
+        if not result.get("incomplete_reads"):
+            return
+        ended = ["incomplete_reads"]
+        if (result.get("retry_streak") or {}).get("code") == _SCOPE_INCOMPLETE:
+            ended.append("retry_streak")
+        await self.steps.checkpoint(operation, operation["step"], drop=tuple(ended))
+
+    async def _retire(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         if not allocation.get("release_committed_at"):
             if allocation.get("desired_state") == "absent" and allocation.get("observed_state") in {
                 "terminated",
