@@ -7,13 +7,15 @@ requests, the Host's removal requests and the operation's recorded outcome.
 
 from __future__ import annotations
 
+import asyncio
 from copy import deepcopy
 from datetime import timedelta
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
+from tests.unit.test_compute_reconcile import NOW, REF, TARGET, harness, observed
 
+from cloud_agent.application import compute_reconcile
 from cloud_agent.domain.compute import public_operation
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
@@ -206,6 +208,79 @@ async def test_a_whole_node_list_ends_the_count_of_incomplete_ones(monkeypatch, 
     assert alerts == [_WAITS]
     await _run(h, _UNLISTED, 2)
     assert alerts == [_WAITS, _WAITS]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("before", [8, 9, 20])
+async def test_a_release_alerts_from_the_ninth_incomplete_list_until_somebody_was_told(
+    monkeypatch, before
+):
+    """A run cut short while it sends has counted its read already."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    _marks_absent(h)
+    h.operation["result"]["incomplete_reads"] = before
+    h.provider.inspect.return_value = _UNLISTED
+    deliver = AsyncMock(side_effect=[asyncio.CancelledError(), None])
+    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+
+    with pytest.raises(asyncio.CancelledError):
+        await h.reconciler.execute(h.operation)
+    await _run(h, _UNLISTED, 3)
+
+    assert deliver.await_count == 2
+    assert deliver.await_args.args[1]["reason"] == _WAITS[1]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("granted", [True, False])
+async def test_a_sent_extension_is_settled_although_the_node_list_is_incomplete(
+    monkeypatch, granted
+):
+    """The release of the server waits behind it, and only the release needs the list."""
+    h = harness(monkeypatch, kind="extend", identified=True)
+    h.allocation["desired_state"] = "absent"
+    h.provider.extend.side_effect = ProviderError("result_unknown", "The answer was lost")
+    await h.reconciler.execute(h.operation)
+    assert (h.operation["state"], h.operation["result"]["external_pending"]) == ("waiting", True)
+    unlisted = observed(state="pending").model_copy(update={"nodes": (), "scope_complete": False})
+    h.provider.inspect.return_value = unlisted
+
+    await h.reconciler.execute(h.operation)
+    assert (h.operation["state"], h.operation["step"]) == ("waiting", "confirming_extension")
+    assert h.repository.record_observation_error.await_args.kwargs["message"] == (
+        "resource_scope_incomplete"
+    )
+    if granted:
+        h.provider.inspect.return_value = unlisted.model_copy(update={"expires_at": TARGET})
+    else:
+        monkeypatch.setattr(compute_reconcile, "_now", lambda: NOW + timedelta(minutes=11))
+    await h.reconciler.execute(h.operation)
+
+    assert (h.operation["state"], h.operation["step"]) == (
+        ("succeeded", "extended") if granted else ("blocked", "extension_unconfirmed")
+    )
+    assert h.operation["result"]["external_pending"] is False
+    h.provider.extend.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_a_sent_extension_is_not_confirmed_by_a_server_with_another_node(monkeypatch):
+    h = harness(monkeypatch, kind="extend", identified=True)
+    h.allocation["desired_state"] = "absent"
+    h.provider.extend.side_effect = ProviderError("result_unknown", "The answer was lost")
+    await h.reconciler.execute(h.operation)
+    whole = observed(state="pending", expires=TARGET)
+    other = whole.nodes[0].model_copy(update={"instance_identity": "another-node"})
+    h.provider.inspect.return_value = whole.model_copy(
+        update={"nodes": (other,), "scope_complete": False}
+    )
+
+    await h.reconciler.execute(h.operation)
+
+    assert h.operation["state"] == "blocked"
+    assert [reason["code"] for reason in h.operation["result"]["blocked_reasons"]] == [
+        "resource_identity_changed"
+    ]
 
 
 @pytest.mark.asyncio
