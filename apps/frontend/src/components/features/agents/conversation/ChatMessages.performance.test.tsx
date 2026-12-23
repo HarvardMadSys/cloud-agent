@@ -5,13 +5,15 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { EventList, EventRow } from './ChatMessages';
+import { stepRow, stepTitles, stepToggle, workLine } from '@/test/chatSteps';
+import { EventList } from './ChatMessages';
+import { RowDisclosureProvider } from './steps/rowDisclosure';
 import type { AgentEvent } from '../types';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
-// What a rendering draws, counted where rows render: replies and opened
-// reasoning through Markdown, tool chips through their summary.
-const drawn = vi.hoisted(() => ({ markdown: [] as string[], summarized: new Set<unknown>() }));
+// What a rendering draws, counted where rows render: replies through Markdown, a step by what it
+// reads, a subagent by its summary.
+const drawn = vi.hoisted(() => ({ markdown: [] as string[], calls: new Set<unknown>() }));
 vi.mock('@/components/ui/Markdown', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/components/ui/Markdown')>();
   return {
@@ -27,8 +29,18 @@ vi.mock('./toolSummary', async (importOriginal) => {
   return {
     ...original,
     toolSummary: (...args: Parameters<typeof original.toolSummary>) => {
-      drawn.summarized.add(args[0]);
+      drawn.calls.add(args[0]);
       return original.toolSummary(...args);
+    },
+  };
+});
+vi.mock('./steps/stepReading', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./steps/stepReading')>();
+  return {
+    ...original,
+    readStep: (...args: Parameters<typeof original.readStep>) => {
+      for (const event of args[0]) drawn.calls.add(event);
+      return original.readStep(...args);
     },
   };
 });
@@ -87,139 +99,105 @@ function typeDraft() {
 }
 
 describe('transcript disclosure rendering work', () => {
-  it('does not serialize or mount closed tool details while the surrounding draft changes', () => {
+  it('does not serialize or mount closed evidence while the surrounding draft changes', () => {
     const { events, serialize, joinOutput } = toolsFixture();
     render(<Conversation events={events} presentation="standard" />);
-    // The run shows its latest two chips and folds the rest into one chip,
-    // while every call keeps its reading anchor.
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(stepTitles()).toHaveLength(events.length);
     expect(document.querySelectorAll('[data-block-key]')).toHaveLength(events.length);
-    const show = screen.getByRole('button', { name: 'Show tool calls' });
-    const detailsId = show.getAttribute('aria-controls')!;
-    expect(document.getElementById(detailsId)).toHaveAttribute('hidden');
     expect(document.querySelectorAll('pre')).toHaveLength(0);
+    expect(serialize).not.toHaveBeenCalled();
+    // A row says the first line of its result, so each output is read once.
+    const read = joinOutput.mock.calls.length;
     typeDraft();
     expect(serialize).not.toHaveBeenCalled();
-    expect(joinOutput).not.toHaveBeenCalled();
+    expect(joinOutput).toHaveBeenCalledTimes(read);
 
-    fireEvent.click(show);
-    expect(screen.getByRole('button', { name: 'Hide tool calls' })).toHaveAttribute(
-      'aria-controls',
-      detailsId,
+    fireEvent.click(stepToggle(/inspect-file-299/));
+    const row = stepRow(/inspect-file-299/);
+    expect(document.querySelectorAll('pre')).toHaveLength(2);
+    expect(serialize.mock.calls.every(([command]) => command === 'inspect-file-299')).toBe(true);
+    expect(row).toHaveTextContent('"command": "inspect-file-299"');
+    expect(row).toHaveTextContent('"timeout": 0');
+    expect(within(row).getByRole('group', { name: 'Result' }).textContent).toBe(
+      `File 299: ${'x'.repeat(8192)}\nComplete output preserved.`,
     );
-    expect(document.querySelectorAll('pre')).toHaveLength(events.length * 2);
-    expect(serialize).toHaveBeenCalledTimes(events.length);
-    expect(joinOutput).toHaveBeenCalledTimes(events.length);
-    const details = document.getElementById(detailsId)!;
-    expect(details).toHaveTextContent('"command": "inspect-file-299"');
-    expect(details).toHaveTextContent('"timeout": 0');
-    expect(details.querySelector('pre:nth-of-type(2)')?.textContent).toBe(
-      `File 0: ${'x'.repeat(8192)}\nComplete output preserved.`,
-    );
+    const [serialized, joined] = [serialize.mock.calls.length, joinOutput.mock.calls.length];
+    expect(serialized).toBeGreaterThan(0);
     typeDraft();
-    expect(serialize).toHaveBeenCalledTimes(events.length);
-    expect(joinOutput).toHaveBeenCalledTimes(events.length);
+    expect(serialize).toHaveBeenCalledTimes(serialized);
+    expect(joinOutput).toHaveBeenCalledTimes(joined);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Hide tool calls' }));
+    fireEvent.click(stepToggle(/inspect-file-299/));
     expect(document.querySelectorAll('pre')).toHaveLength(0);
     typeDraft();
-    expect(serialize).toHaveBeenCalledTimes(events.length);
-    expect(joinOutput).toHaveBeenCalledTimes(events.length);
+    expect(serialize).toHaveBeenCalledTimes(serialized);
+    expect(joinOutput).toHaveBeenCalledTimes(joined);
   });
 
-  it('unmounts folded compact process and restores open reasoning and tools when reopened', () => {
+  it('leaves the open evidence of every row alone while the surrounding draft changes', () => {
+    const { events, serialize, joinOutput } = toolsFixture();
+    render(<Conversation events={events} presentation="detailed" />);
+    expect(document.querySelectorAll('pre')).toHaveLength(events.length * 2);
+    const [serialized, joined] = [serialize.mock.calls.length, joinOutput.mock.calls.length];
+    typeDraft();
+    expect(serialize).toHaveBeenCalledTimes(serialized);
+    expect(joinOutput).toHaveBeenCalledTimes(joined);
+  });
+
+  it('unmounts the rows of a folded line, and restores what was open in it', () => {
     const { events, serialize, joinOutput } = toolsFixture();
     const allEvents: AgentEvent[] = [
       { kind: 'thinking', text: 'Review **each file**.', sourceEventId: 1000 },
       ...events,
       { kind: 'message', text: 'Review complete.', sourceEventId: 1001 },
     ];
-    render(<Conversation events={allEvents} presentation="compact" completed />);
-    const showProcess = screen.getByRole('button', { name: 'Show process (301)' });
-    const processId = showProcess.getAttribute('aria-controls')!;
-    expect(document.getElementById(processId)).toBeEmptyDOMElement();
-    expect(screen.queryByLabelText('Agent reasoning')).not.toBeInTheDocument();
-    expect(screen.queryByRole('list', { name: 'Tool calls' })).not.toBeInTheDocument();
+    render(
+      <RowDisclosureProvider>
+        <Conversation events={allEvents} presentation="compact" completed />
+      </RowDisclosureProvider>,
+    );
+    const line = workLine('300 steps');
+    const body = document.getElementById(line.getAttribute('aria-controls')!);
+    expect(body).toBeEmptyDOMElement();
     expect(screen.getByText('Review complete.')).toBeVisible();
+    drawn.calls.clear();
     typeDraft();
+    expect(drawn.calls.size).toBe(0);
     expect(serialize).not.toHaveBeenCalled();
     expect(joinOutput).not.toHaveBeenCalled();
 
-    fireEvent.click(showProcess);
-    const reasoning = screen.getByLabelText('Agent reasoning') as HTMLDetailsElement;
-    reasoning.open = true;
-    fireEvent(reasoning, new Event('toggle'));
-    fireEvent.click(screen.getByRole('button', { name: 'Show tool calls' }));
-    expect(serialize).toHaveBeenCalledTimes(events.length);
-    expect(within(reasoning).getByText('each file')).toBeVisible();
-    const hideProcess = screen.getByRole('button', { name: 'Hide process (301)' });
-    hideProcess.focus();
-    fireEvent.click(hideProcess);
-    expect(screen.getByRole('button', { name: 'Show process (301)' })).toHaveFocus();
-    expect(document.getElementById(processId)).toBeEmptyDOMElement();
-    expect(document.querySelectorAll('pre')).toHaveLength(0);
-    typeDraft();
-    expect(serialize).toHaveBeenCalledTimes(events.length);
+    fireEvent.click(line);
+    expect(stepTitles()).toHaveLength(events.length);
+    fireEvent.click(stepToggle(/inspect-file-299/));
+    expect(document.querySelectorAll('pre')).toHaveLength(2);
+    line.focus();
+    fireEvent.click(line);
+    expect(workLine('300 steps')).toHaveFocus();
+    expect(body).toBeEmptyDOMElement();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Show process (301)' }));
-    expect(screen.getByLabelText('Agent reasoning')).toHaveAttribute('open');
-    expect(screen.getByRole('button', { name: 'Hide tool calls' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    );
-    expect(
-      screen.getByText(`File 299: ${'x'.repeat(8192)} Complete output preserved.`),
-    ).toBeVisible();
-    expect(serialize).toHaveBeenCalledTimes(events.length * 2);
+    fireEvent.click(line);
+    expect(stepToggle(/inspect-file-299/)).toHaveAttribute('aria-expanded', 'true');
+    expect(document.querySelectorAll('pre')).toHaveLength(2);
+    expect(drawn.markdown).not.toContain('Review **each file**.');
   });
 
-  it('defers raw activity-card arguments until the native disclosure opens', () => {
-    const serialize = vi.fn(() => ({ plan: [{ step: 'Review', status: 'completed' }] }));
-    const event: AgentEvent = {
-      kind: 'tool_use',
-      tool: 'update_plan',
-      detail: 'Review',
-      input: { plan: [{ step: 'Review', status: 'completed' }], toJSON: serialize },
-      output: ['Plan recorded.'],
-      resultState: 'received',
-      sourceEventId: 1,
-    };
-    const { rerender } = render(
-      <EventRow event={event} blockKey="activity" presentation="standard" />,
-    );
-    const details = screen.getByText('Call details').closest('details')!;
-    expect(details.querySelectorAll('pre')).toHaveLength(0);
-    rerender(<EventRow event={event} blockKey="activity" presentation="standard" />);
-    expect(serialize).not.toHaveBeenCalled();
-
-    details.open = true;
-    fireEvent(details, new Event('toggle'));
-    expect(serialize).toHaveBeenCalledTimes(1);
-    expect(details).toHaveTextContent('"status": "completed"');
-    expect(within(details).getByText('Plan recorded.')).toBeVisible();
-    details.open = false;
-    fireEvent(details, new Event('toggle'));
-    expect(details.querySelectorAll('pre')).toHaveLength(0);
-  });
-
-  it('shows updated results and uses the current inspection action after a memoized group changes', () => {
+  it('shows updated results and uses the current inspection action after a row changes', () => {
     const { events } = toolsFixture(1);
     const firstInspect = vi.fn();
     const latestInspect = vi.fn();
-    // Detailed lists the calls under their chips; Standard leaves them to Step details.
     const props = { events, jobId: 'conversation', presentation: 'detailed' as const };
+    const inspect = () =>
+      fireEvent.click(screen.getByRole('button', { name: /^Open in Trajectory: / }));
     const { rerender } = render(<EventList {...props} onInspectEvent={firstInspect} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Probe: inspect-file-0' }));
+    inspect();
     expect(firstInspect).toHaveBeenCalledWith(events[0], 'conversation');
 
     const latest = { ...events[0], output: ['Latest complete result.'] } as AgentEvent;
     rerender(<EventList {...props} events={[latest]} onInspectEvent={latestInspect} />);
-    expect(screen.getByRole('button', { name: 'Hide tool call' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
+    expect(screen.getByRole('group', { name: 'Result' })).toHaveTextContent(
+      'Latest complete result.',
     );
-    expect(screen.getByText('Latest complete result.')).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Probe: inspect-file-0' }));
+    inspect();
     expect(firstInspect).toHaveBeenCalledTimes(1);
     expect(latestInspect).toHaveBeenCalledWith(latest, 'conversation');
   });
@@ -245,7 +223,7 @@ describe('transcript disclosure rendering work', () => {
     );
     const view = render(list(rows));
     drawn.markdown = [];
-    drawn.summarized.clear();
+    drawn.calls.clear();
 
     // The last call's result arrives, and a reply follows it.
     const last = rows.length - 1;
@@ -259,10 +237,11 @@ describe('transcript disclosure rendering work', () => {
     view.rerender(list([...rows.slice(0, last), answered, reply]));
 
     expect(drawn.markdown).toEqual(['Reply 60']);
-    expect([...drawn.summarized]).toEqual([answered]);
+    expect([...drawn.calls]).toEqual([answered]);
     expect(screen.getByText('Reply 60')).toBeVisible();
-    expect(screen.getAllByRole('listitem')).toHaveLength(60);
+    expect(stepTitles()).toHaveLength(60);
   });
+
   it('draws again only the subagent whose call a streamed event changed', () => {
     const start = (id: string, description: string, sourceEventId: number): AgentEvent => ({
       kind: 'tool_use',
@@ -289,24 +268,23 @@ describe('transcript disclosure rendering work', () => {
       ...[4, 6, 8].map((id) => read('fe', id)),
     ];
     const list = (events: AgentEvent[]) => (
-      <EventList events={events} jobId="job" presentation="standard" showActivityDetails={false} />
+      <EventList events={events} jobId="job" presentation="standard" />
     );
     const view = render(list(rows));
-    drawn.summarized.clear();
+    drawn.calls.clear();
 
     // The frontend subagent's latest call returns.
     const last = rows.length - 1;
     const answered = { ...rows[last], resultState: 'received', output: ['ok'] } as AgentEvent;
     view.rerender(list([...rows.slice(0, last), answered]));
 
-    // The frontend subagent's run draws again; the backend's is left as it was.
+    // The frontend subagent's row draws again; the backend's is left as it was.
     const backend = rows.filter(
       (event) => event.kind === 'tool_use' && (event.id === 'be' || event.parentToolUseId === 'be'),
     );
-    expect(drawn.summarized.has(answered)).toBe(true);
-    expect([...drawn.summarized].filter((event) => backend.includes(event as AgentEvent))).toEqual(
-      [],
-    );
-    expect(screen.getByTitle('Read: fe-8.ts · Result received')).toBeInTheDocument();
+    expect(drawn.calls.size).toBeGreaterThan(0);
+    expect([...drawn.calls].filter((event) => backend.includes(event as AgentEvent))).toEqual([]);
+    fireEvent.click(stepToggle('Review the frontend'));
+    expect(stepToggle('Read fe-8.ts')).not.toHaveTextContent('Running');
   });
 });

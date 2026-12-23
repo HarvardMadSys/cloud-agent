@@ -7,6 +7,7 @@ import { translate, type Translator } from '@/lib/i18n/translate';
 import { toolCallRowText } from '../conversation/toolCallReading';
 import { withoutCodeMarks } from './inlineCode';
 import { outcomeDetail } from './runOutcome';
+import { setupDetail, setupWords } from './sandboxSetup';
 import { taskStepText } from './taskStepText';
 import { stepReading } from './toolStepReading';
 import type { StepKind, TrajectoryStep } from './trajectorySteps';
@@ -27,7 +28,11 @@ export type StepLabel =
   | 'runFailed'
   | 'runStopped'
   | 'runCancelled'
-  | 'toolErrors';
+  | 'toolErrors'
+  | 'sandboxSetup'
+  | 'agentReady'
+  | 'agentFinished'
+  | 'toolErrorsObserved';
 
 /** The English comes from the dictionary that translates it, so the two cannot drift apart. */
 export function stepName(name: StepLabel): { label: string; labelKey: StepLabel } {
@@ -39,10 +44,11 @@ export function stepLabel(t: Translator, step: { label: string; labelKey?: StepL
 }
 
 /**
- * A step's line in the reader's language: only a run outcome's count is the projection's own
- * words.
+ * A step's line in the reader's language: only a run outcome's count and a setup's progress are
+ * the projection's own words.
  */
 export function stepDetail(t: Translator, step: TrajectoryStep): string {
+  if (step.setup) return setupDetail(t, step.setup);
   return step.runOutcome ? outcomeDetail(t, step.runOutcome) : step.detail;
 }
 
@@ -55,9 +61,14 @@ export function stepKind(t: Translator, kind: StepKind): string {
   return t(`trajectory.kind.${kind}`);
 }
 
-/** The steps the trajectory lists and counts: every step but the runtime's diagnostic records. */
+/** The steps the trajectory numbers and counts: every step but the runtime's own records. */
 export function executionSteps(steps: TrajectoryStep[]): TrajectoryStep[] {
   return steps.filter((step) => !step.diagnostic);
+}
+
+/** The rows of the step list: the steps, and the platform's records listed without a number. */
+export function listedSteps(steps: TrajectoryStep[]): TrajectoryStep[] {
+  return steps.filter((step) => !step.diagnostic || step.listed);
 }
 
 /**
@@ -78,6 +89,10 @@ export function stepSearchText(step: TrajectoryStep, t: Translator): string {
   const reading = stepReading(step);
   const task = reading ? null : taskStepText(t, step);
   const detail = isProse(step) ? withoutCodeMarks(stepDetail(t, step)) : stepDetail(t, step);
-  const shown = reading ? toolCallRowText(t, reading) : withoutCodeMarks(task ?? '');
+  const shown = reading
+    ? toolCallRowText(t, reading)
+    : step.setup
+      ? setupWords(t, step.setup)
+      : withoutCodeMarks(task ?? '');
   return `${stepLabel(t, step)} ${detail} ${shown} ${stepKind(t, step.kind)} ${step.result?.text ?? step.outputPreview ?? ''}`.toLowerCase();
 }

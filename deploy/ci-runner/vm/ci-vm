@@ -1,0 +1,415 @@
+#!/usr/bin/python3 -I
+"""The host's side of a throwaway-VM CI runner: one virtual machine, one job.
+
+install.sh puts this at /usr/local/libexec/ci-vm/ci-vm; the units beside it call
+it. A slot is one instance of ci-vm@.service, numbered from 1.
+
+  ci-vm ticket SLOT   register a runner that takes one job, and leave its
+                      configuration for the slot's VM (root, the only step that
+                      reads the GitHub App's key)
+  ci-vm sealed        fail unless this unit's address filter is in force
+  ci-vm disk          create the VM's disk, a layer over the image
+  ci-vm run           become the VM's QEMU process
+  ci-vm reap          restart every slot whose runner has done its job, never
+                      reached GitHub, or has been at one job too long (root)
+  ci-vm networks      print the networks this machine has an address on
+
+Standard library only: it runs on the host's own Python.
+"""
+
+from __future__ import annotations
+
+import base64
+import errno
+import ipaddress
+import json
+import os
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+CONFIG = Path(os.environ.get("CI_VM_CONFIG", "/etc/ci-vm/config"))
+KEY = Path(os.environ.get("CI_VM_KEY", "/etc/ci-vm/app-key.pem"))
+TICKETS = Path(os.environ.get("CI_VM_TICKETS", "/run/ci-vm-tickets"))
+API = os.environ.get("CI_VM_API", "https://api.github.com")
+
+#: How long a VM may take to boot and reach GitHub before `reap` replaces it.
+BOOT_SECONDS = 600
+#: How long one job may keep a VM. GitHub's own limit for a hosted runner's job.
+JOB_SECONDS = 6 * 3600
+#: Between two attempts to register a runner.
+RETRY_SECONDS = float(os.environ.get("CI_VM_RETRY_SECONDS", "30"))
+
+
+class Failure(Exception):
+    """What went wrong, in one line for the journal."""
+
+
+def config() -> dict[str, str]:
+    """The settings install.sh wrote: NAME=value lines, `#` comments."""
+    settings = {}
+    for line in CONFIG.read_text(encoding="utf-8").splitlines():
+        name, separator, value = line.partition("=")
+        if separator and not name.lstrip().startswith("#"):
+            settings[name.strip()] = value.strip()
+    return settings
+
+
+def setting(name: str, pattern: str) -> str:
+    value = config().get(name, "")
+    if not re.fullmatch(pattern, value):
+        raise Failure(f"{CONFIG}: {name} is {value!r}, which does not match {pattern}")
+    return value
+
+
+# ── GitHub ───────────────────────────────────────────────────────────────
+
+
+def call(method: str, path: str, token: str, body: dict | None = None) -> dict:
+    request = urllib.request.Request(
+        f"{API}{path}",
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "User-Agent": "ci-vm",
+        },
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        return json.loads(response.read() or b"{}")
+
+
+def app_jwt() -> str:
+    """The App's own token, good for five minutes, signed by openssl."""
+
+    def encoded(data: bytes) -> str:
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+    now = int(time.time())
+    claims = {
+        "iat": now - 60,
+        "exp": now + 300,
+        "iss": setting("GITHUB_APP_ID", r"[A-Za-z0-9._-]+"),
+    }
+    unsigned = ".".join(
+        encoded(json.dumps(part).encode()) for part in ({"alg": "RS256", "typ": "JWT"}, claims)
+    )
+    signed = subprocess.run(
+        ["openssl", "dgst", "-sha256", "-sign", str(KEY)],
+        input=unsigned.encode(),
+        capture_output=True,
+        check=False,
+    )
+    if signed.returncode != 0:
+        raise Failure(
+            f"openssl could not sign with {KEY}: {signed.stderr.decode(errors='replace').strip()}"
+        )
+    return f"{unsigned}.{encoded(signed.stdout)}"
+
+
+def session() -> tuple[str, str]:
+    """An hour's token that can manage the organization's runners and nothing
+    else, and the API path it manages them under."""
+    organization = setting("GITHUB_ORG", r"[A-Za-z0-9-]+")
+    jwt = app_jwt()
+    installation = call("GET", f"/orgs/{organization}/installation", jwt)["id"]
+    granted = call(
+        "POST",
+        f"/app/installations/{installation}/access_tokens",
+        jwt,
+        {"permissions": {"organization_self_hosted_runners": "write"}},
+    )
+    return granted["token"], f"/orgs/{organization}/actions/runners"
+
+
+def delete_runner(token: str, runners: str, runner_id: int) -> None:
+    """Forget a runner. One that did its job is already gone; one doing a job
+    now is refused (422) and left to finish."""
+    try:
+        call("DELETE", f"{runners}/{runner_id}", token)
+    except urllib.error.HTTPError as error:
+        if error.code not in (404, 422):
+            raise
+
+
+def write_private(path: Path, text: str) -> None:
+    path.unlink(missing_ok=True)
+    with os.fdopen(
+        os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8"
+    ) as file:
+        file.write(text)
+
+
+def read_record(slot: str, name: str) -> dict:
+    """What an earlier pass wrote for the slot; nothing, if it cannot be read."""
+    try:
+        record = json.loads((TICKETS / slot / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def ticket(slot: str) -> None:
+    """Register the slot's next runner, however long that takes: a VM whose
+    ticket failed would not be started again."""
+    # A VM that cannot start asks for ticket after ticket, and GitHub allows the
+    # App only so many requests an hour, for every slot together.
+    wait = read_record(slot, "runner.json").get("created", 0) + 2 * RETRY_SECONDS - time.time()
+    if 0 < wait <= 2 * RETRY_SECONDS:
+        time.sleep(wait)
+    while True:
+        try:
+            covered()
+            register(slot)
+            return
+        except urllib.error.HTTPError as error:
+            why = f"GitHub answered {error.code} to {error.url}"
+        except Exception as error:  # a half-sent answer, or one that is not JSON
+            why = f"{type(error).__name__}: {error}"
+        print(f"{why}; trying again", file=sys.stderr, flush=True)
+        time.sleep(RETRY_SECONDS)
+
+
+def register(slot: str) -> None:
+    token, runners = session()
+    folder = TICKETS / slot
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    earlier = read_record(slot, "runner.json").get("id")
+    if earlier is not None:
+        delete_runner(token, runners, earlier)
+    name = f"ci-vm-{socket.gethostname().split('.')[0]}-{slot}-{secrets.token_hex(4)}"
+    answer = call(
+        "POST",
+        f"{runners}/generate-jitconfig",
+        token,
+        {
+            "name": name,
+            "runner_group_id": 1,
+            "labels": ["self-hosted", "Linux", "X64", setting("RUNNER_LABEL", r"[A-Za-z0-9._-]+")],
+            "work_folder": "_work",
+        },
+    )
+    write_private(
+        folder / "runner.json",
+        json.dumps({"id": answer["runner"]["id"], "name": name, "created": time.time()}),
+    )
+    # The VM gets this file as a firmware string, which systemd in the guest reads
+    # as the credential `jitconfig`.
+    write_private(
+        folder / "jitconfig", f"io.systemd.credential:jitconfig={answer['encoded_jit_config']}"
+    )
+    print(f"registered {name}")
+
+
+def overdue(slot: str, record: dict, runner: dict | None) -> str | None:
+    """Why the slot's VM has to go, or None while it may stay. `runner` is what
+    GitHub says of it, None when GitHub no longer knows it."""
+    if runner is None:
+        return "did its job, and its VM is still up"
+    busy = read_record(slot, "busy.json")
+    since = busy.get("since") if busy.get("id") == record["id"] else None
+    if runner["busy"]:
+        if since is None:
+            write_private(
+                TICKETS / slot / "busy.json", json.dumps({"id": record["id"], "since": time.time()})
+            )
+        elif time.time() - since > JOB_SECONDS:
+            return f"has been at one job for over {JOB_SECONDS // 3600} hours"
+        return None
+    if since is not None:
+        return "did its job, and still calls GitHub"
+    return None if runner["status"] == "online" else "never reached GitHub, or lost it"
+
+
+def reap() -> None:
+    slots = sorted(path.parent.name for path in TICKETS.glob("*/runner.json"))
+    records = {slot: read_record(slot, "runner.json") for slot in slots}
+    if not any(records.values()):
+        return
+    token, runners = session()
+    failed = False
+    for slot, record in records.items():
+        if not record:
+            continue
+        try:
+            runner = call("GET", f"{runners}/{record['id']}", token)
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                print(f"slot {slot}: GitHub answered {error.code}", file=sys.stderr)
+                failed = True
+                continue
+            runner = None
+        why = overdue(slot, record, runner)
+        if time.time() - record["created"] < BOOT_SECONDS:
+            continue
+        # A slot that has moved on to its next VM meanwhile is left alone, and so,
+        # by try-restart, is one an administrator stopped.
+        if why and read_record(slot, "runner.json") == record:
+            print(f"slot {slot}: {record['name']} {why}; replacing the VM")
+            subprocess.run(
+                ["systemctl", "try-restart", "--no-block", f"ci-vm@{slot}.service"], check=False
+            )
+    if failed:
+        raise Failure("some runners could not be checked")
+
+
+# ── What a VM may not reach ──────────────────────────────────────────────
+
+
+def denied() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    """The ranges install.sh closed, as it also wrote them to the slots' unit."""
+    ranges = [ipaddress.ip_network(cidr) for cidr in config().get("DENIED", "").split()]
+    if not ranges:
+        raise Failure(f"{CONFIG}: DENIED names no address range")
+    return ranges
+
+
+def connected() -> list[ipaddress.IPv4Network]:
+    """The networks this machine has an address on, Docker's included."""
+    shown = subprocess.run(["ip", "-j", "-4", "addr", "show"], capture_output=True, check=True)
+    networks = {
+        ipaddress.IPv4Interface(f"{address['local']}/{address['prefixlen']}").network
+        for link in json.loads(shown.stdout)
+        for address in link.get("addr_info", [])
+    }
+    return sorted(network for network in networks if not network.is_loopback)
+
+
+def covered() -> None:
+    """Fail when the machine has joined a network since install.sh ran."""
+    closed = [network for network in denied() if network.version == 4]
+    for network in connected():
+        if not any(network.subnet_of(other) for other in closed):
+            raise Failure(
+                f"this machine is now on {network}, which is open to the VMs: run install.sh again"
+            )
+
+
+def networks() -> None:
+    print("\n".join(str(network) for network in connected()))
+
+
+def sealed() -> None:
+    """Fail unless the unit's IPAddressDeny= is in force for every range.
+
+    systemd only logs a warning where it cannot install that filter, and the VM
+    would then reach the lab network. A datagram to a filtered address fails
+    with EPERM; an unfiltered one leaves, to the discard port.
+    """
+    closed = {
+        errno.EPERM,
+        # No route, or no IPv6 at all, is as good as a filter.
+        errno.ENETUNREACH,
+        errno.EHOSTUNREACH,
+        errno.EADDRNOTAVAIL,
+        errno.EAFNOSUPPORT,
+    }
+    for network in denied():
+        address = str(network.network_address + (1 if network.num_addresses > 2 else 0))
+        family = socket.AF_INET if network.version == 4 else socket.AF_INET6
+        try:
+            with socket.socket(family, socket.SOCK_DGRAM) as probe:
+                probe.sendto(b"", (address, 9))
+        except OSError as error:
+            if error.errno in closed:
+                continue
+            raise Failure(f"cannot tell whether {network} is filtered: {error}") from error
+        raise Failure(
+            f"{network} is reachable from this unit: systemd did not install its address filter"
+        )
+
+
+# ── The VM ───────────────────────────────────────────────────────────────
+
+
+def disk_path() -> Path:
+    return Path(os.environ["STATE_DIRECTORY"]) / "disk.qcow2"
+
+
+def disk() -> None:
+    image = setting("VM_IMAGE", r"/[\w./-]+")
+    disk_path().unlink(missing_ok=True)
+    command = [
+        "qemu-img",
+        "create",
+        "-q",
+        "-f",
+        "qcow2",
+        "-F",
+        "qcow2",
+        "-b",
+        image,
+        str(disk_path()),
+    ]
+    subprocess.run([*command, f"{setting('VM_DISK_GIB', '[0-9]+')}G"], check=True)
+
+
+def qemu_command() -> list[str]:
+    credentials = os.environ["CREDENTIALS_DIRECTORY"]
+    accelerator = setting("VM_ACCEL", "kvm|tcg")
+    return [
+        "qemu-system-x86_64",
+        *(
+            "-name",
+            "ci-vm",
+            "-nodefaults",
+            "-no-user-config",
+            "-display",
+            "none",
+            "-serial",
+            "stdio",
+        ),
+        *("-machine", "q35", "-accel", accelerator, "-cpu", setting("VM_CPU", r"[\w.,=+-]+")),
+        *("-smp", setting("VM_CPUS", "[0-9]+"), "-m", f"{setting('VM_MEMORY_GIB', '[0-9]+')}G"),
+        # Fork and exec are refused, so an escape into QEMU cannot start a program.
+        *("-sandbox", "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=deny"),
+        # The disk is deleted after the job, so nothing has to survive a crash.
+        *("-drive", f"file={disk_path()},if=virtio,format=qcow2,cache=unsafe,discard=unmap"),
+        # QEMU makes the guest's connections itself, as this unit, so the unit's
+        # address filter is the guest's too. IPv4 only.
+        *("-netdev", "user,id=net,ipv6=off", "-device", "virtio-net-pci,netdev=net,romfile="),
+        *("-device", "virtio-rng-pci"),
+        *("-smbios", f"type=11,path={credentials}/jitconfig"),
+        # A reboot would run the used disk again.
+        "-no-reboot",
+    ]
+
+
+def run() -> None:
+    command = qemu_command()
+    os.execvp(command[0], command)
+
+
+def main(arguments: list[str]) -> int:
+    commands = {"sealed": sealed, "disk": disk, "run": run, "reap": reap, "networks": networks}
+    try:
+        if (
+            len(arguments) == 2
+            and arguments[0] == "ticket"
+            and re.fullmatch(r"[1-9][0-9]*", arguments[1])
+        ):
+            ticket(arguments[1])
+        elif len(arguments) == 1 and arguments[0] in commands:
+            commands[arguments[0]]()
+        else:
+            print(__doc__, file=sys.stderr)
+            return 2
+    except urllib.error.HTTPError as error:
+        print(f"ci-vm: GitHub answered {error.code} to {error.url}", file=sys.stderr)
+        return 1
+    except (Failure, OSError, subprocess.CalledProcessError) as error:
+        print(f"ci-vm: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

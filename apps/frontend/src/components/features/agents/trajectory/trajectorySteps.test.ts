@@ -619,9 +619,15 @@ describe('buildTrajectorySteps', () => {
       idle,
     );
 
-    expect(steps.map((step) => step.kind)).toEqual(['event', 'event', 'event']);
-    expect(steps[0].label).toBe('workspace_ready');
-    expect(steps[2].label).toBe('mystery');
+    expect(steps.map((step) => step.key)).toEqual([
+      'setup:a:1',
+      'event:a:1:1',
+      'event:a:1:2',
+      'event:a:1:3',
+    ]);
+    expect(steps.every((step) => step.kind === 'event')).toBe(true);
+    expect(steps[1].label).toBe('workspace_ready');
+    expect(steps[3].label).toBe('mystery');
   });
 
   const piece = (id: number, preview_id: string, delta: string) =>

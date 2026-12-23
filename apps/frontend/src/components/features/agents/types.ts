@@ -16,10 +16,6 @@ export interface AgentAttempt {
   status: 'live' | 'superseded' | 'finished';
   /** Shown in the audit banner when a lease takeover superseded the attempt. */
   note?: string;
-  telemetry?: {
-    durationMs?: number;
-    resources?: TurnResources;
-  };
 }
 
 export type ToolUseEvent = Extract<AgentEvent, { kind: 'tool_use' }>;
@@ -33,13 +29,8 @@ export type AgentEvent =
       kind: 'lifecycle';
       text: string;
       at?: string | null;
-      /** Runtime or platform bookkeeping: Chat lists it only in the Detailed view. */
+      /** Runtime or platform bookkeeping, which Chat leaves to the Trajectory. */
       diagnostic?: boolean;
-      /**
-       * Diagnostic reasons recorded with an error, such as Claude Code's `[ede_diagnostic]` line:
-       * Detailed view only.
-       */
-      diagnosticReasons?: string;
       attemptNo?: number;
       sourceEventId?: number;
     }
@@ -352,7 +343,6 @@ export interface AgentJob {
   /** The newest pull request this conversation's agent opened. */
   workspacePrUrl?: string;
   durationMs?: number;
-  resources?: TurnResources;
   prUrl?: string;
   threadId: string;
   /** The conversation this one was copied from, with the source's turn whose address opens it. */

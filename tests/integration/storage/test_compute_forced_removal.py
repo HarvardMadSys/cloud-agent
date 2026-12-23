@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 from tests.support.admin_sandboxes import seed
 from tests.support.attempt_ledger import seed_attempt
-from tests.support.compute_resources import operation, resource
+from tests.support.compute_resources import audit_results, operation, record_request, resource
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_restores import covered, settled_stopped_group, state
 
@@ -105,6 +105,35 @@ async def test_a_silent_servers_records_go_and_what_only_its_machine_held_is_los
     assert queued["state"] == "failed"
     assert "reclaimed by its provider" in queued["detail"]
     assert history == 1
+
+
+@pytest.mark.parametrize("state", ["pending", "blocked"])
+async def test_a_release_the_statement_overtook_does_not_read_as_done(
+    host_pool_db, host_pool_store, hosts, state
+):
+    """Nobody saw the machine go: the administrator only stated it."""
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name="removed")
+    await _silent(host_pool_db, "removed")
+    retire = await _pending(host_pool_store.compute_resources, allocation_id, "retire")
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET state=$2 WHERE id=$1", retire["id"], state
+        )
+    released = await record_request(host_pool_store, "allocation.retire", retire["id"])
+    server = await host_pool_store.compute_resources.get_allocation(allocation_id)
+    assert server is not None
+
+    async def on_ended() -> None:
+        return None
+
+    kept_by = await _commands(host_pool_store).force_remove_server(
+        allocation_id, expected_revision=server["revision"], on_ended=on_ended
+    )
+
+    assert kept_by is None
+    assert await host_pool_store.compute_resources.get_allocation(allocation_id) is None
+    result, result_at = (await audit_results(host_pool_store))[released]
+    assert result == "cancelled" and result_at is not None
 
 
 async def test_the_statement_ends_a_server_as_its_providers_terminal_answer_would(

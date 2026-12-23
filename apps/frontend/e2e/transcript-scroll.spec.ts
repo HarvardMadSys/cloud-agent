@@ -1,4 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { chooseLevel, stepRow } from './chatLevels';
 import { STANDARD_ACTIVITY, box, configure, fromEnd, noUnknownCalls, outlineGone } from './fixture';
 import { expect, test } from './network-change';
 
@@ -67,13 +68,6 @@ async function twoTurns(page: Page, request: APIRequestContext) {
   const opened = await open(page, '/followup-1');
   await expect(rail(page)).toBeVisible();
   return opened;
-}
-
-/** The Detailed transcript, the one view that lists a run's calls under its chips. */
-async function detailed(page: Page) {
-  await page.getByRole('button', { name: /^Activity/ }).click();
-  await page.getByRole('menuitemradio', { name: /^Detailed/ }).click();
-  await expect(page.getByRole('menu')).toHaveCount(0);
 }
 
 const rail = (page: Page) => page.getByRole('navigation', { name: 'Runs in this task' });
@@ -206,15 +200,11 @@ test.afterEach(noUnknownCalls);
 test.describe('at 1084x685', () => {
   test.use({ viewport: { width: 1084, height: 685 } });
 
-  // Standard and Compact leave a call to Step details; the Detailed transcript
-  // lists a run's calls under its chips, open, with a toggle that folds them.
-  test('a run’s calls folded and opened again leave their toggle where it was', async ({
-    page,
-    request,
-  }) => {
+  // In Detailed every row starts open.
+  test('a step closed and opened again leaves its row where it was', async ({ page, request }) => {
     const transcript = await oneTurn(page, request);
-    await detailed(page);
-    const toggle = transcript.getByRole('button', { name: /^(Show|Hide) tool call$/ }).last();
+    await chooseLevel(page, 'Detailed');
+    const toggle = stepRow(page, 'Run ls part6');
     await toggle.scrollIntoViewIfNeeded();
     await frames(page);
     const before = await box(toggle);
@@ -232,13 +222,13 @@ test.describe('at 1084x685', () => {
     await expect(transcript.getByText(/part6 line 12/).first()).toBeVisible();
   });
 
-  test('a toggle above the reading line stays where it was while the reader holds a position', async ({
+  test('a row above the reading line stays where it was while the reader holds a position', async ({
     page,
     request,
   }) => {
     const transcript = await oneTurn(page, request);
-    await detailed(page);
-    const toggle = transcript.getByRole('button', { name: /^(Show|Hide) tool call$/ }).nth(2);
+    await chooseLevel(page, 'Detailed');
+    const toggle = stepRow(page, 'Run ls part3');
     // The reading line is 80px below the view's top, and the row there is what a reflow keeps in
     // place.
     const top = (await box(transcript)).y;

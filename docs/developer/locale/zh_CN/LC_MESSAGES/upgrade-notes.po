@@ -778,10 +778,12 @@ msgstr "**轨迹**。存储时没有标明协议的 Codex 事件显示为原始�
 #: ../developer/upgrade-notes.md:455
 msgid ""
 "**Audit log.** A sandbox archive settings change recorded without the "
-"settings before and after it reads *Changed sandbox archive settings*."
+"settings before and after it reads *Changed sandbox archive settings*. A "
+"server request whose server was removed by an earlier build lost its "
+"result, and reads *Outcome no longer recorded*."
 msgstr ""
 "**审计日志**。记录沙箱归档设置的变更时，如果没有记下变更前后的设置，这条记录会显示为 *Changed sandbox archive "
-"settings*。"
+"settings*。如果服务器是由更早的构建移除的，与它有关的服务器请求就丢失了结果，显示为 *Outcome no longer recorded*。"
 
 #: ../developer/upgrade-notes.md:458
 msgid "When a change needs a note here"

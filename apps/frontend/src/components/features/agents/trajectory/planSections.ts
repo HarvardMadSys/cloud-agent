@@ -302,6 +302,31 @@ export function planOf(steps: readonly TrajectoryStep[]): TrajectoryPlan {
   return { sections, sectionOf, todos };
 }
 
+/**
+ * The section of each row: a record listed without a number is in the section of the steps around
+ * it, so that it does not split that in two. The section does not count it.
+ */
+export function withRecordsBetween(
+  sectionOf: ReadonlyMap<string, TodoSection>,
+  rows: readonly TrajectoryStep[],
+): ReadonlyMap<string, TodoSection> {
+  if (sectionOf.size === 0) return sectionOf;
+  const all = new Map(sectionOf);
+  let before: TodoSection | undefined;
+  let between: string[] = [];
+  for (const row of rows) {
+    if (row.diagnostic) {
+      between.push(row.key);
+      continue;
+    }
+    const section = sectionOf.get(row.key);
+    if (section && section === before) for (const key of between) all.set(key, section);
+    before = section;
+    between = [];
+  }
+  return all;
+}
+
 /** The key of the step a place in the list stands for: a section's is its first step's. */
 export function stepKeyOf(key: string): string {
   return key.startsWith(SECTION) ? key.slice(SECTION.length) : key;

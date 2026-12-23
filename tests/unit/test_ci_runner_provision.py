@@ -571,6 +571,16 @@ def test_install_takes_docker_ces_own_plugins_where_docker_ce_is_installed(tmp_p
     assert not [call for call in host.calls if call.startswith("usermod")]
 
 
+def test_a_machine_whose_jobs_start_no_kata_vm_is_ready_without_it(tmp_path: Path) -> None:
+    # The image of the throwaway VMs (deploy/ci-runner/vm), which have no KVM.
+    host = Host(tmp_path, kvm=False)
+    result = host.run("--no-kata", "--runner-user", RUNNER, "--min-free-gib", "0")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "ready: this machine can take every job that starts no Kata VM" in result.stdout
+    assert not [call for call in host.calls if call.startswith(("modprobe", "kata"))]
+    assert "gh" in host.installs()
+
+
 def test_install_leaves_kata_alone_on_a_machine_without_kvm(tmp_path: Path) -> None:
     host = Host(tmp_path, kvm=False)
     result = host.run("--min-free-gib", "0")

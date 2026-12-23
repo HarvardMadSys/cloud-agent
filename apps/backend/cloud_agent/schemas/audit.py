@@ -85,8 +85,12 @@ class AdminAuditLogEntry(BaseModel):
     outcome: Literal["applied", "requested", "refused", "failed", "replayed"] = Field(
         description="``requested`` runs later; ``refused`` and ``replayed`` changed nothing."
     )
-    result: Literal["applied", "failed", "cancelled"] | None = Field(
-        None, description="A ``requested`` row's final result; null while it still runs."
+    result: Literal["applied", "failed", "cancelled", "unrecorded"] | None = Field(
+        None,
+        description=(
+            "A ``requested`` row's final result; null while it still runs. ``unrecorded``: its "
+            "operation was removed with its server, and what came of it was not kept."
+        ),
     )
     result_at: datetime | None = None
     progress_at: datetime | None = Field(

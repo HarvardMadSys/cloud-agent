@@ -404,6 +404,9 @@ async def test_a_running_operation_reads_with_its_last_change(
     assert failed["result"] == "failed" and failed["progress_at"] is None
     assert gone["progress_at"] is None
     assert drained["progress_at"] is None
+    # The operation that is gone is not one still running, nor a row that never waited for one.
+    assert (gone["result"], gone["result_at"]) == ("unrecorded", None)
+    assert drained["result"] is None
 
 
 async def test_text_filters_match_who_what_and_anything(

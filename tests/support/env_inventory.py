@@ -693,8 +693,12 @@ FAMILIES: tuple[Family, ...] = (
         "Repository scripts, preflight checks, CI and browser tests; "
         "DEPLOY_PEER_JOB is the deploy workflow's peer job, watched by deploy.sh. "
         "GitHub Actions sets the GITHUB_* names, also for the self-hosted "
-        "runners' job-started hook (deploy/ci-runner/job-started.sh).",
+        "runners' job-started hook (deploy/ci-runner/job-started.sh). VM_ACCEL and "
+        "CI_VM_FILES let the throwaway CI machines (deploy/ci-runner/vm) be built and "
+        "tested without /dev/kvm and from a checkout.",
         names=(
+            "CI_VM_FILES",
+            "VM_ACCEL",
             "CLOUD_AGENT_TEST_API_KEY_FILE",
             "CLOUD_AGENT_TEST_PROXY",
             "CLOUD_AGENT_E2E_PORTS",

@@ -10,7 +10,7 @@ import type { StoredEvent } from '../trajectory/trajectorySteps';
 import type { ActivityOverview } from '../conversation/activityOverview';
 import { SUBAGENT_PANE_ID, SubagentPane } from '../conversation/SubagentPane';
 import type { TranscriptPresentation } from '../conversation/transcriptPresentation';
-import type { AgentEvent } from '../types';
+import type { AgentEvent, AgentJob } from '../types';
 import { useSubagentTranscripts } from './subagentTranscripts';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
@@ -103,9 +103,12 @@ export function JobSubagentPane({
   state,
   panels,
   turnNo,
+  job,
   presentation,
 }: {
   state: SubagentPaneState;
+  /** The conversation's newest turn. */
+  job: AgentJob;
   panels: JobDetailPanels;
   turnNo: number;
   presentation?: TranscriptPresentation;
@@ -119,6 +122,7 @@ export function JobSubagentPane({
       records={state.records}
       turnNo={turnNo}
       jobId={jobId}
+      job={job}
       presentation={presentation}
       openKey={subagent?.jobId === jobId ? subagent.key : null}
       onOpen={(key) => {

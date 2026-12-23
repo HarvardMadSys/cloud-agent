@@ -2,6 +2,7 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { displayJob } from '@/test/displayJob';
 import { buildActivityOverview } from './activityOverview';
 import { SubagentConversation } from './SubagentConversation';
 import type { AgentEvent } from '../types';
@@ -86,5 +87,34 @@ describe('SubagentConversation', () => {
     rerender(<View events={messages(4)} />);
     expect(geometry.top).toBe(900);
     expect(screen.getByText('Finding 4')).toBeInTheDocument();
+  });
+
+  it('says in Compact that the subagent runs, only while it does', () => {
+    const job = displayJob({ id: 'ajob_1', state: 'running' });
+    const read: AgentEvent = {
+      kind: 'tool_use',
+      tool: 'Read',
+      id: 'toolu_read',
+      detail: 'src/app.ts',
+      input: { file_path: 'src/app.ts' },
+      resultState: 'waiting',
+      attemptNo: 1,
+    };
+    const view = (shown: typeof job) => (
+      <SubagentConversation
+        agent={agent}
+        events={[read]}
+        job={shown}
+        jobId="ajob_1"
+        presentation="compact"
+        onBack={() => {}}
+      />
+    );
+    const { rerender } = render(view(job));
+    expect(screen.getByRole('button', { name: 'Read app.ts' })).toBeVisible();
+    expect(screen.getByRole('timer')).toBeVisible();
+    rerender(view({ ...job, state: 'done' }));
+    expect(screen.getByRole('button', { name: '1 step' })).toBeVisible();
+    expect(screen.queryByRole('timer')).toBeNull();
   });
 });

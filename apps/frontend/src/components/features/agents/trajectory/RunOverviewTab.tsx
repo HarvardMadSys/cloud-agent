@@ -101,12 +101,14 @@ export function RunOverviewTab({
   restarting,
   restartError,
   onRestart,
+  onOpenMeasurements,
   onOpenGitDiff,
 }: {
   turnNo: number;
   /** The turn's row, when the page has it. */
   job?: AgentJobApi | null;
   facts: RunFacts;
+  onOpenMeasurements: () => void;
   onOpenGitDiff: () => void;
 } & RestartProps) {
   const t = useT();
@@ -162,6 +164,10 @@ export function RunOverviewTab({
           </ul>
         </DetailSection>
       ) : null}
+
+      <DetailSection title={t('stepDetails.tab.measurements')} onOpen={onOpenMeasurements}>
+        <p className="text-[12px] text-secondary">{t('runDetails.measurementsNote')}</p>
+      </DetailSection>
 
       <DetailSection title={t('runDetails.workspace')}>
         <button

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import shutil
 import subprocess
 import tarfile
@@ -37,6 +38,7 @@ from cloud_agent_shared.git.temporary_workspace import (
     TEMPORARY_WORKSPACE_BASE_SHA,
 )
 
+REPO_ROOT = Path(__file__).resolve().parents[2]
 _TEMPORARY_JOB = replace(_JOB, repo=None, base_sha=TEMPORARY_WORKSPACE_BASE_SHA)
 
 
@@ -80,6 +82,22 @@ def test_the_host_starts_main_on_the_fixed_commit_every_time(tmp_path) -> None:
     assert _git(str(first), "status", "--porcelain") == ""
     assert _git(str(first), "remote") == ""
     assert sorted(path.name for path in first.iterdir()) == [".git"]
+
+
+def test_the_web_app_knows_the_commit_whose_date_is_made_up(tmp_path) -> None:
+    """The Commits tab gives no date for that commit, and one for every other."""
+    source = (REPO_ROOT / "apps/frontend/src/lib/temporaryWorkspace.ts").read_text()
+    named = re.search(r"TEMPORARY_WORKSPACE_COMMIT = '([0-9a-f]{40})';", source)
+    assert named is not None
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    prepare_temporary_worktree(workdir=str(workspace))
+
+    view = run_git(
+        ProcessBackend(acknowledged_unsafe=True), workspace, TEMPORARY_WORKSPACE_BASE_SHA
+    )
+
+    assert [commit["sha"] for commit in view["commits"]] == [named[1]]
 
 
 def test_the_changes_leave_out_caches_and_installed_dependencies(tmp_path, monkeypatch) -> None:

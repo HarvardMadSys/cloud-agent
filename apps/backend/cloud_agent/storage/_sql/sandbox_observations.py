@@ -284,17 +284,26 @@ def running_deadline(
     ``clear`` while the host reports activity, or the database holds a member
     turn or an operation open (``durable_activity``), under which no stale host
     sample may re-arm a deadline; ``idle`` with the remaining seconds an idle
-    beat reports; ``recover`` for a container a sandbox manager reconstructed
-    without its old monotonic clock, which gets one window of the group's idle
-    timeout; ``keep`` leaves the deadline as it is.
+    beat reports; ``recover`` for a container nothing holds and the host has no
+    deadline for, which keeps the group's deadline or gets one window of its
+    idle timeout. A restarted sandbox manager, which has lost its monotonic
+    clock, reports such a container, and so does one that started it for a
+    request that then failed.
     """
     if activity_active is True or durable_activity:
         return "clear", None
     if activity_active is False and idle_remaining_seconds is not None:
         return "idle", idle_remaining_seconds
-    if activity_active is None:
-        return "recover", None
-    return "keep", None
+    return "recover", None
+
+
+#: Gives group ``$1`` one window of its idle timeout, from now.
+_ARM_IDLE_DEADLINE_SQL = """
+UPDATE agent_sandboxes
+SET idle_deadline = clock_timestamp() + make_interval(secs => idle_timeout_seconds),
+    updated_at = NOW()
+WHERE id = $1
+"""
 
 
 async def record_stopped_container(conn: Any, group: Mapping[str, Any]) -> str | None:
@@ -303,6 +312,13 @@ async def record_stopped_container(conn: Any, group: Mapping[str, Any]) -> str |
     A repeated stopped observation may still repair stale member state. The
     answer is the state a stop that this observation completed reached, else
     ``None``.
+
+    One observation does not stop a group recorded as running, since the host
+    may have sampled it just before a start: it stops once its deadline has
+    passed. Activity takes the deadline off, and a sandbox manager that stops
+    the container under it, as its restart does, leaves none to pass. The group
+    then gets one, unless an operation is open; the caller has seen that no
+    member turn runs.
     """
     if (
         group["state"] == "stopped"
@@ -328,6 +344,12 @@ async def record_stopped_container(conn: Any, group: Mapping[str, Any]) -> str |
         group["id"],
     )
     if row is None:
+        if (
+            group["state"] == "running"
+            and group["idle_deadline"] is None
+            and not group["active_operation_count"]
+        ):
+            await conn.execute(_ARM_IDLE_DEADLINE_SQL, group["id"])
         return None
     await conn.execute(MEMBERS_STOPPED_SQL, group["id"])
     return None if group["state"] == "stopped" else str(row["state"])
@@ -399,7 +421,6 @@ _CHUNK_RUNNING_DEADLINE = f"""CASE observed.deadline
     WHEN 'idle' THEN {idle_deadline_sql("g.idle_deadline", "observed.remaining")}
     WHEN 'recover' THEN COALESCE(
         g.idle_deadline, beat.now + make_interval(secs => g.idle_timeout_seconds))
-    ELSE g.idle_deadline
 END"""
 
 #: Groups ``$1`` run, each with its deadline mode ``$2`` and remaining idle
