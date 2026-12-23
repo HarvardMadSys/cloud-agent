@@ -30,7 +30,7 @@ import type { EnvironmentConfig, EnvironmentTeam, SavedEnvironment } from '@/lib
 import { listTeams } from '@/lib/api/teams';
 import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
-import { emptyEnvironment } from './emptyEnvironment';
+import { emptyEnvironment, MAX_ENVIRONMENT_NAME } from './emptyEnvironment';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { OwnerSelect } from './OwnerSelect';
 import { ACTIVE_STATES, snapshotStatus, testStatus, variableCount } from './EnvironmentStatus';
@@ -69,6 +69,15 @@ function rowActions(t: Translator, item: SavedEnvironment, snapshotsEnabled: boo
     menu.push({ action: 'discard', label: t('environment.snapshot.delete') });
   if (editable) menu.push({ action: 'remove', label: t('environment.remove') });
   return menu;
+}
+
+/** The name the copy form suggests: "… copy", with the name cut to what the service accepts. */
+function suggestedCopyName(t: Translator, name: string): string {
+  const characters = [...name];
+  let suggested = t('environment.copyName', { name });
+  while (suggested.length > MAX_ENVIRONMENT_NAME && characters.pop())
+    suggested = t('environment.copyName', { name: characters.join('').trimEnd() });
+  return suggested;
 }
 
 /** Two tags can follow a name, and a row's own `badge` holds one. */
@@ -359,6 +368,7 @@ export function EnvironmentManager() {
                               <input
                                 className="ui-input w-full"
                                 value={copyName}
+                                maxLength={MAX_ENVIRONMENT_NAME}
                                 onChange={(e) => setCopyName(e.target.value)}
                               />
                             </FormField>
@@ -459,7 +469,7 @@ export function EnvironmentManager() {
                           if (action === 'copy') {
                             copyRequest.current = null;
                             setCopying(item);
-                            setCopyName(t('environment.copyName', { name: item.name }));
+                            setCopyName(suggestedCopyName(t, item.name));
                             setCopyRepo(item.repo ?? '');
                             setCopyTeam('');
                           } else if (action === 'default') {
