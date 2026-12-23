@@ -2,7 +2,8 @@
 
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { backgroundTaskId } from '../../adapt/backgroundCommands';
-import { asParsedRecord, asRecord, firstText } from '../../trajectory/payload';
+import { asRecord } from '@/lib/record';
+import { asParsedRecord, firstText } from '../../trajectory/payload';
 import type { ToolUseEvent } from '../../types';
 import { parseToolActivity, recordedDelegationReply, toolKey } from '../toolActivity';
 import { activityTitle } from '../ToolActivityDetails';

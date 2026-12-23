@@ -2,7 +2,8 @@
 
 import type { Translator } from '@/lib/i18n/translate';
 import { EMPTY_TOOL_OUTPUT } from '../../adapt/events';
-import { asRecord, parseJsonText } from '../../trajectory/payload';
+import { asRecord } from '@/lib/record';
+import { parseJsonText } from '../../trajectory/payload';
 import { withoutErrorTag } from '../../trajectory/taskStepText';
 import type { ToolUseEvent } from '../../types';
 import { latestOutputLines } from '../latestOutputLines';
