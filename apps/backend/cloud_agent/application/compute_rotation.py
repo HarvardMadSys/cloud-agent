@@ -1158,6 +1158,18 @@ class ComputeRotation:
                     retry=15,
                 )
                 return
+        undone = {
+            "hold_set": False,
+            "source_stopping": False,
+            "source_stopped": False,
+            "final_copied": False,
+            "target_started": False,
+            "refreshed_at": None,
+        }
+        if any(result.get(key) for key in undone):
+            # The original node serves. Saved before claims resume, so an error from here on
+            # is not taken for one that left the Host stopped.
+            await self.steps.checkpoint(operation, "rolling_back", undone)
         await self.repository.set_rotation_hold(
             host=slot["host"],
             allocation_id=allocation["id"],
@@ -1166,19 +1178,7 @@ class ComputeRotation:
             **self.steps.fence(operation),
         )
         await self._revoke_after_rollback(operation, source, candidate)
-        await self.steps.checkpoint(
-            operation,
-            "releasing_candidate",
-            {
-                "rollback": None,
-                "hold_set": False,
-                "source_stopping": False,
-                "source_stopped": False,
-                "final_copied": False,
-                "target_started": False,
-                "refreshed_at": None,
-            },
-        )
+        await self.steps.checkpoint(operation, "releasing_candidate", {"rollback": None})
         await self._fail_candidate(
             operation, slot, result["candidate"], rollback["class"], rollback["code"]
         )
@@ -1315,21 +1315,18 @@ class ComputeRotation:
             host=slot["host"] if slot else operation["allocation_id"],
             reason=code,
         )
-        await self.steps.checkpoint(
-            operation,
-            operation["step"],
-            {
-                "attempt_floor": len(result.get("attempts") or []),
-                # A retry may alert again.
-                "alerts": [],
-            },
-        )
         await self.steps.finish(
             operation,
             "blocked",
             operation["step"],
             message,
-            result={"blocked_reasons": [{"code": code, "message": message}]},
+            result={
+                "blocked_reasons": [{"code": code, "message": message}],
+                "attempt_floor": len(result.get("attempts") or []),
+                # A retry may alert again. Cleared only with this write: if it fails, the
+                # next one must not send the same alert twice.
+                "alerts": [],
+            },
         )
 
     async def _alert(

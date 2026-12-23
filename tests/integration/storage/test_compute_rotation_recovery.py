@@ -367,6 +367,146 @@ async def test_a_database_error_after_the_stop_alerts_urgently_and_keeps_claims_
     assert r.nodes.calls.count(("transfer-final", "first-node->t1-node")) == 1
 
 
+@pytest.mark.parametrize("failures", [1, 2])
+async def test_cancelling_a_move_releases_a_replacement_it_never_recorded(
+    host_pool_db, host_pool_store, hosts, monkeypatch, failures
+):
+    """The replacement is created before the move saves it; a retry recovers it the same way."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    checkpoint = r.repo.checkpoint_operation
+    failed = 0
+
+    async def fail_to_record_the_candidate(**kwargs):
+        nonlocal failed
+        if failed < failures and (kwargs.get("result") or {}).get("candidate"):
+            failed += 1
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return await checkpoint(**kwargs)
+
+    monkeypatch.setattr(r.repo, "checkpoint_operation", fail_to_record_the_candidate)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+    if failures == 2:
+        await r.repo.retry_operation((await rotation_of(r, r.allocation_id))["id"])
+        await run_all(r, host_pool_db)
+    rotation = await rotation_of(r, r.allocation_id)
+    assert (failed, rotation["state"]) == (failures, "blocked"), rotation
+    assert not rotation["result"].get("candidate")
+    [candidate] = await successor_of(host_pool_db, r.allocation_id)
+    assert candidate["observed_state"] == "ready"
+
+    await r.repo.cancel_operation(rotation["id"])
+    await run_all(r, host_pool_db)
+
+    [candidate] = await successor_of(host_pool_db, r.allocation_id)
+    assert candidate["observed_state"] == "terminated"
+    assert r.cloud.released == [candidate["external_id"]]
+
+
+async def test_cancelling_a_move_keeps_the_release_it_already_queued(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    r.nodes.fail_final_copy = True
+    await queue_move(r, source)
+    discards = []
+    for _ in range(60):
+        operation = await r.repo.claim_operation(worker_id="rotation-test")
+        if operation is None:
+            async with host_pool_db.acquire() as conn:
+                await conn.execute(
+                    "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE state='waiting'"
+                )
+            continue
+        await r.worker.execute_claimed(operation)
+        discards = await r.repo.list_operations(kinds=["discard"])
+        if discards:
+            break
+    assert [discard["state"] for discard in discards] == ["pending"]
+
+    await r.repo.cancel_operation((await rotation_of(r, r.allocation_id))["id"])
+    await run_all(r, host_pool_db)
+
+    [candidate] = await successor_of(host_pool_db, r.allocation_id)
+    assert candidate["observed_state"] == "terminated"
+    assert (await r.repo.get_operation(discards[0]["id"]))["state"] == "succeeded"
+
+
+async def test_a_move_whose_last_write_fails_alerts_once(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, _ = await ready_slot(r, host_pool_db)
+    alerts = []
+
+    async def deliver(event, details):
+        alerts.append((event, details["reason"]))
+
+    async def none_spare(*, exclude):
+        return None
+
+    finish = r.repo.finish_operation
+    failed = False
+
+    async def fail_once(**kwargs):
+        nonlocal failed
+        if not failed:
+            failed = True
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return await finish(**kwargs)
+
+    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(r.worker.reconciler.rotation, "_free_profile", none_spare)
+    monkeypatch.setattr(r.repo, "finish_operation", fail_once)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+    assert failed
+    assert alerts == [("compute_rotation_blocked", "deployment_profile_unavailable")]
+
+
+async def test_an_error_after_a_rollback_is_not_taken_for_a_stopped_host(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    """Once the original node serves again, no message may say that claims stay paused."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
+    r.nodes.fail_final_copy = True
+    alerts = []
+
+    async def deliver(event, details):
+        alerts.append((event, details["reason"]))
+
+    checkpoint = r.repo.checkpoint_operation
+    failed = False
+
+    async def fail_once_undone(**kwargs):
+        nonlocal failed
+        if not failed and kwargs["step"] == "releasing_candidate":
+            failed = True
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return await checkpoint(**kwargs)
+
+    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(r.repo, "checkpoint_operation", fail_once_undone)
+    await queue_move(r, source)
+    await run_all(r, host_pool_db)
+    rotation = await rotation_of(r, r.allocation_id)
+    assert failed
+    assert rotation["state"] == "blocked", rotation
+    assert alerts == [
+        ("compute_rotation_attempt_failed", "transfer_failed"),
+        ("compute_rotation_blocked", "internal_error"),
+    ]
+    async with host_pool_db.acquire() as conn:
+        assert await host_compute_admission(conn, host) == (True, True)
+    await r.repo.retry_operation(rotation["id"])
+    await run_all(r, host_pool_db)
+    assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
+    assert r.nodes.calls.count(("deploy", "first-node")) == 2
+
+
 async def test_an_unexpected_failure_after_takeover_only_retries_cleanup(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):
