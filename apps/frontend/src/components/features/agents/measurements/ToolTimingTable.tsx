@@ -26,14 +26,14 @@ function MeasuredCell({ value, shared }: { value: string | null; shared: boolean
   const t = useT();
   if (value === null) {
     return (
-      <span title={t('turnFooter.notAvailable')} className="text-muted">
+      <span title={t('measurements.notAvailable')} className="text-muted">
         —
       </span>
     );
   }
   return (
     <span
-      title={shared ? t('turnFooter.shared') : undefined}
+      title={shared ? t('measurements.shared') : undefined}
       className={shared ? 'text-secondary' : undefined}
     >
       {value}
@@ -65,7 +65,7 @@ function ConsumptionCell({
     return <MeasuredCell value={null} shared={false} />;
   }
   return (
-    <span title={t(partial ? 'turnFooter.accountedPartial' : 'turnFooter.accounted')}>
+    <span title={t(partial ? 'measurements.accountedPartial' : 'measurements.accounted')}>
       {accounted}
       <span className="ml-0.5 text-muted">ᵖ</span>
     </span>
@@ -101,7 +101,7 @@ export function TimeSplit({
   const rest = Math.max(0, durationMs - toolTimeMs);
   return (
     <p className="mb-1.5 text-[12px] text-gray-600 dark:text-gray-400">
-      {withNodes(t('turnFooter.timeSplit'), {
+      {withNodes(t('measurements.timeSplit'), {
         duration: (
           <span className="tabular-nums" title={t('metric.recordedExecution')}>
             {formatDuration(durationMs)}
@@ -174,7 +174,7 @@ export function ToolTimingTable({
     <div className="flex flex-col gap-1.5">
       {longest && timings.length > 1 ? (
         <p className="text-[12px] text-gray-600 dark:text-gray-400">
-          {withNodes(t('turnFooter.longestCall'), {
+          {withNodes(t('measurements.longestCall'), {
             tool: <span className="text-gray-800 dark:text-gray-200">{longest.tool}</span>,
             duration: <span className="tabular-nums">{formatDuration(longest.ms)}</span>,
           })}
@@ -182,7 +182,7 @@ export function ToolTimingTable({
       ) : null}
       <div
         role="region"
-        aria-label={t('turnFooter.measurements')}
+        aria-label={t('measurements.toolCalls')}
         tabIndex={0}
         className="min-w-0 overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
@@ -199,12 +199,12 @@ export function ToolTimingTable({
           </colgroup>
           <thead>
             <tr className="text-left text-secondary">
-              <th className="py-1 font-medium">{t('turnFooter.col.tool')}</th>
-              <th className="py-1 font-medium">{t('turnFooter.col.detail')}</th>
-              <th className="py-1 text-right font-medium">{t('turnFooter.col.duration')}</th>
-              <th className="py-1 text-right font-medium">{t('turnFooter.col.processes')}</th>
+              <th className="py-1 font-medium">{t('measurements.col.tool')}</th>
+              <th className="py-1 font-medium">{t('measurements.col.detail')}</th>
+              <th className="py-1 text-right font-medium">{t('measurements.col.duration')}</th>
+              <th className="py-1 text-right font-medium">{t('measurements.col.processes')}</th>
               <th className="py-1 text-right font-medium">CPU</th>
-              <th className="py-1 text-right font-medium">{t('turnFooter.col.peakMemory')}</th>
+              <th className="py-1 text-right font-medium">{t('measurements.col.peakMemory')}</th>
             </tr>
           </thead>
           <tbody>
@@ -227,7 +227,7 @@ export function ToolTimingTable({
                     {timing.tool}
                     {timing.isError ? (
                       <span className="ml-1 text-rose-600 dark:text-rose-400">
-                        {t('turnFooter.failed')}
+                        {t('measurements.failed')}
                       </span>
                     ) : null}
                   </td>
@@ -248,17 +248,17 @@ export function ToolTimingTable({
                     className="py-1 text-right align-top tabular-nums text-gray-700 dark:text-gray-300"
                     title={
                       timing.ms !== null && timingSource !== 'exact'
-                        ? t('turnFooter.approximate')
+                        ? t('measurements.approximate')
                         : undefined
                     }
                   >
-                    {formatDuration(timing.ms) ?? t('turnFooter.unfinished')}
+                    {formatDuration(timing.ms) ?? t('measurements.unfinished')}
                   </td>
                   <td
                     className="py-1 pl-3 text-right align-top tabular-nums text-gray-700 dark:text-gray-300"
                     title={
                       !processObservationComplete && processCount > 0
-                        ? t('turnFooter.processesFloor')
+                        ? t('measurements.processesFloor')
                         : undefined
                     }
                   >
@@ -286,7 +286,9 @@ export function ToolTimingTable({
           </tbody>
         </table>
       </div>
-      {truncated ? <p className="text-[12px] text-secondary">{t('turnFooter.truncated')}</p> : null}
+      {truncated ? (
+        <p className="text-[12px] text-secondary">{t('measurements.truncated')}</p>
+      ) : null}
     </div>
   );
 }

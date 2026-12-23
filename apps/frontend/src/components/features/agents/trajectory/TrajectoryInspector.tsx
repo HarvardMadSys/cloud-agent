@@ -301,6 +301,7 @@ export function TrajectoryInspector({
           job={threadJob}
           fallback={currentJob}
           {...{ events, eventsLoading, eventsFailed }}
+          onSelectTab={onSelectTab}
           onOpenGitDiff={onOpenGitDiff}
         />
       </div>

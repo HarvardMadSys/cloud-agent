@@ -12,7 +12,6 @@ import {
   type WorkspaceGitOptions,
 } from '../workspace/workspaceGitMetadata';
 import { promptTitle, recordedJob } from './recordedJob';
-import { toAttemptTelemetry } from './resources';
 import {
   displayHistoryTurn,
   extendsRecords,
@@ -231,9 +230,7 @@ function projectAttempts(
   job: AgentJobApi,
   { attemptIds, supersededIds }: TurnLog,
 ): Pick<AgentJob, 'attempts' | 'currentAttemptNo'> {
-  const recorded = new Map(job.attempt_telemetry.map((attempt) => [attempt.attempt_id, attempt]));
   const attempts = attemptIds.map((id, index): AgentAttempt => {
-    const telemetry = recorded.get(id);
     const superseded = supersededIds.has(id);
     return {
       id,
@@ -244,7 +241,6 @@ function projectAttempts(
       note: superseded
         ? `This run was interrupted.${index < attemptIds.length - 1 ? ' Another run started.' : ''}`
         : undefined,
-      ...(telemetry ? { telemetry: toAttemptTelemetry(telemetry) } : {}),
     };
   });
   return {

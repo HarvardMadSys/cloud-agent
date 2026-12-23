@@ -6,10 +6,8 @@ import { getAgentAttemptTelemetry, type AgentAttemptTelemetryApi } from '@/lib/a
 import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
 
 export interface AttemptTelemetryRead {
-  /** The attempt's figures, once this read has them. */
-  data?: AgentAttemptTelemetryApi;
   /** The newest figures read of this attempt, kept while they are read again. */
-  latest?: AgentAttemptTelemetryApi;
+  data?: AgentAttemptTelemetryApi;
   /** The server answered that they could not be read. */
   failed: boolean;
   loading: boolean;
@@ -18,16 +16,16 @@ export interface AttemptTelemetryRead {
 
 /**
  * One attempt's own figures with its call and process rows, read again when the run changes
- * `state`. Nothing is read without an `attemptId`.
+ * `state`.
  */
 export function useAttemptTelemetry(
   jobId: string,
-  attemptId: number | undefined,
-  state: string | undefined,
+  attemptId: number,
+  state: string,
 ): AttemptTelemetryRead {
   const [retry, setRetry] = useState(0);
-  const attempt = attemptId === undefined ? null : `${jobId}:${attemptId}`;
-  const key = attempt === null ? null : `${attempt}:${state}:${retry}`;
+  const attempt = `${jobId}:${attemptId}`;
+  const key = `${attempt}:${state}:${retry}`;
   const [loaded, setLoaded] = useState<{
     attempt: string;
     key: string;
@@ -36,7 +34,6 @@ export function useAttemptTelemetry(
   } | null>(null);
 
   useEffect(() => {
-    if (attempt === null || key === null || attemptId === undefined) return;
     const controller = new AbortController();
     let stopRetrying = () => {};
     getAgentAttemptTelemetry(jobId, attemptId, controller.signal)
@@ -65,13 +62,12 @@ export function useAttemptTelemetry(
   }, [attempt, key, jobId, attemptId]);
 
   // Matched during render, which prevents one frame of stale data when switching attempts.
-  const held = attempt !== null && loaded?.attempt === attempt ? loaded : null;
+  const held = loaded?.attempt === attempt ? loaded : null;
   const result = held?.key === key ? held : null;
   return {
-    data: result?.failed ? undefined : result?.data,
-    latest: held?.data,
+    data: held?.data,
     failed: result?.failed === true,
-    loading: key !== null && !result,
+    loading: !result,
     retry: () => setRetry((value) => value + 1),
   };
 }

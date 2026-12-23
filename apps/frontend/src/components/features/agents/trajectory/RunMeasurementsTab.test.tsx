@@ -143,6 +143,7 @@ function panel({ job = row(), events = [], ...reading }: Shown, jobs: AgentJobAp
           jobId="job-1"
           turnNo={1}
           tab="measurements"
+          onSelectTab={vi.fn()}
           onOpenGitDiff={() => {}}
           {...{ job, events, ...reading }}
         />
@@ -273,6 +274,16 @@ it('says what was not measured and that no call was made', async () => {
 
   expect(await screen.findByText('CPU, memory and network were not measured.')).toBeInTheDocument();
   expect(screen.getByText('No tool calls were recorded.')).toBeInTheDocument();
+});
+
+it('leaves out a figure that was not measured rather than showing zero', async () => {
+  read.mockResolvedValue(
+    telemetry(7, { ...RESOURCES, cpu_usec: null, net_rx_bytes: null, net_tx_bytes: null }),
+  );
+  await show([7]);
+
+  const line = (await screen.findByText(/peak memory/)).closest('p')!;
+  expect(line).toHaveTextContent(/^peak memory 64MB$/);
 });
 
 it('does not say that no call was made when the sandbox measured one', async () => {

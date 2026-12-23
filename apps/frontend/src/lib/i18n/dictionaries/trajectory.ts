@@ -297,6 +297,8 @@ export const trajectoryEn = english({
   'runDetails.attemptIdEvents.other': 'Attempt ID {id} · {count} events',
   'runDetails.exportNote':
     'This export covers Run {number} only. The Download log button above the trajectory list exports the whole task.',
+  'runDetails.measurementsNote':
+    'CPU, peak memory and network of each attempt, with its tool calls and processes.',
   'runDetails.measurementsTitle': 'Run {number} measurements',
   'runDetails.notMeasured': 'CPU, memory and network were not measured.',
   'runDetails.measuredAtEnd': 'CPU, memory and network are reported when the run ends.',
@@ -317,4 +319,40 @@ export const trajectoryEn = english({
   'runDetails.diffNote':
     'The workspace diff is the current shared workspace, not this run’s changes.',
   'runDetails.openDraftPr': 'Open draft pull request',
+
+  'measurements.peakMemory': 'peak memory',
+  'measurements.network': 'network',
+  'measurements.notAvailable': 'Not available',
+  'measurements.shared': 'Includes other calls running at the same time; an upper bound.',
+  'measurements.accounted': 'Child processes only; peak memory is the largest single process.',
+  'measurements.accountedPartial':
+    'At least this much; some usage is missing. Child processes only; peak memory is the largest single process.',
+  'measurements.timeSplit': 'Of {duration}: {tools} using tools, {rest} on other work.',
+  'measurements.longestCall': 'Longest call: {tool} · {duration}',
+  'measurements.toolCalls': 'Tool call measurements',
+  'measurements.col.tool': 'Tool',
+  'measurements.col.detail': 'Detail',
+  'measurements.col.duration': 'Duration',
+  'measurements.col.processes': 'Processes',
+  'measurements.col.peakMemory': 'Peak memory',
+  'measurements.col.program': 'Program',
+  'measurements.col.started': 'Started',
+  'measurements.col.lifetime': 'Lifetime',
+  'measurements.col.exit': 'Exit',
+  'measurements.col.toolCalls': 'Tool calls',
+  'measurements.ioTitle':
+    'Storage reads and writes, recorded when the process exits. Cached reads are excluded.',
+  'measurements.toolCallsTitle': 'Related tool call numbers',
+  'measurements.failed': 'failed',
+  'measurements.approximate': 'Approximate duration',
+  'measurements.unfinished': 'unfinished',
+  'measurements.processesFloor': 'At least this many processes; some data is missing.',
+  'measurements.truncated': 'This run made more calls than are listed here.',
+  'measurements.stillRunning': 'still running',
+  'measurements.processesIncomplete': 'Process data is incomplete.',
+  'measurements.partialDetail':
+    'Usage is available for {percent}% of this run. Actual usage may be higher.',
+  'measurements.processDetails': 'Process details',
+  'measurements.loadingAttempt': 'Loading this run’s details…',
+  'measurements.attemptUnavailable': 'Could not load this run’s details.',
 });

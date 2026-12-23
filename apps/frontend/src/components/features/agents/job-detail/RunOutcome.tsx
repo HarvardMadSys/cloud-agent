@@ -1,6 +1,6 @@
 'use client';
 
-import type { ComponentProps, ReactNode } from 'react';
+import type { ComponentProps } from 'react';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
 import { useT } from '@/components/providers';
@@ -435,7 +435,6 @@ export function OutcomeCard({
   onWatchPr,
   signIn,
   firstRun = false,
-  status,
   onOpenRun,
   laterTurn = false,
   recovery,
@@ -448,8 +447,6 @@ export function OutcomeCard({
   /** The sign-in a turn that failed for want of it offers, when this chat can. */
   signIn?: OutcomeSignIn;
   firstRun?: boolean;
-  /** Shown in the footer in place of actions while the turn runs. */
-  status?: ReactNode;
   onOpenRun?: () => void;
   /** A later turn exists, which the page is about to show; the workspace's actions are its. */
   laterTurn?: boolean;
@@ -479,7 +476,6 @@ export function OutcomeCard({
       ) : null}
       <TurnActionRow
         jobId={job.id}
-        status={status}
         actions={
           settled && Object.values(actions).some(Boolean) ? (
             <RunActions

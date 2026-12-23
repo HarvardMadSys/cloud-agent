@@ -1210,58 +1210,26 @@ buttons move into it, with the focus and Copy's tick.
 Where a reply has no such row, as in a subagent's conversation, they stand
 under it and show when the pointer or the keyboard is on it.
 
-The answer and its files come first, so the row is quiet: muted 12px words and
-thin icons at one height, with no border and no fill until the pointer or the
-keyboard is on one (`ui-button-quiet`). Its first word or icon starts on the
-column's edge. On a phone the words lose their icons, which keeps a chat's row
-on one line, and each action is a 44px target of its own that reaches into the
-space above and below the row. While a download is prepared, a spinner takes
-its icon's room, or on a phone its word's, so nothing in the row moves; an
-error takes a line under the row.
+The row says nothing of the host's process figures, and Chat does not read
+them. The task's time and tool calls are on the composer's status line. What
+was measured of a run is in the Trajectory, under **Measurements** in its
+details. **View execution** opens those details on **Overview**, where a
+**Measurements** section opens the tab.
 
-The reply draws its own Copy and Fork from here, since it knows its text, and
-puts them in the row
-([`replyActions.tsx`](../../apps/frontend/src/components/features/agents/conversation/replyActions.tsx)).
-When the turn is stored and another row takes this one's place, the same
-buttons move into it, with the focus and Copy's tick.
-Where a reply has no such row, as in a subagent's conversation, they stand
-under it and show when the pointer or the keyboard is on it.
-
-The attempt's own figures are one line: any CPU, memory and network a sampler
-measured, and **Tool call measurements**, which opens a box under the line
-with the calls' measurements and how the attempt's time split between tools
-and other work. The task's time and tool calls are on the composer's status
-line, so the turn's line does not repeat them.
-While the shown attempt runs, the line follows **View execution** in its row,
-so the first call moves no button, and says no state of its own, since the
-header's status pill and the status line above the row say what runs. Once the
-attempt settles, the line sits above the turn's results.
-
-A settled attempt's figures are read as soon as the turn's row names its
-attempt (`current_attempt_id`), beside the turn's events. Until both are read,
-the line keeps the room of the figures and of **Tool call measurements**, so
-neither answer moves the rows below a measured turn that made calls. A turn
-with no figures and no calls, which nothing read earlier tells apart, gives the
-room back once both are read. After 150ms the labels show with a bar for each
-value (`lib/useSkeleton.ts`). If the figures can't be read, the line says so in
-their place, with **Retry**.
-
-The same figures are in the Trajectory, under **Measurements** in a run's
-details. There every attempt of the run has them, one after another: CPU, peak
-memory and network, the time split, the table of calls and the table of the
-programs they ran. What the line opens on a click, such as the share of the run
-that was sampled, stands there as text. The attempts and their numbers come
-from the attempts' timing (`attemptNumbers.tsx`), because only the loaded
-turn's row lists its attempts. An attempt that stored no event is listed too.
+The tab lists every attempt of the run, one after another: CPU, peak memory
+and network, the share of the run that was sampled when that is not all of it,
+the time split between tools and other work, the table of calls and the table
+of the programs they ran. The attempts and their numbers come from the
+attempts' timing (`attemptNumbers.tsx`), because only the loaded turn's row
+lists its attempts. An attempt that stored no event is listed too.
 
 The host reports an attempt's figures when it ends. While it runs, the tab says
 that they come then, and lists its calls from the events. Only the attempt that
 ran is read again when it ends, and what the tab shows stays while it is read.
 If an attempt's figures can't be read, the tab says so with **Retry** and still
 lists the calls with the times their records give. It says that no call was
-recorded only once the turn's events have been read. Both places draw one set of tables (`measurements/`) and read an
-attempt with one hook (`useAttemptTelemetry.ts`). A run's token counts are in
-the **Usage** tab beside it, and one call's own timing is in its step.
+recorded only once the turn's events have been read. A run's token counts are
+in the **Usage** tab beside it, and one call's own timing is in its step.
 
 A run's reported token counts are in the Context tab, on the **Run N usage**
 line above its dashboard. A turn that ran on a model this deployment provides
@@ -1278,8 +1246,6 @@ a new turn, so only the newest turn offers them. The row's `data-block-key` is t
 job id followed by `:footer`.
 
 Sources: [`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx),
-[`AttemptTurnFooter.tsx`](../../apps/frontend/src/components/features/agents/conversation/AttemptTurnFooter.tsx),
-[`TurnFooter.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnFooter.tsx),
 [`AttemptMeasurements.tsx`](../../apps/frontend/src/components/features/agents/measurements/AttemptMeasurements.tsx),
 [`RunMeasurementsTab.tsx`](../../apps/frontend/src/components/features/agents/trajectory/RunMeasurementsTab.tsx),
 [`LedgerUsage.tsx`](../../apps/frontend/src/components/features/agents/conversation/LedgerUsage.tsx)
@@ -1492,8 +1458,8 @@ says what it counts and names the other view's number where the two differ:
 
 | Number | Shown in | Source |
 |---|---|---|
-| Elapsed time | The composer's status line, **Elapsed** in the Trajectory, and the total of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. A turn's **Tool call measurements** show its own attempt's part. |
-| Using tools, other work | The parts of **Elapsed** in the Trajectory, and a turn's time split | The tool windows the sandbox measured (`tool_time_ms`), overlapping calls once. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What a total leaves out, what `—` means, and that some tool calls are timed from messages, is in each number's tooltip. |
+| Elapsed time | The composer's status line, **Elapsed** in the Trajectory, and the total of Timing stats in Context | Each attempt's start to its end, summed by `attemptTotal` over `POST /v1/agent/jobs/trajectory-telemetry`. It covers the turns the page has loaded. A running attempt counts from the start its turn's row records to now, once a second, in both places from one value (`liveAttempts.ts`), and the Trajectory marks it with a pulsing dot. Its tooltip says that runs are left out while an attempt whose row records no start has not ended, or while the steps include a turn the page has not loaded. **Measurements** in a run's details splits each attempt's own time. |
+| Using tools, other work | The parts of **Elapsed** in the Trajectory, and each attempt's time split under **Measurements** in a run's details | The tool windows the sandbox measured (`tool_time_ms`), overlapping calls once. Other work is the elapsed time minus it. The Trajectory's card draws the two as shares of one bar under **Elapsed**; its folded strip names them in the tooltip of **Elapsed**. What a total leaves out, what `—` means, and that some tool calls are timed from messages, is in each number's tooltip. |
 | Call to result, Duration | A tool call's row in the Trajectory, and its details | **Call to result** is the time from the call's stored record to its result's, and is the one a row shows. **Duration** in the details is the tool's own run as the sandbox hooks measured it, with **Call to result** beside it. For a call without that measurement, **Duration** is the time between the two records. |
 | Timing stats slices | The share bar and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
 | Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |

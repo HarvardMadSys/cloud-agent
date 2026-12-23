@@ -39,7 +39,7 @@ describe('a message’s own actions', () => {
     );
     const { container, rerender } = render(turn(<EventRow event={MESSAGE} blockKey="reply" />));
     const row = container.querySelector('[data-block-key="ajob_1:footer"]')!;
-    expect(row).toHaveClass('[&:not(:has(button,a,section))]:hidden');
+    expect(row).toHaveClass('[&:not(:has(button,a))]:hidden');
     expect(screen.queryByRole('button')).toBeNull();
 
     rerender(turn(<EventRow event={MESSAGE} blockKey="reply" endsTurn onFork={vi.fn()} />));

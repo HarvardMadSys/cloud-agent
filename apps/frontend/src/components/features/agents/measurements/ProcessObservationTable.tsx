@@ -28,39 +28,39 @@ export function ProcessObservationTable({
       {processes.length > 0 ? (
         <div
           role="region"
-          aria-label={t('turnFooter.processDetails')}
+          aria-label={t('measurements.processDetails')}
           tabIndex={0}
           className="min-w-0 overflow-x-auto rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
           <table className="w-full text-[12px]">
             <thead>
               <tr className="text-left text-secondary">
-                <th className="py-1 font-medium">{t('turnFooter.col.program')}</th>
+                <th className="py-1 font-medium">{t('measurements.col.program')}</th>
                 <th className="whitespace-nowrap py-1 pl-3 text-right font-medium">PID</th>
                 <th className="whitespace-nowrap py-1 pl-3 text-right font-medium">
-                  {t('turnFooter.col.started')}
+                  {t('measurements.col.started')}
                 </th>
                 <th className="whitespace-nowrap py-1 pl-3 text-right font-medium">
-                  {t('turnFooter.col.lifetime')}
+                  {t('measurements.col.lifetime')}
                 </th>
                 <th className="whitespace-nowrap py-1 pl-3 text-right font-medium">CPU</th>
                 <th className="whitespace-nowrap py-1 pl-3 text-right font-medium">
-                  {t('turnFooter.col.peakMemory')}
+                  {t('measurements.col.peakMemory')}
                 </th>
                 <th
                   className="whitespace-nowrap py-1 pl-3 text-right font-medium"
-                  title={t('turnFooter.ioTitle')}
+                  title={t('measurements.ioTitle')}
                 >
                   I/O
                 </th>
                 <th className="whitespace-nowrap py-1 pl-3 text-right font-medium">
-                  {t('turnFooter.col.exit')}
+                  {t('measurements.col.exit')}
                 </th>
                 <th
                   className="whitespace-nowrap py-1 pl-3 text-right font-medium"
-                  title={t('turnFooter.toolCallsTitle')}
+                  title={t('measurements.toolCallsTitle')}
                 >
-                  {t('turnFooter.col.toolCalls')}
+                  {t('measurements.col.toolCalls')}
                 </th>
               </tr>
             </thead>
@@ -81,7 +81,7 @@ export function ProcessObservationTable({
                     +{formatDuration(process.startedOffsetMs)}
                   </td>
                   <td className="py-1 pl-3 text-right tabular-nums">
-                    {formatDuration(process.durationMs) ?? t('turnFooter.stillRunning')}
+                    {formatDuration(process.durationMs) ?? t('measurements.stillRunning')}
                   </td>
                   <td className="py-1 pl-3 text-right tabular-nums">
                     {formatCpu(process.cpuUsec) ?? '—'}
@@ -104,7 +104,7 @@ export function ProcessObservationTable({
       ) : null}
       {!complete ? (
         <p className="mt-1 text-[12px] text-amber-700 dark:text-amber-400">
-          {t('turnFooter.processesIncomplete')}
+          {t('measurements.processesIncomplete')}
         </p>
       ) : null}
     </div>

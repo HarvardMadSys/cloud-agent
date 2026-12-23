@@ -3,7 +3,7 @@
 // What the host measured of one turn: each attempt's CPU, memory and network, its calls and the
 // programs they ran. The turn's tokens are in Usage, and one call's own timing is in its step.
 
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 
 import { useT } from '@/components/providers';
 import { RetryNotice } from '@/components/ui/RetryNotice';
@@ -11,12 +11,12 @@ import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
 
 import { toAttemptTelemetry } from '../adapt/resources';
 import { displayEvents } from '../adapt/transcriptFold';
-import { resourceStats, RunFigures, usageFigures } from '../conversation/FooterFigures';
 import {
   AttemptMeasurements,
   coveredPercent,
   partialCoverage,
 } from '../measurements/AttemptMeasurements';
+import { resourceStats } from '../measurements/resourceStats';
 import { toolTimings } from '../measurements/toolTimings';
 import {
   useAttemptTelemetry,
@@ -36,7 +36,7 @@ function Loading() {
   const t = useT();
   return (
     <p role="status" className="text-[12px] text-secondary">
-      {t('turnFooter.loadingAttempt')}
+      {t('measurements.loadingAttempt')}
     </p>
   );
 }
@@ -50,18 +50,18 @@ function NoneRecorded({ eventsLoading, eventsFailed, note }: EventsReading & { n
 
 /** An attempt's CPU, memory and network, or why there are none to show. */
 function AttemptUsage({
-  read: { latest, failed, loading, retry },
+  read: { data, failed, loading, retry },
   running,
 }: {
   read: AttemptTelemetryRead;
   running: boolean;
 }) {
   const t = useT();
-  const { resources } = latest ? toAttemptTelemetry(latest) : {};
+  const { resources } = data ? toAttemptTelemetry(data) : {};
   const stats = resources ? resourceStats(resources, t) : [];
   const notice = failed ? (
     <RetryNotice
-      message={t('turnFooter.attemptUnavailable')}
+      message={t('measurements.attemptUnavailable')}
       onRetry={retry}
       className="text-[12px]"
     />
@@ -76,12 +76,20 @@ function AttemptUsage({
   return (
     <>
       {notice}
-      <p>
-        <RunFigures figures={usageFigures(stats, t)} />
+      <p className="flex flex-wrap gap-x-1.5 gap-y-1 tabular-nums">
+        {stats.map(({ label, value }, index) => (
+          <Fragment key={label}>
+            {index > 0 ? <span aria-hidden="true">·</span> : null}
+            <span>
+              <span className="text-secondary">{label} </span>
+              {value}
+            </span>
+          </Fragment>
+        ))}
       </p>
       {partialCoverage(resources, stats.length) ? (
         <p role="note" className="text-[12px] text-status-warning">
-          {t('turnFooter.partialDetail', { percent: coveredPercent(resources) })}
+          {t('measurements.partialDetail', { percent: coveredPercent(resources) })}
         </p>
       ) : null}
     </>
@@ -113,7 +121,7 @@ function AttemptFigures({
     () => toolTimings(displayEvents(events, job ?? undefined)),
     [events, job],
   );
-  const { durationMs, resources } = read.latest ? toAttemptTelemetry(read.latest) : {};
+  const { durationMs, resources } = read.data ? toAttemptTelemetry(read.data) : {};
   const noCalls = timings.length === 0 && !resources?.toolCalls.length;
   return (
     <div className="space-y-2">

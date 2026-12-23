@@ -167,6 +167,7 @@ export function RunDetails({
   events,
   eventsLoading = false,
   eventsFailed = false,
+  onSelectTab,
   onOpenGitDiff,
 }: {
   jobId: string;
@@ -180,6 +181,7 @@ export function RunDetails({
   eventsLoading?: boolean;
   /** The page's last read of them failed: some may be missing. */
   eventsFailed?: boolean;
+  onSelectTab: (tab: RunTab) => void;
   onOpenGitDiff: () => void;
 }) {
   const t = useT();
@@ -284,6 +286,7 @@ export function RunDetails({
         restarting={restarting}
         restartError={restartError}
         onRestart={restartInNewSession}
+        onOpenMeasurements={() => onSelectTab('measurements')}
         onOpenGitDiff={onOpenGitDiff}
       />
     </TabPanel>

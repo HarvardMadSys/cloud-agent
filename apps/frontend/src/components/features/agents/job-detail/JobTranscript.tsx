@@ -14,7 +14,6 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { AttemptTurnFooter, shownAttemptId } from '../conversation/AttemptTurnFooter';
 import { useUsageNote } from '../conversation/LedgerUsage';
 import { EventList, EventRow, historyTurnParts } from '../conversation/ChatMessages';
 import { UserMessage } from '../conversation/MessageBubbles';
@@ -38,7 +37,6 @@ import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { TurnSection } from '../conversation/TurnSection';
 import { EventsRead, useArrivals } from '../conversation/useArrivals';
-import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
 import { hasEndedTranscript, isLiveTranscript } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
@@ -147,34 +145,7 @@ function lastPlace(
 const completedTranscript = (job: AgentJob, selectedAttemptIsCurrent: boolean) =>
   selectedAttemptIsCurrent && isSuccessfulState(job.state);
 
-/**
- * The shown attempt's measurements. While it runs they are a line of the turn's footer; once it
- * settles they sit above its results. The disclosure is kept here so it stays open when they move.
- */
-function useMeasurements(
-  job: AgentJob,
-  attemptNo: number,
-  selectedAttemptIsCurrent: boolean,
-): { inFooter?: ReactNode; settled?: ReactNode } {
-  const inProgress = selectedAttemptIsCurrent && job.state === 'running';
-  const disclosure = useFooterDisclosure(
-    `${job.id}:${shownAttemptId(job, attemptNo) ?? attemptNo}`,
-  );
-  const measurements = (
-    <AttemptTurnFooter
-      job={job}
-      attemptNo={attemptNo}
-      variant={inProgress ? 'live' : 'settled'}
-      disclosure={disclosure}
-    />
-  );
-  return inProgress ? { inFooter: measurements } : { settled: measurements };
-}
-
-/**
- * How the newest turn ends: its card and footer, with what the shown attempt left. While that runs,
- * its measurements are a line of the footer (`status`); once it settles they sit above its results.
- */
+/** How the newest turn ends: its card and footer, with what the shown attempt left. */
 function CurrentTurnEnd({
   job,
   selectedAttemptIsCurrent,
@@ -391,7 +362,6 @@ export function JobTranscript({
     live,
     lastVisibleMessageIndex >= 0 || currentReplyId !== undefined,
   );
-  const measurements = useMeasurements(job, attemptNo, selectedAttemptIsCurrent);
   const storedTurns = useStoredTurns(job, historyTurns, currentTurn, outgoing !== null);
   const newestTurn = (
     <TurnSection
@@ -561,7 +531,6 @@ export function JobTranscript({
           />
         </>
       }
-      measurements={measurements.settled}
       results={
         <TurnResults
           shown={selectedAttemptIsCurrent}
@@ -575,7 +544,6 @@ export function JobTranscript({
           <CurrentTurnEnd
             job={job}
             selectedAttemptIsCurrent={selectedAttemptIsCurrent}
-            status={measurements.inFooter}
             events={currentTurn.events}
             onOpenTerminal={() => openWorkspace('terminal')}
             firstRun={firstRun}
