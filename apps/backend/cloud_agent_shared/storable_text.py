@@ -2,11 +2,13 @@
 
 Both turn up in ordinary output, so each such character becomes U+FFFD. Text
 that names something cannot be repaired without naming something else, so
-:func:`is_storable_json` says whether it can be kept as it is.
+:func:`is_storable_json` says whether it can be kept as it is. ``jsonb`` and the
+JSON the API writes refuse some numbers too: :func:`finite_json` replaces those.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -50,6 +52,19 @@ def is_storable_json(value: Any) -> bool:
 def encodable_json(value: Any) -> Any:
     """A copy of a JSON value UTF-8 can encode: surrogates replaced, NUL kept."""
     return _replaced(value, _UNENCODABLE)
+
+
+def finite_json(value: Any) -> Any:
+    """``value``, parsed from JSON, with null for each number that JSON cannot write.
+
+    Python reads ``NaN``, ``Infinity`` and ``1e999``, and a server written in Python
+    sends the first two for a number it does not have.
+    """
+    try:
+        json.dumps(value, allow_nan=False)
+    except ValueError:
+        return json.loads(json.dumps(value), parse_constant=lambda _number: None)
+    return value
 
 
 def _replaced(value: Any, characters: re.Pattern[str]) -> Any:

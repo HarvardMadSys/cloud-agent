@@ -168,14 +168,16 @@ def decode(body: bytes | str) -> list[Incoming]:
     items = document if isinstance(document, list) else [document]
     if not items:
         raise ProtocolViolation("an empty batch is not a JSON-RPC message")
-    incoming: list[Incoming] = []
-    for item in items:
-        if not isinstance(item, Mapping):
-            raise ProtocolViolation("every JSON-RPC message must be an object")
-        if item.get("jsonrpc") not in (None, "2.0"):
-            raise ProtocolViolation("only JSON-RPC 2.0 is supported")
-        incoming.append(Incoming(payload=item))
-    return incoming
+    return [parsed_message(item) for item in items]
+
+
+def parsed_message(item: object) -> Incoming:
+    """One message whose JSON is already parsed, and whose size its reader has bounded."""
+    if not isinstance(item, Mapping):
+        raise ProtocolViolation("every JSON-RPC message must be an object")
+    if item.get("jsonrpc") not in (None, "2.0"):
+        raise ProtocolViolation("only JSON-RPC 2.0 is supported")
+    return Incoming(payload=item)
 
 
 def _encode(message: dict[str, Any]) -> bytes:

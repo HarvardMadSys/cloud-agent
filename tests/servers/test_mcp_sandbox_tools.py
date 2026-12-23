@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ from tests.servers.test_mcp_relay_host import (
     _rpc,
 )
 from tests.support.storage import OneFake
+from tests.support.unstorable import refuse_unstorable
 
 from cloud_agent.api import mcp_relay
 from cloud_agent.api.deps import get_storage
@@ -63,6 +65,7 @@ class ReportingStore(FakeStore):
         return [dict(row) for row in self.bindings if row["thread_id"] == thread_id]
 
     async def save_mcp_capabilities(self, **kwargs: Any) -> int:
+        refuse_unstorable(kwargs)
         self.saved.append(kwargs)
         connection = self.connections[kwargs["connection_id"]]
         connection["capability_revision"] += 1
@@ -149,6 +152,33 @@ async def test_an_unchanged_list_is_not_stored_again(
     )
     assert response.json()["result"] == {"stored": ["browser"]}
     assert len(store.saved) == 2
+
+
+async def test_a_list_postgres_cannot_store_as_sent_is_repaired_and_stored_once(
+    client: AsyncClient, store: ReportingStore
+) -> None:
+    tools = [
+        {
+            "name": "split",
+            "description": "Splits on \x00 bytes, cut \ud83d",
+            "inputSchema": {"properties": {"limit": {"default": float("nan")}}},
+        }
+    ]
+    for stored in (["browser"], []):
+        response = await client.post(
+            _HOST_URL, content=json.dumps(_report(browser=tools)), headers=_residency_auth()
+        )
+        assert response.json()["result"] == {"stored": stored}
+    assert [saved["tools"] for saved in store.saved] == [
+        [
+            {
+                "name": "split",
+                "description": "Splits on \ufffd bytes, cut \ufffd",
+                "input_schema": {"properties": {"limit": {"default": None}}},
+                "annotations": {},
+            }
+        ]
+    ]
 
 
 async def test_a_report_needs_the_members_credential_and_a_valid_body(

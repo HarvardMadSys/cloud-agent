@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 SHARED_SESSION_FORK_TIMEOUT_S = 180.0
 # A new member can install its selected plugins before opening the native CLI.
 SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S = 960.0
+#: How long a request waits for a host to run an environment's scripts.
+ENVIRONMENT_PREPARATION_TIMEOUT_S = 1050.0
 
 #: The most this process buffers from a reply carrying workspace content. The manager's
 #: own bounds, which a misbehaving host need not keep, stop an honest one at 24 MiB.
@@ -333,7 +335,7 @@ class SandboxManagerClient:
                 workspace_id,
                 "environment/prepare",
                 json={"environment": environment_payload(environment)},
-                timeout=1050,
+                timeout=ENVIRONMENT_PREPARATION_TIMEOUT_S,
             )
         )
 

@@ -276,6 +276,28 @@ async def test_resources_read_preserves_mcp_contents():
 
 
 @pytest.mark.asyncio
+async def test_a_resource_or_prompt_holding_half_an_emoji_or_a_nan_can_be_written_as_json():
+    contents = [
+        {"uri": "docs://readme", "text": "cut \ud83d", "_meta": {"score": float("nan")}},
+    ]
+    messages = [{"role": "user", "content": {"type": "text", "text": "cut \ud83d"}}]
+    built = host.McpHost()
+    read = await built.read_resource(
+        session(Transport({"contents": contents})), uri="docs://readme"
+    )
+    prompt = await built.get_prompt(
+        session(Transport({"messages": messages, "description": "\ud83d"})), name="help"
+    )
+    assert read == {
+        "contents": [{"uri": "docs://readme", "text": "cut \ufffd", "_meta": {"score": None}}]
+    }
+    assert prompt == {
+        "description": "\ufffd",
+        "messages": [{"role": "user", "content": {"type": "text", "text": "cut \ufffd"}}],
+    }
+
+
+@pytest.mark.asyncio
 async def test_prompt_content_is_json_serializable_with_mcp_field_names():
     messages = [
         {

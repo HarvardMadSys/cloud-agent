@@ -306,8 +306,16 @@ WHERE id = $1
 """
 
 
-async def record_stopped_container(conn: Any, group: Mapping[str, Any]) -> str | None:
+async def record_stopped_container(
+    conn: Any, group: Mapping[str, Any], *, checkpoint_start_seq: int | None = None
+) -> str | None:
     """Record that the group's container stopped, and every member with it.
+
+    ``checkpoint_start_seq`` is the start fence of the run that the checkpoint
+    the host reports for this container ended. While it is still the group's
+    fence, that run is over and no request has asked for another, so a group
+    recorded as running stops whatever is left of its idle deadline. An open
+    operation keeps it running, and the caller has seen that no turn runs.
 
     A repeated stopped observation may still repair stale member state. The
     answer is the state a stop that this observation completed reached, else
@@ -338,10 +346,13 @@ async def record_stopped_container(conn: Any, group: Mapping[str, Any]) -> str |
             )
             OR (state = {GroupState.RUNNING.sql} AND idle_deadline IS NOT NULL
                 AND idle_deadline <= clock_timestamp())
+            OR (state = {GroupState.RUNNING.sql} AND start_seq = $2::bigint
+                AND active_operation_count = 0)
         )
         RETURNING state
         """,
         group["id"],
+        checkpoint_start_seq,
     )
     if row is None:
         if (

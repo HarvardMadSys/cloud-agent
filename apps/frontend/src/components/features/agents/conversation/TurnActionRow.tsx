@@ -10,19 +10,22 @@ export const TURN_ACTION = 'ui-button ui-button-ghost ui-button-quiet';
 
 /**
  * The row every turn ends with, whether stored or newest: its actions, its reply's Copy and Fork
- * from here, View execution last. Its row key is the turn's, so a reader holding on the footer
- * stays there while the rows above change.
+ * from here, View execution, and Measurements in Detailed. Its row key is the turn's, so a reader
+ * holding on the footer stays there while the rows above change.
  */
 export function TurnActionRow({
   jobId,
   actions,
   onOpenRun,
+  onOpenMeasurements,
   className = '',
 }: {
   jobId: string;
   actions?: ReactNode;
   /** Opens the inspector's Run details on this turn. */
   onOpenRun?: () => void;
+  /** Opens them on what was measured of the turn: for a reader of Detailed. */
+  onOpenMeasurements?: () => void;
   className?: string;
 }) {
   const t = useT();
@@ -39,6 +42,11 @@ export function TurnActionRow({
         {onOpenRun ? (
           <button type="button" onClick={onOpenRun} className={TURN_ACTION}>
             {t('transcript.viewExecution')}
+          </button>
+        ) : null}
+        {onOpenMeasurements ? (
+          <button type="button" onClick={onOpenMeasurements} className={TURN_ACTION}>
+            {t('stepDetails.tab.measurements')}
           </button>
         ) : null}
       </div>

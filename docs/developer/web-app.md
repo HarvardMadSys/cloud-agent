@@ -1022,6 +1022,7 @@ the agent runs.
 | What the agent says as it works | In the line | Shown | Shown |
 | Sandbox setup | In the line once ready, else a row | One row | One row |
 | Reasoning | Not shown | Not shown | Its first line, which opens in full |
+| A link to the run's measurements | Not shown | Not shown | Shown |
 
 Going up a level only adds: what one level draws is at every level above it, in
 the same order. The rows are made once from the turn's events, the same for
@@ -1038,7 +1039,8 @@ how many steps. A stretch that has only the agent's words and no step reads
 **Agent notes**. Work folds the same way in running, completed, failed and
 stopped turns. The line opens to the rows **Standard** draws. The final answer
 is what the agent says after its last step, so an answer shows as it is
-written.
+written. While a question or a plan of the agent's waits for the owner, what it
+said just before stays in view too.
 
 A step is one row (`steps/StepRow.tsx`): an icon for the kind of call, a title,
 its result and how long it took. The title is the description the agent wrote
@@ -1234,7 +1236,8 @@ The row says nothing of the host's process figures, and Chat does not read
 them. The task's time and tool calls are on the composer's status line. What
 was measured of a run is in the Trajectory, under **Measurements** in its
 details. **View execution** opens those details on **Overview**, where a
-**Measurements** section opens the tab.
+**Measurements** section opens the tab. In **Detailed** the row also has a
+**Measurements** link, which opens the tab at once.
 
 The tab lists every attempt of the run, one after another: CPU, peak memory
 and network, the share of the run that was sampled when that is not all of it,

@@ -28,6 +28,41 @@ from cloud_agent_shared.environment_snapshots import owner_hash, snapshot_object
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 REPO = "org/app"
+#: Tables with a column that names a person, which the walk over an owner's rows
+#: does not reach.
+CLEARED_WITH_THE_IDENTITY = {
+    "agent_local_auth_tokens",
+    "agent_local_broadcast_recipients",
+    "agent_local_login_events",
+    "agent_local_login_identities",
+    "agent_local_password_credentials",
+    "agent_local_phone_codes",
+    "agent_local_sessions",
+}
+#: Closing the account takes it off every browser.
+CLEARED_ON_CLOSING = {"agent_local_browser_accounts", "agent_local_browser_sessions"}
+KEPT_ON_PURPOSE = {
+    # The audit trail, and the account's own tombstone.
+    "agent_admin_audit_log",
+    "agent_admin_audit_outcomes",
+    "agent_admin_audit_write_failures",
+    "agent_local_access_terminations",
+    "agent_local_admissions",
+    # Who changed something of the deployment's.
+    "agent_admin_tokens",
+    "agent_cloudlab_autoscaling_policy",
+    "agent_compute_operations",
+    "agent_host_enroll_tokens",
+    "agent_local_broadcasts",
+    "agent_local_signup_domains",
+    "agent_operation_profiling_commands",
+    "agent_operation_profiling_control",
+    "agent_operation_profiling_runs",
+    # A team outlives the people it names.
+    "agent_team_audit_events",
+    "agent_team_invitations",
+    "agent_teams",
+}
 SECRET = "team-service-token"
 
 
@@ -225,30 +260,51 @@ async def test_erasing_takes_the_rows_that_name_its_conversations_without_a_key(
         assert [row["thread_id"] for row in threads] == [jobs[other]["thread_id"]], table
 
 
-async def test_every_table_that_names_a_conversation_or_a_turn_is_reached(pool):
-    """A table with a ``thread_id`` or ``job_id`` and no way to its owner would outlive them.
+async def _reached(conn) -> set[str]:
+    """The tables whose every row the walk finds: an owner column, or a chain of required keys.
 
-    Reached is a ``user_id`` of its own, or a chain of required foreign keys to a
-    table with one: a row whose reference may be null can be missed. A table that
-    can have neither goes in ``THREAD_KEYED_TABLES``, which erasure deletes by
-    ``thread_id``.
+    A row whose reference may be null can be missed, so such a key does not count.
     """
-    async with pool.acquire() as conn:
-        references = await _references(conn)
-        reached = await owner_tables(conn)
-        columns = await conn.fetch(
-            "SELECT table_name, column_name FROM information_schema.columns "
-            "WHERE table_schema = current_schema()"
-        )
+    references = await _references(conn)
+    reached = await owner_tables(conn)
     frontier = list(reached)
     while frontier:
         for ref in references.get(frontier.pop(), []):
-            if not ref.nullable and ref.child not in reached:
+            if not ref.nullable_cols and ref.child not in reached:
                 reached.add(ref.child)
                 frontier.append(ref.child)
-    naming = {
-        row["table_name"]
-        for row in columns
-        if re.search(r"(^|_)(thread|job)_ids?$", row["column_name"])
-    }
-    assert naming - reached == set(THREAD_KEYED_TABLES)
+    return reached
+
+
+async def _tables_with(conn, column: str) -> set[str]:
+    """The tables with a column whose name matches the pattern."""
+    rows = await conn.fetch(
+        "SELECT table_name, column_name FROM information_schema.columns "
+        "JOIN information_schema.tables USING (table_schema, table_name) "
+        "WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
+    )
+    return {row["table_name"] for row in rows if re.search(column, row["column_name"])}
+
+
+async def test_every_table_that_names_a_conversation_or_a_turn_is_reached(pool):
+    """A table with a ``thread_id`` or ``job_id`` and no way to its owner would outlive them.
+
+    A table that can have neither an owner column nor a key goes in
+    ``THREAD_KEYED_TABLES``, which erasure deletes by ``thread_id``.
+    """
+    async with pool.acquire() as conn:
+        naming = await _tables_with(conn, r"(^|_)(thread|job)_ids?$")
+        assert naming - await _reached(conn) == set(THREAD_KEYED_TABLES)
+
+
+async def test_every_table_that_names_a_person_is_erased_or_kept_on_purpose(pool):
+    """An owner's data in a column the walk does not look for would outlive the account.
+
+    A new table keeps the owner in ``user_id``, which erasure deletes by. One
+    that names a person for another reason goes in one of the sets above.
+    """
+    async with pool.acquire() as conn:
+        naming = await _tables_with(conn, r"(^|_)(user|account|owner|actor)(_id|_key)?$|_by$")
+        assert naming - await _reached(conn) - set(THREAD_KEYED_TABLES) == (
+            CLEARED_WITH_THE_IDENTITY | CLEARED_ON_CLOSING | KEPT_ON_PURPOSE
+        )
