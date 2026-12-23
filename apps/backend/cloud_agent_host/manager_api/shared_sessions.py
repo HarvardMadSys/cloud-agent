@@ -16,6 +16,7 @@ from cloud_agent_host.manager_api.context import (
     shared_spec,
     supervised,
     supervisor_error,
+    workspace_error_detail,
 )
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     SharedAbandonRequest,
@@ -116,7 +117,8 @@ class SharedSessionRoutes:
         owner = self._context.require_shared_supervisor()
         if thread_id != body.origin_thread_id:
             raise HTTPException(status_code=422, detail="shared registration must name the origin")
-        with supervised(SandboxError, ValueError):
+        # The control plane registers before an owner's workspace request, and passes this on.
+        with supervised(SandboxError, ValueError, safe_detail=workspace_error_detail):
             descriptors = await self._context.endpoint_calls.run(
                 owner.register_manifest,
                 shared_spec(body),
