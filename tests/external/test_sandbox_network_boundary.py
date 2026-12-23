@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from tests.support.network_guard import relay_endpoints
 
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_NAMESPACE_LABEL,
@@ -596,7 +597,7 @@ def test_a_live_flow_stops_when_its_destination_becomes_protected(lab: Lab) -> N
 
 def test_a_withdrawn_relay_exception_stops_its_live_flow(lab: Lab) -> None:
     bridge = lab.bridge("a")
-    held = lab.guard.relay_endpoints(bridge)
+    held = relay_endpoints(lab.guard, bridge)
     mcp = {(address, port) for address, port in held if port == MCP_PORT}
     try:
         after = _flows(
@@ -612,7 +613,7 @@ def test_a_withdrawn_relay_exception_stops_its_live_flow(lab: Lab) -> None:
     assert after["gateway"][10:] and set(after["gateway"][10:]) == {"0"}, after["gateway"]
     assert set(after["mcp"]) == {"1"}, after["mcp"]
     # And lifecycle put the exception back from what Docker reports.
-    assert lab.guard.relay_endpoints(bridge) == held
+    assert relay_endpoints(lab.guard, bridge) == held
     target = (lab.relays["gateway"], GATEWAY_PORT, "tcp")
     assert lab.probe("a", [target])[_key(*target)] == "open"
 
@@ -707,7 +708,7 @@ def test_a_stopped_group_leaves_no_exception_and_comes_back_guarded(lab: Lab) ->
     spec = lab.groups["b"]
     bridge = lab.bridge("b")
     lab.manager.stop(spec)
-    assert lab.guard.relay_endpoints(bridge) == set()
+    assert relay_endpoints(lab.guard, bridge) == set()
     listed = _docker(
         "network", "ls", "-q", "--filter", f"name={lab.manager.network.network_for(spec)}"
     )

@@ -22,6 +22,7 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.support.network_guard import relay_endpoints, ssh_target_endpoints
 
 from cloud_agent_host.network.network_guard import (
     GUARD_RECHECK_S,
@@ -294,10 +295,8 @@ def test_a_relay_update_reads_compares_and_writes_in_one_helper() -> None:
     assert len(nft.transactions()) == transactions + 1
 
 
-def test_the_helper_renders_a_relay_update_exactly_as_the_shared_renderer_does() -> None:
-    """The helper computes the update from what each table holds, then renders it."""
-    from cloud_agent_shared.egress import render_relay_update
-
+def test_a_relay_update_changes_only_what_each_table_holds_differently() -> None:
+    """One transaction, on the relay sets alone: deleting an element already lost would fail it."""
     nft = FakeNft()
     guard = _guard(nft)
     guard.ensure()
@@ -310,15 +309,16 @@ def test_the_helper_renders_a_relay_update_exactly_as_the_shared_renderer_does()
 
     guard.sync_relays(bridge, {("10.240.0.5", 8080), ("10.240.0.4", 8000)})
 
-    assert nft.transactions()[-1] == render_relay_update(
-        guard.network,
-        remove={
-            "inet": [(bridge, "10.240.0.3", 8080)],
-            "bridge": [(bridge, "10.240.0.3", 8080)],
-        },
-        add=[(bridge, "10.240.0.4", 8000), (bridge, "10.240.0.5", 8080)],
-    )
-    assert guard.relay_endpoints(bridge) == {("10.240.0.5", 8080), ("10.240.0.4", 8000)}
+    table = guard.network.table
+    stale = f'"{bridge}" . 10.240.0.3 . 8080'
+    wanted = f'"{bridge}" . 10.240.0.4 . 8000, "{bridge}" . 10.240.0.5 . 8080'
+    assert nft.transactions()[-1].splitlines() == [
+        f"delete element inet {table} relays {{ {stale} }}",
+        f"delete element bridge {table} relays {{ {stale} }}",
+        f"add element inet {table} relays {{ {wanted} }}",
+        f"add element bridge {table} relays {{ {wanted} }}",
+    ]
+    assert relay_endpoints(guard, bridge) == {("10.240.0.5", 8080), ("10.240.0.4", 8000)}
 
 
 @pytest.mark.parametrize(
@@ -422,15 +422,15 @@ def test_relay_exceptions_follow_the_bridge_exactly() -> None:
     guard.sync_relays(bridge, {("10.240.0.3", 8080), ("10.240.0.4", 8000)})
     guard.sync_relays(other, {("10.240.0.11", 8080)})
     guard.sync_relays(bridge, {("10.240.0.5", 8080), ("10.240.0.4", 8000)})
-    assert guard.relay_endpoints(bridge) == {("10.240.0.5", 8080), ("10.240.0.4", 8000)}
-    assert guard.relay_endpoints(other) == {("10.240.0.11", 8080)}, "another bridge is untouched"
+    assert relay_endpoints(guard, bridge) == {("10.240.0.5", 8080), ("10.240.0.4", 8000)}
+    assert relay_endpoints(guard, other) == {("10.240.0.11", 8080)}, "another bridge is untouched"
     transactions = len(nft.transactions())
     guard.sync_relays(bridge, {("10.240.0.5", 8080), ("10.240.0.4", 8000)})
     assert len(nft.transactions()) == transactions, "no transaction when nothing changed"
     guard.ensure(max_age_s=0)
-    assert guard.relay_endpoints(bridge), "a reinstall keeps live exceptions"
+    assert relay_endpoints(guard, bridge), "a reinstall keeps live exceptions"
     guard.sync_relays(bridge, set())
-    assert guard.relay_endpoints(bridge) == set()
+    assert relay_endpoints(guard, bridge) == set()
 
 
 def test_another_deployments_bridge_is_refused() -> None:
@@ -552,7 +552,7 @@ def test_missing_or_malformed_batch_results_are_refused(output) -> None:
 
     guard._run = run
     with pytest.raises(NetworkGuardError, match="nft returned"):
-        guard.relay_endpoints(guard.network.bridge_name("freeinference-chat-net-x"))
+        relay_endpoints(guard, guard.network.bridge_name("freeinference-chat-net-x"))
 
 
 def test_the_sweep_sees_a_flushed_ruleset_on_its_next_pass_and_reinstalls_it() -> None:
@@ -880,7 +880,7 @@ def test_anything_but_the_same_update_for_the_same_network_reads_the_kernel(chan
     guard.sync_relays(bridge, endpoints, network_id=network_id)
 
     assert len(nft.calls) == calls + 1
-    assert guard.relay_endpoints(bridge) == endpoints
+    assert relay_endpoints(guard, bridge) == endpoints
 
 
 def test_the_sweep_forgets_an_exception_the_kernel_lost_and_the_next_update_restores_it():
@@ -894,7 +894,7 @@ def test_the_sweep_forgets_an_exception_the_kernel_lost_and_the_next_update_rest
     guard.sync_relays(bridge, {("10.240.0.3", 8080)}, network_id=_NET)
 
     assert len(nft.calls) == calls + 1
-    assert guard.relay_endpoints(bridge) == {("10.240.0.3", 8080)}
+    assert relay_endpoints(guard, bridge) == {("10.240.0.3", 8080)}
 
 
 def test_the_sweep_forgets_an_exception_someone_else_added_for_the_bridge() -> None:
@@ -907,7 +907,7 @@ def test_the_sweep_forgets_an_exception_someone_else_added_for_the_bridge() -> N
     guard.recheck()
     guard.sync_relays(bridge, {("10.240.0.3", 8080)}, network_id=_NET)
 
-    assert guard.relay_endpoints(bridge) == {("10.240.0.3", 8080)}
+    assert relay_endpoints(guard, bridge) == {("10.240.0.3", 8080)}
 
 
 def test_a_reinstall_after_a_flushed_ruleset_forgets_what_it_no_longer_holds() -> None:
@@ -919,7 +919,7 @@ def test_a_reinstall_after_a_flushed_ruleset_forgets_what_it_no_longer_holds() -
     guard.sync_relays(bridge, {("10.240.0.3", 8080)}, network_id=_NET)
 
     assert len(nft.calls) == calls + 1
-    assert guard.relay_endpoints(bridge) == {("10.240.0.3", 8080)}
+    assert relay_endpoints(guard, bridge) == {("10.240.0.3", 8080)}
 
 
 def test_a_sweep_that_cannot_reinstall_the_rules_raises_and_trusts_nothing() -> None:
@@ -1058,8 +1058,8 @@ def test_ssh_targets_are_exact_per_bridge_and_routed_only() -> None:
     }
     assert "ssh_targets" not in nft.table("bridge", guard.network.table)["sets"]
     guard.sync_ssh_targets(bridge, {("93.184.216.35", 2222)})
-    assert guard.ssh_target_endpoints(bridge) == {("93.184.216.35", 2222)}
-    assert guard.ssh_target_endpoints(other) == {("93.184.216.36", 22)}
+    assert ssh_target_endpoints(guard, bridge) == {("93.184.216.35", 2222)}
+    assert ssh_target_endpoints(guard, other) == {("93.184.216.36", 22)}
 
 
 def test_ssh_targets_survive_a_reinstall_of_the_rules() -> None:
@@ -1072,7 +1072,7 @@ def test_ssh_targets_survive_a_reinstall_of_the_rules() -> None:
 
     guard.ensure(max_age_s=0)
 
-    assert guard.ssh_target_endpoints(bridge) == {("93.184.216.34", 22)}
+    assert ssh_target_endpoints(guard, bridge) == {("93.184.216.34", 22)}
 
 
 def test_releasing_a_bridge_drops_its_relays_and_ssh_targets_in_one_helper() -> None:
@@ -1089,9 +1089,9 @@ def test_releasing_a_bridge_drops_its_relays_and_ssh_targets_in_one_helper() -> 
     guard.release_bridge(bridge)
 
     assert len(nft.calls) == calls + 1
-    assert guard.relay_endpoints(bridge) == set()
-    assert guard.ssh_target_endpoints(bridge) == set()
-    assert guard.ssh_target_endpoints(other) == {("93.184.216.36", 22)}
+    assert relay_endpoints(guard, bridge) == set()
+    assert ssh_target_endpoints(guard, bridge) == set()
+    assert ssh_target_endpoints(guard, other) == {("93.184.216.36", 22)}
 
 
 @pytest.mark.parametrize(
@@ -1141,7 +1141,7 @@ def test_ssh_targets_come_back_only_to_the_network_they_were_written_for() -> No
 
     guard.restore_ssh_targets(bridge, network_id="net-2222")  # a successor bridge
 
-    assert guard.ssh_target_endpoints(bridge) == set()
+    assert ssh_target_endpoints(guard, bridge) == set()
     assert guard.written_ssh_targets(bridge) is None, "a stale memory is forgotten"
 
     guard.sync_ssh_targets(bridge, {("93.184.216.34", 22)}, network_id=_NET)
@@ -1149,7 +1149,7 @@ def test_ssh_targets_come_back_only_to_the_network_they_were_written_for() -> No
     guard.recheck()
     guard.restore_ssh_targets(bridge, network_id=_NET)
 
-    assert guard.ssh_target_endpoints(bridge) == {("93.184.216.34", 22)}
+    assert ssh_target_endpoints(guard, bridge) == {("93.184.216.34", 22)}
 
 
 def test_a_restore_writes_the_latest_selection_not_an_earlier_one() -> None:
@@ -1162,7 +1162,7 @@ def test_a_restore_writes_the_latest_selection_not_an_earlier_one() -> None:
 
     guard.restore_ssh_targets(bridge, network_id=_NET)
 
-    assert guard.ssh_target_endpoints(bridge) == set()
+    assert ssh_target_endpoints(guard, bridge) == set()
 
 
 @pytest.mark.parametrize("ending", ["released", "failed_write", "no_network"])
@@ -1183,7 +1183,7 @@ def test_nothing_is_restored_once_the_written_targets_are_no_longer_known(ending
     guard.restore_ssh_targets(bridge, network_id=_NET)
 
     assert guard.written_ssh_targets(bridge) is None
-    assert guard.ssh_target_endpoints(bridge) == (
+    assert ssh_target_endpoints(guard, bridge) == (
         {("93.184.216.34", 22)} if ending == "no_network" else set()
     )
 
@@ -1560,7 +1560,7 @@ def test_updates_of_one_bridge_take_turns_so_its_record_is_what_the_kernel_holds
     change.result(5)
 
     assert helpers.overlaps == [], "two updates of one bridge ran their helpers together"
-    assert guard.ssh_target_endpoints(_X) == {("93.184.216.35", 22)}
+    assert ssh_target_endpoints(guard, _X) == {("93.184.216.35", 22)}
     assert guard.written_ssh_targets(_X) == (_NET, frozenset({("93.184.216.35", 22)}))
 
 

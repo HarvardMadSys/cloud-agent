@@ -365,28 +365,3 @@ def render_ruleset(network: SandboxNetwork) -> str:
 
 
 RELAY_FAMILIES = ("inet", "bridge")
-
-
-def render_relay_update(
-    network: SandboxNetwork,
-    *,
-    remove: dict[str, list[tuple[str, str, int]]],
-    add: list[tuple[str, str, int]],
-) -> str:
-    """One transaction that swaps relay exceptions in both relay sets.
-
-    ``remove`` is per family: deleting an element a set has already lost fails
-    the whole transaction.
-    """
-
-    def render(elements: list[tuple[str, str, int]]) -> str:
-        return ", ".join(f'"{bridge}" . {address} . {port}' for bridge, address, port in elements)
-
-    lines: list[str] = []
-    for family in RELAY_FAMILIES:
-        if doomed := remove.get(family):
-            lines.append(f"delete element {family} {network.table} relays {{ {render(doomed)} }}")
-    if add:
-        for family in RELAY_FAMILIES:
-            lines.append(f"add element {family} {network.table} relays {{ {render(add)} }}")
-    return "\n".join(lines) + ("\n" if lines else "")

@@ -314,17 +314,6 @@ def build_base_bundle(
             bundle_path.unlink(missing_ok=True)
 
 
-def build_upload_archive(
-    files: list[tuple[str, bytes]],
-    *,
-    max_bytes: int = DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES,
-) -> bytes:
-    """Build a small upload archive in memory; streaming callers use ``write_upload_archive``."""
-    buffer = io.BytesIO()
-    write_upload_archive(files, buffer, max_bytes=max_bytes)
-    return buffer.getvalue()
-
-
 def write_upload_archive(
     files: Iterable[tuple[str, bytes]],
     destination: BinaryIO,
@@ -385,7 +374,7 @@ def _upload_member(name: str, *, size: int | None = None) -> tarfile.TarInfo:
 
 
 def upload_archive_size(files: Iterable[tuple[str, int]]) -> int:
-    """The exact length of what :func:`build_upload_archive` writes for these paths and sizes.
+    """The exact length of what :func:`write_upload_archive` writes for these paths and sizes.
 
     A folder header's length depends only on its name's shape, so each shape is
     measured once.
