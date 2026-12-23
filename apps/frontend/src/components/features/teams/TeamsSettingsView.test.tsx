@@ -16,9 +16,11 @@ import {
   listOwnJoinRequests,
   listTeams,
   renameTeam,
+  revokeInvitation,
   setTeamMemberRole,
   transferOwnership,
   type Team,
+  type TeamInvitation,
   type TeamJoinRequest,
   type TeamMember,
 } from '@/lib/api/teams';
@@ -45,6 +47,7 @@ vi.mock('@/lib/api/teams', async (original) => ({
   deleteTeam: vi.fn(),
   leaveTeam: vi.fn(),
   renameTeam: vi.fn(),
+  revokeInvitation: vi.fn(),
   setTeamMemberRole: vi.fn(),
   transferOwnership: vi.fn(),
 }));
@@ -72,6 +75,13 @@ const alice: TeamMember = {
   email: 'alice@example.com',
   avatar_data_url: 'data:image/svg+xml,<svg/>',
   role: 'owner',
+};
+const openInvitation: TeamInvitation = {
+  id: 'ativ_1',
+  status: 'open',
+  created_at: '2026-10-15T00:00:00Z',
+  expires_at: '2026-10-16T00:00:00Z',
+  request_state: null,
 };
 
 function view() {
@@ -179,6 +189,7 @@ describe('TeamsSettingsView', () => {
 
   it('shows a new invitation link once, with the token only in its fragment', async () => {
     vi.mocked(createInvitation).mockResolvedValue({
+      invitation: openInvitation,
       token: 'K'.repeat(43),
     });
     view();
@@ -189,8 +200,46 @@ describe('TeamsSettingsView', () => {
     expect(screen.queryByLabelText('New invitation link')).not.toBeInTheDocument();
   });
 
+  it.each(['revoked', 'claimed', 'expired'] as const)(
+    'takes the new link away once its invitation is %s',
+    async (status) => {
+      const other = { ...openInvitation, id: 'ativ_2' };
+      vi.mocked(createInvitation).mockImplementation(async () => {
+        vi.mocked(listInvitations).mockResolvedValue([openInvitation, other]);
+        return { invitation: openInvitation, token: 'token-value' };
+      });
+      view();
+      fireEvent.click(await screen.findByRole('button', { name: 'Create invitation link' }));
+      await waitFor(() =>
+        expect(screen.getAllByRole('button', { name: 'Revoke' })).toHaveLength(2),
+      );
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeVisible();
+
+      // Another invitation ending leaves the new link on screen.
+      vi.mocked(revokeInvitation).mockImplementation(async () => {
+        vi.mocked(listInvitations).mockResolvedValue([
+          openInvitation,
+          { ...other, status: 'revoked' },
+        ]);
+      });
+      fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[1]);
+      expect(await screen.findByText('Revoked')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Copy link' })).toBeVisible();
+
+      vi.mocked(revokeInvitation).mockImplementation(async () => {
+        vi.mocked(listInvitations).mockResolvedValue([{ ...openInvitation, status }]);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByRole('button', { name: 'Copy link' })).not.toBeInTheDocument();
+    },
+  );
+
   it('asks the owner to revoke and recreate when a replayed link cannot be shown', async () => {
     vi.mocked(createInvitation).mockResolvedValue({
+      invitation: openInvitation,
       token: null,
     });
     view();
