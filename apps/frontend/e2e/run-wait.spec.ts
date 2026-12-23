@@ -12,6 +12,7 @@ import {
   STANDARD_ACTIVITY,
   view,
 } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 const COMMAND = 'for i in $(seq 50); do echo "tick $i"; sleep 0.2; done';
@@ -38,7 +39,9 @@ async function seconds(locator: Locator): Promise<number> {
 }
 
 const status = (page: Page) => page.getByRole('status', { name: 'Agent status' });
-const output = (page: Page) => page.getByRole('group', { name: 'Latest output', exact: true });
+/** The running command's row, and its last printed line, which stands where the result will. */
+const step = (page: Page) => view(page).locator('[data-block-key="source:e5"]');
+const output = (page: Page) => step(page).locator('[data-step-result] [aria-hidden]');
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1084, height: 685 });
@@ -138,9 +141,10 @@ for (const { runtime, name, first, later } of [
     await expect(status(page)).toHaveText(`Running ${COMMAND}`);
     const heights = async () => [
       await view(page).evaluate((node) => node.scrollHeight),
-      (await box(status(page))).y,
+      (await box(step(page))).y,
     ];
     const before = await heights();
+    const rowHeight = (await box(step(page))).height;
 
     await emitEvents(request, [first]);
     await expect(output(page)).toHaveText('tick 1');
@@ -153,9 +157,20 @@ for (const { runtime, name, first, later } of [
     const result = { tool_use_id: 'call_1', content: 'tick 3', exit_code: 0 };
     await emitEvents(request, [event(8, 'tool_result', result)]);
     await expect(status(page)).toHaveText('Thinking…');
+    // The result takes the output's place on the same line.
     await expect(output(page)).toHaveCount(0);
-    const ended = await box(status(page));
-    // The chip of the call may grow by its duration, never the space its output had.
-    expect(Math.abs(ended.y - before[1])).toBeLessThan(8);
+    expect((await box(step(page))).height).toBe(rowHeight);
+
+    // What the agent does between two calls has a line as tall as a step's row, so the next call's
+    // row takes its place and moves nothing.
+    await settled(view(page));
+    const between = await heights();
+    expect(between[0] - before[0]).toBe(rowHeight);
+    const next = { id: 'call_2', name, input: runtime === 'codex' ? 'ls' : { command: 'ls' } };
+    await emitEvents(request, [event(9, 'tool_use', next)]);
+    await expect(status(page)).toHaveText('Running ls');
+    await expect(view(page).getByRole('button', { name: /^Run ls Running/ })).toBeVisible();
+    await settled(view(page));
+    expect(await heights()).toEqual(between);
   });
 }

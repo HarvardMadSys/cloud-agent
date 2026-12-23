@@ -166,7 +166,9 @@ export function liveStatusOf(job: AgentJob, run: RunState | undefined): LiveStat
  * command's latest output, and is there for the whole run of an agent that reports any.
  *
  * Its words are the view's one live region. In a transcript (`inline`) the region stays for the
- * whole run, since one that comes with its first words may not be read out.
+ * whole run, since one that comes with its first words may not be read out. The line below is left
+ * out there: a call's own row shows its output, and the next call's row, as tall as this line,
+ * takes its place without moving anything.
  */
 export function LiveAgentStatus({
   job,
@@ -194,7 +196,7 @@ export function LiveAgentStatus({
     <StatusLine
       {...{ status, inline }}
       shown={status !== null && !elsewhere}
-      reportsOutput={REPORTS_OUTPUT.has(job.runtime)}
+      reportsOutput={!inline && REPORTS_OUTPUT.has(job.runtime)}
     />
   );
 }
