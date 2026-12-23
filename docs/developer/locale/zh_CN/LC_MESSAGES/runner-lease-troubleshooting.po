@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 01:27+0000\n"
+"POT-Creation-Date: 2026-12-23 03:22+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -13,7 +13,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Generated-By: Babel 2.18.0\n"
+"Generated-By: Babel 2.19.0\n"
 
 #: ../developer/runner-lease-troubleshooting.md:1
 msgid "Runner lease failures"
@@ -382,6 +382,27 @@ msgstr ""
 
 #: ../developer/runner-lease-troubleshooting.md:110
 msgid ""
+"The requests a turn makes **before its prompt** are retried in the same "
+"way: reserving the sandbox group and recording that it runs, suspending "
+"and resuming terminals, reading uploads, opening the residency and "
+"recording the agent's process. The control plane may carry out each of "
+"them twice. A Stop or a lost lease ends the wait at once. When a whole "
+"lease of failures passes without an answer, the runner abandons the "
+"activation and releases the turn back to the queue with the reason "
+"`control_plane_unavailable`. It does the same when the turn's events "
+"cannot be stored before admission. A release spends none of the turn's "
+"retries, so the third attempt fails instead of going back again. An "
+"outage longer than the lease still ends in the reaper, which marks the "
+"conversation LOST if its activation was reserved."
+msgstr ""
+"轮次在**发送提示词之前**的请求也按同样的方式重试：预留沙箱组并记录它在运行、挂起和恢复终端、读取上传文件、建立 "
+"residency，以及记录 agent 的进程。控制平面可能把其中每个请求执行两次。停止请求或租约丢失会立即结束等待。连续失败整整一个租期仍没有得到答复时，runner "
+"放弃这次激活，并把轮次释放回队列，原因记为 "
+"`control_plane_unavailable`。准入之前轮次的事件无法存下时也是如此。释放不消耗轮次的重试次数，所以第三次 attempt "
+"会直接失败，不再回到队列。中断时间超过租约时，仍由 reaper 处理：如果激活已经预留，它会把对话标记为 LOST。"
+
+#: ../developer/runner-lease-troubleshooting.md:122
+msgid ""
 "Repeating a settlement returns the recorded boundary for the same live "
 "attempt and activation, without moving the workspace epoch or the native "
 "turn ordinal. A sandbox manager restart loses its in-memory receipt, so "
@@ -390,11 +411,11 @@ msgstr ""
 "对同一个仍然存活的 attempt 和激活重复结算，会返回已记录的边界，不会推进工作区 epoch 或原生轮次序号。sandbox manager"
 " 重启会丢失内存中的回执，所以跨越重启、无法确定是否完成的情况会以安全方式失败。"
 
-#: ../developer/runner-lease-troubleshooting.md:115
+#: ../developer/runner-lease-troubleshooting.md:127
 msgid "When a retained conversation can continue"
 msgstr "保留对话什么时候还能继续"
 
-#: ../developer/runner-lease-troubleshooting.md:117
+#: ../developer/runner-lease-troubleshooting.md:129
 msgid ""
 "A reported preparation failure **before admission** leaves the "
 "conversation usable: the runner abandons the activation and reports a "
@@ -405,20 +426,23 @@ msgstr ""
 "**准入之前**已上报的准备失败不会影响对话的使用：runner "
 "放弃这次激活，报告轮次失败，下一条消息会恢复保留的原生会话。前提是已知保留容器是哪一个；在记录容器身份之前发生的失败无法提供这样的证明。"
 
-#: ../developer/runner-lease-troubleshooting.md:122
+#: ../developer/runner-lease-troubleshooting.md:134
 msgid ""
 "An admission request with no acknowledgement is different. The database "
 "may have committed it although the prompt was never sent, so the "
-"membership records the job as admitted. `abandon` only releases pre-"
-"admission turns (`admitted_job_id IS NULL`), so the terminal transition "
-"marks that context LOST. The runner never replays an unconfirmed admitted"
-" prompt."
+"membership records the job as admitted. `abandon` and the release only "
+"apply to pre-admission turns (`admitted_job_id IS NULL`). When the "
+"retries run out, the runner asks for both. If the admission was not "
+"committed, the turn goes back to the queue. If it was, the control plane "
+"refuses, the turn fails and the terminal transition marks that context "
+"LOST. The runner never replays an unconfirmed admitted prompt."
 msgstr ""
 "没有收到确认的准入请求则不同。即使提示词从未发出，数据库也可能已经提交了它，于是成员记录显示这个任务已准入。`abandon` "
-"只释放准入之前的轮次（`admitted_job_id IS NULL`），所以终结状态转换会把那个上下文标记为 LOST。runner "
+"和释放都只适用于准入之前的轮次（`admitted_job_id IS NULL`）。重试用尽后，runner "
+"会同时请求这两者。如果准入没有提交，轮次回到队列；如果已经提交，控制平面会拒绝，轮次失败，终结状态转换会把那个上下文标记为 LOST。runner "
 "永远不会重放未经确认的已准入提示词。"
 
-#: ../developer/runner-lease-troubleshooting.md:128
+#: ../developer/runner-lease-troubleshooting.md:142
 msgid ""
 "Recovering after an expired activation or a killed runner would need a "
 "further protocol: quarantine the member, fence the old runner's "
@@ -434,18 +458,18 @@ msgstr ""
 "还不够，因为工作区设置命令不经过它的 agent "
 "轮次通道。绝不要仅仅因为准入字段为空就把轮次重新排队，也不要清除丢失标记或重放已准入的提示词来修正界面上的显示。"
 
-#: ../developer/runner-lease-troubleshooting.md:136
+#: ../developer/runner-lease-troubleshooting.md:150
 msgid ""
 "Owners see plain-language messages for interrupted responses and "
 "unavailable conversations; infrastructure details stay in API records and"
 " operator logs. LOST memberships stay disabled."
 msgstr "对于被打断的回复和不可用的对话，所有者看到的是通俗易懂的提示；基础设施细节只留在 API 记录和运维日志中。处于 LOST 的成员保持禁用。"
 
-#: ../developer/runner-lease-troubleshooting.md:140
+#: ../developer/runner-lease-troubleshooting.md:154
 msgid "The safe release case: a child never accepted its turn"
 msgstr "可以安全释放的情况：子进程从没接下这个轮次"
 
-#: ../developer/runner-lease-troubleshooting.md:142
+#: ../developer/runner-lease-troubleshooting.md:156
 msgid ""
 "The host runs each turn in a child process. It releases a claim back to "
 "the queue only when it can prove that the child never accepted the turn: "
@@ -460,7 +484,7 @@ msgstr ""
 " Docker "
 "或网络预检失败之后）。仍然存活但没有回应的子进程永远不会被释放。接受之后，崩溃、被杀和确认丢失都归租约协议处理，对话可能会丢失，而不是重复这个轮次。"
 
-#: ../developer/runner-lease-troubleshooting.md:151
+#: ../developer/runner-lease-troubleshooting.md:165
 msgid ""
 "The release is `POST /v1/agent/worker/jobs/<job>/release` with the turn's"
 " worker token. The control plane requires the same running attempt and "
@@ -472,7 +496,7 @@ msgstr ""
 "令牌。控制平面要求是同一个仍在运行的 attempt "
 "和租约代号，**并且**没有任何成员已准入这个任务。这由数据库语句强制执行，所以主机的错误观察无法让已准入的工作重新排队。"
 
-#: ../developer/runner-lease-troubleshooting.md:156
+#: ../developer/runner-lease-troubleshooting.md:170
 msgid ""
 "Consecutive launch failures stop claims on that host and back off. "
 "Heartbeats report `launch_error`, which appears beside the host on Admin "

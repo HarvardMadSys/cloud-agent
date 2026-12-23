@@ -33,6 +33,9 @@ HEARTBEAT_INTERVAL_S = 30.0
 # the remaining lease.
 _CONTROL_RETRY_INTERVAL_S = 5.0
 
+#: How often a pause between two tries looks for a Stop or a lost lease.
+_PAUSE_POLL_S = 0.1
+
 #: Answers a repeated receipt can change; anything else is the receipt refused.
 _RECEIPT_RETRY_STATUSES = frozenset({408, 502, 503, 504})
 
@@ -42,6 +45,17 @@ _HEARTBEAT_REFUSALS = frozenset({401, 403, 404})
 #: The longest lease that still cannot be renewed: a renewal is sent one interval
 #: after the last and may take a whole request timeout to land.
 _UNRENEWABLE_LEASE_S = HEARTBEAT_INTERVAL_S + _HEARTBEAT_TIMEOUT_S
+
+
+def pause_unless(seconds: float, stopped: Callable[[], bool]) -> bool:
+    """Sleep ``seconds``, or less if ``stopped`` turns true; whether it stayed false."""
+    deadline = time.monotonic() + seconds
+    while not stopped():
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return True
+        time.sleep(min(remaining, _PAUSE_POLL_S))
+    return False
 
 
 def _retry_lifecycle_receipt(operation: str, job_id: str, call: Callable[[], Any]) -> Any:
@@ -64,14 +78,21 @@ def _retry_lifecycle_receipt(operation: str, job_id: str, call: Callable[[], Any
     raise AssertionError("lifecycle retry exhausted without a result")
 
 
-def _retry_control_receipt(
-    operation: str, job_id: str, call: Callable[[], Any], *, heart: Heartbeater
-) -> Any:
-    """Retry the control plane's admission or settlement receipt while the lease holds.
+def _retry_control_receipt[Answer](
+    operation: str,
+    job_id: str,
+    call: Callable[[], Answer],
+    *,
+    heart: Heartbeater,
+    ends_on_stop: bool = False,
+) -> Answer:
+    """Retry a control-plane request that is safe to repeat, while the lease holds.
 
     A deploy that recreates the control plane outlasts three quick tries, and an
     admitted turn whose settlement it never saw is marked lost. A control plane
-    that renews the lease but fails the receipt for a whole lease is given up on.
+    that renews the lease but fails the receipt for a whole lease is given up on,
+    and so, with ``ends_on_stop``, is a request whose turn the owner stops
+    meanwhile. Giving up raises the last failure.
     """
     give_up_at: float | None = None
     delay = 1.0
@@ -91,7 +112,12 @@ def _retry_control_receipt(
             if time.monotonic() + delay > give_up_at:
                 raise
             _log_control_failure(operation, job_id, exc)
-        time.sleep(delay)
+            if not ends_on_stop:
+                time.sleep(delay)
+            elif not pause_unless(delay, lambda: heart.lease_lost or heart.cancel_requested):
+                if heart.lease_lost:
+                    raise LeaseLost(f"lease lost while retrying {operation}") from exc
+                raise
         delay = min(delay * 2, _EVENT_RETRY_MAX_DELAY_S)
 
 
