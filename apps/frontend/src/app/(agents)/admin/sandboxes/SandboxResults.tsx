@@ -40,13 +40,10 @@ export function SandboxResults({
   filters: keptFilters,
   onFiltersChange,
   head,
-  notices,
 }: {
   onDenied: () => void;
   /** The page's heading, with the list's actions. */
   head?: (actions: ReactNode) => ReactNode;
-  /** What the page shows under its heading, before the list. */
-  notices?: ReactNode;
   /**
    * The filters, where the page keeps them (the Sandboxes page, in its address
    * bar). Without them the list keeps its own, as on Activity, whose address
@@ -214,7 +211,6 @@ export function SandboxResults({
       ) : (
         <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
       )}
-      {notices}
       <h2 className="sr-only">
         {stateFilter === 'all' ? 'All sandboxes' : `${stateLabel} sandboxes`}{' '}
         {snapshot && <span>({snapshot.sandboxes.length})</span>}

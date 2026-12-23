@@ -8,8 +8,7 @@ import { useAuth } from '@/components/providers';
 import { PageHeader } from '@/components/ui/PageHeader';
 
 import { useAdminView, useBothViews, type AdminView } from './adminKept';
-import { AdminNavigation } from './AdminNavigation';
-import { ADMIN_PAGE } from './adminPage';
+import { AdminPage } from './AdminPage';
 import { overviewSummary, overviewTopUsers, securityChecks } from './reads/overview';
 import { computeServers, runnerPool } from './reads/servers';
 import { DETAIL_COLUMN } from './console';
@@ -62,50 +61,40 @@ export default function AdminOverviewPage() {
   const serverList = { ...servers, data: listed };
 
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <PageHeader
-          oneLine
-          title="Overview"
-          description="Applications waiting, failed turns, servers, token use, security checks and recent sensitive actions."
-          details="Each is linked to the page where you act on it."
-        />
-        <AdminNavigation current="overview" />
-        <div className="mt-6">
-          <Outlined
-            name="admin:overview"
-            loading={!drawn}
-            label="Loading…"
-            outline={<OverviewOutline />}
-            mounted
-            className={DETAIL_COLUMN}
-          >
-            <Attention overview={overview} servers={serverList} security={security} />
-            <Figures
-              overview={overview}
-              servers={serverList}
-              topUsers={topUsers}
-              security={security}
-            />
-            {/* Two abreast where each is at least 18rem wide, one under another otherwise. */}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(18rem,calc((100%_-_3rem)/2))),1fr))] gap-x-12 gap-y-9">
-              <PendingApplicationsSection read={overview} onRetry={retryOverview} />
-              <FailedTurnsSection read={overview} onRetry={retryOverview} />
-              <ServersSection read={serverList} onRetry={retryServers} />
-              <TopUsersSection read={topUsers} onRetry={retryTopUsers} />
-            </div>
-            <Below ready={settled(topUsers)} className={DETAIL_COLUMN}>
-              <SecurityChecklist read={security} onRetry={retrySecurity} />
-              <SensitiveActionsSection
-                read={overview}
-                onRetry={retryOverview}
-                userId={userId}
-                definitions={servers.data?.[1].pool.host_setting_definitions ?? []}
-              />
-            </Below>
-          </Outlined>
+    <AdminPage section="overview">
+      <PageHeader
+        oneLine
+        title="Overview"
+        description="Applications waiting, failed turns, servers, token use, security checks and recent sensitive actions."
+        details="Each is linked to the page where you act on it."
+      />
+      <Outlined
+        name="admin:overview"
+        loading={!drawn}
+        label="Loading…"
+        outline={<OverviewOutline />}
+        mounted
+        className={DETAIL_COLUMN}
+      >
+        <Attention overview={overview} servers={serverList} security={security} />
+        <Figures overview={overview} servers={serverList} topUsers={topUsers} security={security} />
+        {/* Two abreast where each is at least 18rem wide, one under another otherwise. */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(18rem,calc((100%_-_3rem)/2))),1fr))] gap-x-12 gap-y-9">
+          <PendingApplicationsSection read={overview} onRetry={retryOverview} />
+          <FailedTurnsSection read={overview} onRetry={retryOverview} />
+          <ServersSection read={serverList} onRetry={retryServers} />
+          <TopUsersSection read={topUsers} onRetry={retryTopUsers} />
         </div>
-      </section>
-    </div>
+        <Below ready={settled(topUsers)} className={DETAIL_COLUMN}>
+          <SecurityChecklist read={security} onRetry={retrySecurity} />
+          <SensitiveActionsSection
+            read={overview}
+            onRetry={retryOverview}
+            userId={userId}
+            definitions={servers.data?.[1].pool.host_setting_definitions ?? []}
+          />
+        </Below>
+      </Outlined>
+    </AdminPage>
   );
 }

@@ -11,10 +11,9 @@ import type { AdminUsage, AdminUsageAggregate, AdminUsageFilters } from '@/lib/a
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useAdminView, type AdminView } from '../adminKept';
-import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { usage } from '../reads/usage';
-import { FILTER_ROW, FINE_PRINT, Notice, PAGE_STACK } from '../console';
+import { FILTER_ROW, FINE_PRINT, Notice } from '../console';
 import { useAdminRead } from '../measurements/useAdminRead';
 import { AdminRequired, ICON_BUTTON, TOOLBAR_SELECT } from '../shared';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -189,62 +188,52 @@ function UsageView({
 
   const shown = linkError ? null : current;
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <PageHeader
-          oneLine
-          title="Usage"
-          description="Review the token usage agents reported across users, sessions, and agent turns."
-          details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
-          actions={
-            <HeadActions
-              filters={shownFilters}
-              windowKey={windowKey}
-              broken={Boolean(linkError)}
-              loading={loading}
-              onWindow={chooseWindow}
-              onRefresh={refresh}
-            />
-          }
-        />
-        <AdminNavigation current="usage" />
-
-        <h2 className="sr-only">Usage</h2>
-        <div className={`${PAGE_STACK} mt-4`}>
-          <Filters
-            filters={linkError ? {} : filters}
-            summary={shown?.summary ?? null}
-            onRemove={widen}
+    <AdminPage section="usage">
+      <PageHeader
+        oneLine
+        title="Usage"
+        description="Review the token usage agents reported across users, sessions, and agent turns."
+        details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
+        actions={
+          <HeadActions
+            filters={shownFilters}
+            windowKey={windowKey}
+            broken={Boolean(linkError)}
+            loading={loading}
+            onWindow={chooseWindow}
+            onRefresh={refresh}
           />
+        }
+      />
 
-          {linkError ? (
-            <Notice error>{linkError} Choose a window to read a selection instead.</Notice>
-          ) : (
-            error && (
-              <RetryNotice
-                className="text-sm"
-                message={current ? `${error} The numbers below are from the previous read.` : error}
-                label="Retry"
-                onRetry={current ? undefined : refresh}
-              />
-            )
-          )}
+      <h2 className="sr-only">Usage</h2>
+      <Filters
+        filters={linkError ? {} : filters}
+        summary={shown?.summary ?? null}
+        onRemove={widen}
+      />
 
-          {loading && !current ? (
-            <UsageSkeleton />
-          ) : (
-            current && (
-              <Dashboard
-                usage={current}
-                previous={previous}
-                filters={shownFilters}
-                onNarrow={narrow}
-              />
-            )
-          )}
-        </div>
-      </section>
-    </div>
+      {linkError ? (
+        <Notice error>{linkError} Choose a window to read a selection instead.</Notice>
+      ) : (
+        error && (
+          <RetryNotice
+            className="text-sm"
+            message={current ? `${error} The numbers below are from the previous read.` : error}
+            label="Retry"
+            onRetry={current ? undefined : refresh}
+          />
+        )
+      )}
+
+      {loading && !current ? (
+        <UsageSkeleton />
+      ) : (
+        current && (
+          <Dashboard usage={current} previous={previous} filters={shownFilters} onNarrow={narrow} />
+        )
+      )}
+    </AdminPage>
   );
 }
 

@@ -72,10 +72,9 @@ import hostStyles from './host-controls.module.css';
 import { type HostGroupCapacity, groupCapacityFacts, lastExpiryMs, monotonicNow } from './capacity';
 import { countOf, curveSource, curveSourceHosts, serverInventory } from './format';
 import { serverLoad } from './serverLoad';
-import { AdminNavigation } from '../AdminNavigation';
 import { accessDenied, ADMIN_CONFIRM, AdminRequired } from '../shared';
 import { useAgainAfterChange } from '../adminKept';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { computeServers, runnerPool, type RunnerPoolRead } from '../reads/servers';
 import { snapshotOf, type PoolSnapshot } from './poolSnapshot';
 
@@ -680,83 +679,78 @@ function HostsView() {
   const staleActive = hosts.find((h) => h.active && h.seconds_since_seen > QUIET_HOST_SECONDS);
 
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
+    <AdminPage section="servers">
       {confirmation}
-      <section className={ADMIN_PAGE}>
-        <ComputeResources
-          header={(actions) => (
-            <>
-              <PageHeader
-                oneLine
-                title="Servers"
-                description="Manage compute resources, server capacity, and sandbox placement."
-                actions={actions}
-              />
-              <ServerDefaultsNote />
-            </>
-          )}
-          banners={
-            <>
-              <AdminNavigation current="servers" />
-              <HostsBanners
-                error={error}
-                onRetry={() => void load()}
-                notice={notice}
-                quiet={
-                  staleActive && {
-                    host: staleActive.host,
-                    secondsSinceSeen: staleActive.seconds_since_seen,
-                    readAtMs,
-                  }
-                }
-              />
-            </>
-          }
-          placementControl={
-            <PlacementControl
-              busy={busy}
-              loaded={pool !== null}
-              activeHost={activeHost}
-              selectionUnavailable={selectionUnavailable}
-              availableHosts={availableHosts}
-              servers={servers}
-              computeInventory={computeInventory}
-              onPin={handlePin}
+      <ComputeResources
+        header={(actions) => (
+          <>
+            <PageHeader
+              oneLine
+              title="Servers"
+              description="Manage compute resources, server capacity, and sandbox placement."
+              actions={actions}
             />
-          }
-          footer={
-            <UnavailableServers
-              servers={servers}
-              hosts={hosts}
-              busy={busy}
-              onForget={(host) => void handleForget(host)}
-            />
-          }
-          loadOf={(ids) =>
-            serverLoad(
-              servers
-                .map((server) => server.members.filter((member) => ids.includes(member.host)))
-                .filter((members) => members.length > 0),
-              elapsedMs,
-            )
-          }
-          onHostsChanged={() => void load(true)}
-          onInventory={setComputeInventory}
-          activeHost={activeHost}
-          serverGroups={pool === null ? undefined : servers}
-          hostsPending={loading}
-          renderHostControls={renderHostControls}
-          onHostControlsClosed={() => {
-            setExpanded(null);
-            setSourceChoice(null);
-            setNotice(null);
-          }}
-          eligibleHosts={availableHosts.map((host) => host.host)}
-          onUseHost={(host) => void handlePin(host)}
-          settingBusy={busy}
-          hostNotice={notice}
-        />
-      </section>
-    </div>
+            <ServerDefaultsNote />
+          </>
+        )}
+        banners={
+          <HostsBanners
+            error={error}
+            onRetry={() => void load()}
+            notice={notice}
+            quiet={
+              staleActive && {
+                host: staleActive.host,
+                secondsSinceSeen: staleActive.seconds_since_seen,
+                readAtMs,
+              }
+            }
+          />
+        }
+        placementControl={
+          <PlacementControl
+            busy={busy}
+            loaded={pool !== null}
+            activeHost={activeHost}
+            selectionUnavailable={selectionUnavailable}
+            availableHosts={availableHosts}
+            servers={servers}
+            computeInventory={computeInventory}
+            onPin={handlePin}
+          />
+        }
+        footer={
+          <UnavailableServers
+            servers={servers}
+            hosts={hosts}
+            busy={busy}
+            onForget={(host) => void handleForget(host)}
+          />
+        }
+        loadOf={(ids) =>
+          serverLoad(
+            servers
+              .map((server) => server.members.filter((member) => ids.includes(member.host)))
+              .filter((members) => members.length > 0),
+            elapsedMs,
+          )
+        }
+        onHostsChanged={() => void load(true)}
+        onInventory={setComputeInventory}
+        activeHost={activeHost}
+        serverGroups={pool === null ? undefined : servers}
+        hostsPending={loading}
+        renderHostControls={renderHostControls}
+        onHostControlsClosed={() => {
+          setExpanded(null);
+          setSourceChoice(null);
+          setNotice(null);
+        }}
+        eligibleHosts={availableHosts.map((host) => host.host)}
+        onUseHost={(host) => void handlePin(host)}
+        settingBusy={busy}
+        hostNotice={notice}
+      />
+    </AdminPage>
   );
 }

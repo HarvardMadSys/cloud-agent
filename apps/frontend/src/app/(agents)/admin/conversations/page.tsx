@@ -31,10 +31,9 @@ import {
 
 import { useAccounts } from '../accountNames';
 import { useAdminView } from '../adminKept';
-import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { sessions } from '../reads/activity';
-import { Notice, PAGE_STACK } from '../console';
+import { Notice } from '../console';
 import { RowRoom, useRowSteps } from '../rowSteps';
 import { TurnResults } from '../runs/AllRuns';
 import { RunStatus } from '../runs/RunStatus';
@@ -115,11 +114,9 @@ function useActivitySelection(): [ActivitySelection, (change: SelectionChange) =
 
 function ConversationsSkeleton() {
   return (
-    <div className="min-w-0 flex-1">
-      <section className={ADMIN_PAGE}>
-        <Bone className="h-64" />
-      </section>
-    </div>
+    <AdminPage>
+      <Bone className="h-64" />
+    </AdminPage>
   );
 }
 
@@ -155,66 +152,63 @@ function ConversationsList() {
 
   if (denied) return <AdminRequired />;
   return (
-    <div lang="en" className="min-w-0 flex-1">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <PageHeader
-          oneLine
-          title="Activity"
-          description="Explore sandboxes, sessions, and turns across users."
-        />
-        <AdminNavigation current="activity" />
+    <AdminPage section="activity">
+      <PageHeader
+        oneLine
+        title="Activity"
+        description="Explore sandboxes, sessions, and turns across users."
+      />
 
-        {/* What a row stands for, as tabs. The level's description is their
+      {/* What a row stands for, as tabs. The level's description is their
             tooltip, not a paragraph. */}
-        <h2 className="sr-only">{active.label}</h2>
-        <TabStrip
-          kind="pressed"
-          label="Level"
-          title={active.description}
-          items={LEVELS}
-          current={level}
-          onChange={(next) => select((current) => ({ ...current, level: next }))}
+      <h2 className="sr-only">{active.label}</h2>
+      <TabStrip
+        kind="pressed"
+        label="Level"
+        title={active.description}
+        items={LEVELS}
+        current={level}
+        onChange={(next) => select((current) => ({ ...current, level: next }))}
+      />
+      {/* Which turns match: one row of filters, for sessions and turns alike. */}
+      {level !== 'sandboxes' && (
+        <ActivityFilters
+          view={view}
+          select={select}
+          reading={reading}
+          onRefresh={() => {
+            select(refreshedWindow);
+            setRefreshKey((value) => value + 1);
+          }}
+          note={selection}
         />
-        {/* Which turns match: one row of filters, for sessions and turns alike. */}
-        {level !== 'sandboxes' && (
-          <ActivityFilters
-            view={view}
-            select={select}
-            reading={reading}
-            onRefresh={() => {
-              select(refreshedWindow);
-              setRefreshKey((value) => value + 1);
-            }}
-            note={selection}
-          />
-        )}
+      )}
 
-        {view.error ? (
-          // A broken link has nothing to retry: the URL has to change.
-          <Notice error>{view.error}</Notice>
-        ) : level === 'sandboxes' ? (
-          <SandboxResults onDenied={onDenied} />
-        ) : level === 'sessions' ? (
-          <SessionResults
-            days={days}
-            filters={filters}
-            refreshKey={refreshKey}
-            onReading={setReading}
-            onDenied={onDenied}
-            onUser={onUser}
-          />
-        ) : (
-          <TurnResults
-            days={days}
-            filters={filters}
-            refreshKey={refreshKey}
-            onReading={setReading}
-            onDenied={onDenied}
-            onUser={onUser}
-          />
-        )}
-      </section>
-    </div>
+      {view.error ? (
+        // A broken link has nothing to retry: the URL has to change.
+        <Notice error>{view.error}</Notice>
+      ) : level === 'sandboxes' ? (
+        <SandboxResults onDenied={onDenied} />
+      ) : level === 'sessions' ? (
+        <SessionResults
+          days={days}
+          filters={filters}
+          refreshKey={refreshKey}
+          onReading={setReading}
+          onDenied={onDenied}
+          onUser={onUser}
+        />
+      ) : (
+        <TurnResults
+          days={days}
+          filters={filters}
+          refreshKey={refreshKey}
+          onReading={setReading}
+          onDenied={onDenied}
+          onUser={onUser}
+        />
+      )}
+    </AdminPage>
   );
 }
 

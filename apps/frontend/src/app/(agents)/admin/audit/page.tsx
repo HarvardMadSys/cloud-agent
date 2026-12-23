@@ -21,11 +21,9 @@ import { TableScroll } from '@/components/ui/TableScroll';
 import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
 import { useAdminView } from '../adminKept';
-import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { auditLog } from '../reads/audit';
 import { runnerPool } from '../reads/servers';
-import { PAGE_STACK } from '../console';
 import { useAdminRead } from '../measurements/useAdminRead';
 import { AdminRequired, LoadMore, Time } from '../shared';
 import { useCursorPages } from '../useCursorPages';
@@ -94,50 +92,43 @@ export default function AdminAuditLogPage() {
   if (denied) return <AdminRequired message="The audit log is visible to admins only." />;
 
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <PageHeader
-          oneLine
-          title="Audit log"
-          description="Who did what, to whom, and what came of it."
-          actions={<AuditExport key={queryKey} query={query} definitions={definitions} />}
+    <AdminPage section="audit">
+      <PageHeader
+        oneLine
+        title="Audit log"
+        description="Who did what, to whom, and what came of it."
+        actions={<AuditExport key={queryKey} query={query} definitions={definitions} />}
+      />
+
+      <ScopeNotice filters={filters} entries={entries} />
+      <AuditFilterForm filters={filters} onChange={setFilters} />
+      {failures && failures.count > 0 && <WriteFailures failures={failures} />}
+
+      {error && (
+        <RetryNotice
+          className="text-sm"
+          message={stale ? `${error} The rows below are from the previous read.` : error}
+          label="Retry"
+          onRetry={reload}
         />
-        <AdminNavigation current="audit" />
+      )}
 
-        <div className={`mt-6 ${PAGE_STACK}`}>
-          <ScopeNotice filters={filters} entries={entries} />
-          <AuditFilterForm filters={filters} onChange={setFilters} />
-          {failures && failures.count > 0 && <WriteFailures failures={failures} />}
+      {loading && <LoadingLine>Loading…</LoadingLine>}
+      {entries?.length === 0 && (
+        <EmptyState>
+          {isFiltered(filters)
+            ? 'Nothing recorded matches these filters.'
+            : 'Nothing recorded here yet.'}
+        </EmptyState>
+      )}
+      {!!entries?.length && <Entries entries={entries} userId={userId} definitions={definitions} />}
 
-          {error && (
-            <RetryNotice
-              className="text-sm"
-              message={stale ? `${error} The rows below are from the previous read.` : error}
-              label="Retry"
-              onRetry={reload}
-            />
-          )}
-
-          {loading && <LoadingLine>Loading…</LoadingLine>}
-          {entries?.length === 0 && (
-            <EmptyState>
-              {isFiltered(filters)
-                ? 'Nothing recorded matches these filters.'
-                : 'Nothing recorded here yet.'}
-            </EmptyState>
-          )}
-          {!!entries?.length && (
-            <Entries entries={entries} userId={userId} definitions={definitions} />
-          )}
-
-          {page?.next_cursor != null && (
-            <LoadMore loading={moreLoading} onClick={() => void loadMore()} className="self-start">
-              Show older
-            </LoadMore>
-          )}
-        </div>
-      </section>
-    </div>
+      {page?.next_cursor != null && (
+        <LoadMore loading={moreLoading} onClick={() => void loadMore()} className="self-start">
+          Show older
+        </LoadMore>
+      )}
+    </AdminPage>
   );
 }
 

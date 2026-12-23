@@ -16,10 +16,9 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAdminView } from '../../adminKept';
-import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../adminPage';
+import { AdminPage } from '../../AdminPage';
 import { account as accountRead } from '../../reads/users';
-import { DETAIL_COLUMN, PAGE_STACK, DetailLines, Notice } from '../../console';
+import { DETAIL_COLUMN, DetailLines, Notice } from '../../console';
 import { useAdminRead } from '../../measurements/useAdminRead';
 import { AdminRequired } from '../../shared';
 import { ErasureSummary, SUMMARY } from '../AccountActions';
@@ -62,51 +61,48 @@ function AccountView() {
   const { title, detail } = heading(account, accountId, t);
   if (denied) return <AdminRequired />;
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <PageHeader
-          back={<BackLink href={back}>{t('adminAccounts.back')}</BackLink>}
-          title={title}
-          mark={account?.is_admin && t('adminAccounts.adminBadge')}
-        >
-          <DetailLines states={account && <AccountStates account={account} />} id={detail} />
-        </PageHeader>
-        <AdminNavigation current="users" />
-        {erasure && (
-          <div role="status" className={SUMMARY}>
-            <ErasureSummary result={erasure} />
-            <button className="ui-button ui-button-ghost mt-2" onClick={() => setErasure(null)}>
-              {t('adminAccounts.dismiss')}
-            </button>
-          </div>
-        )}
-        {error && (
-          <Notice error>
-            {error} {stale && t('adminAccounts.previousRead')}
-          </Notice>
-        )}
-        {missing && <EmptyState>{t('adminAccounts.missing')}</EmptyState>}
-        {!account && !missing && !error && (
-          <LoadingLine>{t('adminAccounts.loadingAccount')}</LoadingLine>
-        )}
-        {account && (
-          <div className={DETAIL_COLUMN}>
-            <AccountSummary account={account} />
-            <AccountPanel
-              account={account}
-              onClose={() => router.push(back)}
-              onErased={setErasure}
-              onDone={() => {
-                refresh();
-                if (account.id === state.user?.id) void refreshUser();
-              }}
-              onSaved={refresh}
-            />
-            <ConnectedCredentials accountId={account.id} onDenied={onDenied} />
-          </div>
-        )}
-      </section>
-    </div>
+    <AdminPage section="users" translated>
+      <PageHeader
+        back={<BackLink href={back}>{t('adminAccounts.back')}</BackLink>}
+        title={title}
+        mark={account?.is_admin && t('adminAccounts.adminBadge')}
+      >
+        <DetailLines states={account && <AccountStates account={account} />} id={detail} />
+      </PageHeader>
+      {erasure && (
+        <div role="status" className={SUMMARY}>
+          <ErasureSummary result={erasure} />
+          <button className="ui-button ui-button-ghost mt-2" onClick={() => setErasure(null)}>
+            {t('adminAccounts.dismiss')}
+          </button>
+        </div>
+      )}
+      {error && (
+        <Notice error>
+          {error} {stale && t('adminAccounts.previousRead')}
+        </Notice>
+      )}
+      {missing && <EmptyState>{t('adminAccounts.missing')}</EmptyState>}
+      {!account && !missing && !error && (
+        <LoadingLine>{t('adminAccounts.loadingAccount')}</LoadingLine>
+      )}
+      {account && (
+        <div className={DETAIL_COLUMN}>
+          <AccountSummary account={account} />
+          <AccountPanel
+            account={account}
+            onClose={() => router.push(back)}
+            onErased={setErasure}
+            onDone={() => {
+              refresh();
+              if (account.id === state.user?.id) void refreshUser();
+            }}
+            onSaved={refresh}
+          />
+          <ConnectedCredentials accountId={account.id} onDenied={onDenied} />
+        </div>
+      )}
+    </AdminPage>
   );
 }
 

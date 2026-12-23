@@ -21,10 +21,9 @@ import { Section } from '@/components/ui/Section';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAdminView } from '../../adminKept';
-import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../adminPage';
+import { AdminPage } from '../../AdminPage';
 import { accountMail } from '../../reads/users';
-import { DETAIL_COLUMN, PAGE_STACK, Notice } from '../../console';
+import { DETAIL_COLUMN, Notice } from '../../console';
 import { useAdminRead } from '../../measurements/useAdminRead';
 import { AdminRequired, dateTime, timeTitle } from '../../shared';
 import { stateLabel } from '../options';
@@ -264,19 +263,16 @@ export default function AccountMailPage() {
   const onDenied = useCallback(() => setDenied(true), []);
   if (denied) return <AdminRequired />;
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <PageHeader
-          back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
-          title={t('adminAccounts.tool.mail')}
-          description={t('adminAccounts.mail.description')}
-        />
-        <AdminNavigation current="users" />
-        <div className={`${DETAIL_COLUMN} max-w-4xl`}>
-          <MailComposer onSent={() => setReload((v) => v + 1)} />
-          <MailList reload={reload} onDenied={onDenied} />
-        </div>
-      </section>
-    </div>
+    <AdminPage section="users" translated>
+      <PageHeader
+        back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
+        title={t('adminAccounts.tool.mail')}
+        description={t('adminAccounts.mail.description')}
+      />
+      <div className={`${DETAIL_COLUMN} max-w-4xl`}>
+        <MailComposer onSent={() => setReload((v) => v + 1)} />
+        <MailList reload={reload} onDenied={onDenied} />
+      </div>
+    </AdminPage>
   );
 }

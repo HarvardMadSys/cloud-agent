@@ -10,10 +10,9 @@ import type { ErasureResult } from '@/lib/api/accountAdmin';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useAdminView } from '../adminKept';
-import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { people, type PeoplePage } from '../reads/users';
-import { Notice, PAGE_STACK } from '../console';
+import { Notice } from '../console';
 import { ErasureSummary, SUMMARY } from './AccountActions';
 import { AccountPanel } from './AccountPanel';
 import { AccountTools } from './AccountTools';
@@ -189,80 +188,77 @@ function PeopleView() {
   if (denied) return <AdminRequired />;
   return (
     // The list is drawn on the page, so the page is the surface a card used to be.
-    <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <PageHeader
-          oneLine
-          title={t('adminAccounts.section')}
-          description={t('adminAccounts.description')}
-          actions={<AccountTools />}
-        />
-        <AdminNavigation current="users" />
-        <UsersTabs current="people" />
-        {erasure && (
-          <div role="status" className={SUMMARY}>
-            <p className="font-medium break-all">{erasure.label}</p>
-            <ErasureSummary result={erasure.result} />
-            <button className="ui-button ui-button-ghost mt-2" onClick={() => setErasure(null)}>
-              {t('adminAccounts.dismiss')}
-            </button>
-          </div>
-        )}
-        <Toolbar
-          filters={filters}
-          onChange={setFilters}
-          counts={counts}
-          total={total}
-          loading={reading}
-          onRefresh={() => {
-            setOpenId(null);
-            refresh();
-          }}
-          density={density}
-          onDensity={setDensity}
-        />
-        <div className="flex min-w-0 flex-col gap-3">
-          {filters.team && (
-            <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-              <span className="font-semibold text-foreground">
-                {t('adminAccounts.teamFilter', { team: teamName(accounts, filters.team) })}
-              </span>
-              <button
-                type="button"
-                className="ui-focus-ring rounded text-accent hover:underline"
-                onClick={() => setFilters((current) => ({ ...current, team: '' }))}
-              >
-                {t('adminAccounts.clearTeamFilter')}
-              </button>
-            </p>
-          )}
-          <Outlined
-            name="admin:users"
-            loading={loading}
-            label={t('adminAccounts.loading')}
-            outline={<UserTableOutline rows={expected} density={density} />}
-          >
-            <Rows
-              accounts={accounts}
-              error={error}
-              table={
-                <UserTable
-                  accounts={accounts}
-                  openId={openId}
-                  density={density}
-                  from={filterKey}
-                  onToggle={(account) =>
-                    setOpenId((current) => (current === account.id ? null : account.id))
-                  }
-                  detail={detail}
-                />
-              }
-            />
-          </Outlined>
-          <Pages offset={offset} total={total ?? 0} loading={loading} onMove={setOffset} />
+    <AdminPage section="users" translated>
+      <PageHeader
+        oneLine
+        title={t('adminAccounts.section')}
+        description={t('adminAccounts.description')}
+        actions={<AccountTools />}
+      />
+      <UsersTabs current="people" />
+      {erasure && (
+        <div role="status" className={SUMMARY}>
+          <p className="font-medium break-all">{erasure.label}</p>
+          <ErasureSummary result={erasure.result} />
+          <button className="ui-button ui-button-ghost mt-2" onClick={() => setErasure(null)}>
+            {t('adminAccounts.dismiss')}
+          </button>
         </div>
-      </section>
-    </div>
+      )}
+      <Toolbar
+        filters={filters}
+        onChange={setFilters}
+        counts={counts}
+        total={total}
+        loading={reading}
+        onRefresh={() => {
+          setOpenId(null);
+          refresh();
+        }}
+        density={density}
+        onDensity={setDensity}
+      />
+      <div className="flex min-w-0 flex-col gap-3">
+        {filters.team && (
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span className="font-semibold text-foreground">
+              {t('adminAccounts.teamFilter', { team: teamName(accounts, filters.team) })}
+            </span>
+            <button
+              type="button"
+              className="ui-focus-ring rounded text-accent hover:underline"
+              onClick={() => setFilters((current) => ({ ...current, team: '' }))}
+            >
+              {t('adminAccounts.clearTeamFilter')}
+            </button>
+          </p>
+        )}
+        <Outlined
+          name="admin:users"
+          loading={loading}
+          label={t('adminAccounts.loading')}
+          outline={<UserTableOutline rows={expected} density={density} />}
+        >
+          <Rows
+            accounts={accounts}
+            error={error}
+            table={
+              <UserTable
+                accounts={accounts}
+                openId={openId}
+                density={density}
+                from={filterKey}
+                onToggle={(account) =>
+                  setOpenId((current) => (current === account.id ? null : account.id))
+                }
+                detail={detail}
+              />
+            }
+          />
+        </Outlined>
+        <Pages offset={offset} total={total ?? 0} loading={loading} onMove={setOffset} />
+      </div>
+    </AdminPage>
   );
 }
 

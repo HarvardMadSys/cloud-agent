@@ -15,8 +15,7 @@ import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 
 import { useAdminView } from '../../adminKept';
-import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../adminPage';
+import { AdminPage } from '../../AdminPage';
 import { turn } from '../../reads/activity';
 import { samples } from '../../reads/measurements';
 import { Resources } from '../Resources';
@@ -28,14 +27,7 @@ import { duration, sampleResult } from '../../measurements/present';
 import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
 import { useAdminRead } from '../../measurements/useAdminRead';
 import { AdminRequired, BUTTON, dateTime } from '../../shared';
-import {
-  DETAIL_COLUMN,
-  DETAIL_LINK,
-  Notice,
-  PAGE_STACK,
-  WARNING_TEXT,
-  DetailLines,
-} from '../../console';
+import { DETAIL_COLUMN, DETAIL_LINK, Notice, WARNING_TEXT, DetailLines } from '../../console';
 import { RunStatus } from '../RunStatus';
 import { UsageSnapshot } from '../UsageSnapshot';
 
@@ -164,62 +156,59 @@ function RunDetails({ jobId }: { jobId: string }) {
     : null;
   if (denied) return <AdminRequired />;
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <TurnHead
-          back={
-            <BackLink href={sessionHref ?? '/admin/activity'}>
-              {sessionHref ? 'Back to session' : 'All sessions'}
-            </BackLink>
-          }
-          run={detail?.run}
-          sessionHref={sessionHref}
-          actions={
-            <button
-              className={BUTTON}
-              disabled={loading}
-              type="button"
-              onClick={() => setRevision((value) => value + 1)}
-            >
-              Refresh turn
-            </button>
-          }
-        />
-        <AdminNavigation current="runs" />
-        <ReadFailure error={error} stale={stale} />
-        {loading && !detail && <LoadingLine>Loading turn…</LoadingLine>}
-        {detail && (
-          <div className={DETAIL_COLUMN}>
-            <div className="flex min-w-0 flex-col gap-5">
-              {detail.failure && <TurnFailure failure={detail.failure} />}
-              <TurnFacts
-                detail={detail}
-                latest={latest}
-                first={first}
-                startup={startup ? startupValue(startup) : null}
-                sessionHref={sessionHref}
-              />
-              {restarted && (
-                <p className={WARNING_TEXT} title={RESTART_SCOPE}>
-                  {restarted}
-                </p>
-              )}
-            </div>
-            {latest && (
-              <Resources
-                key={latest.attempt_id}
-                jobId={jobId}
-                attemptId={latest.attempt_id}
-                refreshKey={revision}
-                onAccessDenied={onAccessDenied}
-              />
+    <AdminPage section="runs">
+      <TurnHead
+        back={
+          <BackLink href={sessionHref ?? '/admin/activity'}>
+            {sessionHref ? 'Back to session' : 'All sessions'}
+          </BackLink>
+        }
+        run={detail?.run}
+        sessionHref={sessionHref}
+        actions={
+          <button
+            className={BUTTON}
+            disabled={loading}
+            type="button"
+            onClick={() => setRevision((value) => value + 1)}
+          >
+            Refresh turn
+          </button>
+        }
+      />
+      <ReadFailure error={error} stale={stale} />
+      {loading && !detail && <LoadingLine>Loading turn…</LoadingLine>}
+      {detail && (
+        <div className={DETAIL_COLUMN}>
+          <div className="flex min-w-0 flex-col gap-5">
+            {detail.failure && <TurnFailure failure={detail.failure} />}
+            <TurnFacts
+              detail={detail}
+              latest={latest}
+              first={first}
+              startup={startup ? startupValue(startup) : null}
+              sessionHref={sessionHref}
+            />
+            {restarted && (
+              <p className={WARNING_TEXT} title={RESTART_SCOPE}>
+                {restarted}
+              </p>
             )}
-            <SessionStatistics statistics={detail.session_statistics} />
-            <UsageSnapshot usage={detail.usage} />
           </div>
-        )}
-      </section>
-    </div>
+          {latest && (
+            <Resources
+              key={latest.attempt_id}
+              jobId={jobId}
+              attemptId={latest.attempt_id}
+              refreshKey={revision}
+              onAccessDenied={onAccessDenied}
+            />
+          )}
+          <SessionStatistics statistics={detail.session_statistics} />
+          <UsageSnapshot usage={detail.usage} />
+        </div>
+      )}
+    </AdminPage>
   );
 }
 

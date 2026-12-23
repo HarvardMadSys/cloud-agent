@@ -13,7 +13,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import { useSkeleton } from '@/lib/useSkeleton';
 import { Bone } from '@/components/ui/Bone';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { ADMIN_PAGE } from './admin/adminPage';
+import { ADMIN_COLUMN } from './admin/adminColumn';
 
 /** What a settings page's header says, and the action beside it where it has one. */
 interface SettingsHead {
@@ -131,7 +131,7 @@ function AdminOutline({ path }: { path: string }) {
       className="admin-canvas flex min-h-full min-w-0 flex-col"
     >
       <div className="min-w-0 flex-1">
-        <section className={ADMIN_PAGE}>
+        <section className={ADMIN_COLUMN}>
           <PageHeader
             oneLine
             title={translated ? t('adminAccounts.section') : (section?.label ?? '')}
