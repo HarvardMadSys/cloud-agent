@@ -60,9 +60,10 @@ COPY --from=host-release /compute-host-release/ /app/compute-host-release/
 
 # /app stays root's: the service writes nothing there, and a recursive chown would
 # copy the whole virtualenv into this layer, which every commit rebuilds. The
-# chmod is for a checkout made under a restrictive umask.
+# chmod is for a checkout made under a restrictive umask; Alembic reads
+# pyproject.toml.
 RUN uv sync --frozen --no-dev --no-editable \
-    && chmod -R a+rX apps compute-host-release \
+    && chmod -R a+rX apps compute-host-release pyproject.toml \
     && useradd --create-home --uid 10001 cloudagent \
     && install -d -m 0750 -o cloudagent -g cloudagent /var/lib/cloud-agent/pgadmin-bootstrap
 
