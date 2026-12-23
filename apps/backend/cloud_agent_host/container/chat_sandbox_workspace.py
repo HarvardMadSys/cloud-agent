@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
+import posixpath
 import re
 import selectors
+import shlex
 import subprocess
 import tempfile
 import time
@@ -25,7 +28,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
 from cloud_agent_host.container.sandbox import SandboxError
 
 if TYPE_CHECKING:
-    from typing import IO, BinaryIO
+    from typing import IO, Any, BinaryIO
 
     from _typeshed import SupportsWrite
 
@@ -39,23 +42,134 @@ ARCHIVE_TIMEOUT_PER_GIB_S = 120.0
 PRIVATE_MEMBER_HOME_COLLECTIONS = tuple(
     f"{CHAT_STATE_DIR}/{runtime}-homes" for runtime in ("codex", "opencode", "kilo")
 )
-#: A directory of another UID's that this user cannot search is skipped: an installation snapshot
+#: Opens trees to the group: rwx and setgid on a directory, rw on a file, of what this user owns.
+#:
+#: Members share these trees, so a sibling can replace any entry with a symlink at any moment, and a
+#: ``chmod`` by path would follow it, out to the member's own private directories. So every
+#: directory is reached from its parent's descriptor, and an entry is pinned with
+#: ``O_PATH | O_NOFOLLOW``, checked on that descriptor and changed through it. ``fchmod`` refuses
+#: such a descriptor, hence ``/proc/self/fd``.
+#:
+#: ``argv``: the member's UID, and a JSON list of walks. Each has a ``root``; ``skip``, the names
+#: directly under it to leave alone; and ``history``, for Claude's shared ``projects/``. A
+#: directory of another UID's that this user cannot search is skipped: an installation snapshot
 #: holds the installer's files, and ``mkdir -m 700`` in one member's turn must not fail every other
-#: member's. Not in Claude's shared ``projects/``, whose directories are history a later resume
-#: reads.
-_NOT_OURS_AND_UNSEARCHABLE = '\\( -type d ! -uid "$me" ! \\( -readable -executable \\) -prune \\)'
-#: Opens a directory (rwx and setgid) or a file (rw) to the group in one walk. An entry that already
-#: has its bits is left alone: no chmod, and no new ctime for Git's index to re-check. One group,
-#: because ``find`` binds an implicit AND tighter than ``-o`` and a ``-uid`` before it must apply to
-#: both branches.
-_OPEN_TO_GROUP = (
-    "\\( \\( -type d ! -perm -2070 -exec chmod g+rwx,g+s -- {} + \\) "
-    "-o \\( -type f ! -perm -0060 -exec chmod g+rw -- {} + \\) \\)"
-)
+#: member's. Not in ``history``, whose directories a later resume reads and would miss without a
+#: word. That root alone may be absent.
+#:
+#: An entry that already has its bits is left alone: no chmod, and no new ctime for Git's index to
+#: re-check. A mount is not entered. Any other failure is reported once the walk ends, by the root's
+#: name only, since a hostile tree could make it print without bound.
+_OPEN_TO_GROUP_PROGRAM = r"""
+import json, os, resource, stat, sys
+
+me = int(sys.argv[1])
+PINNED = os.O_PATH | os.O_NOFOLLOW
+LISTED = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+def missing_bits(info):
+    if info.st_uid != me:
+        return 0
+    if stat.S_ISDIR(info.st_mode):
+        return 0o2070 & ~info.st_mode
+    return 0o060 & ~info.st_mode if stat.S_ISREG(info.st_mode) else 0
+
+def open_to_group(name, parent):
+    pinned = os.open(name, PINNED, dir_fd=parent)
+    try:
+        info = os.fstat(pinned)
+        missing = missing_bits(info)
+        if missing:
+            os.chmod('/proc/self/fd/%d' % pinned, stat.S_IMODE(info.st_mode) | missing)
+    finally:
+        os.close(pinned)
+
+def enter(name, parent, history):
+    # The directory's descriptor, or None for one a sibling keeps to itself.
+    try:
+        directory = os.open(name, LISTED, dir_fd=parent)
+    except PermissionError:
+        owner = os.stat(name, dir_fd=parent, follow_symlinks=False).st_uid
+        if history or owner == me:
+            raise
+        return None
+    if (
+        history
+        or os.fstat(directory).st_uid == me
+        or os.access('.', os.X_OK, dir_fd=directory)
+    ):
+        return directory
+    os.close(directory)
+    return None
+
+def open_entries(directory, device, skip):
+    # The subdirectories to enter next, and whether every entry was dealt with.
+    below, complete = [], True
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if entry.name in skip:
+                continue
+            try:
+                info = entry.stat(follow_symlinks=False)
+                if stat.S_ISDIR(info.st_mode) and info.st_dev == device:
+                    below.append(entry.name)
+                if missing_bits(info):
+                    open_to_group(entry.name, directory)
+            except OSError:
+                complete = False
+    return below, complete
+
+def walk(root, skip, history):
+    above, name = os.path.split(root)
+    try:
+        parent = os.open(above, PINNED | os.O_DIRECTORY)
+        info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except OSError:
+        return history
+    if not stat.S_ISDIR(info.st_mode):
+        return True
+    complete = True
+    try:
+        open_to_group(name, parent)
+    except OSError:
+        complete = False
+    levels = [(parent, [name])]
+    while levels:
+        parent, names = levels[-1]
+        if not names:
+            os.close(parent)
+            levels.pop()
+            continue
+        try:
+            directory = enter(names.pop(), parent, history)
+            if directory is None:
+                continue
+            levels.append((directory, []))
+            skipped = skip if len(levels) == 2 else ()
+            below, dealt_with = open_entries(directory, info.st_dev, skipped)
+            levels[-1][1].extend(below)
+            complete = complete and dealt_with
+        except OSError:
+            complete = False
+    return complete
+
+# One descriptor stays open per level of the tree.
+hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
+for tree in json.loads(sys.argv[2]):
+    if not walk(tree['root'], tree['skip'], tree['history']):
+        sys.exit('files under %s could not be opened to the group' % tree['root'])
+"""
+
+
+def _group_walk(root: str, *, skip: tuple[str, ...] = (), history: bool = False) -> dict[str, Any]:
+    """One walk of :data:`_OPEN_TO_GROUP_PROGRAM`."""
+    return {"root": root, "skip": skip, "history": history}
+
+
 SHARED_WORKSPACE_PERMISSIONS_SCRIPT = (
-    "set -eu; me=$(id -u); "
-    f"find {CHAT_WORKDIR} {CHAT_STATE_DIR} -xdev {_NOT_OURS_AND_UNSEARCHABLE} "
-    f'-o -uid "$me" {_OPEN_TO_GROUP}; '
+    f'set -eu; python3 -I -c {shlex.quote(_OPEN_TO_GROUP_PROGRAM)} "$(id -u)" '
+    f"{shlex.quote(json.dumps([_group_walk(CHAT_WORKDIR), _group_walk(CHAT_STATE_DIR)]))}; "
     f"git -C {CHAT_WORKDIR} config core.sharedRepository group"
 )
 _FULL_OBJECT_ID = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
@@ -158,29 +272,16 @@ class WorkspaceFilesMixin(MemberExecMixin):
         self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
         # Private homes are never widened, not even by their owner: their config and plugins run
         # with that member's credentials at every process start. Of /agent-state/claude only
-        # projects/ is shared, so only it is opened, and without the prune for unsearchable
-        # directories: one there is history that the next member's resume would miss without a word,
-        # so the pass fails instead. What find and chmod print is thrown away, since a hostile tree
-        # makes them print without bound; a failed walk is named by the script itself.
-        trusted_prunes = "".join(f"-o -path {path} " for path in PRIVATE_MEMBER_HOME_COLLECTIONS)
-        script = (
-            "set -eu; me=$1; "
-            'failed() { echo "files under $1 could not be opened to the group" >&2; exit 1; }; '
-            f'normalize() {{ find "$1" -xdev -uid "$me" {_OPEN_TO_GROUP} 2>/dev/null '
-            '|| failed "$1"; }; '
-            f"find {CHAT_WORKDIR} -xdev {_NOT_OURS_AND_UNSEARCHABLE} "
-            f'-o -uid "$me" {_OPEN_TO_GROUP} 2>/dev/null || failed {CHAT_WORKDIR}; '
-            f"find {CHAT_STATE_DIR} -xdev "
-            f"\\( -path {CHAT_STATE_DIR}/.platform "
-            f"-o -path {CHAT_STATE_DIR}/claude "
-            f"{trusted_prunes}\\) -prune -o {_NOT_OURS_AND_UNSEARCHABLE} "
-            f'-o -uid "$me" {_OPEN_TO_GROUP} 2>/dev/null || failed {CHAT_STATE_DIR}; '
-            f"if test -d {CLAUDE_SHARED_PROJECTS_DIR}; then "
-            f"normalize {CLAUDE_SHARED_PROJECTS_DIR}; fi"
-        )
+        # projects/ is shared, so only it is opened.
+        private = tuple(posixpath.basename(path) for path in PRIVATE_MEMBER_HOME_COLLECTIONS)
+        walks = [
+            _group_walk(CHAT_WORKDIR),
+            _group_walk(CHAT_STATE_DIR, skip=(".platform", "claude", *private)),
+            _group_walk(CLAUDE_SHARED_PROJECTS_DIR, history=True),
+        ]
         result = self.exec_capture(
             spec,
-            ["/bin/sh", "-c", script, "sh", str(user_uid)],
+            ["python3", "-I", "-c", _OPEN_TO_GROUP_PROGRAM, str(user_uid), json.dumps(walks)],
             workdir="/",
             timeout_s=120,
             user_uid=user_uid,

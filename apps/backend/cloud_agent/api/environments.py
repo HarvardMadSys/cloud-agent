@@ -803,6 +803,7 @@ async def _action_context(
     *,
     require_ready: bool = True,
     recheck_entitlement: bool = True,
+    recheck_team_access: bool = True,
 ) -> tuple[JobRow, Any, Any]:
     from cloud_agent.api.workspace import _terminal_owner_workspace
 
@@ -816,6 +817,7 @@ async def _action_context(
         app_credentials=credentials,
         require_ready=require_ready,
         recheck_entitlement=recheck_entitlement,
+        recheck_team_access=recheck_team_access,
     )
     bound = None
     if require_ready:
@@ -944,8 +946,15 @@ async def stop_action(
     run = await store.environments.get_environment_action_run(user["user_id"], run_id)
     if run["state"] in {"succeeded", "failed", "closed", "cancelled", "stopped", "unknown"}:
         return run
+    # As closing a terminal is, stopping is still allowed once the member has left the team.
     job, broker, _ = await _action_context(
-        user, store, run, credentials, require_ready=False, recheck_entitlement=False
+        user,
+        store,
+        run,
+        credentials,
+        require_ready=False,
+        recheck_entitlement=False,
+        recheck_team_access=False,
     )
     update: dict[str, Any] = {"state": "stopped"}
     terminal_id = run["terminal_id"] or "term_" + run["id"]

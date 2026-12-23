@@ -2,8 +2,9 @@
 
 A forgotten sign-in leaves its row as the owner's tombstone: the copy goes,
 and its SHA-256 joins the ones the row remembers, so a chat that still holds
-the file and gives it again changes nothing. **Forget**, turning an agent's
-keeping off and the reclaim of an account all forget this way.
+the file and gives it again changes nothing. The owner's **Forget** and the
+reclaim of an account forget this way. Turning an agent's keeping off forgets
+nothing: the copies stay stored.
 """
 
 from __future__ import annotations

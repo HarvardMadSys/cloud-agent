@@ -42,6 +42,7 @@ from cloud_agent.storage._sql.local_accounts import (
     BUMP_VERSION_SQL,
     REVOKE_SESSIONS_SQL,
     TERMINATION_OPEN_SQL,
+    count_hit,
     locked_account,
     read_account,
     record,
@@ -52,6 +53,7 @@ from cloud_agent.storage._sql.local_erasure import (
     erase_owner_rows,
     require_hosts_clean,
     retained_archives,
+    retained_snapshots,
     settle_teams,
 )
 from cloud_agent.storage.repositories.account_broadcasts import BroadcastsMixin
@@ -68,8 +70,9 @@ if TYPE_CHECKING:
     from cloud_agent.ports.accounts import IdentifierKind, ImportedIdentity
 
 #: Termination passes one process runs at once. Each holds one connection for
-#: its lock and borrows one more at a time, so two leave most of the pool free.
-TERMINATION_CONCURRENCY = 2
+#: its lock and borrows others only briefly, so three leave most of the pool free.
+#: The enforcement pass takes at most two, so a fresh revocation finds one.
+TERMINATION_CONCURRENCY = 3
 
 
 def _same_name(column: str) -> str:
@@ -565,11 +568,13 @@ class PostgresLocalAccountRepository(
         return found
 
     @override
-    async def submit_application(self, *, account_id: str, purpose: str) -> AccountRecord:
+    async def submit_application(
+        self, *, account_id: str, purpose: str
+    ) -> tuple[AccountRecord, bool]:
         async with self._pool.acquire() as conn, conn.transaction():
             current = await locked_account(conn, account_id)
             if not plan_waitlist_submission(current):
-                return current
+                return current, False
             await conn.execute(
                 """
                 UPDATE agent_local_admissions
@@ -581,7 +586,7 @@ class PostgresLocalAccountRepository(
                 purpose,
             )
             await conn.execute(BUMP_VERSION_SQL, account_id)
-            return await read_account(conn, account_id)
+            return await read_account(conn, account_id), True
 
     @override
     async def apply_admin_action(
@@ -774,6 +779,7 @@ class PostgresLocalAccountRepository(
                 await require_hosts_clean(conn, account_id)
                 teams = await settle_teams(conn, account_id)
                 retained = await retained_archives(conn, account_id)
+                snapshots = await retained_snapshots(conn, account_id)
                 deleted = await erase_owner_rows(conn, account_id)
                 await self._erase_identity(conn, account_id)
                 await write_audit(
@@ -786,6 +792,7 @@ class PostgresLocalAccountRepository(
                         "version": current.version + 1,
                         "rows": deleted,
                         "retained_archives": retained,
+                        "retained_snapshots": snapshots,
                         **teams,
                     },
                 )
@@ -793,6 +800,7 @@ class PostgresLocalAccountRepository(
                     account=await read_account(conn, account_id),
                     deleted=deleted,
                     retained_archives=retained,
+                    retained_snapshots=snapshots,
                     deleted_teams=teams["deleted_teams"],
                     handed_environments=teams["handed_environments"],
                 )
@@ -959,31 +967,16 @@ class PostgresLocalAccountRepository(
         self, *, bucket: str, key_hash: bytes, window_s: int, limit: int
     ) -> float:
         async with self._pool.acquire() as conn:
-            row = await conn.fetchrow(
-                """
-                WITH w AS (
-                    SELECT to_timestamp(floor(extract(epoch FROM NOW()) / $3) * $3) AS start
-                )
-                INSERT INTO agent_local_auth_rate_limits
-                    (bucket, key_hash, window_start, window_end, hits)
-                SELECT $1, $2, w.start, w.start + make_interval(secs => $3), 1 FROM w
-                ON CONFLICT (bucket, key_hash, window_start)
-                DO UPDATE SET hits = agent_local_auth_rate_limits.hits + 1
-                RETURNING hits, extract(epoch FROM window_end - NOW()) AS remaining
-                """,
-                bucket,
-                key_hash,
-                int(window_s),
+            hits, remaining = await count_hit(
+                conn, bucket=bucket, key_hash=key_hash, window_s=window_s
             )
-            if int(row["hits"]) == 1:
+            if hits == 1:
                 await conn.execute(
                     "DELETE FROM agent_local_auth_rate_limits WHERE ctid IN ("
                     "SELECT ctid FROM agent_local_auth_rate_limits "
                     "WHERE window_end < NOW() LIMIT 200)"
                 )
-        if int(row["hits"]) <= limit:
-            return 0.0
-        return max(1.0, float(row["remaining"]))
+        return 0.0 if hits <= limit else remaining
 
     @override
     @contextlib.asynccontextmanager
@@ -1030,17 +1023,19 @@ class PostgresLocalAccountRepository(
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT account_id, generation FROM agent_local_access_terminations "
-                "WHERE completed_at IS NULL ORDER BY created_at, account_id LIMIT $1",
+                "WHERE completed_at IS NULL "
+                "ORDER BY last_attempt_at NULLS FIRST, created_at, account_id LIMIT $1",
                 limit,
             )
         return [(row["account_id"], int(row["generation"])) for row in rows]
 
     @override
-    async def termination_revision(self, *, account_id: str, generation: int) -> int | None:
+    async def begin_termination_attempt(self, *, account_id: str, generation: int) -> int | None:
         async with self._pool.acquire() as conn:
             revision = await conn.fetchval(
-                "SELECT revision FROM agent_local_access_terminations "
-                "WHERE account_id = $1 AND generation = $2",
+                "UPDATE agent_local_access_terminations "
+                "SET attempts = attempts + 1, last_attempt_at = NOW() "
+                "WHERE account_id = $1 AND generation = $2 RETURNING revision",
                 account_id,
                 generation,
             )
@@ -1054,8 +1049,7 @@ class PostgresLocalAccountRepository(
             closed = await conn.fetchval(
                 """
                 UPDATE agent_local_access_terminations
-                SET attempts = attempts + 1, last_attempt_at = NOW(),
-                    last_outcome = CASE WHEN $4 AND revision <> $5 THEN 'reopened' ELSE $3 END,
+                SET last_outcome = CASE WHEN $4 AND revision <> $5 THEN 'reopened' ELSE $3 END,
                     completed_at = CASE WHEN $4 AND revision = $5 THEN NOW() ELSE NULL END
                 WHERE account_id = $1 AND generation = $2 AND completed_at IS NULL
                 RETURNING completed_at IS NOT NULL

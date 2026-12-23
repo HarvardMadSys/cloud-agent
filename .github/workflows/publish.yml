@@ -679,7 +679,6 @@ jobs:
 
   # --- publish ---
   # Only when every cell succeeded and CI passed: `needs` skips it otherwise.
-  # machine half updated.
   publish:
     name: Publish the release
     needs: [commit, acceptance, ci]

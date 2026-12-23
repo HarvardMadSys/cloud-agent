@@ -1,12 +1,13 @@
 'use client';
 
 import { createContext, Fragment, memo, useContext, useMemo, useRef, type ReactNode } from 'react';
-import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from 'react-markdown';
+import { defaultUrlTransform, type Components, type Options } from 'react-markdown';
 
 import { useT } from '@/components/providers/LocaleProvider';
 import { highlightFence, TOKEN_CLASS } from '@/lib/codeHighlight';
 import { workspaceLinkPath } from '@/lib/workspaceLink';
 
+import { BoundedMarkdown, MarkdownBoundary } from './BoundedMarkdown';
 import {
   blockPlugins,
   outlineMarkdown,
@@ -211,9 +212,11 @@ function MarkdownSectionView({
   workspaceLinks: boolean;
 }) {
   return (
-    <ReactMarkdown {...markdownOptions(workspaceLinks)} remarkPlugins={blockPlugins(block)}>
-      {block.source}
-    </ReactMarkdown>
+    <BoundedMarkdown
+      {...markdownOptions(workspaceLinks)}
+      remarkPlugins={blockPlugins(block)}
+      text={block.source}
+    />
   );
 }
 
@@ -223,14 +226,13 @@ const MarkdownSection = memo(
     previous.block.source === next.block.source && previous.workspaceLinks === next.workspaceLinks,
 );
 
-export function Markdown({
-  text,
-  shown = text.length,
-}: {
+interface MarkdownProps {
   text: string;
   /** How many of its characters are drawn so far, for an answer still being written. */
   shown?: number;
-}) {
+}
+
+function MarkdownBlocks({ text, shown = text.length }: MarkdownProps) {
   const workspaceLinks = useContext(WorkspaceLinkContext) !== null;
   // A streaming answer parses only the blocks it is still writing. The outline is reused only when
   // the text extends it, so a discarded render leaves nothing wrong in the ref.
@@ -241,10 +243,7 @@ export function Markdown({
   }, [shown, text]);
   const blocks = revealedBlocks(parsed, shown);
   return (
-    <div
-      data-markdown=""
-      className="break-words text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
-    >
+    <>
       {blocks.map((block, index) => (
         // The line break react-markdown puts between top-level elements.
         <Fragment key={block.key}>
@@ -252,6 +251,20 @@ export function Markdown({
           <MarkdownSection block={block} workspaceLinks={workspaceLinks} />
         </Fragment>
       ))}
+    </>
+  );
+}
+
+export function Markdown(props: MarkdownProps) {
+  return (
+    <div
+      data-markdown=""
+      className="break-words text-sm leading-relaxed [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+    >
+      {/* A growing text is parsed here, before its blocks. */}
+      <MarkdownBoundary text={props.text}>
+        <MarkdownBlocks {...props} />
+      </MarkdownBoundary>
     </div>
   );
 }

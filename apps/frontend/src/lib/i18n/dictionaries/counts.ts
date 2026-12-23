@@ -56,6 +56,8 @@ export const countsEn = {
   'adminAccounts.sameNameOne': 'Another account already has the name “{name}”:',
   'adminAccounts.erase.archivesOne':
     '1 sandbox archive remains in object storage under its retention policy.',
+  'adminAccounts.erase.snapshotsOne':
+    '1 environment snapshot remains in object storage under its retention policy.',
   'adminAccounts.erase.teamsOne': '1 team it owned alone was deleted.',
   'adminAccounts.erase.environmentsOne': '1 team environment it made stays with its team.',
   'goal.roundsRunOne': '1 round run',

@@ -2,7 +2,7 @@
 # this repository actually needs.
 #
 # Division of labour: gitleaks runs its default rules over the tree AND the
-# history (secret-scan.yml). Its allowlist entries below are exact fake values
+# history (the `gitleaks` job in ci.yml). Its allowlist entries below are exact fake values
 # in tests — never a path. That precision matters for the history scan: a path
 # exemption would also hide a real credential committed to a test and removed
 # in a later commit.

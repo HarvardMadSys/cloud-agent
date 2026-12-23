@@ -47,6 +47,7 @@ const NO_IMPACT: admin.AccountImpact = {
   sandboxes: 0,
   unsettled_environment_runs: 0,
   retained_archives: 0,
+  retained_snapshots: 0,
   team_environments: 0,
   termination_open: false,
 };
@@ -85,6 +86,7 @@ describe('erasing from the accounts page', () => {
       account: { ...deleted, erased_at: 'now' },
       deleted: { agent_jobs: 3 },
       retained_archives: ['sandbox-archives/x/archive.tar.zst'],
+      retained_snapshots: ['sandbox/env/y.tar', 'sandbox/env/z.tar'],
       deleted_teams: [],
       handed_environments: [],
     });
@@ -101,6 +103,9 @@ describe('erasing from the accounts page', () => {
     expect(result).toHaveTextContent('1 sandbox archive remains');
     const archives = screen.getByRole('list', { name: 'Retained archives' });
     expect(within(archives).getByText('sandbox-archives/x/archive.tar.zst')).toBeInTheDocument();
+    expect(result).toHaveTextContent('2 environment snapshots remain');
+    const snapshots = screen.getByRole('list', { name: 'Retained environment snapshots' });
+    expect(within(snapshots).getByText('sandbox/env/z.tar')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
     expect(screen.queryByText(/Erased 3 rows/)).toBeNull();
   });

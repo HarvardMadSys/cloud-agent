@@ -33,6 +33,7 @@ _NOTHING = {
     "sandboxes": 0,
     "unsettled_environment_runs": 0,
     "retained_archives": 0,
+    "retained_snapshots": 0,
     "team_environments": 0,
     "termination_open": False,
 }

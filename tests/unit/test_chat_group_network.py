@@ -30,6 +30,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from tests.support.network_guard import relay_endpoints, ssh_target_endpoints
 
 from cloud_agent_host.container.chat_sandbox import (
     CHAT_BOOTSTRAP_NETWORK,
@@ -1343,14 +1344,14 @@ def test_a_flushed_table_gives_each_running_group_its_exceptions_back(monkeypatc
         _running_on_its_bridge(manager, docker, spec)
     )
     manager.network.sync_ssh_targets(spec, {("93.184.216.34", 22)})
-    relays = guard.relay_endpoints(bridge)
+    relays = relay_endpoints(guard, bridge)
     assert len(relays) == 1
 
     nft.tables.clear()  # `flush ruleset`, from a firewall reload
     manager.network.verify_host_rules([spec])
 
-    assert guard.relay_endpoints(bridge) == relays
-    assert guard.ssh_target_endpoints(bridge) == {("93.184.216.34", 22)}
+    assert relay_endpoints(guard, bridge) == relays
+    assert ssh_target_endpoints(guard, bridge) == {("93.184.216.34", 22)}
 
 
 def test_a_relay_exception_lost_on_its_own_comes_back(monkeypatch):
@@ -1361,7 +1362,7 @@ def test_a_relay_exception_lost_on_its_own_comes_back(monkeypatch):
         _running_on_its_bridge(manager, docker, spec)
     )
     manager.network.sync_ssh_targets(spec, {("93.184.216.34", 22)})
-    relays = guard.relay_endpoints(bridge)
+    relays = relay_endpoints(guard, bridge)
     assert len(relays) == 1
     address, _port = max(relays)
     for table in nft.tables.values():
@@ -1369,11 +1370,11 @@ def test_a_relay_exception_lost_on_its_own_comes_back(monkeypatch):
             table["sets"]["relays"] = [
                 element for element in table["sets"]["relays"] if element["concat"][1] != address
             ]
-    assert guard.relay_endpoints(bridge) == set()
+    assert relay_endpoints(guard, bridge) == set()
 
     manager.network.verify_host_rules([spec])
 
-    assert guard.relay_endpoints(bridge) == relays
+    assert relay_endpoints(guard, bridge) == relays
 
 
 def test_a_running_group_whose_exceptions_are_held_costs_the_check_no_docker_call(monkeypatch):
@@ -1410,8 +1411,8 @@ def test_ssh_exceptions_never_come_back_on_a_successor_bridge(monkeypatch):
     nft.tables.clear()
     manager.network.verify_host_rules([spec])
 
-    assert len(guard.relay_endpoints(bridge)) == 1, "relays come from Docker, so they come back"
-    assert guard.ssh_target_endpoints(bridge) == set()
+    assert len(relay_endpoints(guard, bridge)) == 1, "relays come from Docker, so they come back"
+    assert ssh_target_endpoints(guard, bridge) == set()
 
 
 def test_a_group_whose_exceptions_cannot_be_restored_does_not_fail_the_check(monkeypatch, caplog):
@@ -1427,7 +1428,7 @@ def test_a_group_whose_exceptions_cannot_be_restored_does_not_fail_the_check(mon
     with caplog.at_level(logging.WARNING):
         manager.network.verify_host_rules([spec])
 
-    assert guard.relay_endpoints(bridge) == set()
+    assert relay_endpoints(guard, bridge) == set()
     assert "chat_group_exceptions_not_restored" in caplog.text
 
 
@@ -1443,8 +1444,8 @@ def test_a_group_no_longer_on_its_bridge_gets_nothing_back(monkeypatch):
     nft.tables.clear()
     manager.network.verify_host_rules([spec])
 
-    assert guard.relay_endpoints(bridge) == set()
-    assert guard.ssh_target_endpoints(bridge) == set()
+    assert relay_endpoints(guard, bridge) == set()
+    assert ssh_target_endpoints(guard, bridge) == set()
 
 
 # ── releasing and pruning ─────────────────────────────────────────────

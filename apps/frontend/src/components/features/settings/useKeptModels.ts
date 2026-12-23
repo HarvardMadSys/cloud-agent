@@ -2,12 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { listKeptModels, type KeptModelOffer } from '@/lib/api/modelConnections';
-import {
-  keepModelAnswer,
-  lastModelAnswer,
-  modelConnectionChanges,
-  onModelConnectionsChanged,
-} from './lastModelAnswers';
+import { onModelConnectionsChanged } from '../agents/composer/modelConnectionEvents';
+import { keepModelAnswer, lastModelAnswer, modelConnectionChanges } from './lastModelAnswers';
 
 const NONE: KeptModelOffer[] = [];
 

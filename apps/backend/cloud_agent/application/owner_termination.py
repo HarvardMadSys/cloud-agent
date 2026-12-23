@@ -13,6 +13,7 @@ started under a newer approval. See ``docs/developer/local-accounts.md``.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.application.residency import close_released_residencies
@@ -26,6 +27,9 @@ logger = get_logger(__name__)
 
 ENFORCEMENT_INTERVAL_S = 30.0
 ENFORCEMENT_BATCH = 50
+#: How long one attempt waits for a host to clean up one sandbox group; the next retries it.
+HOST_TIMEOUT_S = 10.0
+GROUP_CLEANUP_CONCURRENCY = 16
 
 
 async def _end_group_terminals(storage: Storage, group: dict[str, Any], token: str) -> bool:
@@ -40,15 +44,16 @@ async def _end_group_terminals(storage: Storage, group: dict[str, Any], token: s
         return True
     workspace = str(group["workspace_id"])
     try:
-        await manager.suspend_terminals(workspace, job_id=token)
-        listing = await manager.list_terminals(workspace)
-        for terminal in listing.get("terminals") or []:
-            try:
-                await manager.delete_terminal(workspace, str(terminal["id"]))
-            except SandboxManagerError as exc:
-                if exc.status_code != 404:
-                    raise
-        await manager.resume_terminals(workspace, job_id=token)
+        async with asyncio.timeout(HOST_TIMEOUT_S):
+            await manager.suspend_terminals(workspace, job_id=token)
+            listing = await manager.list_terminals(workspace)
+            for terminal in listing.get("terminals") or []:
+                try:
+                    await manager.delete_terminal(workspace, str(terminal["id"]))
+                except SandboxManagerError as exc:
+                    if exc.status_code != 404:
+                        raise
+            await manager.resume_terminals(workspace, job_id=token)
     except SandboxManagerError as exc:
         # No such workspace any more: its processes went with it.
         return exc.status_code == 404
@@ -63,6 +68,20 @@ async def _end_group_terminals(storage: Storage, group: dict[str, Any], token: s
         )
         return False
     return True
+
+
+async def _end_terminals(storage: Storage, groups: list[dict[str, Any]], token: str) -> bool:
+    """End every group's terminals, a bounded few at a time; whether all acknowledged it."""
+    cleaning = asyncio.Semaphore(GROUP_CLEANUP_CONCURRENCY)
+
+    async def end_one(group: dict[str, Any]) -> bool:
+        async with cleaning:
+            return await _end_group_terminals(storage, group, token)
+
+    # A task group, so no cleanup outlives the attempt and its termination lock.
+    async with asyncio.TaskGroup() as tasks:
+        ended = [tasks.create_task(end_one(group)) for group in groups]
+    return all(task.result() for task in ended)
 
 
 async def terminate_owner_access(
@@ -81,7 +100,7 @@ async def terminate_owner_access(
             return False
         observed = None
         if generation is not None:
-            observed = await storage.local_accounts.termination_revision(
+            observed = await storage.local_accounts.begin_termination_attempt(
                 account_id=user_id, generation=generation
             )
         record = (generation, observed)
@@ -98,9 +117,7 @@ async def _stop_work(storage: Storage, user_id: str, record: tuple[int | None, i
     result = await storage.owner_work.end_owner_work(user_id)
     await close_released_residencies(storage.host_pool, result.get("released_residencies") or [])
     token = f"account-access:{user_id}:{generation or 0}"
-    groups_done = True
-    for group in result.get("groups") or []:
-        groups_done = await _end_group_terminals(storage, group, token) and groups_done
+    groups_done = await _end_terminals(storage, result.get("groups") or [], token)
     running = int(result.get("running") or 0)
     complete = groups_done and running == 0
     outcome = "complete" if complete else ("turns_stopping" if groups_done else "terminals_pending")
@@ -131,7 +148,7 @@ async def _record(
     complete: bool,
     outcome: str,
 ) -> bool:
-    """Count the attempt; whether the record is now closed."""
+    """Record how the attempt ended; whether the record is now closed."""
     generation, revision = record
     if generation is None or revision is None:
         return False
@@ -144,19 +161,8 @@ async def _record(
     )
 
 
-async def enforce_ended_access(storage: Storage) -> int:
-    """One pass: retry every open termination, then sweep residual work; how many accounts."""
-    targets: list[tuple[str, int | None]] = list(
-        await storage.local_accounts.open_terminations(limit=ENFORCEMENT_BATCH)
-    )
-    recorded = {user_id for user_id, _generation in targets}
-    targets.extend(
-        (user_id, None)
-        for user_id in await storage.local_accounts.accounts_with_ended_access(
-            limit=ENFORCEMENT_BATCH
-        )
-        if user_id not in recorded
-    )
+async def _terminate_each(storage: Storage, targets: list[tuple[str, int | None]]) -> int:
+    """Terminate the accounts in turn; how many were handled without an error."""
     handled = 0
     for user_id, generation in targets:
         try:
@@ -170,3 +176,25 @@ async def enforce_ended_access(storage: Storage) -> int:
             continue
         handled += 1
     return handled
+
+
+async def enforce_ended_access(storage: Storage) -> int:
+    """One pass: retry open terminations and sweep residual work; how many accounts.
+
+    The two run side by side, so records that take the whole pass never keep it
+    from the residual work.
+    """
+    records: list[tuple[str, int | None]] = list(
+        await storage.local_accounts.open_terminations(limit=ENFORCEMENT_BATCH)
+    )
+    recorded = {user_id for user_id, _generation in records}
+    residual: list[tuple[str, int | None]] = [
+        (user_id, None)
+        for user_id in await storage.local_accounts.accounts_with_ended_access(
+            limit=ENFORCEMENT_BATCH
+        )
+        if user_id not in recorded
+    ]
+    return sum(
+        await asyncio.gather(_terminate_each(storage, records), _terminate_each(storage, residual))
+    )
