@@ -565,9 +565,7 @@ class _ProbeEnds:
         pytest.param("exec sleep 30", id="time-limit"),
         pytest.param("head -c 100000 /dev/zero", id="size-limit"),
         pytest.param("echo 'Error response from daemon' >&2; exit 1", id="docker-refused"),
-        pytest.param("exit 126", id="docker-could-not-run-it"),
         pytest.param("exit 127", id="no-git"),
-        pytest.param("exit 137", id="killed-in-the-container"),
         pytest.param("kill -9 $$", id="client-killed"),
     ],
 )

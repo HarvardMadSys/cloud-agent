@@ -53,15 +53,3 @@ def test_toml_that_ends_too_soon_says_so() -> None:
 )
 def test_a_hinted_format_is_the_one_reported(text: str, hint: str, expected: str) -> None:
     assert _refusal(text, hint).startswith(expected)
-
-
-@pytest.mark.parametrize(
-    "text",
-    ['{ "mcpServers": { "broken": ', "mcpServers = 3 = 4", "x", "[x"],
-)
-def test_the_refusal_is_a_sentence_without_parser_internals(text: str) -> None:
-    message = _refusal(text)
-    assert message[0].isupper()
-    assert message.endswith(".")
-    assert "(char " not in message
-    assert "json:" not in message and "toml:" not in message

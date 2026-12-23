@@ -211,6 +211,8 @@ jobs:
     # Skipped, it skips every job after it.
     if: needs.commit.outputs.existing == '' && needs.commit.outputs.dropped == ''
     runs-on: ${{ fromJSON(matrix.artifact.runner) }}
+    # Both build attempts at their own limit, and the checks after them.
+    timeout-minutes: 60
     # `id-token` and `attestations` are for the sandbox cell, which signs its
     # build provenance; permissions are per job, not per cell.
     permissions:
@@ -237,7 +239,6 @@ jobs:
             dockerfile: deploy/control-plane/Dockerfile.web
             runner: '["ubuntu-24.04-arm"]'
             build_args: |
-              NEXT_PUBLIC_BASE_PATH=
               NEXT_PUBLIC_AGENT_API_URL=/api
           - name: runner
             arch: amd64
@@ -352,8 +353,10 @@ jobs:
       - name: Build ${{ matrix.artifact.name }} and push it by digest
         id: push
         # Retried once below. A failed cache export only costs the next release
-        # time, so it is ignored.
+        # time, so it is ignored. The limit makes a hung build a failed one, so
+        # the retry runs.
         continue-on-error: true
+        timeout-minutes: 20
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           builder: ${{ env.BUILDER }}
@@ -370,6 +373,7 @@ jobs:
       - name: Build ${{ matrix.artifact.name }} and push it by digest (retry)
         id: push_retry
         if: steps.push.outcome == 'failure'
+        timeout-minutes: 20
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           builder: ${{ env.BUILDER }}
@@ -504,6 +508,7 @@ jobs:
     needs: [commit, artifacts]
     if: needs.commit.outputs.existing == ''
     runs-on: [ubuntu-24.04-arm]
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: read
@@ -693,6 +698,7 @@ jobs:
     needs: [commit, acceptance, ci]
     if: needs.commit.outputs.existing == '' && needs.ci.outputs.green == 'true'
     runs-on: [ubuntu-24.04]
+    timeout-minutes: 20
     permissions:
       contents: write
     steps:

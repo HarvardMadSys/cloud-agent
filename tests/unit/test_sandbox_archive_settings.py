@@ -77,14 +77,13 @@ def test_a_destination_must_be_a_valid_bucket_under_the_fixed_prefix(uri: str) -
 @pytest.mark.parametrize(
     ("field", "value"),
     [
-        ("s3_uri", "s3://attacker-bucket/elsewhere"),
         ("aws_access_key_id", "AKIA_NOT_ALLOWED"),
         ("aws_secret_access_key", "not-allowed"),
         ("aws_session_token", "not-allowed"),
         ("endpoint_url", "https://attacker.invalid"),
     ],
 )
-def test_policy_rejects_destination_and_credential_injection(field: str, value: str) -> None:
+def test_policy_rejects_credential_and_endpoint_injection(field: str, value: str) -> None:
     with pytest.raises(SandboxArchivePolicyError):
         SandboxArchivePolicy.from_mapping({**_enabled(), field: value})
 

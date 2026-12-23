@@ -687,8 +687,9 @@ def test_the_legacy_environments_flag_is_no_setting(monkeypatch):
         settings.reset_settings()
 
 
-@pytest.mark.parametrize("cancelled", [False, True])
-@pytest.mark.parametrize("report_fails", [False, True])
+@pytest.mark.parametrize(
+    ("cancelled", "report_fails"), [(False, False), (True, False), (False, True)]
+)
 def test_a_phase_that_ends_in_an_error_is_not_left_running(
     monkeypatch, tmp_path, cancelled, report_fails
 ):

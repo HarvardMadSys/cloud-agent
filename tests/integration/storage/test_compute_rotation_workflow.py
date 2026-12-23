@@ -17,6 +17,7 @@ from tests.support.compute_rotation import (
 )
 
 from cloud_agent.domain.compute import ComputeRefusal
+from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.external.compute_provider import (
     ProviderError,
     ProviderReceipt,
@@ -328,6 +329,40 @@ async def test_a_failed_start_hands_the_name_back_and_enrolls_the_original_again
     assert failed["release_committed_at"] is not None
     target = await r.repo.get_allocation(replacement["id"])
     assert [h["host"] for h in target["hosts"]] == [host]
+
+
+@pytest.mark.parametrize(
+    ("failing", "state"), [(set(), "succeeded"), ({"t1-node", "t2-node"}, "blocked")]
+)
+async def test_the_end_of_a_move_ends_the_enrollment_tokens_it_issued(
+    host_pool_db, host_pool_store, hosts, monkeypatch, failing, state
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    source, host = await ready_slot(r, host_pool_db)
+    r.nodes.fail_start_on = set(failing)
+    deploy = r.nodes.deploy
+    issued = []
+
+    async def leave_the_token_unspent(node, profile, intent, token, **kwargs):
+        issued.append(hash_secret(token.get_secret_value()))
+        return await deploy(node, profile, intent, token, **kwargs)
+
+    monkeypatch.setattr(r.nodes, "deploy", leave_the_token_unspent)
+    await r.commands.rotate(
+        r.allocation_id,
+        RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
+        actor="admin",
+    )
+    await run_all(r, host_pool_db)
+
+    assert (await rotation_of(r, r.allocation_id))["state"] == state
+    # On its new node, or back on its original one after each failed start.
+    assert len(issued) == (4 if failing else 1)
+    for token in issued:
+        assert not await hosts.consume_enroll_token(token_hash=token, host=host)
+    # An administrator can still enroll the Host again.
+    await hosts.issue_enroll_token(token_hash="new", host=host, ttl_seconds=60)
+    assert await hosts.consume_enroll_token(token_hash="new", host=host)
 
 
 async def test_running_turns_delay_the_switch_until_they_finish(

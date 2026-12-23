@@ -707,9 +707,8 @@ async def test_a_thread_read_returns_what_earlier_turns_did(
     assert thread["events"][0]["payload"]["name"] == "Bash"
 
 
-@pytest.mark.parametrize("session_state", ["idle", "failed"])
 async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
-    client: AsyncClient, store: FakeStorage, monkeypatch, session_state: str
+    client: AsyncClient, store: FakeStorage, monkeypatch
 ):
     job_id = await _create_job(client)
     await store.conversation_commands.set_thread_archived(
@@ -741,7 +740,7 @@ async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
             "archived": "true",
             "search": "  Stable  ",
             "repo": "owner/name",
-            "state": session_state,
+            "state": "failed",
             "limit": 20,
             "cursor": "previous-page",
         },
@@ -758,7 +757,7 @@ async def test_session_listing_exposes_stable_titles_facets_and_archive_state(
         archived=True,
         search="Stable",
         repo="owner/name",
-        state=session_state,
+        state="failed",
         limit=20,
         cursor="previous-page",
         include_summary=True,

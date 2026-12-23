@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import functools
 import json
 import os
 import re
@@ -133,10 +134,25 @@ async def _no_lifespan(app, **kwargs):
     yield
 
 
+@pytest.fixture(scope="module")
+def built_app():
+    """The API as ``factory`` builds it, without its lifespan, and built once for the module.
+
+    Building it and its schema takes seconds, and no test here changes it.
+    """
+
+    @functools.cache
+    def build(factory: str) -> FastAPI:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(app_module, "lifespan", _no_lifespan)
+            return getattr(app_module, factory)()
+
+    return build
+
+
 @pytest.mark.parametrize("factory", ["create_app", "create_control_plane_app"])
-async def test_the_api_has_no_metrics_route(factory, monkeypatch) -> None:
-    monkeypatch.setattr(app_module, "lifespan", _no_lifespan)
-    app = getattr(app_module, factory)()
+async def test_the_api_has_no_metrics_route(factory, built_app) -> None:
+    app = built_app(factory)
     assert not [path for path in app.openapi()["paths"] if "metrics" in path]
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://api"
@@ -518,10 +534,11 @@ def _served_templates(routes, prefix: str = "") -> Iterator[tuple[str, str]]:
             yield method, prefix + route.path
 
 
-async def test_every_route_of_the_api_is_labelled_with_its_full_template(monkeypatch) -> None:
+async def test_every_route_of_the_api_is_labelled_with_its_full_template(
+    monkeypatch, built_app
+) -> None:
     """A router included by another adds its prefix; the label has it, as openapi.json does."""
-    monkeypatch.setattr(app_module, "lifespan", _no_lifespan)
-    app = app_module.create_app()
+    app = built_app("create_app")
     published = {
         (method.upper(), path)
         for path, methods in app.openapi()["paths"].items()

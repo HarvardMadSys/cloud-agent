@@ -1050,6 +1050,59 @@ error before the stop blocks and resumes claims. Cancellation works until the
 stop begins. Cleanup failures retry without interrupting the replacement, and
 releasing the source still passes the retained-state and allocation guards.
 
+A source whose provider confirms it gone before the takeover is verified ends
+the move, and no other type is tried. Each case sends
+`compute_rotation_failed`:
+
+- The replacement holds no copy: it is released and the move ends as `failed`
+  (`source_ended`).
+- It holds an earlier copy, whole or partial: that may be the last copy of the
+  Host's files, so it stays leased and the move blocks
+  (`source_ended_copy_kept`). The Host is never started from an earlier copy,
+  and its chats without a checkpoint are still marked lost, so take what you
+  need from the node over SSH. Unless renewal is on, its lease ends and the
+  copy ends with it. **Cancel** then releases it and deletes the copy, once you
+  confirm the deletion. A move that had blocked before the end was seen refuses
+  **Cancel** until **Retry** has checked this.
+- It holds the final copy but did not start: the move blocks with the same code
+  and claims stay paused. **Retry** starts the Host there.
+
+A replacement that failed after its copy began is also kept while the source
+Host has been silent for 90 seconds (`source_silent_copy_kept`): the provider
+may not have reported the end yet. **Retry** once the Host answers, or
+**Cancel**, with the same confirmation, to release the replacement and delete
+its copy.
+
+For both codes the operation carries the reason as `cancel_acknowledgement`,
+and the API accepts a cancel only with that value as `acknowledged_reason`. A
+cancel from a page read before the move blocked is refused with
+`rotation_copy_unacknowledged`, and the copy stays. The operation keeps the
+reason when the move blocks again with another code. A move that blocks with
+another code while the source Host is silent carries it too. The reason goes
+away when the replacement is given up, or when the move runs again and the
+source Host answers.
+
+A replacement that its provider ends after the takeover, before the old copy is
+deleted, leaves the old server with the last copy of the Host's files. That
+server is then neither wiped nor released: the move ends as `failed`
+(`replacement_ended`) with a `compute_rotation_failed` alert. If the deletion
+of the old copy had begun, the move's message says so, and the files may be
+gone. Take what you need from the old server. Its release needs a running
+Docker and an empty node, and the move stopped Docker there. Start it with
+`systemctl start docker`, then remove the sandbox containers with their
+networks and volumes, and the Host's files under `/var/lib/cloud-agent`. Then
+release the server. The records of the ended replacement can be removed only
+after that release has begun.
+
+A move that is still open when its old server has been released cannot go on,
+unless only its cleanup is left. Once that release is finished, **Cancel** ends
+the move and keeps the replacement as a server of its own, with the Host if it
+had already moved. Unless renewal is on, its lease ends and the files on it end
+with it. The key that the old server copied with may still be authorized there:
+remove the `ca-transfer` line from `~/.ssh/authorized_keys` of the account that
+Cloud Agent signs in with. Release the server like any other when you no longer
+need it.
+
 ### Acceptance before enabling production traffic
 
 Use disposable staging conversations and dedicated profiles. Record operation

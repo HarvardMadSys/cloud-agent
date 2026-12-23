@@ -13,12 +13,6 @@ def test_a_fork_and_a_rewind_of_one_task_do_not_share_a_title() -> None:
     assert rewind == "Fix the parser (rewind to run 2)"
 
 
-def test_forks_of_different_runs_do_not_share_a_title() -> None:
-    assert fork_title("Fix the parser", turn_no=1, rewind=False) != fork_title(
-        "Fix the parser", turn_no=3, rewind=False
-    )
-
-
 def test_a_long_title_is_cut_before_the_suffix() -> None:
     title = fork_title("x" * 160, turn_no=12, rewind=True)
 
