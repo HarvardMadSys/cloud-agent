@@ -138,6 +138,19 @@ def test_a_script_out_of_time_says_so_over_its_output(tmp_path, monkeypatch):
     )
 
 
+def test_a_stopped_script_is_no_failure_of_its_own(tmp_path):
+    cancel = threading.Event()
+    cancel.set()
+    bound = BoundEnvironment(binding_id="bound", setup_script="./install")
+
+    with pytest.raises(SandboxError) as raised:
+        EnvironmentPreparation(tmp_path).prepare(
+            _backend(_Script(b"half\n", 1)), bound, cancel=cancel
+        )
+
+    assert not isinstance(raised.value, EnvironmentScriptFailed)
+
+
 def test_the_quoted_output_is_plain_text():
     redactor = SecretRedactor({"TOKEN": _SECRET})
     written = (
@@ -148,6 +161,8 @@ def test_the_quoted_output_is_plain_text():
     )
 
     assert script_error_output(written, redactor) == "ERR\n100%\nkey [secret:TOKEN]"
+    # A title that never ends hides no line after its own.
+    assert script_error_output("a\n\x1b]0;x\nnpm ERR!\n", redactor) == "a\n\nnpm ERR!"
 
 
 def test_the_quoted_output_is_the_bounded_end_from_a_whole_line():
@@ -160,6 +175,11 @@ def test_the_quoted_output_is_the_bounded_end_from_a_whole_line():
 
     one_line = script_error_output("x" * 5000, redactor)
     assert one_line == "x" * SCRIPT_ERROR_OUTPUT_CHARS
+
+    # A long line that the cut splits is the error, not a rest to drop.
+    long_line = script_error_output("y" * 3000 + " the cause\nexit status 1\n", redactor)
+    assert long_line.endswith("yy the cause\nexit status 1")
+    assert len(long_line) == SCRIPT_ERROR_OUTPUT_CHARS
 
 
 def _script_failure(output: str = "npm ERR! 401") -> EnvironmentScriptFailed:

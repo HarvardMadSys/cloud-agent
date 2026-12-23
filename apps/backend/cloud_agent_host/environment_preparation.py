@@ -34,10 +34,12 @@ RUNNING_PROGRESS_INTERVAL_S = 5.0
 #: How much of a failed script's output its error quotes. The runner cuts a failure at 1,000
 #: characters from its start, so the whole message stays under that.
 SCRIPT_ERROR_OUTPUT_CHARS = 800
+#: The most of a line cut at its start that is dropped, so the quote begins with a whole one.
+_CUT_LINE_CHARS = 200
 
-#: A terminal's escape sequences: CSI, OSC up to its end, and the two-character ones.
+#: A terminal's escape sequences: CSI, OSC up to its end or its line's, and the two-character ones.
 _TERMINAL_ESCAPE = re.compile(
-    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)?|[ -/]*[0-Z\\^-~])"
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b\n]*(?:\x07|\x1b\\)?|[ -/]*[0-Z\\^-~])"
 )
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
@@ -68,8 +70,8 @@ def script_error_output(output: str, redactor: SecretRedactor) -> str:
         return text
     kept = text[-SCRIPT_ERROR_OUTPUT_CHARS:]
     if text[-SCRIPT_ERROR_OUTPUT_CHARS - 1] != "\n":
-        # What the cut left of its first line is dropped, unless it is all there is.
-        kept = kept.partition("\n")[2] or kept
+        # A longer rest of a line may be the error itself.
+        kept = kept[kept.find("\n", 0, _CUT_LINE_CHARS) + 1 :]
     return kept.strip()
 
 
