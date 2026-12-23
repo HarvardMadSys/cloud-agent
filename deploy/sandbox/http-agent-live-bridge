@@ -457,6 +457,15 @@ PROCESS_MARK_ENV = "AGENT_LIVE_PROCESS_MARK"
 #: The most of a process's environment read to find the mark.
 MAX_ENVIRON_BYTES = 1 << 20
 
+#: How long the server may go without answering before the bridge gives up on
+#: it: no byte on the event stream, which both servers keep alive with a
+#: heartbeat every 10 s; no answer to a prompt; or none to the abort that ends a
+#: failed turn. A server on a loaded host stopped answering for a minute and
+#: more (#1910). Giving up sooner cost the task, not only the turn: a prompt with
+#: no answer, or an abort with none, leaves the session in a state no later turn
+#: may build on.
+SERVER_STALL_S = 120.0
+
 
 class ProcessIdentity(NamedTuple):
     """One process: its pid and its start time, which no later reuse of the pid shares."""
@@ -912,7 +921,7 @@ class Bridge:
             reason = "closed by server"
             healthy = False
             try:
-                with self._open(request, timeout=60) as response:
+                with self._open(request, timeout=SERVER_STALL_S) as response:
                     data: list[str] = []
                     for raw in response:
                         if self._stopping.is_set():
@@ -979,7 +988,7 @@ class Bridge:
             try:
                 # Keep ownership throughout, so this session-wide abort cannot
                 # hit a replacement turn.
-                self._abort_session(timeout=5)
+                self._abort_session(timeout=SERVER_STALL_S)
             except BridgeError as abort_error:
                 self._events_connected.clear()
                 self._turn_id = None
@@ -1268,6 +1277,7 @@ class Bridge:
                         "POST",
                         f"/session/{urllib.parse.quote(str(self.session_id), safe='')}/prompt_async",
                         body,
+                        timeout=SERVER_STALL_S,
                     )
                 except Exception:
                     self._turn_id = None

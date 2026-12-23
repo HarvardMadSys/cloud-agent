@@ -254,7 +254,8 @@ def test_bridge_waits_for_fresh_sse_after_idle_disconnect(runtime, snapshot_poli
 def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
     """Loss waits for admission ownership, then terminates that exact turn."""
     script = Path(__file__).resolve().parents[2] / "deploy/sandbox/http-agent-live-bridge"
-    bridge_type = runpy.run_path(str(script))["Bridge"]
+    namespace = runpy.run_path(str(script))
+    bridge_type = namespace["Bridge"]
     bridge = object.__new__(bridge_type)
     bridge.runtime = "opencode"
     bridge.session_id = "session-a"
@@ -326,7 +327,12 @@ def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
         "/session/session-a/prompt_async",
         "/session/session-a/abort",
     ]
-    assert requested[-1] == ("POST", "/session/session-a/abort", None, {"timeout": 5})
+    assert requested[-1] == (
+        "POST",
+        "/session/session-a/abort",
+        None,
+        {"timeout": namespace["SERVER_STALL_S"]},
+    )
     assert emitted[-1] == {"bridge": "settled", "turn_id": "turn-a", "status": "failed"}
     assert not bridge._events_connected.is_set()
     assert bridge._turn_id is None
@@ -615,7 +621,7 @@ def test_bridge_permission_reply_failure_aborts_instead_of_waiting_forever(
         "POST",
         "/session/session-a/abort",
         None,
-        {"timeout": 5},
+        {"timeout": namespace["SERVER_STALL_S"]},
     )
     if abort_fails:
         assert bridge._turn_id is None
