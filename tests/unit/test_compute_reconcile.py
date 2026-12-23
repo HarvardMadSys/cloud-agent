@@ -40,6 +40,7 @@ from cloud_agent.ports.external.host_bootstrap import (
     DeploymentProfile,
     HostInventory,
 )
+from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 from cloud_agent.schemas.compute import RenewalPolicy
 from cloud_agent.workers.compute_resources import ComputeResourceWorker
 from cloud_agent_shared.shared_protocol import shared_deployment_capability
@@ -209,6 +210,7 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
         inspect=AsyncMock(return_value=observed()),
         recover_acquire=AsyncMock(return_value=AcquisitionResolution(outcome="unknown")),
         release_unacquired=AsyncMock(),
+        observation_diagnostics=CloudLabProvider.observation_diagnostics,
         extend=AsyncMock(
             return_value=ProviderReceipt(
                 outcome="confirmed", resource=REF, observation=observed(expires=TARGET)
