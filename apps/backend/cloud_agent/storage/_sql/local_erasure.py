@@ -6,9 +6,9 @@ reference those through foreign keys, and the rows of
 caller's transaction, walking the foreign keys from the catalog so a table
 added later is covered too:
 
-- A referencing row is deleted before the row it references. A reference
-  that would close a cycle (a job pointing at its current attempt) is
-  cleared first: its nullable columns are set to NULL.
+- A referencing row is deleted before the row it references. A nullable
+  reference that would close a cycle (a job pointing at its current
+  attempt) is set to NULL first.
 - **Another owner's row is never touched.** If a row to delete is in a table
   with a ``user_id`` and belongs to someone else (a fork in another owner's
   sandbox, a team other members still use), the erasure stops with
@@ -70,13 +70,7 @@ class _Reference:
     child: str
     child_cols: tuple[str, ...]
     parent_cols: tuple[str, ...]
-    #: The child columns that may be NULL.
-    nullable_cols: tuple[str, ...]
-
-    @property
-    def nullable(self) -> bool:
-        """Whether a row may hold no reference: PostgreSQL checks no key with a NULL in it."""
-        return bool(self.nullable_cols)
+    nullable: bool
 
 
 @dataclass
@@ -101,8 +95,7 @@ async def _references(conn: Any) -> dict[str, list[_Reference]]:
         SELECT parent.relname AS parent, child.relname AS child,
                array_agg(ca.attname ORDER BY k.ord) AS child_cols,
                array_agg(pa.attname ORDER BY k.ord) AS parent_cols,
-               array_agg(ca.attname ORDER BY k.ord)
-                   FILTER (WHERE NOT ca.attnotnull) AS nullable_cols
+               bool_and(NOT ca.attnotnull) AS nullable
         FROM pg_constraint c
         JOIN pg_class parent ON parent.oid = c.confrelid
         JOIN pg_class child ON child.oid = c.conrelid
@@ -121,7 +114,7 @@ async def _references(conn: Any) -> dict[str, list[_Reference]]:
                 child=row["child"],
                 child_cols=tuple(row["child_cols"]),
                 parent_cols=tuple(row["parent_cols"]),
-                nullable_cols=tuple(row["nullable_cols"] or ()),
+                nullable=bool(row["nullable"]),
             )
         )
     return graph
@@ -155,13 +148,9 @@ async def _delete(
         if ref.child in path or ref.child == table:
             if not ref.nullable:
                 continue
-            # A row of this table that goes in the same DELETE keeps its
-            # reference: the key is checked after the statement, and clearing
-            # it can break a rule of the row (a later turn has a parent).
-            staying = f" AND ({where}) IS NOT TRUE" if ref.child == table else ""
-            assignments = ", ".join(f"{_quote(col)} = NULL" for col in ref.nullable_cols)
+            assignments = ", ".join(f"{_quote(col)} = NULL" for col in ref.child_cols)
             await conn.execute(
-                f"UPDATE {_quote(ref.child)} SET {assignments} WHERE {selected}{staying}", *args
+                f"UPDATE {_quote(ref.child)} SET {assignments} WHERE {selected}", *args
             )
             continue
         await _delete(conn, walk, ref.child, selected, args, (*path, table))

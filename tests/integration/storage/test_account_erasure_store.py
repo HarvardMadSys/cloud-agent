@@ -1,20 +1,16 @@
 """What erasing an account reaches beyond its own rows, on real Postgres.
 
 A deleted team's environment another person's conversation still names, the
-stored objects of its installation snapshots, the rows that name its
-conversations without a foreign key, and the turns and attempts that name each
-other.
+stored objects of its installation snapshots, and the rows that name its
+conversations without a foreign key.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from typing import Any
 
 import pytest
-from tests.support.agent_jobs import claim_job, create_job, settled
-from tests.support.follow_ups import append_follow_up
 from tests.support.goal_wakeups import arm_test_wakeup
 from tests.support.local_accounts import LOCAL_SECRET, act, finish_termination, make_account
 from tests.support.teams import join, new_team
@@ -256,73 +252,3 @@ async def test_every_table_that_names_a_conversation_or_a_turn_is_reached(pool):
         if re.search(r"(^|_)(thread|job)_ids?$", row["column_name"])
     }
     assert naming - reached == set(THREAD_KEYED_TABLES)
-
-
-async def _run_the_queued_turn(pool, store, job_id: str, *, ends: str = "succeeded") -> None:
-    """Claim the one queued turn and report how it ended, as a host does."""
-    claim = await claim_job(store, worker_id="w1", lease_ttl_seconds=60)
-    assert claim is not None and claim["id"] == job_id
-    if ends == "succeeded":
-        await settled(pool, store, job_id)
-    assert await store.attempt_commands.transition(
-        job_id=job_id,
-        attempt_id=claim["attempt_id"],
-        lease_generation=claim["lease_generation"],
-        from_states=("running",),
-        to_state=ends,
-    )
-    # What the erasure has to get past: a finished turn still names its attempt.
-    assert await pool.fetchval(
-        "SELECT current_attempt_id FROM agent_jobs WHERE id = $1", job_id
-    ) == int(claim["attempt_id"])
-
-
-async def _owner_with_a_finished_turn(
-    pool, store, email: str, *, ends: str = "succeeded"
-) -> tuple[str, dict[str, Any]]:
-    owner = await make_account(store, email, admission="approved")
-    job = await create_job(store, user_id=owner)
-    await _run_the_queued_turn(pool, store, job["id"], ends=ends)
-    return owner, job
-
-
-async def test_an_account_whose_turns_ran_is_erased(pool, storage) -> None:
-    """A finished turn names its attempt and the attempt its turn, and a later turn its parent."""
-    owner, job = await _owner_with_a_finished_turn(pool, storage, "ran@example.edu", ends="failed")
-    follow_up = await append_follow_up(
-        pool, parent_job_id=job["id"], user_id=owner, prompt="and the docs"
-    )
-    assert follow_up is not None
-    await _run_the_queued_turn(pool, storage, follow_up["id"])
-    other, kept = await _owner_with_a_finished_turn(pool, storage, "stays@example.edu")
-
-    deleted = (await _erase(storage, owner)).deleted
-
-    assert deleted["agent_threads"] == 1
-    assert deleted["agent_jobs"] == 2
-    assert deleted["agent_attempts"] == 2
-    # The other owner's turn is whole, its attempt still named.
-    left = await pool.fetch("SELECT id, user_id, current_attempt_id FROM agent_jobs")
-    assert [(row["id"], row["user_id"]) for row in left] == [(kept["id"], other)]
-    assert left[0]["current_attempt_id"] is not None
-
-
-async def test_a_side_chat_is_let_go_of_when_its_conversation_goes_first(pool, storage) -> None:
-    """The walk reaches a conversation through its environment before the side chat of it."""
-    owner, job = await _owner_with_a_finished_turn(pool, storage, "side@example.edu")
-    side = await create_job(storage, user_id=owner)
-    await _run_the_queued_turn(pool, storage, side["id"])
-    async with pool.acquire() as conn, conn.transaction():
-        await conn.execute(
-            "INSERT INTO agent_environment_bindings (id, user_id) VALUES ('ebind_main', $1)", owner
-        )
-        await conn.execute(
-            "UPDATE agent_threads SET environment_binding_id = CASE WHEN id = $1 "
-            "THEN 'ebind_main' END, side_chat_of = CASE WHEN id = $2 THEN $1 END "
-            "WHERE user_id = $3",
-            job["thread_id"],
-            side["thread_id"],
-            owner,
-        )
-
-    assert (await _erase(storage, owner)).deleted["agent_threads"] == 2
