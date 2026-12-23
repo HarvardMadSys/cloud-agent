@@ -28170,15 +28170,8 @@
         "description": "Worker request to claim the next queued job.",
         "properties": {
           "attestation": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WorkerClaimAttestation"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "What this exact runner replica runs; required for every retained claim."
+            "$ref": "#/components/schemas/WorkerClaimAttestation",
+            "description": "What this exact runner replica runs; required for every claim."
           },
           "lease_ttl_seconds": {
             "default": 120.0,
@@ -28197,7 +28190,8 @@
           }
         },
         "required": [
-          "worker_id"
+          "worker_id",
+          "attestation"
         ],
         "title": "WorkerClaimRequest",
         "type": "object"

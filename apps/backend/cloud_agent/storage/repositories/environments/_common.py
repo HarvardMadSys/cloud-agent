@@ -117,6 +117,30 @@ class EnvironmentRepositoryBase:
             )
         return {**found, "team_role": role, "team_access_generation": generation}
 
+    @classmethod
+    async def _repository_default(cls, conn: Any, user_id: str, repo: str) -> str | None:
+        """The repository's default environment, cleared first if the account may not use it now."""
+        environment_id: str | None = await conn.fetchval(
+            "SELECT environment_id FROM agent_repository_environment_defaults "
+            "WHERE user_id=$1 AND repo=$2",
+            user_id,
+            repo,
+        )
+        if environment_id is None:
+            return None
+        try:
+            await cls._environment_row(conn, user_id, environment_id)
+        except EnvironmentNotFound:
+            # From a team that is deleted, or that the account has since left.
+            await conn.execute(
+                "UPDATE agent_repository_environment_defaults "
+                "SET environment_id=NULL,revision=revision+1 WHERE user_id=$1 AND repo=$2",
+                user_id,
+                repo,
+            )
+            return None
+        return environment_id
+
     @staticmethod
     async def _environment_version(
         conn: Any, environment_id: str, revision: int
