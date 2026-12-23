@@ -1,4 +1,4 @@
-"""The migration 0167: the foreign keys an erasure checks are indexed, the unused indexes gone."""
+"""The migration 0170: the foreign keys an erasure checks are indexed, the unused indexes gone."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from tests.support.migrations import REPO, apply_migrations, downgrade_to
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
 _BEFORE = "0166_disconnected_mcp_secrets"
-_REVISION = "0167_foreign_key_indexes"
+_REVISION = "0170_foreign_key_indexes"
 
 #: Each indexed foreign key: the referencing table and its columns.
 _CHECKED = {

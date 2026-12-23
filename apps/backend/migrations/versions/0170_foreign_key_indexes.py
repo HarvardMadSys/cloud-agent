@@ -3,12 +3,11 @@
 Deleting a turn or an attempt makes PostgreSQL look for rows that still
 reference it. Four of those foreign keys had no index, so each deleted row read
 the whole referencing table: erasing an account with 2,000 turns took over half
-a minute, holding its conversations locked. Each gets a partial index of the
-rows that have a reference, which is few of them:
+a minute, holding its conversations locked. Each gets an index, of only the
+rows that have a reference where the column may be NULL:
 
 - ``agent_thread_sandbox_memberships (forked_from_thread_id, fork_anchor_job_id)``
-- ``agent_session_forks (source_thread_id, source_job_id)``, whose columns are
-  never NULL, so this one is whole
+- ``agent_session_forks (source_thread_id, source_job_id)``
 - ``agent_mcp_invocations (attempt_id)``
 - ``agent_sandboxes (restore_attempt_id)``
 
@@ -35,7 +34,7 @@ drops it and builds it again. That control plane serves on this revision.
 
 The downgrade drops the four, builds the thirteen again, and refuses nothing.
 
-Revision ID: 0167_foreign_key_indexes
+Revision ID: 0170_foreign_key_indexes
 Revises: 0166_disconnected_mcp_secrets
 """
 
@@ -43,7 +42,7 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0167_foreign_key_indexes"
+revision = "0170_foreign_key_indexes"
 down_revision = "0166_disconnected_mcp_secrets"
 branch_labels = None
 depends_on = None
