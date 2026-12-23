@@ -14,6 +14,7 @@ import { FOLDED_KEY, dnaRanges, withFolded } from './useDnaBands';
 import {
   clampWindow,
   deltaColumns,
+  gapRuns,
   dnaDelta,
   initialWindow,
   lineRuns,
@@ -105,6 +106,13 @@ describe('coverageOf', () => {
     expect(coverage.parts.map((part) => part.widthPct)).toEqual([50, 50]);
   });
 
+  it('draws the parts alone when the input’s size was not reported', () => {
+    const coverage = coverageOf(parts(100, 300), null)!;
+    expect(coverage.exceeds).toBe(false);
+    expect(coverage.uncoveredPct).toBe(0);
+    expect(coverage.parts.map((part) => part.widthPct)).toEqual([25, 75]);
+  });
+
   it('has no track when no part has a size, and draws no empty part', () => {
     expect(coverageOf([], 1000)).toBeNull();
     expect(coverageOf(parts(0, 0), 1000)).toBeNull();
@@ -150,6 +158,20 @@ describe('trend model', () => {
     const delta = maxima(deltaColumns(columns));
     expect(delta.up).toBe(200);
     expect(delta.down).toBe(100);
+  });
+
+  it('leaves a gap where a request’s size was not reported, and never draws it as 0', () => {
+    const columns = trendColumns(
+      points.map((each, i) => (i === 1 ? { ...each, prompt_tokens: null } : each)),
+      'step',
+    );
+    expect(columns.map((column) => column.observed)).toEqual([100, null, 200, 250]);
+    expect(deltaColumns(columns).map((column) => column.observed)).toEqual([0, null, null, 50]);
+    expect(maxima(columns).total).toBe(250);
+    // The areas are still drawn there; nothing says how much more the request held.
+    expect(maxima(columns, 1, 1).total).toBe(70);
+    expect(gapRuns(columns.slice(0, 2), Number, Number)).toEqual([]);
+    expect(trendColumns(points.slice(0, 2), 'turn')[0].observed).toBe(300);
   });
 
   it('opens on the latest columns and keeps a moved window in range', () => {

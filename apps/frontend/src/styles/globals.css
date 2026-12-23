@@ -1289,7 +1289,8 @@
   margin-inline-start: 0.25rem;
 }
 
-.agent-conversation-meter-mark {
+.agent-conversation-meter-mark,
+.agent-conversation-meter-short {
   display: none;
 }
 
@@ -1307,6 +1308,10 @@
 @container conversation-context (width < 36rem) {
   .agent-conversation-meter-size {
     display: none;
+  }
+
+  .agent-conversation-meter-short {
+    display: inline;
   }
 }
 

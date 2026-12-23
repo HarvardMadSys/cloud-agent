@@ -20,16 +20,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function renderNotice(waiting: boolean) {
-  return render(
+function notice(waiting: boolean, jobId = 'ajob_1') {
+  return (
     <LocaleProvider>
-      <QueueWaitNotice jobId="ajob_1" waiting={waiting} />
-    </LocaleProvider>,
+      <QueueWaitNotice jobId={jobId} waiting={waiting} />
+    </LocaleProvider>
   );
 }
 
+function renderNotice(waiting: boolean) {
+  return render(notice(waiting));
+}
+
 it('stays a plain waiting line while turns start', async () => {
-  vi.mocked(getQueueStatus).mockResolvedValue({ stalled: null, at_running_turn_cap: false });
+  vi.mocked(getQueueStatus).mockResolvedValue({
+    stalled: null,
+    at_running_turn_cap: false,
+    waits_for_disk_space: false,
+  });
   renderNotice(true);
   await waitFor(() => expect(getQueueStatus).toHaveBeenCalledTimes(1));
   expect(getQueueStatus).toHaveBeenCalledWith('ajob_1', expect.any(AbortSignal));
@@ -41,6 +49,7 @@ it('names an unconfigured deployment and where an administrator fixes it', async
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: 'execution_unconfigured',
     at_running_turn_cap: false,
+    waits_for_disk_space: false,
   });
   renderNotice(true);
   const notice = await screen.findByRole('status');
@@ -54,13 +63,64 @@ it('says no server can run the turn', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: 'queued_without_host',
     at_running_turn_cap: false,
+    waits_for_disk_space: false,
   });
   renderNotice(true);
   expect(await screen.findByRole('status')).toHaveTextContent('No server that can run this turn');
 });
 
+it('says the server has no room for the files of the chat, before the owner limit', async () => {
+  vi.mocked(getQueueStatus).mockResolvedValue({
+    stalled: null,
+    at_running_turn_cap: true,
+    waits_for_disk_space: true,
+  });
+  renderNotice(true);
+  const notice = await screen.findByRole('status');
+  expect(notice).toHaveAttribute('data-stall', 'disk_full');
+  expect(notice).toHaveTextContent("no room right now to save this chat's files");
+  expect(notice).toHaveTextContent('starts once they are saved');
+});
+
+it('keeps the reason of a turn that a server took and handed back, and not for another', async () => {
+  vi.mocked(getQueueStatus).mockResolvedValueOnce({
+    stalled: null,
+    at_running_turn_cap: false,
+    waits_for_disk_space: true,
+  });
+  const { rerender } = renderNotice(true);
+  await screen.findByRole('status');
+  // The next reads have not answered yet.
+  vi.mocked(getQueueStatus).mockReturnValue(new Promise(() => undefined));
+
+  rerender(notice(false));
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  rerender(notice(true));
+  expect(screen.getByRole('status')).toHaveAttribute('data-stall', 'disk_full');
+  expect(getQueueStatus).toHaveBeenCalledTimes(2);
+
+  rerender(notice(true, 'ajob_2'));
+  expect(screen.getByText('Waiting to start')).toBeInTheDocument();
+  expect(getQueueStatus).toHaveBeenLastCalledWith('ajob_2', expect.any(AbortSignal));
+});
+
+it('says in Chinese that the server has no room', async () => {
+  localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
+  vi.mocked(getQueueStatus).mockResolvedValue({
+    stalled: null,
+    at_running_turn_cap: false,
+    waits_for_disk_space: true,
+  });
+  renderNotice(true);
+  expect(await screen.findByText(/服务器目前没有空间保存此对话/)).toBeInTheDocument();
+});
+
 it('says an owner at their limit waits for another of their tasks, as plain information', async () => {
-  vi.mocked(getQueueStatus).mockResolvedValue({ stalled: null, at_running_turn_cap: true });
+  vi.mocked(getQueueStatus).mockResolvedValue({
+    stalled: null,
+    at_running_turn_cap: true,
+    waits_for_disk_space: false,
+  });
   renderNotice(true);
   expect(
     await screen.findByText('Waiting for one of your other tasks to finish'),
@@ -73,6 +133,7 @@ it('names a stall of the service before the owner limit', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: 'queued_without_host',
     at_running_turn_cap: true,
+    waits_for_disk_space: false,
   });
   renderNotice(true);
   expect(await screen.findByRole('status')).toHaveAttribute('data-stall', 'queued_without_host');
@@ -90,9 +151,17 @@ it('asks nothing for a turn that is not waiting', () => {
 it('asks again while waiting and keeps its answer when a read fails', async () => {
   vi.useFakeTimers();
   vi.mocked(getQueueStatus)
-    .mockResolvedValueOnce({ stalled: 'queue_not_starting', at_running_turn_cap: false })
+    .mockResolvedValueOnce({
+      stalled: 'queue_not_starting',
+      at_running_turn_cap: false,
+      waits_for_disk_space: false,
+    })
     .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce({ stalled: null, at_running_turn_cap: false });
+    .mockResolvedValueOnce({
+      stalled: null,
+      at_running_turn_cap: false,
+      waits_for_disk_space: false,
+    });
   renderNotice(true);
   await act(async () => {});
   expect(screen.getByRole('status')).toHaveAttribute('data-stall', 'queue_not_starting');

@@ -223,9 +223,13 @@ class ComputeRotation:
         now: datetime,
         expires: datetime,
     ) -> str | None:
-        """Return why this allocation's Host must move now, if it must."""
+        """Return why this allocation's Host must move now, if it must.
+
+        A server being released is not replaced, however its renewal ends.
+        """
         if (
             not policy.rotation_enabled
+            or row.get("desired_state") != "present"
             or row.get("autoscaling_owned")
             or row.get("mode") != "provision"
             or row.get("management_mode") != "manage"
@@ -1356,9 +1360,6 @@ class ComputeRotation:
                 "attempt_floor": len(result.get("attempts") or []),
                 # A retry has all its tries again.
                 "interruptions": None,
-                # A retry may alert again. Cleared only with this write: if it fails, the
-                # next one must not send the same alert twice.
-                "alerts": [],
             },
         )
 
@@ -1366,16 +1367,31 @@ class ComputeRotation:
         self, operation: dict[str, Any], event: str, *, host: str, reason: str
     ) -> None:
         """Alert once per operation and event; delivery failures never stop the work."""
+        await self.alert_once(operation, event, event, host=host, reason=reason)
+
+    async def alert_once(
+        self, operation: dict[str, Any], mark: str, event: str, *, host: str, reason: str
+    ) -> None:
+        """Alert unless the operation has ``mark``, and mark it once the alert was sent.
+
+        Call it before the write that ends the run: a run cut short while it sends is claimed
+        again and sends then.
+        """
         sent = list((operation.get("result") or {}).get("alerts") or [])
-        if event in sent:
+        if mark in sent:
             return
         await self._notify(event, host=host, reason=reason)
-        await self.steps.checkpoint(operation, operation["step"], {"alerts": [*sent, event]})
+        await self.steps.checkpoint(operation, operation["step"], {"alerts": [*sent, mark]})
 
     async def notify_server(self, event: str, row: dict[str, Any], reason: str) -> None:
-        """Alert about a server, named by its Host when it has one."""
+        """Alert about a server."""
+        await self._notify(event, host=self.server_name(row), reason=reason)
+
+    @staticmethod
+    def server_name(row: dict[str, Any]) -> str:
+        """A server's name in an alert: its Host when it has one."""
         hosts = row.get("hosts") or []
-        await self._notify(event, host=hosts[0]["host"] if hosts else row["name"], reason=reason)
+        return str(hosts[0]["host"] if hosts else row["name"])
 
     @staticmethod
     async def _notify(event: str, *, host: str, reason: str) -> None:

@@ -990,7 +990,7 @@ def test_a_control_plane_restart_at_the_turn_boundary_does_not_fail_the_turn(mon
     supervisor.abandon_shared.assert_not_called()
     control.abandon_chat_sandbox.assert_not_called()
     assert len(tries) > 3 and tries[-1] >= 30
-    assert max(clock.sleeps) == control_plane_client._EVENT_RETRY_MAX_DELAY_S
+    assert max(clock.sleeps) == control_plane_client._RETRY_MAX_DELAY_S
 
 
 @pytest.mark.parametrize("lease_runs_out", [True, False])
@@ -1028,7 +1028,7 @@ def test_a_settlement_the_control_plane_never_records_keeps_the_sandboxs_session
 
     supervisor.settle_shared.assert_called_once()
     supervisor.abandon_shared.assert_not_called()
-    assert max(clock.sleeps) == control_plane_client._EVENT_RETRY_MAX_DELAY_S
+    assert max(clock.sleeps) == control_plane_client._RETRY_MAX_DELAY_S
     if lease_runs_out:
         assert result == 3
         assert tries[-1] >= ttl - 30
@@ -1038,7 +1038,7 @@ def test_a_settlement_the_control_plane_never_records_keeps_the_sandboxs_session
         )
     else:
         assert result == 2
-        assert ttl - control_plane_client._EVENT_RETRY_MAX_DELAY_S <= tries[-1] <= ttl
+        assert ttl - control_plane_client._RETRY_MAX_DELAY_S <= tries[-1] <= ttl
         assert [call.args[0] for call in finish.call_args_list] == ["failed"]
 
 
