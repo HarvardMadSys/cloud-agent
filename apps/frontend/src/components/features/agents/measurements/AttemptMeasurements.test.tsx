@@ -57,7 +57,7 @@ describe('AttemptMeasurements', () => {
 
   it('reveals a full tool detail and labels its timing as approximate', () => {
     const fullDetail =
-      'git -C /workspace/repositories/freeinference-cloud-agent status --short --branch';
+      'git -C /workspace/repositories/acme-widgets status --short --branch';
     const withTools = job({
       events: [
         {
