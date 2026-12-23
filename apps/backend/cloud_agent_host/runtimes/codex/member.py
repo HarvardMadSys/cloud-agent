@@ -30,6 +30,8 @@ INVENTORY_MAX_BYTES = 2 * 1024 * 1024
 class CodexMember(MemberLaunch):
     """Codex's steps: its private home, MCP relay policy, plugins, instructions and Fork."""
 
+    marks_tool_calls = True
+
     @override
     def member_state_argv(
         self, manager: ChatSandboxManager, launch: ResidentLaunch, state_dir: str

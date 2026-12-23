@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 
 from cloud_agent_host.container.sandbox import RUNTIME_BIN_ROOT
+from cloud_agent_host.observe.tool_windows import HOOK_PHASES, HOOK_TIMEOUT_S, hook_command
 from cloud_agent_shared.protocol_compat import ORIGIN_PLACEHOLDER, TOKEN_PLACEHOLDER
 from cloud_agent_shared.runtime_catalog import CODEX
 from cloud_agent_shared.sandbox_mcp import SANDBOX_MCP_SERVER_NAME
@@ -133,6 +135,49 @@ NATIVE_LAUNCH = _NATIVE_LAUNCH.replace("__PREFIX__", f"{RUNTIME_BIN_ROOT}/{CODEX
 NATIVE_LAUNCHER = ("/bin/sh", "-c", NATIVE_LAUNCH)
 
 
+#: Codex's hook names for the tools a turn reports: a command, and an MCP server's tool.
+_HOOKED_TOOLS = "^(Bash|mcp__.*)$"
+_HOOK_KEYS = {"PreToolUse": "pre_tool_use", "PostToolUse": "post_tool_use"}
+
+
+def tool_hook_args() -> list[str]:
+    """The hooks that mark a call's boundaries, as ``-c`` overrides.
+
+    Codex announces a command, and starts its duration, only after its process has started
+    (0.138.0 to 0.174.0), so without these a short command has run before its window opens.
+
+    Codex runs a hook given this way only if its trusted hash is given too: the SHA-256 of its
+    definition as compact JSON with sorted keys. A release that computes it otherwise skips these
+    hooks, and its calls keep the window of their own events. Trusting these two by hash trusts
+    no hook of the repository's.
+    """
+    args: list[str] = []
+    trusted: list[str] = []
+    for event, phase in HOOK_PHASES:
+        command = hook_command(phase)
+        definition = {
+            "event_name": _HOOK_KEYS[event],
+            "matcher": _HOOKED_TOOLS,
+            "hooks": [
+                {"type": "command", "command": command, "timeout": HOOK_TIMEOUT_S, "async": False}
+            ],
+        }
+        digest = hashlib.sha256(
+            json.dumps(definition, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        # A JSON string is a TOML one too.
+        args += [
+            "-c",
+            f"hooks.{event}=[{{matcher={json.dumps(_HOOKED_TOOLS)}, hooks=[{{"
+            f'type="command", command={json.dumps(command)}, timeout={HOOK_TIMEOUT_S}}}]}}]',
+        ]
+        trusted.append(
+            f'"/<session-flags>/config.toml:{_HOOK_KEYS[event]}:0:0"='
+            f'{{trusted_hash="sha256:{digest}"}}'
+        )
+    return [*args, "-c", f"hooks.state={{{', '.join(trusted)}}}"]
+
+
 class CodexRuntime(AgentRuntime):
     """OpenAI Codex's ``app-server``, over stdio, configured by command-line flags alone."""
 
@@ -192,6 +237,7 @@ class CodexRuntime(AgentRuntime):
             self.binary,
             *self.effort_args(reasoning_effort),
             *self.LAUNCH_ARGS,
+            *tool_hook_args(),
             *(self.TRANSLATED_ARGS if translated else ()),
             *self._mcp_args(mcp_config),
             "-c",
@@ -246,6 +292,7 @@ class CodexRuntime(AgentRuntime):
             self.binary,
             *self.effort_args(reasoning_effort),
             *self.LAUNCH_ARGS,
+            *tool_hook_args(),
             *self._mcp_args(mcp_config),
             "-c",
             f'model_provider="{self.SUBSCRIPTION_PROVIDER}"',

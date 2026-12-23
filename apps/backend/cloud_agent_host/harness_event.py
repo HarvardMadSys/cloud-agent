@@ -8,6 +8,10 @@ from typing import Any
 #: Yielded for a stdout line the dialect adapter had no event for; never uploaded.
 LINE = "line"
 
+#: In a :data:`LINE` event's payload, the id of a tool call about to run: for a CLI that announces
+#: the call itself only once it is running.
+STARTING_CALL = "starting_tool_use_id"
+
 
 @dataclass(frozen=True)
 class HarnessEvent:
