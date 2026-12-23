@@ -88,7 +88,12 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
       {incomplete && (
         <div className="px-3 pb-3 text-xs text-secondary">
           <span>{t('transcript.preview')} </span>
-          <ShowMore busy={loading} onClick={() => void load()}>
+          {/* Underlined, since it ends a line in its own ink and size. */}
+          <ShowMore
+            busy={loading}
+            onClick={() => void load()}
+            className="underline underline-offset-2"
+          >
             {loading ? t('common.loading') : t('transcript.loadMore')}
           </ShowMore>
           {error && <ErrorText role="alert">{error}</ErrorText>}

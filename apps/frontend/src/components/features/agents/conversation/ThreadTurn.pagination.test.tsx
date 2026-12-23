@@ -48,6 +48,9 @@ describe('explicit message preview expansion', () => {
     );
     expect(getAgentThreadMessage).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Edit & rewind' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load more of this message' })).toHaveClass(
+      'underline',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Load more of this message' }));
     await waitFor(() => expect(screen.getByText('start🙂middle')).toBeInTheDocument());
     expect(getAgentThreadMessage).toHaveBeenLastCalledWith('job', 7, 6);

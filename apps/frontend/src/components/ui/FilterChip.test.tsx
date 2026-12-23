@@ -37,6 +37,15 @@ describe('FilterChip', () => {
     expect(screen.getByRole('button', { name: 'Read' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('has a hairline only while pressed, drawn inside so that nothing moves', () => {
+    const { rerender } = render(<FilterChip pressed={false}>Read</FilterChip>);
+    const chip = screen.getByRole('button');
+    expect(chip).not.toHaveClass('ring-1');
+    rerender(<FilterChip pressed>Read</FilterChip>);
+    expect(chip).toHaveClass('ring-1', 'ring-inset', 'ring-border');
+    expect(chip.className).not.toMatch(/(?:^|\s)border(?:\s|-)/);
+  });
+
   it('counts nothing as 0, and draws no count without one', () => {
     const { container, rerender } = render(
       <FilterChip pressed={false} count={0}>

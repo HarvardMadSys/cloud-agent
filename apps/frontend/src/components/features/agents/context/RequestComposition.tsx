@@ -432,11 +432,12 @@ function EntryContent({
         </p>
       ) : null}
       {gap ? <Note>{t('contextRequest.entry.gap')}</Note> : null}
-      {loading && !last ? <Note>{t('contextRequest.entry.loading')}</Note> : null}
       {last && next !== null ? (
         <ShowMore busy={loading} onClick={() => load(next)}>
           {t(loading ? 'contextRequest.entry.loading' : 'contextRequest.entry.more')}
         </ShowMore>
+      ) : loading ? (
+        <Note>{t('contextRequest.entry.loading')}</Note>
       ) : null}
     </div>
   );

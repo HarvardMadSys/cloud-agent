@@ -13,6 +13,26 @@ async function box(page: Page, selector: string) {
   return found;
 }
 
+/** How far from the word itself a finger still presses a button that is a word in a line. */
+const reach = (word: Locator) =>
+  word.evaluate((button) => {
+    const box = button.getBoundingClientRect();
+    const across = box.x + box.width / 2;
+    const middle = box.y + box.height / 2;
+    const hits = (x: number, y: number) => document.elementFromPoint(x, y) === button;
+    let top = middle;
+    while (hits(across, top - 1)) top -= 1;
+    let bottom = middle;
+    while (hits(across, bottom + 1)) bottom += 1;
+    const notice = button.closest('[role="alert"], [role="status"]')!.getBoundingClientRect();
+    return {
+      height: bottom - top,
+      left: hits(box.x - 2, middle),
+      right: hits(box.right + 6, middle),
+      inside: top >= notice.top - 1 && bottom <= notice.bottom + 1,
+    };
+  });
+
 test.afterEach(noUnknownCalls);
 
 test.describe('on a phone', () => {
@@ -126,6 +146,40 @@ test.describe('on a phone', () => {
     await expect(menu).toBeHidden();
     await row.tap();
     await page.waitForURL('**/other');
+  });
+
+  test('a retry at the end of a line is a full target that covers no row beside it', async ({
+    page,
+  }) => {
+    const failed = { status: 503, json: { detail: 'Could not be read.' } };
+    await page.route('**/api/v1/agent/projects', (route) => route.fulfill(failed));
+    await page.route('**/api/v1/agent/jobs/source/files**', (route) => {
+      if (new URL(route.request().url()).searchParams.get('path')) return route.fulfill(failed);
+      const entries = [
+        { name: 'src', path: 'src', kind: 'directory', size: 0 },
+        { name: 'NOTES.md', path: 'NOTES.md', kind: 'file', size: 20 },
+      ];
+      return route.fulfill({ json: { source: 'workspace', path: '', kind: 'directory', entries } });
+    });
+    const target = { left: false, right: true, inside: true };
+    await page.goto('/source');
+    await page.getByRole('button', { name: 'Expand task list', exact: true }).click();
+    const sidebar = page.locator('#agents-sidebar');
+    const projects = sidebar.getByRole('button', { name: 'Retry', exact: true });
+    await expect(projects).toBeVisible();
+    await expect.poll(() => reach(projects)).toMatchObject(target);
+    expect((await reach(projects)).height).toBeGreaterThanOrEqual(43);
+    await page.keyboard.press('Escape');
+    await expect(sidebar).not.toBeInViewport();
+
+    await page.getByRole('button', { name: 'Open workspace' }).click();
+    const workspace = page.getByRole('dialog', { name: 'Task workspace' });
+    await workspace.getByRole('tab', { name: 'Files' }).click();
+    await workspace.getByRole('button', { name: 'src', exact: true }).click();
+    const folder = workspace.getByRole('button', { name: 'Retry loading folder src' });
+    await expect(folder).toBeVisible();
+    await expect.poll(() => reach(folder)).toMatchObject(target);
+    expect((await reach(folder)).height).toBeGreaterThanOrEqual(43);
   });
 
   test('a conversation row keeps permanent delete in its More menu', async ({ page }) => {
