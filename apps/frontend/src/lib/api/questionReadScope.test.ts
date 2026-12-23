@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appQueryClient } from '@/lib/query/appQueryClient';
 import { deferred } from '@/test/deferred';
 import { listThreadQuestions, type AgentQuestionsApi } from './questions';
 import {
@@ -70,10 +71,26 @@ describe('shared question reads', () => {
     const current = reads.listThreadQuestions('thread');
     old.resolve({ ...SNAPSHOT, questions: [{ request_id: 'answered', questions: [] }] });
     await stale;
-    expect(reads.listThreadQuestions('thread')).toBe(current);
+    const joined = reads.listThreadQuestions('thread');
     fresh.resolve(SNAPSHOT);
     expect(await current).toBe(SNAPSHOT);
+    expect(await joined).toBe(SNAPSHOT);
     expect(await reads.listThreadQuestions('thread')).toBe(SNAPSHOT);
+    expect(listThreadQuestions).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends its readers when the session empties the query cache', async () => {
+    const held = deferred<AgentQuestionsApi>();
+    vi.mocked(listThreadQuestions).mockReturnValueOnce(held.promise).mockResolvedValue(SNAPSHOT);
+    const reads = createQuestionReadScope();
+    const ended = expect(reads.listThreadQuestions('thread')).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    appQueryClient.clear();
+    held.resolve(SNAPSHOT);
+    await ended;
+    expect(vi.mocked(listThreadQuestions).mock.calls[0][1]?.aborted).toBe(true);
+    await reads.listThreadQuestions('thread');
     expect(listThreadQuestions).toHaveBeenCalledTimes(2);
   });
 
