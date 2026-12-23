@@ -15,9 +15,7 @@ export function useTerminalWorkspaceReady(job: AgentJob): boolean {
       if (
         event.kind === 'lifecycle' &&
         event.attemptNo === job.currentAttemptNo &&
-        (event.text === 'workspace_preparing' ||
-          event.text === 'workspace_ready' ||
-          event.text === 'workspace_finalizing')
+        (event.text === 'workspace_preparing' || event.text === 'workspace_ready')
       ) {
         return event.text;
       }

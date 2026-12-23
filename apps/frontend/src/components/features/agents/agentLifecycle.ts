@@ -7,7 +7,6 @@ const ACTIVE_ATTEMPT_PHASES = new Set([
   'setup',
   'workspace_preparing',
   'workspace_ready',
-  'workspace_finalizing',
 ]);
 
 /** Apply one live attempt-state event to the cached owner-facing job row. */

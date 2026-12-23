@@ -438,7 +438,6 @@ describe('lifecycle', () => {
     'setup',
     'workspace_preparing',
     'workspace_ready',
-    'workspace_finalizing',
     'compact_boundary',
     'result',
     'cancelled_by_owner',

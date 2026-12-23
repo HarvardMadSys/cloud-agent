@@ -1142,10 +1142,6 @@ describe('lifecycle noise', () => {
       text: 'Workspace ready',
       milestone: true,
     });
-    expect(lifecyclePhaseLabel('workspace_finalizing')).toEqual({
-      text: 'Saving workspace changes',
-      milestone: true,
-    });
   });
 
   it("shows an error in the agent's own words as said, even one named like a built-in", () => {

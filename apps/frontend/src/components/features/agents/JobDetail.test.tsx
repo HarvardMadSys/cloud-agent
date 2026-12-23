@@ -3205,7 +3205,7 @@ describe('JobDetail', () => {
         job={makeJob({
           events: [
             { kind: 'lifecycle', text: 'workspace_ready', attemptNo: 2 },
-            { kind: 'lifecycle', text: 'workspace_finalizing', attemptNo: 2 },
+            { kind: 'lifecycle', text: 'workspace_preparing', attemptNo: 2 },
           ],
           attempts: [
             { no: 1, status: 'superseded' },

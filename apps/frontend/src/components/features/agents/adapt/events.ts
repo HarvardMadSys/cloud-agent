@@ -294,7 +294,6 @@ const LIFECYCLE_LABELS: Record<string, string> = {
   setup: 'Installing project dependencies',
   workspace_preparing: 'Preparing workspace',
   workspace_ready: 'Workspace ready',
-  workspace_finalizing: 'Saving workspace changes',
   compact_boundary: 'Context compacted to keep going',
   result: 'Agent finished',
   cancelled_by_owner: 'Stopped by you',

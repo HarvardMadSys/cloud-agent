@@ -189,7 +189,7 @@ function Avatar({
       {imageDataUrl || companionDataUrl ? (
         <AvatarImage imageDataUrl={imageDataUrl} companionDataUrl={companionDataUrl} />
       ) : (
-        (label.charAt(0) || '·').toUpperCase()
+        ([...label][0] ?? '·').toUpperCase()
       )}
     </span>
   );

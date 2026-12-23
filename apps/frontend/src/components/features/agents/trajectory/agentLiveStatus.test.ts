@@ -285,7 +285,7 @@ describe('live agent status', () => {
     ).toBeUndefined();
   });
 
-  it.each(['result', 'workspace_finalizing', 'shared_workspace_settled'])(
+  it.each(['result', 'shared_workspace_settled'])(
     'clears pending activity at %s before the job row catches up',
     (phase) => {
       expect(
@@ -334,7 +334,9 @@ describe('live agent status', () => {
         }),
       ]),
     ).toEqual(['agent']);
-    expect(stages([event(1, 'lifecycle', { phase: 'workspace_finalizing' })])).toEqual(['settled']);
+    expect(stages([event(1, 'lifecycle', { phase: 'shared_workspace_settled' })])).toEqual([
+      'settled',
+    ]);
   });
 
   it('wires the live stage through the API adapter, and leaves it out once the turn ends', () => {

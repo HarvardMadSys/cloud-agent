@@ -165,7 +165,6 @@ const FOLLOW_UP_INTERNAL_PHASES = new Set([
   'setup',
   'workspace_preparing',
   'workspace_ready',
-  'workspace_finalizing',
 ]);
 
 function chatEvents(events: AgentEvent[], turnNo: number): AgentEvent[] {

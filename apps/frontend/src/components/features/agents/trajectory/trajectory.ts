@@ -65,7 +65,6 @@ const WORKSPACE_PHASES: ReadonlySet<string> = new Set([
   'setup',
   'environment_prepared',
   'workspace_ready',
-  'workspace_finalizing',
   'shared_tool_errors_observed',
   'shared_workspace_settled',
 ]);
