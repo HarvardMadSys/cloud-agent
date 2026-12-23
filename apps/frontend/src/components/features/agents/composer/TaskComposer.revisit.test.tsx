@@ -8,7 +8,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearAccountResources } from '@/components/features/profile/accountResource';
-import { getAgentConfig, listRepoBranches, type AgentConfigApi } from '@/lib/api/agents';
+import {
+  createAgentJob,
+  getAgentConfig,
+  listRepoBranches,
+  type AgentConfigApi,
+  type AgentJobApi,
+  type RepoBranchesApi,
+} from '@/lib/api/agents';
 import { getGlobalEnvironment, listEnvironments } from '@/lib/api/environments';
 import { getInsights } from '@/lib/api/insights';
 import { listMcpConnections } from '@/lib/api/mcp';
@@ -17,7 +24,10 @@ import { listSshServers } from '@/lib/api/sshServers';
 import { getUserProfile } from '@/lib/api/userProfile';
 import { agentConfig, offering, TEST_CONNECTION } from '@/test/connectionConfig';
 import { deferred } from '@/test/deferred';
+import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
+import { chooseIn } from '@/test/runSettings';
 
+import { carryIntoNewTask } from './newTaskDraft';
 import { TaskComposer } from './TaskComposer';
 
 vi.mock('next/navigation', () => ({
@@ -202,5 +212,95 @@ describe('a second New task page', () => {
     vi.mocked(getAgentConfig).mockReturnValue(new Promise(() => {}));
     render(<TaskComposer />);
     expect(screen.queryByRole('button', { name: /^Project:/ })).toBeNull();
+  });
+});
+
+describe('a New task page opened after its task was run', () => {
+  const run = () => screen.getByRole('button', { name: /^Run/ });
+
+  /** Runs a task whose create and branch list answer when the test says. */
+  async function runTask() {
+    const branches = deferred<RepoBranchesApi>();
+    const created = deferred<AgentJobApi>();
+    vi.mocked(listRepoBranches).mockReturnValue(branches.promise);
+    vi.mocked(createAgentJob).mockReturnValue(created.promise);
+    const page = render(<TaskComposer initialRepo="owner/a" />);
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Running task' } });
+    await waitFor(() => expect(run()).toBeEnabled());
+    fireEvent.click(run());
+    await waitFor(() => expect(createAgentJob).toHaveBeenCalledOnce());
+    return {
+      page,
+      branchesRead: () =>
+        act(async () => branches.resolve({ default: 'main', branches: ['main', 'dev'] })),
+      taskCreated: () => act(async () => created.resolve({ id: 'job' } as AgentJobApi)),
+    };
+  }
+
+  async function expectNoDraft() {
+    render(<TaskComposer />);
+    expect(await screen.findByRole('textbox')).toHaveValue('');
+  }
+
+  it('is empty when the branch list arrived while the task was created', async () => {
+    const { page, branchesRead, taskCreated } = await runTask();
+    await branchesRead();
+    // The default is the list's, not a choice to keep.
+    expect(localStorage.getItem('agents.composer.draft.alice:new-task')).not.toContain('main');
+    await taskCreated();
+    page.unmount();
+    await expectNoDraft();
+  });
+
+  it('is empty when a setting changed while the task was created, or after', async () => {
+    const { page, taskCreated } = await runTask();
+    chooseIn('Model', 'model-b');
+    await taskCreated();
+    chooseIn('Model', 'model-a');
+    page.unmount();
+    await expectNoDraft();
+  });
+
+  it('is emptied when it was open already, with a setting changed there', async () => {
+    const { page, taskCreated } = await runTask();
+    page.unmount();
+    render(<TaskComposer />);
+    expect(await screen.findByRole('textbox')).toHaveValue('Running task');
+    await screen.findByRole('button', { name: 'Agent, model and reasoning' });
+    chooseIn('Model', 'model-b');
+    await taskCreated();
+    expect(box()).toHaveValue('');
+    cleanup();
+    await expectNoDraft();
+  });
+
+  it('runs on the branch saved with the draft before the list is read again', async () => {
+    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main', 'dev'] });
+    const page = render(<TaskComposer initialRepo="owner/a" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Branch' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'dev' }));
+    page.unmount();
+
+    await runTask();
+    expect(vi.mocked(createAgentJob).mock.calls[0][0]).toMatchObject({ base_ref: 'dev' });
+  });
+
+  it('names no branch for a temporary workspace, though the draft carried one', async () => {
+    carryIntoNewTask('alice', {
+      repo: TEMPORARY_WORKSPACE,
+      runtime: 'claude-code',
+      chosenModel: '',
+      chosenModelConnectionId: '',
+      effort: '',
+      branch: 'main',
+    });
+    vi.mocked(createAgentJob).mockResolvedValue({ id: 'job' } as AgentJobApi);
+    render(<TaskComposer />);
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Try it' } });
+    await waitFor(() => expect(run()).toBeEnabled());
+    fireEvent.click(run());
+    await waitFor(() => expect(createAgentJob).toHaveBeenCalledOnce());
+    expect(vi.mocked(createAgentJob).mock.calls[0][0]).toMatchObject({ repo: null });
+    expect(vi.mocked(createAgentJob).mock.calls[0][0]).not.toHaveProperty('base_ref');
   });
 });

@@ -24,7 +24,7 @@ import { useComposerConfig } from './useComposerConfig';
 import { useOfferedEffort } from './effort';
 import { useAuth, useT } from '@/components/providers';
 import { failure, say } from '@/lib/i18n/translate';
-import { useComposerDraft } from './useComposerDraft';
+import { useComposerDraft, type ComposerDraftSnapshot } from './useComposerDraft';
 import { Picker } from './Picker';
 import { PromptRewrite } from './PromptRewrite';
 import { ComposerFrame } from './composerFrame';
@@ -50,10 +50,10 @@ import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
 import { useSkillLibrary } from '../skills/useSkillLibrary';
 import type { SelectedSkillApi } from '@/lib/api/skills';
-import { readNewTaskDraft } from './newTaskDraft';
+import { draftTaskText, readNewTaskDraft } from './newTaskDraft';
 import { newTaskRequest } from './newTaskRequest';
 import { pluginGate } from './pluginGate';
-import { branchListNote, useBranchChoice, useBranchList } from './useBranchChoice';
+import { branchListNote, ownBranch, useBranchChoice, useBranchList } from './useBranchChoice';
 import { useRepositoryChoice } from './useRepositoryChoice';
 import { useRepositoryRequest } from './useRepositoryRequest';
 import { FirstVisitSteps } from './FirstVisitSteps';
@@ -103,6 +103,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     userId,
     threadId: 'new-task',
     onSentElsewhere: () => setTask(''),
+    messageOf: draftTaskText,
   });
   const mounted = useMountedRef();
   // The draft noted before a trip to GitHub fills in when none was saved here.
@@ -173,8 +174,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const mcp = useComposerMcp(t, userId);
   const ssh = useComposerSsh();
   const saveDraft = draftStore.setValue;
-  const savedBranch =
-    branchOptionsRepo === repo ? branch : draft?.repo === repo ? draft.branch : '';
+  const savedBranch = ownBranch(branchChoice.picked.current, draft, repo);
   const draftFor = (where: string) =>
     JSON.stringify({
       task,
@@ -187,7 +187,14 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       plugins,
     });
   const draftValue = draftFor(repository.held);
-  useEffect(() => saveDraft(draftValue), [saveDraft, draftValue]);
+  // The text of the task just created, which the box shows until its page opens. Saving it again
+  // for a change elsewhere would offer the running task as a new one.
+  const createdFrom = useRef<string | null>(null);
+  useEffect(() => {
+    if (createdFrom.current === task) return;
+    createdFrom.current = null;
+    saveDraft(draftValue);
+  }, [saveDraft, draftValue, task]);
   const goalCommand = useGoalCommand({
     value: task,
     setValue: setTask,
@@ -378,7 +385,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         plugins,
         runtime,
         requestFields,
-        branch,
+        // `branch` is empty until the list is read; the owner's own pick need not wait for it. A
+        // temporary workspace has no branch, though a draft carried from one may name it.
+        branch: temporary || branchOptionsRepo === repo ? branch : savedBranch,
         environmentSelection,
         effort,
       },
@@ -399,8 +408,14 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     const job = await attachments.whileSending(
       createAgentJob(requestBody(objective, { objective }), { account: userId }),
     );
-    draftStore.acknowledge(snapshot);
+    acceptDraft(snapshot);
     openCreated(job, objective);
+  }
+
+  /** The task written in `sent` exists: its draft goes. */
+  function acceptDraft(sent: ComposerDraftSnapshot) {
+    createdFrom.current = draftTaskText(sent.value);
+    draftStore.acknowledge(sent);
   }
 
   /**
@@ -428,7 +443,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       const job = await attachments.whileSending(
         createAgentJob(requestBody(task.trim()), { account: userId }),
       );
-      draftStore.acknowledge(snapshot);
+      acceptDraft(snapshot);
       openCreated(job, task.trim(), true);
     } catch (cause: unknown) {
       setError(say(t, failure(cause, 'composer.startFailed')));

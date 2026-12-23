@@ -54,6 +54,20 @@ function unchangedSince(entry: DraftEntry | undefined, sent: ComposerDraftSnapsh
   return entry.held === sent && snapshot.revision === sent.revision + 1 && snapshot.value === '';
 }
 
+/**
+ * Whether a draft is still the message `sent` carried. A draft that holds settings beside its text
+ * gives `messageOf`: a setting changed since does not make it a new message.
+ */
+function stillSent(
+  draft: Pick<ComposerDraftSnapshot, 'value' | 'revision'>,
+  sent: ComposerDraftSnapshot,
+  messageOf?: (value: string) => string,
+): boolean {
+  if (draft.revision === sent.revision && draft.value === sent.value) return true;
+  const message = messageOf?.(sent.value);
+  return Boolean(message) && messageOf?.(draft.value) === message;
+}
+
 function draftKeyPrefix(userId: string): string {
   return `agents.composer.draft.${encodeURIComponent(userId)}:`;
 }
@@ -111,6 +125,15 @@ function readDraft(storageKey: string | null): {
   }
 }
 
+/** Whether a draft that was saved is no longer stored. */
+function draftCleared(storageKey: string): boolean {
+  try {
+    return localStorage.getItem(storageKey) === null;
+  } catch {
+    return false;
+  }
+}
+
 function persist(entry: DraftEntry): void {
   if (!entry.storageKey) return;
   try {
@@ -164,6 +187,8 @@ interface ComposerDraftOptions {
    * signed out.
    */
   onSentElsewhere?: () => void;
+  /** The message in a draft that holds more than its text. */
+  messageOf?: (value: string) => string;
 }
 
 export function useComposerDraft(options: ComposerDraftOptions) {
@@ -218,6 +243,7 @@ export function useComposerDraftStore({
   userId,
   threadId,
   onSentElsewhere,
+  messageOf,
 }: ComposerDraftOptions): ComposerDraftStore {
   const entries = useRef(new Map<string, DraftEntry>());
   const listeners = useRef(new Set<() => void>());
@@ -237,17 +263,14 @@ export function useComposerDraftStore({
   const mounted = useRef(false);
   const onSentElsewhereRef = useRef(onSentElsewhere);
   onSentElsewhereRef.current = onSentElsewhere;
+  const messageOfRef = useRef(messageOf);
+  messageOfRef.current = messageOf;
 
   useEffect(() => {
     // Still exactly what was sent, this copy is that message rather than a new draft.
     const clearIfSent = (sent: ComposerDraftSnapshot, cleared: ComposerDraftSnapshot) => {
       const current = entries.current.get(sent.scope);
-      if (
-        !current ||
-        current.snapshot.revision !== sent.revision ||
-        current.snapshot.value !== sent.value
-      )
-        return;
+      if (!current || !stillSent(current.snapshot, sent, messageOfRef.current)) return;
       current.snapshot = cleared;
       if (activeScope.current !== sent.scope) return;
       rerender();
@@ -287,6 +310,7 @@ export function useComposerDraftStore({
         if (!entry.storageKey?.startsWith(prefix)) continue;
         const { scope, revision } = entry.snapshot;
         entry.snapshot = { scope, value: '', revision: revision + 1 };
+        entry.held = null;
         if (scope === activeScope.current) shown = true;
       }
       if (!shown) return;
@@ -329,22 +353,26 @@ export function useComposerDraftStore({
   const acknowledge = useCallback(
     (sent: ComposerDraftSnapshot) => {
       const current = entries.current.get(sent.scope);
-      const unchanged = unchangedSince(current, sent);
-      if (current?.held === sent) current.held = null;
-      if (!current || !unchanged) return;
+      if (!current) return;
+      const unchanged =
+        unchangedSince(current, sent) || stillSent(current.snapshot, sent, messageOfRef.current);
+      if (current.held === sent) current.held = null;
+      if (!unchanged) return;
+      let { revision } = sent;
 
       if (current.persisted && current.storageKey) {
         const saved = readDraft(current.storageKey);
         // Another composer or browser tab may have edited this draft meanwhile. Its stored revision
         // wins.
-        if (saved.persisted && (saved.revision !== sent.revision || saved.value !== sent.value)) {
+        if (saved.persisted && !stillSent(saved, sent, messageOfRef.current)) {
           current.snapshot = { scope: sent.scope, value: saved.value, revision: saved.revision };
           if (activeScope.current === sent.scope) rerender();
           return;
         }
+        revision = Math.max(revision, saved.revision);
       }
 
-      current.snapshot = { scope: sent.scope, value: '', revision: sent.revision + 1 };
+      current.snapshot = { scope: sent.scope, value: '', revision: revision + 1 };
       persist(current);
       if (activeScope.current === sent.scope) rerender();
       // Left while the send was out, so the draft on screen is another composer's.
@@ -372,6 +400,8 @@ export function useComposerDraftStore({
       const current = entries.current.get(sent.scope);
       if (current?.held !== sent) return;
       current.held = null;
+      // Signed out since, by a page this composer was no longer on to hear it.
+      if (current.persisted && current.storageKey && draftCleared(current.storageKey)) return;
       const typed = current.snapshot.value;
       current.snapshot = {
         scope: sent.scope,
