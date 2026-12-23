@@ -5,20 +5,23 @@
 // was opened from, which its `from` query names. Like People, it follows the
 // administrator's language.
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { Suspense, useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useState } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
-import { getAccount, type ErasureResult } from '@/lib/api/accountAdmin';
+import type { ErasureResult } from '@/lib/api/accountAdmin';
 import type { Translator } from '@/lib/i18n/translate';
-import { getErrorMessage } from '@/lib/utils/errors';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useAdminView } from '../../adminKept';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../adminPage';
+import { account as accountRead } from '../../reads/users';
 import { DETAIL_COLUMN, PAGE_STACK, DetailLines, Notice } from '../../console';
+import { useAdminRead } from '../../measurements/useAdminRead';
+import { AdminRequired } from '../../shared';
 import { ErasureSummary, SUMMARY } from '../AccountActions';
 import { AccountPanel } from '../AccountPanel';
 import { ConnectedCredentials } from '../ConnectedCredentials';
@@ -36,40 +39,24 @@ function heading(account: AccountEntry | null, id: string, t: Translator) {
   };
 }
 
-function useAccount(accountId: string) {
-  const [account, setAccount] = useState<AccountEntry | null>(null);
-  const [missing, setMissing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setError(null);
-    getAccount(accountId, controller.signal)
-      .then((found) => {
-        if (!controller.signal.aborted) setAccount(found);
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        if ((cause as { statusCode?: number }).statusCode === 404) setMissing(true);
-        else setError(getErrorMessage(cause));
-      });
-    return () => controller.abort();
-  }, [accountId, reload]);
-  const refresh = useCallback(() => setReload((value) => value + 1), []);
-  return { account, missing, error, refresh };
-}
-
 function AccountView() {
   const { accountId } = useParams<{ accountId: string }>();
   const { state, refreshUser } = useAuth();
   const t = useT();
   const router = useRouter();
   const back = peopleHref(useSearchParams()?.get('from') ?? '');
-  const { account, missing, error, refresh } = useAccount(accountId);
+  const [denied, setDenied] = useState(false);
+  const onDenied = useCallback(() => setDenied(true), []);
+  const [reload, setReload] = useState(0);
+  const refresh = useCallback(() => setReload((value) => value + 1), []);
+  const { data, error } = useAdminRead(useAdminView(accountRead, accountId), reload, onDenied);
+  const account = data?.account ?? null;
+  const missing = data !== null && account === null;
   // Kept at the page: the account is read again after an erasure, and the
   // operator still needs its result and archive keys.
   const [erasure, setErasure] = useState<ErasureResult | null>(null);
   const { title, detail } = heading(account, accountId, t);
+  if (denied) return <AdminRequired />;
   return (
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
@@ -107,7 +94,7 @@ function AccountView() {
               }}
               onSaved={refresh}
             />
-            <ConnectedCredentials accountId={account.id} />
+            <ConnectedCredentials accountId={account.id} onDenied={onDenied} />
           </div>
         )}
       </section>

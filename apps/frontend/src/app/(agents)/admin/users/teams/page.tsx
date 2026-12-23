@@ -11,7 +11,7 @@
 
 import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 
 import {
   listAdminTeams,
@@ -20,7 +20,6 @@ import {
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -30,13 +29,16 @@ import { TableScroll } from '@/components/ui/TableScroll';
 import { SearchField } from '@/components/ui/SearchField';
 
 import { AccountName } from '../../accountNames';
+import { useAdminView } from '../../adminKept';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../adminPage';
+import { teams as teamsRead } from '../../reads/teams';
 import { FILTER_ROW, PAGE_STACK } from '../../console';
 import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
 import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
-import { accessDenied, AdminRequired, BUTTON, LoadMore, Time } from '../../shared';
+import { AdminRequired, BUTTON, LoadMore, Time } from '../../shared';
+import { useCursorPages } from '../../useCursorPages';
 
 const STATES: { value: AdminTeamStateFilter; label: string }[] = [
   { value: 'active', label: 'Active' },
@@ -97,47 +99,17 @@ function Owner({ team }: { team: AdminTeamSummary }) {
 function AdminTeams() {
   const [{ q: query, state }, setFilters] = useQueryFilters(filtersFromQuery, queryFromFilters);
   const [draft, setDraft] = useState(query);
-  const [teams, setTeams] = useState<AdminTeamSummary[] | null>(null);
-  const [nextBefore, setNextBefore] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
-  const request = useRef<AbortController | null>(null);
-
-  const load = useCallback(
-    async (before: string | null) => {
-      request.current?.abort();
-      const controller = new AbortController();
-      request.current = controller;
-      setError(null);
-      if (before === null) {
-        // A cursor belongs to the list it came from; a new first page drops it.
-        setTeams(null);
-        setNextBefore(null);
-      } else {
-        setLoadingMore(true);
-      }
-      try {
-        const page = await listAdminTeams({ q: query, state, before }, controller.signal);
-        if (controller.signal.aborted) return;
-        setTeams((current) => (before === null ? page.teams : [...(current ?? []), ...page.teams]));
-        setNextBefore(page.next_before);
-      } catch (cause) {
-        if (controller.signal.aborted) return;
-        if (accessDenied(cause)) setDenied(true);
-        else setError(getErrorMessage(cause));
-        if (before === null) setTeams([]);
-      } finally {
-        if (!controller.signal.aborted) setLoadingMore(false);
-      }
+  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages({
+    first: useAdminView(teamsRead, query, state),
+    next: async (before, _last, signal) => {
+      const next = await listAdminTeams({ q: query, state, before }, signal);
+      return { teams: next.teams, next_cursor: next.next_before };
     },
-    [query, state],
-  );
-
-  useEffect(() => {
-    void load(null);
-    return () => request.current?.abort();
-  }, [load]);
+    merge: (previous, next) => ({ ...next, teams: [...previous.teams, ...next.teams] }),
+    onDenied: useCallback(() => setDenied(true), []),
+  });
+  const teams = page?.teams ?? [];
 
   // A search the address bar brings (Back, Forward, a link) shows in the box.
   useEffect(() => {
@@ -194,16 +166,16 @@ function AdminTeams() {
         {error && (
           <RetryNotice
             className="text-sm"
-            message={error}
+            message={stale ? `${error} The rows below are from the previous read.` : error}
             label="Retry"
-            onRetry={() => void load(null)}
+            onRetry={reload}
           />
         )}
 
-        {teams === null ? (
+        {loading ? (
           <LoadingLine>Loading…</LoadingLine>
         ) : teams.length === 0 ? (
-          !error && <EmptyState>{nothingFound(state, query)}</EmptyState>
+          page && <EmptyState>{nothingFound(state, query)}</EmptyState>
         ) : (
           <TableScroll label="Teams table">
             <table className={`${DATA_TABLE} min-w-[720px]`}>
@@ -272,12 +244,8 @@ function AdminTeams() {
           </TableScroll>
         )}
 
-        {teams !== null && nextBefore !== null && (
-          <LoadMore
-            loading={loadingMore}
-            onClick={() => void load(nextBefore)}
-            className="self-start"
-          >
+        {page && page.next_cursor !== null && (
+          <LoadMore loading={moreLoading} onClick={() => void loadMore()} className="self-start">
             Show more
           </LoadMore>
         )}

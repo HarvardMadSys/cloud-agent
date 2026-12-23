@@ -5,65 +5,67 @@
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useAuth } from '@/components/providers/AuthProvider';
 import { useT } from '@/components/providers/LocaleProvider';
-import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
+import type { AccountEntry } from '@/lib/api/accounts';
 import type { ErasureResult } from '@/lib/api/accountAdmin';
-import { getErrorMessage } from '@/lib/utils/errors';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useAdminView } from '../adminKept';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE } from '../adminPage';
+import { people, type PeoplePage } from '../reads/users';
 import { Notice, PAGE_STACK } from '../console';
 import { ErasureSummary, SUMMARY } from './AccountActions';
 import { AccountPanel } from './AccountPanel';
 import { AccountTools } from './AccountTools';
 import { useDensity } from './density';
-import { rememberAccounts } from '../accountNames';
 import { accountLabel } from './naming';
-import { queryFromFilters, useUserFilters, type UserFilters } from './filters';
+import { queryFromFilters, useUserFilters } from './filters';
 import { SMALL_BUTTON, Toolbar } from './Toolbar';
+import { useAdminRead } from '../measurements/useAdminRead';
 import { Outlined } from '../outlines';
+import { AdminRequired } from '../shared';
 import { UserTable, UserTableOutline } from './UserTable';
 import { UsersTabs } from './UsersTabs';
 
 const PAGE_SIZE = 50;
 /** Rows outlined while a view is read for the first time, and how many it has is unknown. */
 const OUTLINE_ROWS = 5;
+const NO_ACCOUNTS: AccountEntry[] = [];
 
-function useAccounts(filters: UserFilters, offset: number, reload: number, userId?: string) {
-  const [accounts, setAccounts] = useState<AccountEntry[]>([]);
-  const [answer, setAnswer] = useState<{ total: number; view: string } | null>(null);
-  const [counts, setCounts] = useState<Record<string, number> | undefined>(undefined);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const { status, state, q, sort, team } = filters;
-  const view = queryFromFilters(filters);
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    setAccounts([]);
-    void listAccounts(status, offset, controller.signal, { accountStatus: state, q, sort, team })
-      .then((result) => {
-        if (controller.signal.aborted) return;
-        setAccounts(result.accounts);
-        // Names elsewhere on the page compare against these, and need no lookup.
-        rememberAccounts(result.accounts);
-        setAnswer({ total: result.total, view });
-        setCounts(result.counts);
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setError(getErrorMessage(cause));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [status, state, q, sort, team, view, offset, reload, userId]);
-  const total = answer?.total;
-  // Another page of a view, or the same one again, is as long as the last answer says.
+/** Whose rows are shown, and how often they have been asked for again. */
+interface Asked {
+  nonce: number;
+  /** The rows on screen when an account was changed here: they are not shown any more. */
+  outdated: PeoplePage | null;
+}
+
+function useAccountRows(view: string, offset: number, onDenied: () => void) {
+  const [asked, setAsked] = useState<Asked>({ nonce: 0, outdated: null });
+  const { data, error, loading } = useAdminRead(
+    useAdminView(people, view, offset),
+    asked.nonce,
+    onDenied,
+  );
+  // The counts stay while another view is read, and say how long another page of this one is.
+  const [answer, setAnswer] = useState<{ page: PeoplePage; view: string } | null>(null);
+  if (data && data !== answer?.page) setAnswer({ page: data, view });
+  const page = data === asked.outdated ? null : data;
   const expected =
-    answer?.view === view ? Math.max(1, Math.min(PAGE_SIZE, answer.total - offset)) : OUTLINE_ROWS;
-  return { accounts, total, counts, error, loading, expected };
+    answer?.view === view
+      ? Math.max(1, Math.min(PAGE_SIZE, answer.page.total - offset))
+      : OUTLINE_ROWS;
+  return {
+    accounts: page?.accounts ?? NO_ACCOUNTS,
+    total: answer?.page.total,
+    counts: answer?.page.counts,
+    error,
+    /** Also while rows from before are shown. */
+    reading: loading,
+    loading: loading && page === null,
+    expected,
+    refresh: () => setAsked(({ nonce }) => ({ nonce: nonce + 1, outdated: null })),
+    changed: () => setAsked(({ nonce }) => ({ nonce: nonce + 1, outdated: data })),
+  };
 }
 
 /** The team a team filter names, by the name its listed members carry. */
@@ -133,9 +135,13 @@ function Rows({
   const t = useT();
   if (error)
     return (
-      <div className="py-2">
-        <Notice error>{error}</Notice>
-      </div>
+      <>
+        <div className="py-2">
+          <Notice error>{error}</Notice>
+        </div>
+        {/* From before the read that failed. */}
+        {accounts.length > 0 && table}
+      </>
     );
   if (accounts.length === 0)
     return (
@@ -150,7 +156,8 @@ function PeopleView() {
   const [filters, setFilters] = useUserFilters();
   const [offset, setOffset] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [reload, setReload] = useState(0);
+  const [denied, setDenied] = useState(false);
+  const onDenied = useCallback(() => setDenied(true), []);
   const [density, setDensity] = useDensity();
   // Kept at the page: the list refreshes and closes the editor after an
   // erasure, and the operator still needs its result and archive keys.
@@ -160,28 +167,25 @@ function PeopleView() {
     setOffset(0);
     setOpenId(null);
   }, [filterKey]);
-  const { accounts, total, counts, error, loading, expected } = useAccounts(
-    filters,
-    offset,
-    reload,
-    state.user?.id,
-  );
-  const refresh = useCallback(() => {
+  const { accounts, total, counts, error, loading, reading, expected, refresh, changed } =
+    useAccountRows(filterKey, offset, onDenied);
+  const readChanged = () => {
     setOpenId(null);
-    setReload((v) => v + 1);
-  }, []);
+    changed();
+  };
   const detail = (account: AccountEntry) => (
     <AccountPanel
       account={account}
       onClose={() => setOpenId(null)}
       onErased={(result) => setErasure({ label: accountLabel(account, t), result })}
       onDone={() => {
-        refresh();
+        readChanged();
         if (account.id === state.user?.id) void refreshUser();
       }}
-      onSaved={refresh}
+      onSaved={readChanged}
     />
   );
+  if (denied) return <AdminRequired />;
   return (
     // The list is drawn on the page, so the page is the surface a card used to be.
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
@@ -208,8 +212,11 @@ function PeopleView() {
           onChange={setFilters}
           counts={counts}
           total={total}
-          loading={loading}
-          onRefresh={refresh}
+          loading={reading}
+          onRefresh={() => {
+            setOpenId(null);
+            refresh();
+          }}
           density={density}
           onDensity={setDensity}
         />

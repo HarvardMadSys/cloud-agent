@@ -4,17 +4,13 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import {
-  getComputeConnections,
-  getComputeProviders,
-  getComputeServers,
-  type ComputeCatalog,
-  type ComputeConnection,
-} from '@/lib/api/compute';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import type { ComputeCatalog, ComputeConnection } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { Section } from '@/components/ui/Section';
 
+import { computeConnections, computeProviders, computeServers } from '../reads/servers';
 import CloudLabAutoscaling from '../hosts/CloudLabAutoscaling';
 import ComputeSetup from '../hosts/ComputeSetup';
 import SavedConnections from '../hosts/SavedConnections';
@@ -34,19 +30,21 @@ interface ServerSetupData {
 }
 
 function useServerSetupData(visited: boolean, onAccessDenied: (cause: unknown) => void) {
-  const [data, setData] = useState<ServerSetupData>({
-    catalog: null,
-    connections: [],
-    activeHost: null,
-  });
+  const account = useSignedInAccount();
+  // What the last visit read, until it is read again.
+  const [data, setData] = useState<ServerSetupData>(() => ({
+    catalog: computeProviders.last(account),
+    connections: computeConnections.last(account)?.connections ?? [],
+    activeHost: computeServers.last(account)?.active_host ?? null,
+  }));
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
   const reload = useCallback(async () => {
     const current = ++generation.current;
     const [providers, connections, servers] = await Promise.allSettled([
-      getComputeProviders(),
-      getComputeConnections(),
-      getComputeServers(),
+      computeProviders.read(account),
+      computeConnections.read(account),
+      computeServers.read(account),
     ]);
     if (current !== generation.current) return;
     const refused = [providers, connections, servers].find(
@@ -64,7 +62,7 @@ function useServerSetupData(visited: boolean, onAccessDenied: (cause: unknown) =
     }));
     const failed = [providers, connections].find((result) => result.status === 'rejected');
     setError(failed?.status === 'rejected' ? getErrorMessage(failed.reason) : null);
-  }, [onAccessDenied]);
+  }, [account, onAccessDenied]);
   useEffect(() => {
     if (visited) void reload();
   }, [visited, reload]);

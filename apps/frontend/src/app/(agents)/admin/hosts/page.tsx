@@ -34,14 +34,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
+import { hasAgentPermission, useSignedInAccount } from '@/components/providers/AuthProvider';
 import type {
   AgentHostCapacityHistory,
   AgentRunnerHost,
   AgentRunnerHostPool,
   CapacityRange,
-  HostSettingDefinition,
-  HostSettingValues,
 } from '@/lib/api/admin';
 import {
   forgetAgentRunnerHost,
@@ -79,6 +77,8 @@ import { serverLoad } from './serverLoad';
 import { AdminNavigation } from '../AdminNavigation';
 import { accessDenied, ADMIN_CONFIRM, AdminRequired } from '../shared';
 import { ADMIN_PAGE } from '../adminPage';
+import { computeServers, runnerPool, type RunnerPoolRead } from '../reads/servers';
+import { snapshotOf, type PoolSnapshot } from './poolSnapshot';
 
 // A host heartbeats every 30 seconds, busy or idle, so ten missed heartbeats
 // mean it has gone quiet, not that it is busy.
@@ -103,19 +103,6 @@ export default function AdminHostsPage() {
     return <AdminRequired message="The runner host pool is visible to admins only." />;
   }
   return <HostsView key={state.user?.id ?? 'admin'} />;
-}
-
-interface PoolSnapshot {
-  hosts: AgentRunnerHost[];
-  executionProfile: string;
-  activeHost: string | null;
-  /** Runtime settings set for every server. */
-  hostSettings: HostSettingValues;
-  /** Every runtime setting an admin may set. */
-  hostSettingDefinitions: HostSettingDefinition[];
-  observedAt: string | null;
-  /** A monotonic reading taken when this snapshot was applied. */
-  appliedAtMs: number;
 }
 
 interface HistoryTarget {
@@ -149,9 +136,15 @@ const UNMOVED_REASONS: Record<string, (host: string) => string> = {
 };
 
 function HostsView() {
-  const [computeInventory, setComputeInventory] = useState<ComputeServerSnapshot | null>(null);
-  const [pool, setPool] = useState<PoolSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const account = useSignedInAccount();
+  const [computeInventory, setComputeInventory] = useState<ComputeServerSnapshot | null>(() =>
+    computeServers.last(account),
+  );
+  const [pool, setPool] = useState<PoolSnapshot | null>(() => {
+    const kept = runnerPool.last(account);
+    return kept && snapshotOf(kept);
+  });
+  const [loading, setLoading] = useState(pool === null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -170,7 +163,6 @@ function HostsView() {
   const [historyError, setHistoryError] = useState<string | null>(null);
 
   const mounted = useRef(true);
-  const poolRequest = useRef<AbortController | null>(null);
   /** The newest poll, so a slow one cannot land on a newer answer. */
   const pollSeq = useRef(0);
   /** Bumped whenever a pool is applied, so an action beats an earlier poll. */
@@ -190,23 +182,15 @@ function HostsView() {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      poolRequest.current?.abort();
       historyRequest.current?.abort();
     };
   }, []);
 
-  const applyPool = useCallback((next: AgentRunnerHostPool) => {
-    const hosts = next.hosts;
-    const nextEpochs = new Map(hosts.map((host) => [host.host, host.capacity_epoch] as const));
-    setPool({
-      hosts,
-      executionProfile: next.execution_profile,
-      activeHost: next.active_host,
-      hostSettings: next.host_settings,
-      hostSettingDefinitions: next.host_setting_definitions,
-      observedAt: next.observed_at,
-      appliedAtMs: monotonicNow(),
-    });
+  const applyPool = useCallback((next: RunnerPoolRead) => {
+    const nextEpochs = new Map(
+      next.pool.hosts.map((host) => [host.host, host.capacity_epoch] as const),
+    );
+    setPool(snapshotOf(next));
     // A rotated epoch is a different machine behind the same name: whatever is
     // cached for the old one describes hardware that is no longer there.
     setHistory((current) => {
@@ -216,7 +200,6 @@ function HostsView() {
   }, []);
 
   const clearAll = useCallback(() => {
-    poolRequest.current?.abort();
     historyRequest.current?.abort();
     pollSeq.current += 1;
     historyTargetRef.current = null;
@@ -237,22 +220,18 @@ function HostsView() {
     async (background = false) => {
       if (!background) setLoading(true);
       setError(null);
-      poolRequest.current?.abort();
-      const controller = new AbortController();
-      poolRequest.current = controller;
       const seq = (pollSeq.current += 1);
       // A poll issued before an action must not land on top of its answer: the
       // action is a fresh read of the same pool and is always the newer fact.
       const applied = appliedSeq.current;
       try {
-        const next = await getAgentRunnerHosts(controller.signal);
-        if (!mounted.current || controller.signal.aborted) return;
-        if (seq !== pollSeq.current || applied !== appliedSeq.current) return;
+        const next = await runnerPool.read(account);
+        if (!mounted.current || seq !== pollSeq.current || applied !== appliedSeq.current) return;
         applyPool(next);
         appliedSeq.current += 1;
         setRefreshFailed(false);
       } catch (e) {
-        if (!mounted.current || controller.signal.aborted) return;
+        if (!mounted.current || seq !== pollSeq.current) return;
         if (accessDenied(e)) {
           clearAll();
           return;
@@ -267,7 +246,7 @@ function HostsView() {
         if (mounted.current && seq === pollSeq.current && !background) setLoading(false);
       }
     },
-    [applyPool, clearAll],
+    [account, applyPool, clearAll],
   );
 
   const loadHistory = useCallback(
@@ -312,8 +291,10 @@ function HostsView() {
     [clearAll],
   );
 
+  /** Whether the page opened with the pool kept from the last visit. */
+  const kept = useRef(pool !== null);
   useEffect(() => {
-    void load();
+    void load(kept.current);
     const timer = setInterval(() => {
       if (document.hidden) return;
       void load(true);
@@ -366,7 +347,7 @@ function HostsView() {
         (executionProfile === 'trusted-v1' || host.sandbox_runtime === 'io.containerd.kata.v2'),
     ),
   );
-  const elapsedMs = pool === null ? 0 : Math.max(0, nowMs - pool.appliedAtMs);
+  const elapsedMs = pool === null ? 0 : Math.max(0, nowMs - pool.readAtMs);
 
   const openServer = expanded === null ? null : (servers.find((s) => s.name === expanded) ?? null);
   const openFacts = openServer === null ? null : groupCapacityFacts(openServer.members, elapsedMs);
@@ -442,7 +423,9 @@ function HostsView() {
         // The action's snapshot is newer than any poll already in flight.
         pollSeq.current += 1;
         appliedSeq.current += 1;
-        applyPool(next);
+        const answer = { pool: next, readAtMs: monotonicNow() };
+        runnerPool.keep(account, answer);
+        applyPool(answer);
         setRefreshFailed(false);
         setNotice(typeof ok === 'function' ? ok(next) : ok);
       } catch (e) {
@@ -456,7 +439,7 @@ function HostsView() {
         if (mounted.current) setBusy(false);
       }
     },
-    [applyPool, clearAll],
+    [account, applyPool, clearAll],
   );
 
   const handlePin = (host: string | null) =>

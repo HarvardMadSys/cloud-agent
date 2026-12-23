@@ -49,7 +49,7 @@ vi.mock('@/lib/api/adminSandboxes', () => ({
 }));
 
 import AdminSandboxesPage from './page';
-import { getServerNames } from '@/lib/api/serverNames';
+import { getComputeServers } from '@/lib/api/compute';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
 import { answerConfirmations } from '@/test/dialogs';
@@ -149,9 +149,10 @@ afterEach(() => {
 
 describe('running sandbox inventory', () => {
   it('names each host by its server and links to that server (#1719 follow-up)', async () => {
-    vi.mocked(getServerNames).mockResolvedValue(
-      new Map([['host-one', { name: 'pot', allocationId: 'alloc-pot' }]]),
-    );
+    vi.mocked(getComputeServers).mockResolvedValue({
+      allocations: [{ id: 'alloc-pot', name: 'pot' }],
+      hosts: [{ host: 'host-one', allocation_id: 'alloc-pot' }],
+    } as never);
     render(<AdminSandboxesPage />);
     const link = await screen.findByRole('link', { name: 'pot' });
     expect(link).toHaveAttribute('href', '/admin/hosts?server=alloc-pot');
@@ -675,7 +676,7 @@ describe('running sandbox inventory', () => {
     expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
   });
 
-  it('aborts an old user’s read and ignores its late result after a user switch', async () => {
+  it('ignores the late result of an old user’s read after a user switch', async () => {
     const oldRead = deferred<InventoryPage>();
     const newRead = deferred<InventoryPage>();
     vi.mocked(getAdminSandboxes)
@@ -683,11 +684,9 @@ describe('running sandbox inventory', () => {
       .mockReturnValueOnce(newRead.promise);
     const view = render(<AdminSandboxesPage />);
     await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(1));
-    const oldSignal = vi.mocked(getAdminSandboxes).mock.calls[0][1];
     auth.id = 'admin-two';
     view.rerender(<AdminSandboxesPage />);
     await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
-    expect(oldSignal?.aborted).toBe(true);
     await act(async () => newRead.resolve(page([sandbox({ id: 'new-user-sandbox' })])));
     await screen.findByText('new-user-sandbox');
     await act(async () => oldRead.resolve(page()));

@@ -296,7 +296,7 @@ const sections = (page: Page) => page.getByRole('navigation', { name: 'Admin sec
 
 /**
  * Opens Measurements, leaves it, and opens it again with the list of runs held, up to when the run
- * read ahead has answered. The function returned lets the list of runs answer.
+ * it showed last has been read again. The function returned lets the list of runs answer.
  */
 async function secondVisit(
   page: Page,
@@ -331,60 +331,51 @@ async function secondVisit(
   hold = new Promise<void>((resolve) => {
     nameRuns = resolve;
   });
-  const readAhead = Promise.all([
+  const readAgain = Promise.all([
     page.waitForResponse((response) => response.url().includes('/profiling-runs/prun-1/summary')),
     page.waitForResponse((response) => response.url().includes('/measurements?run_id=prun-1')),
   ]);
   await sections(page).getByRole('link', { name: 'Measurements' }).click();
-  await readAhead;
+  await readAgain;
   await expect(page.getByRole('heading', { level: 1, name: 'Measurements' })).toBeVisible();
   return () => nameRuns();
 }
 
-test('Measurements reads the last run beside the list of runs on a second visit', async ({
+test('Measurements shows the last run at once on a second visit, and it stays as the list of runs answers', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1084, height: 685 });
-  const nameRuns = await secondVisit(page, {
-    list: runs,
-    last: answerLast,
-  });
+  const nameRuns = await secondVisit(page, { list: runs, last: answerLast });
   const sample = page.getByRole('button', { name: 'File listing' }).first();
-  await expect(samplesSection(page)).toContainText('File listing');
-  await expect(sample).toBeHidden();
-  nameRuns();
   await expect(sample).toBeVisible();
+  const before = await sample.boundingBox();
+  const named = page.waitForResponse((response) => response.url().includes('/profiling-runs?'));
+  nameRuns();
+  await named;
+  await expect(sample).toBeVisible();
+  expect(await sample.boundingBox()).toEqual(before);
 });
 
 const newer = { run_id: 'prun-2', target: { host: 'host-a' }, created_at: iso(now) };
 const refuse = (status: number, detail: string) => (route: Route) =>
   route.fulfill({ status, json: { detail } });
 
-for (const { when, list, last, ahead } of [
+for (const { when, list, last } of [
   {
     when: 'a newer run has started',
     list: { runs: [newer, ...runs.runs] },
     last: answerLast,
-    ahead: 'File listing',
-  },
-  {
-    when: 'the list of runs cannot be read',
-    list: refuse(500, 'The list is away'),
-    last: answerLast,
-    ahead: 'File listing',
   },
   {
     when: 'the last run has been deleted',
     list: { runs: runs.runs.slice(1) },
     last: refuse(404, 'No such run'),
-    ahead: 'No such run',
   },
 ]) {
-  test(`Measurements never shows the run it read ahead when ${when}`, async ({ page }) => {
+  test(`Measurements goes on to the newest run when ${when}`, async ({ page }) => {
     await page.setViewportSize({ width: 1084, height: 685 });
     const nameRuns = await secondVisit(page, { list, last });
-    // Until it has been drawn, hidden, it could not be shown by mistake.
-    await expect(samplesSection(page)).toContainText(ahead);
+    await expect(samplesSection(page)).toContainText('File listing');
     await page.evaluate(() => {
       const seen: { text: string; top: number }[] = [];
       Object.assign(window, { seen });
@@ -392,8 +383,8 @@ for (const { when, list, last, ahead } of [
       new MutationObserver(() => {
         const heading = document.getElementById('samples-heading');
         if (!heading?.checkVisibility()) return;
-        const section = heading.closest('section')!;
-        seen.push({ text: section.innerText, top: heading.getBoundingClientRect().top });
+        const main = document.getElementById('agents-workspace')!;
+        seen.push({ text: main.innerText, top: heading.getBoundingClientRect().top });
       }).observe(document, {
         attributes: true,
         characterData: true,
@@ -403,12 +394,25 @@ for (const { when, list, last, ahead } of [
     });
     nameRuns();
     await expect(page.getByRole('button', { name: 'Terminal opening' }).first()).toBeVisible();
+    await expect(samplesSection(page)).not.toContainText('File listing');
     const seen = await page.evaluate(
       () => (window as unknown as { seen: { text: string; top: number }[] }).seen,
     );
-    expect(seen.at(-1)!.text).toContain('Terminal opening');
-    expect(seen.filter(({ text }) => text.includes(ahead))).toEqual([]);
-    // Nothing above the samples changes height once they are shown.
+    // What was said of a run that is no longer the one to show is never seen.
+    expect(seen.filter(({ text }) => text.includes('No such run'))).toEqual([]);
+    // Nothing above the samples changes height as the runs change places.
     expect(new Set(seen.map(({ top }) => top)).size, JSON.stringify(seen)).toBe(1);
   });
 }
+
+test('Measurements keeps the last run, and says so, when the list of runs cannot be read', async ({
+  page,
+}) => {
+  const nameRuns = await secondVisit(page, {
+    list: refuse(500, 'The list is away'),
+    last: answerLast,
+  });
+  nameRuns();
+  await expect(page.getByText('Couldn’t refresh the list of runs')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'File listing' }).first()).toBeVisible();
+});

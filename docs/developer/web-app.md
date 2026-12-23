@@ -143,6 +143,22 @@ yet ([`usePreloadedUsage.ts`](../../apps/frontend/src/components/features/settin
 Context insights is not read ahead, because it is the heaviest read
 ([`usage-settings.spec.ts`](../../apps/frontend/e2e/usage-settings.spec.ts)).
 
+Admin's pages work the same way. Their reads are in
+[`admin/reads/`](../../apps/frontend/src/app/(agents)/admin/reads), a file for
+each section so that a page does not download the code of the others, and
+[`adminKept`](../../apps/frontend/src/app/(agents)/admin/adminKept.ts) keeps
+them. One change can show on several pages, so each one sent from Admin makes
+every kept answer outdated, and a page opened while a change is being sent
+reads once it has been answered. A request refused with 401 or 403 empties the
+kept answers, and so does losing administrator access. The other pages' first
+reads are sent ahead too
+([`adminPreload.ts`](../../apps/frontend/src/app/(agents)/admin/adminPreload.ts)),
+except those that add up many records or ask another service: the Overview's
+most active users, Usage, the timings of a measurement run, pgAdmin's state and
+the agents' updates. A list keeps its rows while it is read again, and **Show
+more** waits for that read
+([`admin-tabs.spec.ts`](../../apps/frontend/e2e/admin-tabs.spec.ts)).
+
 ### Forks in the list
 
 A Fork or an Edit & rewind stands under the conversation it was copied from,

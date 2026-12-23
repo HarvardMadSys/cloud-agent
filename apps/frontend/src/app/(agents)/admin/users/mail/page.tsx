@@ -8,7 +8,6 @@ import {
   MAIL_PAGE,
   RECIPIENT_PAGE,
   cancelMail,
-  listMail,
   mailDetail,
   type MailEntry,
   type MailRecipient,
@@ -20,10 +19,13 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { useAdminView } from '../../adminKept';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../adminPage';
+import { accountMail } from '../../reads/users';
 import { DETAIL_COLUMN, PAGE_STACK, Notice } from '../../console';
-import { dateTime, timeTitle } from '../../shared';
+import { useAdminRead } from '../../measurements/useAdminRead';
+import { AdminRequired, dateTime, timeTitle } from '../../shared';
 import { stateLabel } from '../options';
 import { MailComposer } from './MailComposer';
 
@@ -142,27 +144,19 @@ function entryTime(
   return t('adminAccounts.mail.for', { when: dateTime(entry.scheduled_at, { locale }) });
 }
 
-function MailList({ reload }: { reload: number }) {
+function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }) {
   const { locale, t } = useLocale();
-  const [entries, setEntries] = useState<MailEntry[] | null>(null);
-  const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [open, setOpen] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [cancelError, setCancelError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const load = useCallback(async () => {
-    try {
-      const page = await listMail(offset);
-      setEntries(page.broadcasts);
-      setTotal(page.total);
-    } catch (cause) {
-      setError(getErrorMessage(cause));
-    }
-  }, [offset]);
-  useEffect(() => {
-    void load();
-  }, [load, reload, tick]);
+  const { data, error } = useAdminRead(useAdminView(accountMail, offset), reload + tick, onDenied);
+  // Another page takes the place of the one on screen once it is read.
+  const [latest, setLatest] = useState(data);
+  if (data && data !== latest) setLatest(data);
+  const page = data ?? latest;
+  const entries = page?.broadcasts;
   const shown = entries?.map((entry) => listed(entry, t));
   return (
     <Section
@@ -175,6 +169,7 @@ function MailList({ reload }: { reload: number }) {
       }
     >
       {error && <Notice error>{error}</Notice>}
+      {cancelError && <Notice error>{cancelError}</Notice>}
       {entries?.length === 0 && <EmptyState>{t('adminAccounts.mail.none')}</EmptyState>}
       <ul>
         {shown?.map((entry) => (
@@ -232,7 +227,7 @@ function MailList({ reload }: { reload: number }) {
                 onConfirm={() =>
                   void cancelMail(entry.id)
                     .then(() => setTick((v) => v + 1))
-                    .catch((cause) => setError(getErrorMessage(cause)))
+                    .catch((cause) => setCancelError(getErrorMessage(cause)))
                     .finally(() => setCancelling(null))
                 }
                 onCancel={() => setCancelling(null)}
@@ -242,7 +237,7 @@ function MailList({ reload }: { reload: number }) {
           </li>
         ))}
       </ul>
-      <Pager offset={offset} size={MAIL_PAGE} total={total} onOffset={setOffset} />
+      <Pager offset={offset} size={MAIL_PAGE} total={page?.total ?? 0} onOffset={setOffset} />
     </Section>
   );
 }
@@ -250,6 +245,9 @@ function MailList({ reload }: { reload: number }) {
 export default function AccountMailPage() {
   const t = useT();
   const [reload, setReload] = useState(0);
+  const [denied, setDenied] = useState(false);
+  const onDenied = useCallback(() => setDenied(true), []);
+  if (denied) return <AdminRequired />;
   return (
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
@@ -261,7 +259,7 @@ export default function AccountMailPage() {
         <AdminNavigation current="users" />
         <div className={`${DETAIL_COLUMN} max-w-4xl`}>
           <MailComposer onSent={() => setReload((v) => v + 1)} />
-          <MailList reload={reload} />
+          <MailList reload={reload} onDenied={onDenied} />
         </div>
       </section>
     </div>

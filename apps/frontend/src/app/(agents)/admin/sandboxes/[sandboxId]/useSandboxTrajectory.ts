@@ -1,23 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { getAdminSandboxTrajectory, type AdminSandboxTrajectory } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { SANDBOX_EVENTS, sandboxTrajectory } from '../../reads/sandboxes';
 import { accessDenied } from '../../shared';
 
 import { mergeEvents, orderedEvents } from './trajectoryEvents';
 
-export const PAGE_SIZE = 200;
-
 /**
- * The detail page's state for one sandbox. It reads the first page of the
- * trajectory on mount and after each `setRevision`, reads the next page on
- * `loadMore`, and aborts both the next-page read and the deletion request when
- * the page unmounts. The deletion request's own state is declared here, among
- * the rest, in the order the page has always declared it.
+ * The detail page's state for one sandbox. It opens with the first page of the
+ * trajectory kept from the last visit, reads that page on mount and after each
+ * `setRevision`, reads the next page on `loadMore`, and aborts both the
+ * next-page read and the deletion request when the page unmounts. The deletion
+ * request's own state is declared here, among the rest, in the order the page
+ * has always declared it.
  */
 export function useSandboxTrajectory(sandboxId: string) {
-  const [trajectory, setTrajectory] = useState<AdminSandboxTrajectory | null>(null);
+  const account = useSignedInAccount();
+  const [trajectory, setTrajectory] = useState<AdminSandboxTrajectory | null>(() =>
+    sandboxTrajectory.last(account, sandboxId),
+  );
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -26,35 +30,47 @@ export function useSandboxTrajectory(sandboxId: string) {
   const [denied, setDenied] = useState(false);
   const [revision, setRevision] = useState(0);
   const moreRequest = useRef<AbortController | null>(null);
+  /** The read of the first page under way. */
+  const firstRead = useRef<Promise<AdminSandboxTrajectory | null> | null>(null);
   const actionRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let left = false;
+    const again = revision > 0;
     moreRequest.current?.abort();
     moreRequest.current = null;
     setLoadingMore(false);
-    setTrajectory(null);
+    if (again) setTrajectory(null);
     setLoading(true);
     setLoadError(null);
-    getAdminSandboxTrajectory(sandboxId, { limit: PAGE_SIZE }, controller.signal)
+    const read = again
+      ? sandboxTrajectory.reread(account, sandboxId)
+      : sandboxTrajectory.read(account, sandboxId);
+    firstRead.current = read
       .then((next) => {
-        if (controller.signal.aborted) return;
-        setTrajectory({ ...next, events: orderedEvents(next.events) });
+        if (left) return null;
+        setTrajectory(next);
+        return next;
       })
       .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
+        if (left) return null;
         if (accessDenied(cause)) {
           setTrajectory(null);
           setDenied(true);
         } else {
           setLoadError(getErrorMessage(cause));
         }
+        return null;
       })
       .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
+        if (left) return;
+        firstRead.current = null;
+        setLoading(false);
       });
-    return () => controller.abort();
-  }, [revision, sandboxId]);
+    return () => {
+      left = true;
+    };
+  }, [account, revision, sandboxId]);
 
   useEffect(
     () => () => {
@@ -65,16 +81,19 @@ export function useSandboxTrajectory(sandboxId: string) {
   );
 
   async function loadMore() {
-    const cursor = trajectory?.next_cursor;
-    if (!cursor || moreRequest.current) return;
+    if (!trajectory?.next_cursor || moreRequest.current) return;
     const controller = new AbortController();
     moreRequest.current = controller;
     setLoadingMore(true);
     setLoadError(null);
     try {
+      // What follows a kept first page would be lost with it once that is read again.
+      const first = firstRead.current ? await firstRead.current : null;
+      const cursor = (first ?? trajectory).next_cursor;
+      if (!cursor || controller.signal.aborted) return;
       const next = await getAdminSandboxTrajectory(
         sandboxId,
-        { limit: PAGE_SIZE, cursor },
+        { limit: SANDBOX_EVENTS, cursor },
         controller.signal,
       );
       if (controller.signal.aborted) return;

@@ -4,21 +4,19 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 import { CloseIcon } from '@/components/ui/icons';
-import {
-  getAdminUsage,
-  type AdminUsage,
-  type AdminUsageAggregate,
-  type AdminUsageFilters,
-} from '@/lib/api/adminUsage';
-import { getErrorMessage } from '@/lib/utils/errors';
+import type { AdminUsage, AdminUsageAggregate, AdminUsageFilters } from '@/lib/api/adminUsage';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { useAdminView } from '../adminKept';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE } from '../adminPage';
+import { usage } from '../reads/usage';
 import { FILTER_ROW, FINE_PRINT, Notice, PAGE_STACK } from '../console';
-import { accessDenied, AdminRequired, ICON_BUTTON, TOOLBAR_SELECT } from '../shared';
+import { useAdminRead } from '../measurements/useAdminRead';
+import { AdminRequired, ICON_BUTTON, TOOLBAR_SELECT } from '../shared';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DailyChart } from './DailyChart';
 import { IDENTITY_LABELS, notFinal, previousWindow, shortDay } from './dashboard';
@@ -65,6 +63,45 @@ export default function AdminUsagePage() {
   return <UsageView key={panel.version} initialQuery={panel.query} onWrite={onWrite} />;
 }
 
+interface UsageSelection {
+  /** The length of a window that ends now; null for one with its own ends. */
+  days: number | null;
+  filters: AdminUsageFilters;
+  refreshKey: number;
+  enabled: boolean;
+}
+
+function useUsage({ days, filters, refreshKey, enabled }: UsageSelection, onDenied: () => void) {
+  const { data, error, loading } = useAdminRead(
+    useAdminView(usage, days, filters, 'shown'),
+    refreshKey,
+    onDenied,
+    enabled,
+  );
+  // The window before, for the change beside each number. Without it the numbers are shown without
+  // one.
+  const earlier = previousWindow(filters);
+  const { data: before } = useAdminRead(
+    useAdminView(usage, days, earlier ?? filters, 'before'),
+    refreshKey,
+    onDenied,
+    enabled && earlier !== null,
+  );
+  // The address bar names the window by its ends, and Back opens the page as a link to it.
+  const account = useSignedInAccount();
+  useEffect(() => {
+    if (days !== null && data && !loading) usage.keep(account, data, null, filters, 'shown');
+  }, [account, data, days, filters, loading]);
+  return {
+    current: data?.usage ?? null,
+    previous: before?.usage ?? null,
+    // Kept numbers are of the window they were read for, and so are the links beside them.
+    shownFilters: data?.filters ?? filters,
+    error,
+    loading,
+  };
+}
+
 function UsageView({
   initialQuery,
   onWrite,
@@ -81,17 +118,15 @@ function UsageView({
   // A linked window stays exactly as linked. One chosen here re-anchors at now on Refresh.
   const [linkedWindow, setLinkedWindow] = useState(linked.linked);
   const [linkError, setLinkError] = useState<string | null>(linked.error);
-  // Each result carries the selection that produced it, so it is never shown beside links built
-  // from another.
-  const [result, setResult] = useState<{ selection: string; usage: AdminUsage } | null>(null);
-  const [previous, setPrevious] = useState<{ selection: string; usage: AdminUsage } | null>(null);
-  const [loading, setLoading] = useState(!linked.error);
-  const [error, setError] = useState<string | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [denied, setDenied] = useState(false);
+  const onDenied = useCallback(() => setDenied(true), []);
 
-  const selectionKey = JSON.stringify(filters);
-  const current = result?.selection === selectionKey ? result.usage : null;
-  const before = previous?.selection === selectionKey ? previous.usage : null;
+  const days = linkedWindow ? null : (PRESETS.find(({ key }) => key === windowKey)?.days ?? null);
+  const { current, previous, shownFilters, error, loading } = useUsage(
+    { days, filters, refreshKey, enabled: !linkError },
+    onDenied,
+  );
 
   useEffect(() => {
     // A link this page cannot serve stays in the address bar: replacing it would hide the link
@@ -102,58 +137,18 @@ function UsageView({
     window.history.replaceState(null, '', next);
   }, [filters, linkError, onWrite]);
 
-  useEffect(() => {
-    if (linkError) {
-      setLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    getAdminUsage(filters, controller.signal)
-      .then((next) => {
-        if (!controller.signal.aborted) setResult({ selection: selectionKey, usage: next });
-      })
-      .catch((e: unknown) => {
-        if (controller.signal.aborted) return;
-        if (accessDenied(e)) {
-          // A revoked session must not keep showing the numbers it already has.
-          setDenied(true);
-          setResult(null);
-        } else {
-          setError(getErrorMessage(e));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    // The window before, for the change beside each number. Without it the numbers are shown
-    // without one.
-    const earlier = previousWindow(filters);
-    if (earlier) {
-      getAdminUsage(earlier, controller.signal)
-        .then((next) => {
-          if (!controller.signal.aborted) setPrevious({ selection: selectionKey, usage: next });
-        })
-        .catch(() => {});
-    }
-    return () => controller.abort();
-  }, [filters, selectionKey, linkError]);
-
   function chooseWindow(key: string) {
-    const days = PRESETS.find((preset) => preset.key === key)?.days;
-    if (!days) return;
+    const length = PRESETS.find((preset) => preset.key === key)?.days;
+    if (!length) return;
     setWindowKey(key);
     setLinkedWindow(false);
     setLinkError(null);
-    setFilters((selected) => ({ ...identities(selected), ...windowFor(days) }));
+    setFilters((selected) => ({ ...identities(selected), ...windowFor(length) }));
   }
 
   function refresh() {
-    const days = PRESETS.find((preset) => preset.key === windowKey)?.days;
-    setFilters((selected) =>
-      linkedWindow || !days ? { ...selected } : { ...selected, ...windowFor(days) },
-    );
+    if (days !== null) setFilters((selected) => ({ ...selected, ...windowFor(days) }));
+    setRefreshKey((value) => value + 1);
   }
 
   const narrow = useCallback((dimension: RankedDimension, key: string) => {
@@ -181,7 +176,7 @@ function UsageView({
           details="Only calls an agent can tie to a turn are counted (Codex subagent work that outlives its turn is not), so providers may bill more. Each owner’s provider bills its own connection; only the models this deployment provides have an estimated cost here, at their listed prices."
           actions={
             <HeadActions
-              filters={filters}
+              filters={shownFilters}
               windowKey={windowKey}
               broken={Boolean(linkError)}
               loading={loading}
@@ -217,7 +212,12 @@ function UsageView({
             <UsageSkeleton />
           ) : (
             current && (
-              <Dashboard usage={current} previous={before} filters={filters} onNarrow={narrow} />
+              <Dashboard
+                usage={current}
+                previous={previous}
+                filters={shownFilters}
+                onNarrow={narrow}
+              />
             )
           )}
         </div>

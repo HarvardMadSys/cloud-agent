@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import * as admin from '@/lib/api/accountAdmin';
@@ -73,7 +73,7 @@ afterEach(() => cleanup());
 describe("an account's connected credentials", () => {
   it('lists each kind under its heading, by what tells it apart, with its days', async () => {
     vi.mocked(admin.listAccountCredentials).mockResolvedValue({ credentials: everything });
-    render(<ConnectedCredentials accountId="01OWNER" />);
+    render(<ConnectedCredentials onDenied={vi.fn()} accountId="01OWNER" />);
     const region = screen.getByRole('region', { name: 'Connected credentials' });
     expect(within(region).getByRole('status')).toHaveTextContent('Loading connected credentials…');
     await screen.findByText('Lab key');
@@ -132,7 +132,7 @@ describe("an account's connected credentials", () => {
 
   it('says so when the account connected nothing', async () => {
     vi.mocked(admin.listAccountCredentials).mockResolvedValue({ credentials: [] });
-    render(<ConnectedCredentials accountId="01OWNER" />);
+    render(<ConnectedCredentials onDenied={vi.fn()} accountId="01OWNER" />);
     expect(await screen.findByText(/^Nothing connected: no model API keys/)).toBeInTheDocument();
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
@@ -140,11 +140,20 @@ describe("an account's connected credentials", () => {
 
   it('says why when the list cannot be read', async () => {
     vi.mocked(admin.listAccountCredentials).mockRejectedValue(
+      new APIError('internal', 'The account service is unavailable.', 500),
+    );
+    render(<ConnectedCredentials onDenied={vi.fn()} accountId="01OWNER" />);
+    expect(await screen.findByText('The account service is unavailable.')).toBeInTheDocument();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('tells the page when administrator access has been lost', async () => {
+    vi.mocked(admin.listAccountCredentials).mockRejectedValue(
       new APIError('forbidden', 'Administrator access required.', 403),
     );
-    render(<ConnectedCredentials accountId="01OWNER" />);
-    expect(await screen.findByText('Administrator access required.')).toBeInTheDocument();
-    expect(screen.queryByRole('status')).toBeNull();
+    const onDenied = vi.fn();
+    render(<ConnectedCredentials onDenied={onDenied} accountId="01OWNER" />);
+    await waitFor(() => expect(onDenied).toHaveBeenCalledTimes(1));
   });
 
   it("follows the administrator's language", async () => {
@@ -152,7 +161,7 @@ describe("an account's connected credentials", () => {
     render(
       <LocaleProvider>
         <LanguageMenu />
-        <ConnectedCredentials accountId="01OWNER" />
+        <ConnectedCredentials onDenied={vi.fn()} accountId="01OWNER" />
       </LocaleProvider>,
     );
     await screen.findByText('Lab key');

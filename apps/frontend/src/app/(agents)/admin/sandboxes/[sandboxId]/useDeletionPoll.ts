@@ -3,10 +3,11 @@ import { useEffect } from 'react';
 import { getAdminSandboxTrajectory } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { SANDBOX_EVENTS } from '../../reads/sandboxes';
 import { accessDenied } from '../../shared';
 
 import { mergeRefresh } from './trajectoryEvents';
-import { PAGE_SIZE, type SandboxTrajectoryState } from './useSandboxTrajectory';
+import type { SandboxTrajectoryState } from './useSandboxTrajectory';
 
 const DELETE_POLL_MS = 3_000;
 
@@ -36,7 +37,7 @@ export function useDeletionPoll(
       try {
         const next = await getAdminSandboxTrajectory(
           sandboxId,
-          { limit: PAGE_SIZE },
+          { limit: SANDBOX_EVENTS },
           controller.signal,
         );
         if (controller.signal.aborted) return;

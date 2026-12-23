@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 
+import type { AdminView } from './adminKept';
 import { useCursorPages } from './useCursorPages';
 
 interface Page {
@@ -14,7 +15,12 @@ interface Page {
   next_cursor: string | null;
 }
 
-type First = (signal: AbortSignal) => Promise<Page>;
+type First = () => Promise<Page>;
+
+/** The first page as `first` answers it; `kept` is from the last visit. */
+function viewOf(first: First, kept: Page | null = null): AdminView<Page> {
+  return { last: () => kept, read: first, reread: first, keep: () => {} };
+}
 
 function rejectsOnAbort(signal: AbortSignal): Promise<Page> {
   return new Promise((_resolve, reject) =>
@@ -28,23 +34,25 @@ function page(rows: string[], next_cursor: string | null = null): Page {
   return { rows, next_cursor };
 }
 
-function mount(first: First, unreadable?: string) {
+function mount(first: First, unreadable?: string, kept: Page | null = null) {
   const next = vi.fn<(cursor: string, last: Page, signal: AbortSignal) => Promise<Page>>();
   const onDenied = vi.fn();
-  const onLoading = vi.fn();
+  const onReading = vi.fn();
   const hook = renderHook(
-    ({ first }: { first: First }) =>
+    ({ view }: { view: AdminView<Page> }) =>
       useCursorPages({
-        first,
+        first: view,
         unreadable,
         next,
         merge: (previous, more) => ({ ...more, rows: [...previous.rows, ...more.rows] }),
         onDenied,
-        onLoading,
+        onReading,
       }),
-    { initialProps: { first } },
+    { initialProps: { view: viewOf(first, kept) } },
   );
-  return { ...hook, next, onDenied, onLoading };
+  /** Another selection, whose first page `first` answers. */
+  const select = (other: First) => hook.rerender({ view: viewOf(other) });
+  return { ...hook, select, next, onDenied, onReading };
 }
 
 async function mountWithPage(first: Page) {
@@ -58,7 +66,7 @@ afterEach(cleanup);
 describe('useCursorPages', () => {
   it('reads the first page and says while it loads', async () => {
     const first = vi.fn().mockResolvedValue(page(['a'], 'c1'));
-    const { result, onLoading } = mount(first);
+    const { result, onReading } = mount(first);
 
     expect(result.current).toMatchObject({
       page: null,
@@ -66,25 +74,25 @@ describe('useCursorPages', () => {
       moreLoading: false,
       error: null,
     });
-    expect(first).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal));
+    expect(first).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.page).toEqual(page(['a'], 'c1'));
-    expect(onLoading.mock.calls).toEqual([[true], [false]]);
+    expect(onReading.mock.calls).toEqual([[true], [false]]);
   });
 
   it('renders the rows once, with the parent that keeps whether they load', async () => {
-    const first = vi.fn().mockResolvedValue(page(['a']));
+    const first = viewOf(vi.fn().mockResolvedValue(page(['a'])));
     const next = vi.fn();
     const onDenied = vi.fn();
     const rendered: { rows: boolean; parentLoading: boolean }[] = [];
     renderHook(() => {
-      const [parentLoading, onLoading] = useState(true);
+      const [parentLoading, onReading] = useState(true);
       const { page: read } = useCursorPages<Page>({
         first,
         next,
         merge: (_, more) => more,
         onDenied,
-        onLoading,
+        onReading,
       });
       rendered.push({ rows: read !== null, parentLoading });
     });
@@ -93,7 +101,7 @@ describe('useCursorPages', () => {
   });
 
   it("appends the next page, read from the last page's cursor", async () => {
-    const { result, next, onLoading } = await mountWithPage(page(['a'], 'c1'));
+    const { result, next, onReading } = await mountWithPage(page(['a'], 'c1'));
     const more = deferred<Page>();
     next.mockReturnValueOnce(more.promise);
 
@@ -108,7 +116,7 @@ describe('useCursorPages', () => {
     expect(result.current.moreLoading).toBe(false);
     await act(() => result.current.loadMore());
     expect(next).toHaveBeenCalledTimes(1);
-    expect(onLoading.mock.calls).toEqual([[true], [false]]);
+    expect(onReading.mock.calls).toEqual([[true], [false]]);
   });
 
   it('shows why the first page failed and reads it again on reload', async () => {
@@ -170,13 +178,10 @@ describe('useCursorPages', () => {
     const stale = deferred<Page>();
     const firstA = vi.fn().mockReturnValue(stale.promise);
     const firstB = vi.fn().mockResolvedValue(page(['b']));
-    const { result, rerender } = mount(firstA);
+    const { result, select } = mount(firstA);
 
-    rerender({ first: firstA });
+    select(firstB);
     expect(firstA).toHaveBeenCalledTimes(1);
-
-    rerender({ first: firstB });
-    expect(firstA.mock.calls[0][0].aborted).toBe(true);
     await waitFor(() => expect(result.current.page).toEqual(page(['b'])));
 
     await act(async () => stale.resolve(page(['stale'])));
@@ -185,13 +190,13 @@ describe('useCursorPages', () => {
   });
 
   it('abandons a later page in flight when it starts over', async () => {
-    const { result, next, rerender } = await mountWithPage(page(['a'], 'c1'));
+    const { result, next, select } = await mountWithPage(page(['a'], 'c1'));
     const more = deferred<Page>();
     next.mockReturnValueOnce(more.promise);
     act(() => void result.current.loadMore());
 
     const restarted = deferred<Page>();
-    rerender({ first: vi.fn().mockReturnValue(restarted.promise) });
+    select(vi.fn().mockReturnValue(restarted.promise));
     expect(next.mock.calls[0][2].aborted).toBe(true);
     expect(result.current).toMatchObject({ page: null, loading: true, moreLoading: false });
 
@@ -201,12 +206,13 @@ describe('useCursorPages', () => {
     expect(result.current.page).toEqual(page(['b']));
   });
 
-  it('neither shows nor stops loading for an abandoned first page that fails on abort', async () => {
+  it('neither shows nor stops loading for an abandoned first page that fails', async () => {
+    const abandoned = deferred<Page>();
     const restarted = deferred<Page>();
-    const { result, rerender } = mount(vi.fn(rejectsOnAbort));
+    const { result, select } = mount(vi.fn().mockReturnValue(abandoned.promise));
 
-    rerender({ first: vi.fn().mockReturnValue(restarted.promise) });
-    await act(async () => {});
+    select(vi.fn().mockReturnValue(restarted.promise));
+    await act(async () => abandoned.reject(new Error('Too late')));
     expect(result.current).toMatchObject({ page: null, error: null, loading: true });
 
     await act(async () => restarted.resolve(page(['b'])));
@@ -214,11 +220,11 @@ describe('useCursorPages', () => {
   });
 
   it('shows no error for an abandoned later page that fails on abort', async () => {
-    const { result, next, rerender } = await mountWithPage(page(['a'], 'c1'));
+    const { result, next, select } = await mountWithPage(page(['a'], 'c1'));
     next.mockImplementationOnce((_cursor, _last, signal) => rejectsOnAbort(signal));
     act(() => void result.current.loadMore());
 
-    rerender({ first: vi.fn().mockReturnValue(deferred<Page>().promise) });
+    select(vi.fn().mockReturnValue(deferred<Page>().promise));
     await act(async () => {});
     expect(result.current).toMatchObject({
       page: null,
@@ -229,11 +235,11 @@ describe('useCursorPages', () => {
   });
 
   it('keeps loading the current later page when an abandoned one settles', async () => {
-    const { result, next, rerender } = await mountWithPage(page(['a'], 'c1'));
+    const { result, next, select } = await mountWithPage(page(['a'], 'c1'));
     const abandoned = deferred<Page>();
     next.mockReturnValueOnce(abandoned.promise);
     act(() => void result.current.loadMore());
-    rerender({ first: vi.fn().mockResolvedValue(page(['b'], 'c2')) });
+    select(vi.fn().mockResolvedValue(page(['b'], 'c2')));
     await waitFor(() => expect(result.current.page).toEqual(page(['b'], 'c2')));
     next.mockReturnValueOnce(deferred<Page>().promise);
     act(() => void result.current.loadMore());
@@ -242,12 +248,44 @@ describe('useCursorPages', () => {
     expect(result.current).toMatchObject({ page: page(['b'], 'c2'), moreLoading: true });
   });
 
-  it('abandons the first page in flight when unmounted', () => {
-    const first = vi.fn().mockReturnValue(deferred<Page>().promise);
-    const { unmount } = mount(first);
+  it('shows the page kept from before while it reads that again', async () => {
+    const again = deferred<Page>();
+    const { result } = mount(() => again.promise, undefined, page(['kept'], 'c1'));
+    expect(result.current).toMatchObject({
+      page: page(['kept'], 'c1'),
+      loading: false,
+      reading: true,
+    });
+    await act(async () => again.resolve(page(['new'])));
+    expect(result.current).toMatchObject({ page: page(['new']), reading: false });
+  });
 
-    unmount();
-    expect(first.mock.calls[0][0].aborted).toBe(true);
+  it('says that the rows kept from before are old when reading them again fails', async () => {
+    const { result } = mount(
+      () => Promise.reject(new Error('Try again')),
+      undefined,
+      page(['kept'], 'c1'),
+    );
+    await waitFor(() => expect(result.current.reading).toBe(false));
+    expect(result.current).toMatchObject({
+      page: page(['kept'], 'c1'),
+      error: 'Try again',
+      stale: true,
+    });
+  });
+
+  it('reads a later page after the first page under way, and loses neither', async () => {
+    const again = deferred<Page>();
+    const { result, next } = mount(() => again.promise, undefined, page(['kept'], 'old'));
+    next.mockResolvedValueOnce(page(['more']));
+    act(() => void result.current.loadMore());
+    expect(result.current.moreLoading).toBe(true);
+    // The old cursor continues rows that the new first page is about to replace.
+    expect(next).not.toHaveBeenCalled();
+    await act(async () => again.resolve(page(['new'], 'c1')));
+    await waitFor(() => expect(result.current.page).toEqual(page(['new', 'more'])));
+    expect(next).toHaveBeenCalledExactlyOnceWith('c1', page(['new'], 'c1'), expect.anything());
+    expect(result.current.moreLoading).toBe(false);
   });
 
   it('abandons a later page in flight when unmounted', async () => {
@@ -261,7 +299,7 @@ describe('useCursorPages', () => {
 
   it('shows why the rows cannot be read and reads nothing', async () => {
     const first = vi.fn();
-    const { result, next, onLoading } = mount(first, 'This link is missing one end of its window.');
+    const { result, next, onReading } = mount(first, 'This link is missing one end of its window.');
     const unread = {
       page: null,
       loading: false,
@@ -274,6 +312,6 @@ describe('useCursorPages', () => {
     expect(result.current).toMatchObject(unread);
     expect(first).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
-    expect(onLoading.mock.calls).toEqual([[false]]);
+    expect(onReading.mock.calls).toEqual([[false]]);
   });
 });

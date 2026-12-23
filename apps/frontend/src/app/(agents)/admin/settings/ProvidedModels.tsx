@@ -3,20 +3,22 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { announceModelConnectionsChanged } from '@/components/features/agents/composer/modelConnectionEvents';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
-import {
-  listOperatorModelConnections,
-  type OperatorModelConnection,
-  type OperatorModelConnectionList,
+import type {
+  OperatorModelConnection,
+  OperatorModelConnectionList,
 } from '@/lib/api/adminOperatorModels';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { say, type Message } from '@/lib/i18n/translate';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Callout } from '@/components/ui/Callout';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
+import { providedConnections } from '../reads/settings';
 import { FINE_PRINT } from '../console';
 import { ProvidedConnectionCard } from './ProvidedConnectionCard';
 import { ProvidedConnectionForm } from './ProvidedConnectionForm';
@@ -59,37 +61,41 @@ function DeploymentNotices({ list }: { list: OperatorModelConnectionList }) {
 }
 
 function useProvidedConnections(onAccessDenied?: (cause: unknown) => void) {
-  const [list, setList] = useState<OperatorModelConnectionList | null>(null);
+  const account = useSignedInAccount();
+  // What the last visit read, until it is read again.
+  const [list, setList] = useState<OperatorModelConnectionList | null>(() =>
+    providedConnections.last(account),
+  );
   const [loading, setLoading] = useState(true);
   // A key and its values, or the service's words, translated as it is shown.
   const [error, setError] = useState<Message | null>(null);
-  const request = useRef<AbortController | null>(null);
+  const latest = useRef(0);
+  const mounted = useMountedRef();
 
   const load = useCallback(
     async () => {
-      request.current?.abort();
-      const { signal } = (request.current = new AbortController());
+      const sent = (latest.current += 1);
+      const current = () => mounted.current && sent === latest.current;
       setLoading(true);
       try {
-        const answer = await listOperatorModelConnections(signal);
-        if (signal.aborted) return;
+        const answer = await providedConnections.read(account);
+        if (!current()) return;
         setList(answer);
         setError(null);
       } catch (cause) {
-        if (signal.aborted) return;
+        if (!current()) return;
         if (isAccessDenied(cause)) onAccessDenied?.(cause);
         setError(providedProblem(cause));
       } finally {
-        if (!signal.aborted) setLoading(false);
+        if (current()) setLoading(false);
       }
     },
     // Not `t`: a change of language must not read the list again.
-    [onAccessDenied],
+    [account, mounted, onAccessDenied],
   );
 
   useEffect(() => {
     void load();
-    return () => request.current?.abort();
   }, [load]);
 
   const changed = useCallback((connection: OperatorModelConnection) => {

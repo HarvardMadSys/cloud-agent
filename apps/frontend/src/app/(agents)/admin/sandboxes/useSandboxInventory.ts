@@ -2,9 +2,12 @@
 
 import { useEffect, useRef, type RefObject } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { AdminSandboxState } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { adminChangesSeen } from '../adminKept';
+import { inventoryFilters, sandboxInventory } from '../reads/sandboxes';
 import { accessDenied } from '../shared';
 import { readInventory, type SandboxInventorySnapshot } from './inventorySync';
 
@@ -21,7 +24,12 @@ interface Options {
   setSnapshot: (value: SandboxInventorySnapshot | null) => void;
 }
 
+/**
+ * Reads the list when it opens and every 30 seconds. It starts from the list kept from the last
+ * visit, if there is one, and asks only for what has changed since.
+ */
 export function useSandboxInventory(options: Options) {
+  const account = useSignedInAccount();
   const {
     revision,
     stateFilter,
@@ -41,7 +49,11 @@ export function useSandboxInventory(options: Options) {
   useEffect(() => {
     if (denied) return;
     const scope = `${stateFilter}:${includeArchived}`;
-    if (cached.current.scope !== scope) cached.current = { scope, snapshot: null };
+    if (cached.current.scope !== scope) {
+      const snapshot = sandboxInventory.last(account, stateFilter, includeArchived);
+      cached.current = { scope, snapshot };
+      setSnapshot(snapshot);
+    }
     let disposed = false;
     let accessRevoked = false;
     let request: AbortController | null = null;
@@ -59,18 +71,17 @@ export function useSandboxInventory(options: Options) {
       setLoading(true);
       setError(null);
       try {
-        const snapshot = await readInventory(
-          {
-            limit: 200,
-            ...(stateFilter !== 'running' ? { state: stateFilter } : {}),
-            ...(includeArchived ? { include_archived: true } : {}),
-          },
-          cached.current.snapshot,
-          controller.signal,
-        );
+        const known = cached.current.snapshot;
+        const seen = adminChangesSeen();
+        const filters = inventoryFilters(stateFilter, includeArchived);
+        const snapshot = await (known
+          ? readInventory(filters, known, controller.signal)
+          : sandboxInventory.read(account, stateFilter, includeArchived));
         if (!disposed && !controller.signal.aborted && !batchBusyRef.current) {
           cached.current = { scope, snapshot };
           setSnapshot(snapshot);
+          if (known && seen === adminChangesSeen())
+            sandboxInventory.keep(account, snapshot, stateFilter, includeArchived);
         }
       } catch (error) {
         if (disposed || controller.signal.aborted) return;
@@ -101,6 +112,7 @@ export function useSandboxInventory(options: Options) {
       request?.abort();
     };
   }, [
+    account,
     revision,
     stateFilter,
     includeArchived,

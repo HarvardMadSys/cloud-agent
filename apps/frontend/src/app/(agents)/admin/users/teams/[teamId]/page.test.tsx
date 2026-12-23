@@ -195,7 +195,7 @@ describe('Admin → Teams → one team', () => {
     fireEvent.click(within(history).getByRole('button', { name: 'Show older' }));
     await waitFor(() => expect(history).toHaveTextContent('created the team'));
     expect(history).toHaveTextContent('created a team environment');
-    expect(listAdminTeamAudit).toHaveBeenLastCalledWith('ateam_1', 8);
+    expect(listAdminTeamAudit).toHaveBeenLastCalledWith('ateam_1', 8, expect.any(AbortSignal));
     expect(within(history).queryByRole('button', { name: 'Show older' })).not.toBeInTheDocument();
   });
 
