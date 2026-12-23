@@ -2,8 +2,8 @@
 #
 # The job-started hook of the shared self-hosted CI fleet (`chameleon`
 # runners): it refuses every job that would run code from another repository's
-# pull request. A job is root on these machines, which publish releases, and a
-# fork's pull request can add a workflow that asks for them. Until the
+# pull request. A job is root on these machines, which other repositories' jobs
+# share, and a fork's pull request can add a workflow that asks for them. Until the
 # organization's runner groups keep forks out (issue #464 of
 # HarvardMadSys/cloud-agent), this is the one boundary a fork cannot edit.
 #

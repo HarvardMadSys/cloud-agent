@@ -32,6 +32,7 @@ from cloud_agent.attachments.models import (
     MAX_ATTACHMENT_PATH_LENGTH,
     MAX_CONTENT_TYPE_LENGTH,
 )
+from cloud_agent.profile.user_profile import MAX_PROFILE_REQUEST_BYTES
 from cloud_agent.providers.compute.setup_tunnels import _REMOTE_SCRIPT
 from cloud_agent_host.runner import build_parser
 
@@ -390,7 +391,21 @@ def test_edge_allows_the_largest_supported_attachment_json(file, prefix, upstrea
     ).encode()
     assert len(body) <= maximum <= 8 * 1024 * 1024
     assert f"proxy_pass {upstream}/v1/agent/uploads;" in block
-    assert config.count("client_max_body_size") == 1, "other routes retain the default"
+    assert config.count("client_max_body_size") == 2, "other routes retain the default"
+
+
+@pytest.mark.parametrize(
+    "file", ["deploy/control-plane/edge.nginx.conf", "deploy/local/nginx.conf"]
+)
+def test_edge_allows_the_largest_profile_request_the_api_reads(file):
+    """Any other route's 1 MiB default would refuse a picture the form and the API accept."""
+    config = (REPO_ROOT / file).read_text()
+    match = re.search(r"location = /api/v1/agent/profile\s*\{([^}]+)\}", config)
+    assert match is not None
+    limit = re.search(r"client_max_body_size\s+(\d+)m;", match.group(1))
+    assert limit is not None
+    assert MAX_PROFILE_REQUEST_BYTES <= int(limit.group(1)) * 1024 * 1024 <= 3 * 1024 * 1024
+    assert "proxy_pass http://cloud_agent_api/v1/agent/profile;" in match.group(1)
 
 
 @pytest.mark.parametrize("file", ["deploy/control-plane/edge.nginx.conf"])
