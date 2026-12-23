@@ -5,6 +5,8 @@ from __future__ import annotations
 from itertools import pairwise
 from types import SimpleNamespace
 
+import pytest
+
 from cloud_agent_host.archive.final_space_waits import (
     NO_SPACE_RETRY_GROWTH_BYTES as _GROWTH,
     FinalSpaceWaits,
@@ -41,6 +43,91 @@ def test_a_turn_that_never_ends_does_not_keep_the_others_from_theirs() -> None:
     assert waits.held(_HOST) == {"b", "c"}
     host.s = 119
     assert waits.held(_HOST) == {"a", "b", "c"}
+    host.s = 120
+    assert waits.held(_HOST) == {"a", "c"}
+
+
+def _days_builds(waiting: list[str], *, seconds: int) -> list[tuple[int, str]]:
+    """When a day's builds start, on one worker and a disk that stays full."""
+    waits, host = _waits(waiting)
+    queue: list[str] = []
+    started: list[tuple[int, str]] = []
+    build = None
+    for host.s in range(30, 24 * 3_600, 30):
+        if build is not None and host.s >= started[-1][0] + seconds:
+            waits.failed(started[-1][1], host.free)
+            build.__exit__(None, None, None)
+            build = None
+        queue += set(waiting) - waits.held(waiting)
+        if build is None and queue:
+            started.append((host.s, queue.pop(0)))
+            build = waits.building(started[-1][1])
+            build.__enter__()
+    return started
+
+
+@pytest.mark.parametrize("seconds", [30, 90, 300, 900])
+@pytest.mark.parametrize("number", [1, 3, 50])
+def test_the_host_rests_after_each_build_however_long_it_takes(number: int, seconds: int) -> None:
+    waiting = [f"chat-{each}" for each in range(number)]
+
+    builds = _days_builds(waiting, seconds=seconds)
+
+    rests = [after - before - seconds for (before, _), (after, _) in pairwise(builds)]
+    assert rests == [300] + [600] * (len(rests) - 1)
+    assert [turn for _, turn in builds[:number]] == waiting
+
+
+def test_no_other_is_built_while_one_is_built_in_its_turn() -> None:
+    waits, host = _waits()
+    host.s = 60
+    assert waits.held(_HOST) == {"b", "c"}
+    with waits.building("a"):
+        # Neither the delay nor more free space gives another one a turn.
+        host.s, host.free = 3_600, _GROWTH
+        assert waits.held(_HOST) == {"a", "b", "c"}
+    # It failed for another reason than the disk, and holds up nobody any longer.
+    assert waits.held(_HOST) == {"a", "c"}
+
+
+def test_a_turn_that_passed_before_its_build_started_still_counts() -> None:
+    waits, host = _waits()
+    host.s = 60
+    assert waits.held(_HOST) == {"b", "c"}
+    # The worker is busy with something else, so the turn passes to the next one.
+    host.s = 120
+    assert waits.held(_HOST) == {"a", "c"}
+    with waits.building("a"):
+        host.s = 420
+        waits.failed("a", host.free)
+    host.s = 719
+    assert waits.held(_HOST) == {"a", "b", "c"}
+    host.s = 720
+    assert waits.held(_HOST) == {"a", "b"}
+
+
+def test_a_build_without_a_turn_neither_keeps_nor_moves_the_turn_of_another() -> None:
+    waits, host = _waits()
+    host.s = 59
+    # One of these is asked for while it waits, and the other did not wait before.
+    with waits.building("c"), waits.building("other"):
+        host.s = 60
+        assert waits.held(_HOST) == {"b", "c"}
+        waits.failed("c", host.free)
+        waits.failed("other", host.free)
+    host.s = 120
+    assert waits.held(_HOST) == {"a", "c", "other"}
+
+
+def test_a_turn_counts_once() -> None:
+    waits, host = _waits()
+    host.s = 60
+    assert waits.held(_HOST) == {"b", "c"}
+    with waits.building("a"):
+        pass
+    # It is asked for later, and then the disk is full.
+    host.s = 119
+    waits.failed("a", host.free)
     host.s = 120
     assert waits.held(_HOST) == {"a", "c"}
 

@@ -2251,18 +2251,20 @@ less than 1 GiB free fails, and so does one during which the disk or a quota fil
 up:
 
 - A clean stop is tried again until there is space, and its chats wait for that.
-  The host tries one such stop at a time: after 1 minute, after 5 more, and then
-  every 10 minutes. They take turns, and one that was tried with as much free
-  space as there is now goes after those that were not. A stop does not wait for
-  that delay when at least 256 MiB more is free than when it was last tried, with
-  a minute between two such tries, or when another one has just succeeded. A
-  stop that is asked for, as at the end of the Sandbox Manager, tries at once.
+  The host tries one such stop at a time: 1 minute after the first try has
+  failed, 5 minutes after the second, and 10 minutes after each later one. They
+  take turns, and one that was tried with as much free space as there is now goes
+  after those that were not. A stop does not wait for that delay when at least
+  256 MiB more is free than when it was last tried, with a minute between two such
+  tries, or when another one has just succeeded. A stop that is asked for, as at
+  the end of the Sandbox Manager, tries at once.
 - A first prompt ends with an error.
 
 The sandbox gets an `archive_no_space` [incident](#sandbox-incidents), at most once
 an hour while the stop waits, and the host logs `sandbox_archive_no_space` for
-every try. Free disk space on the host. The host's next try follows within 10
-minutes, and that of one chat when its turn comes.
+every try. Free disk space on the host. The host's next try starts about 10
+minutes after the last one has ended, or sooner. A chat waits for its turn, which
+can take that long for each stop before it.
 
 Building may take 8 of the 12 minutes an archive operation has. A clean stop that
 runs out of them is tried again too. If its workspace holds more uncompressed

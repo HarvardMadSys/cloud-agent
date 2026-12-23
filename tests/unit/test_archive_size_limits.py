@@ -332,6 +332,40 @@ def test_builds_a_full_disk_has_no_room_for_are_spaced_out(
     assert logged == ["sandbox_archive_no_space"] * len(built_at)
 
 
+def test_no_archive_is_tried_again_while_a_try_that_takes_long_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    time_now = SimpleNamespace(s=0)
+    docker = _running(os.urandom(_LIMIT // 2))
+    container_id = docker.items[_spec().container_name].container_id
+    monkeypatch.setattr(
+        sandbox_archives.shutil, "disk_usage", lambda _path: SimpleNamespace(free=0)
+    )
+    build = SandboxArchiveService.queue_final
+    built_at: list[int] = []
+
+    def building(service: SandboxArchiveService, *args: Any) -> Any:
+        built_at.append(time_now.s)
+        if len(built_at) > 1:
+            time_now.s += 700
+            assert controller.finals_waiting_for_space({container_id}) == {container_id}
+        return build(service, *args)
+
+    monkeypatch.setattr(SandboxArchiveService, "queue_final", building)
+    supervisor, controller = _host(docker, _Bucket(), clock=lambda: time_now.s)
+    controller.apply(_policy())
+    supervisor.register_manifest(_spec(), _members())
+    with pytest.raises(SandboxError, match="too little free space"):
+        supervisor.stop_if_idle("athr_source", generation=1)
+
+    while time_now.s < 5_000:
+        time_now.s += 30
+        supervisor.reconcile()
+
+    # 5 minutes after the first of these has ended, and then 10 after each.
+    assert built_at == [0, 60, 1_060, 2_360, 3_660, 4_960]
+
+
 def test_an_idle_stop_logs_a_full_disk_once(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

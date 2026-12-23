@@ -10,11 +10,12 @@ from __future__ import annotations
 
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection
+    from collections.abc import Callable, Collection, Iterator
 
 #: How long the host waits after each such build in a row; the last delay repeats.
 NO_SPACE_RETRY_DELAYS_S: Final = (60.0, 300.0, 600.0)
@@ -32,6 +33,8 @@ class _Wait:
     #: The most free space with which it had a turn or its build failed. A stopped container does
     #: not change, so more is needed to give it another chance before the others.
     too_little: int
+    #: It was given a turn, and the build of that turn has not ended.
+    has_turn: bool = False
 
 
 class FinalSpaceWaits:
@@ -45,29 +48,49 @@ class FinalSpaceWaits:
         self._lock = threading.Lock()
         #: The one that had its turn longest ago comes first.
         self._waits: dict[str, _Wait] = {}
-        #: Whose build the host waits for, until ``_retry_at`` at the latest.
+        #: Whose build the host waits for to start, until ``_retry_at`` at the latest.
         self._turn: str | None = None
+        #: Those that are built in their turn now.
+        self._building: set[str] = set()
         self._failures = 0
         self._retry_at = 0.0
         self._growth_from = 0.0
 
+    @contextmanager
+    def building(self, container_id: str) -> Iterator[None]:
+        """Give no other final a turn while this one is built in its own, however long it takes."""
+        with self._lock:
+            wait = self._waits.get(container_id)
+            if wait is not None and wait.has_turn:
+                self._building.add(container_id)
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._building.discard(container_id)
+                wait = self._waits.get(container_id)
+                if wait is not None:
+                    wait.has_turn = False
+
     def failed(self, container_id: str, free_bytes: int) -> bool:
         """Record a build for which ``free_bytes`` was too little; ``True`` when to report one.
 
-        Only the build whose turn it was moves the next turn. Another stop that finds the disk full
-        would otherwise keep the waiting ones from theirs.
+        A build that was given a turn moves the next one, even if the turn went to another before
+        it started. One that was not leaves the waiting ones theirs.
         """
         with self._lock:
             now = self._clock()
+            wait = self._waits.get(container_id)
+            in_turn = wait is not None and wait.has_turn
             if not self._waits:
                 self._failures = 0
-            if container_id == self._turn:
+            if in_turn:
                 self._growth_from = now + NO_SPACE_GROWTH_DELAY_S
-            if not self._waits or container_id == self._turn:
-                self._turn = None
+            if in_turn or not self._waits:
                 self._failures += 1
                 self._retry_at = now + self._delay_locked()
-            wait = self._waits.get(container_id)
+            if container_id == self._turn:
+                self._turn = None
             if wait is None:
                 self._waits[container_id] = _Wait(now, free_bytes)
                 return True
@@ -104,7 +127,7 @@ class FinalSpaceWaits:
         now = self._clock()
         due = now >= self._retry_at
         may_grow = self._turn not in self._waits and now >= self._growth_from
-        if not self._waits or not (due or may_grow):
+        if not self._waits or self._building or not (due or may_grow):
             return None
         free = self._free_bytes()
         turn = self._next_locked(free, due=due)
@@ -113,6 +136,7 @@ class FinalSpaceWaits:
         wait = self._waits.pop(turn)
         # Its build can fail without a word here, as when the upload does.
         wait.too_little = max(wait.too_little, free)
+        wait.has_turn = True
         self._waits[turn] = wait
         self._turn = turn
         self._retry_at = now + self._delay_locked()
