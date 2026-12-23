@@ -17,13 +17,6 @@ HOST_CAPABILITY_MAX_CHARS = 256
 HOST_LABELS_MAX_ITEMS = 32
 HOST_LABEL_VALUE_MAX_CHARS = 255
 WORKER_ID_MAX_CHARS = 512
-_HostReportKey = Annotated[str, Field(max_length=HOST_REPORT_KEY_MAX_CHARS)]
-_HostReportVersion = Annotated[str, Field(max_length=HOST_REPORT_VERSION_MAX_CHARS)]
-_HostVersionMenu = Annotated[
-    list[_HostReportVersion], Field(max_length=HOST_VERSION_MENU_MAX_ITEMS)
-]
-_HostCapability = Annotated[str, Field(max_length=HOST_CAPABILITY_MAX_CHARS)]
-_HostLabelValue = Annotated[str, Field(max_length=HOST_LABEL_VALUE_MAX_CHARS)]
 
 
 def _storable(value: object) -> object:
@@ -33,3 +26,17 @@ def _storable(value: object) -> object:
 #: Text Postgres cannot store is replaced, not refused, or the whole report would be
 #: lost. Before the field's own checks, which cannot measure a surrogate.
 ReportedText = Annotated[str, BeforeValidator(_storable)]
+
+#: The pattern is on the text itself, or the OpenAPI document would leave it out.
+_PhysicalHost = Annotated[
+    str,
+    Field(min_length=1, max_length=255, pattern=r"^\S(?:[^\r\n]*\S)?$"),
+    BeforeValidator(_storable),
+]
+_HostReportKey = Annotated[ReportedText, Field(max_length=HOST_REPORT_KEY_MAX_CHARS)]
+_HostReportVersion = Annotated[ReportedText, Field(max_length=HOST_REPORT_VERSION_MAX_CHARS)]
+_HostVersionMenu = Annotated[
+    list[_HostReportVersion], Field(max_length=HOST_VERSION_MENU_MAX_ITEMS)
+]
+_HostCapability = Annotated[ReportedText, Field(max_length=HOST_CAPABILITY_MAX_CHARS)]
+_HostLabelValue = Annotated[ReportedText, Field(max_length=HOST_LABEL_VALUE_MAX_CHARS)]

@@ -31,6 +31,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     is_sandbox_archive_conditional_conflict,
 )
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
+from cloud_agent_host.session_lifecycle import ARCHIVE_OPERATION_TIMEOUT_S
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
@@ -72,7 +73,6 @@ RAW_BYTES_PER_ARCHIVE_BYTE: Final = 4
 DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES: Final = 20 * GIB
 # What archives leave free on the disk of their scratch space, which every sandbox shares.
 SCRATCH_DISK_RESERVE_BYTES: Final = GIB
-DEFAULT_ARCHIVE_OPERATION_TIMEOUT_S: Final = 12 * 60.0
 # The share of an operation's time that building its bundle may take. The upload has the rest.
 ARCHIVE_BUILD_TIME_SHARE: Final = 2 / 3
 INITIAL_ARCHIVE_MARKER_FORMAT_VERSION: Final = 2
@@ -325,7 +325,7 @@ class SandboxArchiveService:
         max_upload_attempts: int = 3,
         retry_delay_s: float = 1.0,
         sleep: Callable[[float], None] = time.sleep,
-        operation_timeout_s: float = DEFAULT_ARCHIVE_OPERATION_TIMEOUT_S,
+        operation_timeout_s: float = ARCHIVE_OPERATION_TIMEOUT_S,
         clock: Callable[[], float] = time.monotonic,
         checkpoint_capture: SandboxCheckpointCapture | None = None,
         initial_uploads: InitialUploadSpool | None = None,

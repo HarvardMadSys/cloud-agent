@@ -38,7 +38,9 @@ CREDENTIAL_REJECTED_REASON = {
 OBSERVATION_FRESH_SECONDS = 300
 #: Read failures that say nothing new about a server, so the last good read stands until it ages
 #: out. Any other recorded error stops new sandboxes at once.
-TRANSIENT_OBSERVATION_ERRORS = frozenset({"temporarily_unavailable", "rate_limited"})
+TRANSIENT_OBSERVATION_ERRORS = frozenset(
+    {"temporarily_unavailable", "rate_limited", "internal_error"}
+)
 
 
 def observation_error_blocks(error: str | None) -> bool:
@@ -160,6 +162,34 @@ DEFAULT_MOVE_OUT_BEFORE_SECONDS = 7200
 #: How long before that window opens its lease is renewed: longer than the ten minutes an unanswered
 #: extension is awaited.
 MOVE_OUT_RENEWAL_LEAD_SECONDS = 900
+
+
+def repeats_safely(operation: dict[str, Any]) -> bool:
+    """Whether an operation whose run was cut short may run again on its own.
+
+    A run is cut short by an error no handler expected, or by a request that got no answer.
+    The next run starts at the saved step, so this asks whether it could do something twice:
+
+    - ``inspect`` and ``import`` only read.
+    - ``extend`` asks for a fixed expiration, and reads the current one first.
+    - ``retire`` and ``discard`` delete one exact resource, and read it before a second DELETE.
+    - ``upgrade`` installs one fixed release, and skips it once the Host runs it.
+    - ``acquire`` creates a resource. While that request is unresolved the resource may exist, so
+      the operation stops. Before it is sent, and once its resource is known, it runs again. A
+      later create, of the instance on a lease, is recorded before it is sent (``advance``).
+    - ``rotate`` stops, resumes claims and alerts on its own failures. One that escapes it needs an
+      administrator.
+
+    An operation that does not repeat ends as ``unknown``, which holds back every other operation of
+    its server, its reads and renewals included, until an administrator settles it.
+    """
+    kind = operation.get("kind")
+    if kind == "acquire":
+        result = operation.get("result") or {}
+        return operation.get("step") != "acquiring" or bool(
+            result.get("resource_ref") or result.get("resolved_external_id")
+        )
+    return kind in {"inspect", "import", "extend", "retire", "discard", "upgrade"}
 
 
 def refused_for_capacity(operation: dict[str, Any], candidate: dict[str, Any]) -> bool:
@@ -302,8 +332,14 @@ def autoscaling_acquire_is_terminal(
 def autoscaling_operation_is_terminal(
     operation: dict[str, Any], allocation: dict[str, Any] | None
 ) -> bool:
-    """Identify an owned lifecycle whose provider-terminal result is authoritative."""
+    """Identify an owned lifecycle whose provider-terminal result is authoritative.
+
+    The discard of a server that was never created is not one: the slot is recycled before
+    it frees what the acquisition set aside.
+    """
     if autoscaling_retirement_needs_settlement(operation, allocation):
+        return False
+    if operation.get("kind") == "discard" and (allocation or {}).get("observed_state") == "absent":
         return False
     return bool(
         allocation

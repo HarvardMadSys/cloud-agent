@@ -24,6 +24,8 @@ AGED = NOW - timedelta(seconds=OBSERVATION_FRESH_SECONDS + 1)
         (None, False),
         ("temporarily_unavailable", False),
         ("rate_limited", False),
+        # The control plane failed, not the server.
+        ("internal_error", False),
         ("credential_invalid", True),
         ("result_unknown", True),
         ("not_found", True),
@@ -112,6 +114,12 @@ def test_the_card_names_who_is_not_answering_and_that_reads_continue():
     ]
     [ssh] = _card("existing_ssh", observation_error="temporarily_unavailable", observed_at=AGED)
     assert ssh["message"].startswith("This server is not answering.")
+
+
+def test_the_card_does_not_blame_the_server_for_an_internal_error():
+    assert _card(observation_error="internal_error") == []
+    [reason] = _card(observation_error="internal_error", observed_at=AGED)
+    assert reason["message"].startswith("The last status read from CloudLab failed.")
 
 
 def test_the_card_reports_any_other_failure_at_once():

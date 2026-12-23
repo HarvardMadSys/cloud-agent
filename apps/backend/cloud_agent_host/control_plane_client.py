@@ -548,18 +548,10 @@ class ControlPlane:
             },
         )
 
-    def release_turn(self, reason: str) -> bool:
-        """Hand this never-admitted turn back to the queue without spending an attempt.
-
-        ``False`` is never a reason to retry: once refused, the lease decides.
-        """
-        try:
-            self._drain_events()
-            self._post("release", {"reason": reason})
-        except Exception as exc:
-            _log_control_failure("release", self.job_id, exc)
-            return False
-        return True
+    def release_turn(self, reason: str) -> None:
+        """Hand this never-admitted turn back to the queue without spending an attempt."""
+        self._drain_events()
+        self._post("release", {"reason": reason})
 
     def suspend_terminals(self, phase: str) -> None:
         """Freeze owner PTYs before workspace preparation or group snapshot capture.

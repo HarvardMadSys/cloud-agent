@@ -60,10 +60,8 @@ async function removeRefused(error: APIError) {
   expect(await screen.findByRole('alert')).toHaveTextContent(error.message);
 }
 
-function forceRemoval() {
-  fireEvent.click(
-    screen.getByRole('checkbox', { name: 'I confirm this server’s machine is gone.' }),
-  );
+function forceRemoval(statement = 'I confirm this server’s machine is gone.') {
+  fireEvent.click(screen.getByRole('checkbox', { name: statement }));
   typeName(screen.getByRole('region', { name: 'Force removal' }));
   fireEvent.click(screen.getByRole('button', { name: 'Force remove server' }));
 }
@@ -143,6 +141,34 @@ describe('force removal', () => {
         "Delete the server's retained sandboxes and wait for cleanup before removal.",
       ),
     );
+    expect(screen.queryByRole('region', { name: 'Force removal' })).not.toBeInTheDocument();
+  });
+
+  it('says what may stay at the provider for a server that was never created', async () => {
+    const unresolved = new APIError(
+      'external_operation_unresolved',
+      'The external operation is unresolved; reconcile its result before continuing.',
+      409,
+    );
+    const callbacks = renderRemoval(server({ state: 'absent', external_id: null }));
+    await removeRefused(unresolved);
+
+    const region = screen.getByRole('region', { name: 'Force removal' });
+    expect(region).toHaveTextContent(
+      'A public IP address or a lease may stay allocated at the provider.',
+    );
+    // It never had a machine, so nothing on one can be lost.
+    expect(region).not.toHaveTextContent('Sandboxes');
+    vi.mocked(api.removeComputeServer).mockResolvedValueOnce({ removed: true });
+    forceRemoval('I will check the provider for a public IP address or a lease left there.');
+
+    await vi.waitFor(() => expect(callbacks.onRemoved).toHaveBeenCalledOnce());
+    expect(api.removeComputeServer).toHaveBeenLastCalledWith('resource-a', 3, { force: true });
+    cleanup();
+
+    // Its release cannot be what holds the records, so there is nothing to override.
+    renderRemoval(server({ state: 'absent', external_id: null }));
+    await removeRefused(new APIError('placement_pinned', 'Choose another default first.', 409));
     expect(screen.queryByRole('region', { name: 'Force removal' })).not.toBeInTheDocument();
   });
 

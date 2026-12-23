@@ -349,6 +349,47 @@ def test_a_chat_is_released_when_the_control_plane_comes_back(monkeypatch, start
     turn.finish.assert_called_once()
 
 
+@pytest.mark.parametrize("path", ["sandbox/reserve", "sandbox/process"])
+def test_a_turn_goes_back_when_the_control_plane_answers_again(monkeypatch, start, path):
+    """A reservation nobody releases costs the chat its context, though nothing ran."""
+    clock = _virtual_clock(monkeypatch)
+    back_at = _TTL + 30
+    plane = _Plane(lambda asked: httpx.Response(503) if clock.now < back_at else None)
+    if path != "sandbox/reserve":
+        plane = _Plane(
+            lambda asked: (
+                httpx.Response(503)
+                if asked == path or (asked == "release" and clock.now < back_at)
+                else None
+            )
+        )
+
+    turn = start(path, plane)
+
+    assert turn.result == 0
+    assert clock.now >= back_at
+    assert turn.asked.count("release") > 1
+    assert turn.asked[-1] == "release"
+    turn.finish.assert_not_called()
+
+
+def test_a_release_that_landed_unheard_ends_the_attempt(monkeypatch, start):
+    """Its repeat is refused: the turn is queued already, and not this attempt's to end."""
+    _virtual_clock(monkeypatch)
+    answers = [httpx.Response(502), httpx.Response(409)]
+
+    def away(asked: str) -> httpx.Response | None:
+        if asked == "sandbox/reserve":
+            return httpx.Response(503)
+        return answers.pop(0) if asked == "release" else None
+
+    turn = start("sandbox/reserve", _Plane(away))
+
+    assert answers == []
+    assert turn.result == 2
+    turn.finish.assert_not_called()
+
+
 def test_a_turn_goes_back_though_the_answer_to_its_abandon_was_lost(monkeypatch, start):
     """The repeat of an abandon that landed is refused, and the claim is still to release."""
     _virtual_clock(monkeypatch)

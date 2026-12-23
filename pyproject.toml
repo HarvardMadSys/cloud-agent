@@ -150,6 +150,10 @@ skip-magic-trailing-comma = false
 combine-as-imports = true
 force-single-line = false
 
+# Field types and nothing else: a model or a route reads them at runtime.
+[tool.ruff.lint.flake8-type-checking]
+exempt-modules = ["typing", "cloud_agent_shared.storable_fields"]
+
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 

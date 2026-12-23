@@ -18,6 +18,7 @@ from cloud_agent.application.compute_creation_progress import booting_message
 from cloud_agent.application.compute_diagnostic_values import (
     provider_receipt_diagnostic_result,
 )
+from cloud_agent.application.compute_release import acknowledged_release
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
 from cloud_agent.domain.host_pool import hash_secret
@@ -71,6 +72,14 @@ def _create_unconfirmed(diagnostics: dict[str, str | int | bool] | None = None) 
         "The provider did not confirm the create in time. Cloud Agent checks whether it "
         "went through, and creates the server again if it did not.",
         retryable=True,
+        diagnostics=diagnostics,
+    )
+
+
+def _resource_failed(diagnostics: dict[str, str | int | bool] | None = None) -> ProviderError:
+    return ProviderError(
+        "resource_failed",
+        "The provider could not set up this resource; it was released",
         diagnostics=diagnostics,
     )
 
@@ -225,7 +234,13 @@ class ComputeAcquisition:
         """
         observation: ResourceObservation | None
         if allocation.get("external_id"):
-            observation = await provider.inspect(self.reconciler._ref(allocation))
+            ref = self.reconciler._ref(allocation)
+            if acknowledged_release(operation, ref) is not None:
+                # An earlier run deleted this failed resource and stopped before it recorded
+                # the end. The provider may no longer show it, so it is not read again.
+                await self.release_failed_acquisition(operation, allocation)
+                raise _resource_failed()
+            observation = await provider.inspect(ref)
         elif operation.get("result", {}).get("resource_ref"):
             ref = ResourceRef.model_validate(operation["result"]["resource_ref"])
             if operation.get("step") == "releasing_unplaced":
@@ -356,12 +371,8 @@ class ComputeAcquisition:
             raise ProviderError("resource_terminated", "The allocated resource has terminated")
         if observation.state == "failed":
             await self.release_failed_acquisition(operation, allocation)
-            raise ProviderError(
-                "resource_failed",
-                "The provider could not set up this resource; it was released",
-                diagnostics=self._diagnostics(
-                    allocation, observation, "experiment_failed_no_provider_reason"
-                ),
+            raise _resource_failed(
+                self._diagnostics(allocation, observation, "experiment_failed_no_provider_reason")
             )
 
     async def _wait_for_resource(self, operation: dict[str, Any], message: str) -> None:
@@ -436,19 +447,29 @@ class ComputeAcquisition:
             return await self.open_registration(operation, allocation)
 
         recorded = operation.get("result", {}).get("advance_unconfirmed_at")
+        sent = False
+
+        async def before_create() -> None:
+            # Saved before the request, so that no lost answer, error or crash can leave a
+            # create unrecorded: the next polls must find its result, not repeat it.
+            nonlocal sent
+            await self.steps.checkpoint(
+                operation, "advancing", {"advance_unconfirmed_at": datetime.now(UTC).isoformat()}
+            )
+            sent = True
+
         try:
             await provider.advance(
                 observation.ref,
                 registration=registration if registers_host_keys(allocation) else None,
                 unconfirmed_since=datetime.fromisoformat(recorded) if recorded else None,
+                before_create=before_create,
             )
         except ProviderError as exc:
-            if exc.code == "result_unknown":
-                # The request may still commit: the next polls must find it, not repeat it.
+            if sent and exc.code != "result_unknown":
+                # A definite refusal created nothing, so the next poll may ask again.
                 await self.steps.checkpoint(
-                    operation,
-                    "advancing",
-                    {"advance_unconfirmed_at": datetime.now(UTC).isoformat()},
+                    operation, "advancing", drop=("advance_unconfirmed_at",)
                 )
             raise
 
@@ -637,13 +658,13 @@ class ComputeAcquisition:
             return
         # The caller's copy predates the identity this acquisition just saved.
         allocation = await self.steps.allocation(allocation["id"])
-        await self.steps.checkpoint(operation, "releasing_failed", {"external_pending": True})
-        receipt = await provider.release(
-            self.reconciler._ref(allocation), self.reconciler._intent(operation, allocation)
-        )
-        observation = receipt.observation or await provider.inspect(
-            self.reconciler._ref(allocation)
-        )
+        ref = self.reconciler._ref(allocation)
+        observation = acknowledged_release(operation, ref)
+        if observation is None:
+            await self.steps.checkpoint(operation, "releasing_failed", {"external_pending": True})
+            receipt = await provider.release(ref, self.reconciler._intent(operation, allocation))
+            await self.reconciler.release.keep_receipt(operation, ref, receipt)
+            observation = receipt.observation or await provider.inspect(ref)
         await self.reconciler._save_observation(operation, allocation, observation)
         if observation.state != "terminated":
             raise ProviderError(
