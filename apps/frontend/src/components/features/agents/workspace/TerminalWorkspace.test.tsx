@@ -900,9 +900,11 @@ describe('TerminalWorkspace', () => {
     );
     await waitFor(() => expect(resizePane).toBeTypeOf('function'));
 
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     resizePane!();
-    await new Promise((resolve) => setTimeout(resolve, 120));
+    await act(() => vi.advanceTimersByTimeAsync(120));
     expect(resizeAgentTerminal).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
 
     const shown = xterm.instances[0];
     shown.rows = 1;

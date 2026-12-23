@@ -39,12 +39,17 @@ function subscribe(listener: () => void) {
 const identity = (value: number) => value;
 
 /** One visible-tab timer; React updates only consumers whose selected value changed. */
-export function useSandboxClock(): number;
-export function useSandboxClock<T>(select: (now: number) => T): T;
-export function useSandboxClock(select: (now: number) => unknown = identity) {
+export function useLiveClock(): number;
+export function useLiveClock<T>(select: (now: number) => T): T;
+export function useLiveClock(select: (now: number) => unknown = identity) {
   return useSyncExternalStore(
     subscribe,
     () => select(nowMs),
     () => select(0),
   );
+}
+
+/** Text that says how long, kept right by itself: `read` is asked again on every tick. */
+export function LiveText({ read }: { read: () => string }) {
+  return useLiveClock(read);
 }

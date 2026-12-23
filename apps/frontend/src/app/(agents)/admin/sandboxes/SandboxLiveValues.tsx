@@ -21,7 +21,7 @@ import {
 } from './present';
 import { SandboxManagement } from './SandboxManagement';
 import { BatchSandboxManagement } from './BatchSandboxManagement';
-import { useSandboxClock } from './sandboxClock';
+import { useLiveClock } from '../liveClock';
 
 const STALE_HEARTBEAT_MS = 90_000;
 
@@ -44,7 +44,7 @@ function expiredCount(deadlines: number[], nowMs: number) {
 }
 
 export function ResourceSampleAge({ observation }: { observation: SandboxObservation }) {
-  const label = useSandboxClock((nowMs) => {
+  const label = useLiveClock((nowMs) => {
     const freshness = sampleFreshness(observation.sandbox, observation.observedAtMs, nowMs);
     return `${freshness.stale ? 'Stale sample' : 'Sample'} · ${formatDuration(freshness.ageSeconds)} old`;
   });
@@ -66,7 +66,7 @@ export function SandboxAgeCell({
   value: string | null;
   heartbeat?: boolean;
 }) {
-  const display = useSandboxClock((nowMs) => {
+  const display = useLiveClock((nowMs) => {
     const now = serverNow(observation, nowMs);
     const time = Date.parse(value ?? '');
     const label = heartbeat && !Number.isFinite(time) ? 'Unknown' : ago(value, now);
@@ -89,14 +89,14 @@ export function SandboxAgeCell({
 export function LiveSandboxManagement(
   props: Omit<ComponentProps<typeof SandboxManagement>, 'nowMs'>,
 ) {
-  const nowMs = useSandboxClock();
+  const nowMs = useLiveClock();
   return <SandboxManagement {...props} nowMs={nowMs} />;
 }
 
 export function LiveBatchSandboxManagement(
   props: Omit<ComponentProps<typeof BatchSandboxManagement>, 'nowMs'>,
 ) {
-  const nowMs = useSandboxClock((now) => (props.selected.length > 0 ? now : 0));
+  const nowMs = useLiveClock((now) => (props.selected.length > 0 ? now : 0));
   return <BatchSandboxManagement {...props} nowMs={nowMs} />;
 }
 
@@ -139,7 +139,7 @@ export function FleetSummary({
       return held.summary;
     };
   }, [running, deadlines]);
-  const summary = useSandboxClock(readSummary);
+  const summary = useLiveClock(readSummary);
   const cards = [
     { label: 'Running sandboxes', value: summary.sandboxCount },
     { label: 'Active turns', value: summary.activeTurns },
@@ -267,7 +267,7 @@ export function SandboxDetails({
   id: string;
   observation: SandboxObservation;
 }) {
-  const nowMs = useSandboxClock();
+  const nowMs = useLiveClock();
   const { sandbox, observedAtMs } = observation;
   const usage = sandbox.resource_usage;
   const freshness = sampleFreshness(sandbox, observedAtMs, nowMs);

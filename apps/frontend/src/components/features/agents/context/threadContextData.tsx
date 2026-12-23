@@ -18,6 +18,7 @@ import { getAgentThreadContext, type ThreadContextApi } from '@/lib/api/agents';
 import { failure, type Message } from '@/lib/i18n/translate';
 import { isActiveConversationState, isActiveJobState } from '../conversationJob';
 import type { AgentJob } from '../types';
+import { UNANSWERED_READ_MS } from '../unansweredRead';
 
 const CONTEXT_REFRESH_MS = 5_000;
 /**
@@ -99,12 +100,44 @@ export function ThreadContextProvider({
     [key],
   );
 
+  // The one read under way. A new reason to read replaces it; the refresh waits for it instead, or
+  // an answer slower than the refresh would never land. One that may never answer it replaces too.
+  const inFlight = useRef<{ controller: AbortController; at: number } | null>(null);
+  const read = useCallback(async () => {
+    inFlight.current?.controller.abort();
+    const started = { controller: new AbortController(), at: Date.now() };
+    inFlight.current = started;
+    await load(started.controller.signal);
+    if (inFlight.current === started) inFlight.current = null;
+  }, [load]);
+
   useEffect(() => {
     if (!watching) return undefined;
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load, watching, attempt, job.state, job.conversationState]);
+    void read();
+    return () => {
+      inFlight.current?.controller.abort();
+      inFlight.current = null;
+    };
+  }, [read, watching, attempt, job.state, job.conversationState]);
+
+  // Hiding the page gives up the read under way, which is owed when the page returns.
+  useEffect(() => {
+    if (!watching) return undefined;
+    let owed = false;
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        if (!inFlight.current) return;
+        inFlight.current.controller.abort();
+        inFlight.current = null;
+        owed = true;
+      } else if (owed) {
+        owed = false;
+        if (!inFlight.current) void read();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [watching, read]);
 
   useEffect(() => {
     if (prepared === null) return undefined;
@@ -118,15 +151,13 @@ export function ThreadContextProvider({
     Boolean(current?.view?.latest?.turn_active);
   useEffect(() => {
     if (!watching || !active) return undefined;
-    const controller = new AbortController();
     const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void load(controller.signal);
+      if (document.visibilityState !== 'visible') return;
+      const since = inFlight.current?.at;
+      if (since === undefined || Date.now() - since >= UNANSWERED_READ_MS) void read();
     }, CONTEXT_REFRESH_MS);
-    return () => {
-      window.clearInterval(timer);
-      controller.abort();
-    };
-  }, [watching, active, load]);
+    return () => window.clearInterval(timer);
+  }, [watching, active, read]);
 
   const watch = useCallback(() => {
     setWatchers((count) => count + 1);

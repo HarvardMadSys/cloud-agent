@@ -20,6 +20,7 @@ import { useMountedRef } from '@/lib/useMountedRef';
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 import { isActiveJobState } from '../conversationJob';
 import { onceRested } from '../taskOpening';
+import { UNANSWERED_READ_MS } from '../unansweredRead';
 
 /**
  * How often a page with messages waiting reads the queue again, to learn that one became a turn.
@@ -129,6 +130,8 @@ export function usePendingMessages({
   const threadRef = useRef(threadId);
   const readSeq = useRef(0);
   const appliedSeq = useRef(0);
+  /** The newest read, until it is answered; aborting it drops its answer. */
+  const reading = useRef<{ controller: AbortController; at: number } | null>(null);
   /** The last snapshot applied from a read, for noticing a message that became a turn. */
   const snapshot = useRef<{ ids: Set<string>; latestJobId: string | null } | null>(null);
   /** Messages this page removed itself, which did not become turns. */
@@ -179,26 +182,38 @@ export function usePendingMessages({
   // The newest read of this conversation went unanswered, and reads again when `serverReach.ts`
   // asks. An older read that ends later does not decide it.
   const unanswered = useRef(false);
-  const refresh = useCallback(async () => {
-    const target = threadRef.current;
-    if (!target || document.visibilityState === 'hidden') return;
-    const seq = ++readSeq.current;
-    const newest = () => seq === readSeq.current && target === threadRef.current;
-    try {
-      const queue = await getThreadQueue(target);
-      readAnswered();
-      if (newest()) unanswered.current = false;
-      if (mounted.current) applyRead(queue, seq);
-    } catch (cause) {
-      // A failed read keeps what is on screen. One the server did not answer shows no notice here:
-      // the shell says it is reconnecting.
-      const quiet = readFailed(cause);
-      if (newest()) unanswered.current = quiet;
-      if (quiet) return;
-      if (mounted.current && target === threadRef.current && seq >= appliedSeq.current)
-        setRefreshError(getErrorMessage(cause));
-    }
-  }, [applyRead, mounted]);
+  // Only the clock's reads take the signal, since only they can be lost again and again.
+  const read = useCallback(
+    async (byClock: boolean) => {
+      const target = threadRef.current;
+      if (!target || document.visibilityState === 'hidden') return;
+      const seq = ++readSeq.current;
+      const started = { controller: new AbortController(), at: Date.now() };
+      const { signal } = started.controller;
+      reading.current = started;
+      const newest = () => seq === readSeq.current && target === threadRef.current;
+      try {
+        const queue = await (byClock ? getThreadQueue(target, signal) : getThreadQueue(target));
+        if (signal.aborted) return;
+        readAnswered();
+        if (newest()) unanswered.current = false;
+        if (mounted.current) applyRead(queue, seq);
+      } catch (cause) {
+        if (signal.aborted) return;
+        // A failed read keeps what is on screen. One the server did not answer shows no notice
+        // here: the shell says it is reconnecting.
+        const quiet = readFailed(cause);
+        if (newest()) unanswered.current = quiet;
+        if (quiet) return;
+        if (mounted.current && target === threadRef.current && seq >= appliedSeq.current)
+          setRefreshError(getErrorMessage(cause));
+      } finally {
+        if (reading.current === started) reading.current = null;
+      }
+    },
+    [applyRead, mounted],
+  );
+  const refresh = useCallback(() => read(false), [read]);
   useEffect(
     () =>
       onRetryReads(() => {
@@ -210,6 +225,7 @@ export function usePendingMessages({
   // Another conversation's queue is not this one's.
   useEffect(() => {
     threadRef.current = threadId;
+    reading.current = null;
     snapshot.current = null;
     removedHere.current = new Set();
     announced.current = new Set();
@@ -258,9 +274,17 @@ export function usePendingMessages({
   }, [refresh, threadId]);
   useEffect(() => {
     if (interval === null) return undefined;
-    const timer = setInterval(() => void refresh(), interval);
+    // Only the clock waits for a slow answer: every other reason to read is news it may predate.
+    // One that may never come it gives up.
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
+      const slow = reading.current;
+      if (slow && Date.now() - slow.at < UNANSWERED_READ_MS) return;
+      slow?.controller.abort();
+      void read(true);
+    }, interval);
     return () => clearInterval(timer);
-  }, [interval, refresh]);
+  }, [interval, read]);
 
   // A hidden tab's timer may have been frozen; coming back is a reason to read.
   useEffect(() => {

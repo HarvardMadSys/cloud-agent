@@ -248,7 +248,8 @@ async function write<T>(path: string, body: unknown, method = 'POST'): Promise<T
   return requestJson(`${ROOT}${path}`, jsonRequest(method, body));
 }
 
-export const getComputeProviders = () => get<ComputeCatalog>('/compute-providers');
+export const getComputeProviders = (signal?: AbortSignal) =>
+  get<ComputeCatalog>('/compute-providers', signal);
 export const getComputeConnections = (signal?: AbortSignal) =>
   get<{ connections: ComputeConnection[] }>('/compute-connections', signal);
 export const saveComputeDeploymentProfile = (body: DeploymentProfileRequest) =>
@@ -306,9 +307,10 @@ export const removeComputeServer = (
     { expected_revision: expectedRevision },
     'DELETE',
   );
-export const getComputeOperations = (requestId?: string) =>
+export const getComputeOperations = (requestId?: string, signal?: AbortSignal) =>
   get<{ operations: ComputeOperation[] }>(
     withQuery('/compute-operations', { request_id: requestId }),
+    signal,
   );
 export const getRetirementImpact = (id: string) =>
   get<RetirementImpact>(`/compute-allocations/${encodeURIComponent(id)}/retirement-impact`);

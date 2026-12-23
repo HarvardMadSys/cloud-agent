@@ -9,6 +9,7 @@ import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAgainAfterChange } from '../adminKept';
+import { awaitsRead, startRead } from '../pollRead';
 import { runtimeUpgrades } from '../reads/settings';
 import { accessDenied } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
@@ -37,6 +38,8 @@ export function useRuntimeUpgrades({
   const [busy, setBusy] = useState(false);
   /** The last read or request sent. An earlier read's answer is not taken. */
   const latest = useRef(0);
+  /** The read in flight. */
+  const reading = useRef<AbortController | null>(null);
   const mounted = useMountedRef();
   const states = useRef(new Map<string, string>());
   const callbacks = useRef({ onAccessDenied, onUpdated });
@@ -69,11 +72,15 @@ export function useRuntimeUpgrades({
   const load = useCallback(async () => {
     const sent = (latest.current += 1);
     const current = () => mounted.current && sent === latest.current;
+    const started = startRead();
+    reading.current = started;
     try {
       const next = await runtimeUpgrades.read(account);
       if (current()) adopt(next);
     } catch (cause) {
       if (current()) fail(cause);
+    } finally {
+      if (reading.current === started) reading.current = null;
     }
   }, [account, adopt, fail, mounted]);
 
@@ -89,7 +96,7 @@ export function useRuntimeUpgrades({
     if (!enabled) return undefined;
     const timer = setInterval(
       () => {
-        if (!document.hidden) void load();
+        if (!document.hidden && !awaitsRead(reading.current)) void load();
       },
       downloading ? DOWNLOADING_POLL_MS : IDLE_POLL_MS,
     );

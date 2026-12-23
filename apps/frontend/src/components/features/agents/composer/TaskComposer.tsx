@@ -24,7 +24,7 @@ import { useComposerConfig } from './useComposerConfig';
 import { useOfferedEffort } from './effort';
 import { useAuth, useT } from '@/components/providers';
 import { failure, say } from '@/lib/i18n/translate';
-import { useComposerDraft } from './useComposerDraft';
+import { useComposerDraftStore } from './useComposerDraft';
 import { Picker } from './Picker';
 import { PromptRewrite } from './PromptRewrite';
 import { ComposerFrame } from './composerFrame';
@@ -99,7 +99,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const userProfile = useUserHomeProfile(userId);
   // A create made before New task was opened again can land while it shows that task's text, which
   // Run would then create a second time.
-  const draftStore = useComposerDraft({
+  // Only written here: the box shows `task`, and reading the store too would draw every keystroke
+  // twice.
+  const draftStore = useComposerDraftStore({
     userId,
     threadId: 'new-task',
     onSentElsewhere: () => setTask(''),
@@ -107,7 +109,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const mounted = useMountedRef();
   // The draft noted before a trip to GitHub fills in when none was saved here.
   const [draft] = useState(() => {
-    const saved = readNewTaskDraft(draftStore.value);
+    const saved = readNewTaskDraft(draftStore.capture().value);
     const returning = peekComposerDraft(userId);
     return saved ?? (returning ? { ...returning, effort: '', branch: '', plugins: [] } : null);
   });
