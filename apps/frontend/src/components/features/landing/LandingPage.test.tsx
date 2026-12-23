@@ -175,7 +175,9 @@ describe('the signed-out home page', () => {
     expect(composer()).toHaveTextContent(second.draft ?? '');
     expect(composer()).not.toHaveTextContent('Success criteria');
     expect(suggestion()).toHaveAttribute('data-lit', 'true');
-    expect(suggestion()).toHaveTextContent('4 recent change requests had no clear success checks.');
+    expect(suggestion()).toHaveTextContent(
+      '4 recent change requests did not include clear success checks.',
+    );
     expect(rewrite()).toHaveAttribute('data-state', 'idle');
     // No list is open over the suggestion yet.
     expect(suggestion()?.parentElement).toHaveAttribute('data-covered', 'false');

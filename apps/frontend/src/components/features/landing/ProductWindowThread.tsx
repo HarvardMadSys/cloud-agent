@@ -138,11 +138,14 @@ function PullRequestTurn({ frame, example }: TurnProps) {
       <p className={styles.message} data-in={asked} data-shown={asked} data-demo="ask">
         {t('landing.demo.askPr')}
       </p>
-      <div className={styles.opened} data-state={frame.row} data-shown={asked} data-demo="pr">
-        <span className={`${styles.thinking} ${styles.openedBusy}`}>
+      <div className={styles.opened} data-state={frame.row} data-demo="pr">
+        <span
+          className={`${styles.thinking} ${styles.openedBusy}`}
+          data-shown={frame.row === 'busy'}
+        >
           <Thinking />
         </span>
-        <span className={styles.openedDone}>
+        <span className={styles.openedDone} data-shown={frame.row === 'opened'}>
           <span className={styles.prLine}>
             <PullRequestIcon />
             {t('landing.demo.prOpened', { number: example.pr.number })}
@@ -173,6 +176,19 @@ function PullRequestTurn({ frame, example }: TurnProps) {
 }
 
 /**
+ * Where a line ends inside the thread, wherever its entrance has got to. A part that is still
+ * sliding in is its lines' offset parent, so the offsets are added up to the thread.
+ */
+function bottomWithin(thread: HTMLElement, line: HTMLElement): number {
+  let bottom = line.offsetHeight;
+  for (let at: Element | null = line; at instanceof HTMLElement && at !== thread; ) {
+    bottom += at.offsetTop;
+    at = at.offsetParent;
+  }
+  return bottom;
+}
+
+/**
  * How far the thread moves up so its latest shown line stays in view. Only lines marked
  * `data-shown` count: the rest are laid out but not yet faded in. `watch` changes whenever a line
  * is shown or the text changes.
@@ -187,7 +203,7 @@ function useFollowLatest(watch: string): [RefObject<HTMLDivElement>, number] {
     const measure = () => {
       let bottom = 0;
       element.querySelectorAll<HTMLElement>('[data-shown="true"]').forEach((line) => {
-        bottom = Math.max(bottom, line.offsetTop + line.offsetHeight);
+        bottom = Math.max(bottom, bottomWithin(element, line));
       });
       const style = window.getComputedStyle(body);
       const room =

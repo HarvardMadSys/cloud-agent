@@ -155,12 +155,12 @@ export const EXAMPLES: DemoExample[] = [
         added: 48,
         removed: 0,
         lines: [
-          { kind: 'context', number: 12, text: "describe('toCsv', () => {" },
-          { kind: 'added', number: 13, text: "+  it('keeps the header for no rows', () => {" },
-          { kind: 'added', number: 14, text: '+    expect(toCsv([], cols))' },
-          { kind: 'added', number: 15, text: "+      .toBe('id,name,email\\n');" },
-          { kind: 'added', number: 16, text: '+  });' },
-          { kind: 'added', number: 17, text: "+  it('quotes commas and newlines', () => {" },
+          { kind: 'added', number: 1, text: "+describe('toCsv', () => {" },
+          { kind: 'added', number: 2, text: "+  it('keeps the header for no rows', () => {" },
+          { kind: 'added', number: 3, text: '+    expect(toCsv([], cols))' },
+          { kind: 'added', number: 4, text: "+      .toBe('id,name,email\\n');" },
+          { kind: 'added', number: 5, text: '+  });' },
+          { kind: 'added', number: 6, text: "+  it('quotes commas and newlines', () => {" },
         ],
       },
       {

@@ -51,7 +51,8 @@ export const landingEn = english({
   'landing.learnMemorySaved': 'saved',
   'landing.learnMemoryRule1': 'Run make check before every commit',
   'landing.learnPortraitTip': 'Make success explicit',
-  'landing.learnPortraitTipReason': '4 recent change requests had no clear success checks.',
+  'landing.learnPortraitTipReason':
+    '4 recent change requests did not include clear success checks.',
   'landing.learnPromptRewrite': 'Improve prompt',
   'landing.demo.newTask': 'New task',
   'landing.demo.projects': 'Projects',
