@@ -623,7 +623,7 @@ async def test_internal_archive_routes_require_host_sandbox_manager_auth(archive
         backend=ProcessBackend(),
         shared_session_supervisor=supervisor,
     )
-    app.state.sandbox_deletion_archive_service = service
+    app.state.context.deletion_backup = service
     body = {
         "request_id": identity.request_id,
         "generation": identity.generation,

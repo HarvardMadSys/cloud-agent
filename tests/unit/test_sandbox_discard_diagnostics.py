@@ -253,7 +253,7 @@ async def test_a_receipt_the_filesystem_refuses_is_logged_and_still_answered_500
     app = create_app(
         token="host-secret", backend=ProcessBackend(), shared_session_supervisor=supervisor
     )
-    app.state.sandbox_deletion_archive_service = SandboxDeletionBackupService(
+    app.state.context.deletion_backup = SandboxDeletionBackupService(
         supervisor, state_dir=state_dir
     )
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
