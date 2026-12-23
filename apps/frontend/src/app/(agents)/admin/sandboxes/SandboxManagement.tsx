@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandboxes';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { usePoll } from '@/lib/usePoll';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
@@ -55,11 +56,6 @@ export function SandboxManagement({
   // No read runs while a question is open: what it asks about is what the action sends.
   const asking = useRef(false);
   const { confirm, confirmation: question } = useConfirm(ADMIN_CONFIRM);
-  const autoRefreshEnabled = useRef(autoRefresh);
-
-  useEffect(() => {
-    autoRefreshEnabled.current = autoRefresh;
-  }, [autoRefresh]);
 
   const clearAccess = useCallback(() => {
     accessRevoked.current = true;
@@ -96,17 +92,14 @@ export function SandboxManagement({
 
   useEffect(() => {
     void load();
-    const timer = setInterval(() => {
-      if (autoRefreshEnabled.current && !document.hidden) void load();
-    }, REFRESH_MS);
     return () => {
-      clearInterval(timer);
       request.current?.abort();
       action.current?.abort();
       request.current = null;
       action.current = null;
     };
   }, [load]);
+  usePoll(load, autoRefresh ? REFRESH_MS : null);
 
   const sandbox = detail?.sandbox;
   const busy = pendingAction !== null;

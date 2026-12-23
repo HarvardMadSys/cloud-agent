@@ -50,6 +50,7 @@ export const teamsEn = english({
     'Copy it now and send it yourself — it is shown only once. Anyone who has it can ask to join until someone uses it.',
   'teams.invitations.copy': 'Copy link',
   'teams.invitations.copied': 'Copied',
+  'teams.invitations.copyFailed': 'Could not copy. Select the link and copy it.',
   'teams.invitations.done': 'Done',
   'teams.invitations.lost':
     'That link was already created but cannot be shown again. Revoke it below and create a new one.',

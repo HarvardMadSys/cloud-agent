@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react';
+import { stepTarget } from './listKeys';
 
 interface SelectOption<T extends string = string> {
   value: T;
@@ -70,13 +71,9 @@ export function typeaheadMatch<T extends string>(
 }
 
 export function moveTarget(key: string, position: number, count: number): number | null {
-  if (key === 'ArrowDown') return Math.min(count - 1, position + 1);
-  if (key === 'ArrowUp') return Math.max(0, position < 0 ? count - 1 : position - 1);
-  if (key === 'Home') return 0;
-  if (key === 'End') return count - 1;
   if (key === 'PageDown') return Math.min(count - 1, Math.max(position, 0) + PAGE);
   if (key === 'PageUp') return Math.max(0, position - PAGE);
-  return null;
+  return stepTarget({ key }, position, count);
 }
 
 export function printable(event: KeyboardEvent): boolean {

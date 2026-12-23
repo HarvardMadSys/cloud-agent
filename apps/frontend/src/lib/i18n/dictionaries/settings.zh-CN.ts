@@ -99,6 +99,11 @@ export const settingsZhCN: Record<keyof typeof settingsEn, string> = {
   'settings.memory.confirmClear': '确认清除',
   'settings.memory.conflict': '这条记忆已被修改，已为你刷新，请重试。',
   'settings.memory.invalid': '记忆需为一条不超过 240 字的长期规则，且不能包含凭据。',
+  'settings.memory.invalidLength': '记忆不能超过 240 字。',
+  'settings.memory.invalidCredential':
+    '这段文字看起来包含凭据。请只写凭据的名称，不要写它的值，例如：不要提交 API key。',
+  'settings.memory.invalidTemporary':
+    '这条规则只适用于某个任务、分支或某一时刻。请改写成适用于所有任务的规则。',
   'settings.memory.full': '这个范围已有 30 条你写的记忆，请先删除一条。',
   'settings.memory.exists': '这里已经保存了这条规则。',
   'settings.projectMemory.hint': '仅用于该项目，与用户记忆冲突时优先。',

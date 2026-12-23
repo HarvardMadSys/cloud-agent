@@ -20,6 +20,8 @@
     {
       "files": [
         "src/app/(agents)/admin/database/PgAdminTools.tsx",
+        "src/app/(agents)/admin/measurements/SamplesPanel.tsx",
+        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
         "src/components/features/agents/conversation/NativeQuestionPrompt.tsx",
         "src/components/features/agents/conversation/useNativeQuestions.ts",
         "src/components/features/agents/workspace/TerminalWorkspace.tsx"
@@ -40,7 +42,6 @@
         "scripts/check-runtime-site-config.mjs",
         "src/app/(agents)/admin/hosts/HostSettings.tsx",
         "src/app/(agents)/admin/measurements/present.ts",
-        "src/app/(agents)/admin/sandboxes/SandboxResults.tsx",
         "src/components/features/agents/environment/EnvironmentDialog.tsx",
         "src/components/features/agents/environment/EnvironmentPicker.tsx",
         "src/lib/api/client.ts",
@@ -80,20 +81,18 @@
       "rules": { "complexity": ["error", 24] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
-        "src/lib/api/agentChanges.ts"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/CapacityPanel.tsx", "src/lib/api/agentChanges.ts"],
       "rules": { "complexity": ["error", 25] }
     },
     {
-      "files": ["src/app/(agents)/admin/hosts/ComputeResources.tsx"],
+      "files": [
+        "src/app/(agents)/admin/hosts/ComputeResources.tsx",
+        "src/app/(agents)/admin/hosts/page.tsx"
+      ],
       "rules": { "complexity": ["error", 26] }
     },
     {
       "files": [
-        "src/app/(agents)/admin/hosts/page.tsx",
-        "src/app/(agents)/admin/measurements/SamplesPanel.tsx",
         "src/components/features/agents/environment/WorkspaceEnvironment.tsx",
         "src/components/features/agents/mcp/McpAddDialog.tsx",
         "src/components/features/agents/sidebar/ArchivedTasksView.tsx"
@@ -106,7 +105,10 @@
     },
     { "files": ["src/lib/codeHighlight.ts"], "rules": { "complexity": ["error", 30] } },
     {
-      "files": ["src/components/features/agents/mcp/McpCatalogBrowser.tsx"],
+      "files": [
+        "src/components/features/agents/job-detail/JobComposer.tsx",
+        "src/components/features/agents/mcp/McpCatalogBrowser.tsx"
+      ],
       "rules": { "complexity": ["error", 31] }
     },
     {
@@ -114,24 +116,19 @@
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": [
-        "src/components/features/agents/job-detail/JobComposer.tsx",
-        "src/components/features/agents/mcp/McpConnectionsSection.tsx"
-      ],
+      "files": ["src/components/features/agents/mcp/McpConnectionsSection.tsx"],
       "rules": { "complexity": ["error", 33] }
     },
     {
       "files": [
+        "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx",
         "src/components/features/agents/composer/RepositoryPicker.tsx",
         "src/components/features/agents/conversation/useSideChatSession.ts"
       ],
       "rules": { "complexity": ["error", 34] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/AddComputeServer.tsx",
-        "src/app/(agents)/admin/measurements/MeasurementControlPanel.tsx"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/AddComputeServer.tsx"],
       "rules": { "complexity": ["error", 35] }
     },
     {
@@ -155,7 +152,7 @@
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
-      "rules": { "complexity": ["error", 47] }
+      "rules": { "complexity": ["error", 46] }
     }
   ]
 }

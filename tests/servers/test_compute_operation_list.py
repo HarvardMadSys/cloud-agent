@@ -8,9 +8,9 @@ from unittest.mock import AsyncMock
 
 import pytest
 from tests.servers.test_admin_compute import MemoryResources
+from tests.support.saved_settings import adopt_settings
 
 from cloud_agent.application.compute_resources import ComputeCommands
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
@@ -32,14 +32,15 @@ def _operation(index: int, allocation_id: str | None, **changes: Any) -> dict[st
 
 
 @pytest.mark.asyncio
-async def test_the_list_reads_allocations_once_and_shows_what_each_operation_does() -> None:
+async def test_the_list_reads_allocations_once_and_shows_what_each_operation_does(
+    monkeypatch,
+) -> None:
     repo = MemoryResources()
-    configuration = ComputeConfiguration(observation_seconds=75)
+    adopt_settings(monkeypatch, {"compute.observation_seconds": 75})
     commands = ComputeCommands(
         repository=repo,
-        registry=build_registry(configuration, resolver=AsyncMock(), transport=AsyncMock()),
+        registry=build_registry(resolver=AsyncMock(), transport=AsyncMock()),
         secrets=ComputeSecretStore(repo, key="test-compute-key-material" * 2),
-        configuration=configuration,
     )
     repo.allocations = {
         "kept": {"id": "kept", "external_id": None},

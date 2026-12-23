@@ -24,5 +24,5 @@ export const settingsNavigationEn = {
 
   'teams.title': 'Teams',
   'security.title': 'Account',
-  'settings.usage.title': 'Usage',
+  'usage.title': 'Usage',
 };

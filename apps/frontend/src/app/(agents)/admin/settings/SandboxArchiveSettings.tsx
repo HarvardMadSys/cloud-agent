@@ -15,11 +15,10 @@ import { SECTION_HEADING, Section } from '@/components/ui/Section';
 
 import { FINE_PRINT } from '../console';
 import { AdvancedSettings } from '../AdvancedSettings';
-import { countOf } from '../hosts/format';
-import { Time } from '../shared';
+import { Time, countOf } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 import { CardHeading, OpenReview, ReviewFooter, useReview } from './ReviewedEditing';
-import { archiveReviewRows, formatBytes } from './sandboxArchiveReview';
+import { archiveReviewRows, exactBytes } from './sandboxArchiveReview';
 import { LearnMore } from './SettingHelp';
 import { ChangedMark, FieldRow, SETTING_GROUP, SETTING_HELP, SETTING_LABEL } from './settingRows';
 import {
@@ -452,7 +451,7 @@ export default function SandboxArchiveSettingsCard({
                   note={
                     <>
                       {description}{' '}
-                      {formatBytes(draft[key]) && `Current: ${formatBytes(draft[key])}.`}
+                      {exactBytes(draft[key]) && `Current: ${exactBytes(draft[key])}.`}
                     </>
                   }
                 />

@@ -86,6 +86,8 @@ describe('sandbox resource formatting', () => {
     expect(formatBytes(1536)).toBe('1.5 KiB');
     expect(formatBytes(1.5 * 1024 ** 2)).toBe('1.5 MiB');
     expect(formatBytes(1.5 * 1024 ** 3)).toBe('1.5 GiB');
+    // Just under a mebibyte: the unit is that of the number as printed.
+    expect(formatBytes(1024 ** 2 - 1)).toBe('1 MiB');
     expect(formatBytes(-1)).toBe('Unavailable');
     expect(formatCpu(Infinity)).toBe('Unavailable');
   });

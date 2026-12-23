@@ -1,6 +1,7 @@
 'use client';
 
 import { AccountName, useAccountNames } from '../accountNames';
+import { IconButton } from '@/components/ui/IconButton';
 
 /**
  * A row's user in Activity, named as every admin page names an account, and
@@ -23,15 +24,16 @@ export function UserCell({
     <span className="flex min-w-0 max-w-full items-center gap-1 text-xs text-secondary">
       <AccountName id={userId} className="min-w-0" />
       {filtered !== userId && (
-        <button
-          type="button"
+        <IconButton
           onClick={() => onUser(userId)}
-          aria-label={`Show only ${name}`}
+          label={`Show only ${name}`}
           title="Show only this user"
-          className="ui-focus-ring shrink-0 rounded-sm p-0.5 text-muted hover:text-foreground"
+          size="row"
+          // A finger's target stops where the name ends: that is a link.
+          className="[@media(pointer:coarse)]:-ml-1"
         >
           <FunnelIcon />
-        </button>
+        </IconButton>
       )}
     </span>
   );

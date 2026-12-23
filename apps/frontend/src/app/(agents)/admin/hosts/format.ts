@@ -31,17 +31,6 @@ export function hostStatusLabel(host: {
   return 'paused';
 }
 
-export function formatAge(seconds: number): string {
-  // Rounded before the unit is chosen, so 59.6 seconds is a minute, not "60s".
-  const whole = Math.max(0, Math.round(seconds));
-  if (whole < 60) return `${whole}s ago`;
-  const minutes = Math.floor(whole / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  return `${Math.floor(hours / 24)}d ago`;
-}
-
 /** A repeating interval in the largest whole unit: "every 2 minutes", "every hour". */
 export function everyInterval(seconds: number): string {
   const [count, unit] =
@@ -204,9 +193,4 @@ export function placementLabel(
     return allocationHosts.length > 1 ? `${allocation.name} / ${host}` : allocation.name;
   }
   return physicalName && physicalName !== host ? `${physicalName} / ${host}` : host;
-}
-
-/** A count with its noun in the right number: "1 sandbox", "2 sandboxes". */
-export function countOf(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
 }

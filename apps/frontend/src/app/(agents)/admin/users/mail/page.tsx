@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { DisclosingSlot } from '@/components/ui/Disclosing';
 import {
   MAIL_PAGE,
   RECIPIENT_PAGE,
@@ -19,15 +20,17 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
+import { OffsetPager } from '../OffsetPager';
+import { ReadNotice } from '../../ReadNotice';
 import { useAdminView } from '../../adminKept';
-import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../adminPage';
+import { AdminPage } from '../../AdminPage';
 import { accountMail } from '../../reads/users';
-import { DETAIL_COLUMN, PAGE_STACK, Notice } from '../../console';
-import { useAdminRead } from '../../measurements/useAdminRead';
+import { DETAIL_COLUMN, Notice } from '../../console';
 import { AdminRequired, dateTime, timeTitle } from '../../shared';
 import { stateLabel } from '../options';
 import { MailComposer } from './MailComposer';
+import { useAdminRead } from '../../useAdminRead';
 
 /** What each status of a message is called. */
 const MAIL_STATUSES = [
@@ -46,65 +49,32 @@ const RECIPIENT_STATUSES = [
   { value: 'skipped', label: 'adminAccounts.mail.recipient.skipped' },
 ] as const satisfies readonly { value: MailRecipient['status']; label: TranslationKey }[];
 
-function Pager({
-  offset,
-  size,
-  total,
-  onOffset,
-}: {
-  offset: number;
-  size: number;
-  total: number;
-  onOffset: (offset: number) => void;
-}) {
-  const t = useT();
-  if (total <= size) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-2 pt-3 text-xs">
-      <button
-        className="ui-button ui-button-ghost"
-        disabled={offset === 0}
-        onClick={() => onOffset(Math.max(0, offset - size))}
-      >
-        {t('adminAccounts.previous')}
-      </button>
-      <span className="tabular-nums text-muted">
-        {t('adminAccounts.mail.page', {
-          from: offset + 1,
-          to: Math.min(offset + size, total),
-          total,
-        })}
-      </span>
-      <button
-        className="ui-button ui-button-ghost"
-        disabled={offset + size >= total}
-        onClick={() => onOffset(offset + size)}
-      >
-        {t('adminAccounts.next')}
-      </button>
-    </div>
-  );
-}
-
-function Recipients({ id }: { id: string }) {
+/** The recipients of one message, read again whenever `reload` changes. */
+function Recipients({ id, reload }: { id: string; reload: number }) {
   const t = useT();
   const [rows, setRows] = useState<MailRecipient[] | null>(null);
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [retries, setRetries] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     void mailDetail(id, offset, controller.signal)
       .then((detail) => {
         setRows(detail.recipients);
         setTotal(detail.total_recipients);
+        setError(null);
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setError(getErrorMessage(cause));
       });
     return () => controller.abort();
-  }, [id, offset]);
-  if (error) return <Notice error>{error}</Notice>;
+  }, [id, offset, reload, retries]);
+  const retry = () => {
+    setError(null);
+    setRetries((value) => value + 1);
+  };
+  if (error) return <ReadNotice translated error={error} onRetry={retry} />;
   if (!rows)
     return <p className="text-xs text-muted">{t('adminAccounts.mail.loadingRecipients')}</p>;
   return (
@@ -117,7 +87,13 @@ function Recipients({ id }: { id: string }) {
           </li>
         ))}
       </ul>
-      <Pager offset={offset} size={RECIPIENT_PAGE} total={total} onOffset={setOffset} />
+      <OffsetPager
+        offset={offset}
+        size={RECIPIENT_PAGE}
+        total={total}
+        label="adminAccounts.mail.page"
+        onMove={setOffset}
+      />
     </div>
   );
 }
@@ -151,28 +127,28 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const { data, error } = useAdminRead(useAdminView(accountMail, offset), reload + tick, onDenied);
+  const { data, error, retry } = useAdminRead(
+    useAdminView(accountMail, offset),
+    reload + tick,
+    onDenied,
+  );
   // Another page takes the place of the one on screen once it is read.
   const [latest, setLatest] = useState(data);
   if (data && data !== latest) setLatest(data);
   const page = data ?? latest;
   const entries = page?.broadcasts;
+  const readAgain = () => {
+    setCancelError(null);
+    setTick((v) => v + 1);
+  };
   const shown = entries?.map((entry) => listed(entry, t));
   return (
     <Section
       id="mail-messages"
       title={t('adminAccounts.mail.messages')}
-      actions={
-        <button className="ui-button ui-button-secondary" onClick={() => setTick((v) => v + 1)}>
-          {t('adminAccounts.refresh')}
-        </button>
-      }
+      actions={<RefreshButton label={t('adminAccounts.refresh')} onClick={readAgain} />}
     >
-      {error && (
-        <Notice error>
-          {error} {page && t('adminAccounts.previousRead')}
-        </Notice>
-      )}
+      <ReadNotice translated error={error} stale={page !== null} onRetry={retry} />
       {cancelError && <Notice error>{cancelError}</Notice>}
       {entries?.length === 0 && <EmptyState>{t('adminAccounts.mail.none')}</EmptyState>}
       <ul>
@@ -217,31 +193,41 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
                 </button>
               )}
             </div>
-            {cancelling === entry.id && (
-              <ConfirmInline
-                className="mt-3"
-                title={t(
-                  entry.recipient_count === 1
-                    ? 'adminAccounts.mail.cancelConfirmOne'
-                    : 'adminAccounts.mail.cancelConfirm',
-                  { count: entry.recipient_count },
-                )}
-                confirmLabel={t('adminAccounts.mail.cancelMessage')}
-                cancelLabel={t('adminAccounts.mail.keep')}
-                onConfirm={() =>
-                  void cancelMail(entry.id)
-                    .then(() => setTick((v) => v + 1))
-                    .catch((cause) => setCancelError(getErrorMessage(cause)))
-                    .finally(() => setCancelling(null))
-                }
-                onCancel={() => setCancelling(null)}
-              />
-            )}
-            {open === entry.id && <Recipients id={entry.id} />}
+            <DisclosingSlot>
+              {cancelling === entry.id && (
+                <ConfirmInline
+                  className="mt-3"
+                  title={t(
+                    entry.recipient_count === 1
+                      ? 'adminAccounts.mail.cancelConfirmOne'
+                      : 'adminAccounts.mail.cancelConfirm',
+                    { count: entry.recipient_count },
+                  )}
+                  confirmLabel={t('adminAccounts.mail.cancelMessage')}
+                  cancelLabel={t('adminAccounts.mail.keep')}
+                  onConfirm={() =>
+                    void cancelMail(entry.id)
+                      .then(readAgain)
+                      .catch((cause) => setCancelError(getErrorMessage(cause)))
+                      .finally(() => setCancelling(null))
+                  }
+                  onCancel={() => setCancelling(null)}
+                />
+              )}
+            </DisclosingSlot>
+            <DisclosingSlot>
+              {open === entry.id && <Recipients id={entry.id} reload={reload + tick} />}
+            </DisclosingSlot>
           </li>
         ))}
       </ul>
-      <Pager offset={offset} size={MAIL_PAGE} total={page?.total ?? 0} onOffset={setOffset} />
+      <OffsetPager
+        offset={offset}
+        size={MAIL_PAGE}
+        total={page?.total ?? 0}
+        label="adminAccounts.mail.page"
+        onMove={setOffset}
+      />
     </Section>
   );
 }
@@ -253,19 +239,16 @@ export default function AccountMailPage() {
   const onDenied = useCallback(() => setDenied(true), []);
   if (denied) return <AdminRequired />;
   return (
-    <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <PageHeader
-          back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
-          title={t('adminAccounts.tool.mail')}
-          description={t('adminAccounts.mail.description')}
-        />
-        <AdminNavigation current="users" />
-        <div className={`${DETAIL_COLUMN} max-w-4xl`}>
-          <MailComposer onSent={() => setReload((v) => v + 1)} />
-          <MailList reload={reload} onDenied={onDenied} />
-        </div>
-      </section>
-    </div>
+    <AdminPage section="users" translated>
+      <PageHeader
+        back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
+        title={t('adminAccounts.tool.mail')}
+        description={t('adminAccounts.mail.description')}
+      />
+      <div className={`${DETAIL_COLUMN} max-w-4xl`}>
+        <MailComposer onSent={() => setReload((v) => v + 1)} />
+        <MailList reload={reload} onDenied={onDenied} />
+      </div>
+    </AdminPage>
   );
 }

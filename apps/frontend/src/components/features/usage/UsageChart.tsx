@@ -17,14 +17,14 @@ import {
 } from './usagePresent';
 
 const CHART_LABEL: Record<ChartMetric, TranslationKey> = {
-  tokens: 'settings.usage.chart.tokens',
-  running: 'settings.usage.chart.running',
-  cpu: 'settings.usage.chart.cpu',
-  memory: 'settings.usage.chart.memory',
+  tokens: 'usage.chart.tokens',
+  running: 'usage.chart.running',
+  cpu: 'usage.chart.cpu',
+  memory: 'usage.chart.memory',
 };
 
 const CHART_TITLE: Record<UsageBucket, TranslationKey> = {
-  day: 'settings.usage.chartLabel',
+  day: 'usage.chartLabel',
   week: 'usage.chart.byWeek',
   month: 'usage.chart.byMonth',
 };
@@ -43,9 +43,9 @@ export function UsageChart({ days, bucket }: { days: ChartDay[] | null; bucket: 
   const withYear = crossesYear((days ?? []).map((day) => day.date));
   const name = (day: ChartDay) => bucketLabel(day.date, bucket, locale, withYear);
   const reading = (day: ChartDay, value: number | null) => {
-    const partial = bucket === 'day' ? t('settings.usage.today') : t('usage.chart.soFar');
+    const partial = bucket === 'day' ? t('usage.today') : t('usage.chart.soFar');
     return `${name(day)}${day.whole ? '' : ` (${partial})`} · ${
-      value === null ? t('settings.usage.notRecorded') : formatDayValue(metric, value)
+      value === null ? t('usage.notRecorded') : formatDayValue(metric, value)
     }`;
   };
   let shown: string | null = null;
@@ -91,7 +91,7 @@ function MetricSwitch({
   return (
     <SegmentedControl
       kind="pressed"
-      label={t('settings.usage.chartMetric')}
+      label={t('usage.chartMetric')}
       items={CHART_METRICS.map((item) => ({ value: item, label: t(CHART_LABEL[item]) }))}
       value={metric}
       onChange={onChange}

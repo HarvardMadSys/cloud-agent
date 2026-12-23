@@ -516,6 +516,7 @@ class CloudLabProvider(ComputeProvider):
             can_extend=True,
             can_release=True,
             recovers_unanswered_create=True,
+            places_after_accepting=True,
         )
 
     def validate_config(self, mode: str, config: dict[str, Any]) -> dict[str, Any]:

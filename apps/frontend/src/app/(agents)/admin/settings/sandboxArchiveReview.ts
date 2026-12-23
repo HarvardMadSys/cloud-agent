@@ -2,7 +2,7 @@ import type { ReviewRow } from './ReviewChangesDialog';
 import { GIB, MIB, type Draft } from './sandboxArchiveValidation';
 
 /** In the largest unit it is a whole number of, or `''` when it is not a byte count. */
-export function formatBytes(value: string): string {
+export function exactBytes(value: string): string {
   const amount = Number(value);
   if (!Number.isSafeInteger(amount) || amount < 1) return '';
   if (amount % GIB === 0) return `${amount / GIB} GiB`;
@@ -12,7 +12,7 @@ export function formatBytes(value: string): string {
 
 const onOff = (on: boolean) => (on ? 'On' : 'Off');
 const text = (value: string) => value.trim() || '(empty)';
-const bytes = (value: string) => formatBytes(value) || text(value);
+const bytes = (value: string) => exactBytes(value) || text(value);
 
 const FIELDS: { key: keyof Draft; label: string; show: (draft: Draft) => string }[] = [
   { key: 'enabled', label: 'Enable sandbox archives', show: (draft) => onOff(draft.enabled) },

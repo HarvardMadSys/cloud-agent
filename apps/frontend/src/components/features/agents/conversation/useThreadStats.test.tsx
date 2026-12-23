@@ -20,6 +20,7 @@ import {
   useThreadStats,
 } from './useThreadStats';
 import type { AgentJob } from '../types';
+import { displayJob } from '@/test/displayJob';
 
 vi.mock('@/lib/api/agents', () => ({
   getAgentThreadStats: vi.fn(),
@@ -46,10 +47,6 @@ function makeStats(overrides: Partial<AgentThreadStatsApi> = {}): AgentThreadSta
     tokens_source: 'runtime',
     ...overrides,
   };
-}
-
-function makeJob(): AgentJob {
-  return { id: 'ajob_1', state: 'done' } as AgentJob;
 }
 
 function counted(count: number, noun: string): string {
@@ -381,13 +378,13 @@ describe('useThreadStats live totals', () => {
 
   it('refreshes a historical turn while another turn in its conversation is active', async () => {
     vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats());
-    const { rerender } = render(<Totals job={{ ...makeJob(), conversationState: 'running' }} />);
+    const { rerender } = render(<Totals job={{ ...displayJob(), conversationState: 'running' }} />);
     // The running follow-up's stream is not open on this page, so only the slow clock can say the
     // totals moved.
     await tick(STATS_FALLBACK_POLL_MS);
     expect(getAgentThreadStats).toHaveBeenCalledTimes(2);
 
-    rerender(<Totals job={{ ...makeJob(), conversationState: 'idle' }} />);
+    rerender(<Totals job={{ ...displayJob(), conversationState: 'idle' }} />);
     await tick(10 * STATS_FALLBACK_POLL_MS);
     expect(getAgentThreadStats).toHaveBeenCalledTimes(3);
   });
@@ -452,7 +449,7 @@ describe('useThreadStats live totals', () => {
     vi.mocked(getAgentThreadStats)
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(makeStats());
-    render(<Status job={makeJob()} />);
+    render(<Status job={displayJob()} />);
     expect(screen.getByText('loading: no totals')).toBeInTheDocument();
 
     await tick();
@@ -509,7 +506,7 @@ describe('useThreadStats live totals', () => {
     const { rerender } = render(<Totals job={running} />);
     const signal = vi.mocked(getAgentThreadStats).mock.calls[0][1];
 
-    rerender(<Totals job={makeJob()} />);
+    rerender(<Totals job={displayJob()} />);
     await tick();
     expect(signal?.aborted).toBe(true);
     await act(async () => resolve(makeStats({ tool_calls: 1 })));
@@ -546,7 +543,7 @@ describe('useThreadStats', () => {
   it('gives the conversation totals once they load', async () => {
     vi.mocked(getAgentThreadStats).mockResolvedValue(makeStats());
 
-    render(<Totals job={makeJob()} />);
+    render(<Totals job={displayJob()} />);
 
     expect(await screen.findByText('3 turns · 56 tool calls')).toBeInTheDocument();
     expect(screen.getByLabelText('Conversation totals')).toBeInTheDocument();
@@ -555,7 +552,7 @@ describe('useThreadStats', () => {
   it('gives nothing for a thread with no stats, so nothing renders', async () => {
     vi.mocked(getAgentThreadStats).mockResolvedValue(null);
 
-    const { container } = render(<Totals job={makeJob()} />);
+    const { container } = render(<Totals job={displayJob()} />);
 
     await waitFor(() => expect(getAgentThreadStats).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();
@@ -564,7 +561,7 @@ describe('useThreadStats', () => {
   it('gives nothing when the summary fails, so no error is drawn', async () => {
     vi.mocked(getAgentThreadStats).mockRejectedValue(new Error('boom'));
 
-    const { container } = render(<Totals job={makeJob()} />);
+    const { container } = render(<Totals job={displayJob()} />);
 
     await waitFor(() => expect(getAgentThreadStats).toHaveBeenCalled());
     expect(container).toBeEmptyDOMElement();

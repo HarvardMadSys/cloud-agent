@@ -21,6 +21,7 @@ import { TerminalPane } from './TerminalPane';
 import { loadTerminalRuntime } from './terminalRuntime';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { TerminalIcon } from '@/components/ui/icons';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 
 // xterm's cell box for this pane's font and the chrome around it, as a first guess:
 // `fitAddon.fit()` measures once the pane mounts, but a close guess keeps the first prompt from
@@ -493,7 +494,7 @@ export function TerminalWorkspace({
     <section
       ref={sectionRef}
       aria-label={t('terminal.region')}
-      className="flex h-full min-h-0 flex-col overflow-y-auto"
+      className={`flex h-full min-h-0 flex-col ${SCROLL_AREA}`}
     >
       <SubscriptionSignIn
         signIn={signIn}

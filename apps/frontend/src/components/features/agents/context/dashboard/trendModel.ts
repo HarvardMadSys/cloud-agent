@@ -111,6 +111,11 @@ export function maxima(columns: TrendColumn[], from = 0, to = columns.length - 1
   return m;
 }
 
+/** The columns that say how much requests change the context: all but the drops at compactions. */
+export function withoutDrops(columns: TrendColumn[]): TrendColumn[] {
+  return columns.filter((column) => !(column.afterCompaction && (column.observed ?? 0) < 0));
+}
+
 const WINDOW_SCALE_SHARE = 0.1;
 
 /**
@@ -135,6 +140,27 @@ export function windowRuns(columns: TrendColumn[]): { from: number; to: number; 
     else runs.push({ from: i, to: i, window });
   });
   return runs;
+}
+
+/** The shown columns of each run, which the axis under the plot names. */
+export function runSpans(columns: TrendColumn[]): { turnNo: number; from: number; to: number }[] {
+  const spans: { turnNo: number; from: number; to: number }[] = [];
+  columns.forEach(({ turnNo }, i) => {
+    const last = spans.at(-1);
+    if (last && last.turnNo === turnNo) last.to = i;
+    else spans.push({ turnNo, from: i, to: i });
+  });
+  return spans;
+}
+
+/** Which of the labels at `places`, in pixels, stand at least `apart` from the one before. */
+export function spacedLabels(places: number[], apart: number): boolean[] {
+  let last = Number.NEGATIVE_INFINITY;
+  return places.map((place) => {
+    if (place - last < apart) return false;
+    last = place;
+    return true;
+  });
 }
 
 /** About four round values from `-down` to `up`, 0 among them. */
@@ -265,6 +291,23 @@ function lastAtOrBefore(columns: TrendColumn[], fits: (column: TrendColumn) => b
   return -1;
 }
 
+/** Half the width of a request drawn as a column: nothing beside it makes an area with it. */
+const ALONE_HALF = 5;
+
+/** The outline of an area: along its top, then back along its bottom. */
+function outline(top: [number, number][], bottom: [number, number][]): string {
+  const points = [...top, ...bottom.reverse()];
+  const column = top.length === 1 ? [-1, 1, 1, -1] : null;
+  // One column's outline is a rectangle round its place.
+  const around = column ? [top[0], top[0], bottom[0], bottom[0]] : points;
+  return around
+    .map(
+      ([cx, cy], i) =>
+        `${(cx + (column ? column[i] * ALONE_HALF : 0)).toFixed(2)},${cy.toFixed(2)}`,
+    )
+    .join(' ');
+}
+
 /** Stacked areas: per category, the polygon points of each unbroken run. */
 export function stackedRuns(
   columns: TrendColumn[],
@@ -274,10 +317,10 @@ export function stackedRuns(
 ): { key: string; polygons: string[] }[] {
   return keys.map((key, k) => {
     const polygons: string[] = [];
-    let top: string[] = [];
-    let bottom: string[] = [];
+    let top: [number, number][] = [];
+    let bottom: [number, number][] = [];
     const flush = () => {
-      if (top.length > 0) polygons.push([...top, ...bottom.reverse()].join(' '));
+      if (top.length > 0) polygons.push(outline(top, bottom));
       top = [];
       bottom = [];
     };
@@ -293,9 +336,8 @@ export function stackedRuns(
         if ((v >= 0 ? 1 : -1) === sign) base += v;
       }
       const value = column.cats[k] ?? 0;
-      const cx = x(i).toFixed(2);
-      top.push(`${cx},${y(base + value).toFixed(2)}`);
-      bottom.push(`${cx},${y(base).toFixed(2)}`);
+      top.push([x(i), y(base + value)]);
+      bottom.push([x(i), y(base)]);
     });
     flush();
     return { key, polygons };
@@ -312,11 +354,11 @@ export function gapRuns(
   y: (value: number) => number,
 ): string[] {
   const polygons: string[] = [];
-  let top: string[] = [];
-  let bottom: string[] = [];
-  const at = (cx: number, value: number) => `${cx.toFixed(2)},${y(value).toFixed(2)}`;
+  let top: [number, number][] = [];
+  let bottom: [number, number][] = [];
+  const at = (cx: number, value: number): [number, number] => [cx, y(value)];
   const flush = () => {
-    if (top.length > 1) polygons.push([...top, ...bottom.reverse()].join(' '));
+    if (top.length > (columns.length === 1 ? 0 : 1)) polygons.push(outline(top, bottom));
     top = [];
     bottom = [];
   };

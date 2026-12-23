@@ -164,6 +164,23 @@ describe('a disclosure the reader toggles', () => {
     expect(region.scrollTop).toBe(1400);
   });
 
+  it('opens and stays where it was when the page moved before the release', async () => {
+    const { toggle } = renderTranscript();
+    await settle();
+    const at = { clientX: 10, clientY: 10, detail: 1 };
+    fireEvent.pointerDown(toggle, at);
+    streamed(200);
+    await settle();
+    const before = toggle.getBoundingClientRect().top;
+
+    // The browser gives the click to what holds both the toggle and what came under the pointer.
+    fireEvent.click(screen.getByTestId('turn-t2'), at);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    opened(500);
+    await settle();
+    expect(toggle.getBoundingClientRect().top).toBe(before);
+  });
+
   it('stays where it was above the reading line while holding a reading position', async () => {
     // The row after the toggle is under the reading line, so it is what a
     // reflow would otherwise keep in place.

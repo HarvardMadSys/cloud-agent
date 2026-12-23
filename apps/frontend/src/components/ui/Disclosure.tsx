@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { Disclosing, glideDisclosure } from './Disclosing';
+import { Disclosing, glideHolder } from './Disclosing';
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from './DisclosureChevron';
 
 /** A line of words that opens something under it. */
@@ -69,7 +69,7 @@ export function Disclosure({
             event.preventDefault();
             if (!held) onOpenChange?.(!open);
           } else if (event.currentTarget.parentElement) {
-            glideDisclosure(event.currentTarget.parentElement);
+            glideHolder(event.currentTarget.parentElement);
           }
         }}
         className={`ui-focus-ring ${DISCLOSURE_SUMMARY} aria-disabled:cursor-default [@media(pointer:coarse)]:min-h-11 ${row ? ROW : LINE} ${ink} ${summaryClassName}`}

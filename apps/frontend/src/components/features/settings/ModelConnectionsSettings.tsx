@@ -14,6 +14,7 @@ import { ModelConnectionCard, cardFocus } from './ModelConnectionCard';
 import { ModelConnectionForm } from './ModelConnectionForm';
 import { ModelSignInCard } from './ModelSignInButton';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
+import { MovingRows } from '@/components/ui/MovingRows';
 import { APIError } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SettingsGroup, SettingsLoading, SettingsRow, SettingsSection } from './layout';
@@ -31,7 +32,7 @@ import '@/lib/i18n/dictionaries/modelConnections';
 const SECTION_ID = 'settings-connections';
 const BODY_ID = 'settings-connections-body';
 
-const ADD_CLASS = 'ui-button ui-button-secondary [@media(pointer:coarse)]:min-h-11';
+const ADD_CLASS = 'ui-button ui-button-secondary';
 
 /**
  * What `connection` is offered. A model any connection lists is left out, so one just added goes
@@ -272,41 +273,43 @@ function Connections({
         </SettingsGroup>
       ) : null}
       <div ref={cards} onFocus={lost.onFocus} onBlur={lost.onBlur}>
-        {data?.connections.map((connection, index, all) => (
-          <ModelConnectionCard
-            key={connection.id}
-            connection={connection}
-            available={available && !editing}
-            operate={operate}
-            offer={offerFor(offers, data, connection)}
-            isNew={isNew}
-            editRef={(button) => {
-              if (button) editButtons.current.set(connection.id, button);
-              else editButtons.current.delete(connection.id);
-            }}
-            onEdit={() => setEditing(connection.id)}
-            onChange={(changed) => saved(changed)}
-            onRefocus={(...controls) => setRefocus(cardFocus(connection.id, ...controls))}
-            onUnsaid={(cause, message) => {
-              lost.onGone(connection.name);
-              unsaid(connection.name, cause, message);
-            }}
-            onDelete={() => {
-              lost.onBlur();
-              // The next card's first action, else the one before's, else Add connection.
-              const neighbour = all[index + 1] ?? all[index - 1];
-              setRefocus(neighbour ? cardFocus(neighbour.id) : []);
-              setData((current) => {
-                if (!current) return current;
-                return {
-                  ...current,
-                  connections: current.connections.filter((item) => item.id !== connection.id),
-                };
-              });
-              if (editing === connection.id) setEditing(null);
-            }}
-          />
-        ))}
+        <MovingRows rows={data && data.connections.map((connection) => connection.id)}>
+          {data?.connections.map((connection, index, all) => (
+            <ModelConnectionCard
+              key={connection.id}
+              connection={connection}
+              available={available && !editing}
+              operate={operate}
+              offer={offerFor(offers, data, connection)}
+              isNew={isNew}
+              editRef={(button) => {
+                if (button) editButtons.current.set(connection.id, button);
+                else editButtons.current.delete(connection.id);
+              }}
+              onEdit={() => setEditing(connection.id)}
+              onChange={(changed) => saved(changed)}
+              onRefocus={(...controls) => setRefocus(cardFocus(connection.id, ...controls))}
+              onUnsaid={(cause, message) => {
+                lost.onGone(connection.name);
+                unsaid(connection.name, cause, message);
+              }}
+              onDelete={() => {
+                lost.onBlur();
+                // The next card's first action, else the one before's, else Add connection.
+                const neighbour = all[index + 1] ?? all[index - 1];
+                setRefocus(neighbour ? cardFocus(neighbour.id) : []);
+                setData((current) => {
+                  if (!current) return current;
+                  return {
+                    ...current,
+                    connections: current.connections.filter((item) => item.id !== connection.id),
+                  };
+                });
+                if (editing === connection.id) setEditing(null);
+              }}
+            />
+          ))}
+        </MovingRows>
       </div>
     </>
   );

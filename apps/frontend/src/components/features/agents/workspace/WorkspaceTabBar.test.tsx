@@ -172,3 +172,13 @@ describe('in Chinese', () => {
     );
   });
 });
+
+it('leaves Alt and an arrow to the browser, whose Back and Forward they are', () => {
+  render(<WorkspaceTabs />);
+  const [git] = screen.getAllByRole('tab');
+  git.focus();
+  expect(fireEvent.keyDown(git, { key: 'ArrowLeft', altKey: true })).toBe(true);
+  expect(fireEvent.keyDown(git, { key: 'ArrowRight', altKey: true })).toBe(true);
+  expect(git).toHaveFocus();
+  expect(git).toHaveAttribute('aria-selected', 'true');
+});

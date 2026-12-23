@@ -23,6 +23,7 @@ import { deferred } from '@/test/deferred';
 import { RunDetails } from './RunDetails';
 import { AgentReadProvider } from '../AgentReadProvider';
 import { PUSH_BATCH_MS, receiveHint, resetAgentPush } from '../agentPush';
+import { RunUsageProvider, useRunUsage } from '../conversation/LedgerUsage';
 import type { AgentJob } from '../types';
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }));
@@ -811,6 +812,46 @@ describe('RunDetails', () => {
     aliceRead(usageWithTokens(1111));
     await waitFor(() => expect(screen.getByText('2,222')).toBeInTheDocument());
     expect(screen.queryByText('1,111')).toBeNull();
+  });
+});
+
+describe('RunDetails beside the conversation', () => {
+  /** The conversation's own line for the turn, from the read the job view owns. */
+  function ConversationTokens() {
+    const input = useRunUsage()?.data?.runtime?.input_tokens;
+    return <output aria-label="Conversation input">{input ?? 'none'}</output>;
+  }
+
+  it('shares one usage read with the conversation, and shows what the conversation reads next', async () => {
+    vi.useFakeTimers();
+    const running: AgentJob = { ...CURRENT_JOB, id: 'ajob_live', state: 'running' };
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usageWithTokens(1111));
+    await act(async () => {
+      renderPanel(
+        <RunUsageProvider job={running}>
+          <ConversationTokens />
+          <RunDetails
+            jobId="ajob_live"
+            turnNo={7}
+            tab="usage"
+            events={[]}
+            onSelectTab={vi.fn()}
+            onOpenGitDiff={vi.fn()}
+          />
+        </RunUsageProvider>,
+      );
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByLabelText('Conversation input')).toHaveTextContent('1111');
+    expect(screen.getByText('1,111')).toBeInTheDocument();
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(1);
+
+    // The conversation reads a running turn again on its clock; the panel shows that answer.
+    vi.mocked(getAgentJobUsage).mockResolvedValue(usageWithTokens(2222));
+    await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(screen.getByLabelText('Conversation input')).toHaveTextContent('2222');
+    expect(screen.getByText('2,222')).toBeInTheDocument();
+    expect(getAgentJobUsage).toHaveBeenCalledTimes(2);
   });
 });
 

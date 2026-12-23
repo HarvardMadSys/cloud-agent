@@ -11,24 +11,20 @@ import type {
   HostSettingDefinition,
 } from '@/lib/api/admin';
 import { listAdminAuditLog } from '@/lib/api/admin';
-import { RetryNotice } from '@/components/ui/RetryNotice';
-import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Callout } from '@/components/ui/Callout';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
+import { CursorList } from '../CursorList';
 import { useAdminView } from '../adminKept';
-import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { auditLog } from '../reads/audit';
 import { runnerPool } from '../reads/servers';
-import { PAGE_STACK } from '../console';
-import { useAdminRead } from '../measurements/useAdminRead';
-import { AdminRequired, LoadMore, Time } from '../shared';
+import { AdminRequired, Time, ago } from '../shared';
 import { useCursorPages } from '../useCursorPages';
-import { useQueryFilters } from '../users/filters';
 import { AuditActor } from './AuditActor';
 import { AuditExport } from './AuditExport';
 import { AuditFilterForm } from './AuditFilterForm';
@@ -39,7 +35,6 @@ import {
   describeAuditEntry,
   describeResult,
   describeStale,
-  describeWhen,
   since,
   STALE_AFTER_HOURS,
 } from './describe';
@@ -50,6 +45,8 @@ import {
   queryFromAuditFilters,
   type AuditFilters,
 } from './filters';
+import { useAdminRead } from '../useAdminRead';
+import { useQueryFilters } from '../useQueryFilters';
 
 type AuditPage = AdminAuditLogResponse & { next_cursor: number | null };
 
@@ -77,7 +74,7 @@ export default function AdminAuditLogPage() {
 
   const queryKey = queryFromAuditFilters(filters);
   const query = useMemo(() => auditQuery(auditFiltersFromQuery(queryKey)), [queryKey]);
-  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages<AuditPage>({
+  const list = useCursorPages<AuditPage>({
     first: useAdminView(auditLog, queryKey),
     next: async (before, _last, signal) => {
       const next = await listAdminAuditLog({ ...query, before }, signal);
@@ -86,6 +83,7 @@ export default function AdminAuditLogPage() {
     merge,
     onDenied,
   });
+  const { page } = list;
   const entries = page?.entries ?? null;
   // Of the whole log, so they stay while other filters are read.
   if (page && page.write_failures !== failures) setFailures(page.write_failures);
@@ -93,50 +91,33 @@ export default function AdminAuditLogPage() {
   if (denied) return <AdminRequired message="The audit log is visible to admins only." />;
 
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={ADMIN_PAGE}>
-        <PageHeader
-          oneLine
-          title="Audit log"
-          description="Who did what, to whom, and what came of it."
-          actions={<AuditExport key={queryKey} query={query} definitions={definitions} />}
-        />
-        <AdminNavigation current="audit" />
+    <AdminPage section="audit">
+      <PageHeader
+        oneLine
+        title="Audit log"
+        description="Who did what, to whom, and what came of it."
+        actions={<AuditExport key={queryKey} query={query} definitions={definitions} />}
+      />
 
-        <div className={`mt-6 ${PAGE_STACK}`}>
-          <ScopeNotice filters={filters} entries={entries} />
-          <AuditFilterForm filters={filters} onChange={setFilters} />
-          {failures && failures.count > 0 && <WriteFailures failures={failures} />}
+      <ScopeNotice filters={filters} entries={entries} />
+      <AuditFilterForm filters={filters} onChange={setFilters} />
+      {failures && failures.count > 0 && <WriteFailures failures={failures} />}
 
-          {error && (
-            <RetryNotice
-              className="text-sm"
-              message={stale ? `${error} The rows below are from the previous read.` : error}
-              label="Retry"
-              onRetry={reload}
-            />
-          )}
-
-          {loading && <LoadingLine>Loading…</LoadingLine>}
-          {entries?.length === 0 && (
-            <EmptyState>
-              {isFiltered(filters)
-                ? 'Nothing recorded matches these filters.'
-                : 'Nothing recorded here yet.'}
-            </EmptyState>
-          )}
-          {!!entries?.length && (
-            <Entries entries={entries} userId={userId} definitions={definitions} />
-          )}
-
-          {page?.next_cursor != null && (
-            <LoadMore loading={moreLoading} onClick={() => void loadMore()} className="self-start">
-              Show older
-            </LoadMore>
-          )}
-        </div>
-      </section>
-    </div>
+      <CursorList
+        list={list}
+        what="entries"
+        count={entries?.length ?? 0}
+        empty={
+          <EmptyState>
+            {isFiltered(filters)
+              ? 'Nothing recorded matches these filters.'
+              : 'Nothing recorded here yet.'}
+          </EmptyState>
+        }
+      >
+        {entries && <Entries entries={entries} userId={userId} definitions={definitions} />}
+      </CursorList>
+    </AdminPage>
   );
 }
 
@@ -301,20 +282,18 @@ function AuditRow({
           className={`${cell} ${NUMERIC} cursor-pointer whitespace-nowrap text-muted`}
           onClick={onToggle}
         >
-          <Time value={entry.created_at}>{describeWhen(entry.created_at)}</Time>
+          <Time value={entry.created_at}>{ago(entry.created_at)}</Time>
         </td>
       </tr>
-      {open && (
-        <tr>
-          <td colSpan={4} className="border-b border-border/60 p-0">
-            {/* Held to the table's box, so a phone reads the details without scrolling the table
-                sideways, and over its edge's fade, which is for the columns. */}
-            <div className="sticky left-0 z-10 max-w-[100cqw]">
-              <AuditRowDetails entry={entry} definitions={definitions} />
-            </div>
-          </td>
-        </tr>
-      )}
+      <TableDetailRow open={open} columns={4} className="border-b border-border/60 p-0">
+        {() => (
+          // Held to the table's box, so a phone reads the details without scrolling the table
+          // sideways, and over its edge's fade, which is for the columns.
+          <div className="sticky left-0 z-10 max-w-[100cqw]">
+            <AuditRowDetails entry={entry} definitions={definitions} />
+          </div>
+        )}
+      </TableDetailRow>
     </tbody>
   );
 }

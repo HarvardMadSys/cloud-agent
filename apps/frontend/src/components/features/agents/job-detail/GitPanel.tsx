@@ -25,17 +25,10 @@ import {
 } from './GitReadState';
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
 import { CommitByline } from './CommitByline';
-import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { DIFF_LINE } from '@/components/features/agents/changeInks';
 
 /** Rows drawn at once: a lockfile's diff runs to tens of thousands. */
 const MAX_DIFF_LINES = 4000;
-
-const DIFF_LINE_CLASS = {
-  hunk: 'bg-gray-50 dark:bg-gray-950 py-1 text-muted',
-  ctx: 'text-gray-600 dark:text-gray-400',
-  add: `bg-emerald-50 dark:bg-emerald-500/10 ${CHANGE_INK.added}`,
-  del: 'bg-red-50 dark:bg-red-500/10 text-red-700 dark:text-red-400',
-} as const;
 
 type GitView = 'preview' | 'diff' | 'review' | 'commits';
 
@@ -75,7 +68,10 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
         >
           <code>
             {shown.map((line, index) => (
-              <span key={index} className={`block min-w-max px-4 ${DIFF_LINE_CLASS[line.marker]}`}>
+              <span
+                key={index}
+                className={`block min-w-max px-4 ${line.marker === 'hunk' ? 'py-1' : ''} ${DIFF_LINE[line.marker]}`}
+              >
                 {line.text || ' '}
               </span>
             ))}

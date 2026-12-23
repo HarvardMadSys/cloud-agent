@@ -6,7 +6,7 @@ import {
   presetKey,
   runsHref,
   selectionFromQuery,
-  urlFor,
+  usageQuery,
   windowFor,
 } from '@/app/(agents)/admin/usage/present';
 
@@ -50,10 +50,8 @@ describe('admin usage window', () => {
     expect(selectionFromQuery('')).toEqual({ filters: null, error: null, linked: false });
   });
 
-  it('writes the selection under the path it is actually served on', () => {
-    expect(urlFor('/agents/admin/usage', { since: 'a', until: 'b', model: 'm' })).toBe(
-      '/agents/admin/usage?since=a&until=b&model=m',
-    );
+  it('writes the selection as the query it is read from', () => {
+    expect(usageQuery({ since: 'a', until: 'b', model: 'm' })).toBe('since=a&until=b&model=m');
   });
 
   it('names the window by its span, not by the last option clicked', () => {

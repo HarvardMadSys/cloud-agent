@@ -42,10 +42,37 @@ export function advancedInUse(state: TrendState, applies: Applies): number {
   return changed.filter(Boolean).length;
 }
 
+const CONTROL =
+  'ui-focus-ring ui-press inline-flex min-h-7 items-center rounded-md px-2.5 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const CONTROL_OFF = 'bg-surface-muted text-secondary hover:text-foreground';
+
 function controlClass(on: boolean): string {
-  return `ui-focus-ring rounded-md px-2 py-0.5 text-[12px] [@media(pointer:coarse)]:min-h-11 ${
-    on ? 'bg-accent-subtle font-semibold text-accent' : 'bg-surface-muted text-secondary'
-  } disabled:cursor-not-allowed disabled:opacity-50`;
+  return `${CONTROL} ${on ? 'bg-accent-subtle text-accent' : CONTROL_OFF}`;
+}
+
+/** Whether a column is one request or one run. */
+export function GranularityControl({
+  value,
+  update,
+}: {
+  value: Granularity;
+  update: (patch: Partial<TrendState>) => void;
+}) {
+  const { t } = useLocale();
+  return (
+    <SegmentedControl
+      kind="pressed"
+      size="sm"
+      className="-my-1"
+      label={t('dashboard.trend.granularity')}
+      value={value}
+      onChange={(granularity) => update({ granularity })}
+      items={[
+        { value: 'step', label: t('dashboard.trend.step') },
+        { value: 'turn', label: t('dashboard.trend.turn') },
+      ]}
+    />
+  );
 }
 
 export function TrendControls({
@@ -53,7 +80,6 @@ export function TrendControls({
   overview,
   hasPoints,
   onOverview,
-  update,
   advanced,
   onAdvanced,
   advancedId,
@@ -66,7 +92,6 @@ export function TrendControls({
   dnaAllowed: boolean;
   hasDuration: boolean;
   onOverview: (overview: boolean) => void;
-  update: (patch: Partial<TrendState>) => void;
   advanced: boolean;
   onAdvanced: (open: boolean) => void;
   advancedId: string;
@@ -75,18 +100,6 @@ export function TrendControls({
   const inUse = advancedInUse(state, { overview, dnaAllowed, hasDuration });
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <SegmentedControl
-        kind="pressed"
-        size="sm"
-        className="-my-1"
-        label={t('dashboard.trend.granularity')}
-        value={state.granularity}
-        onChange={(granularity) => update({ granularity })}
-        items={[
-          { value: 'step', label: t('dashboard.trend.step') },
-          { value: 'turn', label: t('dashboard.trend.turn') },
-        ]}
-      />
       <button
         type="button"
         aria-pressed={overview}
@@ -102,7 +115,8 @@ export function TrendControls({
         aria-expanded={advanced}
         aria-controls={advancedId}
         onClick={() => onAdvanced(!advanced)}
-        className={controlClass(advanced)}
+        // Open is not a setting that is on, so it takes no accent.
+        className={`${CONTROL} ${advanced ? 'bg-surface-hover text-foreground' : CONTROL_OFF}`}
       >
         {!advanced && inUse > 0
           ? t('dashboard.trend.advancedInUse', { count: inUse })
@@ -140,8 +154,9 @@ export function AdvancedControls({
     <div
       id={id}
       hidden={!open}
+      data-disclosure-body=""
       // A display class would override `hidden`, so the closed group has none.
-      className={open ? 'mb-2 flex flex-wrap items-center gap-x-6 gap-y-2.5' : undefined}
+      className={open ? 'flex flex-wrap items-center gap-x-4 gap-y-2.5 pb-3' : undefined}
     >
       <SegmentedControl
         kind="pressed"

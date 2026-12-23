@@ -200,6 +200,23 @@ describe('TeamsSettingsView', () => {
     expect(screen.queryByLabelText('New invitation link')).not.toBeInTheDocument();
   });
 
+  it('says what to do when the browser refuses to copy a new link', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('refused'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    vi.mocked(createInvitation).mockResolvedValue({
+      invitation: openInvitation,
+      token: 'K'.repeat(43),
+    });
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Create invitation link' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy link' }));
+    expect(await screen.findByText('Could not copy. Select the link and copy it.')).toHaveAttribute(
+      'role',
+      'alert',
+    );
+    vi.unstubAllGlobals();
+  });
+
   it.each(['revoked', 'claimed', 'expired'] as const)(
     'takes the new link away once its invitation is %s',
     async (status) => {

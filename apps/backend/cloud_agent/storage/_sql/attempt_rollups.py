@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Any
 
 from cloud_agent.domain.attempt_rollup_state import RollupRebuildRequired
@@ -80,6 +81,20 @@ _STALE_EVENTS_SQL = f"""
     ORDER BY e.seq
     LIMIT $4
 """
+
+
+@dataclass
+class RefreshedRollups:
+    """The stale attempts one read refreshed on its way, to store once it is over."""
+
+    targets: list[dict[str, Any]] = field(default_factory=list)
+    rollups: list[AttemptStatsRollup] = field(default_factory=list)
+
+    def add(self, stale: list[dict[str, Any]], rollups: list[AttemptStatsRollup]) -> None:
+        """Keep the ``stale`` attempts and, of ``rollups``, those that are theirs."""
+        ids = {target["attempt_id"] for target in stale}
+        self.targets.extend(stale)
+        self.rollups.extend(rollup for rollup in rollups if rollup.attempt_id in ids)
 
 
 def partition_attempt_rollups(

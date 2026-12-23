@@ -81,11 +81,11 @@ card links to the page where an administrator acts on it:
 the failed-turn count and the sensitive actions in one read. The servers come
 from the Servers routes. `GET /admin/agent/overview/top-users` returns the top
 token users with the week it counted, which ends when it is read. It gives the
-Usage page's numbers for that week, but sums them in bounded batches, as an
-owner's own usage is summed, so a week with more turns than one Usage read
-takes is counted rather than refused. Each card loads on its own, so a card
-whose read fails shows the error and **Retry** while the others still show
-their numbers.
+Usage page's numbers for that week, but the database sums them. Only turns whose
+stored token counts are missing or out of date are read themselves, in bounded
+batches, so a week with more turns than one Usage read takes is counted rather
+than refused. Each card loads on its own, so a card whose read fails shows the
+error and **Retry** while the others still show their numbers.
 
 ### The security checklist
 
@@ -350,9 +350,10 @@ without an archive. Each request writes one object,
 
 The control plane signs and verifies the upload with the policy's saved access
 key or, without one, its standard AWS SDK credential chain, preferably an IAM
-workload role. That identity needs `s3:PutObject` and `s3:GetObject` on
+workload role. That identity needs `s3:PutObject`, `s3:GetObject` and
+`s3:AbortMultipartUpload` on
 `arn:aws:s3:::<bucket>/cloud-agent/sandbox/deletion/*` (the lifecycle grant on
-`cloud-agent/sandbox/*` already includes both), plus `kms:GenerateDataKey` and
+`cloud-agent/sandbox/*` already includes them), plus `kms:GenerateDataKey` and
 `kms:Decrypt` on the key if the bucket applies SSE-KMS by default. It does not
 need `s3:DeleteObject`. A policy's expected bucket owner is asserted on the
 `HeadObject`.
@@ -376,12 +377,49 @@ modes. For shared profiles, mount the files read-only and set
 `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE` and `AWS_PROFILE`. Neither path
 gives AWS credentials to sandboxes, the web app or the MCP relay.
 
-The host gets a 15-minute presigned PUT with a fixed byte length, a full-object
-SHA-256 and `If-None-Match: *`. An archive over **5 GiB** is refused and the
-container kept, and a retry after a successful upload can get HTTP 412. Before
-deleting, the control plane reads `HeadObject` with `ChecksumMode=ENABLED` and
-requires the exact SHA-256 and length that S3 verified; ETags and supplied
-metadata do not count.
+The host packs the container on its own disk and hashes the archive once, as a
+whole and in parts of 16 MiB. The control plane starts a multipart upload and
+gives the host a presigned request for each part, valid for five minutes and
+bound to the part's length and SHA-256. It signs again every part that S3 has
+not accepted, so an upload can take longer than one signature lasts. Only the
+control plane completes the upload, with `If-None-Match: *`, which leaves an
+object that is already at the key as it is.
+
+After an error of S3 or the network, the host keeps the packed archive, and the
+next attempt sends it in a new upload. If S3 has stored the object by then, no
+part is sent again. After the last automatic attempt that the host answers, and
+after an error that another attempt cannot solve, such as a different object at
+the key, the host deletes the packed archive. A failed attempt aborts its upload, and the next
+attempt or the end of the request aborts it again, because S3 may store a part
+that arrived during the first abort. The bucket's
+`AbortIncompleteMultipartUpload` rule removes the parts that are left when
+neither could, for example after a host was lost.
+
+Before deleting, the control plane reads `HeadObject` with
+`ChecksumMode=ENABLED`; ETags and supplied metadata do not count. For an object
+stored in parts, S3 answers a composite checksum: the SHA-256 of the parts'
+SHA-256 digests, with the number of parts. The control plane computes that value
+from the digests the host took of the packed archive, and requires the same
+checksum and the exact length. For an archive that an earlier release stored
+with one PUT, it requires the SHA-256 of the whole object.
+
+An archive may have up to **100 GiB**; the container of a larger one is kept.
+Neither the container nor the archive is compressed on the way, so the limit
+bounds the disk space and the time one deletion takes on a host. An hour is the
+most one export may take. The archive stays on the disk under
+`AGENT_SANDBOX_ARCHIVE_STATE_DIR` until it is stored, which can take hours. An
+archive over 5 GiB therefore leaves 5% of that disk free, at least 1 GiB and at
+most 20 GiB, for the running sandboxes and their own archives. A smaller one
+leaves 1 GiB, so that a nearly full host can still remove small sandboxes. The
+host refuses to pack a sandbox that does not fit, and stops when the disk fills
+up meanwhile. The request then fails: free some disk space and make it again, or
+delete the sandbox without an archive. A request that finds four deletions'
+archives on its host already is tried again, like after an error of S3.
+
+The control plane has one archive packed and sent at a time, so an archive waits
+until the ones before it are stored. **Delete without archive**, the removal of a
+container whose archive is stored already, and the sweep of deleted chats do not
+wait for it.
 
 Use a private bucket with public access blocked, encryption, retention and
 recovery access. Other principals must keep the objects immutable too: a bucket
@@ -718,11 +756,12 @@ whole retained filesystem (`manifest.json` and `container-rootfs.tar`, with the
 workspace and native session files) has been uploaded to the
 **Sandbox archives** bucket and verified
 ([Sandbox archive storage](#sandbox-archive-storage)). New turns, Fork and
-workspace operations wait while the archive is prepared. An archive over 5 GiB
-is refused, and a failed upload keeps the container. The host removes the
-container only after the object's SHA-256 and length match and the receipt is
-committed; if the host reports the container missing or changed first, the
-request fails for operator review. Once an archive is verified, an uncertain
+workspace operations wait while the archive is prepared. An archive over 100 GiB
+is refused, and so is one that the host has no disk space for; the details say
+which. A refusal or a failed upload keeps the container. The host
+removes the container only after the object's checksum and length match and the
+receipt is committed; if the host reports the container missing or changed first,
+the request fails for operator review. Once an archive is verified, an uncertain
 deletion acknowledgement keeps admission blocked and retries the same request,
 and the sandbox manager keeps its deletion receipts on its persistent volume
 across restarts.
@@ -735,11 +774,16 @@ and what ends the wait: the host reconnecting, or being enrolled again. The
 exception is a host whose server its provider confirmed `terminated`: after 10
 minutes of silence, the container is taken as gone with the machine and the
 deletion finishes without it (`host_reclaimed` in the trajectory and audit),
-even after automatic retries have stopped. Let a pending or verified archive
-deletion finish or fail before you choose this action. Because the workspace
-files and native session history cannot be recovered, the red button stays
-disabled until you type the phrase shown, such as `delete 1 sandbox`; the
-browser then asks once more before the request is sent.
+even after automatic retries have stopped. Because the workspace files and native
+session history cannot be recovered, the red button stays disabled until you type
+the phrase shown, such as `delete 1 sandbox`; the browser then asks once more
+before the request is sent.
+
+**Delete without archive** also takes over a request for an archive that waits for
+its turn or for its next attempt, or whose retries have stopped. The host first
+deletes what it had packed, and the control plane aborts the uploads. While an
+attempt runs, the action is refused; try it again later. Once an archive is
+verified, the request for it deletes the container, and the archive stays in S3.
 
 A `cold` sandbox lives only in its
 [checkpoint](#restoring-a-removed-hosts-sandboxes), so
@@ -773,13 +817,22 @@ but deleted native sessions cannot resume. Each row shows a deletion as pending,
 failed or deleted, and a finished one leaves the default inventory
 (**Include removed sandboxes** lists it).
 
-**How requests run.** One worker handles deletion requests one at a time, in
-order. Only transient failures retry, with backoff from one minute to one hour,
-for up to eight claims or 24 hours. A stopped request stays fenced. After you fix
-the cause, **Resume deletion** starts a new retry window for the same request,
-keeping its archive or discard choice and any verified receipt. The details show
-each request's attempts (host, last confirmed stage, outcome, failure code); this
-history is best-effort and never holds up a deletion.
+**How requests run.** The control plane works on two requests at a time: one that
+has its sandbox packed and sent to S3, and one of all others. Each kind is
+handled in order. Only transient failures retry, with backoff from one minute to
+one hour, for up to eight attempts or 24 hours after the first one. If the host
+answered the last of them but no archive was verified, the request fails, the
+host deletes what it had packed, and you can request either deletion again. Any
+other stopped request stays fenced. After you fix the cause, **Resume deletion**
+starts a new retry window for the same request, keeping its archive or discard
+choice and any verified receipt. The details show each request's attempts (host,
+last confirmed stage, outcome, failure code); this history is best-effort and
+never holds up a deletion.
+
+When the host did not answer the last attempt, or the control plane was killed
+during it, the host keeps what it had packed. The packed archive takes disk space
+and one of the host's four places for pending archives until you choose
+**Resume deletion** or **Delete without archive**.
 
 ### Removing a stale entry
 
@@ -2243,6 +2296,31 @@ Sandbox Manager that exited, a `docker stop` behind its back) has no final
 archive. It records a `skipped` final marker (`sandbox_final_archive_skipped`)
 and the chat continues through the ordinary native-resume checks.
 
+**The end of a Sandbox Manager.** A Sandbox Manager that is told to end, as in a
+deploy, works in this order:
+
+1. It cuts the requests that are still open after 5 seconds, such as an open
+   terminal or a running turn. The step that such a request is in is finished, and
+   its later steps are not begun, so a fork or the opening of a terminal can end
+   between two of its steps. Only the packing or the upload of a deletion's
+   archive is stopped. The next Sandbox Manager goes on with a packed archive, and
+   packs the sandbox again if it was not packed to the end.
+2. It stops the running sandboxes, up to eight at once, and tries once more those
+   that Docker refused to stop. It uploads no archive of these sandboxes yet; the
+   upload of archives queued earlier goes on meanwhile.
+3. It finishes the archives queued earlier, tries again to stop a sandbox that
+   still runs, and then stores the final archives of its own stops. The deploy
+   script gives it the time that takes.
+4. It leaves the checkpoints that it has not begun to the next Sandbox Manager
+   (`sandbox_checkpoint_left`), which takes them in the background.
+
+When a Sandbox Manager is killed during step 3, as by the shorter window of a
+direct Compose operation, nothing of the sandboxes it had stopped is lost: the
+next one finishes their archives and checkpoints. A sandbox that it had not begun
+to stop gets no clean stop. That can happen when a step that is still being
+finished, such as the preparation of an environment, takes longer than the
+window.
+
 **Workspaces too large to archive.** The maximum archive size counts compressed
 bytes. Docker hands the workspace over uncompressed, so a host also limits those
 bytes, to four times the maximum archive size (8 GiB at the default of 2 GiB). A
@@ -2389,14 +2467,18 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
-- A Sandbox Manager that is killed during a clean stop leaves a record of the
-  checkpoint. The next one takes it (`sandbox_checkpoint_resumed`), unless the
-  container has started again, and gives up after two more managers were killed
-  during it. One killed in the instant before it writes the record leaves a stop
-  whose checkpoint covers nothing.
-- It takes such checkpoints in the background, one at a time. Each sandbox's chats
-  wait for its own and for those ahead of it, other background recoveries queue
-  behind them, and a final archive can wait for the one being taken.
+- A Sandbox Manager that ends or is killed before it has taken the checkpoint of a
+  clean stop leaves a record of it. The next one takes it
+  (`sandbox_checkpoint_resumed`), unless the container has started again, and
+  gives up after two more managers were killed during it. One killed in the
+  instant before it writes the record leaves a stop whose checkpoint covers
+  nothing.
+- It takes such checkpoints in the background, one at a time, together with the
+  final archives that a killed Sandbox Manager left of stopped sandboxes. Each
+  sandbox's chats wait for its own and for those ahead of it: a new turn goes back
+  to the queue after 30 seconds, and a stop, an archive or a deletion of the
+  sandbox is refused as in progress. Other background recoveries queue behind
+  them, and a final archive can wait for the one being taken.
 - At its start a Sandbox Manager removes the checkpoint images of its deployment
   that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
   finishes for a killed manager after that is removed at the start after.
@@ -4463,9 +4545,18 @@ or runs out of time, the run's recorded reason is
 script's output, as plain text with known Secrets masked. A script out of time
 has exit code 124. Chat and the run's details in the Trajectory show it; admin
 pages show only that the script failed, and its exit code. Any other failure of
-a preparation, such as one of Docker's, records only
-`sandbox manager failed unexpectedly` with the error's type and the route. Its
-message stays in the sandbox manager's log.
+a preparation, such as one of Docker's, is recorded as the next paragraph says.
+
+When a sandbox or the start of its agent fails for another reason, the error's
+text may quote Docker, the host or the agent's CLI, so the run does not record
+it. Before the agent has the message, such a failure is recorded as
+`sandbox could not be prepared for this message` or
+`agent could not be started for this message`. Later ones are recorded as
+`sandbox failed: the response could not be finished` or
+`shared live chat failed unexpectedly`. Admin pages name each kind. The host
+logs the cause as `run failed`, with the stage, the job's ID and known Secrets
+masked. Reasons written for the owner keep their text, such as a sign-in the
+agent needs or a repository over the import limit.
 
 A terminal's owner sees the same script message when the script runs because
 they opened a terminal, and never the text of a Docker or host error. When the

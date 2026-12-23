@@ -1,6 +1,7 @@
 'use client';
 
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { DisclosingSlot } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useState, type Ref } from 'react';
 import { RowMenu, type RowMenuItem } from '@/components/ui/RowMenu';
@@ -32,9 +33,7 @@ import { StatusText } from '@/components/ui/StatusText';
 
 // While an action runs, buttons are aria-disabled rather than disabled, so the one just pressed
 // keeps focus.
-const WAITING =
-  'min-h-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11';
-const editClass = `ui-button ui-button-ghost ${WAITING}`;
+const editClass = 'ui-button ui-button-ghost ui-button-held';
 
 /** The card's actions. A control's `data-focus` is `<connection id>:<control>`. */
 const ACTIONS = ['edit', 'more'];
@@ -446,15 +445,17 @@ export function ModelConnectionCard({
         isNew={isNew}
       />
       <AddError failure={addError} />
-      {confirm ? (
-        <Confirmation
-          kind={confirm}
-          name={connection.name}
-          busy={busy}
-          onConfirm={() => void run(confirmAction)}
-          onCancel={cancel}
-        />
-      ) : null}
+      <DisclosingSlot>
+        {confirm ? (
+          <Confirmation
+            kind={confirm}
+            name={connection.name}
+            busy={busy}
+            onConfirm={() => void run(confirmAction)}
+            onCancel={cancel}
+          />
+        ) : null}
+      </DisclosingSlot>
       <CardSays status={refreshing ? 'connections.refreshingEfforts' : said} error={error} />
     </article>
   );

@@ -4,7 +4,7 @@ import { useMemo } from 'react';
 import { serverNames, type ServerName } from '@/lib/api/serverNames';
 import { useAdminView } from './adminKept';
 import { computeServers } from './reads/servers';
-import { useAdminRead } from './measurements/useAdminRead';
+import { useAdminRead } from './useAdminRead';
 
 const UNREAD = new Map<string, ServerName>();
 /** The page's own reads say so. */

@@ -14,6 +14,8 @@ import {
   type ComputeServerSnapshot,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
+import { useDrawn } from '@/components/ui/BelowRead';
 import { RowMenu } from '@/components/ui/RowMenu';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -36,8 +38,6 @@ import {
 } from '../reads/servers';
 import { useAgainAfterChange } from '../adminKept';
 import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
-import { useDrawn } from '../outlines';
-import { awaitsRead, startRead } from '../pollRead';
 import { accessDenied, Time } from '../shared';
 import type { ServerLoad } from './serverLoad';
 
@@ -226,15 +226,12 @@ export default function ComputeResources({
   useEffect(() => {
     mounted.current = true;
     void refresh();
-    const timer = setInterval(() => {
-      if (!document.hidden && !awaitsRead(reading.current)) void refresh();
-    }, 10_000);
     return () => {
       mounted.current = false;
       generation.current += 1;
-      clearInterval(timer);
     };
   }, [refresh]);
+  usePoll(() => (awaitsRead(reading.current) ? undefined : refresh()), 10_000);
   useAgainAfterChange(() => void refresh());
 
   const receiveOperation = (operation: ComputeOperation, submitted = true) => {

@@ -35,6 +35,7 @@ export const sshServersZhCN: Record<keyof typeof sshServersEn, string> = {
   'ssh.stepInstall': '1. 以 {user} 身份在服务器上运行',
   'ssh.copy': '复制',
   'ssh.copied': '已复制',
+  'ssh.copyFailed': '无法复制。请选中命令后自行复制。',
   'ssh.stepScan': '2. 读取服务器的主机密钥',
   'ssh.scan': '读取主机密钥',
   'ssh.scanning': '读取中…',

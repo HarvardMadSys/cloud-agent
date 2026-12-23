@@ -318,6 +318,28 @@ test.describe('on a phone', () => {
     }
   });
 
+  test('an icon in a row is a 44px target that leaves the row its height', async ({ page }) => {
+    await asAdministrator(page, []);
+    await page.goto('/admin/users');
+    const toggle = page.getByRole('button', { name: 'Details for lead@example.test' });
+    const target = (await toggle.boundingBox())!;
+    expect(target.width).toBeGreaterThanOrEqual(44);
+    expect(target.height).toBeGreaterThanOrEqual(44);
+    const row = page.getByRole('row').filter({ has: toggle });
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(42);
+    // A second one right beside it keeps its whole 44px, and so does the first.
+    const [first, second] = await toggle.evaluate((button) => {
+      const other = button.cloneNode(true) as HTMLElement;
+      button.after(other);
+      button.parentElement!.style.gap = '0';
+      const edges = [button, other].map((each) => each.getBoundingClientRect());
+      other.remove();
+      return edges.map(({ left, right }) => ({ left, right }));
+    });
+    expect(second.right - second.left).toBeGreaterThanOrEqual(44);
+    expect(second.left - first.right).toBeGreaterThan(-0.01);
+  });
+
   test('the table scrolls inside its own box, not the page', async ({ page }) => {
     await asAdministrator(page, []);
     await page.goto('/admin/users');

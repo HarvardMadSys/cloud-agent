@@ -7,6 +7,8 @@ a Fork, which shows only when the two meet.
 
 The scan reads every string of the storage package, with module constants and enum members filled
 in and strings added to each other put together, and finds the tables each ``FOR UPDATE`` locks.
+
+It also finds the subqueries that lock a limited number of rows, which can lock more.
 """
 
 from __future__ import annotations
@@ -18,11 +20,14 @@ import re
 from collections import defaultdict
 from enum import StrEnum
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 import cloud_agent.storage
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 _STORAGE = Path(cloud_agent.storage.__file__).parent
 
@@ -192,15 +197,21 @@ def test_the_scan_reads_the_tables_a_lock_is_on(source: str, locked: str) -> Non
     assert found == set(locked.split())
 
 
-def test_a_conversation_a_turn_and_a_fork_are_locked_without_their_key() -> None:
-    found: defaultdict[tuple[str, str], list[str]] = defaultdict(list)
+def _storage_statements() -> Iterator[tuple[str, str]]:
+    """Every module of the storage package, with each of its strings."""
     for path in sorted(_STORAGE.rglob("*.py")):
         module = path.relative_to(_STORAGE)
         dotted = ".".join(module.with_suffix("").parts).removesuffix("__init__").rstrip(".")
         names = vars(importlib.import_module(f"cloud_agent.storage.{dotted}".rstrip(".")))
         for statement in sorted(_statements(path.read_text(), names)):
-            for table in _locked_for_update(statement) & (_NAMED | {_UNKNOWN}):
-                found[module.as_posix(), table].append(" ".join(statement.split())[-160:])
+            yield module.as_posix(), statement
+
+
+def test_a_conversation_a_turn_and_a_fork_are_locked_without_their_key() -> None:
+    found: defaultdict[tuple[str, str], list[str]] = defaultdict(list)
+    for module, statement in _storage_statements():
+        for table in _locked_for_update(statement) & (_NAMED | {_UNKNOWN}):
+            found[module, table].append(" ".join(statement.split())[-160:])
     wrong = [
         f"{module}, {table}: {len(found[module, table])} found, "
         f"{_ALLOWED.get((module, table), 0)} allowed\n"
@@ -217,3 +228,45 @@ def test_a_conversation_a_turn_and_a_fork_are_locked_without_their_key() -> None
         "_ALLOWED is for a statement that deletes the row, or that locks one no membership or "
         "group can name yet. Lower its number when such a statement goes.\n" + "".join(wrong)
     )
+
+
+def _limited_locks_in_a_subquery(statement: str) -> list[str]:
+    """The subqueries of ``IN`` that lock a limited number of rows."""
+    found = []
+    for start in re.finditer(r"\bIN\s*\((?=\s*SELECT\b)", statement, re.IGNORECASE):
+        depth = 1
+        for end in range(start.end(), len(statement)):
+            depth += {"(": 1, ")": -1}.get(statement[end], 0)
+            if depth == 0:
+                break
+        subquery = " ".join(statement[start.end() : end].split())
+        if re.search(r"\bLIMIT\b.*\bFOR (?:NO KEY )?UPDATE\b", subquery, re.IGNORECASE):
+            found.append(subquery)
+    return found
+
+
+@pytest.mark.parametrize(
+    ("statement", "count"),
+    [
+        ("DELETE FROM a WHERE id IN (SELECT id FROM a LIMIT 2 FOR UPDATE SKIP LOCKED)", 1),
+        ("DELETE FROM a WHERE id in (\n select f(id) FROM a LIMIT 2\n FOR NO KEY UPDATE)", 1),
+        (
+            "WITH d AS (SELECT id FROM a LIMIT 2 FOR UPDATE) DELETE FROM a WHERE id IN (SELECT id FROM d)",
+            0,
+        ),
+        ("SELECT 1 FROM a WHERE id IN (SELECT id FROM b) LIMIT 2 FOR UPDATE", 0),
+        ("DELETE FROM a WHERE id IN (SELECT id FROM a FOR UPDATE SKIP LOCKED)", 0),
+    ],
+)
+def test_the_scan_finds_a_limited_lock_in_a_subquery(statement: str, count: int) -> None:
+    assert len(_limited_locks_in_a_subquery(statement)) == count
+
+
+def test_no_subquery_locks_a_limited_number_of_rows() -> None:
+    """PostgreSQL may run it once per row, and each run locks the next rows, past the limit."""
+    wrong = [
+        f"{module}: {subquery[-160:]}"
+        for module, statement in _storage_statements()
+        for subquery in _limited_locks_in_a_subquery(statement)
+    ]
+    assert not wrong, "Lock them in a MATERIALIZED CTE, which runs once:\n" + "\n".join(wrong)

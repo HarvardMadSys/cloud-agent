@@ -11,12 +11,13 @@ import { useConfirm } from '@/components/ui/useConfirm';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 
-import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../adminPage';
-import { DETAIL_COLUMN, Notice, PAGE_STACK, DetailLines } from '../../console';
+import { ReadNotice } from '../../ReadNotice';
+import { AdminPage } from '../../AdminPage';
+import { DETAIL_COLUMN, Notice, DetailLines } from '../../console';
 import { useServerNames } from '../../serverNames';
-import { ADMIN_CONFIRM, AdminRequired, BUTTON } from '../../shared';
+import { ADMIN_CONFIRM, AdminRequired } from '../../shared';
 import { isDeletionPending, observedAt } from '../sandboxActions';
 
 import { DeleteSandboxSection } from './DeleteSandboxSection';
@@ -45,14 +46,14 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   const {
     trajectory,
     loading,
-    loadingMore,
     deleting,
     loadError,
+    stale,
+    retry,
     actionError,
     setActionError,
     denied,
     setRevision,
-    loadMore,
   } = page;
 
   const deletionState = trajectory?.sandbox.deletion_state ?? 'none';
@@ -93,87 +94,80 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   if (denied) return <AdminRequired />;
 
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
+    <AdminPage section="sandboxes">
       {confirmation}
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <PageHeader
-          back={<BackLink href="/admin/sandboxes">All sandboxes</BackLink>}
-          title={sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
-          actions={
-            <>
-              <Link
-                href={`/admin/audit?${new URLSearchParams({ target_type: 'sandbox', target_id: sandboxId }).toString()}`}
-                className="ui-focus-ring inline-flex min-h-8 items-center rounded px-2 text-sm text-secondary hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
-              >
-                Audit history
-              </Link>
-              <button
-                type="button"
-                className={BUTTON}
-                disabled={loading || deleting}
-                onClick={() => {
-                  setActionError(null);
-                  setRevision((value) => value + 1);
-                }}
-              >
-                Refresh trajectory
-              </button>
-            </>
+      <PageHeader
+        back={<BackLink href="/admin/sandboxes">All sandboxes</BackLink>}
+        title={sandbox ? (sandbox.title ?? sandbox.id) : 'Sandbox'}
+        actions={
+          <>
+            <Link
+              href={`/admin/audit?${new URLSearchParams({ target_type: 'sandbox', target_id: sandboxId }).toString()}`}
+              className="ui-focus-ring inline-flex min-h-8 items-center rounded px-2 text-sm text-secondary hover:text-foreground hover:underline [@media(pointer:coarse)]:min-h-11"
+            >
+              Audit history
+            </Link>
+            <RefreshButton
+              label="Refresh trajectory"
+              busy={loading || deleting}
+              onClick={() => {
+                setActionError(null);
+                setRevision((value) => value + 1);
+              }}
+            />
+          </>
+        }
+      >
+        <DetailLines
+          states={
+            sandbox && (
+              <StatusText tone={sandbox.active_attempt_count > 0 ? 'info' : 'neutral'}>
+                {deletionComplete ? 'deleted' : sandbox.state.replaceAll('_', ' ')}
+              </StatusText>
+            )
           }
-        >
-          <DetailLines
-            states={
-              sandbox && (
-                <StatusText tone={sandbox.active_attempt_count > 0 ? 'info' : 'neutral'}>
-                  {deletionComplete ? 'deleted' : sandbox.state.replaceAll('_', ' ')}
-                </StatusText>
-              )
-            }
-            id={sandbox?.id ?? sandboxId}
+          id={sandbox?.id ?? sandboxId}
+        />
+      </PageHeader>
+
+      <div className="flex flex-col gap-3 empty:hidden">
+        <ReadNotice
+          error={loadError}
+          stale={stale}
+          // A deletion under way is read again by itself.
+          onRetry={deletionPending ? undefined : retry}
+        />
+        {actionError && <Notice error>{actionError}</Notice>}
+        {loading && !trajectory && <LoadingLine>Loading sandbox trajectory…</LoadingLine>}
+        {sandbox && <DeletionNotices sandbox={sandbox} />}
+      </div>
+
+      {trajectory && sandbox && (
+        <div className={DETAIL_COLUMN}>
+          <SandboxFacts
+            sandbox={sandbox}
+            memberCount={memberCount}
+            checkpoint={checkpoint}
+            servers={servers}
           />
-        </PageHeader>
-        <AdminNavigation current="sandboxes" />
-
-        <div className="flex flex-col gap-3 empty:hidden">
-          {loadError && <Notice error>{loadError}</Notice>}
-          {actionError && <Notice error>{actionError}</Notice>}
-          {loading && !trajectory && <LoadingLine>Loading sandbox trajectory…</LoadingLine>}
-          {sandbox && <DeletionNotices sandbox={sandbox} />}
+          <MemberSessions
+            members={trajectory.members}
+            totalCount={trajectory.member_history_count}
+            truncated={trajectory.member_history_truncated}
+          />
+          <TrajectorySection events={events} observedAt={trajectory.observed_at} list={page} />
+          <DeleteSandboxSection
+            sandbox={sandbox}
+            deleting={deleting}
+            forceDelete={forceDelete}
+            deleteBlocked={deleteBlocked}
+            discardBlocked={discardBlocked}
+            deletionComplete={deletionComplete}
+            deletionRetryExhausted={deletionRetryExhausted}
+            onDelete={requestDeletion}
+          />
         </div>
-
-        {trajectory && sandbox && (
-          <div className={DETAIL_COLUMN}>
-            <SandboxFacts
-              sandbox={sandbox}
-              memberCount={memberCount}
-              checkpoint={checkpoint}
-              servers={servers}
-            />
-            <MemberSessions
-              members={trajectory.members}
-              totalCount={trajectory.member_history_count}
-              truncated={trajectory.member_history_truncated}
-            />
-            <TrajectorySection
-              events={events}
-              observedAt={trajectory.observed_at}
-              more={Boolean(trajectory.next_cursor)}
-              loadingMore={loadingMore}
-              onLoadMore={() => void loadMore()}
-            />
-            <DeleteSandboxSection
-              sandbox={sandbox}
-              deleting={deleting}
-              forceDelete={forceDelete}
-              deleteBlocked={deleteBlocked}
-              discardBlocked={discardBlocked}
-              deletionComplete={deletionComplete}
-              deletionRetryExhausted={deletionRetryExhausted}
-              onDelete={requestDeletion}
-            />
-          </div>
-        )}
-      </section>
-    </div>
+      )}
+    </AdminPage>
   );
 }

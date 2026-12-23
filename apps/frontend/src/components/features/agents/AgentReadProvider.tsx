@@ -19,6 +19,7 @@ import {
   PUSH_FALLBACK_POLL_MS,
   type AgentRecordsChange,
 } from './agentPush';
+import { createJobUsageReads, UNKEPT_JOB_USAGE, type JobUsageReads } from './jobUsageReads';
 import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
 
 /** The change stream as the question clocks follow it. */
@@ -39,8 +40,6 @@ const AgentReadContext = createContext<AgentReadScope>({
   getAgentJob: (jobId) => getAgentJob(jobId),
   getAgentJobThread: (jobId, options) =>
     options ? getAgentJobThread(jobId, options) : getAgentJobThread(jobId),
-  getUsage: () => undefined,
-  setUsage: () => {},
   shownTasks: NO_SHOWN_TASKS,
   prefetch: () => {},
   takeEvents: () => undefined,
@@ -52,6 +51,7 @@ const QuestionReadContext = createContext<QuestionReadScope>({
   invalidate: () => {},
   watch: (threadId, pace, read) => createQuestionClocks().watch(threadId, pace, read),
 });
+const JobUsageContext = createContext<JobUsageReads>(UNKEPT_JOB_USAGE);
 
 /**
  * The conversations whose question reads `change` can have made stale, or `null` for all of them.
@@ -95,6 +95,8 @@ export function AgentReadProvider({ userId, children }: { userId?: string; child
     () => ({ userId, scope: createQuestionReadScope(QUESTION_PUSHES) }),
     [userId],
   ).scope;
+  const usage = useMemo(() => ({ userId, scope: createJobUsageReads() }), [userId]).scope;
+  useEffect(() => usage.end, [usage]);
 
   useEffect(() => {
     const sessions = onAgentSessionsChanged((change) => {
@@ -127,7 +129,9 @@ export function AgentReadProvider({ userId, children }: { userId?: string; child
 
   return (
     <AgentReadContext.Provider value={reads}>
-      <QuestionReadContext.Provider value={questions}>{children}</QuestionReadContext.Provider>
+      <QuestionReadContext.Provider value={questions}>
+        <JobUsageContext.Provider value={usage}>{children}</JobUsageContext.Provider>
+      </QuestionReadContext.Provider>
     </AgentReadContext.Provider>
   );
 }
@@ -138,4 +142,9 @@ export function useAgentReads(): AgentReadScope {
 
 export function useQuestionReads(): QuestionReadScope {
   return useContext(QuestionReadContext);
+}
+
+/** A turn's usage, kept for this owner's shell (`jobUsageReads.ts`). */
+export function useJobUsageReads(): JobUsageReads {
+  return useContext(JobUsageContext);
 }

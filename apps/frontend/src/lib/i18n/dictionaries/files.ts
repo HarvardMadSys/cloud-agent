@@ -4,6 +4,7 @@ export const filesEn = english({
   'files.title': 'File activity',
   'files.filesCount': '{count} files',
   'files.churnTip': 'Cumulative lines in recorded writes and patches.',
+  'files.churnPartial': 'some lines not counted',
   'files.churnUnknownTip':
     'At least one recorded write or patch did not carry enough to count its lines; those are unknown, not zero.',
   'files.unattributed': '{count} without a path',

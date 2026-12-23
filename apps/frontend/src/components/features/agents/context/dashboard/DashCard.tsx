@@ -1,26 +1,42 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { CardInfo, type CardNote } from '../CardInfo';
 
-/** One dashboard section, set apart by the space around it. */
+/** The line under a card's title, one height in every card so that a pair lines up below it. */
+export const TOOLBAR = 'flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-1';
+
+/** One dashboard section, set apart by a hairline and the space around it. */
 export function DashCard({
   title,
   notes,
   aside,
+  first = false,
+  region = false,
   children,
 }: {
   title: string;
   /** The card's longer notes, behind its (i). */
   notes?: CardNote[];
   aside?: ReactNode;
+  /** The page's first section: nothing above it to be set apart from. */
+  first?: boolean;
+  /** A landmark of its own, by its title. */
+  region?: boolean;
   children: ReactNode;
 }) {
+  const id = useId();
   return (
-    <section data-context-section="" className="min-w-0 border-t border-border pt-4">
+    <section
+      data-context-section=""
+      aria-labelledby={region ? id : undefined}
+      className={`min-w-0 ${first ? '' : 'border-t border-border pt-4'}`}
+    >
       <div className="mb-3 flex min-h-7 flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <div className="flex items-center gap-1">
-          <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">{title}</h3>
+          <h3 id={id} className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+            {title}
+          </h3>
           <CardInfo card={title} notes={notes ?? []} />
         </div>
         {aside}

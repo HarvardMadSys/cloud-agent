@@ -13,7 +13,7 @@ from __future__ import annotations
 from urllib.parse import quote
 
 import pytest
-from tests.support.db import db_config
+from tests.support.db import database_unreachable, db_config
 
 from cloud_agent.bootstrap.lifespan import DATABASE_POOL_SIZE, create_database_pool
 
@@ -27,11 +27,11 @@ def _dsn() -> str:
     return f"postgresql://{user}:{password}@{config['host']}:{config['port']}/{config['database']}"
 
 
-async def test_a_released_connection_is_not_reset_but_its_transaction_is_rolled_back():
+async def test_a_released_connection_is_not_reset_but_its_transaction_is_rolled_back(request):
     try:
         pool = await create_database_pool(_dsn())
     except OSError as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
+        database_unreachable(request, exc)
     try:
         assert pool.get_max_size() == DATABASE_POOL_SIZE
         async with pool.acquire() as conn:

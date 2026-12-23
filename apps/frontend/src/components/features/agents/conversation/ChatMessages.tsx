@@ -14,6 +14,7 @@ import { LiveAgentStatus, liveStatusOf, type LiveStatus } from './LiveAgentStatu
 import { AssistantMessage, UserMessage } from './MessageBubbles';
 import { ForkIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
+import { GoalReportNote } from '../goal/GoalRoundNote';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { LifecycleRow, ModelRetryRow, OverlaidAnchors, SandboxSetupRow } from './StatusRows';
 import { filesSentWith } from './SentAttachments';
@@ -33,6 +34,7 @@ import type {
 } from './steps/types';
 import { WorkStretch, stretchAnchors, type LostFocus } from './steps/WorkStretch';
 import { TurnActionRow } from './TurnActionRow';
+import { TurnPrompt } from './TurnPrompt';
 import { TurnSection, type TurnParts } from './TurnSection';
 import { NoReplyNotice } from './NoReplyNotice';
 import { endedWithoutReply } from './turnReply';
@@ -291,6 +293,7 @@ function EventRowView({
     return (
       <AssistantMessage
         text={event.text}
+        report={event.report && <GoalReportNote report={event.report} />}
         streaming={event.streaming}
         footer={footer}
         endsTurn={endsTurn}
@@ -387,7 +390,8 @@ export function historyTurnParts({
     opening: (
       <>
         {turn.promptCard !== null ? (
-          <UserMessage
+          <TurnPrompt
+            goalTurn={turn.goalTurn}
             text={turn.promptCard}
             blockKey={`${jobId}:prompt`}
             attachments={turn.attachments}

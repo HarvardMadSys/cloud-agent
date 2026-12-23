@@ -14,10 +14,10 @@ import { usageResources, usageTokens } from './usageReads';
 import { ByModelOutline } from './UsageOutlines';
 import { FOOTNOTE, LoadError, RangeNote, errorKey } from './UsageParts';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
+import { compactCount } from '@/lib/metricFormat';
 import {
   cachedShare,
   chartDays,
-  compactCount,
   coreHours,
   decimal,
   duration,
@@ -30,8 +30,8 @@ import {
 } from './usagePresent';
 
 const DURATION_UNIT: Record<'hours' | 'minutes', TranslationKey> = {
-  hours: 'settings.usage.hours',
-  minutes: 'settings.usage.minutes',
+  hours: 'usage.hours',
+  minutes: 'usage.minutes',
 };
 
 /**
@@ -111,8 +111,9 @@ export function UsageHistory({
   const retry = () => setAttempt((value) => value + 1);
   return (
     <SettingsSection
-      id="settings-usage-history"
-      title={t('settings.usage.history')}
+      id="usage-history"
+      formerId="settings-usage-history"
+      title={t('usage.history')}
       description={description}
       action={action}
     >
@@ -153,7 +154,7 @@ function HistoryNotes({
       <RangeNote period={tokens?.period ?? resources?.period} />
       {totals && partlyMeasured(totals) ? (
         <p className={FOOTNOTE}>
-          {t('settings.usage.partlyMeasured', {
+          {t('usage.partlyMeasured', {
             measured: hours(totals.measured_seconds),
             running: hours(totals.running_seconds),
           })}
@@ -179,7 +180,7 @@ function HistoryTiles({
   const running = totals ? duration(totals.running_seconds) : null;
   let tokenDetail: string | undefined;
   if (summary?.totals) {
-    tokenDetail = t('settings.usage.tokensInOut', {
+    tokenDetail = t('usage.tokensInOut', {
       in: compactCount(summary.totals.tokens_in),
       out: compactCount(summary.totals.tokens_out),
     });
@@ -189,32 +190,32 @@ function HistoryTiles({
     <StatStrip framed busy={loading}>
       {/* What each agent reported: its provider keeps the bill and the limits. */}
       <Stat
-        label={t('settings.usage.cost')}
-        value={t('settings.usage.costProvider')}
-        note={t('settings.usage.costProviderDetail')}
+        label={t('usage.cost')}
+        value={t('usage.costProvider')}
+        note={t('usage.costProviderDetail')}
         words
       />
       <Stat
-        label={t('settings.usage.tokens')}
+        label={t('usage.tokens')}
         value={dash(summary ? compactCount(tokenTotal(summary)) : null)}
-        note={tokenDetail ?? t('settings.usage.tokensReported')}
+        note={tokenDetail ?? t('usage.tokensReported')}
       />
       <CacheTile usage={summary} waiting={loading && !summary} />
       <ReasoningTile usage={summary} />
       <Stat
-        label={t('settings.usage.runningTime')}
+        label={t('usage.runningTime')}
         value={dash(running ? running.value : null)}
         unit={running ? t(DURATION_UNIT[running.unit]) : undefined}
       />
       <Stat
-        label={t('settings.usage.cpuTime')}
+        label={t('usage.cpuTime')}
         value={dash(totals ? decimal(coreHours(totals)) : null)}
-        unit={totals ? t('settings.usage.coreHours') : undefined}
+        unit={totals ? t('usage.coreHours') : undefined}
       />
       <Stat
-        label={t('settings.usage.memoryTime')}
+        label={t('usage.memoryTime')}
         value={dash(totals ? decimal(gibHours(totals)) : null)}
-        unit={totals ? t('settings.usage.gbHours') : undefined}
+        unit={totals ? t('usage.gbHours') : undefined}
       />
     </StatStrip>
   );
@@ -229,11 +230,9 @@ function DayNote({ generatedAt }: { generatedAt: string | undefined }) {
   return (
     <>
       <p className={FOOTNOTE}>
-        {dayStart
-          ? t('settings.usage.utcNoteLocal', { time: dayStart })
-          : t('settings.usage.utcNote')}
+        {dayStart ? t('usage.utcNoteLocal', { time: dayStart }) : t('usage.utcNote')}
       </p>
-      <p className={FOOTNOTE}>{t('settings.usage.reportedNote')}</p>
+      <p className={FOOTNOTE}>{t('usage.reportedNote')}</p>
     </>
   );
 }
@@ -251,14 +250,14 @@ function CacheTile({
 }) {
   const { t } = useLocale();
   const share = usage ? cachedShare(usage) : null;
-  let detail = waiting ? t('settings.usage.cacheReadOf', { read: '—', in: '—' }) : undefined;
+  let detail = waiting ? t('usage.cacheReadOf', { read: '—', in: '—' }) : undefined;
   if (share !== null && usage?.totals) {
-    detail = t('settings.usage.cacheReadOf', {
+    detail = t('usage.cacheReadOf', {
       read: compactCount(usage.totals.cache_read),
       in: compactCount(usage.totals.tokens_in),
     });
   }
-  return <Stat label={t('settings.usage.cacheHitRate')} value={formatShare(share)} note={detail} />;
+  return <Stat label={t('usage.cacheHitRate')} value={formatShare(share)} note={detail} />;
 }
 
 /** Reasoning tokens are part of output tokens, so they are never added to the total. */
@@ -268,14 +267,14 @@ function ReasoningTile({ usage }: { usage: AdminUsageAggregate | undefined }) {
   const reported = usage?.totals?.reasoning != null;
   return (
     <Stat
-      label={t('settings.usage.reasoning')}
+      label={t('usage.reasoning')}
       value={compactCount(usage?.totals?.reasoning)}
       note={t(
         !reported
-          ? 'settings.usage.reasoningNotReported'
+          ? 'usage.reasoningNotReported'
           : partly
-            ? 'settings.usage.reasoningPartly'
-            : 'settings.usage.reasoningInOutput',
+            ? 'usage.reasoningPartly'
+            : 'usage.reasoningInOutput',
       )}
     />
   );
@@ -285,28 +284,28 @@ function UsageByModel({ usage }: { usage: OwnerTokenUsage }) {
   const { t } = useLocale();
   const rows = [...usage.by_model.groups, ...(usage.by_model.other ? [usage.by_model.other] : [])];
   if (rows.length === 0) {
-    return <SettingsRow description={t('settings.usage.noData')} />;
+    return <SettingsRow description={t('usage.noData')} />;
   }
   const other = usage.by_model.other;
   return (
-    <TableScroll localized label={t('settings.usage.byModel')} className="bg-surface pb-1.5">
+    <TableScroll localized label={t('usage.byModel')} className="bg-surface pb-1.5">
       <table className={`${DATA_TABLE} min-w-[28rem]`}>
         <caption className="px-4 pb-1 pt-4 text-left text-sm font-medium leading-5 text-foreground">
-          <span className="sticky left-4">{t('settings.usage.byModel')}</span>
+          <span className="sticky left-4">{t('usage.byModel')}</span>
         </caption>
         <thead>
           <tr>
             <th scope="col" className={`${DATA_TH} pl-4`}>
-              {t('settings.usage.model')}
+              {t('usage.model')}
             </th>
             <th scope="col" className={`${DATA_TH} ${NUMERIC}`} title={t('metric.inputTokens')}>
-              {t('settings.usage.tokensIn')}
+              {t('usage.tokensIn')}
             </th>
             <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
-              {t('settings.usage.tokensOut')}
+              {t('usage.tokensOut')}
             </th>
             <th scope="col" className={`${DATA_TH} ${NUMERIC} pr-4`}>
-              {t('settings.usage.turnsColumn')}
+              {t('usage.turnsColumn')}
             </th>
           </tr>
         </thead>
@@ -322,9 +321,7 @@ function UsageByModel({ usage }: { usage: OwnerTokenUsage }) {
                   group !== other && group.key ? 'font-mono text-[13px]' : ''
                 }`}
               >
-                {group === other
-                  ? t('settings.usage.otherModels')
-                  : (group.key ?? t('settings.usage.unknownModel'))}
+                {group === other ? t('usage.otherModels') : (group.key ?? t('usage.unknownModel'))}
               </th>
               <td className={`${DATA_TD} ${NUMERIC}`}>
                 {compactCount(group.usage.totals?.tokens_in)}

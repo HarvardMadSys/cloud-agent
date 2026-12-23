@@ -7,9 +7,9 @@ import type { RuntimeUpgradeItem, RuntimeUpgrades } from '@/lib/api/adminRuntime
 import { requestRuntimeUpgrade } from '@/lib/api/adminRuntimeUpgrades';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 
 import { useAgainAfterChange } from '../adminKept';
-import { awaitsRead, startRead } from '../pollRead';
 import { runtimeUpgrades } from '../reads/settings';
 import { accessDenied } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
@@ -91,17 +91,8 @@ export function useRuntimeUpgrades({
   }, [enabled, load]);
   useAgainAfterChange(() => void load(), enabled);
 
-  // Its own effect, so a change of pace does not read the list again at once.
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const timer = setInterval(
-      () => {
-        if (!document.hidden && !awaitsRead(reading.current)) void load();
-      },
-      downloading ? DOWNLOADING_POLL_MS : IDLE_POLL_MS,
-    );
-    return () => clearInterval(timer);
-  }, [enabled, downloading, load]);
+  const pace = downloading ? DOWNLOADING_POLL_MS : IDLE_POLL_MS;
+  usePoll(() => (awaitsRead(reading.current) ? undefined : load()), enabled ? pace : null);
 
   const update = useCallback(
     async (runtime: string, version: string): Promise<ReviewOutcome> => {

@@ -15,6 +15,7 @@ import secrets
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.bounded_output import HeldOutput
+from cloud_agent_host.driver_errors import AgentChoiceRefused
 from cloud_agent_host.drivers import (
     DriverError,
     JsonResidentSession,
@@ -166,7 +167,8 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if _mapping(error).get("code") == AUTH_REQUIRED_CODE:
             raise SubscriptionSignInRequired(self.runtime.vendor)
         message = _error_text(error)[:_ERROR_MESSAGE_CHARS]
-        raise DriverError(f"{self.runtime.agent} refused {what or method}: {message}")
+        refused = DriverError if what is None else AgentChoiceRefused
+        raise refused(f"{self.runtime.agent} refused {what or method}: {message}")
 
     def _initialize_protocol(self) -> None:
         initialized = self._call(
@@ -248,11 +250,13 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
             return
         option = _config_option(options, "thought_level")
         if option is None:
-            raise DriverError(f"{self.runtime.agent} offers no thinking level for {self._model}")
+            raise AgentChoiceRefused(
+                f"{self.runtime.agent} offers no thinking level for {self._model}"
+            )
         value = _level_choice(option, effort)
         if value is None:
             offered = ", ".join(_choice_label(choice) for choice in _choices(option)) or "none"
-            raise DriverError(
+            raise AgentChoiceRefused(
                 f"{self.runtime.agent} offers no {effort} thinking level for {self._model} "
                 f"(it offers {offered})"
             )

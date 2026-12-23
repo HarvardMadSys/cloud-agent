@@ -34,10 +34,10 @@ const ERROR_KEY: Partial<Record<string, TranslationKey>> = {
  * prose for logs and is never shown.
  */
 export function errorKey(cause: unknown): TranslationKey {
-  if (!(cause instanceof APIError)) return 'settings.usage.loadError';
+  if (!(cause instanceof APIError)) return 'usage.loadError';
   const key = ERROR_KEY[cause.code];
   if (key) return key;
-  return cause.statusCode === 503 ? 'usage.error.unavailable' : 'settings.usage.loadError';
+  return cause.statusCode === 503 ? 'usage.error.unavailable' : 'usage.loadError';
 }
 
 /** A group's last row when its list has more to read: the whole row is the button. */
@@ -93,7 +93,7 @@ export function RangeSelect({
       value={value}
       onValueChange={onChange}
       aria-label={t('usage.range.label')}
-      className="ui-input min-h-8 w-40 text-[13px] [@media(pointer:coarse)]:min-h-11"
+      className="ui-input w-40 text-[13px]"
       options={USAGE_RANGE_PRESETS.map((preset) => ({
         value: preset,
         label: t(RANGE_LABEL[preset]),

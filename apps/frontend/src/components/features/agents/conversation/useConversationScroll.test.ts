@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   activeTurnKey,
-  clampScrollTop,
   grewAtLiveEnd,
   liveEndOf,
-  maxScrollTop,
   readingAnchorOf,
   readingLine,
   restoreScrollTop,
@@ -13,6 +11,7 @@ import {
   turnScrollTop,
   TURN_SCROLL_OFFSET_PX,
 } from './readingPosition';
+import { clampScrollTop, maxScrollTop } from '@/lib/scroll';
 import type { BlockBox } from './transcriptGeometry';
 
 const TURNS = [

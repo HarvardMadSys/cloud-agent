@@ -7,14 +7,15 @@ import {
   type RefObject,
 } from 'react';
 import { useT } from '@/components/providers';
-import { Tooltip } from '@/components/ui/Tooltip';
 import { CloseIcon, FolderIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
 import { CONVERSATION_SEARCH_MAX_CHARS } from '@/lib/api/agents/threads';
-import { arriveInPlace, leaveInPlace, placeIn } from '@/lib/inPlace';
+import { placeIn } from '@/lib/geometry';
+import { arriveInPlace, leaveAsCopy } from '@/lib/inPlace';
 import { UI_SHIFT_SM_PX } from '@/lib/motion';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import { projectTitle } from './conversations';
+import { IconButton } from '@/components/ui/IconButton';
 
 /**
  * The panel settles into the room the list makes for it, and leaves it fading
@@ -35,7 +36,7 @@ function useSearchPanel(panel: RefObject<HTMLDivElement>) {
         // Gone with the list, or not gone at all: a development build runs
         // every cleanup once on mount.
         if (!place || element.isConnected || !list.isConnected) return;
-        leaveInPlace(element, list, 'search', { place, shift: -UI_SHIFT_SM_PX });
+        leaveAsCopy(element, list, 'search', { place, shift: -UI_SHIFT_SM_PX });
       });
     };
   }, [panel]);
@@ -105,16 +106,16 @@ export function SearchControls({
           }}
           className="flex-1 !text-[13px]"
         >
-          <Tooltip content={`${t('sidebar.closeSearch')} (Esc)`}>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label={t('sidebar.closeSearch')}
-              className="ui-focus-ring ui-press flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface-hover hover:text-foreground"
-            >
-              <CloseIcon size={14} />
-            </button>
-          </Tooltip>
+          <IconButton
+            onClick={onClose}
+            label={t('sidebar.closeSearch')}
+            tip={`${t('sidebar.closeSearch')} (Esc)`}
+            size="row"
+            // Between the field and the view menu, where a finger's target may cover neither.
+            className="[@media(pointer:coarse)]:mx-0"
+          >
+            <CloseIcon size={14} />
+          </IconButton>
         </SearchField>
         {viewMenu}
       </div>

@@ -4,13 +4,12 @@ import { useEffect, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { getAgentJobFiles, type AgentJobFileApi, type AgentJobFilesApi } from '@/lib/api/agents';
-import { useMountedRef } from '@/lib/useMountedRef';
 
 import { filesError } from '../readFailures';
 import type { AgentDiffFile } from '../types';
 import { diffDisplay } from './diffDisplay';
 import { FileView, PaneMessage, type MarkdownView } from './WorkspaceFileView';
-import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 // A changed file as the workspace holds it now, shown the way the Files tab shows it. The Changes
 // panel of a conversation without a repository leads with it, since nothing there is reviewed as a
@@ -40,27 +39,6 @@ function useChangedFile(jobId: string, path: string, enabled: boolean, version: 
   }, [attempt, enabled, jobId, path, version]);
   // Another file's answer is not this one's: until this one's comes, it is loading.
   return { read: read?.path === path ? read : null, retry: () => setAttempt((n) => n + 1) };
-}
-
-function useCopyContents(path: string) {
-  const t = useT();
-  const [copying, setCopying] = useState(false);
-  const [notice, setNotice] = useState<{ path: string; error: boolean; text: string } | null>(null);
-  const mounted = useMountedRef();
-  async function copy(contents: string) {
-    setCopying(true);
-    setNotice(null);
-    try {
-      await navigator.clipboard.writeText(contents);
-      if (mounted.current)
-        setNotice({ path, error: false, text: t('workspaceFiles.contentsCopied') });
-    } catch {
-      if (mounted.current) setNotice({ path, error: true, text: t('workspaceFiles.copyFailed') });
-    } finally {
-      if (mounted.current) setCopying(false);
-    }
-  }
-  return { copying, notice: notice?.path === path ? notice : null, copy };
 }
 
 function PreviewMessage({
@@ -146,7 +124,6 @@ export function ChangedFilePreview({
   // The workspace has nothing at a path the diff deletes.
   const deleted = diffDisplay(file).facts.some((fact) => fact.kind === 'deleted');
   const { read, retry } = useChangedFile(jobId, file.path, active && !deleted, version);
-  const { copying, notice, copy } = useCopyContents(file.path);
   const [markdownView, setMarkdownView] = useState<MarkdownView>('preview');
   const node = read && 'node' in read ? read.node : null;
   const shown = !deleted && node?.kind === 'file' && node.status !== 'deleted' ? node : null;
@@ -158,19 +135,12 @@ export function ChangedFilePreview({
       tabIndex={0}
       className={`ui-focus-ring overflow-auto bg-surface -outline-offset-2 ${height}`}
     >
-      {notice ? (
-        <StatusLine error={notice.error} className="px-4 py-1 text-[12px]">
-          {notice.text}
-        </StatusLine>
-      ) : null}
       {shown ? (
         <FileView
           jobId={jobId}
           file={shown}
-          copying={copying}
           markdownView={markdownView}
           onMarkdownView={setMarkdownView}
-          onCopy={(contents) => void copy(contents)}
           onOpenFile={onOpenFile}
         />
       ) : (

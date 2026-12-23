@@ -6,16 +6,16 @@ import { StatusText } from '@/components/ui/StatusText';
 import { Select } from '@/components/ui/Select';
 import { CloseIcon } from '@/components/ui/icons';
 import { listMeasurements, type MeasurementSummary } from '@/lib/api/adminMeasurements';
-import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
+import { CursorList } from '../CursorList';
 import { useAdminView } from '../adminKept';
 import { samples } from '../reads/measurements';
-import { Notice } from '../console';
-import { dateTime, LoadMore, timeTitle } from '../shared';
+import { dateTime, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { RowsSkeleton } from './RowsSkeleton';
 import { SampleBreakdown } from './SampleBreakdown';
@@ -27,6 +27,7 @@ import {
   sampleResult,
 } from './present';
 import { filterChips, sampleFilters, type MeasurementSelection } from './selection';
+import { IconButton } from '@/components/ui/IconButton';
 
 /** The operation menu's value when a link selected several operations at once. */
 const SEVERAL = '\u0000several';
@@ -48,7 +49,7 @@ export function SamplesPanel({
   unsettled: boolean;
 }) {
   const filters = sampleFilters(selection, runId);
-  const { page, loading, moreLoading, error, stale, loadMore } = useCursorPages({
+  const list = useCursorPages({
     first: useAdminView(samples, filters),
     refreshKey,
     next: (after, _last, signal) => listMeasurements({ ...filters, after }, signal),
@@ -58,9 +59,8 @@ export function SamplesPanel({
     }),
     onDenied,
   });
+  const { page } = list;
   const rows = page?.measurements ?? [];
-  // Said under the rows it was to add to.
-  const moreFailed = error !== null && page !== null && !stale;
 
   const chips = filterChips(selection);
   const operationValue =
@@ -107,7 +107,7 @@ export function SamplesPanel({
       </div>
 
       {chips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs [@media(pointer:coarse)]:gap-y-6">
           <span className="text-secondary">{runId ? 'Only' : 'From every run, only'}</span>
           {chips.map((chip) => (
             <span
@@ -115,24 +115,16 @@ export function SamplesPanel({
               className="inline-flex max-w-full items-center gap-1 rounded-full bg-surface-muted py-0.5 pl-2.5 pr-1 text-foreground"
             >
               <span className="truncate">{chip.label}</span>
-              <button
-                type="button"
-                className="rounded-full p-0.5 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-                aria-label={`Remove filter: ${chip.label}`}
+              <IconButton
+                label={`Remove filter: ${chip.label}`}
                 onClick={() => update({ ...chip.clear, measurement: null })}
+                size="row"
               >
                 <CloseIcon size={14} />
-              </button>
+              </IconButton>
             </span>
           ))}
         </div>
-      )}
-
-      {error && !moreFailed && !unsettled && (
-        <Notice error>
-          {error}
-          {stale && ' Couldn’t refresh; showing the previous read.'}
-        </Notice>
       )}
 
       {openElsewhere && open && (
@@ -157,68 +149,56 @@ export function SamplesPanel({
         </div>
       )}
 
-      {loading ? (
-        <RowsSkeleton rows={4} />
-      ) : (
-        page && (
-          <>
-            {rows.length === 0 ? (
-              <EmptyState title={page.empty_reason}>
-                {narrowed
-                  ? 'No samples match these filters.'
-                  : 'No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files.'}
-              </EmptyState>
-            ) : (
-              <TableScroll label="Samples table">
-                <table className={`${DATA_TABLE} min-w-[680px]`}>
-                  <thead>
-                    <tr>
-                      <th scope="col" className={`${DATA_TH} w-[34%]`}>
-                        Operation
-                      </th>
-                      <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
-                        Duration
-                      </th>
-                      <th scope="col" className={DATA_TH}>
-                        Result
-                      </th>
-                      <th scope="col" className={DATA_TH}>
-                        Host
-                      </th>
-                      <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
-                        Time
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {rows.map((row) => (
-                      <SampleRow
-                        key={row.measurement_id}
-                        row={row}
-                        open={open === row.measurement_id}
-                        runId={runId}
-                        update={update}
-                        onDenied={onDenied}
-                        refreshKey={refreshKey}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              </TableScroll>
-            )}
-            {moreFailed && <Notice error>{error}</Notice>}
-            {page.next_cursor && (
-              <LoadMore
-                loading={moreLoading}
-                onClick={() => void loadMore()}
-                className="self-start"
-              >
-                Load more samples
-              </LoadMore>
-            )}
-          </>
-        )
-      )}
+      <CursorList
+        list={unsettled ? { ...list, error: null } : list}
+        what="samples"
+        count={rows.length}
+        outline={<RowsSkeleton rows={4} />}
+        empty={
+          <EmptyState title={page?.empty_reason}>
+            {narrowed
+              ? 'No samples match these filters.'
+              : 'No samples yet. Turn measurement on, then use a sandbox, open a terminal or browse files.'}
+          </EmptyState>
+        }
+      >
+        <TableScroll label="Samples table">
+          <table className={`${DATA_TABLE} min-w-[680px]`}>
+            <thead>
+              <tr>
+                <th scope="col" className={`${DATA_TH} w-[34%]`}>
+                  Operation
+                </th>
+                <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+                  Duration
+                </th>
+                <th scope="col" className={DATA_TH}>
+                  Result
+                </th>
+                <th scope="col" className={DATA_TH}>
+                  Host
+                </th>
+                <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
+                  Time
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <SampleRow
+                  key={row.measurement_id}
+                  row={row}
+                  open={open === row.measurement_id}
+                  runId={runId}
+                  update={update}
+                  onDenied={onDenied}
+                  refreshKey={refreshKey}
+                />
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
+      </CursorList>
     </section>
   );
 }
@@ -249,9 +229,6 @@ function SampleRow({
   const toggle = () => update({ measurement: open ? null : row.measurement_id });
   const unlined = open ? 'border-b-0' : '';
   const cell = `${DATA_TD} whitespace-nowrap ${unlined}`;
-  // A breakdown the reader opens fades in; one the page's address opened is
-  // there with the page.
-  const opened = useOpenedAfterMount(open);
   return (
     <>
       <tr
@@ -285,26 +262,24 @@ function SampleRow({
           {dateTime(row.observed_at)}
         </td>
       </tr>
-      {open && (
-        <tr>
-          <td
-            colSpan={5}
-            className={`border-b border-border/60 bg-surface-muted/50 px-3 pb-5 pt-2 ${opened ? 'ui-enter' : ''}`}
-          >
-            {/* Zero intrinsic width: the breakdown fills the row without reflowing the columns
-                above it. */}
-            <div className="w-0 min-w-full">
-              <SampleBreakdown
-                measurementId={row.measurement_id}
-                runId={runId}
-                update={update}
-                onDenied={onDenied}
-                refreshKey={refreshKey}
-              />
-            </div>
-          </td>
-        </tr>
-      )}
+      <TableDetailRow
+        open={open}
+        columns={5}
+        className="border-b border-border/60 bg-surface-muted/50 px-3 pb-5 pt-2"
+      >
+        {() => (
+          // Zero intrinsic width: the breakdown fills the row without reflowing the columns above.
+          <div className="w-0 min-w-full">
+            <SampleBreakdown
+              measurementId={row.measurement_id}
+              runId={runId}
+              update={update}
+              onDenied={onDenied}
+              refreshKey={refreshKey}
+            />
+          </div>
+        )}
+      </TableDetailRow>
     </>
   );
 }

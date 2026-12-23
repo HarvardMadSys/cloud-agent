@@ -13,20 +13,20 @@ const swatch = (bg: string, fill: string): Swatch => ({ bg, fill });
 
 /**
  * Content categories, by the server's keys. The steps were picked per theme with a script: every
- * two differ by an OKLab ΔE of at least 14, and neighbours by at least 8 to a reader with red-green
+ * two differ by an OKLab ΔE of at least 15, and neighbours by at least 8 to a reader with red-green
  * colour blindness. Change one, and measure the set again.
  */
 export const PALETTE: Record<string, Swatch> = {
-  system_prompt: swatch('bg-indigo-500 dark:bg-indigo-400', 'fill-indigo-500 dark:fill-indigo-400'),
-  tool_schemas: swatch('bg-amber-600 dark:bg-amber-300', 'fill-amber-600 dark:fill-amber-300'),
-  user: swatch('bg-green-500 dark:bg-green-700', 'fill-green-500 dark:fill-green-700'),
-  inject: swatch('bg-pink-400', 'fill-pink-400'),
-  skill: swatch('bg-orange-800 dark:bg-orange-400', 'fill-orange-800 dark:fill-orange-400'),
-  summary: swatch('bg-rose-600 dark:bg-rose-600', 'fill-rose-600 dark:fill-rose-600'),
-  assistant: swatch('bg-blue-400 dark:bg-blue-700', 'fill-blue-400 dark:fill-blue-700'),
-  reasoning: swatch('bg-violet-800 dark:bg-violet-300', 'fill-violet-800 dark:fill-violet-300'),
-  tool_calls: swatch('bg-cyan-800 dark:bg-cyan-700', 'fill-cyan-800 dark:fill-cyan-700'),
-  tool_results: swatch('bg-teal-600 dark:bg-teal-300', 'fill-teal-600 dark:fill-teal-300'),
+  system_prompt: swatch('bg-indigo-800 dark:bg-indigo-700', 'fill-indigo-800 dark:fill-indigo-700'),
+  tool_schemas: swatch('bg-amber-500', 'fill-amber-500'),
+  user: swatch('bg-emerald-600 dark:bg-green-500', 'fill-emerald-600 dark:fill-green-500'),
+  inject: swatch('bg-orange-600', 'fill-orange-600'),
+  skill: swatch('bg-lime-500 dark:bg-lime-300', 'fill-lime-500 dark:fill-lime-300'),
+  summary: swatch('bg-rose-700 dark:bg-rose-700', 'fill-rose-700'),
+  assistant: swatch('bg-fuchsia-400 dark:bg-pink-500', 'fill-fuchsia-400 dark:fill-pink-500'),
+  reasoning: swatch('bg-purple-600 dark:bg-purple-500', 'fill-purple-600 dark:fill-purple-500'),
+  tool_calls: swatch('bg-sky-500 dark:bg-sky-400', 'fill-sky-500 dark:fill-sky-400'),
+  tool_results: swatch('bg-blue-600 dark:bg-blue-500', 'fill-blue-600 dark:fill-blue-500'),
   other: swatch('bg-slate-400 dark:bg-slate-500', 'fill-slate-400 dark:fill-slate-500'),
   /** A DNA column's earliest items, folded into one band by the server. */
   folded: swatch('bg-slate-300 dark:bg-slate-600', 'fill-slate-300 dark:fill-slate-600'),
@@ -88,9 +88,16 @@ export const TIMING_SWATCH: Record<string, Swatch> = {
   overhead: swatch('bg-slate-300 dark:bg-slate-600', 'fill-slate-300 dark:fill-slate-600'),
 };
 
+/** What the input cost: one hue, stronger as a token costs more. The output is another thing. */
 export const BILLING_SWATCH = {
-  uncached: swatch('bg-lime-700 dark:bg-lime-200', 'fill-lime-700 dark:fill-lime-200'),
-  cache_read: swatch('bg-lime-300 dark:bg-lime-800', 'fill-lime-300 dark:fill-lime-800'),
-  cache_write: swatch('bg-lime-500', 'fill-lime-500'),
-  output: swatch('bg-fuchsia-600 dark:bg-fuchsia-500', 'fill-fuchsia-600 dark:fill-fuchsia-500'),
+  uncached: swatch('bg-teal-800 dark:bg-teal-200', 'fill-teal-800 dark:fill-teal-200'),
+  cache_read: swatch('bg-teal-300 dark:bg-teal-800', 'fill-teal-300 dark:fill-teal-800'),
+  cache_write: swatch('bg-teal-500', 'fill-teal-500'),
+  output: swatch('bg-fuchsia-500', 'fill-fuchsia-500'),
 };
+
+/** The category a key of the ledger, or of the reconstruction, is drawn as. */
+export function partOf(key: string): string {
+  const known = RECONSTRUCTED_KEY[key] ?? key;
+  return known in PALETTE ? known : 'other';
+}

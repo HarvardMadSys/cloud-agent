@@ -18,6 +18,7 @@ from cloud_agent.memory.agent_memory import (
     AgentMemoryConflict,
     AgentMemoryExists,
     AgentMemoryFull,
+    AgentMemoryInvalid,
     AgentMemoryNotFound,
     AgentMemoryScopeView,
     AgentMemoryView,
@@ -32,6 +33,10 @@ if TYPE_CHECKING:
 _INVALID_MESSAGE = "Memory must be one lasting rule of at most 240 characters, without credentials."
 
 
+def _invalid_detail(exc: AgentMemoryInvalid) -> dict[str, Any]:
+    return error_detail("memory_invalid", str(exc), reason=exc.reason)
+
+
 class _MemoryValidationRoute(SensitiveRoute):
     """Keep rejected memory text out of request-validation error responses."""
 
@@ -39,11 +44,11 @@ class _MemoryValidationRoute(SensitiveRoute):
         """Answer with the memory's typed reason, or a fixed message, instead of the errors."""
         assert isinstance(exc, RequestValidationError)
         errors = exc.errors()
-        detail: Any = (
-            error_detail("memory_invalid", _INVALID_MESSAGE)
-            if errors and all(tuple(error["loc"]) == ("body", "content") for error in errors)
-            else "Check the required memory fields and values."
-        )
+        detail: Any = "Check the required memory fields and values."
+        if errors and all(tuple(error["loc"]) == ("body", "content") for error in errors):
+            detail = error_detail("memory_invalid", _INVALID_MESSAGE)
+            if errors[0]["type"] == "string_too_long":
+                detail = _invalid_detail(AgentMemoryInvalid("length"))
         return JSONResponse(status_code=422, content={"detail": detail})
 
 
@@ -84,7 +89,7 @@ class MemoryVersion(BaseModel):
 
 def _content(content: str) -> str:
     try:
-        return normalize_memory(content)
+        return normalize_memory(content, by_owner=True)
     except ValueError as exc:
         raise _failure(exc) from None
 
@@ -103,6 +108,8 @@ def _failure(exc: ValueError) -> HTTPException:
             "memory_scope_full",
             "This scope is full of memories you wrote. Remove one before adding another.",
         )
+    if isinstance(exc, AgentMemoryInvalid):
+        return HTTPException(422, _invalid_detail(exc))
     return typed_error(422, "memory_invalid", _INVALID_MESSAGE)
 
 

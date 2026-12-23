@@ -39,7 +39,8 @@ import {
   useFocusAdded,
 } from './UsageParts';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
-import { cachedShare, compactCount, formatShare, relativeTime } from './usagePresent';
+import { compactCount } from '@/lib/metricFormat';
+import { cachedShare, formatShare, relativeTime } from './usagePresent';
 import '@/lib/i18n/dictionaries/contextParity';
 import '@/lib/i18n/dictionaries/contextRequest';
 import '@/lib/i18n/dictionaries/contextDashboard';
@@ -194,17 +195,18 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
   const nowMs = page ? Date.parse(page.generated_at) : 0;
   const controls = (
     <Select
-      id="settings-context-sort"
+      id="usage-context-sort"
       value={sort}
       onValueChange={setSort}
       aria-label={t('contextInsights.sort')}
-      className="ui-input min-h-8 w-full text-[13px] sm:w-40 [@media(pointer:coarse)]:min-h-11"
+      className="ui-input w-full text-[13px] sm:w-40"
       options={CONTEXT_SORTS.map((value) => ({ value, label: t(SORT_LABEL[value]) }))}
     />
   );
   return (
     <SettingsSection
-      id="settings-context-insights"
+      id="usage-context-insights"
+      formerId="settings-context-insights"
       title={t('contextInsights.title')}
       description={t('contextInsights.description')}
     >
@@ -312,7 +314,7 @@ function ConversationList({
           aria-disabled={loadingMore}
           className={MORE_ROW}
         >
-          {t(loadingMore ? 'settings.usage.loadingMore' : 'contextInsights.showMore')}
+          {t(loadingMore ? 'usage.loadingMore' : 'contextInsights.showMore')}
         </button>
       ) : null}
     </>
@@ -453,7 +455,7 @@ function ConversationRow({
 }) {
   const { t, locale } = useLocale();
   const usage = row.usage;
-  const title = row.title || t('settings.usage.untitled');
+  const title = row.title || t('usage.untitled');
   // Without an observation, both counts are unknown, not zero.
   const observed = row.peak_prompt_tokens !== null || row.compactions > 0 || row.main_requests > 0;
   return (
@@ -471,7 +473,7 @@ function ConversationRow({
           >
             {title}
           </Link>
-          {row.archived ? <Badge>{t('settings.usage.archived')}</Badge> : null}
+          {row.archived ? <Badge>{t('usage.archived')}</Badge> : null}
         </div>
         <p className="mt-0.5 truncate text-[13px] text-secondary">
           {[row.repo, row.runtimes.join(', '), row.models.join(', ')].filter(Boolean).join(' · ')}

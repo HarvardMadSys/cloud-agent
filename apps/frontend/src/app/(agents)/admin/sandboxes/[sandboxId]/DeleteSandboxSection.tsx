@@ -16,7 +16,7 @@ import {
   discardSummary,
   sandboxActionButton,
 } from '../actionLabels';
-import { discardDescription } from '../sandboxActions';
+import { discardDescription, givesUpArchive } from '../sandboxActions';
 
 /** What the archive-and-delete button says for the sandbox's deletion state. */
 function deleteLabel(
@@ -64,7 +64,8 @@ export function DeleteSandboxSection({
   const [typing, setTyping] = useState(false);
   const nameOf = useAccountNames([sandbox.user_id]);
   const { deleting, deletionRetryExhausted } = flags;
-  const discardHeld = discardBlocked !== null || deletionRetryExhausted;
+  const discardHeld =
+    discardBlocked !== null || (deletionRetryExhausted && !givesUpArchive(sandbox));
   return (
     <Section id="sandbox-delete-heading" title="Archive and delete sandbox">
       <p className={`max-w-3xl ${FINE_PRINT}`}>

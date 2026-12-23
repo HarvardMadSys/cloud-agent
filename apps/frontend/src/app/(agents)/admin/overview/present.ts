@@ -4,9 +4,9 @@
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 
 import { remainingTime } from '../hosts/compute-ui';
-import { countOf } from '../hosts/format';
 import type { ServerSummary } from '../hosts/serverStatus';
-import { urlFor } from '../usage/present';
+import { countOf } from '../shared';
+import { usageQuery } from '../usage/present';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -42,7 +42,7 @@ export function failedTurnsHref(window: { since: string; until: string }): strin
 }
 
 export function usageHref(window: { since: string; until: string }): string {
-  return urlFor(USAGE_HREF, { since: window.since, until: window.until });
+  return `${USAGE_HREF}?${usageQuery({ since: window.since, until: window.until })}`;
 }
 
 /** "147h 12m left", or "Deadline passed". */

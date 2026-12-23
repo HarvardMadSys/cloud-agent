@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from 'react';
+import { stepTarget } from './listKeys';
 
 /** How a control marks its current item: as the tab of a panel, or as a pressed button. */
 export type ChoiceKind = 'tab' | 'pressed';
@@ -32,20 +33,6 @@ export function choiceAttributes(
   } as const;
 }
 
-/** The tab a key goes to from `index`: the arrows go round, Home and End to the ends. */
-function keyTarget(key: string, index: number, count: number, vertical: boolean) {
-  const next = (index + 1) % count;
-  const previous = (index - 1 + count) % count;
-  const targets: Partial<Record<string, number>> = {
-    ArrowRight: next,
-    ArrowLeft: previous,
-    Home: 0,
-    End: count - 1,
-    ...(vertical ? { ArrowDown: next, ArrowUp: previous } : {}),
-  };
-  return targets[key];
-}
-
 /** Moves between the tabs of a `tablist` with the keyboard, showing each as it is reached. */
 export function moveBetweenTabs(event: KeyboardEvent<HTMLElement>, vertical = false) {
   if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -54,8 +41,9 @@ export function moveBetweenTabs(event: KeyboardEvent<HTMLElement>, vertical = fa
   ];
   const index = tabs.indexOf(event.target as HTMLElement);
   if (index < 0) return;
-  const target = keyTarget(event.key, index, tabs.length, vertical);
-  if (target === undefined) return;
+  const arrows = vertical ? 'both' : 'horizontal';
+  const target = stepTarget(event, index, tabs.length, { wrap: true, arrows });
+  if (target === null) return;
   event.preventDefault();
   tabs[target].click();
   tabs[target].focus();

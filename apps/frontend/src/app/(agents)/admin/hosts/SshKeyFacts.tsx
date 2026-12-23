@@ -1,11 +1,10 @@
 'use client';
 
-import { useCopy } from '@/components/ui/CopyFeedback';
-import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
+import { useState } from 'react';
+
+import { CopyButton } from '@/components/ui/CopyButton';
 import type { ComputeConnection, ComputeHostKey } from '@/lib/api/compute';
 import { ErrorText } from '@/components/ui/ErrorText';
-
-import { buttonClass } from './compute-ui';
 
 /** Key types as `ssh-keygen -l` names them. */
 const KEY_TYPES: Record<string, string> = {
@@ -59,7 +58,7 @@ export function coversHost(
 
 /** An SSH key's public half, to install where the key signs in. */
 function PublicKey({ name, value }: { name: string; value: string }) {
-  const { state, copy } = useCopy();
+  const [notCopied, setNotCopied] = useState<string>();
   return (
     <div className="min-w-0">
       <div className="flex min-w-0 items-start gap-2">
@@ -69,18 +68,15 @@ function PublicKey({ name, value }: { name: string; value: string }) {
         >
           {value}
         </code>
-        <button
-          type="button"
-          className={buttonClass}
+        <CopyButton
+          text={value}
+          label="Copy"
+          copiedLabel="Copied"
+          onCopy={(copied) => setNotCopied(copied ? undefined : value)}
           aria-label={`Copy the public key of ${name}`}
-          onClick={() => void copy(value)}
-        >
-          <CrossfadeLabel id={state === 'copied' ? 'copied' : 'copy'}>
-            {state === 'copied' ? 'Copied' : 'Copy'}
-          </CrossfadeLabel>
-        </button>
+        />
       </div>
-      {state === 'failed' && (
+      {notCopied === value && (
         <ErrorText role="alert" className="mt-1 text-xs">
           Could not copy. Select the key and copy it.
         </ErrorText>

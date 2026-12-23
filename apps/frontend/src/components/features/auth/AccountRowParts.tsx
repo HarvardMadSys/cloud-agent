@@ -4,6 +4,7 @@ import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountIdentity, AuthOptions, SignInProvider } from '@/lib/api/accounts';
 import type { OwnerProof } from '@/lib/api/accountSelf';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { StatusLine } from '@/components/ui/ErrorText';
 import { SettingsRow } from '@/components/features/settings/layout';
@@ -112,7 +113,7 @@ export function AccountRow({
           ref={button}
           type="button"
           aria-label={actionName}
-          className={`ui-button min-h-8 shrink-0 ${danger ? 'ui-button-danger' : 'ui-button-secondary'}`}
+          className={`ui-button shrink-0 ${danger ? 'ui-button-danger' : 'ui-button-secondary'}`}
           onClick={() => {
             setNotice(null);
             setOpen(true);
@@ -307,7 +308,7 @@ export function OwnerForm({
         else void run(() => send(proof));
       }}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || busy) return;
+        if (event.key !== 'Escape' || busy || isComposingText(event.nativeEvent)) return;
         event.stopPropagation();
         onCancel();
       }}

@@ -17,7 +17,6 @@ import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { WarningIcon } from '@/components/ui/icons';
 import type { AccountEntry, AccountTeam } from '@/lib/api/accounts';
-import { useOpenedAfterMount } from '@/lib/useOpenedAfterMount';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { Fact, Facts } from '@/components/ui/Facts';
@@ -31,6 +30,7 @@ import {
   PINNED_GROUND,
 } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { TableDetailRow } from '@/components/ui/TableDetailRow';
 import { EMPTY_VALUE, FINE_PRINT, HEAD_STATE, HEAD_STATES } from '../console';
 import { dateTime, Time } from '../shared';
 import type { Density } from './density';
@@ -38,6 +38,7 @@ import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
 import { AccountName, ListedAccountName } from '../accountNames';
 import { TableOutline } from '../outlines';
+import { IconButton } from '@/components/ui/IconButton';
 
 /**
  * The columns after the user's. One whose value needs explaining says what it
@@ -218,17 +219,16 @@ function Identity({
   const unnamed = t('adminAccounts.unnamed');
   const labelClass = `truncate ${label === account.id ? 'font-mono' : ''}`;
   return (
-    <div className="flex min-w-0 max-w-[10.5rem] items-center gap-1.5 sm:max-w-[16rem] lg:max-w-[22rem]">
-      <button
-        type="button"
+    <div className="-ml-1 flex min-w-0 max-w-[10.75rem] items-center gap-1.5 sm:max-w-[16.25rem] lg:max-w-[22.25rem]">
+      <IconButton
         aria-expanded={open}
         aria-controls={open ? controls : undefined}
-        aria-label={t('adminAccounts.detailsOf', { label: accountLabel(account, t) })}
+        label={t('adminAccounts.detailsOf', { label: accountLabel(account, t) })}
         onClick={onToggle}
-        className="ui-focus-ring -my-0.5 -ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:bg-surface-hover hover:text-foreground"
+        size="row"
       >
         <DisclosureChevron open={open} className={open ? 'text-foreground' : ''} />
-      </button>
+      </IconButton>
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">
           {/* The name opens the account's own page; the rest of the row opens it
@@ -583,8 +583,6 @@ export function UserTable({
   detail: (account: AccountEntry) => ReactNode;
 }) {
   const t = useT();
-  // False for the row a link opened with the page, which is simply there.
-  const opened = useOpenedAfterMount(openId);
   return (
     // `container` lets an open row's detail size itself to the visible
     // width (100cqw) rather than the scrolled table's, so on a phone it can be
@@ -625,23 +623,16 @@ export function UserTable({
                   from={from}
                   onToggle={() => onToggle(account)}
                 />
-                {open && (
-                  <tr id={controls} className="[&:last-child>*]:border-b-0">
-                    <td
-                      colSpan={COLUMNS.length + 1}
-                      className="border-b border-border/60 bg-surface-muted p-0"
-                    >
-                      {/* An account the reader opens fades in. Opacity only:
-                          the detail is pinned to the scrolling table's left
-                          edge, and holds menus placed on the viewport. */}
-                      <div
-                        className={`sticky left-0 w-[100cqw] p-3 sm:p-4 ${opened ? 'ui-enter' : ''}`}
-                      >
-                        {detail(account)}
-                      </div>
-                    </td>
-                  </tr>
-                )}
+                <TableDetailRow
+                  open={open}
+                  id={controls}
+                  columns={COLUMNS.length + 1}
+                  className="border-b border-border/60 bg-surface-muted p-0"
+                >
+                  {() => (
+                    <div className="sticky left-0 w-[100cqw] p-3 sm:p-4">{detail(account)}</div>
+                  )}
+                </TableDetailRow>
               </Fragment>
             );
           })}

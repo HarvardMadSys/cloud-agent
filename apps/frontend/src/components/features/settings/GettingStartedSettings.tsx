@@ -32,8 +32,7 @@ const GITHUB_ABOUT = {
   repository: 'gettingStarted.repositoryAbout',
 } as const;
 
-const ACTION =
-  'ui-button min-h-8 shrink-0 aria-disabled:cursor-wait aria-disabled:opacity-70 [@media(pointer:coarse)]:min-h-11';
+const ACTION = 'ui-button shrink-0 aria-disabled:cursor-wait aria-disabled:opacity-70';
 
 /** The steps; until `/config` is read for them, as the app's last read of it has them. */
 function useSteps() {
@@ -212,7 +211,7 @@ export function GettingStartedSettings() {
             firstRun.show();
             setShown(true);
           }}
-          className="ui-button ui-button-secondary min-h-8 shrink-0 [@media(pointer:coarse)]:min-h-11"
+          className="ui-button ui-button-secondary shrink-0"
         >
           {t('settings.gettingStarted.show')}
         </button>

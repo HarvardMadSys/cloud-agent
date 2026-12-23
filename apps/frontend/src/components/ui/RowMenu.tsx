@@ -11,10 +11,14 @@ import {
 } from './menuStyles';
 import { usePopupMenu } from './usePopupMenu';
 import { MoreIcon, MoreVerticalIcon } from '@/components/ui/icons';
+import { IconButton } from './IconButton';
 
 export interface RowMenuItem {
   label: string;
-  onSelect: () => void;
+  /** Its accessible name, where the label alone does not say what it acts on. */
+  name?: string;
+  /** Told the menu's button, which has the focus again. */
+  onSelect: (trigger: HTMLButtonElement) => void;
   title?: string;
   icon?: ReactNode;
   destructive?: boolean;
@@ -61,11 +65,10 @@ export function RowMenu({
   if (items.length === 0) return null;
   return (
     <>
-      <button
+      <IconButton
         ref={trigger}
-        type="button"
         data-focus={focusName}
-        aria-label={label}
+        label={label}
         title={label}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -78,10 +81,10 @@ export function RowMenu({
         onKeyDown={(event) => {
           if (!busy) popup.triggerKeyDown(event);
         }}
-        className={`ui-icon-button ui-button-ghost ${endsRow ? 'ui-ghost-end' : ''} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11`}
+        className={endsRow ? 'ui-ghost-end' : ''}
       >
         {vertical ? <MoreVerticalIcon /> : <MoreIcon />}
-      </button>
+      </IconButton>
       {open ? (
         <div
           ref={menu}
@@ -99,6 +102,7 @@ export function RowMenu({
                 type="button"
                 role="menuitem"
                 tabIndex={-1}
+                aria-label={item.name}
                 title={item.title}
                 disabled={item.disabled}
                 className={
@@ -109,9 +113,10 @@ export function RowMenu({
                       : MENU_ROW
                 }
                 onClick={() => {
+                  if (!trigger.current) return;
                   setOpen(false);
-                  trigger.current?.focus();
-                  item.onSelect();
+                  trigger.current.focus();
+                  item.onSelect(trigger.current);
                 }}
               >
                 {item.icon}

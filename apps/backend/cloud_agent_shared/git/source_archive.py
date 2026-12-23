@@ -17,7 +17,7 @@ import tarfile
 import tempfile
 from typing import TYPE_CHECKING, Final
 
-from cloud_agent_shared.errors import SandboxError
+from cloud_agent_shared.errors import SandboxError, SourceRefused
 from cloud_agent_shared.git.source_cancellation import (
     CancellableArchiveWriter,
     check_source_stop,
@@ -107,7 +107,7 @@ def _write_source_manifest(
     entry_paths = _entries(root) if stop is None else _entries(root, stop=stop)
     for entries, path in enumerate(checked_entries(entry_paths, stop), start=1):
         if entries > max_entries:
-            raise SandboxError(
+            raise SourceRefused(
                 f"source checkout has more than {max_entries:,} entries, which exceeds "
                 "this host's retained import metadata limit"
             )
@@ -121,13 +121,13 @@ def _write_source_manifest(
         if stat.S_ISREG(mode):
             estimated += info.st_size
         elif not (stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
-            raise SandboxError(
+            raise SourceRefused(
                 f"source checkout contains refused file type at {os.path.basename(path)!r}"
             )
         relative = os.fsencode(path.removeprefix(prefix))
         manifest_bytes += _MANIFEST_LENGTH.size + len(relative)
         if manifest_bytes > max_manifest_bytes:
-            raise SandboxError(
+            raise SourceRefused(
                 f"source checkout manifest exceeds this host's "
                 f"{_human_size(max_manifest_bytes)} retained import metadata limit"
             )
@@ -136,7 +136,7 @@ def _write_source_manifest(
         manifest.write(relative)
     # Measured to the end, so the error says how large the repository is.
     if estimated > max_bytes:
-        raise SandboxError(
+        raise SourceRefused(
             f"source checkout ({_human_size(estimated)} including its Git objects) exceeds "
             f"this host's {_human_size(max_bytes)} retained import size limit"
         )
@@ -147,9 +147,9 @@ def _write_source_manifest(
 def _normalize_source_member(member: tarfile.TarInfo, *, uid: int, gid: int) -> tarfile.TarInfo:
     # What PurePosixPath would find, without parsing a path per member.
     if member.name.startswith("/") or ".." in member.name.split("/"):
-        raise SandboxError(f"source archive path escapes workspace: {member.name!r}")
+        raise SourceRefused(f"source archive path escapes workspace: {member.name!r}")
     if not (member.isfile() or member.isdir() or member.issym()):
-        raise SandboxError(f"source archive has refused member type: {member.name!r}")
+        raise SourceRefused(f"source archive has refused member type: {member.name!r}")
     member.uid = uid
     member.gid = gid
     member.uname = ""
@@ -173,7 +173,7 @@ def _write_source_tar(
     stop: StopSignal | None = None,
 ) -> int:
     """Replay the bounded manifest without retaining tar's write-only member index."""
-    over_limit = SandboxError(
+    over_limit = SourceRefused(
         f"source archive exceeds this host's {_human_size(max_bytes)} retained import size limit"
     )
     start = out.tell()
@@ -305,7 +305,7 @@ def build_base_bundle(
             raise SandboxError(f"could not build retained base bundle: {detail[-300:]}")
         size = bundle_path.stat().st_size
         if size > max_bytes:
-            raise SandboxError(
+            raise SourceRefused(
                 f"retained base bundle ({_human_size(size)}) exceeds the "
                 f"{_human_size(max_bytes)} import size limit"
             )
@@ -348,7 +348,7 @@ def write_upload_archive(
                 seen.add(path)
                 total += len(content)
                 if total > max_bytes:
-                    raise SandboxError("attached files exceed the upload import size limit")
+                    raise SourceRefused("attached files exceed the upload import size limit")
                 for depth in range(1, len(name.parts)):
                     parent = "/".join(name.parts[:depth])
                     if parent in directories:
@@ -357,11 +357,11 @@ def write_upload_archive(
                     archive.addfile(_upload_member(parent))
                 archive.addfile(_upload_member(str(name), size=len(content)), io.BytesIO(content))
                 if destination.tell() - start > max_bytes:
-                    raise SandboxError("attached files exceed the upload import size limit")
+                    raise SourceRefused("attached files exceed the upload import size limit")
     except tarfile.TarError as exc:
         raise SandboxError(f"attached files could not be archived: {exc}") from exc
     if destination.tell() - start > max_bytes:
-        raise SandboxError("attached files exceed the upload import size limit")
+        raise SourceRefused("attached files exceed the upload import size limit")
 
 
 def upload_name_too_long(path: str) -> bool:

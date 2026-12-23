@@ -17,10 +17,11 @@ import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui
 import { DownloadIcon } from '@/components/ui/icons';
 
 import type { StatusTone } from '@/components/ui/StatusText';
+import { compactCount } from '@/lib/metricFormat';
 import { AccountName, useAccountNames } from '../accountNames';
 import { Meter } from '../console';
 import { number } from '../shared';
-import { compactCount, reportedTokens, share } from './dashboard';
+import { reportedTokens, share } from './dashboard';
 import { MAX_FILTER_LENGTH, runsHref } from './present';
 import {
   accountStatus,

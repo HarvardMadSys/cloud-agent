@@ -20,8 +20,9 @@ import {
   type RefObject,
 } from 'react';
 
+import { playFadeIn } from '@/lib/fade';
 import { arriveInOrder } from '@/lib/glide';
-import { motionAllowed, UI_DURATION_ENTER_MS, UI_EASE } from '@/lib/motion';
+import { motionAllowed } from '@/lib/motion';
 
 /**
  * Whether the conversation's events have been read. Until they have, the rows
@@ -43,10 +44,7 @@ export function fadeIn(rows: readonly HTMLElement[]) {
     // With reduced motion, content is there at once, as `ui-enter` is.
     if (!motionAllowed(row)) continue;
     try {
-      row.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: UI_DURATION_ENTER_MS,
-        easing: UI_EASE,
-      });
+      playFadeIn(row);
     } catch {
       // No entrance is better than a broken row.
     }

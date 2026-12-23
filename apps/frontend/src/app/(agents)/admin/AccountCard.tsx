@@ -1,8 +1,7 @@
 'use client';
 import Link from 'next/link';
-import type { CSSProperties, Ref } from 'react';
-import { useCopy } from '@/components/ui/CopyFeedback';
-import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
+import { useState, type CSSProperties, type Ref } from 'react';
+import { CopyButton } from '@/components/ui/CopyButton';
 import { WarningIcon } from '@/components/ui/icons';
 import type { Translator } from '@/lib/i18n/translate';
 import { shortId } from '@/lib/shortId';
@@ -48,28 +47,22 @@ export function Initial({ text }: { text: string | null }) {
 }
 
 function CopyId({ id, t }: { id: string; t: Translator }) {
-  const { state, copy } = useCopy();
+  const [failed, setFailed] = useState(false);
   return (
     <>
       <span className="mt-0.5 flex items-start gap-2">
         <span className="min-w-0 flex-1 select-all break-all font-mono text-foreground">{id}</span>
-        <button
-          type="button"
+        <CopyButton
+          text={id}
+          label={t('adminAccounts.identity.copy')}
+          copiedLabel={t('adminAccounts.identity.copied')}
+          said={t('adminAccounts.identity.copiedId')}
+          onCopy={(copied) => setFailed(!copied)}
           aria-label={t('adminAccounts.identity.copyId')}
-          onClick={() => void copy(id)}
           className="ui-focus-ring -my-0.5 inline-flex min-h-6 shrink-0 items-center rounded px-1 font-medium text-accent hover:underline [@media(pointer:coarse)]:min-h-11"
-        >
-          <CrossfadeLabel id={state === 'copied' ? 'copied' : 'copy'}>
-            {t(
-              state === 'copied' ? 'adminAccounts.identity.copied' : 'adminAccounts.identity.copy',
-            )}
-          </CrossfadeLabel>
-        </button>
+        />
       </span>
-      <span role="status" className="sr-only">
-        {state === 'copied' ? t('adminAccounts.identity.copiedId') : ''}
-      </span>
-      {state === 'failed' && (
+      {failed && (
         <ErrorText as="span" role="alert" className="mt-1 block">
           {t('adminAccounts.identity.copyFailed')}
         </ErrorText>

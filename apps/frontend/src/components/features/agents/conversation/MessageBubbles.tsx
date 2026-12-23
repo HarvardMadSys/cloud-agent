@@ -15,6 +15,7 @@ import { ReplyActions } from './replyActions';
 import { SentAttachments } from './SentAttachments';
 import { TURN_ACTION } from './TurnActionRow';
 import { useTextReveal } from './useTextReveal';
+import { IconButton } from '@/components/ui/IconButton';
 
 /**
  * Copies a message. The icon pressed says it worked, and so does the page's
@@ -59,15 +60,15 @@ function MessageContent({ text }: { text: string }) {
       <div className="min-w-0 flex-1">
         <Markdown text={text} />
       </div>
-      <button
-        type="button"
-        aria-label={t('transcript.copyMessage')}
-        title={t('transcript.copyMessage')}
+      <IconButton
+        label={t('transcript.copyMessage')}
         onClick={() => void press()}
-        className="ui-focus-ring ui-press inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-gray-500 hover:bg-gray-100 hover:text-gray-700 md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 dark:text-gray-400 dark:hover:bg-white/10 dark:hover:text-gray-200 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+        tip={t('transcript.copyMessage')}
+        size="row"
+        className="md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:!opacity-100 [@media(pointer:coarse)]:!opacity-100"
       >
         <CopyMark copied={copied} />
-      </button>
+      </IconButton>
     </div>
   );
 }
@@ -79,6 +80,7 @@ function ReplyText({ text, streaming }: { text: string; streaming: boolean }) {
 
 export function AssistantMessage({
   text,
+  report,
   streaming = false,
   extraActions,
   footer,
@@ -86,6 +88,8 @@ export function AssistantMessage({
   blockKey,
 }: {
   text: string;
+  /** What the agent said about the goal at the end (`GoalReportNote`); the text leaves it out. */
+  report?: ReactNode;
   /** The text is still being written, and what it has so far is a preview. */
   streaming?: boolean;
   extraActions?: ReactNode;
@@ -130,6 +134,7 @@ export function AssistantMessage({
       }`}
     >
       <ReplyText text={text} streaming={streaming} />
+      {report}
       {footer ? <div className="mt-2">{footer}</div> : null}
       {actions}
     </div>

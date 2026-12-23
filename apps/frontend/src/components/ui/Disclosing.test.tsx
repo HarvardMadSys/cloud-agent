@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { glideAround } from '@/lib/glide';
-import { Disclosing, DisclosingSlot } from './Disclosing';
+import { glideAround, GlideOnChange } from '@/lib/glide';
+import { DisclosedChange, Disclosing, DisclosingSlot } from './Disclosing';
 
 vi.mock('@/lib/glide', async (original) => ({
   ...(await original<typeof import('@/lib/glide')>()),
   glideAround: vi.fn(),
   arriveInOrder: vi.fn(),
+  GlideOnChange: vi.fn(() => null),
 }));
 
 const glide = vi.mocked(glideAround);
@@ -83,6 +84,24 @@ describe('Disclosing', () => {
     view.container.querySelector('li')!.append(ghost);
     view.rerender(<Row open />);
     expect(glide).toHaveBeenLastCalledWith(expect.anything(), { closing: [] });
+  });
+
+  it('moves what is under the row, not only what is in it, as its content comes', () => {
+    const view = render(
+      <ul>
+        <Disclosing as="li" open>
+          <div data-disclosure-body="">
+            <DisclosedChange on={0} />
+          </div>
+        </Disclosing>
+        <li />
+      </ul>,
+    );
+    const [{ on, target, within }] = vi.mocked(GlideOnChange).mock.lastCall!;
+    expect(on).toBe(0);
+    expect(target.current).toBe(view.container.querySelector('li'));
+    // As far as the page goes: a list inside another would hold still what is under the outer one.
+    expect(within).toBeUndefined();
   });
 
   it('keeps a slot’s place while it is empty', () => {

@@ -15,6 +15,7 @@ import pytest
 from tests.unit.test_compute_reconcile import NOW, REF, harness, observed
 
 from cloud_agent.domain.compute import autoscaling_acquire_can_cancel
+from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import (
     AcquisitionResolution,
     ProviderCapabilities,
@@ -173,8 +174,8 @@ async def test_a_resend_blocked_before_submission_keeps_the_earlier_creates_hold
     h.allocation.update(autoscaling_owned=True, nodes=[], hosts=[], scope_complete=False)
     await h.reconciler.execute(h.operation)
     h.provider.recover_acquire.return_value = AcquisitionResolution(outcome="not_created")
-    h.repository.assert_autoscale_acquire_connections_verified.side_effect = ValueError(
-        "autoscaling_connection_unverified"
+    h.repository.assert_autoscale_acquire_connections_verified.side_effect = StorageConflict(
+        ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED
     )
 
     await h.reconciler.execute(h.operation)

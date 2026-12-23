@@ -1,11 +1,14 @@
 'use client';
 
+import { useState } from 'react';
+import toast from 'react-hot-toast';
+
 import { useT } from '@/components/providers';
-import { Tooltip } from '@/components/ui/Tooltip';
-import { CopyMark } from '@/components/ui/CopyFeedback';
-import { useStepCopy } from './StepDetailParts';
+import { CopyMark, useCopy } from '@/components/ui/CopyFeedback';
+import { announce } from '@/lib/announce';
 import { stepLink } from './trajectoryNavigation';
 import type { TrajectoryStep } from './trajectorySteps';
+import { IconButton } from '@/components/ui/IconButton';
 
 const LINK_ICON = (
   <path
@@ -18,18 +21,19 @@ const LINK_ICON = (
 /** Copies this page's address with the step's fragment. */
 export function StepLinkButton({ step }: { step: TrajectoryStep }) {
   const t = useT();
-  const { copied, press } = useStepCopy(() => stepLink(step), t('stepDetails.stepLink'));
+  const { state, copy } = useCopy();
+  // The check is for the step copied, not for the next one shown in its place.
+  const [taken, setTaken] = useState<string>();
+  const press = async () => {
+    setTaken(step.key);
+    const what = t('stepDetails.stepLink');
+    if (await copy(stepLink(step))) announce(t('stepDetails.copied', { what }));
+    else toast.error(t('stepDetails.copyFailed', { what: what.toLowerCase() }));
+  };
   const label = t('stepDetails.copyLink');
   return (
-    <Tooltip content={label}>
-      <button
-        type="button"
-        onClick={() => void press()}
-        aria-label={label}
-        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted ui-press hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100"
-      >
-        <CopyMark copied={copied} icon={LINK_ICON} size="h-4 w-4" />
-      </button>
-    </Tooltip>
+    <IconButton onClick={() => void press()} label={label} tip={label} size="sm">
+      <CopyMark copied={state === 'copied' && taken === step.key} icon={LINK_ICON} size="h-4 w-4" />
+    </IconButton>
   );
 }

@@ -8,6 +8,7 @@ test, which steps each revision down to its parent and up again.
 
 from __future__ import annotations
 
+import functools
 from pathlib import Path
 from typing import Any
 
@@ -22,12 +23,21 @@ def dsn_from(db_config: dict[str, Any]) -> str:
     )
 
 
-def _alembic_config(db_config: dict[str, Any]):
+def _alembic_config(db_config: dict[str, Any] | None = None):
     from alembic.config import Config
 
     config = Config(toml_file=str(REPO / "pyproject.toml"))
-    config.set_main_option("sqlalchemy.url", dsn_from(db_config))
+    if db_config is not None:
+        config.set_main_option("sqlalchemy.url", dsn_from(db_config))
     return config
+
+
+@functools.cache
+def head_revisions() -> frozenset[str]:
+    """The revisions ``upgrade head`` ends at, read from the scripts once a process."""
+    from alembic.script import ScriptDirectory
+
+    return frozenset(ScriptDirectory.from_config(_alembic_config()).get_heads())
 
 
 def apply_migrations(db_config: dict[str, Any], revision: str = "head") -> None:

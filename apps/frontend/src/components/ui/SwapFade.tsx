@@ -1,15 +1,10 @@
 'use client';
 
-import { Component, type RefObject } from 'react';
-import { inertCopy, MAX_COPY_NODES } from '@/lib/exitGhost';
-import {
-  fadeAllowed,
-  motionAllowed,
-  UI_DURATION_ENTER_MS,
-  UI_DURATION_EXIT_MS,
-  UI_DURATION_FAST_MS,
-  UI_EASE,
-} from '@/lib/motion';
+import type { RefObject } from 'react';
+import { AroundChange } from '@/lib/aroundChange';
+import { exitCopy, inertCopy, MAX_COPY_NODES, placeCopy } from '@/lib/exitGhost';
+import { playFadeIn } from '@/lib/fade';
+import { fadeAllowed } from '@/lib/motion';
 
 /** What an element showed just before its content changed. */
 interface Drawn {
@@ -36,39 +31,20 @@ function draw(element: HTMLElement | null): Drawn | null {
 }
 
 /** Fades `drawn` out over `element`, which fades in with its new content. */
-function crossfade(element: HTMLElement, drawn: Drawn, { fast, align }: SwapFadeProps) {
-  const quick = fast || !motionAllowed(element);
-  const { copy } = drawn;
+function crossfade(
+  element: HTMLElement,
+  { copy, opacity, width, height, scrollTop }: Drawn,
+  { fast, align }: SwapFadeProps,
+) {
   // Held by the edge it shares, which stays right if the element changes width during the fade.
   const room = (element.offsetParent?.clientWidth ?? 0) - element.offsetLeft - element.offsetWidth;
-  const edge = align === 'end' ? { right: `${room}px` } : { left: `${element.offsetLeft}px` };
-  Object.assign(copy.style, {
-    position: 'absolute',
-    top: `${element.offsetTop}px`,
-    ...edge,
-    width: `${drawn.width}px`,
-    height: `${drawn.height}px`,
-    maxWidth: 'none',
-    margin: '0',
-  });
+  const edge = align === 'end' ? { right: room } : { left: element.offsetLeft };
+  placeCopy(copy, 'absolute', { top: element.offsetTop, ...edge, width, height });
   element.after(copy);
-  copy.scrollTop = drawn.scrollTop;
-  const remove = () => copy.remove();
-  copy
-    .animate([{ opacity: drawn.opacity }, { opacity: 0 }], {
-      duration: quick ? UI_DURATION_FAST_MS : UI_DURATION_EXIT_MS,
-      easing: UI_EASE,
-      fill: 'forwards',
-    })
-    .finished.then(remove, remove);
+  copy.scrollTop = scrollTop;
+  exitCopy(copy, { opacity }, { opacity: 0 }, fast);
   arriving.get(element)?.cancel();
-  arriving.set(
-    element,
-    element.animate([{ opacity: 0 }, { opacity: 1 }], {
-      duration: quick ? UI_DURATION_FAST_MS : UI_DURATION_ENTER_MS,
-      easing: UI_EASE,
-    }),
-  );
+  arriving.set(element, playFadeIn(element, { quick: fast }));
 }
 
 interface SwapFadeProps {
@@ -91,21 +67,11 @@ interface SwapFadeProps {
  * (`lib/exitGhost.tsx`) that fades out over it and takes no room. A change
  * during the fade starts from what is drawn then. Nothing moves, so with
  * reduced motion it only gets shorter.
- *
- * React gives a class, and only a class, a look at the page before a commit
- * changes it (`getSnapshotBeforeUpdate`), which is where the copy is made.
  */
-export class SwapFade extends Component<SwapFadeProps> {
-  getSnapshotBeforeUpdate(previous: SwapFadeProps): Drawn | null {
-    return previous.on === this.props.on ? null : draw(this.props.target.current);
-  }
-
-  componentDidUpdate(_props: SwapFadeProps, _state: unknown, drawn: Drawn | null): void {
-    const element = this.props.target.current;
-    if (drawn && element) crossfade(element, drawn, this.props);
-  }
-
-  render() {
-    return null;
-  }
+export function SwapFade(props: SwapFadeProps) {
+  const { on, target } = props;
+  const swap = (drawn: Drawn) => {
+    if (target.current) crossfade(target.current, drawn, props);
+  };
+  return <AroundChange on={on} before={() => draw(target.current)} after={swap} />;
 }

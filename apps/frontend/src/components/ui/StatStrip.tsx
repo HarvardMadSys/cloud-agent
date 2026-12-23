@@ -1,7 +1,5 @@
 import { Children, type ReactNode } from 'react';
 
-import styles from './StatStrip.module.css';
-
 /**
  * A strip of headline figures (`Stat`), divided by hairlines. On a page it has no frame and starts
  * in line with the text; `framed` fills a settings card, cell by cell. `busy` dims figures that
@@ -23,12 +21,12 @@ export function StatStrip({
       aria-label={label}
       aria-busy={busy}
       data-count={Children.toArray(children).length}
-      className={`${framed ? styles.framed : styles.figures} transition-opacity motion-reduce:transition-none ${busy ? 'opacity-60' : ''}`}
+      className={`${framed ? 'ui-stat-cells' : 'ui-stat-figures'} transition-opacity motion-reduce:transition-none ${busy ? 'opacity-60' : ''}`}
     >
       {children}
     </dl>
   );
-  return framed ? figures : <div className={styles.strip}>{figures}</div>;
+  return framed ? figures : <div className="ui-stat-strip">{figures}</div>;
 }
 
 /**

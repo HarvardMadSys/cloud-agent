@@ -1,16 +1,24 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 
+import { ReadNotice } from '../ReadNotice';
 import { sandboxInventory } from '../reads/sandboxes';
-import { countOf } from '../hosts/format';
-import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
+import { FINE_PRINT, PAGE_STACK } from '../console';
 import { Outlined } from '../outlines';
-import { BUTTON, Time, TOOLBAR_SELECT } from '../shared';
-import type { FilterChange } from '../users/filters';
+import { Time, TOOLBAR_SELECT, countOf } from '../shared';
 import { DEFAULT_SANDBOX_FILTERS, STATE_OPTIONS, type SandboxFilters } from './filters';
 import type { SandboxInventorySnapshot } from './inventorySync';
 import type { SandboxObservation } from './present';
@@ -22,9 +30,10 @@ import { defaultSortDirection, selectSandboxes, type SandboxSortKey } from './in
 import { useShownNames } from '../accountNames';
 import type { ServerName } from '@/lib/api/serverNames';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { useServerNames } from '../serverNames';
 
-type FilterSetter = (change: FilterChange<SandboxFilters>) => void;
+type FilterSetter = Dispatch<SetStateAction<SandboxFilters>>;
 
 /** The filters the page keeps, or the list's own where the page keeps none. */
 function useFilters(
@@ -40,13 +49,10 @@ export function SandboxResults({
   filters: keptFilters,
   onFiltersChange,
   head,
-  notices,
 }: {
   onDenied: () => void;
   /** The page's heading, with the list's actions. */
   head?: (actions: ReactNode) => ReactNode;
-  /** What the page shows under its heading, before the list. */
-  notices?: ReactNode;
   /**
    * The filters, where the page keeps them (the Sandboxes page, in its address
    * bar). Without them the list keeps its own, as on Activity, whose address
@@ -199,9 +205,7 @@ export function SandboxResults({
         }}
         options={STATE_OPTIONS}
       />
-      <button type="button" className={BUTTON} disabled={loading || batchBusy} onClick={refresh}>
-        Refresh
-      </button>
+      <RefreshButton busy={loading || batchBusy} onClick={refresh} />
     </>
   );
   const reading = stateFilter === 'running' ? 'running sandboxes…' : 'sandboxes…';
@@ -214,7 +218,6 @@ export function SandboxResults({
       ) : (
         <div className="flex flex-wrap items-center justify-end gap-2">{actions}</div>
       )}
-      {notices}
       <h2 className="sr-only">
         {stateFilter === 'all' ? 'All sandboxes' : `${stateLabel} sandboxes`}{' '}
         {snapshot && <span>({snapshot.sandboxes.length})</span>}
@@ -244,12 +247,7 @@ export function SandboxResults({
         onCompleted={completedBatch}
         onBusyChange={setBatchRunning}
       />
-      {error && (
-        <Notice error>
-          {snapshot && 'Refresh failed. '}
-          {error}
-        </Notice>
-      )}
+      <ReadNotice error={error} stale={snapshot !== null} what="sandboxes" onRetry={refresh} />
       <Outlined
         name="admin:sandboxes"
         loading={loading && !snapshot}

@@ -5,6 +5,7 @@
 import { useState, type FormEvent, type RefObject } from 'react';
 
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { CopyButton } from '@/components/ui/CopyButton';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
@@ -197,16 +198,7 @@ export function AdminTokenSecretDialog({
   created: CreatedAdminToken;
   onClose: () => void;
 }) {
-  const [copied, setCopied] = useState<boolean | 'failed'>(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(created.secret);
-      setCopied(true);
-    } catch {
-      // No clipboard on a page served over plain HTTP, or the browser refused.
-      setCopied('failed');
-    }
-  };
+  const [failed, setFailed] = useState(false);
   return (
     <DialogFrame
       size="lg"
@@ -241,11 +233,15 @@ export function AdminTokenSecretDialog({
         >
           {created.secret}
         </code>
-        <button type="button" data-copy className={SECONDARY} onClick={() => void copy()}>
-          {copied === true ? 'Copied' : 'Copy'}
-        </button>
+        <CopyButton
+          text={created.secret}
+          label="Copy"
+          copiedLabel="Copied"
+          onCopy={(copied) => setFailed(!copied)}
+          data-copy=""
+        />
       </div>
-      {copied === 'failed' && (
+      {failed && (
         <ErrorText role="alert" className="mt-2 text-xs">
           Could not copy. Select the token and copy it.
         </ErrorText>

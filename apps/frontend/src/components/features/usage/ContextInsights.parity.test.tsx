@@ -11,7 +11,7 @@ import {
 } from '@/lib/api/ownerUsage';
 
 import { ContextInsights } from './ContextInsights';
-import { SEARCH_DEBOUNCE_MS } from './ContextInsightsFilters';
+import { SEARCH_SETTLE_MS } from '@/lib/useSearchText';
 
 vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/ownerUsage')>()),
@@ -156,7 +156,7 @@ it('searches the whole range on the server, and later pages keep the search', as
   fireEvent.change(box, { target: { value: 'log' } });
   fireEvent.change(box, { target: { value: 'login' } });
   await act(async () => {
-    vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+    vi.advanceTimersByTime(SEARCH_SETTLE_MS);
   });
   await waitFor(() => expect(lastFilters()).toEqual(expect.objectContaining({ q: 'login' })));
   expect(
@@ -173,6 +173,59 @@ it('searches the whole range on the server, and later pages keep the search', as
       }),
     ),
   );
+});
+
+it('keeps the rows of Show more when what was typed is taken back, or is a space', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  vi.mocked(getContextInsights).mockImplementation(async ({ cursor }) =>
+    cursor ? page({ conversations: [row('c', null)], next_cursor: null }) : page(),
+  );
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+  await screen.findByRole('link', { name: 'Conversation c' });
+  const reads = vi.mocked(getContextInsights).mock.calls.length;
+  const box = screen.getByRole('searchbox', { name: 'Search tasks' });
+  for (const value of ['a', '', ' ']) {
+    fireEvent.change(box, { target: { value } });
+  }
+  await act(async () => {
+    vi.advanceTimersByTime(SEARCH_SETTLE_MS);
+  });
+  expect(getContextInsights).toHaveBeenCalledTimes(reads);
+  expect(screen.getByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
+});
+
+it('searches at Enter, once, and keeps a space typed after the words', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  show();
+  const box = await screen.findByRole('searchbox', { name: 'Search tasks' });
+  const reads = vi.mocked(getContextInsights).mock.calls.length;
+  fireEvent.change(box, { target: { value: 'login ' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await act(async () => {
+    vi.advanceTimersByTime(SEARCH_SETTLE_MS);
+  });
+  expect(lastFilters()).toEqual(expect.objectContaining({ q: 'login' }));
+  expect(getContextInsights).toHaveBeenCalledTimes(reads + 1);
+  expect(box).toHaveValue('login ');
+});
+
+it('clears a search still waiting to be sent with the other filters', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  show();
+  fireEvent.click(await screen.findByRole('combobox', { name: 'Project' }));
+  fireEvent.click(
+    within(screen.getByRole('listbox')).getByRole('option', { name: 'acme/web (1)' }),
+  );
+  const clear = await screen.findByRole('button', { name: 'Clear filters' });
+  const box = screen.getByRole('searchbox', { name: 'Search tasks' });
+  fireEvent.change(box, { target: { value: 'login' } });
+  fireEvent.click(clear);
+  expect(box).toHaveValue('');
+  await act(async () => {
+    vi.advanceTimersByTime(SEARCH_SETTLE_MS);
+  });
+  expect(vi.mocked(getContextInsights).mock.calls.filter((call) => call[0].filters?.q)).toEqual([]);
 });
 
 it('filters to one project or to the conversations without a repository', async () => {

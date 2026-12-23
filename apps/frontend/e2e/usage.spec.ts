@@ -277,7 +277,7 @@ test.describe('the link to Context insights', () => {
       await page.route(`**/v1/agent/usage/${read}*`, (route) =>
         route.fulfill({ status: 400, json: { error: { code: 'refused', message: 'No.' } } }),
       );
-    await page.goto('/usage#settings-context-insights');
+    await page.goto('/usage#usage-context-insights');
     await expect(page.getByRole('main').getByRole('alert')).toHaveCount(3);
     await expect(insights(page)).toBeInViewport();
   });
@@ -367,6 +367,32 @@ test.describe('where the page is', () => {
     await expect(page).toHaveURL(/\/usage#settings-context-insights$/);
     await expect(insights(page)).toBeInViewport();
   });
+
+  for (const [section, id, formerId] of [
+    ['Containers', 'usage-containers', 'settings-usage-containers'],
+    ['History', 'usage-history', 'settings-usage-history'],
+    ['Context insights', 'usage-context-insights', 'settings-context-insights'],
+  ]) {
+    test(`a link saved under the former id of ${section} lands on it`, async ({ page }) => {
+      await page.setViewportSize({ width: 1084, height: 420 });
+      const heading = page.getByRole('heading', { level: 2, name: section, exact: true });
+      await page.goto('/usage');
+      await expect(heading).toHaveId(id);
+      await expect(row(page, 'task-c')).toBeAttached();
+
+      // On the page already.
+      for (const named of [id, formerId]) {
+        await page.locator('main').evaluate((main) => main.scrollTo(0, main.scrollHeight));
+        await page.evaluate((fragment) => window.location.replace(`#${fragment}`), named);
+        await expect(heading).toBeInViewport({ ratio: 1 });
+      }
+      // From elsewhere.
+      await page.goto('about:blank');
+      await page.goto(`/usage#${formerId}`);
+      await expect(row(page, 'task-c')).toBeAttached();
+      await expect(heading).toBeInViewport({ ratio: 1 });
+    });
+  }
 
   test('it opens with its content: the first time what the menu read, then all it showed', async ({
     page,

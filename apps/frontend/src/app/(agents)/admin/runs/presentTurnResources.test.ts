@@ -8,6 +8,7 @@ import type {
   TurnResourceReasonCode,
   TurnResourceSummaryApi,
 } from '@/lib/api/adminRuns';
+import { formatBinaryBytes } from '@/lib/metricFormat';
 
 import {
   averageCpuUsage,
@@ -15,7 +16,6 @@ import {
   collectingSentence,
   cpuCell,
   formatCpuSeconds,
-  formatMemoryBytes,
   interruptedSentence,
   memoryCell,
   memoryMethod,
@@ -113,16 +113,16 @@ describe('turn resource magnitudes', () => {
   });
 
   it('renders memory in binary units, at the documented sample', () => {
-    expect(formatMemoryBytes(1_288_490_189)).toBe('1.2 GiB');
-    expect(formatMemoryBytes(524_288)).toBe('512 KiB');
-    expect(formatMemoryBytes(0)).toBe('0 B');
-    expect(formatMemoryBytes(1_073_741_824)).toBe('1 GiB');
+    expect(formatBinaryBytes(1_288_490_189)).toBe('1.2 GiB');
+    expect(formatBinaryBytes(524_288)).toBe('512 KiB');
+    expect(formatBinaryBytes(0)).toBe('0 B');
+    expect(formatBinaryBytes(1_073_741_824)).toBe('1 GiB');
   });
 
   it('renders a missing magnitude as unavailable, never as a zero', () => {
     for (const missing of [null, undefined, Number.NaN, -1]) {
       expect(formatCpuSeconds(missing)).toBeNull();
-      expect(formatMemoryBytes(missing)).toBeNull();
+      expect(formatBinaryBytes(missing)).toBeNull();
     }
     // The two states are rendered by different words, and never by the same one.
     expect(cpuCell(null, AVAILABLE, 'final').text).not.toBe(cpuCell(0, AVAILABLE, 'final').text);

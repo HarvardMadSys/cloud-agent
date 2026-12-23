@@ -5,6 +5,7 @@ import { useId, type ReactNode } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { say, type TranslationKey } from '@/lib/i18n/translate';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 import { usePromptRewrite, type RewriteSource } from './usePromptRewrite';
 import { ErrorText } from '@/components/ui/ErrorText';
 
@@ -183,7 +184,7 @@ function RewriteQuestions({ rewrite, disabled }: { rewrite: Rewrite; disabled: b
         // The enclosing composer owns submit and stop shortcuts; these textareas never submit the
         // task.
         event.stopPropagation();
-        if (event.key === 'Escape') {
+        if (event.key === 'Escape' && !isComposingText(event.nativeEvent)) {
           event.preventDefault();
           rewrite.cancel();
         }

@@ -4,6 +4,7 @@ export const filesZhCN: Record<keyof typeof filesEn, string> = {
   'files.title': '文件活动',
   'files.filesCount': '{count} 个文件',
   'files.churnTip': '已记录的写入和补丁中的累计行数。',
+  'files.churnPartial': '部分行数未计入',
   'files.churnUnknownTip': '至少有一次写入或补丁的记录不足以计算行数；这些是未知，不是 0。',
   'files.unattributed': '{count} 个无路径',
   'files.unattributedTip': '记录中没有路径的操作：只计数，不命名。',

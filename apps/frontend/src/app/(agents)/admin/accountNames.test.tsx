@@ -231,7 +231,7 @@ describe('the identity element', () => {
     expect(card).toBeInTheDocument();
     fireEvent.click(copy);
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(ADA));
-    expect(within(card).getByRole('status')).toHaveTextContent('Account ID copied');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Account ID copied'));
 
     fireEvent.keyDown(copy, { key: 'Escape' });
 

@@ -8,13 +8,17 @@ decision's own branches.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
 from cloud_agent.domain.sandbox_deletion import (
     DELETION_RETRY_MAX_ATTEMPTS,
     DELETION_RETRY_MAX_SECONDS,
+    DELETION_RETRY_WINDOW_SECONDS,
     DeletionFailure,
     decide_deletion_failure,
+    is_last_deletion_attempt,
 )
 
 
@@ -75,3 +79,25 @@ def test_a_pending_request_not_kept_fails() -> None:
 def test_a_pending_request_kept_retries_like_an_archived_one() -> None:
     decision = decide_deletion_failure(_failure(deletion_state="pending", retain_pending=True))
     assert decision.retry_scheduled
+
+
+@pytest.mark.parametrize(
+    ("retry_count", "seconds_left", "last"),
+    [
+        (1, 61, False),
+        (1, 60, True),
+        (DELETION_RETRY_MAX_ATTEMPTS - 1, 3601, False),
+        (DELETION_RETRY_MAX_ATTEMPTS - 1, 3600, True),
+        (DELETION_RETRY_MAX_ATTEMPTS, DELETION_RETRY_WINDOW_SECONDS, True),
+    ],
+)
+def test_the_last_attempt_is_the_one_no_retry_can_follow(
+    retry_count: int, seconds_left: int, last: bool
+) -> None:
+    """A retry due after the window is never claimed."""
+    now = datetime.now(UTC)
+    started_at = now - timedelta(seconds=DELETION_RETRY_WINDOW_SECONDS - seconds_left)
+    assert (
+        is_last_deletion_attempt(retry_count=retry_count, retry_started_at=started_at, now=now)
+        is last
+    )

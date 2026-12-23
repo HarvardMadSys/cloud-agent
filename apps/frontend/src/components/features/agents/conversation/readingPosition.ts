@@ -1,6 +1,7 @@
 // Where a reader is and where a move lands: the pure arithmetic behind `useConversationScroll`, on
 // the boxes `transcriptGeometry` reads.
 
+import { clampScrollTop } from '@/lib/scroll';
 import type { BlockBox, TurnBox } from './transcriptGeometry';
 
 /** Distance between the turn's opening and the top of the reading area. */
@@ -53,15 +54,6 @@ export function shouldHoldReading(
   if (previous.attemptNo === next.attemptNo) return false;
   if (chosenAttemptNo !== next.attemptNo) return false;
   return next.attemptNo !== 0 && next.attemptNo !== liveAttemptNo;
-}
-
-export function clampScrollTop(top: number, maxScroll: number): number {
-  if (!Number.isFinite(top)) return 0;
-  return Math.min(Math.max(top, 0), Math.max(0, maxScroll));
-}
-
-export function maxScrollTop(scrollHeight: number, clientHeight: number): number {
-  return Math.max(0, scrollHeight - clientHeight);
 }
 
 export function turnScrollTop(anchorTop: number, maxScroll: number): number {

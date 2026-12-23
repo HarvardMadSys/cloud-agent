@@ -13,7 +13,12 @@ import {
   discardSummary,
   sandboxActionButton,
 } from './actionLabels';
-import { discardHint, type SandboxAction, type sandboxActionState } from './sandboxActions';
+import {
+  discardHint,
+  givesUpArchive,
+  type SandboxAction,
+  type sandboxActionState,
+} from './sandboxActions';
 import { deletedRemains } from './sandboxConfirmations';
 
 /** What each control reads: the reviewed sandbox, its rules, and the action in flight. */
@@ -175,7 +180,7 @@ function DiscardControl({
   const [typing, setTyping] = useState(false);
   const nameOf = useAccountNames([sandbox.user_id]);
   const discardText = discardHint(sandbox, deleteBlocked, discardBlocked);
-  const blocked = discardBlocked !== null || deletionRetryExhausted;
+  const blocked = discardBlocked !== null || (deletionRetryExhausted && !givesUpArchive(sandbox));
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">

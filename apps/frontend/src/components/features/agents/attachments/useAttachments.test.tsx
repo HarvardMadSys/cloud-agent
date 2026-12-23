@@ -263,6 +263,49 @@ describe('uploads a composer leaves behind', () => {
     ).toEqual([1, 2]);
   });
 
+  it.each(['read', 'refused'] as const)(
+    'uploads nothing, and says nothing, when a drop is %s after it has gone',
+    async (outcome) => {
+      const notify = vi.fn();
+      vi.mocked(uploadAttachment).mockResolvedValue(saved(1));
+      const bounds = { ...limits, max_files: 10 };
+      const { result, unmount } = renderHook(() => useAttachments(t, bounds), { wrapper });
+      const drop = () => {
+        let settle = () => {};
+        const entry = {
+          isFile: true,
+          isDirectory: false,
+          fullPath: '/notes.md',
+          file: (ok: (found: File) => void, fail: (cause: Error) => void) => {
+            settle = () => (outcome === 'read' ? ok(file('notes.md')) : fail(new Error('moved')));
+          },
+        };
+        const transfer = {
+          items: [{ kind: 'file', webkitGetAsEntry: () => entry }],
+          files: [],
+        } as unknown as DataTransfer;
+        const read = result.current.addDropped(transfer, notify);
+        return async () => {
+          settle();
+          await read;
+        };
+      };
+      // StrictMode has run the effects twice, and the composer is still here.
+      let finish!: () => Promise<void>;
+      act(() => (finish = drop()));
+      await act(async () => finish());
+      expect(uploadAttachment).toHaveBeenCalledTimes(outcome === 'read' ? 1 : 0);
+      expect(notify).toHaveBeenCalledTimes(outcome === 'read' ? 0 : 1);
+
+      act(() => result.current.reset());
+      act(() => (finish = drop()));
+      unmount();
+      await act(async () => finish());
+      expect(uploadAttachment).toHaveBeenCalledTimes(outcome === 'read' ? 1 : 0);
+      expect(notify).toHaveBeenCalledTimes(outcome === 'read' ? 0 : 1);
+    },
+  );
+
   it.each([true, false])(
     'waits for a submission in flight, and keeps what it delivered (accepted: %s)',
     async (accepted) => {

@@ -100,3 +100,11 @@ regexTarget = "line"
 regexes = [
   '''^\s*"token=abcdef0123456789",$''',
 ]
+
+[[allowlists]]
+description = "Known fake clone token in the failed-fetch masking test (tests/unit/test_agent_runner_worktree.py)."
+targetRules = ["generic-api-key"]
+regexTarget = "secret"
+regexes = [
+  '''^ghs_0123456789abcdef$''',
+]

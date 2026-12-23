@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { navigation, pageConfig, threadQueue } from '@/test/jobDetailPage';
+import { laterTurn, navigation, pageConfig, threadQueue } from '@/test/jobDetailPage';
 import { stepRow, stepToggle, trajectoryLink } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import { storedOnClock } from '@/test/storedEvents';
 import { offering, TEST_CONNECTION } from '@/test/connectionConfig';
-import { soleTurnConversationState } from '@/test/conversationState';
 import '@testing-library/jest-dom/vitest';
 
 import {
@@ -63,7 +62,7 @@ import { useKeyboardShortcuts } from '@/components/features/settings/keyboardSho
 import { DEFAULT_KEYBOARD_SHORTCUTS } from '@/lib/keyboardShortcuts';
 import { onPlatform } from '@/lib/platformTestSupport';
 import { listThreadQuestions } from '@/lib/api/questions';
-import { jobRow, RUNNING_JOB } from '@/test/agentJobs';
+import { jobRow } from '@/test/agentJobs';
 
 import { installSideChatLocks } from './conversation/sideChatTestSupport';
 import { FirstRunProvider } from './firstRun';
@@ -123,25 +122,6 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
     ],
     ...overrides,
   });
-}
-
-function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
-  return {
-    ...RUNNING_JOB,
-    id: 'ajob_later',
-    thread_id: 'ajob_1',
-    parent_job_id: 'ajob_1',
-    repo: 'owner/repository',
-    base_sha: 'abcdef1',
-    current_attempt_id: null,
-    turn_no: 2,
-    state: 'succeeded',
-    conversation_state: soleTurnConversationState(overrides.state ?? 'succeeded'),
-    task_prompt: 'Later',
-    model: 'qwen-test',
-    model_connection_id: TEST_CONNECTION,
-    ...overrides,
-  };
 }
 
 function openWorkspace() {

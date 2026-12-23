@@ -13,15 +13,18 @@ import {
   MENU_SURFACE,
 } from '@/components/ui/menuStyles';
 import { useAnchoredPopover, popoverContainer } from '@/components/ui/anchoredPopover';
+import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { CheckIcon, CloseIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
+import { moveFocusAmong } from '@/components/ui/listKeys';
 import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
+import { IconButton } from '@/components/ui/IconButton';
 
 function tabStops(panel: HTMLElement): HTMLElement[] {
   return [...panel.querySelectorAll<HTMLElement>('button, input, a[href]')].filter(
@@ -81,6 +84,7 @@ export function AddWorkspace({
     maxHeight: 360,
   });
   const [container, setContainer] = useState<HTMLElement | null>(null);
+  useDismissOutside(open, [panel, trigger], () => setOpenFor(null));
   useTopLayerEscape(open, () => close(), trigger);
   const config = data.userId === userId ? data.config : undefined;
   const error = data.userId === userId ? data.error : undefined;
@@ -106,16 +110,6 @@ export function AddWorkspace({
   useEffect(() => {
     if (!open) return;
     input.current?.focus();
-    const outside = (event: PointerEvent) => {
-      if (
-        !panel.current?.contains(event.target as Node) &&
-        !trigger.current?.contains(event.target as Node)
-      )
-        setOpenFor(null);
-    };
-    // Escape is `useTopLayerEscape`'s, so a menu opened above this panel closes first.
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
   }, [open]);
   const matches = [...new Set(config?.repos ?? [])].filter((repo) =>
     repo.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
@@ -149,8 +143,9 @@ export function AddWorkspace({
             ref={panel}
             role="dialog"
             aria-label={t('sidebar.addWorkspace')}
+            tabIndex={-1}
             style={style}
-            className={`${MENU_SURFACE} ${MENU_POSITIONED} w-72 max-w-[calc(100vw-16px)]`}
+            className={`${MENU_SURFACE} ${MENU_POSITIONED} w-72 max-w-[calc(100vw-16px)] outline-none`}
             onKeyDown={(event) => {
               if (event.key === 'Tab') {
                 // The panel is portalled, so tabbing out of it closes it and the tab order resumes
@@ -161,27 +156,18 @@ export function AddWorkspace({
                 close();
                 return;
               }
-              if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-              event.preventDefault();
-              const choices = [
-                ...panel.current!.querySelectorAll<HTMLButtonElement>('[data-workspace-option]'),
-              ];
-              const index = choices.indexOf(document.activeElement as HTMLButtonElement);
-              const next = choices[index + (event.key === 'ArrowDown' ? 1 : -1)];
-              if (next) next.focus();
-              else if (event.key === 'ArrowUp') input.current?.focus();
+              moveFocusAmong(
+                event,
+                panel.current!.querySelectorAll<HTMLElement>('[data-workspace-option]'),
+                { field: input.current },
+              );
             }}
           >
             <div className="flex items-center justify-between gap-2 px-1">
               <span className={MENU_HEADING}>{t('sidebar.addWorkspace')}</span>
-              <button
-                type="button"
-                onClick={close}
-                aria-label={t('sidebar.closeWorkspacePicker')}
-                className="ui-focus-ring rounded p-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-              >
+              <IconButton onClick={close} label={t('sidebar.closeWorkspacePicker')} size="sm">
                 <CloseIcon />
-              </button>
+              </IconButton>
             </div>
             <SearchField
               ref={input}
