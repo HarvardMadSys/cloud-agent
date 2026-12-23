@@ -1,15 +1,16 @@
 """Owner-scoped reads behind a conversation's File Activity.
 
 Every statement names the owner: a conversation that is not the caller's, or is deleted, reads
-as absent. The scan of the event ledger is bounded in rows, text and wall time, and a capped
-read says so on its coverage.
+as absent. The read of the event ledger is bounded in rows, text and wall time, and a capped
+read says so on its coverage. Decoding and reducing the rows takes seconds for a long
+conversation, so it runs on a thread, after the connection is given back.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, NamedTuple, override
 
 from cloud_agent.domain.cursors import cursor_scope, decode_cursor
 from cloud_agent.file_activity.aggregate import (
@@ -36,6 +37,8 @@ from cloud_agent.storage._sql.file_activity import (
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     import asyncpg
 
 #: Wall time one whole read may take, acquiring a connection included. Each statement's timeout
@@ -47,6 +50,28 @@ STATEMENT_TIMEOUT_MS = 5_000
 def _decoded(row: Any) -> dict[str, Any]:
     payload = load_json(row["payload"])
     return {**dict(row), "payload": payload if isinstance(payload, dict) else {}}
+
+
+class RecordedRows(NamedTuple):
+    """One bounded read's undecoded rows, in ledger order, and what it covered."""
+
+    #: Each attempt's cwd, read to resolve paths and not a scanned event.
+    cwds: Sequence[Mapping[str, Any]]
+    events: Sequence[Mapping[str, Any]]
+    coverage: FileActivityCoverage
+
+    def scan(self) -> Scan:
+        """Decode the rows and reduce them to operations: seconds of CPU, so off the loop."""
+        rows: list[dict[str, Any]] = [
+            {
+                "event_type": "lifecycle",
+                "attempt_id": int(row["attempt_id"]),
+                "payload": {"id": 0, "attempt_id": int(row["attempt_id"]), "cwd": row["cwd"]},
+            }
+            for row in self.cwds
+        ]
+        rows.extend(_decoded(row) for row in self.events)
+        return Scan(scan_operations(rows), self.coverage)
 
 
 class PostgresFileActivityQueries(FileActivityQueries):
@@ -70,7 +95,7 @@ class PostgresFileActivityQueries(FileActivityQueries):
                 user_id,
             )
 
-    async def _scan(
+    async def _read(
         self,
         conn: Any,
         *,
@@ -78,12 +103,12 @@ class PostgresFileActivityQueries(FileActivityQueries):
         user_id: str,
         preview_chars: int,
         deadline: float,
-    ) -> Scan:
-        """Every recorded file operation of the conversation, within the bounds.
+    ) -> RecordedRows:
+        """Every event of the conversation that may record a file operation, within the bounds.
 
-        A scan that reaches ``deadline`` keeps the rows already read and is capped.
+        A read that reaches ``deadline`` keeps the rows already read and is capped.
         """
-        rows: list[dict[str, Any]] = []
+        rows: list[Mapping[str, Any]] = []
         # Pages descend from the newest event, so a capped read keeps the recent activity.
         before: int | None = None
         capped = False
@@ -102,7 +127,7 @@ class PostgresFileActivityQueries(FileActivityQueries):
             )
             if not page:
                 break
-            rows.extend(_decoded(row) for row in page)
+            rows.extend(page)
             before = int(page[-1]["id"])
             if len(page) < want:
                 break
@@ -112,47 +137,32 @@ class PostgresFileActivityQueries(FileActivityQueries):
         else:
             capped = True
         rows.reverse()
-        scanned = len(rows)
+        cwds: Sequence[Mapping[str, Any]] = ()
+        attempt_ids = sorted({int(row["attempt_id"]) for row in rows})
         if rows:
-            attempt_ids = sorted({int(row["attempt_id"]) for row in rows})
             cwds = await conn.fetch(FILE_ACTIVITY_CWD_SQL, thread_id, user_id, attempt_ids)
-            for row in cwds:
-                rows.insert(
-                    0,
-                    {
-                        "event_type": "lifecycle",
-                        "attempt_id": int(row["attempt_id"]),
-                        "payload": {
-                            "id": 0,
-                            "attempt_id": int(row["attempt_id"]),
-                            "cwd": row["cwd"],
-                        },
-                    },
-                )
         counts = None
         if time.monotonic() < deadline:
             counts = await conn.fetchrow(FILE_ACTIVITY_COVERAGE_SQL, thread_id, user_id)
         coverage = FileActivityCoverage(
             turns=(counts and counts["turns"])
-            or len({str(row["job_id"]) for row in rows if row.get("job_id")}),
-            attempts=(counts and counts["attempts"])
-            or len({int(row["attempt_id"]) for row in rows}),
-            # The synthetic cwd rows are read to resolve paths, not scanned events.
-            events_scanned=scanned,
+            or len({str(row["job_id"]) for row in rows if row["job_id"]}),
+            attempts=(counts and counts["attempts"]) or len(attempt_ids),
+            events_scanned=len(rows),
             events_capped=capped,
         )
-        return Scan(scan_operations(rows), coverage)
+        return RecordedRows(cwds, rows, coverage)
 
     async def _read_scoped(
         self, *, thread_id: str, user_id: str, preview_chars: int, deadline: float
-    ) -> Scan:
-        """The scan on its own connection, which a timeout or a disconnect gives back."""
+    ) -> RecordedRows:
+        """The read on its own connection, which a timeout or a disconnect gives back."""
         async with asyncio.timeout_at(deadline):
             async with self._pool.acquire() as conn, conn.transaction():
                 left_ms = max(1, int((deadline - time.monotonic()) * 1000))
                 timeout_ms = min(STATEMENT_TIMEOUT_MS, left_ms)
                 await conn.execute(f"SET LOCAL statement_timeout = {timeout_ms}")
-                return await self._scan(
+                return await self._read(
                     conn,
                     thread_id=thread_id,
                     user_id=user_id,
@@ -178,22 +188,27 @@ class PostgresFileActivityQueries(FileActivityQueries):
         thread_id = await self._owned_thread(job_id, user_id, deadline)
         if thread_id is None:
             return None
-        result = await self._read_scoped(
+        recorded = await self._read_scoped(
             thread_id=thread_id,
             user_id=user_id,
             preview_chars=MAX_RECORDED_TEXT,
             deadline=deadline,
         )
-        return build_view(
-            operations=result.operations,
-            coverage=result.coverage,
-            sort=sort,  # type: ignore[arg-type]
-            filter_key=filter_key,  # type: ignore[arg-type]
-            q=q,
-            cursor=parsed,
-            limit=limit,
-            scope=scope,
-        )
+
+        def build() -> FileActivityView:
+            scan = recorded.scan()
+            return build_view(
+                operations=scan.operations,
+                coverage=scan.coverage,
+                sort=sort,  # type: ignore[arg-type]
+                filter_key=filter_key,  # type: ignore[arg-type]
+                q=q,
+                cursor=parsed,
+                limit=limit,
+                scope=scope,
+            )
+
+        return await asyncio.to_thread(build)
 
     @override
     async def file_operations(
@@ -211,16 +226,20 @@ class PostgresFileActivityQueries(FileActivityQueries):
         thread_id = await self._owned_thread(job_id, user_id, deadline)
         if thread_id is None:
             return None
-        result = await self._read_scoped(
+        recorded = await self._read_scoped(
             thread_id=thread_id,
             user_id=user_id,
             preview_chars=MAX_RECORDED_TEXT,
             deadline=deadline,
         )
-        return build_operations_page(
-            path=path,
-            operations=result.operations,
-            cursor=parsed,
-            limit=limit,
-            scope=scope,
-        )
+
+        def build() -> FileOperationsPage:
+            return build_operations_page(
+                path=path,
+                operations=recorded.scan().operations,
+                cursor=parsed,
+                limit=limit,
+                scope=scope,
+            )
+
+        return await asyncio.to_thread(build)
