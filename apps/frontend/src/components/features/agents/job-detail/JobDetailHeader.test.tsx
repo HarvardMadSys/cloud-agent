@@ -201,22 +201,26 @@ it('rounds a count of thousands of changes, and gives the exact count as its des
   ).toHaveAccessibleDescription('2,464 个改动文件');
 });
 
-it('leaves the count empty until a read has answered, and says when it failed', () => {
+it('shows a dash for the count until a read has answered, and says when it failed', () => {
   const uncounted = { ...job, diffFiles: [] };
   const { rerender } = render(
     header('Fix the issue', { ...uncounted, workspaceGitMetadataPending: true }),
   );
 
   const changes = screen.getByRole('button', { name: 'Changes' });
+  const dash = "before:content-['']";
   expect(changes.textContent).toBe('Changes');
+  expect(changes.lastElementChild).toHaveClass(dash, 'min-w-[2ch]');
   expect(changes).toHaveAccessibleDescription('Counting changed files…');
 
   rerender(header('Fix the issue', { ...uncounted, workspaceGitMetadataFailed: true }));
   expect(changes.textContent).toBe('Changes');
+  expect(changes.lastElementChild).toHaveClass(dash, 'min-w-[2ch]');
   expect(changes).toHaveAccessibleDescription('Changed files could not be counted');
 
   rerender(header('Fix the issue', uncounted));
   expect(changes.textContent).toBe('Changes0');
+  expect(changes.lastElementChild).not.toHaveClass(dash);
   expect(changes).toHaveAccessibleDescription('0 changed files');
 });
 

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
@@ -10,6 +10,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { TEMPORARY_WORKSPACE } from '@/lib/temporaryWorkspace';
 import { APIError } from '@/lib/utils/errors';
+import { deferred } from '@/test/deferred';
 import { loadWorkspaceGit } from '../workspace/workspaceGitCache';
 import { GitPanel } from './GitPanel';
 
@@ -133,6 +134,42 @@ describe('Git panel without a file to draw', () => {
 
     expect(await screen.findByText('No changes yet.')).toBeInTheDocument();
     expect(screen.queryByText('These changes are too large to preview here.')).toBeNull();
+  });
+});
+
+describe('the number of changed files under Review', () => {
+  const PATCH = 'diff --git a/a.ts b/a.ts\ndiff --git a/b.ts b/b.ts';
+  const review = () => fireEvent.click(screen.getByRole('tab', { name: 'review' }));
+
+  it('is the page’s count until the files are here, then theirs', async () => {
+    const read = deferred<AgentGitWorkspaceApi>();
+    vi.mocked(loadWorkspaceGit).mockReturnValue(read.promise);
+    render(<GitPanel job={job()} changeCount={3} active />);
+    review();
+    expect(screen.getByText('3 changed files')).toBeInTheDocument();
+
+    await act(async () => read.resolve({ ...EMPTY, patch: PATCH }));
+    expect(screen.getByText('2 changed files')).toBeInTheDocument();
+  });
+
+  it('is the page’s count of changes too large to read', async () => {
+    vi.mocked(loadWorkspaceGit).mockRejectedValue(TOO_LARGE);
+    render(<GitPanel job={job()} changeCount={2464} active />);
+    review();
+    await screen.findByText('These changes are too large to preview here.');
+    expect(screen.getByText('2,464 changed files')).toBeInTheDocument();
+  });
+
+  it('is not zero while no read has counted them', async () => {
+    const read = deferred<AgentGitWorkspaceApi>();
+    vi.mocked(loadWorkspaceGit).mockReturnValue(read.promise);
+    render(<GitPanel job={job()} active />);
+    review();
+    expect(screen.getByText('Counting changed files…')).toBeInTheDocument();
+
+    await act(async () => read.reject(new APIError('workspace_unavailable', 'Gone.', 503)));
+    expect(screen.getByText('Changed files could not be counted')).toBeInTheDocument();
+    expect(screen.queryByText('0 changed files')).not.toBeInTheDocument();
   });
 });
 

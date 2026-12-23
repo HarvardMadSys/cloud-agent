@@ -166,6 +166,46 @@ test.describe('beside the conversation on a laptop screen', () => {
   });
 });
 
+test.describe('a count that could not be read', () => {
+  test.use({ viewport: { width: 1280, height: 685 } });
+
+  test('is a dash that keeps its place, and becomes the panel’s once that has read the files', async ({
+    page,
+  }) => {
+    const patch = FILES.map(([path, lines]) => added(path, lines)).join('\n');
+    const changed = FILES.map(([path]) => ({ code: '??', path }));
+    const status = { available: true, revision: 'b'.repeat(64), branch: 'main', changes: changed };
+    await page.route('**/api/v1/agent/jobs/source/git/metadata*', (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: { code: 'workspace_unavailable', message: 'The host is restarting.' } },
+      }),
+    );
+    await page.route('**/api/v1/agent/jobs/source/git', (route) =>
+      route.fulfill({ json: { ...status, change_count: FILES.length, patch, commits: [] } }),
+    );
+    await page.goto('/source');
+    const changes = page.getByRole('button', { name: /^Changes/ });
+    await expect(changes).toHaveAccessibleDescription('Changed files could not be counted');
+    await expect(changes).toHaveText('Changes');
+    const dash = await changes.locator('span').evaluate((count) => {
+      const { width, height, backgroundColor } = getComputedStyle(count, '::before');
+      return { width, height, drawn: backgroundColor !== 'rgba(0, 0, 0, 0)' };
+    });
+    expect(dash).toEqual({ width: '8px', height: '1px', drawn: true });
+    const uncounted = await box(changes);
+
+    await changes.click();
+
+    await expect(page.getByLabel('Git workspace').getByRole('heading', { level: 3 })).toHaveCount(
+      FILES.length,
+    );
+    await expect(changes).toHaveText(`Changes${FILES.length}`);
+    await expect(changes).toHaveAccessibleDescription(`${FILES.length} changed files`);
+    expect(await box(changes)).toEqual(uncounted);
+  });
+});
+
 test.describe('a task without a repository on a phone', () => {
   test.use({ viewport: { width: 404, height: 685 } });
 

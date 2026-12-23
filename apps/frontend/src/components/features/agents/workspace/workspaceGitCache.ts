@@ -8,6 +8,8 @@ import {
 
 import { isTooLarge } from '../readFailures';
 import type { AgentJob } from '../types';
+import { fullViewStatus } from './workspaceGitMetadata';
+import { announceWorkspaceGit } from './workspaceGitNews';
 
 /** At the host's 2 MiB response cap, eight retained full views cost at most 16 MiB. */
 const MAX_WORKSPACE_GIT_CACHE_ENTRIES = 8;
@@ -51,7 +53,14 @@ function readOnce<T extends { revision?: string | null }>(
   { fresh = false }: { fresh?: boolean } = {},
 ): Promise<T> {
   const key = cacheKey(target);
-  if (!key) return read(target.id);
+  if (!key) {
+    // The answer becomes the status, whose revision then asks for the same view.
+    return read(target.id).then((result) => {
+      const actualKey = cacheKey(target, result.revision ?? undefined);
+      if (actualKey) touch(reads, actualKey, Promise.resolve(result));
+      return result;
+    });
+  }
   const cached = fresh ? undefined : reads.get(key);
   if (cached) {
     touch(reads, key, cached);
@@ -90,18 +99,29 @@ async function targetForRefresh(job: GitTarget): Promise<{
   };
 }
 
-/** Load the full view. A refresh reads the workspace again, whatever the last read answered. */
-export async function loadWorkspaceGit(
-  job: GitTarget,
-  { refresh = false }: { refresh?: boolean } = {},
-): Promise<AgentGitWorkspaceApi> {
-  if (!refresh) return readOnce(fullViews, job, getAgentJobGit);
+async function refreshedView(job: GitTarget): Promise<AgentGitWorkspaceApi> {
   const refreshed = await targetForRefresh(job);
   const view =
     refreshed.unavailable ??
     (await readOnce(fullViews, refreshed.target, getAgentJobGit, { fresh: true }));
   const key = cacheKey(job);
   if (key) refreshedSince.add(key);
+  return view;
+}
+
+/**
+ * Load the full view, which becomes the conversation's Git status too. A refresh reads the
+ * workspace again, whatever the last read answered.
+ */
+export async function loadWorkspaceGit(
+  job: GitTarget,
+  { refresh = false }: { refresh?: boolean } = {},
+): Promise<AgentGitWorkspaceApi> {
+  const view = await (refresh ? refreshedView(job) : readOnce(fullViews, job, getAgentJobGit));
+  announceWorkspaceGit({
+    threadId: job.threadId,
+    found: { jobId: job.id, status: fullViewStatus(view) },
+  });
   return view;
 }
 

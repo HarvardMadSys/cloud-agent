@@ -192,9 +192,11 @@ const CHANGES_BUTTON = `ui-focus-ring ui-press inline-flex min-h-9 items-center 
  */
 const CHANGES_COUNT =
   'box-content inline-flex h-[1.125rem] min-w-[2ch] items-center justify-center rounded-full bg-foreground/[0.07] px-[0.3125rem] text-xs tabular-nums';
+/** A short dash holds the capsule while there is no count: blank, it would read as a gap. */
+const CHANGES_UNCOUNTED = `${CHANGES_COUNT} before:h-px before:w-2 before:rounded-full before:bg-current before:content-['']`;
 
 /**
- * Changes opens the workspace's Git tab. It shows from the start, with an empty capsule until
+ * Changes opens the workspace's Git tab. It shows from the start, with a dash in the capsule until
  * `count` is known. Its place is as wide as the button: room kept for a longer count would show as
  * a gap beside it. Below 34rem it comes with the first changed file.
  */
@@ -220,7 +222,10 @@ export function ChangesSlot({
       >
         <button type="button" onClick={onOpen} className={CHANGES_BUTTON}>
           {t('jobPage.changes')}
-          <span aria-hidden={known ? undefined : true} className={CHANGES_COUNT}>
+          <span
+            aria-hidden={known ? undefined : true}
+            className={known ? CHANGES_COUNT : CHANGES_UNCOUNTED}
+          >
             {known ? changes.label : null}
           </span>
         </button>
