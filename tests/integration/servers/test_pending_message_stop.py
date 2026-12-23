@@ -57,6 +57,22 @@ async def test_continue_pressed_after_the_stop_sends_what_waits(api: Api):
     ]
 
 
+async def test_continue_pressed_after_a_message_sent_after_the_stop_keeps_it_next(api: Api):
+    job = await api.create()
+    thread_id = job["thread_id"]
+    turn = await api.start(job)
+    await _stop(api, job)
+    await api.send(thread_id, "do this instead")
+
+    assert (await api.resume(thread_id)).status_code == 200
+    await api.finish(turn, "cancelled")
+
+    assert await _prompts(api, thread_id) == [
+        ("fix it", "cancelled"),
+        ("do this instead", "queued"),
+    ]
+
+
 async def test_a_message_sent_after_the_stop_goes_behind_what_already_waits(api: Api):
     """As one sent once the turn has ended does."""
     job = await api.create()
