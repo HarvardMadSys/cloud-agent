@@ -17,9 +17,10 @@ from cloud_agent_host.runtimes.member_launch import MemberLaunch
 
 if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
+    from cloud_agent_host.drivers import DialectRuntime
     from cloud_agent_host.launch.facet import PrepareContext
     from cloud_agent_host.launch.runtime import RuntimeFacet
-    from cloud_agent_host.resident_transport import ResidentLaunch
+    from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransport
 
 #: What the rollout inventory's exec may hold of stdout: 4,096 children at the longest id
 #: it accepts, with room to spare.
@@ -27,7 +28,7 @@ INVENTORY_MAX_BYTES = 2 * 1024 * 1024
 
 
 class CodexMember(MemberLaunch):
-    """Codex's steps: its private home, MCP relay policy, plugins and instructions."""
+    """Codex's steps: its private home, MCP relay policy, plugins, instructions and Fork."""
 
     @override
     def member_state_argv(
@@ -81,6 +82,65 @@ class CodexMember(MemberLaunch):
         at = argv.index("app-server")
         option = ["-c", f"developer_instructions={json.dumps(instructions)}"]
         return [*argv[:at], *option, *argv[at:]], env
+
+    @override
+    def fork_baseline(
+        self,
+        manager: ChatSandboxManager,
+        spec: ChatSandboxSpec,
+        launch: ResidentLaunch,
+        *,
+        source_id: str,
+    ) -> set[str] | None:
+        return fork_children(manager, spec, launch, source_id=source_id)
+
+    @override
+    def recover_preparing_fork(
+        self,
+        manager: ChatSandboxManager,
+        spec: ChatSandboxSpec,
+        launch: ResidentLaunch,
+        *,
+        journal: dict[str, object],
+        source_id: str,
+    ) -> tuple[set[str], str]:
+        baseline = journal_baseline(journal)
+        return baseline, recover_fork(manager, spec, launch, source_id=source_id, baseline=baseline)
+
+    @override
+    def fork_child(
+        self,
+        manager: ChatSandboxManager,
+        spec: ChatSandboxSpec,
+        source: ResidentTransport[DialectRuntime],
+        *,
+        operation_id: str,
+        source_id: str,
+        source_native_turn_no: int,
+        baseline: set[str] | None,
+    ) -> str:
+        try:
+            return super().fork_child(
+                manager,
+                spec,
+                source,
+                operation_id=operation_id,
+                source_id=source_id,
+                source_native_turn_no=source_native_turn_no,
+                baseline=baseline,
+            )
+        except Exception:
+            if baseline is None:
+                raise
+            # Codex writes the child rollout before returning the RPC, so a severed answer
+            # is recoverable when exactly one new child points at this source. Zero may mean
+            # it is not visible yet: stay PREPARING for the idempotent HTTP retry.
+            recovered = new_fork_children(
+                manager, spec, source.launch, source_id=source_id, baseline=baseline
+            )
+            if len(recovered) != 1:
+                raise
+            return next(iter(recovered))
 
 
 def recover_fork(

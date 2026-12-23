@@ -6,7 +6,7 @@ export const skillsEn = {
   'skills.cancel': 'Cancel',
   'skills.apply': 'Apply',
   'skills.loading': 'Loading skills…',
-  'skills.tryAgain': 'Try again',
+  'skills.tryAgain': 'Retry',
   'skills.removed': 'Removed from library. Turn off to continue.',
   'skills.empty': 'Add skills in Integrations to make them available here.',
   'skills.atMost': 'Select at most {limit} skills.',

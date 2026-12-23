@@ -12,6 +12,7 @@ import {
   updateOperatorModelConnection,
   type OperatorModelConnection,
 } from '@/lib/api/adminOperatorModels';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import { dateTime, timeTitle } from '../shared';
 import { ProvidedModelNotes } from './ProvidedModelNotes';
@@ -297,9 +298,9 @@ export function ProvidedConnectionCard({
         />
       ) : null}
       {error ? (
-        <p role="alert" className="mt-3 text-sm text-status-error">
+        <ErrorText role="alert" className="mt-3 text-sm">
           {error}
-        </p>
+        </ErrorText>
       ) : null}
       <ListedModels connection={connection} />
       <ReadOnceOpened show={t('adminModels.notes.show')} hide={t('adminModels.notes.hide')}>

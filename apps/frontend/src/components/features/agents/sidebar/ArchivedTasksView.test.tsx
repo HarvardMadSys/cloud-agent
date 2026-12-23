@@ -303,7 +303,7 @@ describe('archived session management', () => {
     await approachBoundary(alpha);
     expect(await within(alpha).findByRole('alert')).toBeVisible();
     expect(intersections.size).toBe(0);
-    fireEvent.click(within(alpha).getByRole('button', { name: 'Try again' }));
+    fireEvent.click(within(alpha).getByRole('button', { name: 'Retry' }));
     expect(await within(alpha).findByRole('link', { name: /Session 5 / })).toBeVisible();
     expect(within(alpha).getAllByRole('link')).toHaveLength(6);
     expect(intersections.size).toBe(0);
@@ -581,7 +581,7 @@ describe('archived session management', () => {
   it('shows a retryable list failure and retains rows when deletion fails', async () => {
     mocks.list.mockRejectedValueOnce(new Error('connection unavailable'));
     render(<ArchivedTasksView />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete Session one' }));
     const dialog = await screen.findByRole('dialog');
     mocks.deleteSessions.mockRejectedValueOnce(new Error('connection unavailable'));

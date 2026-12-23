@@ -4,6 +4,8 @@
 // its retry, what the last action did, and a warning when the server new
 // sandboxes go to has gone quiet. Each is a line of text in its status colour.
 
+import { RetryNotice } from '@/components/ui/RetryNotice';
+
 import { Notice, WARNING_TEXT } from '../console';
 
 export default function HostsBanners({
@@ -20,18 +22,7 @@ export default function HostsBanners({
 }) {
   return (
     <>
-      {error && (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm leading-6 text-status-error">
-          <span className="min-w-0 break-words">{error}</span>
-          <button
-            type="button"
-            onClick={onRetry}
-            className="ui-focus-ring shrink-0 rounded font-medium underline underline-offset-2"
-          >
-            Retry
-          </button>
-        </div>
-      )}
+      {error && <RetryNotice className="text-sm" message={error} label="Retry" onRetry={onRetry} />}
       {notice && <Notice>{notice}</Notice>}
       {quiet && (
         <p className={WARNING_TEXT}>

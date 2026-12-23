@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useId, type ReactNode } from 'react';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { DETAIL_LINK, FINE_PRINT, Notice, Section } from '../console';
 
@@ -119,12 +120,12 @@ function AreaState<T>({
   }
   if (read.error) {
     return (
-      <Notice error>
-        Could not load: {read.error}
-        <button type="button" onClick={onRetry} className={RETRY}>
-          Retry
-        </button>
-      </Notice>
+      <RetryNotice
+        className="text-sm"
+        message={`Could not load: ${read.error}`}
+        label="Retry"
+        onRetry={onRetry}
+      />
     );
   }
   return <Notice>Loading…</Notice>;

@@ -1,7 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import type { MutableRefObject, ReactNode } from 'react';
+import type { MutableRefObject, ReactNode, RefObject } from 'react';
+
+import { SectionList } from '@/components/ui/SectionList';
 
 import { SECTION_HEADING } from '../console';
 import { applicationCategoryTab } from './settingsOrganization';
@@ -10,78 +12,39 @@ import type { SettingsTab } from './settingsSections';
 const LINK_CLASS =
   'ui-focus-ring rounded font-medium text-accent underline underline-offset-2 hover:text-accent-hover';
 
-function keyTarget(key: string, index: number, count: number): number | undefined {
-  const next = (index + 1) % count;
-  const previous = (index - 1 + count) % count;
-  const targets: Partial<Record<string, number>> = {
-    ArrowRight: next,
-    ArrowDown: next,
-    ArrowLeft: previous,
-    ArrowUp: previous,
-    Home: 0,
-    End: count - 1,
-  };
-  return targets[key];
-}
-
 export function SettingsSectionNav({
   tabs,
   selected,
   onSelect,
-  tabButtons,
+  nav,
   focusedTab,
 }: {
   tabs: SettingsTab[];
   selected: string;
   onSelect: (tab: string) => void;
-  /** In the order shown, for moving focus with the keyboard. */
-  tabButtons: MutableRefObject<(HTMLButtonElement | null)[]>;
-  focusedTab: MutableRefObject<HTMLButtonElement | null>;
+  nav: RefObject<HTMLElement>;
+  /** The tab with focus, which can go when the settings are read again. */
+  focusedTab: MutableRefObject<HTMLElement | null>;
 }) {
   return (
     // The navigation names the list; naming the tablist too would be read twice.
-    <nav aria-label="Settings sections">
-      <div role="tablist" className="flex flex-wrap gap-1 lg:flex-col lg:gap-px">
-        {tabs.map(({ id, label, lang }, index) => {
-          const active = selected === id;
-          return (
-            <button
-              key={id}
-              ref={(element) => {
-                tabButtons.current[index] = element;
-              }}
-              type="button"
-              role="tab"
-              lang={lang}
-              id={`admin-settings-tab-${id}`}
-              aria-controls={`admin-settings-panel-${id}`}
-              aria-selected={active}
-              tabIndex={active ? 0 : -1}
-              onFocus={(event) => {
-                focusedTab.current = event.currentTarget;
-              }}
-              onBlur={() => {
-                focusedTab.current = null;
-              }}
-              onClick={() => onSelect(id)}
-              onKeyDown={(event) => {
-                const target = keyTarget(event.key, index, tabs.length);
-                if (target === undefined) return;
-                event.preventDefault();
-                onSelect(tabs[target].id);
-                tabButtons.current[target]?.focus();
-              }}
-              className={`min-h-11 shrink-0 rounded-lg px-2.5 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-crimson dark:focus-visible:ring-crimson-light lg:min-h-9 lg:py-1.5 ${
-                active
-                  ? 'bg-surface-hover font-medium text-foreground'
-                  : 'text-secondary hover:bg-surface-hover hover:text-foreground'
-              }`}
-            >
-              {label}
-            </button>
-          );
-        })}
-      </div>
+    <nav
+      ref={nav}
+      aria-label="Settings sections"
+      onFocus={(event) => {
+        focusedTab.current = event.target;
+      }}
+      onBlur={() => {
+        focusedTab.current = null;
+      }}
+    >
+      <SectionList
+        kind="tab"
+        idPrefix="admin-settings"
+        items={tabs.map(({ id, label, lang }) => ({ value: id, label, lang }))}
+        current={selected}
+        onChange={onSelect}
+      />
     </nav>
   );
 }

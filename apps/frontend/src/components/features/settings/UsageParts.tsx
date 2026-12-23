@@ -1,12 +1,12 @@
 'use client';
 
-import { ErrorText } from '@/components/ui/ErrorText';
 import { useEffect, useState, type RefObject } from 'react';
 import { useLocale } from '@/components/providers';
 import { APIError } from '@/lib/utils/errors';
 import { USAGE_RANGE_PRESETS, type UsageRange, type UsageRangePreset } from '@/lib/api/ownerUsage';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { Select } from '@/components/ui/Select';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { rangeSpan } from './usagePresent';
 
 const RANGE_LABEL: Record<UsageRangePreset, TranslationKey> = {
@@ -111,13 +111,6 @@ export const MORE_ROW =
 /** A list row that takes focus by script only: see `useFocusAdded`. */
 export const LIST_ROW = 'ui-focus-ring -outline-offset-2 bg-surface px-4 py-3';
 
-export const SEGMENTED = 'inline-flex rounded-[10px] bg-surface-hover p-0.5';
-export function segmentClass(selected: boolean): string {
-  return `ui-focus-ring min-h-7 whitespace-nowrap rounded-lg px-2.5 text-[13px] font-medium transition-colors motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11 ${
-    selected ? 'bg-surface text-foreground shadow-xs' : 'text-muted hover:text-foreground'
-  }`;
-}
-
 export const FOOTNOTE = 'max-w-2xl text-pretty px-4 text-[13px] leading-5 text-muted';
 
 /**
@@ -140,21 +133,11 @@ export function useFocusAdded(list: RefObject<HTMLElement>) {
 export function LoadError({ error, onRetry }: { error: TranslationKey; onRetry: () => void }) {
   const { t } = useLocale();
   return (
-    <div
-      role="alert"
-      className="flex min-h-[3.25rem] flex-wrap items-center justify-between gap-x-3 gap-y-2 bg-surface px-4 py-2.5"
-    >
-      <ErrorText as="span" className="min-w-0 break-words text-[13px] leading-5">
-        {t(error)}
-      </ErrorText>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="ui-button ui-button-secondary min-h-8 shrink-0 [@media(pointer:coarse)]:min-h-11"
-      >
-        {t('settings.usage.retry')}
-      </button>
-    </div>
+    <RetryNotice
+      className="min-h-[3.25rem] justify-between bg-surface px-4 py-2.5 text-[13px] leading-5"
+      message={t(error)}
+      onRetry={onRetry}
+    />
   );
 }
 

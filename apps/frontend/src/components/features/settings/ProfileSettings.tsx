@@ -14,6 +14,7 @@ import {
   type ProfileNames,
 } from '@/components/features/profile/accountName';
 import { cacheUserProfile } from '@/components/features/profile/useUserProfile';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SettingsGroup, SettingsRow } from './layout';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -192,22 +193,13 @@ function ProfileStatus({
   return (
     <>
       {error ? (
-        <ErrorText as="div" role="alert" className="flex min-w-0 flex-wrap items-center gap-2">
-          {/* Keyed so that each failed read is announced again. */}
-          <span key={failedReads}>{t(`settings.profile.error.${error}`)}</span>
-          {error === 'load' || error === 'conflict' ? (
-            <button
-              type="button"
-              className="ui-button ui-button-secondary min-h-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-              aria-disabled={loading}
-              onClick={() => {
-                if (!loading) onReload();
-              }}
-            >
-              {error === 'load' ? t('settings.profile.retry') : t('settings.profile.reload')}
-            </button>
-          ) : null}
-        </ErrorText>
+        <RetryNotice
+          // Keyed so that each failed read is announced again.
+          message={<span key={failedReads}>{t(`settings.profile.error.${error}`)}</span>}
+          label={error === 'conflict' ? t('settings.profile.reload') : undefined}
+          busy={loading}
+          onRetry={error === 'save' ? undefined : onReload}
+        />
       ) : null}
       {notice ? <p role="status">{t('settings.profile.saved')}</p> : null}
     </>
@@ -222,7 +214,7 @@ function ProfileEditor({
   userId: string;
   /** Filled in for First and Last until a name is saved. */
   signUpName?: string | null;
-  /** Takes focus once the alert's Reload or Try again has read the profile. */
+  /** Takes focus once the alert's Reload or Retry has read the profile. */
   heading: RefObject<HTMLHeadingElement>;
 }) {
   const t = useT();

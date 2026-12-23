@@ -5,7 +5,6 @@ export const environmentEn = {
   'environment.loading': 'Loading…',
   'environment.loadFailed':
     'Environments could not be loaded. You can still run the task with the repository default, or retry.',
-  'environment.retry': 'Retry',
   'environment.versionLabel': 'Version {revision}',
   'environment.default': 'Default',
   'environment.editItem': 'Edit {name}',

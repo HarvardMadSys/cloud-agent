@@ -4,7 +4,6 @@ export const teamsZhCN: Record<keyof typeof teamsEn, string> = {
   'teams.signIn': '登录后查看你的团队。',
   'teams.pendingTitle': '等待批准',
   'teams.loadFailed': '团队加载失败。',
-  'teams.retry': '重试',
   'teams.loading': '加载中…',
   'teams.empty': '你还没有加入任何团队。可以新建一个，或打开别人发给你的邀请链接。',
   'teams.listLabel': '你的团队',

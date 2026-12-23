@@ -14,6 +14,7 @@ import {
   type CreatedAdminToken,
 } from '@/lib/api/adminTokens';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { adminUserHref } from '../adminLinks';
 import { FINE_PRINT, SECTION_HEADING, Status } from '../console';
@@ -220,18 +221,12 @@ export default function AdminTokensSettings({
         <LearnMore guide="local-accounts.md#admin-tokens" about="admin tokens" />
       </p>
       {error && (
-        <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-sm">
-          <span className="text-status-error">{error}</span>
-          {!list && (
-            <button
-              type="button"
-              className="ui-button ui-button-secondary"
-              onClick={() => void load()}
-            >
-              Retry
-            </button>
-          )}
-        </div>
+        <RetryNotice
+          className="mt-4 text-sm"
+          message={error}
+          label="Retry"
+          onRetry={list ? undefined : () => void load()}
+        />
       )}
       {!list && !error && (
         <p role="status" className="mt-4 text-sm text-muted">

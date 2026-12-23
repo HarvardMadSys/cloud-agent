@@ -15,6 +15,8 @@ import {
 } from '@/lib/api/adminArchiveSettings';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import AgentVersions, { agentName } from './AgentVersions';
 import {
@@ -48,7 +50,7 @@ import {
   type SettingsSearchItem,
 } from './settingsSearchIndex';
 import {
-  NOTICE_ERROR,
+  NOTICE,
   NOTICE_MUTED,
   SETTING_GROUP,
   SETTINGS_COLUMNS,
@@ -200,8 +202,8 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   const queryTab = useSearchParams().get('tab');
   const content = useRef<HTMLDivElement>(null);
   const [searchTarget, setSearchTarget] = useState<string | null>(null);
-  const tabButtons = useRef<(HTMLButtonElement | null)[]>([]);
-  const focusedTab = useRef<HTMLButtonElement | null>(null);
+  const sectionNav = useRef<HTMLElement>(null);
+  const focusedTab = useRef<HTMLElement | null>(null);
   const [pool, setPool] = useState<AgentRunnerHostPool | null>(null);
   const [archiveSettings, setArchiveSettings] = useState<SandboxArchiveSettings | null>(null);
   const [archiveEditorReset, setArchiveEditorReset] = useState(0);
@@ -271,7 +273,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
 
   useLayoutEffect(() => {
     if (focusedTab.current && !focusedTab.current.isConnected) {
-      tabButtons.current[selectedTabIndex]?.focus();
+      sectionNav.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
     }
   });
 
@@ -486,7 +488,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               tabs={settingsTabs}
               selected={selectedTab}
               onSelect={selectTab}
-              tabButtons={tabButtons}
+              nav={sectionNav}
               focusedTab={focusedTab}
             />
           </div>
@@ -500,28 +502,21 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
               }
             />
             {showHostStatus && loadError && (
-              <div
-                role="alert"
-                className={`${NOTICE_ERROR} flex items-center justify-between gap-4`}
-              >
-                <span>{loadError}</span>
-                <button
-                  type="button"
-                  onClick={() => void load()}
-                  disabled={busy}
-                  className="shrink-0 font-medium underline disabled:opacity-40"
-                >
-                  Retry
-                </button>
-              </div>
+              <RetryNotice
+                className={NOTICE}
+                message={loadError}
+                label="Retry"
+                busy={busy}
+                onRetry={() => void load()}
+              />
             )}
             {Object.entries(refusals).map(
               ([subject, { tab, message, bucket }]) =>
                 tab === selectedTab &&
                 !bucket && (
-                  <p key={subject} role="alert" className={NOTICE_ERROR}>
+                  <ErrorText key={subject} role="alert" className={NOTICE}>
                     {message}
-                  </p>
+                  </ErrorText>
                 ),
             )}
             {notice?.tab === selectedTab && (

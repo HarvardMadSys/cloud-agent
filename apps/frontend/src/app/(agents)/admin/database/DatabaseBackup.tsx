@@ -7,6 +7,7 @@ import {
 } from '@/lib/api/adminDatabase';
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { accessDenied } from '../shared';
 
@@ -83,9 +84,9 @@ export function DatabaseBackupResult({ backup }: { backup: DatabaseBackupState }
         </p>
       )}
       {backup.error && (
-        <p role="alert" className="text-sm text-status-error">
+        <ErrorText role="alert" className="text-sm">
           {backup.error}
-        </p>
+        </ErrorText>
       )}
     </>
   );

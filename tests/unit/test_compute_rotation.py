@@ -63,7 +63,11 @@ def renewal(state: str) -> dict:
 
 def rotation() -> ComputeRotation:
     reconciler = SimpleNamespace(
-        repository=SimpleNamespace(), host_pool=SimpleNamespace(), bootstrap=None, commands=None
+        repository=SimpleNamespace(),
+        host_pool=SimpleNamespace(),
+        bootstrap=None,
+        commands=None,
+        steps=SimpleNamespace(),
     )
     return ComputeRotation(reconciler)  # type: ignore[arg-type]
 
@@ -370,7 +374,7 @@ async def test_a_draining_move_counts_its_running_turns(running, noun):
         host_pool=SimpleNamespace(),
         bootstrap=None,
         commands=None,
-        _wait=wait,
+        steps=SimpleNamespace(wait=wait),
     )
     mover = ComputeRotation(reconciler)  # type: ignore[arg-type]
     operation = {"id": "rotate-1", "result": {"hold_set": True}}
@@ -462,9 +466,9 @@ async def test_a_rolled_back_move_withdraws_the_transfer_key_from_the_replacemen
 
     mover.bootstrap = SimpleNamespace(revoke_transfer=revoke_transfer)
     mover.repository.set_rotation_hold = AsyncMock()
-    mover.reconciler._allocation = AsyncMock(return_value=candidate)
-    mover.reconciler._checkpoint = checkpoint
-    mover.reconciler._fence = lambda operation: {}
+    mover.steps.allocation = AsyncMock(return_value=candidate)
+    mover.steps.checkpoint = checkpoint
+    mover.steps.fence = lambda operation: {}
     monkeypatch.setattr(mover, "_source", lambda *args: (source, None, None))
     monkeypatch.setattr(mover, "_target", lambda *args: (target, None, None))
     monkeypatch.setattr(mover, "_fail_candidate", fail_candidate)

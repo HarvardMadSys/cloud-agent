@@ -8,9 +8,8 @@ import {
   type ComputeProvider,
 } from '@/lib/api/compute';
 
-import { SECTION_HEADING } from '../console';
+import { Notice, SECTION_HEADING } from '../console';
 import {
-  ErrorNotice,
   Field,
   initialFields,
   inputClass,
@@ -251,7 +250,9 @@ export function CredentialPicker({
         </button>
       )}
       <AddInSettings providerId={provider.id} another={saved.length > 0} />
-      <ErrorNotice error={error} />
+      <Notice error className="my-3">
+        {error}
+      </Notice>
       <CredentialNotes
         selected={selected}
         requireHostKeys={requireHostKeys}

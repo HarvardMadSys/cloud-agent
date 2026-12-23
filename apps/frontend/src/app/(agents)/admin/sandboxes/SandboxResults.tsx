@@ -5,9 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Select } from '@/components/ui/Select';
 
 import { countOf } from '../hosts/format';
-import { FINE_PRINT, HEAD_ACTIONS, PAGE_HEAD, PAGE_STACK } from '../console';
+import { FINE_PRINT, HEAD_ACTIONS, Notice, PAGE_HEAD, PAGE_STACK } from '../console';
 import { Outlined } from '../outlines';
-import { BUTTON, ErrorNotice, Time, TOOLBAR_SELECT } from '../shared';
+import { BUTTON, Time, TOOLBAR_SELECT } from '../shared';
 import type { FilterChange } from '../users/filters';
 import { DEFAULT_SANDBOX_FILTERS, STATE_OPTIONS, type SandboxFilters } from './filters';
 import type { SandboxInventorySnapshot } from './inventorySync';
@@ -240,10 +240,10 @@ export function SandboxResults({
         onBusyChange={setBatchRunning}
       />
       {error && (
-        <ErrorNotice>
+        <Notice error>
           {snapshot && 'Refresh failed. '}
           {error}
-        </ErrorNotice>
+        </Notice>
       )}
       <Outlined
         name="admin:sandboxes"

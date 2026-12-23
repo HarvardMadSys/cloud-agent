@@ -1347,7 +1347,7 @@ describe('agent updates', () => {
     );
     // It never switched, so there is nothing to roll back.
     expect(screen.queryByRole('button', { name: /Roll back/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     applyReview();
     await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.300'));
     expect(await screen.findByRole('progressbar')).toBeInTheDocument();
@@ -1377,7 +1377,7 @@ describe('agent updates', () => {
     );
     // A chosen version is not an update.
     expect(screen.queryByRole('button', { name: /Roll back/ })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     applyReview();
     await waitFor(() => expect(startUpdate).toHaveBeenCalledWith('claude-code', '2.1.235'));
   });

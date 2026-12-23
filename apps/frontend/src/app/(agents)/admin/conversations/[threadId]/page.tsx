@@ -16,26 +16,27 @@ import type { AdminRunFilters } from '@/lib/api/adminRuns';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../AdminPageHeader';
 import {
+  BackLink,
   DATA_ROW,
   DATA_TABLE,
   DATA_TD,
   DATA_TH,
   DETAIL_COLUMN,
+  DETAIL_LINK,
+  DetailHead,
   EMPTY_VALUE,
   Fact,
   Facts,
   FINE_PRINT,
+  Notice,
   NUMERIC,
   PAGE_STACK,
   Section,
   TABLE_SCROLL,
-  BackLink,
-  DETAIL_LINK,
-  DetailHead,
 } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
-import { AdminRequired, BUTTON, ErrorNotice, LoadMore, Time, TimeWithUtc } from '../../shared';
+import { AdminRequired, BUTTON, LoadMore, Time, TimeWithUtc } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 import { AccountName } from '../../accountNames';
@@ -104,7 +105,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
   const context = conversationQuery(linked.filters ?? {});
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK} [&_[role=alert]]:my-0`}>
+      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
         <SessionHead
           back={<BackLink href={`/admin/activity${context}`}>All sessions</BackLink>}
           conversation={page?.conversation}
@@ -120,7 +121,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
           }
         />
         <AdminNavigation current="activity" />
-        {error && <ErrorNotice>{error}</ErrorNotice>}
+        {error && <Notice error>{error}</Notice>}
         {loading && (
           <p role="status" className="text-sm text-muted">
             Loading session…

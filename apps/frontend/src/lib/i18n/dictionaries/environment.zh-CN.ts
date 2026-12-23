@@ -6,7 +6,6 @@ export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
   'environment.new': '新建环境',
   'environment.loading': '正在加载…',
   'environment.loadFailed': '环境加载失败。仍然可以用仓库默认环境运行任务，或者重试。',
-  'environment.retry': '重试',
   'environment.versionLabel': '版本 {revision}',
   'environment.default': '默认',
   'environment.editItem': '编辑「{name}」',

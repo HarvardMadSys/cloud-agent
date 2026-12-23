@@ -8,8 +8,8 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import { TypedConfirmation } from '../TypedConfirmation';
 
-import { SECTION_HEADING } from '../console';
-import { buttonClass, CHECK_ROW, ErrorNotice } from './compute-ui';
+import { Notice, SECTION_HEADING } from '../console';
+import { buttonClass, CHECK_ROW } from './compute-ui';
 import { countOf } from './format';
 
 // Refusals whose way out is elsewhere on this server: an operation to settle
@@ -161,7 +161,9 @@ export default function RemoveComputeServer({
           I confirm permanent removal of this server and its management records.
         </label>
       </TypedConfirmation>
-      <ErrorNotice error={error} />
+      <Notice error className="my-3">
+        {error}
+      </Notice>
       {refusal !== null && SETTLE_OPERATION.has(refusal) && onShowActivity && (
         <button type="button" className={buttonClass} onClick={onShowActivity}>
           Open activity

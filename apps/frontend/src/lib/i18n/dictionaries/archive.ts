@@ -74,7 +74,6 @@ export const archiveEn = {
   'archive.loading': 'Loading archived tasks…',
   'archive.loadFailed': 'Could not load archived tasks.',
   'archive.refreshFailed': 'Could not refresh the archive. Displayed counts may be out of date.',
-  'archive.retry': 'Try again',
   'archive.noResults': 'No matching tasks',
   'archive.noResultsHint': 'Try a different keyword or adjust your project and status filters.',
   'archive.empty': 'No archived tasks yet',

@@ -3,6 +3,7 @@
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 
+import { TabStrip } from '@/components/ui/TabStrip';
 import { config } from '@/config/env';
 import {
   createAutomaticComputeSetup,
@@ -18,14 +19,11 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { FINE_PRINT } from '../console';
+import { FINE_PRINT, Notice } from '../console';
 import {
   buttonClass,
-  ErrorNotice,
   Field,
   inputClass,
-  PRESSED_TAB,
-  PRESSED_TABS,
   primaryClass,
   revealInvalidControl,
   WARNING_TEXT,
@@ -257,6 +255,11 @@ async function encode(file: File): Promise<string> {
   return btoa(binary);
 }
 
+const SETUP_METHODS = [
+  { value: 'automatic', label: 'Automatic setup' },
+  { value: 'manual', label: 'Manual setup' },
+] as const;
+
 export default function ComputeSetup({
   catalog,
   connections,
@@ -274,26 +277,14 @@ export default function ComputeSetup({
 
   return (
     <div className="space-y-5">
-      <div className={PRESSED_TABS} aria-label="Server setup method">
-        <button
-          className={`ui-focus-ring ${PRESSED_TAB}`}
-          type="button"
-          disabled={busy}
-          aria-pressed={!manual}
-          onClick={() => setManual(false)}
-        >
-          Automatic setup
-        </button>
-        <button
-          className={`ui-focus-ring ${PRESSED_TAB}`}
-          type="button"
-          disabled={busy}
-          aria-pressed={manual}
-          onClick={() => setManual(true)}
-        >
-          Manual setup
-        </button>
-      </div>
+      <TabStrip
+        kind="pressed"
+        label="Server setup method"
+        items={SETUP_METHODS}
+        current={manual ? 'manual' : 'automatic'}
+        onChange={(method) => setManual(method === 'manual')}
+        disabled={busy}
+      />
       <div hidden={manual}>
         <AutomaticComputeSetup
           connections={connections}
@@ -585,7 +576,9 @@ function AutomaticComputeSetup({
           </Field>
         </div>
       </fieldset>
-      {error && <ErrorNotice error={error} />}
+      <Notice error className="my-3">
+        {error}
+      </Notice>
       {pending && (
         <div className="space-y-2 text-sm leading-6 text-secondary">
           <p>Resume the previous setup with these settings, or start a new setup.</p>
@@ -754,7 +747,9 @@ function ManualComputeSetup({ onSaved }: { onSaved: () => void }) {
           ))}
         </div>
       </Disclosure>
-      {error && <ErrorNotice error={error} />}
+      <Notice error className="my-3">
+        {error}
+      </Notice>
       <div className="flex justify-end border-t border-border pt-4">
         <button className={primaryClass} disabled={busy || !bundle} type="submit">
           {busy ? 'Encrypting and saving…' : 'Save server setup'}

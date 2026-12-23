@@ -4,6 +4,7 @@ import { CancelledError, QueryClient, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import { SectionList } from '@/components/ui/SectionList';
 import {
   setAgentAdminSettings,
   type AdminSettingDefinition,
@@ -11,17 +12,18 @@ import {
 } from '@/lib/api/adminSettings';
 import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { adminSettingsQuery, readAdminSettings, saveAdminSettings } from '../adminReads';
 import { AdvancedSettings, usePendingEditors } from '../SettingsSection';
 import { accessDenied } from '../shared';
 import { ApplicationSettingGroup } from './ApplicationSettingGroup';
-import { NOTICE, NOTICE_ERROR, NOTICE_MUTED } from './settingRows';
+import { NOTICE, NOTICE_MUTED } from './settingRows';
 import { SettingsIcon } from './SettingsIcon';
 import { applicationCategory, compareCategories, organizeCategory } from './settingsOrganization';
 import { GOVERNING_SETTINGS, inactiveSettingGovernor, settingReader } from './settingsVisibility';
 
-const BUTTON_CLASS = 'ui-button ui-button-secondary';
 const ADVANCED_DESCRIPTION =
   'Timeouts, intervals, rate limits and other tuning that most deployments keep at their defaults.';
 
@@ -314,20 +316,13 @@ export function ApplicationSettingsFeedback({ settings }: { settings: Applicatio
   return (
     <>
       {loadError && (
-        <div
-          role="alert"
-          className={`${NOTICE_ERROR} flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between`}
-        >
-          <span className="min-w-0 break-words">{loadError}</span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void load()}
-            className={`${BUTTON_CLASS} shrink-0`}
-          >
-            Retry application settings
-          </button>
-        </div>
+        <RetryNotice
+          className={NOTICE}
+          message={loadError}
+          label="Retry application settings"
+          busy={busy}
+          onRetry={() => void load()}
+        />
       )}
       {notice && (
         <p role="status" className={`${NOTICE} text-status-success`}>
@@ -474,12 +469,9 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
   const { denied, snapshot, groups, currentCategory } = settings;
   if (denied) {
     return (
-      <p
-        role="alert"
-        className="mt-6 rounded-xl border border-status-error/20 bg-status-error/5 p-4 text-sm text-status-error"
-      >
+      <ErrorText role="alert" className="mt-6 text-sm">
         Admin access required.
-      </p>
+      </ErrorText>
     );
   }
 
@@ -494,32 +486,18 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
       <ApplicationSettingsFeedback settings={settings} />
       {groups.size > 0 && (
         <div className="mt-6 grid gap-6 lg:grid-cols-[180px_minmax(0,1fr)]">
-          <nav
-            aria-label="Application setting categories"
-            className="flex gap-1 overflow-x-auto rounded-lg bg-surface-muted p-1 lg:flex-col lg:self-start"
-          >
-            {[...groups].map(([category, definitions]) => (
-              <button
-                key={category}
-                type="button"
-                aria-pressed={currentCategory === category}
-                aria-controls={`application-settings-category-${encodeURIComponent(category)}`}
-                onClick={() => settings.selectCategory(category)}
-                className={`ui-focus-ring flex min-h-11 shrink-0 items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm font-medium transition-colors ${
-                  currentCategory === category
-                    ? 'bg-surface text-foreground shadow-sm'
-                    : 'text-secondary hover:text-foreground'
-                }`}
-              >
-                <span>{category}</span>
-                <span
-                  aria-hidden="true"
-                  className="rounded bg-surface-muted px-1.5 py-0.5 text-xs text-muted"
-                >
-                  {definitions.filter((field) => settings.isSettingVisible(field.key)).length}
-                </span>
-              </button>
-            ))}
+          <nav aria-label="Application setting categories" className="lg:self-start">
+            <SectionList
+              kind="pressed"
+              items={[...groups].map(([category, definitions]) => ({
+                value: category,
+                label: category,
+                count: definitions.filter((field) => settings.isSettingVisible(field.key)).length,
+                controls: `application-settings-category-${encodeURIComponent(category)}`,
+              }))}
+              current={currentCategory}
+              onChange={settings.selectCategory}
+            />
           </nav>
           <div className="min-w-0">
             {/* Keep fields mounted so switching categories preserves unsaved edits. */}

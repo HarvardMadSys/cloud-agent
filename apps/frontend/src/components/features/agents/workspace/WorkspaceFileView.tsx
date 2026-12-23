@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { useT } from '@/components/providers';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentJobFileApi, AgentJobFileStatus } from '@/lib/api/agents';
 import { highlightCode, TOKEN_CLASS, type CodeToken } from '@/lib/codeHighlight';
 
@@ -193,23 +194,17 @@ function MarkdownViewToggle({
 }) {
   const t = useT();
   return (
-    <span
-      role="group"
-      aria-label={t('workspaceFiles.markdownView')}
-      className="flex items-center rounded-md bg-surface-muted p-0.5 ring-1 ring-border"
-    >
-      {(['preview', 'source'] as const).map((option) => (
-        <button
-          key={option}
-          type="button"
-          aria-pressed={view === option}
-          onClick={() => onChange(option)}
-          className="rounded px-2 py-0.5 font-medium text-secondary hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus aria-pressed:bg-surface aria-pressed:text-foreground aria-pressed:shadow-xs"
-        >
-          {t(option === 'preview' ? 'workspaceFiles.preview' : 'workspaceFiles.source')}
-        </button>
-      ))}
-    </span>
+    <SegmentedControl
+      kind="pressed"
+      size="sm"
+      label={t('workspaceFiles.markdownView')}
+      items={[
+        { value: 'preview', label: t('workspaceFiles.preview') },
+        { value: 'source', label: t('workspaceFiles.source') },
+      ]}
+      value={view}
+      onChange={onChange}
+    />
   );
 }
 

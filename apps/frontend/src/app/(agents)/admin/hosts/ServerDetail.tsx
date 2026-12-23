@@ -6,6 +6,7 @@
 
 import type { ReactNode } from 'react';
 
+import { TabStrip } from '@/components/ui/TabStrip';
 import type {
   ComputeAllocation,
   ComputeCatalog,
@@ -18,7 +19,7 @@ import ComputeResourcePanel from './ComputeResourcePanel';
 import RemoveComputeServer from './RemoveComputeServer';
 import ServerAccess from './ServerAccess';
 import { ServerActivity, SetupNeedsAttention } from './ServerOperations';
-import { buttonClass, dangerClass, PanelSection, PRESSED_TAB, PRESSED_TABS } from './compute-ui';
+import { buttonClass, dangerClass, PanelSection } from './compute-ui';
 
 export type ServerTab = 'overview' | 'lease' | 'activity' | 'access' | 'retire' | 'remove';
 
@@ -139,19 +140,15 @@ export default function ServerDetail({
   const hasHosts = allocation.nodes.some((node) => node.hosts.length);
   return (
     <>
-      <nav className={`mb-5 ${PRESSED_TABS}`} aria-label="Server sections">
-        {tabs.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={tab === item}
-            className={PRESSED_TAB}
-            onClick={() => onTab(item)}
-          >
-            {TAB_LABELS[item]}
-          </button>
-        ))}
-      </nav>
+      <TabStrip
+        kind="pressed"
+        landmark
+        label="Server sections"
+        items={tabs.map((item) => ({ value: item, label: TAB_LABELS[item] }))}
+        current={tab}
+        onChange={onTab}
+        className="mb-5"
+      />
       <div hidden={tab !== 'overview'}>
         <div className="flex flex-col gap-8">
           <SetupNeedsAttention
