@@ -124,6 +124,8 @@ export default function ComputeResources({
   const [resolveExternalId, setResolveExternalId] = useState('');
   const [showAllOperations, setShowAllOperations] = useState(false);
   const generation = useRef(0);
+  /** The refresh in flight. */
+  const reading = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   const previousOperations = useRef<ComputeOperation[]>([]);
   const hostsChanged = useRef(onHostsChanged);
@@ -134,6 +136,7 @@ export default function ComputeResources({
   const deny = useCallback(() => {
     // Drops the answers still on their way.
     generation.current += 1;
+    reading.current?.abort();
     setDenied(true);
     setPanel(null);
     setCatalog(null);
@@ -160,8 +163,13 @@ export default function ComputeResources({
     setOperations(next);
   }, []);
 
+  /** Reads everything again, in place of a refresh in flight: its answers may predate a change. */
   const refresh = useCallback(async () => {
     const current = ++generation.current;
+    reading.current?.abort();
+    const controller = new AbortController();
+    reading.current = controller;
+    const { signal } = controller;
     const superseded = () => !mounted.current || current !== generation.current;
     // Each read shows its answer as soon as it has one: the operations take far longer than the
     // servers, and a failed catalog must not conceal a continuing operation or the Host controls.
@@ -184,11 +192,12 @@ export default function ComputeResources({
       }
     };
     const failures = await Promise.all([
-      show(getComputeProviders(), setCatalog, setProvidersFailed),
-      show(getComputeConnections(), (answer) => setConnections(answer.connections)),
-      show(getComputeServers(), showInventory, setServersFailed),
-      show(getComputeOperations(), (answer) => showOperations(answer.operations)),
+      show(getComputeProviders(signal), setCatalog, setProvidersFailed),
+      show(getComputeConnections(signal), (answer) => setConnections(answer.connections)),
+      show(getComputeServers(signal), showInventory, setServersFailed),
+      show(getComputeOperations(undefined, signal), (answer) => showOperations(answer.operations)),
     ]);
+    if (reading.current === controller) reading.current = null;
     if (superseded()) return;
     const failed = failures.find((cause) => cause !== null);
     setError(failed === undefined ? null : getErrorMessage(failed));
@@ -198,10 +207,14 @@ export default function ComputeResources({
   useEffect(() => {
     mounted.current = true;
     void refresh();
-    const timer = setInterval(() => document.hidden || void refresh(), 10_000);
+    const timer = setInterval(() => {
+      // A tick that replaced a slower read would keep any answer from showing.
+      if (!document.hidden && reading.current === null) void refresh();
+    }, 10_000);
     return () => {
       mounted.current = false;
       generation.current += 1;
+      reading.current?.abort();
       clearInterval(timer);
     };
   }, [refresh]);
