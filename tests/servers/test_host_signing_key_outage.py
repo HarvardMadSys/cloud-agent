@@ -70,6 +70,7 @@ def _claim(base_url: str, pool: enrollment.HostHeartbeat) -> Any:
             host_credential=pool.credential,
             worker_id="w-1",
             lease_ttl=120,
+            attestation={},
             client=client,
         )
 

@@ -170,7 +170,7 @@ _TURN = {
 @pytest.mark.parametrize(
     ("model", "body", "names"),
     [
-        (workers.WorkerClaimRequest, {}, ["worker_id"]),
+        (workers.WorkerClaimRequest, {"attestation": {}}, ["worker_id"]),
         (
             workers.WorkerSandboxReserveRequest,
             _RESERVE,

@@ -62,14 +62,14 @@ def test_a_real_runners_reports_are_accepted() -> None:
         runtime_versions=dict(SHARED_SANDBOX_RUNTIME_PINS),
         runtime_versions_available=menu,
     )
-    WorkerClaimAttestation(
+    attestation = WorkerClaimAttestation(
         runner_capabilities=_REAL_CAPABILITIES,
         runtime_versions=dict(SHARED_SANDBOX_RUNTIME_PINS),
         runtime_versions_available=menu,
         helper_versions=dict(SHARED_SANDBOX_HELPER_PINS),
     )
     _register()
-    WorkerClaimRequest(worker_id=f"{default_worker_id()}-12")
+    WorkerClaimRequest(worker_id=f"{default_worker_id()}-12", attestation=attestation)
 
 
 def test_a_registration_without_a_sandbox_manager_address_is_refused() -> None:
@@ -113,9 +113,10 @@ def test_registration_labels_are_bounded() -> None:
 
 
 def test_a_worker_id_is_bounded() -> None:
-    WorkerClaimRequest(worker_id="w" * WORKER_ID_MAX_CHARS)
+    proof = WorkerClaimAttestation()
+    WorkerClaimRequest(worker_id="w" * WORKER_ID_MAX_CHARS, attestation=proof)
     with pytest.raises(ValidationError):
-        WorkerClaimRequest(worker_id="w" * (WORKER_ID_MAX_CHARS + 1))
+        WorkerClaimRequest(worker_id="w" * (WORKER_ID_MAX_CHARS + 1), attestation=proof)
 
 
 def test_a_long_finish_detail_is_trimmed_not_refused() -> None:

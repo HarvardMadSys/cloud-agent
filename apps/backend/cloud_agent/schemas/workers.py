@@ -95,8 +95,8 @@ class WorkerClaimRequest(BaseModel):
         le=MAX_LEASE_TTL_SECONDS,
         description="How long the lease is valid without a heartbeat.",
     )
-    attestation: WorkerClaimAttestation | None = Field(
-        None, description="What this exact runner replica runs; required for every retained claim."
+    attestation: WorkerClaimAttestation = Field(
+        ..., description="What this exact runner replica runs; required for every claim."
     )
 
 
