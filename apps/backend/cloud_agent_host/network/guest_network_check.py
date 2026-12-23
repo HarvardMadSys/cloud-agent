@@ -10,6 +10,8 @@ from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.guest_json import load_guest_json
 
 if TYPE_CHECKING:
+    import subprocess
+
     from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
     from cloud_agent_host.container.sandbox import ContainerBackend
     from cloud_agent_host.network.chat_sandbox_network import ChatNetworkContainers
@@ -35,7 +37,7 @@ def default_gateway():
 deadline = time.monotonic() + 10
 gateway = default_gateway()
 while gateway is None and time.monotonic() < deadline:
-    time.sleep(0.2)
+    time.sleep(0.05)
     gateway = default_gateway()
 if gateway is None:
     problems.append('no default route')
@@ -105,6 +107,24 @@ class GuestNetworkCheckMixin:
             """This deployment's network; only group-network work needs it."""
             ...
 
+    def _guest_check_argv(self) -> list[str]:
+        """The check's command in the guest, with this deployment's resolver and relays."""
+        network = self._network()
+        expected_resolver = (
+            str(network.dns_server) if self.backend.runtime == KATA_RUNTIME else "127.0.0.11"
+        )
+        relays = [[relay.host, relay.port] for relay in network.relays]
+        # Isolated Python from / never imports a json.py or socket.py that a turn planted in the
+        # workspace, so the check can neither be spoofed nor stalled.
+        return [
+            "/usr/bin/python3",
+            "-I",
+            "-c",
+            _GUEST_NETWORK_CHECK,
+            expected_resolver,
+            json.dumps(relays),
+        ]
+
     def _verify_guest_network(
         self,
         spec: ChatSandboxSpec,
@@ -118,26 +138,25 @@ class GuestNetworkCheckMixin:
         Reaching the public internet is no condition: an outside outage is not a broken boundary. A
         failure stops the sandbox, which releases the bridge and keeps the workspace.
         """
-        network = self._network()
-        expected_resolver = (
-            str(network.dns_server) if self.backend.runtime == KATA_RUNTIME else "127.0.0.11"
-        )
-        relays = [[relay.host, relay.port] for relay in network.relays]
-        # Isolated Python from / never imports a json.py or socket.py that a turn planted in the
-        # workspace, so the check can neither be spoofed nor stalled.
         result = self._containers.exec_capture(
-            spec,
-            [
-                "/usr/bin/python3",
-                "-I",
-                "-c",
-                _GUEST_NETWORK_CHECK,
-                expected_resolver,
-                json.dumps(relays),
-            ],
-            workdir="/",
-            timeout_s=45,
+            spec, self._guest_check_argv(), workdir="/", timeout_s=45
         )
+        self._require_guest_check_passed(
+            spec,
+            result,
+            expected_container_id=expected_container_id,
+            defer_network_release=defer_network_release,
+        )
+
+    def _require_guest_check_passed(
+        self,
+        spec: ChatSandboxSpec,
+        result: subprocess.CompletedProcess[bytes],
+        *,
+        expected_container_id: str | None,
+        defer_network_release: bool,
+    ) -> None:
+        """Accept only the check's own empty list of problems; stop the sandbox for anything else."""
         try:
             problems = load_guest_json(result.stdout.decode(errors="replace").strip() or "null")
         except ValueError:

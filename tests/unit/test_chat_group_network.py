@@ -1841,6 +1841,6 @@ def test_a_default_route_that_lands_after_the_first_read_passes(monkeypatch):
 
 
 def test_a_default_route_later_than_the_wait_is_still_missing(monkeypatch):
-    # 0.2s steps: the 10s bound ends after the 51st read, before the 60th.
-    problems = _guest_check(monkeypatch, route_after=60)
+    # 0.05s steps: the 10s bound ends after about 200 reads, before the 250th.
+    problems = _guest_check(monkeypatch, route_after=250)
     assert problems == ["no default route"]

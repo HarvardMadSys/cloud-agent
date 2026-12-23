@@ -1,21 +1,25 @@
 """The sandbox manager's own Kata guest-root exec.
 
 Kept off :class:`~cloud_agent_host.container.exact_container.ExactContainer`, which every module
-that reaches a chat's container is handed. The group network's one use of it,
-:meth:`GuestRootExec.sync_guest_network`, takes no argv.
+that reaches a chat's container is handed. The group network's one use of it is writing the guest's
+network files: :meth:`GuestRootExec.sync_guest_network` takes no argv, and
+:meth:`GuestRootExec.sync_guest_network_then` runs the one it takes as the sandbox user.
 """
 
 from __future__ import annotations
 
 import json
+import subprocess
 from typing import TYPE_CHECKING
 
+from cloud_agent_host.bounded_output import capture_bounded
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 
 if TYPE_CHECKING:
-    import subprocess
-
-    from cloud_agent_host.container.chat_sandbox_models import ChatSandboxSpec
+    from cloud_agent_host.container.chat_sandbox_models import (
+        ChatSandboxInspection,
+        ChatSandboxSpec,
+    )
     from cloud_agent_host.container.exact_container import ExactContainer
 
 #: The relay block's first and last lines in ``/etc/hosts``, by which every reader finds it.
@@ -91,6 +95,18 @@ def _with_sync_mark(script: str) -> str:
 
 _MARKED_GUEST_NETWORK_SCRIPT = _with_sync_mark(_GUEST_NETWORK_SCRIPT)
 
+#: The exit code of :meth:`GuestRootExec.sync_guest_network_then` when the files were not written.
+GUEST_SYNC_FAILED = 97
+#: Writes the files with the script and arguments given first, then becomes the rest of its
+#: arguments. Nothing of the rest runs when the write fails.
+_SYNC_THEN = (
+    f'python3 -I -c "$1" "$2" "$3" || exit {GUEST_SYNC_FAILED}; shift 3; exec "$@" </dev/null'
+)
+#: What one combined exec holds of each output stream.
+_OUTPUT_LIMIT_BYTES = 1024 * 1024
+
+_NOT_RUNNING = "chat sandbox must be started before guest observation"
+
 
 class GuestRootExec:
     """Run source-controlled platform helpers as Kata guest root, for the sandbox manager only."""
@@ -110,15 +126,22 @@ class GuestRootExec:
         Not a general privileged-exec API: callers pass only fixed argv, and the runtime guard keeps
         them from gaining privilege on the host's shared kernel under runc.
         """
+        command, proven = self._guest_root_command(spec, argv, detach=detach)
+        result = self.exact.run(command, timeout=timeout_s)
+        return self.exact.checked_exec(spec, proven, result, not_running=_NOT_RUNNING)
+
+    def _guest_root_command(
+        self, spec: ChatSandboxSpec, argv: list[str], *, detach: bool = False
+    ) -> tuple[list[str], ChatSandboxInspection | None]:
+        """The guest-root ``docker exec`` of ``argv``, and the proven container it enters, if any."""
         exact = self.exact
         if exact.backend.runtime != KATA_RUNTIME:
             raise SandboxError("guest-root platform helpers require the Kata runtime")
-        not_running = "chat sandbox must be started before guest observation"
         current, proven = exact.exec_target(spec, not_running=None)
         if current.sandbox_runtime != KATA_RUNTIME:
             raise SandboxError("guest-root platform helpers require an inspected Kata container")
         if proven is None and not current.running:
-            raise SandboxError(not_running)
+            raise SandboxError(_NOT_RUNNING)
         command = [exact.backend.docker_binary, "exec"]
         if detach:
             command.append("--detach")
@@ -131,8 +154,7 @@ class GuestRootExec:
             current.container_id,
             *argv,
         ]
-        result = exact.run(command, timeout=timeout_s)
-        return exact.checked_exec(spec, proven, result, not_running=not_running)
+        return command, proven
 
     def sync_guest_network(
         self,
@@ -148,3 +170,44 @@ class GuestRootExec:
         if mark is not None:
             argv.append(mark)
         return self._kata_privileged_exec(spec, argv)
+
+    def sync_guest_network_then(
+        self,
+        spec: ChatSandboxSpec,
+        addresses: dict[str, str],
+        resolver: str,
+        argv: list[str],
+        *,
+        timeout_s: float,
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Do :meth:`sync_guest_network`, then run ``argv`` as the sandbox user, in one exec.
+
+        ``argv`` runs only after both files are written, without root, its capabilities or a way to
+        regain them, as :meth:`MemberExecMixin.build_exec_command` would run it. A failed write
+        exits with :data:`GUEST_SYNC_FAILED`.
+        """
+        backend = self.exact.backend
+        command, proven = self._guest_root_command(
+            spec,
+            [
+                *("/bin/sh", "-c", _SYNC_THEN, "sh"),
+                *(_GUEST_NETWORK_SCRIPT, json.dumps(addresses), resolver),
+                "/usr/bin/setpriv",
+                f"--reuid={backend.uid}",
+                f"--regid={backend.gid}",
+                *("--clear-groups", "--no-new-privs", "--"),
+                *argv,
+            ],
+        )
+        try:
+            result = capture_bounded(
+                command,
+                # Inherited, as the Docker CLI needs its own configuration.
+                env=None,
+                timeout=timeout_s,
+                max_stdout_bytes=_OUTPUT_LIMIT_BYTES,
+                max_stderr_bytes=_OUTPUT_LIMIT_BYTES,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise SandboxError(f"chat sandbox exec failed: {exc}") from exc
+        return self.exact.checked_exec(spec, proven, result, not_running=_NOT_RUNNING)

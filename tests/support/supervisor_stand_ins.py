@@ -10,6 +10,7 @@ queues, and settle as the test says.
 
 from __future__ import annotations
 
+import contextlib
 import subprocess
 from dataclasses import replace
 from types import SimpleNamespace
@@ -106,6 +107,10 @@ class StandInManager:
     @property
     def network(self) -> StandInManager:
         return self
+
+    def prepared_beside(self, _spec: ChatSandboxSpec, *, observer: Any = None) -> Any:
+        """The group network these stand-ins do not model has nothing to prepare."""
+        return contextlib.nullcontext()
 
     def network_for(self, _spec: ChatSandboxSpec) -> str:
         return "agent-net"
