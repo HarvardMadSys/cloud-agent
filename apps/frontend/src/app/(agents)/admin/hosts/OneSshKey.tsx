@@ -17,7 +17,7 @@ export function oneSshKey(
 
 /** Why the one key cannot sign in to a new server yet, if it cannot. */
 export function oneSshKeyBlocker(key: ComputeConnection | undefined): string | null {
-  if (!key) return 'Choose the SSH key every server signs in with, under SSH key above.';
+  if (!key) return 'Choose the SSH key new servers sign in with, under SSH key above.';
   if (key.status !== 'verified') return `Check the SSH key ${key.name} under Accounts & SSH keys.`;
   return null;
 }
