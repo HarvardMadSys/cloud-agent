@@ -118,7 +118,7 @@ export function JobDetail({
   const followUp = useFollowUpState({ job, threadId, threadJobs, t });
   const { parentTurn, settings, attachments, mcp, ssh, followUpBox, goalHint, setGoalHint } =
     followUp;
-  const { selectedSkills, setChosenSkills, submitting, readingFiles, setReadingFiles } = followUp;
+  const { selectedSkills, setChosenSkills, submitting } = followUp;
   const { actionError, setActionError, setActionAcceptedJobId } = followUp;
   const { config } = settings;
   const runActions = useJobRunActions({ job, userId, onReload, onError: setActionError });
@@ -349,8 +349,6 @@ export function JobDetail({
                 setChosenSkills={setChosenSkills}
                 mcpBlockedReason={mcpBlockedReason(config, job.runtime, t)}
                 submitting={submitting}
-                readingFiles={readingFiles}
-                setReadingFiles={setReadingFiles}
                 actionError={actionError}
                 setActionError={setActionError}
                 submitFollowUp={submitFollowUp}

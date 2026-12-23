@@ -24,11 +24,14 @@ import {
   MENU_SURFACE,
 } from '@/components/ui/menuStyles';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
+import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { CheckIcon, GitHubMark, PlusIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
 import { useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
+import { isComposingText } from '@/lib/keyboardShortcuts';
+import { moveFocusAmong } from '@/components/ui/listKeys';
 
 // Which repository a new task works on: chosen, never assumed, since a task edits real code and
 // opens a real pull request. The first row is not a repository: a temporary workspace starts empty
@@ -102,11 +105,8 @@ export function RepositoryPicker({
   const [query, setQuery] = useState('');
   // Placed before the search field takes focus below: a hidden panel cannot.
   const menuStyle = useAnchoredPopover(open, trigger, panel, useComposerPlacement(PANEL_PLACEMENT));
+  useDismissOutside(open, [panel, trigger], () => onOpenChange(false));
   useTopLayerEscape(open, () => close(), trigger);
-  // Read through a ref so a caller's inline handler cannot re-run the effect below, which would
-  // refocus the search box mid-typing.
-  const onOpenChangeRef = useRef(onOpenChange);
-  onOpenChangeRef.current = onOpenChange;
 
   // Case-insensitive, so `alice/…` does not sort after every `Zeta-Org/…`.
   const sorted = useMemo(
@@ -136,18 +136,9 @@ export function RepositoryPicker({
     if (open) search.current?.focus();
   }, [open]);
 
+  // A search ends with the panel it was typed in.
   useEffect(() => {
-    if (!open) return;
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node;
-      if (panel.current?.contains(target) || trigger.current?.contains(target)) return;
-      onOpenChangeRef.current(false);
-    }
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      setQuery('');
-    };
+    if (!open) setQuery('');
   }, [open]);
 
   function close() {
@@ -159,25 +150,6 @@ export function RepositoryPicker({
     onChange(repo);
     onOpenChange(false);
     (returnFocusTo?.current ?? trigger.current)?.focus();
-  }
-
-  function moveFocus(key: string) {
-    const options = Array.from(
-      panel.current?.querySelectorAll<HTMLButtonElement>('[data-repository-option]') ?? [],
-    );
-    if (!options.length) return;
-    const at = options.indexOf(document.activeElement as HTMLButtonElement);
-    if (key === 'ArrowUp' && at <= 0) {
-      search.current?.focus();
-      return;
-    }
-    const next =
-      key === 'Home'
-        ? 0
-        : key === 'End'
-          ? options.length - 1
-          : Math.min(options.length - 1, at + (key === 'ArrowDown' ? 1 : -1));
-    options[next]?.focus();
   }
 
   const temporary = value === TEMPORARY_WORKSPACE;
@@ -249,29 +221,16 @@ export function RepositoryPicker({
           id={id}
           role="dialog"
           aria-label={t('composer.repository')}
-          className={`${MENU_SURFACE} ${MENU_POSITIONED}`}
+          tabIndex={-1}
+          className={`${MENU_SURFACE} ${MENU_POSITIONED} outline-none`}
           style={menuStyle}
-          onBlur={(event) => {
-            if (
-              event.relatedTarget &&
-              !event.currentTarget.contains(event.relatedTarget as Node) &&
-              !trigger.current?.contains(event.relatedTarget as Node)
+          onKeyDown={(event) =>
+            moveFocusAmong(
+              event,
+              event.currentTarget.querySelectorAll<HTMLElement>('[data-repository-option]'),
+              { field: search.current },
             )
-              onOpenChange(false);
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              close();
-            } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-              // Home and End belong to the search box while it has the caret.
-              if (event.target === search.current && ['Home', 'End'].includes(event.key)) return;
-              event.preventDefault();
-              moveFocus(event.key);
-            }
-          }}
+          }
         >
           <SearchField
             ref={search}
@@ -279,7 +238,7 @@ export function RepositoryPicker({
             value={query}
             onChange={setQuery}
             onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+              if (event.key !== 'Enter' || isComposingText(event.nativeEvent)) return;
               event.preventDefault();
               if (first) choose(first);
             }}

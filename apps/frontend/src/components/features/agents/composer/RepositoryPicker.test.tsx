@@ -84,6 +84,16 @@ describe('RepositoryPicker', () => {
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    'leaves an Enter that commits an input method’s word alone (%o)',
+    (composing) => {
+      const { onChange } = renderPicker();
+      const search = screen.getByRole('searchbox', { name: 'Search repositories…' });
+      expect(fireEvent.keyDown(search, { key: 'Enter', ...composing })).toBe(true);
+      expect(onChange).not.toHaveBeenCalled();
+    },
+  );
+
   it('offers the temporary workspace and connects when GitHub is disconnected', () => {
     const onConnect = vi.fn();
     renderPicker({

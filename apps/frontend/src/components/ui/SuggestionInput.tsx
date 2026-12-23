@@ -20,6 +20,8 @@ import { useTopLayerEscape } from './useTopLayerEscape';
 import { MENU_SCROLL, menuOptionClass } from './menuStyles';
 import { MODAL_POPUP } from './useModalDialog';
 import { CheckIcon } from '@/components/ui/icons';
+import { isComposingText } from '@/lib/keyboardShortcuts';
+import { stepTarget } from './listKeys';
 
 interface SuggestionInputProps extends InputHTMLAttributes<HTMLInputElement> {
   /** Values offered while typing; the field still takes any text. */
@@ -158,21 +160,21 @@ function SuggestionInputImpl(
     onChoose?.(suggestion);
   }
 
-  function step(by: number, current: string) {
+  function step(event: KeyboardEvent<HTMLInputElement>) {
     if (!visible) {
+      const current = event.currentTarget.value;
       // Opening by arrow offers every suggestion, starting from the current value.
-      const edge = by > 0 ? offered[0] : offered[offered.length - 1];
+      const edge = event.key === 'ArrowDown' ? offered[0] : offered[offered.length - 1];
       show('', offered.includes(current) ? current : edge);
       return;
     }
-    const from = position < 0 ? (by > 0 ? -1 : matches.length) : position;
-    setActive(matches[Math.min(matches.length - 1, Math.max(0, from + by))]);
+    const next = stepTarget(event, position, matches.length);
+    if (next !== null) setActive(matches[next]);
   }
 
   function navigate(event: KeyboardEvent<HTMLInputElement>): boolean {
-    const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     const choosing = event.key === 'Enter' && position >= 0;
-    if (by) step(by, event.currentTarget.value);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') step(event);
     else if (visible && (event.key === 'Escape' || choosing)) {
       // Outer Escape and Enter handlers never see the key.
       event.stopPropagation();
@@ -222,7 +224,7 @@ function SuggestionInputImpl(
           show(event.target.value, null);
         }}
         onKeyDown={(event) => {
-          if (event.nativeEvent.isComposing || !combobox || !navigate(event))
+          if (isComposingText(event.nativeEvent) || !combobox || !navigate(event))
             props.onKeyDown?.(event);
         }}
         onClick={(event) => {

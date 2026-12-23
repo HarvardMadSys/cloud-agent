@@ -17,6 +17,8 @@ const UNPLACED: CSSProperties = { position: 'fixed', top: 0, left: 0, visibility
 const MARGIN = 8;
 
 export interface AnchoredPopoverOptions {
+  /** `start` lines its left edge up with the trigger's; `center` puts their middles in line. */
+  align?: 'start' | 'center';
   /** Space between the trigger and the popup. */
   gap?: number;
   /** Tallest the popup may be; it scrolls inside beyond this. */
@@ -108,10 +110,11 @@ export function opensBelow(
 }
 
 /**
- * The trigger's left edge, moved left where the popup would pass the right edge of the visible
- * area or of the box it is beside.
+ * Where `align` puts the popup's left edge, moved left where the popup would pass the right edge
+ * of the visible area or of the box it is beside.
  */
 function leftEdge(
+  align: 'start' | 'center',
   trigger: DOMRect,
   clear: DOMRect,
   width: number,
@@ -119,7 +122,8 @@ function leftEdge(
 ): number {
   const inBox = clear !== trigger && clear.width >= width;
   const right = Math.min(edges.right, inBox ? clear.right : Infinity);
-  return Math.max(edges.left, Math.min(trigger.left, right - width));
+  const intended = align === 'center' ? trigger.left + (trigger.width - width) / 2 : trigger.left;
+  return Math.max(edges.left, Math.min(intended, right - width));
 }
 
 /**
@@ -180,6 +184,7 @@ export function useAnchoredPopover(
   triggerRef: RefObject<HTMLElement | null>,
   popoverRef: RefObject<HTMLElement | null>,
   {
+    align = 'start',
     gap = 4,
     maxHeight = 320,
     preferredHeight = 240,
@@ -251,7 +256,7 @@ export function useAnchoredPopover(
       // Before the first layout, assume the widest it may be.
       const measuredLength = element.offsetWidth || maxW;
       const actual = Math.min(Math.max(measuredLength, minWidth), maxW);
-      const intendedLeft = leftEdge(rect, clear, actual, {
+      const intendedLeft = leftEdge(align, rect, clear, actual, {
         left: left0 + MARGIN,
         right: left0 + viewportWidth - MARGIN,
       });
@@ -365,7 +370,18 @@ export function useAnchoredPopover(
       window.visualViewport?.removeEventListener('resize', place);
       window.visualViewport?.removeEventListener('scroll', place);
     };
-  }, [open, triggerRef, popoverRef, gap, maxHeight, preferredHeight, width, maxWidth, keepClear]);
+  }, [
+    open,
+    triggerRef,
+    popoverRef,
+    align,
+    gap,
+    maxHeight,
+    preferredHeight,
+    width,
+    maxWidth,
+    keepClear,
+  ]);
 
   return style;
 }

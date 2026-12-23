@@ -6,10 +6,13 @@ import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
+import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { AroundChange } from '@/lib/aroundChange';
 import { leaveGhost } from '@/lib/exitGhost';
+import { isComposingText, isFreshEscape } from '@/lib/keyboardShortcuts';
 import { useComposerPlacement } from '../composer/composerFrame';
 import { iconButtonSize, iconButtonTone } from '../composer/composerMenuStyles';
+import { isEmptyMessageBoxEscape, isPageEscape } from './escapeStopsRun';
 
 /**
  * Secondary prompt controls behind one toolbar button. The panel stays mounted while closed,
@@ -27,11 +30,6 @@ export function useComposerOptions(active: boolean) {
     open: chosen || active,
     forced: active,
     toggle: () => setChosen((open) => !open),
-    close: () => {
-      if (active) return;
-      setChosen(false);
-      trigger.current?.focus();
-    },
     dismiss,
   };
 }
@@ -60,13 +58,6 @@ export function ComposerOptionsButton({
         aria-label={t('composer.options')}
         disabled={options.forced}
         onClick={options.toggle}
-        // Focus stays here when the panel opens. Claim Escape here too: on a task page an unclaimed
-        // Escape stops the run.
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape' || event.defaultPrevented || !options.open) return;
-          event.preventDefault();
-          options.close();
-        }}
         className={`ui-focus-ring ui-press inline-flex shrink-0 items-center justify-center disabled:cursor-default ${iconButtonSize(toolbar)} ${iconButtonTone(options.open, toolbar)}`}
       >
         <svg
@@ -115,15 +106,27 @@ export function ComposerOptionsPanel({
     return null;
   };
 
+  // Beside the box rather than over it: the draft can have focus, and keeps it, while this is open.
+  useDismissOutside(open && !forced, [panel, trigger], dismiss, { focus: false });
+  // An Escape is the panel's from its own parts, and where it would otherwise stop the run: with
+  // nothing focused, as after a click in Safari, or in the empty message box. Heard on the
+  // document, so what has focus takes its own first and the page, which listens on the window,
+  // comes after. While work holds the panel open, one pressed in it is taken and closes nothing.
   useEffect(() => {
-    if (!open || forced) return;
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node;
-      if (panel.current?.contains(target) || trigger.current?.contains(target)) return;
+    if (!open) return;
+    function onKeyDown(event: KeyboardEvent) {
+      const within = [panel, trigger].some((part) => part.current?.contains(event.target as Node));
+      const fromPanel = within && isFreshEscape(event) && !isComposingText(event);
+      // The composer can be out of view with the panel still open in it.
+      const fromPage = !forced && isPageEscape(event) && !panel.current?.closest('[hidden]');
+      if (!fromPanel && !fromPage) return;
+      event.preventDefault();
+      if (forced) return;
       dismiss();
+      if (!isEmptyMessageBoxEscape(event)) trigger.current?.focus();
     }
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
   }, [open, forced, trigger, dismiss]);
 
   return (
@@ -134,14 +137,10 @@ export function ComposerOptionsPanel({
       aria-label={t('composer.options')}
       hidden={!open}
       style={style}
-      // Nested handlers (a rewrite's own questions) claim Escape first.
-      onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        event.preventDefault();
-        options.close();
-      }}
+      // A press on its padding leaves focus in it.
+      tabIndex={-1}
       // Block, not flex, so `hidden` hides it.
-      className={`${MENU_POSITIONED} ${SCROLL_AREA} rounded-xl border border-border bg-surface-raised py-2 text-foreground shadow-card`}
+      className={`${MENU_POSITIONED} ${SCROLL_AREA} rounded-xl border border-border bg-surface-raised py-2 text-foreground shadow-card outline-none`}
     >
       {children}
       <AroundChange on={open} before={leave} />

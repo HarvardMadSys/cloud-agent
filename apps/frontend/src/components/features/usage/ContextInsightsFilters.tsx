@@ -17,6 +17,7 @@ import {
 } from './contextInsightsPresent';
 import { SettingsRow } from '@/components/features/settings/layout';
 import { compactCount } from './usagePresent';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 
 export function ContextInsightsFilterBar({
   filters,
@@ -67,7 +68,7 @@ export function ContextInsightsFilterBar({
           maxLength={200}
           onChange={setText}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') searchNow();
+            if (event.key === 'Enter' && !isComposingText(event.nativeEvent)) searchNow();
           }}
           label={t('contextInsights.search')}
           placeholder={t('contextInsights.searchPlaceholder')}

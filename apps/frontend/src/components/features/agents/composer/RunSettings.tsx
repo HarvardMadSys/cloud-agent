@@ -5,13 +5,13 @@ import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
+import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { SCROLL_AREA_BOTH } from '@/components/ui/ScrollArea';
 import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import { USABLE_HEIGHT, useComposerPlacement } from './composerFrame';
 import { TOOLBAR_CONTROL } from './composerMenuStyles';
-import { useDismissOutside } from './Picker';
 import { AUTO_EFFORT, effortLabel, type useOfferedEffort } from './effort';
 import { NEW_MODELS_SECTION } from './NewModelsSection';
 import { ModelChoices, ReasoningChoice } from './RunSettingsChoices';
@@ -128,9 +128,9 @@ export function RunSettings({
     }
   }, [open, placed]);
 
-  useTopLayerEscape(open, () => onOpenChange(false), chip);
-
-  useDismissOutside(open, panel, chip, onOpenChange);
+  const close = () => onOpenChange(false);
+  useTopLayerEscape(open, close, chip);
+  useDismissOutside(open, [panel, chip], close);
 
   const fresh = unseen
     ? t(`composer.newModels.${unseen === 1 ? 'one' : 'other'}`, { count: unseen })

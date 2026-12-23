@@ -108,7 +108,10 @@
     },
     { "files": ["src/lib/codeHighlight.ts"], "rules": { "complexity": ["error", 30] } },
     {
-      "files": ["src/components/features/agents/mcp/McpCatalogBrowser.tsx"],
+      "files": [
+        "src/components/features/agents/job-detail/JobComposer.tsx",
+        "src/components/features/agents/mcp/McpCatalogBrowser.tsx"
+      ],
       "rules": { "complexity": ["error", 31] }
     },
     {
@@ -116,10 +119,7 @@
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": [
-        "src/components/features/agents/job-detail/JobComposer.tsx",
-        "src/components/features/agents/mcp/McpConnectionsSection.tsx"
-      ],
+      "files": ["src/components/features/agents/mcp/McpConnectionsSection.tsx"],
       "rules": { "complexity": ["error", 33] }
     },
     {
@@ -155,7 +155,7 @@
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
-      "rules": { "complexity": ["error", 47] }
+      "rules": { "complexity": ["error", 46] }
     }
   ]
 }

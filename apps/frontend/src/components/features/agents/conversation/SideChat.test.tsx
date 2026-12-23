@@ -286,6 +286,30 @@ describe('Side Chat', () => {
     expect(screen.getByRole('textbox', { name: 'Message side chat' })).toHaveValue('');
   });
 
+  it('attaches dropped files, and holds Send until they are read and uploaded', async () => {
+    render(<SideChat {...props()} />);
+    await ready();
+    const file = vi.fn<(ok: (file: File) => void) => void>();
+    const entry = { isFile: true, isDirectory: false, fullPath: '/notes.md', file };
+    const items = [{ kind: 'file', webkitGetAsEntry: () => entry }];
+    await act(async () => {
+      fireEvent.drop(screen.getByRole('textbox', { name: 'Message side chat' }), {
+        dataTransfer: { types: ['Files'], items, files: [] },
+      });
+    });
+    const sendButton = screen.getByRole('button', { name: 'Send side chat message' });
+    expect(sendButton).toBeDisabled();
+    await act(async () => file.mock.calls[0]![0](new File(['data'], 'notes.md')));
+    await waitFor(() => expect(sendButton).toBeEnabled());
+    fireEvent.click(sendButton);
+    await waitFor(() =>
+      expect(submitThreadMessage).toHaveBeenCalledExactlyOnceWith('side', {
+        prompt: 'Why keep the files?',
+        attachment_ids: [42],
+      }),
+    );
+  });
+
   it('keeps a pasted image and draft when sending fails so the same attachment can be retried', async () => {
     vi.mocked(submitThreadMessage).mockRejectedValueOnce(new Error('Try sending again'));
     render(<SideChat {...props()} />);

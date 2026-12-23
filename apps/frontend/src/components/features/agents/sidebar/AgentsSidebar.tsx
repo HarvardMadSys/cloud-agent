@@ -61,6 +61,7 @@ import {
 } from './SidebarRows';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
+import { moveFocusAmong } from '@/components/ui/listKeys';
 
 /** What takes the task list's place on settings and admin pages. */
 function sidebarReplacement(settings?: { backHref: string }, admin?: { backHref: string }) {
@@ -529,17 +530,11 @@ export function AgentsSidebar({
                   closeSearch();
                   return;
                 }
-                if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-                event.preventDefault();
-                const items = [
-                  ...resultList.current!.querySelectorAll<HTMLAnchorElement>(
-                    '[data-search-result]',
-                  ),
-                ];
-                const index = items.indexOf(document.activeElement as HTMLAnchorElement);
-                const next = items[index + (event.key === 'ArrowDown' ? 1 : -1)];
-                if (next) next.focus();
-                else if (event.key === 'ArrowUp') searchInput.current?.focus();
+                moveFocusAmong(
+                  event,
+                  event.currentTarget.querySelectorAll<HTMLElement>('[data-search-result]'),
+                  { field: searchInput.current },
+                );
               }}
             >
               {shown &&

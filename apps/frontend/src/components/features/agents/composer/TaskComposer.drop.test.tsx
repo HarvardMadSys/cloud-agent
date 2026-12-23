@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentConfig } from '@/lib/api/agents';
+import { createAgentJob, getAgentConfig, listRepoBranches } from '@/lib/api/agents';
 import { uploadAttachment } from '@/lib/api/attachments';
 import { listEnvironments } from '@/lib/api/environments';
 import { getInsights } from '@/lib/api/insights';
@@ -179,6 +179,21 @@ describe('a drop onto the new-task composer', () => {
 
     expect(await screen.findByText('notes.md')).toBeInTheDocument();
     expect(screen.queryByText(/not attached/)).not.toBeInTheDocument();
+  });
+
+  it('refuses a file while the task is being created, whose request would not name it', async () => {
+    vi.mocked(createAgentJob).mockReturnValue(new Promise(() => {}));
+    vi.mocked(listRepoBranches).mockResolvedValue({ default: 'main', branches: ['main'] });
+    render(<TaskComposer initialRepo="owner/repository" />);
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Read these' } });
+    const run = await screen.findByRole('button', { name: /^Run/ });
+    await waitFor(() => expect(run).toBeEnabled());
+    fireEvent.click(run);
+    await waitFor(() => expect(createAgentJob).toHaveBeenCalledOnce());
+    await drop([asEntry(droppedFile('/late.md'))]);
+
+    expect(uploadAttachment).not.toHaveBeenCalled();
+    expect(screen.queryByText('late.md')).not.toBeInTheDocument();
   });
 
   it('says so when the drop cannot be read at all', async () => {

@@ -43,8 +43,7 @@ import { withGoalCommand } from './composerCommands';
 import { useContextCommandDialog } from '../context/ContextCommandDialog';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import { useAttachments } from '../attachments/useAttachments';
-import { droppedFiles } from '../attachments/droppedFiles';
-import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
+import { useFileDrop } from '../attachments/useFileDrop';
 import { useGoalCommand } from '../goal/useGoalCommand';
 import { mcpBlockedReason, useComposerMcp } from '../mcp/useComposerMcp';
 import { useComposerSsh } from '../ssh/useComposerSsh';
@@ -125,9 +124,6 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [goalHint, setGoalHint] = useState<string | null>(null);
   const contextCommand = useContextCommandDialog(() => taskBox.current?.focus());
-  const [dropping, setDropping] = useState(false);
-  // Drops whose folders are still being walked; their files are not attached yet.
-  const [readingDrops, setReadingDrops] = useState(0);
   const taskBox = useRef<HTMLTextAreaElement>(null);
   const composerFrame = useRef<HTMLDivElement>(null);
   useAutoGrow(taskBox, task, 3);
@@ -298,10 +294,13 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     !(repo && !environmentSelection && environmentStatus !== 'error') &&
     // A file still in flight has no id yet: running now would queue a job without the attachment.
     !attachments.uploading &&
-    readingDrops === 0 &&
     !pluginsBlocked &&
     Boolean(repo && runtime && model);
   useFocusOnArrival(taskBox, locked);
+  const drop = useFileDrop({
+    disabled: locked || busy,
+    onDrop: (files) => void attachments.addDropped(files, setError),
+  });
 
   /** Go to GitHub for one step and come back here with the draft intact. */
   async function goToGitHub(kind: 'connect' | 'manage') {
@@ -466,27 +465,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
       <div
         ref={composerFrame}
         aria-disabled={locked || undefined}
-        onDragOver={(event) => {
-          if (locked || !event.dataTransfer.types.includes('Files')) return;
-          event.preventDefault();
-          setDropping(true);
-        }}
-        onDragLeave={(event) => {
-          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-          setDropping(false);
-        }}
-        onDrop={(event) => {
-          if (locked) return;
-          event.preventDefault();
-          setDropping(false);
-          setReadingDrops((count) => count + 1);
-          void filesFromDataTransfer(event.dataTransfer)
-            .then((dropped) => attachments.add(droppedFiles(dropped, setError, t)))
-            .catch(() => setError(t('attach.dropFailed')))
-            .finally(() => setReadingDrops((count) => count - 1));
-        }}
+        {...drop.handlers}
         style={{ '--ui-welcome-order': 1 } as CSSProperties}
-        className={`${taskBoxClass(still)} ${dropping ? 'ui-composer-dropping' : ''} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
+        className={`${taskBoxClass(still)} ${drop.className} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
       >
         <ComposerFrame.Provider value={composerFrame}>
           <ComposerCommandMenu
