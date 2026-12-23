@@ -2787,23 +2787,6 @@ async def test_settlement_ack_replay_preserves_snapshot_epoch_and_rejects_stale_
         assert await job_store.sandbox.settle_thread_sandbox(**(request | change)) is None
     assert await snapshot_state() == before
 
-    # Archived during its turn, the conversation loses its residency at the next beat, which can
-    # come before the retry.
-    async with job_pool.acquire() as conn:
-        await conn.execute(
-            "UPDATE agent_threads SET archived_at = NOW() WHERE id = $1", job["thread_id"]
-        )
-    assert not await heartbeat_one(
-        job_store.residency,
-        thread_id=job["thread_id"],
-        generation=sandbox["residency_generation"],
-    )
-    after_archive = await job_store.sandbox.settle_thread_sandbox(**request)
-    assert after_archive is not None
-    assert after_archive["residency_generation"] == sandbox["residency_generation"] + 1
-    assert after_archive["native_session_id"] == original["native_session_id"]
-    assert await snapshot_state() == before
-
 
 @pytest.mark.parametrize(
     ("operation", "lost_authority"),

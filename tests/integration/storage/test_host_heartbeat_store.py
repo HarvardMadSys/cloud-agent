@@ -11,8 +11,11 @@ import asyncpg
 import pytest
 import pytest_asyncio
 from tests.support.admin_sandboxes import seed
-from tests.support.agent_jobs import create_job as _create_job
-from tests.support.db import waiting_on as _waiting_on
+from tests.support.agent_jobs import (
+    create_job as _create_job,
+    reserve_retained_chat as _reserve_retained_chat,
+)
+from tests.support.db import heartbeat_one, waiting_on as _waiting_on
 from tests.support.host_heartbeats import (
     CREDENTIAL,
     HOST,
@@ -776,6 +779,59 @@ async def test_a_beat_closes_an_archived_chat_once_no_turn_or_fork_uses_it(ledge
     member = await _membership(ledger_db, thread_id)
     assert (member["residency_status"], member["residency_generation"]) == ("none", 2)
     assert member["resident_state"] == "restarting"
+
+
+async def test_a_settlement_sent_again_after_its_chat_was_archived_is_answered(
+    ledger_db, ledger_store
+):
+    """A beat can end the residency between a settlement whose answer was lost and its retry."""
+    job, claim, sandbox = await _reserve_retained_chat(ledger_store)
+    thread_id, generation = job["thread_id"], sandbox["residency_generation"]
+    fence = {
+        "thread_id": thread_id,
+        "attempt_id": claim["attempt_id"],
+        "lease_generation": claim["lease_generation"],
+        "sandbox_generation": sandbox["generation"],
+        "activation_generation": sandbox["activation_generation"],
+    }
+    assert await ledger_store.sandbox.mark_thread_sandbox_running(
+        **fence, container_id="container-archived", context_status="new"
+    )
+    assert await ledger_store.sandbox.admit_thread_sandbox_turn(
+        **fence, residency_generation=generation, job_id=job["id"]
+    )
+
+    async def settle(residency_generation: int) -> dict[str, Any] | None:
+        return await ledger_store.sandbox.settle_thread_sandbox(
+            **fence,
+            residency_generation=residency_generation,
+            job_id=job["id"],
+            context_status="new",
+            native_session_id="native",
+            idle_timeout_seconds=1800,
+        )
+
+    first = await settle(generation)
+    assert first is not None
+    async with ledger_db.acquire() as conn:
+        await conn.execute("UPDATE agent_threads SET archived_at = NOW() WHERE id = $1", thread_id)
+    assert not await heartbeat_one(
+        ledger_store.residency, thread_id=thread_id, generation=generation
+    )
+
+    again = await settle(generation)
+    assert again is not None
+    assert again["residency_generation"] == generation + 1
+    assert again["native_session_id"] == first["native_session_id"]
+    assert await settle(generation + 2) is None
+    # Any later residency is a successor's, and the old settlement stays stale.
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_thread_sandbox_memberships SET residency_status = 'hot' "
+            "WHERE thread_id = $1",
+            thread_id,
+        )
+    assert await settle(generation) is None
 
 
 async def test_only_a_residency_still_open_is_offered_for_release(ledger_db, ledger_store):
