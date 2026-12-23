@@ -171,6 +171,20 @@ class GuestRootExec:
             argv.append(mark)
         return self._kata_privileged_exec(spec, argv)
 
+    def _as_sandbox_user(self, argv: list[str]) -> list[str]:
+        """``argv`` as guest root starts it to run as the sandbox user, for good.
+
+        The probe before a host takes work proves this switch on the host's own kernel and image.
+        """
+        backend = self.exact.backend
+        return [
+            "/usr/bin/setpriv",
+            f"--reuid={backend.uid}",
+            f"--regid={backend.gid}",
+            *("--clear-groups", "--no-new-privs", "--"),
+            *argv,
+        ]
+
     def sync_guest_network_then(
         self,
         spec: ChatSandboxSpec,
@@ -186,17 +200,12 @@ class GuestRootExec:
         regain them, as :meth:`MemberExecMixin.build_exec_command` would run it. A failed write
         exits with :data:`GUEST_SYNC_FAILED`.
         """
-        backend = self.exact.backend
         command, proven = self._guest_root_command(
             spec,
             [
                 *("/bin/sh", "-c", _SYNC_THEN, "sh"),
                 *(_GUEST_NETWORK_SCRIPT, json.dumps(addresses), resolver),
-                "/usr/bin/setpriv",
-                f"--reuid={backend.uid}",
-                f"--regid={backend.gid}",
-                *("--clear-groups", "--no-new-privs", "--"),
-                *argv,
+                *self._as_sandbox_user(argv),
             ],
         )
         try:
