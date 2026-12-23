@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.execution import TERMINAL_STATES
+from cloud_agent.storage._sql.hosts import JOB_HOST_SQL
 from cloud_agent.storage._sql.rows import load_json, sandbox_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 
@@ -17,11 +18,11 @@ async def page(
 ) -> list[dict[str, Any]]:
     """Select candidates first, then only their current host and shared manifest.
 
-    Ownership matches host_for_job: a running attempt, else the current group,
-    else the last attempt. Missing host rows keep the durable owner but no URL,
-    so the normal routing validator continues to fail closed.
+    Ownership follows ``JOB_HOST_SQL``, as in host_for_job. Missing host rows
+    keep the durable owner but no URL, so the normal routing validator
+    continues to fail closed.
     """
-    owner = "COALESCE(CASE WHEN a.status = 'running' THEN a.host_id END, s.host, a.host_id)"
+    owner = JOB_HOST_SQL.format(attempt="a", group="s")
     after_clause = ""
     arguments: list[Any] = [list(TERMINAL_STATES), limit]
     if after is not None:

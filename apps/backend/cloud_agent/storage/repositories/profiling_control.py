@@ -90,25 +90,13 @@ class PostgresProfilingControlRepository(ProfilingControl):
                     ),
                 )
             revision = int(control["revision"]) + 1
-            await _insert_run(conn, run=run, deployment=deployment, actor_id=actor_id, now=now)
-            await conn.execute(
-                """
-                UPDATE agent_operation_profiling_runs
-                SET lifecycle = $2,
-                    source = 'admin',
-                    created_by = $3,
-                    control_revision = $4,
-                    started_at = $5,
-                    deployment = $1,
-                    received_at = $5
-                WHERE run_id = $6
-                """,
-                deployment,
-                LIFECYCLE_PENDING,
-                actor_id,
-                revision,
-                now,
-                str(run["run_id"]),
+            await _insert_run(
+                conn,
+                run=run,
+                deployment=deployment,
+                revision=revision,
+                actor_id=actor_id,
+                now=now,
             )
             # Not an update: the row locked may be the shared fallback.
             await conn.execute(
@@ -371,9 +359,15 @@ async def _lock_control(conn: Any, *, deployment: str) -> Any:
 
 
 async def _insert_run(
-    conn: Any, *, run: Mapping[str, Any], deployment: str, actor_id: str | None, now: Any
+    conn: Any,
+    *,
+    run: Mapping[str, Any],
+    deployment: str,
+    revision: int,
+    actor_id: str | None,
+    now: Any,
 ) -> None:
-    """Write the immutable manifest; its server-generated id only collides on a retry."""
+    """Write the immutable manifest of a new run; the server generates its id per command."""
     await conn.execute(
         """
         INSERT INTO agent_operation_profiling_runs (
@@ -383,7 +377,6 @@ async def _insert_run(
         )
         VALUES ($1, $2::text[], $3::jsonb, $4, $5, $6::jsonb, $7, $7, 'admin',
                 $8, $9, $10, $7, $11)
-        ON CONFLICT (run_id) DO NOTHING
         """,
         str(run["run_id"]),
         list(run["operations"]),
@@ -394,7 +387,7 @@ async def _insert_run(
         now,
         LIFECYCLE_PENDING,
         actor_id,
-        int(run.get("control_revision") or 0),
+        revision,
         deployment,
     )
 

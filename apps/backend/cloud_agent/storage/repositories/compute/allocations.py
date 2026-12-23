@@ -21,7 +21,11 @@ from cloud_agent.storage._sql.compute_observation import (
     resume_blocked_retirement,
     terminal_proof_stands,
 )
-from cloud_agent.storage._sql.hosts import GONE_MACHINE_RETAINED_GROUP, HOST_RETAINED_GROUP
+from cloud_agent.storage._sql.hosts import (
+    GONE_MACHINE_RETAINED_GROUP,
+    HOST_RETAINED_GROUP,
+    cancel_enroll_tokens,
+)
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.runner_policy import lock_runner_policy
 from cloud_agent.storage.repositories.compute._common import (
@@ -402,11 +406,7 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 raise StorageConflict(ConflictCode.RESOURCE_RELEASE_REQUIRED)
             if allocation.get("autoscaling_owned") and not terminal:
                 raise StorageConflict(ConflictCode.AUTOSCALING_MEMBER_ACTIVE)
-            await conn.execute(
-                "DELETE FROM agent_host_enroll_tokens "
-                "WHERE host=ANY($1::text[]) OR consumed_host=ANY($1::text[])",
-                hosts,
-            )
+            await cancel_enroll_tokens(conn, hosts)
             await conn.execute("DELETE FROM agent_runner_hosts WHERE host=ANY($1::text[])", hosts)
             await conn.execute(
                 """DELETE FROM agent_host_admission_holds

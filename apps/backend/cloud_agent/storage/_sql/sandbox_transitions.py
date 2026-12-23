@@ -70,7 +70,7 @@ SET_ADMIN_ARCHIVED_GROUP_SQL = (
 
 RESUME_ADMIN_DELETION_SQL = """
                     UPDATE agent_sandboxes
-                    SET deletion_state = $2, deletion_retry_started_at = NOW(),
+                    SET deletion_retry_started_at = NOW(),
                         deletion_retry_count = 0,
                         deletion_retry_exhausted_at = NULL, deletion_retry_at = NOW(),
                         deletion_error = NULL, deletion_claim_token = NULL,
