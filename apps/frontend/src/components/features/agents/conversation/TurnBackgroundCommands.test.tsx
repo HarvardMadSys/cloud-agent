@@ -55,11 +55,11 @@ describe('commands a turn left in the background', () => {
     expect(within(region).getByText(LOOP)).toHaveAttribute('title', LOOP);
     expect(within(region).getByText(`Output: ${PATH}`)).toBeInTheDocument();
     // Two sentences: the Open terminal button says where to look further.
-    expect(within(region).getByText(/^This run recorded no end/)).toHaveTextContent(
-      /^This run recorded no end for it, so it may still be running\. Only the agent can read its output file\.$/,
+    expect(within(region).getByText(/^The sandbox stopped/)).toHaveTextContent(
+      /^The sandbox stopped it when the turn ended\. Only the agent can read its output file\.$/,
     );
-    // Never that it runs: the platform does not watch the process.
-    expect(region).not.toHaveTextContent(/is running|still runs/);
+    // Never that it may run on: the turn's end reaps every process the turn left.
+    expect(region).not.toHaveTextContent(/running|still runs/);
     fireEvent.click(within(region).getByRole('button', { name: 'Open terminal' }));
     expect(onOpenTerminal).toHaveBeenCalledOnce();
   });
@@ -94,8 +94,8 @@ describe('commands a turn left in the background', () => {
     expect(within(region).getByText('4 commands started in the background')).toBeInTheDocument();
     expect(within(region).getAllByRole('listitem')).toHaveLength(3);
     expect(within(region).getByText('1 more')).toBeInTheDocument();
-    expect(within(region).getByText(/^This run recorded no end/)).toHaveTextContent(
-      /^This run recorded no end for them, so they may still be running\.$/,
+    expect(within(region).getByText(/^The sandbox stopped/)).toHaveTextContent(
+      /^The sandbox stopped them when the turn ended\.$/,
     );
     // No output file was named, so there is none to ask about.
     expect(region).not.toHaveTextContent('output file');
@@ -115,6 +115,9 @@ describe('commands a turn left in the background', () => {
     const region = screen.getByRole('region', { name: '在后台启动的命令' });
     expect(within(region).getByText('1 条命令已在后台启动')).toBeInTheDocument();
     expect(within(region).getByText(`输出：${PATH}`)).toBeInTheDocument();
+    expect(within(region).getByText(/^这一轮结束时/)).toHaveTextContent(
+      /^这一轮结束时，沙箱停止了它。 输出文件只有 Agent 能读取。$/,
+    );
     expect(within(region).getByRole('button', { name: '打开终端' })).toBeInTheDocument();
   });
 });
