@@ -282,12 +282,17 @@ async def _deliver_policy(http: httpx.AsyncClient) -> None:
     assert response.status_code == 200, response.text
 
 
-def _idle_stop_after_files(host: _Host, spec: ChatSandboxSpec) -> None:
-    """Files opens the stopped group and closes; the idle sweep then stops it."""
+def _idle_after_files(host: _Host, spec: ChatSandboxSpec) -> None:
+    """Files opens the stopped group and closes, and the group's idle time runs out."""
     host.supervisor.register_manifest(spec, _members(), expected_container_id="container-shared")
     token, _ = host.supervisor.operation_opened(spec.thread_id, start_seq=7)
     host.supervisor.operation_closed(spec.thread_id, token)
     host.now[0] += 61
+
+
+def _idle_stop_after_files(host: _Host, spec: ChatSandboxSpec) -> None:
+    """Files opens the stopped group and closes; the idle sweep then stops it."""
+    _idle_after_files(host, spec)
     host.supervisor.sweep()
 
 

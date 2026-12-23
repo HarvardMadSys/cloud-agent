@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -14,15 +16,18 @@ from tests.unit.test_superseded_archive_lifecycle import (
     _Docker,
     _Host,
     _host,
+    _idle_after_files,
     _idle_stop_after_files,
     _spec,
     _stopped_docker,
 )
 
+from cloud_agent_host.archive.sandbox_archives import ArchiveBuildTooSlow, SandboxArchiveService
 from cloud_agent_host.archive.sandbox_checkpoint_store import SandboxCheckpointStore
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.session_lifecycle import SessionLeaseLost
+from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
+from cloud_agent_host.supervisor.final_archive_worker import FinalArchiveWorker
 
 if TYPE_CHECKING:
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
@@ -32,6 +37,10 @@ _START_SEQ = 7
 
 class _KilledError(BaseException):
     """The process has ended: it runs nothing after this, and sends Docker nothing."""
+
+
+def _killed(*_args: Any, **_kwargs: Any) -> None:
+    raise _KilledError
 
 
 class _Images(_FakeDocker):
@@ -56,6 +65,10 @@ class _KillingBucket(_Bucket):
         #: The phase of each upload that ends the manager, in order.
         self.kills: list[str] = []
         self.refuses_checkpoints = False
+        #: Cleared, each checkpoint's upload sets ``uploading`` and waits.
+        self.goes_on = threading.Event()
+        self.goes_on.set()
+        self.uploading = threading.Event()
 
     def uploader(self, config: SandboxArchivePolicy) -> _BucketUploader:
         return _KillingUploader(config, self)
@@ -67,6 +80,9 @@ class _KillingBucket(_Bucket):
             raise _KilledError
         if phase == "checkpoint" and self.refuses_checkpoints:
             raise SandboxError("access denied")
+        if phase == "checkpoint":
+            self.uploading.set()
+            assert self.goes_on.wait(timeout=30)
 
 
 class _KillingUploader(_BucketUploader):
@@ -89,6 +105,7 @@ class _Node:
         self.docker: _Docker = _stopped_docker(_spec())
         self.images = _Images()
         self.bucket = _KillingBucket(self.images)
+        self.policy = _POLICY
 
     def started(self) -> _Host:
         """A new manager that no archive policy has reached yet."""
@@ -97,23 +114,37 @@ class _Node:
 
     def manager(self) -> _Host:
         host = self.started()
-        host.controller.apply(_POLICY.as_dict())
+        host.controller.apply(self.policy.as_dict())
         return host
 
     def restart(self) -> _Host:
         """A new manager, after its first reconciliations or up to its own kill."""
         host = self.manager()
-        try:
-            for _ in range(3):
-                host.supervisor.reconcile()
-        except _KilledError:
-            pass
+        for _ in range(3):
+            host.supervisor.reconcile()
+            host.drain_recovery()
+            if self.images.client_killed:
+                break
         return host
 
     def stop_killed_during(self, *phases: str) -> None:
         self.bucket.kills = list(phases)
         with pytest.raises(_KilledError):
             _idle_stop_after_files(self.manager(), _spec())
+
+    def stop_killed_before_its_final(self, moment: str) -> None:
+        """A stop whose manager is killed before anything of its archive was built."""
+        host = self.manager()
+        _idle_after_files(host, _spec())
+        if moment == "deferred":
+            # The network guard stops every container first, and then archives them.
+            host.supervisor.stop_if_idle("athr_source", generation=1, defer_archive=True)
+            return
+        # ``queued``: the worker is still uploading the finals of other groups.
+        owner: Any = FinalArchiveWorker if moment == "queued" else self.docker
+        with pytest.MonkeyPatch.context() as patch, pytest.raises(_KilledError):
+            patch.setattr(owner, "hand_off" if moment == "queued" else "stop", _killed)
+            host.supervisor.sweep(background=True)
 
     def state(self) -> str:
         assert self.docker.marker is not None
@@ -123,14 +154,16 @@ class _Node:
         return len(self.bucket.keys("checkpoint"))
 
 
-@pytest.mark.parametrize("phase", ["final", "checkpoint"])
-def test_a_restarted_manager_takes_the_checkpoint_a_killed_one_owed(tmp_path, phase: str) -> None:
+@pytest.mark.parametrize("moment", ["stopping", "queued", "deferred", "final", "checkpoint"])
+def test_a_restarted_manager_takes_the_checkpoint_a_killed_one_owed(tmp_path, moment: str) -> None:
     node = _Node(tmp_path)
-    node.stop_killed_during(phase)
-    assert (node.state(), node.checkpoints()) == (
-        "pending" if phase == "final" else "uploaded",
-        0,
-    )
+    if moment in ("final", "checkpoint"):
+        node.stop_killed_during(moment)
+    else:
+        node.stop_killed_before_its_final(moment)
+    assert node.docker.items[_spec().container_name].running is (moment == "stopping")
+    assert node.state() == ("uploaded" if moment == "checkpoint" else "pending")
+    assert node.checkpoints() == 0
 
     host = node.restart()
 
@@ -153,18 +186,58 @@ def test_a_restarted_manager_takes_the_checkpoint_a_killed_one_owed(tmp_path, ph
 
 def test_a_checkpoint_whose_receipt_was_stored_is_not_taken_again(tmp_path, monkeypatch) -> None:
     node = _Node(tmp_path)
-
-    def killed(_store: SandboxCheckpointStore, _sandbox_id: str) -> None:
-        raise _KilledError
-
     with monkeypatch.context() as patch, pytest.raises(_KilledError):
-        patch.setattr(SandboxCheckpointStore, "settle", killed)
+        patch.setattr(SandboxCheckpointStore, "settle", _killed)
         _idle_stop_after_files(node.manager(), _spec())
     assert node.checkpoints() == 1
 
     node.restart()
 
     assert node.checkpoints() == 1
+
+
+def test_an_owed_checkpoint_does_not_hold_up_the_managers_start(tmp_path) -> None:
+    node = _Node(tmp_path)
+    node.stop_killed_during("checkpoint")
+    host = node.manager()
+    node.bucket.goes_on.clear()
+    starting = threading.Thread(target=host.supervisor.start, daemon=True)
+    try:
+        starting.start()
+        assert node.bucket.uploading.wait(timeout=10)
+        starting.join(timeout=10)
+        assert not starting.is_alive()
+        # Only its own chats wait for it.
+        with pytest.raises(SessionBusy):
+            host.supervisor.operation_opened("athr_source", start_seq=_START_SEQ + 1)
+    finally:
+        node.bucket.goes_on.set()
+    host.drain_recovery()
+
+    assert node.checkpoints() == 1
+    host.supervisor.operation_opened("athr_source", start_seq=_START_SEQ + 1)
+    host.close()
+
+
+def test_a_slow_build_after_the_restart_leaves_the_checkpoint_owed(tmp_path, monkeypatch) -> None:
+    """The stop is tried again, maybe by a third manager, which needs the record too."""
+    node = _Node(tmp_path)
+    node.stop_killed_during("final")
+    host = node.manager()
+
+    def too_slow(*_args: Any, **_kwargs: Any) -> None:
+        raise ArchiveBuildTooSlow("sandbox archive was not built in time")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SandboxArchiveService, "queue_final", too_slow)
+        host.supervisor.reconcile()
+        host.drain_recovery()
+    assert node.state() == "pending"
+
+    receipt = node.restart().checkpoints.latest(_spec().sandbox_id)
+
+    assert receipt is not None
+    assert (node.checkpoints(), receipt.start_seq) == (1, _START_SEQ)
 
 
 def test_a_request_from_before_the_owed_checkpoint_cannot_start_the_group(tmp_path) -> None:
@@ -186,6 +259,18 @@ def test_no_checkpoint_is_owed_once_the_container_has_started_again(tmp_path) ->
     node.restart()
 
     assert node.docker.items[_spec().container_name].running is False
+    assert node.checkpoints() == 0
+
+
+def test_nothing_is_owed_while_checkpoints_are_off(tmp_path) -> None:
+    node = _Node(tmp_path)
+    node.policy = replace(_POLICY, checkpoints_enabled=False)
+    host = node.manager()
+    _idle_stop_after_files(host, _spec())
+
+    assert node.state() == "uploaded"
+    assert host.checkpoints.owed(_spec(), node.docker.items[_spec().container_name]) is None
+    node.restart()
     assert node.checkpoints() == 0
 
 

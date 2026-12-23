@@ -2343,8 +2343,11 @@ permissions, and each object is written once.
 - A Sandbox Manager that is killed during a clean stop leaves a record of the
   checkpoint. The next one takes it (`sandbox_checkpoint_resumed`), unless the
   container has started again, and gives up after two more managers were killed
-  during it. At its start it also removes the checkpoint images of its deployment
-  that no container uses (`sandbox_checkpoint_image_left`).
+  during it. It does this in the background: the sandbox's chats wait, and the
+  rest of the host does not.
+- At its start a Sandbox Manager removes the checkpoint images of its deployment
+  that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
+  finishes for a killed manager after that is removed at the start after.
 - The Sandbox Manager reads the new layers from containerd's content store,
   mounted read-only at `AGENT_CONTAINERD_CONTENT_DIR` from
   `AGENT_HOST_CONTAINERD_CONTENT_DIR` (default

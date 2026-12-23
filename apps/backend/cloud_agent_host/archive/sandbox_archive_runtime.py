@@ -595,13 +595,25 @@ class SandboxArchiveController:
         self,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
+        members: tuple[SharedMemberManifest, ...] = (),
+        *,
+        start_seq: int | None = None,
     ) -> None:
         """Durably bind the next exact stop to the currently applied policy.
 
         The marker is written before Docker stop. A disabled policy is marked too: after a crash,
-        that tells an intentionally unarchived stop from an earlier lifecycle's marker.
+        that tells an intentionally unarchived stop from an earlier lifecycle's marker. The
+        checkpoint of a run with a start fence is recorded as owed here, because the stop may wait
+        long for its archive's turn, and only this manager knows the fence and the members.
         """
         self._prepare_final_marker(spec, inspection, stopped=False)
+        capture = self._checkpoint_capture
+        if capture is None or start_seq is None:
+            return
+        with self._condition:
+            slot = self._final_pins.get(_lifecycle_key(spec, inspection))
+        if slot is not None and slot.policy.checkpoints_enabled:
+            capture.store.owe(spec, inspection, members, start_seq=start_seq)
 
     def prepare_markerless_final(
         self,
@@ -917,7 +929,7 @@ class SandboxArchiveController:
         members: tuple[SharedMemberManifest, ...],
         start_seq: int | None,
     ) -> _CheckpointedRun:
-        """Record the checkpoint of this stop before anything of it is stored.
+        """Record the checkpoint of this stop, in case it was not recorded before the stop.
 
         Without a start fence this may be the retry of a manager that took over, and the record of
         the one before it says which run this was.
@@ -1021,6 +1033,11 @@ class SandboxArchiveController:
         if owed is not None:
             return owed.start_seq
         return capture.receipt_start_seq(spec, inspection)
+
+    def owes_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> bool:
+        """Whether a manager recorded this container's checkpoint and did not get to its end."""
+        capture = self._checkpoint_capture
+        return capture is not None and capture.store.owed(spec, inspection) is not None
 
     def forget_sandbox(self, sandbox_id: str, *, before: int | None = None) -> None:
         """Drop what this host kept to upload for a sandbox whose container it removed.

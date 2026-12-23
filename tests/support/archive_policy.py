@@ -36,7 +36,7 @@ class _Hooks:
     def restores_checkpoints(self) -> bool:
         return self.on_restore_checkpoint is not None
 
-    def prepare_final(self, spec, inspection) -> None:
+    def prepare_final(self, spec, inspection, members, *, start_seq) -> None:
         if self.on_prepare_final is not None:
             self.on_prepare_final(spec, inspection)
 
@@ -83,6 +83,9 @@ class _Hooks:
         if self.on_checkpoint_seq is None:
             return None
         return self.on_checkpoint_seq(spec, inspection)
+
+    def owes_checkpoint(self, spec, inspection) -> bool:
+        return False
 
     def forget(self, sandbox_id, *, before=None) -> None:
         if self.on_forget is not None:
