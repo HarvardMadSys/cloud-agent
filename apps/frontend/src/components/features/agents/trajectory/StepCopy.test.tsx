@@ -8,7 +8,7 @@ import { CopyTextButton } from './StepDetailParts';
 import { StepLinkButton } from './StepLinkButton';
 import type { TrajectoryStep } from './trajectorySteps';
 
-const button = (text: string) => <CopyTextButton text={() => text} what="Input" label="Copy" />;
+const button = (text: string) => <CopyTextButton text={text} what="Input" label="Copy" />;
 const step = (key: string) => ({ key, jobId: 'source', turnNo: 1 }) as TrajectoryStep;
 
 describe('copying from a step', () => {

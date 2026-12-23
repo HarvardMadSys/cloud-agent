@@ -4,10 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_PREFERENCES,
   manualOrder,
-  readSidebarPreferences,
+  parseSidebarPreferences,
   sidebarPreferencesKey,
   useSidebarPreferences,
 } from './sidebarPreferences';
+const readSidebarPreferences = (userId: string) =>
+  parseSidebarPreferences(localStorage.getItem(sidebarPreferencesKey(userId)));
 beforeEach(() => localStorage.clear());
 afterEach(() => {
   cleanup();
@@ -28,6 +30,15 @@ describe('personal sidebar preferences', () => {
     rerender({ id: 'alice' });
     expect(result.current[0].addedProjects).toEqual(['owner/empty']);
     expect(result.current[0].manualInitialized).toBe(false);
+  });
+  it('draws the saved order first, without a frame of the default', () => {
+    localStorage.setItem(
+      sidebarPreferencesKey('alice'),
+      JSON.stringify({ ...DEFAULT_PREFERENCES, group: 'flat' }),
+    );
+    const drawn = vi.fn();
+    renderHook(() => drawn(useSidebarPreferences('alice')[0].group));
+    expect(drawn.mock.calls[0]).toEqual(['flat']);
   });
   it('deduplicates added workspaces and discards malformed entries', () => {
     localStorage.setItem(

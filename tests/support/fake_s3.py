@@ -18,6 +18,10 @@ same things, in the same order, before it touches an object:
 It answers with S3's status codes, headers and XML bodies, as an
 ``httpx.MockTransport`` handler, so a client under test meets the answers it
 would meet from S3 on every path it takes.
+
+The control plane's own calls go through :func:`serve_sdk`, which has a boto3
+client's requests answered here. The SDK signs those itself, in a header, so
+only what S3 enforces after authentication is checked for them.
 """
 
 from __future__ import annotations
@@ -31,12 +35,12 @@ import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 import httpx
 from botocore.auth import S3SigV4QueryAuth
-from botocore.awsrequest import AWSRequest
+from botocore.awsrequest import AWSRequest, AWSResponse
 from botocore.credentials import Credentials
 
 if TYPE_CHECKING:
@@ -47,6 +51,8 @@ ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"
 SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
 #: S3's smallest part, except for an upload's last.
 MIN_PART_BYTES = 5 * 1024 * 1024
+#: The most one PUT stores, as an object or as a part.
+MAX_PUT_BYTES = 5 * 1024**3
 #: The longest a presigned archive request may be valid for, as promised.
 MAX_EXPIRES_S = 300
 
@@ -118,8 +124,12 @@ class FakeS3:
     clock: Callable[[], float] = time.time
     versioning: bool = True
     min_part_bytes: int = MIN_PART_BYTES
+    max_put_bytes: int = MAX_PUT_BYTES
     #: Answer the next completion with an error inside a 200, as S3 may.
     complete_error: str | None = None
+    #: How many completions get a 409, as while another write of their key is under way. S3 then
+    #: wants a new upload with all its parts.
+    complete_conflicts: int = 0
     versions: dict[str, list[StoredObject]] = field(default_factory=dict)
     uploads: dict[str, _Upload] = field(default_factory=dict)
     #: ``(operation, key, status)`` of every request that passed authentication.
@@ -128,11 +138,11 @@ class FakeS3:
     refused: list[tuple[str, str]] = field(default_factory=list)
     _ids: itertools.count[int] = field(default_factory=lambda: itertools.count(1))
 
-    def handle(self, request: httpx.Request) -> httpx.Response:
+    def handle(self, request: httpx.Request, *, presigned: bool = True) -> httpx.Response:
         """Authenticate one request as S3 does, then carry it out."""
         request.read()
         try:
-            key, query = self._authenticate(request)
+            key, query = self._authenticate(request) if presigned else self._target(request)
             owner = request.headers.get("x-amz-expected-bucket-owner")
             if owner is not None and owner != self.owner:
                 raise S3Refusal(403, "AccessDenied", "the bucket has another owner")
@@ -198,6 +208,14 @@ class FakeS3:
             raise S3Refusal(403, "SignatureDoesNotMatch", "the signature differs")
         return key, {name: value for name, value in pairs if not name.startswith("X-Amz-")}
 
+    def _target(self, request: httpx.Request) -> tuple[str, dict[str, str]]:
+        """The key and query of a request the SDK signed in its ``Authorization`` header."""
+        if f"Credential={self.access_key_id}/" not in request.headers.get("authorization", ""):
+            raise S3Refusal(403, "InvalidAccessKeyId")
+        parts = urlsplit(str(request.url))
+        key = unquote(self._raw_key(parts.hostname or "", parts.path))
+        return key, dict(parse_qsl(parts.query, keep_blank_values=True))
+
     def _raw_key(self, hostname: str, path: str) -> str:
         if hostname == f"{self.bucket}.s3.{self.region}.amazonaws.com":
             return path.removeprefix("/")
@@ -246,6 +264,7 @@ class FakeS3:
         headers = {**_object_headers(stored), "Content-Length": str(len(stored.body))}
         if request.headers.get("x-amz-checksum-mode") == "ENABLED" and stored.checksum_sha256:
             headers["x-amz-checksum-sha256"] = stored.checksum_sha256
+            headers["x-amz-checksum-type"] = _checksum_type(stored.checksum_sha256)
         return httpx.Response(200, headers=headers)
 
     def _get_object(
@@ -270,7 +289,7 @@ class FakeS3:
     def _put_object(
         self, request: httpx.Request, key: str, _query: dict[str, str]
     ) -> httpx.Response:
-        body = _exact_body(request)
+        body = self._exact_body(request)
         checksum = _checked_checksum(request, body)
         self._check_absent(request, key)
         stored = self._store(
@@ -293,6 +312,15 @@ class FakeS3:
         versions.append(marker)
         headers = {"x-amz-delete-marker": "true", "x-amz-version-id": marker.version_id}
         return httpx.Response(204, headers=headers)
+
+    def _exact_body(self, request: httpx.Request) -> bytes:
+        body = request.content
+        declared = request.headers.get("content-length")
+        if declared is None or int(declared) != len(body):
+            raise S3Refusal(400, "IncompleteBody", "the body is not its declared length")
+        if len(body) > self.max_put_bytes:
+            raise S3Refusal(400, "EntityTooLarge", "one PUT stores at most 5 GiB")
+        return body
 
     def _check_absent(self, request: httpx.Request, key: str) -> None:
         condition = request.headers.get("if-none-match")
@@ -326,7 +354,7 @@ class FakeS3:
         number = int(query.get("partNumber", "0"))
         if not 1 <= number <= 10_000:
             raise S3Refusal(400, "InvalidArgument", "part number")
-        body = _exact_body(request)
+        body = self._exact_body(request)
         checksum = _checked_checksum(request, body)
         if upload.checksum_algorithm == "SHA256" and checksum is None:
             raise S3Refusal(400, "InvalidRequest", "each part of this upload needs its SHA-256")
@@ -351,10 +379,19 @@ class FakeS3:
                 raise S3Refusal(400, "InvalidPart", f"part {number}'s checksum")
             if index < len(listed) - 1 and len(stored[0]) < self.min_part_bytes:
                 raise S3Refusal(400, "EntityTooSmall", f"part {number}")
+            if upload.checksum_algorithm and number != index + 1:
+                # What S3 documents for a composite checksum over parts with a gap.
+                raise S3Refusal(500, "InternalError", "part numbers must be consecutive from 1")
             bodies.append(stored[0])
             checksums.append(base64.b64decode(stored[2] or ""))
             digests.append(hashlib.md5(stored[0], usedforsecurity=False).digest())
+        stated = request.headers.get("x-amz-mp-object-size")
+        if stated is not None and int(stated) != sum(len(body) for body in bodies):
+            raise S3Refusal(400, "InvalidRequest", "x-amz-mp-object-size is not the parts' size")
         self._check_absent(request, key)
+        if self.complete_conflicts:
+            self.complete_conflicts -= 1
+            raise S3Refusal(409, "ConditionalRequestConflict", "a conflicting operation occurred")
         if self.complete_error is not None:
             code, self.complete_error = self.complete_error, None
             return httpx.Response(200, content=_error_xml(code, "completion failed"))
@@ -370,6 +407,7 @@ class FakeS3:
         fields = {"Bucket": self.bucket, "Key": key, "ETag": etag}
         if checksum is not None:
             fields["ChecksumSHA256"] = checksum
+            fields["ChecksumType"] = _checksum_type(checksum)
         headers = {"x-amz-version-id": stored_object.version_id, **upload.encryption}
         return httpx.Response(
             200, headers=headers, content=_xml("CompleteMultipartUploadResult", **fields)
@@ -381,6 +419,42 @@ class FakeS3:
         self._upload(key, query)
         del self.uploads[query["uploadId"]]
         return httpx.Response(204)
+
+
+def serve_sdk(bucket: FakeS3, client: Any) -> None:
+    """Have ``bucket`` answer every request the boto3 ``client`` sends."""
+
+    def answer(request: Any, **_kwargs: Any) -> AWSResponse:
+        body = request.body or b""
+        response = bucket.handle(
+            httpx.Request(
+                request.method,
+                request.url,
+                headers={
+                    name: value.decode() if isinstance(value, bytes) else str(value)
+                    for name, value in request.headers.items()
+                    if name.lower() != "transfer-encoding"
+                },
+                content=body if isinstance(body, bytes) else body.read(),
+            ),
+            presigned=False,
+        )
+        return _SdkResponse(request.url, response.status_code, response.headers, response.content)
+
+    client.meta.events.register("before-send.s3", answer)
+
+
+class _SdkResponse(AWSResponse):
+    """An answer the SDK reads as one that came over its own connection."""
+
+    def __init__(self, url: str, status: int, headers: httpx.Headers, content: bytes) -> None:
+        super().__init__(url, status, headers, None)
+        self._content = content
+
+
+def _checksum_type(checksum: str) -> str:
+    """A composite checksum ends with the number of parts."""
+    return "COMPOSITE" if "-" in checksum else "FULL_OBJECT"
 
 
 def _operation(method: str, query: dict[str, str]) -> str:
@@ -415,14 +489,6 @@ def _written(request: httpx.Request, key: str) -> _Upload:
         checksum_algorithm=request.headers.get("x-amz-checksum-algorithm")
         or request.headers.get("x-amz-sdk-checksum-algorithm"),
     )
-
-
-def _exact_body(request: httpx.Request) -> bytes:
-    body = request.content
-    declared = request.headers.get("content-length")
-    if declared is None or int(declared) != len(body):
-        raise S3Refusal(400, "IncompleteBody", "the body is not its declared length")
-    return body
 
 
 def _checked_checksum(request: httpx.Request, body: bytes) -> str | None:

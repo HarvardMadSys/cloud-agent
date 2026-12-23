@@ -68,8 +68,6 @@ export const InfoIcon = outline(
   </>,
 );
 
-export const RefreshIcon = outline(<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v3.8h-3.8" />);
-
 export const ContrastIcon = outline(
   <>
     <circle cx="12" cy="12" r="8.5" />

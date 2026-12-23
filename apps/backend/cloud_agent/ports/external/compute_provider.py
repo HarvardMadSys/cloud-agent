@@ -139,6 +139,10 @@ class ProviderCapabilities(ComputeValue):
     #: with the name, so an unanswered create is checked again and, once it
     #: is known absent, sent again instead of waiting for an administrator.
     recovers_unanswered_create: bool = False
+    #: The provider accepts a create before it places the resource on hardware, so a
+    #: create that leaves the node type to a preference list is placed, or not, later;
+    #: the orchestrator then tries the next type. Others refuse a type they cannot place.
+    places_after_accepting: bool = False
 
 
 class NodeRegistration(ComputeValue):

@@ -209,9 +209,7 @@ async def test_a_finished_setup_stays_finished_after_one_of_its_slots_is_removed
 ):
     repo = host_pool_store.compute_resources
     commit = "a" * 40
-    setup = AutomaticComputeSetup(
-        repository=repo, secrets=None, resolver=None, configuration=None, tunnels=None
-    )
+    setup = AutomaticComputeSetup(repository=repo, secrets=None, resolver=None, tunnels=None)
     monkeypatch.setattr(setup, "status", lambda: {"deployment_sha": commit})
     slots = [
         await _save_profile(repo, "first-slot"),

@@ -26,10 +26,14 @@ const FRAMES: Record<SearchFieldSize, string> = {
 
 interface SearchFieldProps extends Omit<
   ComponentPropsWithoutRef<'input'>,
-  'value' | 'onChange' | 'size' | 'className' | 'aria-label' | 'children'
+  'value' | 'onChange' | 'onCompositionEnd' | 'size' | 'className' | 'aria-label' | 'children'
 > {
   value: string;
-  onChange: (value: string) => void;
+  /**
+   * `composing` while an input method has not finished the words. It is called once more with the
+   * same value when they are done.
+   */
+  onChange: (value: string, composing: boolean) => void;
   /** The field's name, and its hint when there is no `placeholder`. */
   label: string;
   size?: SearchFieldSize;
@@ -70,7 +74,10 @@ function SearchFieldImpl(
           value={value}
           aria-label={label}
           placeholder={placeholder}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) =>
+            onChange(event.target.value, (event.nativeEvent as InputEvent).isComposing === true)
+          }
+          onCompositionEnd={(event) => onChange(event.currentTarget.value, false)}
           className={`min-w-0 flex-1 text-ellipsis bg-transparent text-foreground outline-none placeholder:text-muted disabled:cursor-not-allowed ${size === 'menu' ? 'h-8' : ''}`}
         />
       </label>

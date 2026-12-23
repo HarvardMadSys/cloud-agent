@@ -46,6 +46,7 @@ import { SearchControls } from './SearchControls';
 import { AddWorkspace } from './AddWorkspace';
 import { ActiveRowSlide, ROW_VIEW } from './ActiveRowBar';
 import { useRowGuard } from './useRowGuard';
+import { useRowPress } from './useRowPress';
 import { ARCHIVED_ROW, markedRow, useActiveRowKey } from './useActiveRowKey';
 import { useConversationReadState } from './useConversationReadState';
 import { useTasksAhead } from './useTasksAhead';
@@ -59,6 +60,8 @@ import {
   type RowActions,
 } from './SidebarRows';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
+import { moveFocusAmong } from '@/components/ui/listKeys';
 
 /** What takes the task list's place on settings and admin pages. */
 function sidebarReplacement(settings?: { backHref: string }, admin?: { backHref: string }) {
@@ -163,6 +166,7 @@ export function AgentsSidebar({
     searching,
   } = searchState;
   useSidebarRowMotion(scrollRef, { active, collapsed, searching });
+  useRowPress(scrollRef);
   const list = useConversationList({
     userId,
     refresh,
@@ -409,7 +413,7 @@ export function AgentsSidebar({
           {...ROW_VIEW}
           // Positioned, so a row's place in the list can be read from the layout
           // and a row that left can be drawn where it was (`useFlipRows`).
-          className={`relative min-h-0 flex-1 overflow-y-auto px-2 pb-2 ${headerAction ? '' : 'pt-2'}`}
+          className={`relative min-h-0 flex-1 px-2 pb-2 ${SCROLL_AREA} ${headerAction ? '' : 'pt-2'}`}
         >
           <NewTaskLink current={sectionPath === '/'} />
 
@@ -526,17 +530,11 @@ export function AgentsSidebar({
                   closeSearch();
                   return;
                 }
-                if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
-                event.preventDefault();
-                const items = [
-                  ...resultList.current!.querySelectorAll<HTMLAnchorElement>(
-                    '[data-search-result]',
-                  ),
-                ];
-                const index = items.indexOf(document.activeElement as HTMLAnchorElement);
-                const next = items[index + (event.key === 'ArrowDown' ? 1 : -1)];
-                if (next) next.focus();
-                else if (event.key === 'ArrowUp') searchInput.current?.focus();
+                moveFocusAmong(
+                  event,
+                  event.currentTarget.querySelectorAll<HTMLElement>('[data-search-result]'),
+                  { field: searchInput.current },
+                );
               }}
             >
               {shown &&

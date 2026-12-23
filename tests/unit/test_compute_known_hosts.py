@@ -14,7 +14,6 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519, rsa
 from cryptography.hazmat.primitives.serialization import SSHCertificateBuilder, SSHCertificateType
 
 from cloud_agent.domain.compute import ComputeRefusal, ssh_key_facts
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent_shared.ssh_access import host_key_fingerprint
 
@@ -267,7 +266,7 @@ UNLOADABLE_CASES = [
 
 
 def _ssh_keys():
-    registry = build_registry(ComputeConfiguration(), resolver=AsyncMock(), transport=AsyncMock())
+    registry = build_registry(resolver=AsyncMock(), transport=AsyncMock())
     return registry.get("existing_ssh")
 
 

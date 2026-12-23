@@ -2,6 +2,7 @@
 // they are not final.
 
 import type { AdminUsageAggregate, AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
+import { compactCount } from '@/lib/metricFormat';
 
 const DAY_MS = 86_400_000;
 
@@ -20,17 +21,6 @@ export function metricValue(aggregate: AdminUsageAggregate, metric: UsageMetric)
   const totals = aggregate.totals;
   if (!totals) return null;
   return totals[metric] ?? null;
-}
-
-const COMPACT = new Intl.NumberFormat('en-US', {
-  notation: 'compact',
-  maximumSignificantDigits: 3,
-});
-
-/** 9,907 stays whole; 397,212,004 reads 397M. */
-export function compactCount(value: number | null | undefined): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-  return Math.abs(value) < 10_000 ? value.toLocaleString('en-US') : COMPACT.format(value);
 }
 
 export function metricDisplay(

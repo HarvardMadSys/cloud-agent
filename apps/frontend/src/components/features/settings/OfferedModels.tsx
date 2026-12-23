@@ -197,7 +197,9 @@ export function OfferedModels({
       ) : (
         <>
           <p className="mt-0.5 max-w-xl text-pretty text-[13px] leading-5 text-secondary">{hint}</p>
-          <SettingsGroup as="ul">{rows}</SettingsGroup>
+          <SettingsGroup as="ul" rows={models}>
+            {rows}
+          </SettingsGroup>
         </>
       )}
       {adding ? (

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type RefObject } from 'react';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 
 /** The open popups, innermost last. Escape belongs to the top one only. */
 const stack: { trigger: RefObject<HTMLElement | null> }[] = [];
@@ -26,7 +27,7 @@ export function useTopLayerEscape(
     const token = { trigger: triggerRef };
     stack.push(token);
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
+      if (event.key !== 'Escape' || isComposingText(event)) return;
       if (stack.at(-1) !== token) return;
       event.preventDefault();
       event.stopImmediatePropagation();

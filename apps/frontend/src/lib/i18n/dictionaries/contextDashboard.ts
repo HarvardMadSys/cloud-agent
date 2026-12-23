@@ -121,7 +121,7 @@ export const contextDashboardEn = english({
   'dashboard.trend.areasTip':
     'Areas: the stored text each request carried, stacked by category (an estimate). The line is the input the provider reported.',
   'dashboard.trend.deltaTip':
-    'Delta: how much each request’s stored text grew or shrank since the one before.',
+    'Delta: how much each request’s stored text grew or shrank since the one before. The drop at a compaction runs off the plot, so that the other changes stay visible.',
   'dashboard.trend.dnaTip':
     'DNA: each request drawn as the stored items it carried, in order, one band per item. The same item lines up from request to request, so you can see what each one added.',
   'dashboard.trend.dnaDisabled':
@@ -129,7 +129,9 @@ export const contextDashboardEn = english({
   'dashboard.trend.extras': 'Overlay',
   'dashboard.trend.noOverlay': 'Tokens',
   'dashboard.trend.duration': 'Duration',
-  'dashboard.trend.durationTip': 'The step time between events (dashed).',
+  'dashboard.trend.durationTip':
+    'The step time between events, on a scale of its own under the chart.',
+  'dashboard.trend.durationLegend': 'Step time',
   'dashboard.trend.adaptive': 'Adaptive',
   'dashboard.trend.adaptiveTip':
     'Adaptive scale: fit the height to the requests shown, so small changes stay visible. Off, one scale covers the whole task.',
@@ -146,7 +148,6 @@ export const contextDashboardEn = english({
   'dashboard.trend.stepTime': 'Step time {ms} (events)',
   'dashboard.trend.noDuration': 'No duration recorded.',
   'dashboard.trend.observedLegend': 'Observed input (reported)',
-  'dashboard.trend.durationLegend': 'Duration',
   'dashboard.trend.missing': '{count} without categories (gaps)',
   'dashboard.trend.unsized': '{count} without a reported size (gaps in the line)',
   'dashboard.trend.dnaLoading': 'Reading items…',
@@ -156,6 +157,8 @@ export const contextDashboardEn = english({
   'dashboard.trend.gapTip':
     'The hatched part of the reported input is in no area: the system prompt and tool schemas, text that was stored clipped, runs a fork copied, and the error of the estimate.',
   'dashboard.trend.windowLegend': 'Context window',
+  'dashboard.trend.jumps': 'Largest jumps',
+  'dashboard.trend.jumpMostly': 'mostly {category}',
   'dashboard.trend.windowAbove': 'Context window, above this scale',
   'dashboard.trend.windowTip':
     'The dashed line is the window the agent reported with these requests. A window over ten times the largest request is left above the plot, and Adaptive leaves it out of the scale.',
@@ -163,10 +166,18 @@ export const contextDashboardEn = english({
   'dashboard.browser.title': 'Context browser',
   'dashboard.browser.sources': 'Sources, exclusions and the CLI’s own account',
   'dashboard.browser.base': 'Compare with the previous',
+  'dashboard.browser.versus': 'vs previous',
+  'dashboard.browser.column.part': 'Part',
+  'dashboard.browser.column.change': 'Change',
+  'dashboard.browser.column.tokens': 'Tokens',
+  'dashboard.browser.column.share': 'Share',
+  'dashboard.browser.smaller': '{count} smaller parts',
+  'dashboard.browser.fewer': 'Show fewer parts',
+  'dashboard.browser.largest': 'Largest items',
+  'dashboard.browser.clipped': '{count} stored clipped',
   'dashboard.browser.previous': 'Previous request',
   'dashboard.browser.next': 'Next request',
   'dashboard.browser.request': 'Request {index} · run {turn}',
-  'dashboard.browser.bar': 'Composition (estimate)',
   'dashboard.browser.platform':
     '{tokens} of this is text the platform added around the runs’ prompts (attached files, memories, skills, SSH servers, sandbox notes, the goal), estimated from the text’s size when each run started. That text is not stored, so it has no items here.',
   'dashboard.browser.dna': 'Items of this request in order',

@@ -5,12 +5,11 @@ import { Suspense, useCallback, useState } from 'react';
 import { useAuth } from '@/components/providers';
 import { PageHeader } from '@/components/ui/PageHeader';
 
-import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { AdminRequired } from '../shared';
-import { useQueryFilters } from '../users/filters';
 import { queryFromSandboxFilters, sandboxFiltersFromQuery } from './filters';
 import { SandboxResults } from './SandboxResults';
+import { useQueryFilters } from '../useQueryFilters';
 
 const ADMINS_ONLY = 'Sandboxes across users are visible to admins only.';
 
@@ -30,23 +29,20 @@ function SandboxesView() {
   const [filters, setFilters] = useQueryFilters(sandboxFiltersFromQuery, queryFromSandboxFilters);
   if (denied) return <AdminRequired message={ADMINS_ONLY} />;
   return (
-    <div lang="en" className="min-w-0 flex-1">
-      <section className={ADMIN_PAGE}>
-        <SandboxResults
-          onDenied={onDenied}
-          filters={filters}
-          onFiltersChange={setFilters}
-          head={(actions) => (
-            <PageHeader
-              oneLine
-              title="Sandboxes"
-              description="Inspect retained environments, workload, and resource usage across servers."
-              actions={actions}
-            />
-          )}
-          notices={<AdminNavigation current="sandboxes" />}
-        />
-      </section>
-    </div>
+    <AdminPage section="sandboxes">
+      <SandboxResults
+        onDenied={onDenied}
+        filters={filters}
+        onFiltersChange={setFilters}
+        head={(actions) => (
+          <PageHeader
+            oneLine
+            title="Sandboxes"
+            description="Inspect retained environments, workload, and resource usage across servers."
+            actions={actions}
+          />
+        )}
+      />
+    </AdminPage>
   );
 }

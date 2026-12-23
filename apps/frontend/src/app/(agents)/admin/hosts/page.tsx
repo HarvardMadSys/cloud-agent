@@ -54,8 +54,11 @@ import {
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { useLiveClock } from '@/lib/liveClock';
+import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
 import CapacityPanel from './CapacityPanel';
 import ComputeResources from './ComputeResources';
@@ -67,13 +70,11 @@ import PlacementControl from './PlacementControl';
 import UnavailableServers from './UnavailableServers';
 import hostStyles from './host-controls.module.css';
 import { type HostGroupCapacity, groupCapacityFacts, lastExpiryMs, monotonicNow } from './capacity';
-import { countOf, curveSource, curveSourceHosts, serverInventory } from './format';
+import { curveSource, curveSourceHosts, serverInventory } from './format';
 import { serverLoad } from './serverLoad';
-import { AdminNavigation } from '../AdminNavigation';
-import { useLiveClock } from '../liveClock';
-import { accessDenied, ADMIN_CONFIRM, AdminRequired } from '../shared';
+import { accessDenied, ADMIN_CONFIRM, AdminRequired, countOf } from '../shared';
 import { useAgainAfterChange } from '../adminKept';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { computeServers, runnerPool, type RunnerPoolRead } from '../reads/servers';
 import { snapshotOf, type PoolSnapshot } from './poolSnapshot';
 
@@ -245,7 +246,7 @@ function HostsView() {
       const requested = historyTargetRef.current;
       if (requested === null) return;
       historyRequest.current?.abort();
-      const controller = new AbortController();
+      const controller = startRead();
       historyRequest.current = controller;
       if (!background) setHistoryLoading(true);
       setHistoryError(null);
@@ -276,7 +277,11 @@ function HostsView() {
         }
         setHistoryError(getErrorMessage(e));
       } finally {
-        if (mounted.current) setHistoryLoading(false);
+        // One that a later read replaced leaves the loading state to it.
+        if (historyRequest.current === controller) {
+          historyRequest.current = null;
+          if (mounted.current) setHistoryLoading(false);
+        }
       }
     },
     [clearAll],
@@ -284,11 +289,6 @@ function HostsView() {
 
   useEffect(() => {
     void load(shown.current);
-    const timer = setInterval(() => {
-      if (document.hidden) return;
-      void load(true);
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
   }, [load]);
   useAgainAfterChange(() => void load(true));
 
@@ -296,15 +296,7 @@ function HostsView() {
   // when the pinned host goes quiet. Fetched once, the ages freeze at whatever
   // they were when the tab was opened and the warning can never appear for a
   // machine that dies afterwards, which is exactly when an operator is looking.
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.hidden) return;
-      void load(true);
-      void loadHistory(true);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [load, loadHistory]);
+  usePoll(() => load(true), REFRESH_MS, { everyReturn: true });
 
   const executionProfile = pool?.executionProfile ?? DEFAULT_EXECUTION_PROFILE;
   const hostSettings = pool?.hostSettings ?? {};
@@ -372,8 +364,6 @@ function HostsView() {
   const historyEpoch = openServer === null ? null : (openSource?.capacity_epoch ?? null);
   const historyTarget: HistoryTarget | null =
     historyHost === null ? null : { host: historyHost, epoch: historyEpoch, range };
-  const historyTargetKey =
-    historyHost === null ? null : `${historyHost}\u0000${historyEpoch ?? ''}\u0000${range}`;
 
   useEffect(() => {
     historyTargetRef.current =
@@ -390,14 +380,11 @@ function HostsView() {
     void loadHistory();
   }, [historyHost, historyEpoch, range, loadHistory]);
 
-  useEffect(() => {
-    if (historyTargetKey === null) return;
-    const timer = setInterval(() => {
-      if (document.hidden) return;
-      void loadHistory(true);
-    }, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, [historyTargetKey, loadHistory]);
+  usePoll(
+    () => (awaitsRead(historyRequest.current) ? undefined : loadHistory(true)),
+    historyHost === null ? null : REFRESH_MS,
+    { everyReturn: true },
+  );
 
   // Every action returns the whole pool, so they all end the same way. An
   // action whose effect is visible on the row it changed passes no notice:
@@ -624,53 +611,51 @@ function HostsView() {
                         }
                         onRemove={() => handleRemoveClick(host)}
                       />
-                      {open && openServer && openFacts && (
-                        // The band is the detail surface, and the panel draws
-                        // on it directly.
-                        // It fades in: a band opens only on a press here. The
-                        // cell takes the fade, not the row, and nothing moves:
-                        // a transform on a table row is unreliable.
-                        <tr>
-                          <td colSpan={8} className="ui-enter pb-6 pt-4">
-                            <CapacityPanel
-                              id={panelId}
-                              name={name}
-                              source={openSource?.host ?? null}
-                              sources={openSources}
-                              onSourceChange={selectSource}
-                              sandboxes={openFacts.sandboxes}
-                              stale={openFacts.stale}
-                              range={range}
-                              onRangeChange={setRange}
-                              history={
-                                sameTarget(history?.key ?? null, historyTarget)
-                                  ? (history?.data ?? null)
-                                  : null
-                              }
-                              loading={historyLoading}
-                              error={historyError}
-                              onRetry={() => void loadHistory()}
-                              restarted={
-                                panelEpoch !== null &&
-                                openSource?.capacity_epoch != null &&
-                                openSource.capacity_epoch !== panelEpoch
-                              }
-                            />
-                            {settingDefinitions.length > 0 && (
-                              <ServerSettingsPanel
+                      {/* The band is the detail surface, and the panel draws on it directly. */}
+                      <TableDetailRow open={open} columns={8} className="pb-6 pt-4">
+                        {() =>
+                          openFacts && (
+                            <>
+                              <CapacityPanel
+                                id={panelId}
                                 name={name}
-                                host={host}
-                                definitions={settingDefinitions}
-                                globalValues={hostSettings}
-                                busy={busy}
-                                onChange={(key, value) =>
-                                  handleServerSetting(host.host, key, value)
+                                source={openSource?.host ?? null}
+                                sources={openSources}
+                                onSourceChange={selectSource}
+                                sandboxes={openFacts.sandboxes}
+                                stale={openFacts.stale}
+                                range={range}
+                                onRangeChange={setRange}
+                                history={
+                                  sameTarget(history?.key ?? null, historyTarget)
+                                    ? (history?.data ?? null)
+                                    : null
+                                }
+                                loading={historyLoading}
+                                error={historyError}
+                                onRetry={() => void loadHistory()}
+                                restarted={
+                                  panelEpoch !== null &&
+                                  openSource?.capacity_epoch != null &&
+                                  openSource.capacity_epoch !== panelEpoch
                                 }
                               />
-                            )}
-                          </td>
-                        </tr>
-                      )}
+                              {settingDefinitions.length > 0 && (
+                                <ServerSettingsPanel
+                                  name={name}
+                                  host={host}
+                                  definitions={settingDefinitions}
+                                  globalValues={hostSettings}
+                                  busy={busy}
+                                  onChange={(key, value) =>
+                                    handleServerSetting(host.host, key, value)
+                                  }
+                                />
+                              )}
+                            </>
+                          )
+                        }
+                      </TableDetailRow>
                     </Fragment>
                   );
                 })}
@@ -691,83 +676,78 @@ function HostsView() {
   const staleActive = hosts.find((h) => h.active && h.seconds_since_seen > QUIET_HOST_SECONDS);
 
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
+    <AdminPage section="servers">
       {confirmation}
-      <section className={ADMIN_PAGE}>
-        <ComputeResources
-          header={(actions) => (
-            <>
-              <PageHeader
-                oneLine
-                title="Servers"
-                description="Manage compute resources, server capacity, and sandbox placement."
-                actions={actions}
-              />
-              <ServerDefaultsNote />
-            </>
-          )}
-          banners={
-            <>
-              <AdminNavigation current="servers" />
-              <HostsBanners
-                error={error}
-                onRetry={() => void load()}
-                notice={notice}
-                quiet={
-                  staleActive && {
-                    host: staleActive.host,
-                    secondsSinceSeen: staleActive.seconds_since_seen,
-                    readAtMs,
-                  }
-                }
-              />
-            </>
-          }
-          placementControl={
-            <PlacementControl
-              busy={busy}
-              loaded={pool !== null}
-              activeHost={activeHost}
-              selectionUnavailable={selectionUnavailable}
-              availableHosts={availableHosts}
-              servers={servers}
-              computeInventory={computeInventory}
-              onPin={handlePin}
+      <ComputeResources
+        header={(actions) => (
+          <>
+            <PageHeader
+              oneLine
+              title="Servers"
+              description="Manage compute resources, server capacity, and sandbox placement."
+              actions={actions}
             />
-          }
-          footer={
-            <UnavailableServers
-              servers={servers}
-              hosts={hosts}
-              busy={busy}
-              onForget={(host) => void handleForget(host)}
-            />
-          }
-          loadOf={(ids) =>
-            serverLoad(
-              servers
-                .map((server) => server.members.filter((member) => ids.includes(member.host)))
-                .filter((members) => members.length > 0),
-              elapsedMs,
-            )
-          }
-          onHostsChanged={() => void load(true)}
-          onInventory={setComputeInventory}
-          activeHost={activeHost}
-          serverGroups={pool === null ? undefined : servers}
-          hostsPending={loading}
-          renderHostControls={renderHostControls}
-          onHostControlsClosed={() => {
-            setExpanded(null);
-            setSourceChoice(null);
-            setNotice(null);
-          }}
-          eligibleHosts={availableHosts.map((host) => host.host)}
-          onUseHost={(host) => void handlePin(host)}
-          settingBusy={busy}
-          hostNotice={notice}
-        />
-      </section>
-    </div>
+            <ServerDefaultsNote />
+          </>
+        )}
+        banners={
+          <HostsBanners
+            error={error}
+            onRetry={() => void load()}
+            notice={notice}
+            quiet={
+              staleActive && {
+                host: staleActive.host,
+                secondsSinceSeen: staleActive.seconds_since_seen,
+                readAtMs,
+              }
+            }
+          />
+        }
+        placementControl={
+          <PlacementControl
+            busy={busy}
+            loaded={pool !== null}
+            activeHost={activeHost}
+            selectionUnavailable={selectionUnavailable}
+            availableHosts={availableHosts}
+            servers={servers}
+            computeInventory={computeInventory}
+            onPin={handlePin}
+          />
+        }
+        footer={
+          <UnavailableServers
+            servers={servers}
+            hosts={hosts}
+            busy={busy}
+            onForget={(host) => void handleForget(host)}
+          />
+        }
+        loadOf={(ids) =>
+          serverLoad(
+            servers
+              .map((server) => server.members.filter((member) => ids.includes(member.host)))
+              .filter((members) => members.length > 0),
+            elapsedMs,
+          )
+        }
+        onHostsChanged={() => void load(true)}
+        onInventory={setComputeInventory}
+        activeHost={activeHost}
+        serverGroups={pool === null ? undefined : servers}
+        hostsPending={loading}
+        renderHostControls={renderHostControls}
+        onHostControlsClosed={() => {
+          setExpanded(null);
+          setSourceChoice(null);
+          setNotice(null);
+        }}
+        eligibleHosts={availableHosts.map((host) => host.host)}
+        onUseHost={(host) => void handlePin(host)}
+        settingBusy={busy}
+        hostNotice={notice}
+      />
+    </AdminPage>
   );
 }

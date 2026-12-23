@@ -223,15 +223,16 @@ describe('TokenStats, read late', () => {
   it('fades in the rates and the figures when the totals come', async () => {
     const view = render(card(null, 'loading'));
     await act(async () => view.rerender(card(makeStats(), 'ready')));
-    expect(faded).toHaveLength(3);
+    // The rates stand on the total's line, so all of it comes as one.
+    expect(faded).toHaveLength(1);
     expect(faded[0]).toMatch(/cache hit/i);
-    expect(faded[1]).toMatch(/135/);
-    expect(faded[2]).toContain('5.8M');
+    expect(faded[0]).toMatch(/135/);
+    expect(faded[0]).toContain('5.8M');
 
     await act(async () =>
       view.rerender(card(makeStats({ output_tokens_per_second: 140 }), 'ready')),
     );
-    expect(faded).toHaveLength(3);
+    expect(faded).toHaveLength(1);
   });
 
   it('leaves the estimate on screen alone when the totals come after it was chosen', async () => {
@@ -256,4 +257,11 @@ describe('TokenStats in Chinese', () => {
       'true',
     );
   });
+});
+
+it('keeps the cache hit and the speed when nothing was recorded to estimate from', () => {
+  const card = show(makeStats({ cache_hit_ratio: 0.88 }), null);
+  fireEvent.click(within(card).getByRole('button', { name: 'Estimated' }));
+  expect(card).toHaveTextContent('Cache hit 88%');
+  expect(card).toHaveTextContent('135 tok/s');
 });

@@ -1,6 +1,7 @@
 import { MENU_ACTIONS, MENU_COMPOSER, MENU_POSITIONED } from '@/components/ui/menuStyles';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 
-export const COMPOSER_MENU_SURFACE = `${MENU_COMPOSER} overflow-y-auto p-2`;
+export const COMPOSER_MENU_SURFACE = `${MENU_COMPOSER} ${SCROLL_AREA} p-2`;
 
 export const COMPOSER_POPOVER_SURFACE = `${MENU_POSITIONED} ${MENU_ACTIONS}`;
 

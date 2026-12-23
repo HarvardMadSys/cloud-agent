@@ -11,29 +11,8 @@ import {
   sameNavigationEntries,
   toNavigationEntry,
 } from './conversationTurnNavigation';
-import type { AgentEvent, AgentHistoryTurn, AgentJob, AgentThreadMessage } from '../types';
-import { soleTurnConversationState } from '@/test/conversationState';
-
-function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
-  return {
-    id: 'ajob_1',
-    threadId: 'ajob_1',
-    turnNo: 1,
-    title: 'Current task',
-    prompt: 'Current task',
-    state: 'running',
-    conversationState: soleTurnConversationState(overrides.state ?? 'running'),
-    repo: 'owner/repository',
-    baseSha: 'abcdef1',
-    branch: 'agent/ajob_1',
-    runtime: 'claude-code',
-    model: 'qwen-test',
-    attempts: [{ no: 1, status: 'live' }],
-    events: [],
-    diffFiles: [],
-    ...overrides,
-  };
-}
+import type { AgentEvent, AgentHistoryTurn, AgentThreadMessage } from '../types';
+import { displayJob } from '@/test/displayJob';
 
 function message(
   id: number,
@@ -101,19 +80,20 @@ describe('describeConversationTurns', () => {
 
   it('carries each turn’s files with its prompt', () => {
     const files = [{ path: 'style_guide.md', sizeBytes: 2048 }];
-    const job = makeJob({
+    const job = displayJob({
       historyTurns: [{ ...earlier, attachments: files }],
       attachments: [{ path: 'data.csv', sizeBytes: 12 }],
     });
     const [stored, current] = describeConversationTurns(job);
     expect(stored.attachments).toEqual(files);
     expect(current.attachments).toEqual([{ path: 'data.csv', sizeBytes: 12 }]);
-    expect(describeCurrentTurn(makeJob()).attachments).toBeUndefined();
+    expect(describeCurrentTurn(displayJob()).attachments).toBeUndefined();
     expect(describeHistoryTurns({ historyTurns: [earlier] })[0].attachments).toBeUndefined();
   });
 
   it('renders one turn per job, however many attempts it ran', () => {
-    const job = makeJob({
+    const job = displayJob({
+      state: 'running',
       historyTurns: [earlier],
       attempts: [
         { no: 1, status: 'superseded' },
@@ -135,10 +115,10 @@ describe('describeConversationTurns', () => {
   it('separates the stored turns, listed first, from the one being written, listed last', () => {
     // The split is what lets a page hold onto the stored replies while a run
     // streams into the newest turn.
-    const job = makeJob({ historyTurns: [earlier], turnNo: 3 });
+    const job = displayJob({ historyTurns: [earlier], turnNo: 3 });
     expect(describeHistoryTurns(job).map((turn) => turn.key)).toEqual(['ajob_0']);
     expect(describeCurrentTurn(job).key).toBe('ajob_1');
-    expect(describeHistoryTurns(makeJob())).toEqual([]);
+    expect(describeHistoryTurns(displayJob())).toEqual([]);
     const turns = describeConversationTurns(job);
     expect(turns.map((turn) => turn.key)).toEqual(['ajob_0', 'ajob_1']);
     expect(turns.map((turn) => turn.isCurrent)).toEqual([false, true]);
@@ -147,7 +127,7 @@ describe('describeConversationTurns', () => {
 
   it('filters a flat job by the selected attempt too', () => {
     // No turn split does not mean no attempts: the transcript still shows one.
-    const job = makeJob({
+    const job = displayJob({
       state: 'failed',
       events: [
         { kind: 'message', text: 'first try', attemptNo: 1, sourceEventId: 9 },
@@ -163,7 +143,7 @@ describe('describeConversationTurns', () => {
   });
 
   it('renders a durable reply even when it carries no prompt of its own', () => {
-    const job = makeJob({
+    const job = displayJob({
       historyTurns: [earlier],
       historyIncludesPrompt: false,
       turnNo: 3,
@@ -186,7 +166,7 @@ describe('describeConversationTurns', () => {
       false,
       'failed',
     );
-    const entries = describeConversationTurns(makeJob({ historyTurns: [failed] })).map((turn) =>
+    const entries = describeConversationTurns(displayJob({ historyTurns: [failed] })).map((turn) =>
       toNavigationEntry(turn),
     );
     expect(entries[0].state).toBe('failed');
@@ -202,7 +182,7 @@ describe('describeConversationTurns', () => {
       false,
       'running',
     );
-    const entries = describeConversationTurns(makeJob({ historyTurns: [live] })).map((turn) =>
+    const entries = describeConversationTurns(displayJob({ historyTurns: [live] })).map((turn) =>
       toNavigationEntry(turn),
     );
     expect(entries[0].state).toBe('running');
@@ -211,7 +191,7 @@ describe('describeConversationTurns', () => {
 
   it('keeps a forked turn in the durable copy the transcript renders', () => {
     // A fork copies messages without an event log, so the prompt lives in the message list.
-    const job = makeJob({
+    const job = displayJob({
       historyTurns: [earlier],
       historyIncludesPrompt: true,
       turnNo: 3,
@@ -239,7 +219,7 @@ describe('describeConversationTurns', () => {
       ],
       [{ kind: 'lifecycle', text: 'started', attemptNo: 1, sourceEventId: 3 }],
     );
-    const turn = describeConversationTurns(makeJob({ historyTurns: [copied] }))[0];
+    const turn = describeConversationTurns(displayJob({ historyTurns: [copied] }))[0];
     expect(turn.fallbackResponses.map((row) => row.id)).toEqual([2]);
     expect(turn.lastResponse).toBe('Old answer');
   });
@@ -256,7 +236,7 @@ describe('describeConversationTurns', () => {
         { kind: 'message', text: 'Checked the docs too', sourceEventId: 6 },
       ],
     );
-    const inline = describeConversationTurns(makeJob({ historyTurns: [withEvents] }))[0];
+    const inline = describeConversationTurns(displayJob({ historyTurns: [withEvents] }))[0];
     // The event log shows it in place; the durable row is not drawn again.
     expect(inline.fallbackResponses).toEqual([]);
     expect(inline.prompt).toBe('Old question');
@@ -272,7 +252,7 @@ describe('describeConversationTurns', () => {
       ],
       [],
     );
-    const fallback = describeConversationTurns(makeJob({ historyTurns: [copied] }))[0];
+    const fallback = describeConversationTurns(displayJob({ historyTurns: [copied] }))[0];
     // Without a log, the durable rows after the prompt keep their order.
     expect(fallback.fallbackResponses.map((row) => row.id)).toEqual([2, 3, 4]);
     expect(fallback.prompt).toBe('Old question');
@@ -297,17 +277,17 @@ describe('describeConversationTurns', () => {
       turnNo: 3,
       threadMessages: [prompt, sentInto],
     };
-    const inLog = describeCurrentTurn(makeJob({ ...stored, events: [steer] }));
+    const inLog = describeCurrentTurn(displayJob({ ...stored, events: [steer] }));
     expect(inLog.messages.map((row) => row.id)).toEqual([7]);
     expect(inLog.events.map((row) => row.kind)).toEqual(['user_message']);
     // Without that row in the log, the stored copy is the only place it shows.
-    const copyOnly = describeCurrentTurn(makeJob({ ...stored, events: [] }));
+    const copyOnly = describeCurrentTurn(displayJob({ ...stored, events: [] }));
     expect(copyOnly.messages.map((row) => row.id)).toEqual([7, 8]);
 
     // The flat shape lists every turn's messages; only this turn's copy goes.
     const older = { ...message(2, 'user', 'and the tests', 'ajob_0'), midTurn: true };
     const flat = describeCurrentTurn(
-      makeJob({
+      displayJob({
         state: 'cancelled',
         threadMessages: [message(1, 'user', 'Earlier question', 'ajob_0'), older, prompt, sentInto],
         events: [steer],
@@ -317,7 +297,7 @@ describe('describeConversationTurns', () => {
   });
 
   it('keeps what a failed run produced, and says it failed', () => {
-    const job = makeJob({
+    const job = displayJob({
       state: 'failed',
       events: [{ kind: 'message', text: 'partial answer', attemptNo: 1, sourceEventId: 2 }],
     });
@@ -327,7 +307,7 @@ describe('describeConversationTurns', () => {
   });
 
   it('filters the current preview by the attempt the transcript shows', () => {
-    const job = makeJob({
+    const job = displayJob({
       historyTurns: [earlier],
       state: 'failed',
       currentAttemptNo: 2,
@@ -344,7 +324,7 @@ describe('describeConversationTurns', () => {
   });
 
   it('does not claim an attempt is old without a current attempt to compare', () => {
-    const job = makeJob({
+    const job = displayJob({
       state: 'failed',
       events: [{ kind: 'message', text: 'only try', attemptNo: 1, sourceEventId: 9 }],
     });
@@ -355,22 +335,22 @@ describe('describeConversationTurns', () => {
   });
 
   it('draws one flat turn for a job with no reconstructed history', () => {
-    const job = makeJob({
+    const job = displayJob({
       threadMessages: [message(1, 'user', 'Only question', 'ajob_1')],
       state: 'needs_review',
       events: [{ kind: 'message', text: 'Only answer', attemptNo: 1, sourceEventId: 2 }],
     });
     const turns = describeConversationTurns(job);
     expect(turns).toHaveLength(1);
-    expect(turns[0].promptCard).toBe('Current task');
+    expect(turns[0].promptCard).toBe('Fix the issue');
     expect(turns[0].lastResponse).toBe('Only answer');
   });
 
   it('keeps a mark for a turn that has nothing to show yet', () => {
-    const job = makeJob({ historyTurns: [earlier], state: 'queued', events: [] });
+    const job = displayJob({ historyTurns: [earlier], state: 'queued', events: [] });
     const entries = describeConversationTurns(job).map((turn) => toNavigationEntry(turn));
     expect(entries).toHaveLength(2);
-    expect(entries[1]).toMatchObject({ promptPreview: 'Current task', state: 'queued' });
+    expect(entries[1]).toMatchObject({ promptPreview: 'Fix the issue', state: 'queued' });
     expect(entries[1].responsePreview).toBe('');
   });
 });
@@ -394,7 +374,7 @@ describe('sameNavigationEntries', () => {
     promptPreview: string,
     overrides: Partial<ReturnType<typeof toNavigationEntry>> = {},
   ) => ({
-    ...toNavigationEntry(describeCurrentTurn(makeJob({ id: key }))),
+    ...toNavigationEntry(describeCurrentTurn(displayJob({ id: key }))),
     key,
     promptPreview,
     ...overrides,
@@ -425,12 +405,12 @@ describe('sameNavigationEntries', () => {
     // The one field that changes without the turn list moving: a running turn
     // settles and its reply becomes previewable.
     const running = [
-      toNavigationEntry(describeCurrentTurn(makeJob({ id: 'ajob_1', state: 'running' }))),
+      toNavigationEntry(describeCurrentTurn(displayJob({ id: 'ajob_1', state: 'running' }))),
     ];
     const settled = [
       toNavigationEntry(
         describeCurrentTurn(
-          makeJob({
+          displayJob({
             id: 'ajob_1',
             state: 'done',
             events: [{ kind: 'message', text: 'the answer', attemptNo: 1, sourceEventId: 3 }],

@@ -14,11 +14,11 @@ import {
   fadeAway,
   fadeInPlace,
   glideShift,
-  ownShift,
   slideFrom,
 } from '@/lib/glide';
+import { scrollerOf, translationOf } from '@/lib/geometry';
 import { fadeAllowed, motionAllowed } from '@/lib/motion';
-import { headerBottom, scrollerOf } from './listGeometry';
+import { headerBottom } from './listGeometry';
 
 /**
  * On everything the list draws one above the other: steps, headers, notes. One mark for them all,
@@ -134,7 +134,7 @@ interface Slide {
  * folded with a button at its end keeps that end, and the button, in place.
  */
 function slideOf(was: Row, now: Row): Slide {
-  const shift = ownShift(now.element);
+  const shift = translationOf(now.element).y;
   const top = now.top - shift;
   const [above, below] = [was.top - top, was.bottom - (now.bottom - shift)];
   const by = Math.abs(below) < Math.abs(above) ? below : above;
@@ -186,10 +186,10 @@ function togetherBySection(slides: readonly Slide[], fresh: readonly Row[]): Sli
   const whole = new Map<HTMLElement, Slide>();
   for (const [section, [first, ...rest]] of sections) {
     const alike = rest.every(({ by }) => Math.abs(by - first.by) < 1);
-    const atRest = [first, ...rest].every(({ element }) => ownShift(element) === 0);
+    const atRest = [first, ...rest].every(({ element }) => translationOf(element).y === 0);
     if (alike && atRest) {
       // Its own box: it carries its header and the rows out of view along.
-      const shift = ownShift(section);
+      const shift = translationOf(section).y;
       const { top, left, width, height } = section.getBoundingClientRect();
       const to = { top: top - shift, left, width, height };
       whole.set(section, { element: section, to, by: first.by + shift });
@@ -225,7 +225,7 @@ function play({ list, exits }: MovingRows, noted: NotedRows) {
   const { gone, pushed } = rowsAway(now, noted);
   // One already on its way to the same place goes on.
   const moves = togetherBySection([...slides, ...pushed], fresh).filter(
-    ({ element, by }) => Math.abs(by - ownShift(element)) >= 1,
+    ({ element, by }) => Math.abs(by - translationOf(element).y) >= 1,
   );
   const page = scroller.getBoundingClientRect();
 

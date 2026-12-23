@@ -16,7 +16,9 @@ from cloud_agent_host.turn import shared_live_attempt
 from cloud_agent_host.turn.prepared_workspace import prepared_workspace_payload
 
 _SIGN_IN = SandboxManagerError(
-    422, "Grok Build is not signed in to Grok in this chat. (subscription_sign_in_required)"
+    503,
+    "Grok Build is not signed in to Grok in this chat. (subscription_sign_in_required)",
+    owner_readable=True,
 )
 _PINNED = {"base_sha": _BASE}
 

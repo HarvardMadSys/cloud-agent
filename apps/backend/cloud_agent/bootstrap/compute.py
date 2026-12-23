@@ -9,7 +9,6 @@ from cloud_agent.application.compute_autoscale import CloudLabAutoscaler
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.application.compute_setup import AutomaticComputeSetup
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretResolver, ComputeSecretStore
 from cloud_agent.providers.compute.host_bootstrap import SshHostBootstrap
@@ -31,16 +30,14 @@ def build_compute_runtime(
     http: httpx.AsyncClient,
 ) -> tuple[ComputeCommands, ComputeResourceWorker]:
     """Compose adapters outside the Host and HTTP layers."""
-    configuration = ComputeConfiguration.from_env().with_runtime_settings()
     secrets = ComputeSecretStore(repository)
     resolver = ComputeSecretResolver(secrets)
     transport = OpenSshTransport(resolver)
-    registry = build_registry(configuration, resolver=resolver, transport=transport, client=http)
+    registry = build_registry(resolver=resolver, transport=transport, client=http)
     automatic_setup = AutomaticComputeSetup(
         repository=repository,
         secrets=secrets,
         resolver=resolver,
-        configuration=configuration,
         tunnels=SshTunnelSetup(transport=transport),
     )
     bootstrap = SshHostBootstrap(transport=transport, resolver=resolver)
@@ -48,7 +45,6 @@ def build_compute_runtime(
         repository=repository,
         registry=registry,
         secrets=secrets,
-        configuration=configuration,
         automatic_setup=automatic_setup,
         cloudlab_inventory=CloudLabNodeInventory(client=http),
         bootstrap=bootstrap,

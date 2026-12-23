@@ -1,8 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, Suspense, useCallback, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import { TabStrip } from '@/components/ui/TabStrip';
@@ -13,34 +12,28 @@ import {
   type AdminConversationMatch,
   type AdminConversationsPage,
 } from '@/lib/api/adminConversations';
-import { RetryNotice } from '@/components/ui/RetryNotice';
-import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { CursorList } from '../CursorList';
 import { ActivityFilters } from './ActivityFilters';
-import {
-  queryFromSelection,
-  refreshedWindow,
-  selectionFromQuery,
-  type ActivitySelection,
-} from './filters';
+import { queryFromSelection, refreshedWindow, selectionFromQuery } from './filters';
 
 import { useAccounts } from '../accountNames';
 import { useAdminView } from '../adminKept';
-import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE } from '../adminPage';
+import { AdminPage } from '../AdminPage';
 import { sessions } from '../reads/activity';
-import { Notice, PAGE_STACK } from '../console';
+import { Notice } from '../console';
 import { RowRoom, useRowSteps } from '../rowSteps';
 import { TurnResults } from '../runs/AllRuns';
 import { RunStatus } from '../runs/RunStatus';
 import { UserCell } from '../runs/UserCell';
 import { SandboxResults } from '../sandboxes/SandboxResults';
-import { AdminRequired, ago, LoadMore, timeTitle } from '../shared';
+import { AdminRequired, ago, timeTitle, repoName } from '../shared';
 import { useCursorPages } from '../useCursorPages';
+import { useQueryFilters } from '../useQueryFilters';
 
 /**
  * The levels Activity lists, one selection at a time.
@@ -76,48 +69,11 @@ export default function AdminConversationsPage() {
   );
 }
 
-type SelectionChange = (current: ActivitySelection) => ActivitySelection;
-
-/**
- * The selection, read from the address bar and written back to it in place,
- * as People's filters are, so Back from a session or a turn, a reload or a
- * link opens the same rows. A query this page did not write (Back and Forward,
- * a link from Usage) replaces the selection; the one it wrote is on screen.
- */
-function useActivitySelection(): [ActivitySelection, (change: SelectionChange) => void] {
-  const query = useSearchParams().toString();
-  const [selection, setSelection] = useState(() => selectionFromQuery(query));
-  const written = useRef(query);
-  const latest = useRef(selection);
-  useEffect(() => {
-    latest.current = selection;
-  }, [selection]);
-  useEffect(() => {
-    if (query === written.current) return;
-    written.current = query;
-    setSelection(selectionFromQuery(query));
-  }, [query]);
-  const select = useCallback((change: SelectionChange) => {
-    const next = change(latest.current);
-    latest.current = next;
-    // A broken link stays on screen, and in the address bar, until the address changes.
-    if (!next.error) {
-      const nextQuery = queryFromSelection(next);
-      written.current = nextQuery;
-      window.history.replaceState(null, '', nextQuery ? `?${nextQuery}` : window.location.pathname);
-    }
-    setSelection(next);
-  }, []);
-  return [selection, select];
-}
-
 function ConversationsSkeleton() {
   return (
-    <div className="min-w-0 flex-1">
-      <section className={ADMIN_PAGE}>
-        <Bone className="h-64" />
-      </section>
-    </div>
+    <AdminPage>
+      <Bone className="h-64" />
+    </AdminPage>
   );
 }
 
@@ -127,7 +83,7 @@ function ConversationsList() {
   // for as long as the admin stays on this selection. Sessions and turns are
   // two readings of one selection: switching level keeps every filter, the
   // window included.
-  const [view, select] = useActivitySelection();
+  const [view, select] = useQueryFilters(selectionFromQuery, queryFromSelection);
   const { level, days, filters } = view;
   const [reading, setReading] = useState(!view.error);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -153,66 +109,63 @@ function ConversationsList() {
 
   if (denied) return <AdminRequired />;
   return (
-    <div lang="en" className="min-w-0 flex-1">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <PageHeader
-          oneLine
-          title="Activity"
-          description="Explore sandboxes, sessions, and turns across users."
-        />
-        <AdminNavigation current="activity" />
+    <AdminPage section="activity">
+      <PageHeader
+        oneLine
+        title="Activity"
+        description="Explore sandboxes, sessions, and turns across users."
+      />
 
-        {/* What a row stands for, as tabs. The level's description is their
+      {/* What a row stands for, as tabs. The level's description is their
             tooltip, not a paragraph. */}
-        <h2 className="sr-only">{active.label}</h2>
-        <TabStrip
-          kind="pressed"
-          label="Level"
-          title={active.description}
-          items={LEVELS}
-          current={level}
-          onChange={(next) => select((current) => ({ ...current, level: next }))}
+      <h2 className="sr-only">{active.label}</h2>
+      <TabStrip
+        kind="pressed"
+        label="Level"
+        title={active.description}
+        items={LEVELS}
+        current={level}
+        onChange={(next) => select((current) => ({ ...current, level: next }))}
+      />
+      {/* Which turns match: one row of filters, for sessions and turns alike. */}
+      {level !== 'sandboxes' && (
+        <ActivityFilters
+          view={view}
+          select={select}
+          reading={reading}
+          onRefresh={() => {
+            select(refreshedWindow);
+            setRefreshKey((value) => value + 1);
+          }}
+          note={selection}
         />
-        {/* Which turns match: one row of filters, for sessions and turns alike. */}
-        {level !== 'sandboxes' && (
-          <ActivityFilters
-            view={view}
-            select={select}
-            reading={reading}
-            onRefresh={() => {
-              select(refreshedWindow);
-              setRefreshKey((value) => value + 1);
-            }}
-            note={selection}
-          />
-        )}
+      )}
 
-        {view.error ? (
-          // A broken link has nothing to retry: the URL has to change.
-          <Notice error>{view.error}</Notice>
-        ) : level === 'sandboxes' ? (
-          <SandboxResults onDenied={onDenied} />
-        ) : level === 'sessions' ? (
-          <SessionResults
-            days={days}
-            filters={filters}
-            refreshKey={refreshKey}
-            onReading={setReading}
-            onDenied={onDenied}
-            onUser={onUser}
-          />
-        ) : (
-          <TurnResults
-            days={days}
-            filters={filters}
-            refreshKey={refreshKey}
-            onReading={setReading}
-            onDenied={onDenied}
-            onUser={onUser}
-          />
-        )}
-      </section>
-    </div>
+      {view.error ? (
+        // A broken link has nothing to retry: the URL has to change.
+        <Notice error>{view.error}</Notice>
+      ) : level === 'sandboxes' ? (
+        <SandboxResults onDenied={onDenied} />
+      ) : level === 'sessions' ? (
+        <SessionResults
+          days={days}
+          filters={filters}
+          refreshKey={refreshKey}
+          onReading={setReading}
+          onDenied={onDenied}
+          onUser={onUser}
+        />
+      ) : (
+        <TurnResults
+          days={days}
+          filters={filters}
+          refreshKey={refreshKey}
+          onReading={setReading}
+          onDenied={onDenied}
+          onUser={onUser}
+        />
+      )}
+    </AdminPage>
   );
 }
 
@@ -233,7 +186,7 @@ function SessionResults({
   onDenied: () => void;
   onUser: (userId: string) => void;
 }) {
-  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages({
+  const list = useCursorPages({
     first: useAdminView(sessions, days, filters),
     refreshKey,
     next: (cursor, last, signal) =>
@@ -245,46 +198,18 @@ function SessionResults({
     onDenied,
     onReading,
   });
+  const { page } = list;
 
   return (
-    <>
-      {error && (
-        <RetryNotice
-          className="text-sm"
-          message={stale ? `${error} The rows below are from the previous read.` : error}
-          label="Retry"
-          onRetry={page && !stale ? undefined : reload}
-        />
-      )}
-      {loading ? (
-        <LoadingLine>Loading sessions…</LoadingLine>
-      ) : (
-        page && (
-          <>
-            {page.conversations.length === 0 ? (
-              <EmptyState>No sessions match these filters.</EmptyState>
-            ) : (
-              <ConversationsTable page={page} filters={filters} onUser={onUser} />
-            )}
-            {page.next_cursor && (
-              <div className="flex">
-                <LoadMore loading={moreLoading} onClick={() => void loadMore()}>
-                  Load more sessions
-                </LoadMore>
-              </div>
-            )}
-          </>
-        )
-      )}
-    </>
+    <CursorList
+      list={list}
+      what="sessions"
+      count={page?.conversations.length ?? 0}
+      empty={<EmptyState>No sessions match these filters.</EmptyState>}
+    >
+      {page && <ConversationsTable page={page} filters={filters} onUser={onUser} />}
+    </CursorList>
   );
-}
-
-/** The repository's own name; the owner is the same for nearly every row. */
-function repoName(repo: string | null): string {
-  // A temporary workspace has no repository.
-  if (repo === null) return 'Scratch';
-  return repo.split('/').pop() || repo;
 }
 
 //: Whether the table has room for the latest agent and model in a column of

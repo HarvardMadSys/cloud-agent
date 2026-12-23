@@ -1,4 +1,12 @@
-import { getJson, jsonRequest, requestJson, requestOk, withQuery } from './request';
+import { fetchWithAuth } from './client';
+import {
+  getJson,
+  jsonOrThrowKeeping,
+  jsonRequest,
+  requestJson,
+  requestOk,
+  withQuery,
+} from './request';
 
 const MEMORIES = '/v1/agent/memories';
 
@@ -33,12 +41,23 @@ export async function getMemories(
   return getJson(withQuery(MEMORIES, { repo, archive_cursor: archiveCursor }), signal);
 }
 
+/** Send a memory's text; a refusal of it keeps why (`length`, `credential` or `temporary`). */
+async function sendContent(path: string, init: RequestInit): Promise<AgentMemory> {
+  return jsonOrThrowKeeping<AgentMemory, { detail?: { error?: { reason?: unknown } } }>(
+    await fetchWithAuth(path, init),
+    (body) => {
+      const reason = body?.detail?.error?.reason;
+      return typeof reason === 'string' ? { reason } : undefined;
+    },
+  );
+}
+
 export async function addMemory(
   repo: string | null,
   content: string,
   signal?: AbortSignal,
 ): Promise<AgentMemory> {
-  return requestJson(MEMORIES, jsonRequest('POST', { repo, content }, signal));
+  return sendContent(MEMORIES, jsonRequest('POST', { repo, content }, signal));
 }
 
 export async function updateMemory(
@@ -47,7 +66,7 @@ export async function updateMemory(
   repo: string | null,
   signal?: AbortSignal,
 ): Promise<AgentMemory> {
-  return requestJson(
+  return sendContent(
     `${MEMORIES}/${encodeURIComponent(memory.id)}`,
     jsonRequest('PATCH', { content, repo, expected_version: memory.version }, signal),
   );

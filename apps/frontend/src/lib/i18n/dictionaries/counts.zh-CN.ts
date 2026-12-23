@@ -38,6 +38,7 @@ export const countsZhCN: Record<keyof typeof countsEn, string> = {
     '删除后你将无法再查看或恢复这个任务，正在进行的运行会被停止。此操作无法撤销。已 Fork 出的任务、已推送的分支和 PR 不受影响；与其他任务共用的工作区会保留。',
   'archive.deleteBody':
     '删除后你将无法再查看或恢复这些任务，正在进行的运行会被停止。此操作无法撤销。已 Fork 出的任务、已推送的分支和 PR 不受影响；与其他任务共用的工作区会保留。',
+  'archive.deleteUnpushed': '没有推送到 GitHub 的更改只保存在工作区，会随工作区一起删除。',
   'archive.deleteSkippedOne': '已排除 1 个正在准备 Fork 的任务。',
   'archive.deleteSkipped': '已排除 {count} 个正在准备 Fork 的任务。',
   'archive.deleteScratchOne':

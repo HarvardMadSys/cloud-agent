@@ -6,14 +6,15 @@ import Link from 'next/link';
 import type { MeasurementDetail } from '@/lib/api/adminMeasurements';
 import { Callout } from '@/components/ui/Callout';
 
+import { ReadNotice } from '../ReadNotice';
 import { coverageLine, measuredBetween, partialReasons } from './present';
 import { RowsSkeleton } from './RowsSkeleton';
 import type { MeasurementSelection } from './selection';
 import { Timeline } from './Timeline';
-import { useAdminRead } from './useAdminRead';
 import { useAdminView } from '../adminKept';
 import { sampleDetail } from '../reads/measurements';
-import { Notice } from '../console';
+import { CodeBox } from '@/components/ui/CodeBox';
+import { useAdminRead } from '../useAdminRead';
 
 export function SampleBreakdown({
   measurementId,
@@ -29,15 +30,10 @@ export function SampleBreakdown({
   refreshKey: number;
 }) {
   const view = useAdminView(sampleDetail, measurementId);
-  const { data, error, loading, stale } = useAdminRead(view, refreshKey, onDenied);
+  const { data, error, loading, stale, retry } = useAdminRead(view, refreshKey, onDenied);
   return (
     <div className="flex flex-col gap-4">
-      {error && (
-        <Notice error>
-          {error}
-          {stale && ' Couldn’t refresh; showing the previous read.'}
-        </Notice>
-      )}
+      <ReadNotice error={error} stale={stale} onRetry={retry} />
       {loading && !data ? (
         <RowsSkeleton rows={3} />
       ) : (
@@ -132,9 +128,9 @@ function BreakdownBody({
       </div>
 
       <Disclosure className="text-xs" summary="Raw record" summaryClassName="text-secondary">
-        <pre className="mt-2 max-h-96 overflow-auto rounded-lg bg-surface p-3 font-mono text-xs leading-relaxed text-foreground ring-1 ring-inset ring-border">
+        <CodeBox label="Raw record" className="mt-2">
           {JSON.stringify(detail, null, 2)}
-        </pre>
+        </CodeBox>
       </Disclosure>
     </div>
   );

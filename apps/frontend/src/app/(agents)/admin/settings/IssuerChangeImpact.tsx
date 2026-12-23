@@ -7,8 +7,7 @@ import { useEffect, useState } from 'react';
 import type { AdminSettingValue } from '@/lib/api/adminSettings';
 import { getProviderLinks, type ProviderLinks } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
-
-import { countOf } from '../hosts/format';
+import { countOf } from '../shared';
 
 export const ISSUER_KEY = 'sign_in_provider.issuer';
 

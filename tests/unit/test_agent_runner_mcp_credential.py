@@ -34,6 +34,6 @@ def test_a_turn_with_mcp_fails_on_a_residency_without_an_mcp_credential(monkeypa
     assert supervisor.ensure_shared_resident.call_count == 1, "a process opened without it"
     assert finish.call_args.args[:2] == (
         "failed",
-        "control plane returned no shared residency MCP credential",
+        "agent could not be started for this message",
     )
     control.admit_chat_turn.assert_not_called()

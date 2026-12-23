@@ -14,12 +14,12 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from tests.servers.test_admin_compute import ADMIN, MemoryResources
+from tests.support.saved_settings import adopt_settings
 
 from cloud_agent.api import admin_compute
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.domain.compute import BOOTSTRAP_REASONS
 from cloud_agent.ports.external.compute_provider import ProviderError
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretError, ComputeSecretStore
 from cloud_agent.providers.compute.host_bootstrap import _PREFLIGHT, SshHostBootstrap
@@ -101,13 +101,12 @@ async def check_api(monkeypatch):
     # Every server signs in with the one key named in Settings.
     repo.key = "machine-key"
     machine = Machine()
-    configuration = ComputeConfiguration(observation_seconds=75)
+    adopt_settings(monkeypatch, {"compute.observation_seconds": 75})
     commands = ComputeCommands(
         repository=repo,
         # The real existing-SSH registration and bootstrap, over a fake transport.
-        registry=build_registry(configuration, resolver=AsyncMock(), transport=machine),
+        registry=build_registry(resolver=AsyncMock(), transport=machine),
         secrets=ComputeSecretStore(repo, key="test-compute-key-material" * 2),
-        configuration=configuration,
         bootstrap=SshHostBootstrap(transport=machine, resolver=AsyncMock()),
     )
     app = FastAPI()

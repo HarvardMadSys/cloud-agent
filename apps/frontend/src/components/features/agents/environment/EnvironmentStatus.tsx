@@ -12,6 +12,7 @@ import type {
 import { Badge } from '@/components/ui/Badge';
 import type { StatusTone } from '@/components/ui/StatusText';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 const STATES: Record<string, { key: TranslationKey; tone: StatusTone }> = {
   queued: { key: 'environment.state.queued', tone: 'info' },
@@ -141,10 +142,14 @@ export function snapshotStatus(
   return { key: 'environment.snapshot.building', tone: 'info' };
 }
 
-/** A step satisfied without running: installed from a snapshot, or before a restore. */
+/**
+ * A step that ended well without running: its script is empty, or the installation came from a
+ * snapshot or was there before a restore. The host gives a reason only for an installation it kept.
+ */
 function satisfiedLabel(step: EnvironmentStep): TranslationKey | null {
-  if (step.state !== 'succeeded' || step.ran !== false || step.phase !== 'setup') return null;
-  return step.snapshot_id ? 'environment.fromSnapshot' : 'environment.keptAfterRestore';
+  if (step.state !== 'succeeded' || step.ran !== false) return null;
+  if (step.snapshot_id) return 'environment.fromSnapshot';
+  return step.detail ? 'environment.keptAfterRestore' : 'environment.nothingToRun';
 }
 
 /** Install, start and verify steps, with a failed step's output already open. */
@@ -187,9 +192,12 @@ export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
               <ErrorText className="text-xs">{step.detail}</ErrorText>
             ) : null}
             {step.output ? (
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-muted p-2 font-mono text-xs text-foreground">
+              <CodeBox
+                label={t('environment.outputOf', { name: phase(step.phase) })}
+                className="break-all"
+              >
                 {step.output}
-              </pre>
+              </CodeBox>
             ) : (
               <p className="text-xs text-secondary">{t('environment.noOutput')}</p>
             )}

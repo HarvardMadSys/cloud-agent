@@ -84,3 +84,13 @@ test.each<SearchFieldSize>(['sm', 'md', 'lg'])('is a touch target at size %s', (
   );
   expect(container.firstChild).toHaveClass('[@media(pointer:coarse)]:min-h-11');
 });
+
+test('says while an input method is composing, and once more when it is done', () => {
+  const typed = vi.fn();
+  render(<SearchField label="Search" value="" onChange={typed} />);
+  const input = screen.getByRole<HTMLInputElement>('searchbox');
+  fireEvent.input(input, { target: { value: 'ni' }, isComposing: true });
+  expect(typed.mock.calls).toEqual([['ni', true]]);
+  fireEvent.compositionEnd(input, { data: 'ni' });
+  expect(typed).toHaveBeenLastCalledWith(input.value, false);
+});

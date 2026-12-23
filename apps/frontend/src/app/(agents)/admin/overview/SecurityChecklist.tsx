@@ -19,13 +19,7 @@ const STATUS: Record<SecurityCheckStatus, { label: string; tone: StatusTone }> =
 
 const FIX_LINK = `w-fit ${DETAIL_LINK}`;
 
-export function SecurityChecklist({
-  read,
-  onRetry,
-}: {
-  read: AreaRead<AdminSecurityChecks>;
-  onRetry: () => void;
-}) {
+export function SecurityChecklist({ read }: { read: AreaRead<AdminSecurityChecks> }) {
   return (
     <OverviewSection
       id={SECURITY_ID}
@@ -33,7 +27,6 @@ export function SecurityChecklist({
       scope={read.data ? checklistSummary(read.data.checks) : undefined}
       scopeTitle={read.data ? `Checked ${dateTime(read.data.generated_at)}` : undefined}
       read={read}
-      onRetry={onRetry}
     >
       {({ checks, generated_at: generatedAt }) => (
         <ul aria-label="Security checks">

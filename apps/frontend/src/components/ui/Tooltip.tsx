@@ -18,6 +18,7 @@ import {
 import { createPortal } from 'react-dom';
 import { pageLanguage, popoverContainer } from './anchoredPopover';
 import { assignRef } from './menuParts';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 
 export const TOOLTIP_DELAY_MS = 500;
 /** After a tooltip hides, how long the next one shows without the delay. */
@@ -51,7 +52,7 @@ let leftAt = Number.NEGATIVE_INFINITY;
  * handlers and the press never also stops a run or closes a dialog.
  */
 function hideOnEscape(event: KeyboardEvent) {
-  if (!shown || event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
+  if (!shown || event.key !== 'Escape' || isComposingText(event)) return;
   event.preventDefault();
   event.stopImmediatePropagation();
   shown.hide();

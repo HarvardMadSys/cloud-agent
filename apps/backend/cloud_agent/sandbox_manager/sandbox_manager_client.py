@@ -666,15 +666,18 @@ class SandboxManagerClient:
     async def prepare_sandbox_deletion(
         self, thread_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        """Export the exact stopped container behind a durable host barrier."""
+        """Export the exact stopped container behind a durable host barrier.
+
+        The host allows the export an hour, then reads it again for its checksums.
+        """
         return await self._shared_sandbox_request(
-            "POST", thread_id, "admin-delete/prepare", json=payload, timeout=1800
+            "POST", thread_id, "admin-delete/prepare", json=payload, timeout=7200
         )
 
     async def upload_sandbox_deletion_archive(
         self, thread_id: str, payload: dict[str, Any]
     ) -> dict[str, Any]:
-        """Send a prepared archive using only a checksum-bound S3 upload URL."""
+        """Send some parts of a prepared archive using only their checksum-bound S3 URLs."""
         return await self._shared_sandbox_request(
             "POST", thread_id, "admin-delete/upload", json=payload, timeout=1800
         )

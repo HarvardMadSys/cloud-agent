@@ -27,6 +27,11 @@ import { APIError } from '@/lib/utils/errors';
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { user: { id: 'u-me' } } }),
 }));
+const account = vi.hoisted(() => ({ signedIn: undefined as string | undefined }));
+vi.mock('@/components/providers/AuthProvider', async (original) => ({
+  ...(await original<typeof import('@/components/providers/AuthProvider')>()),
+  useSignedInAccount: () => account.signedIn,
+}));
 vi.mock('@/lib/api/adminOverview', () => ({
   getAdminOverview: vi.fn(),
   getAdminOverviewTopUsers: vi.fn(),
@@ -270,6 +275,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  account.signedIn = undefined;
   vi.useRealTimers();
   vi.clearAllMocks();
 });
@@ -343,7 +349,7 @@ describe('the admin Overview', () => {
     expect(within(users).getByRole('group', { name: 'About heavy@example.edu' })).toHaveTextContent(
       'acct-heavy',
     );
-    fireEvent.blur(heavy);
+    fireEvent.focusIn(document.body);
     expect(within(users).getByRole('row', { name: /heavy@example.edu/ })).toHaveTextContent(
       'heavy@example.edu81M',
     );
@@ -369,7 +375,7 @@ describe('the admin Overview', () => {
     render(<AdminOverviewPage />);
     const users = card('Top token users');
     expect(await within(users).findByRole('alert')).toHaveTextContent(
-      'Could not load: Usage could not be read right now. Please try again.',
+      /^Usage could not be read right now\. Please try again\.Retry$/,
     );
     expect(
       within(users).getByRole('link', { name: 'Open Usage: Top token users' }),
@@ -500,7 +506,7 @@ describe('the admin Overview', () => {
     const attention = card('Needs attention');
     expect(
       await within(attention).findByText(
-        'Not checked, because the read failed: servers. Retry is in the section below.',
+        'Not checked, because the read failed: servers. Retry is below.',
       ),
     ).toBeInTheDocument();
     expect(within(attention).queryByText('Nothing needs attention.')).toBeNull();
@@ -552,7 +558,7 @@ describe('the admin Overview', () => {
     render(<AdminOverviewPage />);
     const servers = card('Servers');
     expect(await within(servers).findByRole('alert')).toHaveTextContent(
-      'Could not load: Inventory unavailable',
+      /^Inventory unavailableRetry$/,
     );
     expect(within(card('Waiting for approval')).getByText('3')).toBeInTheDocument();
     expect(await within(card('Top token users')).findByText('acct-heavy')).toBeInTheDocument();
@@ -564,20 +570,36 @@ describe('the admin Overview', () => {
     expect(getAdminOverview).toHaveBeenCalledTimes(1);
   });
 
-  it('shows the cards that read the overview route failing together, with one Retry each', async () => {
+  const FROM_OVERVIEW = ['Waiting for approval', 'Failed turns', 'Sensitive actions'];
+
+  it('says once why the read three cards share failed, and Retry fills them all', async () => {
     vi.mocked(getAdminOverview).mockRejectedValueOnce(new Error('Database unavailable'));
     render(<AdminOverviewPage />);
-    for (const name of ['Waiting for approval', 'Failed turns', 'Sensitive actions']) {
-      expect(await within(card(name)).findByRole('alert')).toHaveTextContent(
-        'Database unavailable',
-      );
-    }
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Database unavailableRetry$/);
+    for (const name of FROM_OVERVIEW)
+      expect(within(card(name)).getByText('Could not be read.')).toBeInTheDocument();
     expect(await within(card('Servers')).findByText(/of 3 online/)).toBeInTheDocument();
 
-    fireEvent.click(within(card('Failed turns')).getByRole('button', { name: 'Retry' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
 
     expect(await within(card('Failed turns')).findByText('4')).toBeInTheDocument();
     expect(within(card('Waiting for approval')).getByText('3')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says once that what those cards show is from before a later read that failed', async () => {
+    // Answers are kept between visits for an account that is signed in.
+    account.signedIn = 'u-me';
+    render(<AdminOverviewPage />);
+    expect(await within(card('Failed turns')).findByText('4')).toBeInTheDocument();
+    cleanup();
+    vi.mocked(getAdminOverview).mockRejectedValueOnce(new Error('Database unavailable'));
+    render(<AdminOverviewPage />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Database unavailable. The applications, failed turns and sensitive actions below are from the previous read.',
+    );
+    expect(within(card('Failed turns')).getByText('4')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
   });
 
   it('withholds everything once the session loses admin access', async () => {

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 
 import pytest
+from tests.support.owner_sums import owner_parts
 
 from cloud_agent.ports.admin_queries import UsageQueryUnavailable
+from cloud_agent.usage import usage_batches
 from cloud_agent.usage.admin_usage import (
     aggregate_prepared,
     breakdown,
@@ -73,17 +76,17 @@ class _Queries:
     def __init__(self, jobs: list[dict]) -> None:
         self.jobs = jobs
         self.batch_sizes: list[int] = []
-        self.owners: list[str | None] = []
+        #: The jobs the database cannot sum, by id.
+        self.stale: set[str] = set()
 
     async def batched_selection(
         self, *, since, until, user_id, thread_ids, max_runs, deadline, **_
     ):
-        self.owners.append(user_id)
         selected = [
             job
             for job in self.jobs
             if since <= job["created_at"] < until
-            and (user_id is None or job["user_id"] == user_id)
+            and job["user_id"] == user_id
             and (thread_ids is None or job["thread_id"] in thread_ids)
         ]
         for offset in range(0, len(selected), max_runs):
@@ -94,6 +97,17 @@ class _Queries:
             cohort = [{k: v for k, v in job.items() if k != "usage"} for job in batch]
             rows = [row for job in batch for row in job["usage"]]
             yield cohort, rows
+
+    async def owner_sums(self, *, since, until, max_runs, deadline, **_):
+        if time.monotonic() > deadline:
+            raise UsageQueryUnavailable
+        selected = [job for job in self.jobs if since <= job["created_at"] < until]
+        stale = [job for job in selected if job["id"] in self.stale]
+        current = [job for job in selected if job["id"] not in self.stale]
+        for part in owner_parts(current, stale, max_runs=max_runs):
+            if part[1]:
+                self.batch_sizes.append(len(part[1]))
+            yield part
 
 
 async def test_many_small_batches_sum_to_the_single_aggregate():
@@ -136,24 +150,46 @@ async def test_thread_selection_sums_each_conversation():
         assert aggregate.model_dump() == expected.model_dump()
 
 
-async def test_top_users_rank_every_owner_as_the_single_read_does():
+@pytest.mark.parametrize(
+    ("stale", "batches"),
+    [("none", 0), ("a third", 5), ("every one", 14)],
+)
+async def test_top_users_rank_every_owner_as_the_single_read_does(stale: str, batches: int):
+    """Whichever runs the database could not sum, the answer is the one reduction's."""
     jobs = _jobs(230)
     # Eight owners, each with a different share of the turns.
     for index, job in enumerate(jobs):
         job["user_id"] = f"owner-{index % 8}" if index % 3 else f"owner-{index % 2}"
+        # One still running that reported nothing yet, and one whose agent did.
+        job["state"] = "running" if index in (22, 23) else "succeeded"
     queries = _Queries(jobs)
+    step = {"none": 0, "a third": 3, "every one": 1}[stale]
+    queries.stale = {job["id"] for job in jobs[::step]} if step else set()
     until = START + timedelta(days=200)
 
     ranked = await top_users(queries, since=START, until=until, top=5, max_runs=17)
 
-    # Every owner's runs, not one owner's, read in many batches.
-    assert queries.owners == [None]
-    assert ranked.batches == len(queries.batch_sizes) > 10
+    assert ranked.batches == len(queries.batch_sizes) == batches
     prepared = prepare_jobs(jobs, terminal_states=TERMINAL)
     assert ranked.summary.model_dump() == aggregate_prepared(prepared).model_dump()
     reference = ranked_breakdown(grouped_aggregates(prepared, lambda row: row["user_id"]), top=5)
     assert ranked.by_user.model_dump() == reference.model_dump()
     assert ranked.by_user.group_count == 8 and ranked.by_user.other is not None
+
+
+async def test_top_users_wait_for_a_slot_only_with_more_than_one_batch(monkeypatch):
+    """What the database sums, and one batch beside it, never queue behind other long reads."""
+    monkeypatch.setattr(usage_batches, "_SLOTS", asyncio.Semaphore(0))
+    jobs = _jobs(20)
+    queries = _Queries(jobs)
+    window = {"since": START, "until": START + timedelta(days=60), "top": 5, "max_runs": 5}
+    for stale in (0, 5):
+        queries.stale = {job["id"] for job in jobs[:stale]}
+        ranked = await top_users(queries, **window, deadline_s=5)
+        assert ranked.summary.run_count == 20
+    queries.stale = {job["id"] for job in jobs[:6]}
+    with pytest.raises(UsageQueryUnavailable):
+        await top_users(queries, **window, deadline_s=0.05)
 
 
 async def test_the_deadline_refuses_rather_than_returning_part():

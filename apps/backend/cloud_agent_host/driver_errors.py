@@ -11,6 +11,13 @@ class DriverError(Exception):
     listed_models: tuple[str, ...] = ()
 
 
+class AgentChoiceRefused(DriverError):
+    """The agent does not run the owner's choice of model or reasoning level.
+
+    A run's owner reads the message, which may end with the agent's own reason.
+    """
+
+
 class UnreadableLine(DriverError):
     """A line that may have ended the turn, or awaits an answer, could not be read."""
 

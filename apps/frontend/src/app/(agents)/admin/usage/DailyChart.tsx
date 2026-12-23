@@ -8,17 +8,11 @@ import { useState } from 'react';
 import { tickIndexes } from '@/components/features/usage/usagePresent';
 import { TabStrip } from '@/components/ui/TabStrip';
 import type { AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
+import { compactCount } from '@/lib/metricFormat';
 
 import { FINE_PRINT } from '../console';
 import { number } from '../shared';
-import {
-  compactCount,
-  dayBarClass,
-  isPartialDay,
-  metricValue,
-  shortDay,
-  type UsageMetric,
-} from './dashboard';
+import { dayBarClass, isPartialDay, metricValue, shortDay, type UsageMetric } from './dashboard';
 import { activityHref, runsHref } from './present';
 
 const CHART_METRICS: { value: UsageMetric; label: string }[] = [

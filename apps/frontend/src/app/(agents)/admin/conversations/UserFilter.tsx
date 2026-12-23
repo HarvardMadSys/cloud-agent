@@ -8,6 +8,7 @@ import { listAccounts, type AccountEntry } from '@/lib/api/accounts';
 
 import { TOOLBAR_SELECT } from '../shared';
 import { accountName, signInLabel } from '../users/naming';
+import { IconButton } from '@/components/ui/IconButton';
 
 /** How many accounts a search offers. */
 const OFFERED = 8;
@@ -170,19 +171,17 @@ export function UserFilter({
         <span className={`min-w-0 truncate ${label === userId ? 'font-mono' : ''}`} title={title}>
           {label}
         </span>
-        <button
+        <IconButton
           ref={remove}
-          type="button"
           onClick={() => {
             moveFocus.current = true;
             onChange(undefined);
           }}
-          aria-label="Remove the user filter"
+          label="Remove the user filter"
           title="Remove the user filter"
-          className="ui-icon-button ui-button-ghost shrink-0"
         >
           <CloseIcon size={12} />
-        </button>
+        </IconButton>
       </span>
     );
   }

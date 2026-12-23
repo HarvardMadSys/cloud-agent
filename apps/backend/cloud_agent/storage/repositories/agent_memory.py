@@ -494,7 +494,7 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
 
     @override
     async def add_memory(self, user_id: str, repo: str | None, content: str) -> dict[str, Any]:
-        content = normalize_memory(content)
+        content = normalize_memory(content, by_owner=True)
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
             active = await _active(conn, user_id, repo)
@@ -548,7 +548,7 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
         repo: str | None,
         expected_version: int,
     ) -> dict[str, Any]:
-        content = normalize_memory(content)
+        content = normalize_memory(content, by_owner=True)
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
             row = await self._owned_memory(

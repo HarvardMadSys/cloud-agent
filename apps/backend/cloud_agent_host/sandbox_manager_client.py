@@ -31,6 +31,7 @@ from cloud_agent_host.session_lifecycle import (
     CONTAINER_ACTIONS,
     LISTED_MODELS_HEADER,
     LOADING_ACQUIRE_TIMEOUT_S,
+    OWNER_READABLE_HEADER,
     resident_start_timeout_s,
 )
 from cloud_agent_shared.environment import environment_payload
@@ -93,6 +94,8 @@ class SandboxManagerError(RuntimeError):
     listed_models: tuple[str, ...] = ()
     #: The request was sent and no answer came in time, so it may still be carried out.
     timed_out: bool = False
+    #: The sandbox manager says that ``message`` is written for the chat's owner.
+    owner_readable: bool = False
 
     def __str__(self) -> str:
         return self.message
@@ -156,6 +159,11 @@ def _container_action(response: httpx.Response) -> str | None:
 def _listed_models(response: httpx.Response) -> tuple[str, ...]:
     """The model ids a failed resident start names, if it names any."""
     return listed_models(response.headers.get(LISTED_MODELS_HEADER, "").split(","))
+
+
+def _owner_readable(response: httpx.Response) -> bool:
+    """Whether an error answer's detail is written for the chat's owner."""
+    return response.headers.get(OWNER_READABLE_HEADER) == "1"
 
 
 def _body(model: BaseModel) -> dict[str, Any]:
@@ -249,7 +257,9 @@ class SandboxManagerClient:
             watcher.join(timeout=11)
         if response.is_error:
             raise SandboxManagerError(
-                response.status_code, _error_detail(response, "Environment preparation failed")
+                response.status_code,
+                _error_detail(response, "Environment preparation failed"),
+                owner_readable=_owner_readable(response),
             )
         return response.json()
 
@@ -304,6 +314,7 @@ class SandboxManagerClient:
                 conflict=_conflict(response),
                 container_action=_container_action(response),
                 listed_models=_listed_models(response),
+                owner_readable=_owner_readable(response),
             )
         try:
             body = response.json()
@@ -616,7 +627,7 @@ class SandboxManagerClient:
             detail = _error_detail(response, "shared Session Supervisor rejected the turn")
             status_code = response.status_code
             response.close()
-            raise SandboxManagerError(status_code, detail)
+            raise SandboxManagerError(status_code, detail, owner_readable=_owner_readable(response))
         return SharedTurnStream(response)
 
     def interrupt_shared(self, thread_id: str, *, token: str) -> None:

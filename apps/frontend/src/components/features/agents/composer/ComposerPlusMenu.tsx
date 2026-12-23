@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  useEffect,
   useId,
   useRef,
   useState,
@@ -16,10 +15,10 @@ import { McpSubmenu } from '../mcp/McpSubmenu';
 import { SshSubmenu } from '../ssh/SshSubmenu';
 import type { ComposerSsh } from '../ssh/useComposerSsh';
 import type { McpChoice } from '../mcp/useComposerMcp';
-import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { useComposerPlacement } from './composerFrame';
 import { MENU_HEADING, MENU_ROW, menuRowClass } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
+import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { ForwardIcon, PlusIcon } from '@/components/ui/icons';
 import {
   COMPOSER_POPOVER_SURFACE,
@@ -27,7 +26,7 @@ import {
   iconButtonSize,
   iconButtonTone,
 } from './composerMenuStyles';
-import { useSubmenuFocus } from './useSubmenuFocus';
+import { useSubmenuFocus, useSubmenuReturn } from './useSubmenuFocus';
 
 /** The menu's width, and where it starts to scroll. */
 const MENU_PLACEMENT = { width: 280, maxHeight: 480 } as const;
@@ -177,56 +176,28 @@ export function ComposerPlusMenu({
   const sshTrigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const filePicker = useRef<HTMLInputElement>(null);
-  const wasSubmenu = useRef<'mcp' | 'ssh' | null>(null);
-  const openAtEnd = useRef(false);
-  const menuStyle = useAnchoredPopover(open, trigger, menu, useComposerPlacement(MENU_PLACEMENT));
+
+  function changeOpen(next: boolean) {
+    if (next) onOpen?.();
+    else setSubmenu(null);
+    setOpen(next);
+  }
+  const popup = usePopupMenu({
+    open,
+    onOpenChange: changeOpen,
+    triggerRef: trigger,
+    menuRef: menu,
+    placement: useComposerPlacement(MENU_PLACEMENT),
+  });
+  useSubmenuReturn(submenu, { mcp: mcpTrigger, ssh: sshTrigger }, () => setSubmenu(null));
   useSubmenuFocus(menu, submenu, Boolean(submenu && { mcp, ssh }[submenu]?.loading));
 
-  useEffect(() => {
-    if (!open) {
-      wasSubmenu.current = null;
-      return;
-    }
-    if (wasSubmenu.current && !submenu) {
-      (wasSubmenu.current === 'ssh' ? sshTrigger : mcpTrigger).current?.focus();
-    } else if (!submenu) {
-      const items = menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]');
-      items?.[openAtEnd.current ? items.length - 1 : 0]?.focus();
-    }
-    wasSubmenu.current = submenu;
-  }, [open, submenu]);
-
-  useEffect(() => {
-    if (!open) return;
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node;
-      if (menu.current?.contains(target) || trigger.current?.contains(target)) return;
-      setOpen(false);
-      setSubmenu(null);
-    }
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [open]);
+  /** A submenu holds fields and switches, which a menu may not. */
+  const role = submenu ? 'dialog' : 'menu';
 
   function close(restoreFocus = true) {
-    setOpen(false);
-    setSubmenu(null);
+    changeOpen(false);
     if (restoreFocus) trigger.current?.focus();
-  }
-
-  function moveFocus(key: string) {
-    const items = Array.from(
-      menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [],
-    );
-    if (!items.length) return;
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const next =
-      key === 'Home'
-        ? 0
-        : key === 'End'
-          ? items.length - 1
-          : (at + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-    items[next]?.focus();
   }
 
   function take(event: React.ChangeEvent<HTMLInputElement>) {
@@ -242,25 +213,12 @@ export function ComposerPlusMenu({
           ref={trigger}
           type="button"
           disabled={disabled}
-          aria-haspopup={submenu ? 'dialog' : 'menu'}
+          aria-haspopup={role}
           aria-expanded={open}
           aria-controls={open ? id : undefined}
           aria-label={t('attach.open')}
-          onClick={() => {
-            if (open) close();
-            else {
-              openAtEnd.current = false;
-              onOpen?.();
-              setOpen(true);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-            event.preventDefault();
-            openAtEnd.current = event.key === 'ArrowUp';
-            if (!open) onOpen?.();
-            setOpen(true);
-          }}
+          onClick={() => (open ? close() : changeOpen(true))}
+          onKeyDown={popup.triggerKeyDown}
           className={`ui-focus-ring ui-press inline-flex shrink-0 items-center justify-center disabled:cursor-not-allowed disabled:opacity-50 ${iconButtonSize(toolbar)} ${iconButtonTone(open, toolbar)}`}
         >
           <PlusIcon />
@@ -279,30 +237,11 @@ export function ComposerPlusMenu({
         <div
           ref={menu}
           id={id}
-          role={submenu ? 'dialog' : 'menu'}
+          role={role}
           aria-label={t(submenu ? `attach.${submenu}` : 'attach.open')}
           className={COMPOSER_POPOVER_SURFACE}
-          style={menuStyle}
-          onBlur={(event) => {
-            if (
-              event.relatedTarget &&
-              !event.currentTarget.contains(event.relatedTarget as Node) &&
-              !trigger.current?.contains(event.relatedTarget as Node)
-            )
-              close(false);
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              event.stopPropagation();
-              if (submenu) setSubmenu(null);
-              else close();
-            } else if (!submenu && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-              event.preventDefault();
-              moveFocus(event.key);
-            }
-          }}
+          style={popup.style}
+          onKeyDown={submenu ? undefined : popup.onKeyDown}
         >
           {submenu ? (
             <>

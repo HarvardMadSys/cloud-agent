@@ -2,6 +2,7 @@
 
 import { Badge } from '@/components/ui/Badge';
 import { Disclosing } from '@/components/ui/Disclosing';
+import { MovingRows } from '@/components/ui/MovingRows';
 import { Section } from '@/components/ui/Section';
 
 /**
@@ -12,6 +13,7 @@ import { Section } from '@/components/ui/Section';
 /** The shared `Section`, with the room every settings page leaves above one. */
 export function SettingsSection({
   id,
+  formerId,
   title,
   description,
   action,
@@ -20,6 +22,8 @@ export function SettingsSection({
 }: {
   /** The heading's id, for a link that lands on this section. */
   id?: string;
+  /** The id it had before, which links saved then name. They land on the section. */
+  formerId?: string;
   title?: React.ReactNode;
   description?: React.ReactNode;
   /** One quiet control beside the label. */
@@ -30,6 +34,7 @@ export function SettingsSection({
   return (
     <Section
       id={id}
+      frameId={formerId}
       title={title}
       description={description}
       actions={action}
@@ -41,21 +46,31 @@ export function SettingsSection({
   );
 }
 
+const GROUP =
+  'ui-rows mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface';
+
 export function SettingsGroup({
   as: Tag = 'div',
+  rows,
   children,
   ...rest
 }: {
   as?: 'div' | 'ul' | 'ol' | 'dl';
+  /** For rows that come and go: which there are, null until they are read (`MovingRows`). */
+  rows?: readonly (string | number)[] | null;
   children: React.ReactNode;
 } & Omit<React.HTMLAttributes<HTMLElement>, 'className' | 'children'>) {
+  if (rows === undefined) {
+    return (
+      <Tag {...rest} className={GROUP}>
+        {children}
+      </Tag>
+    );
+  }
   return (
-    <Tag
-      {...rest}
-      className="ui-rows mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border bg-surface"
-    >
+    <MovingRows as={Tag} rows={rows} {...rest} className={GROUP}>
       {children}
-    </Tag>
+    </MovingRows>
   );
 }
 

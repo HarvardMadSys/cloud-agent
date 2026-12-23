@@ -1,10 +1,8 @@
 'use client';
 
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
-import { useCopy } from '@/components/ui/CopyFeedback';
-import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
+import { CopyButton } from '@/components/ui/CopyButton';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { announce } from '@/lib/announce';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
@@ -176,7 +174,7 @@ export function TeamDetails({
       ) : null}
 
       <SettingsSection title={t('teams.members.title')} className={error ? '!mt-4' : '!mt-0'}>
-        <SettingsGroup as="ul">
+        <SettingsGroup as="ul" rows={members.map((member) => member.user_id)}>
           {members.map((member) => {
             const name = nameOf(member);
             // The owner changes roles and hands the team over; an admin only removes ordinary
@@ -265,7 +263,7 @@ export function TeamDetails({
 
       {manager ? (
         <SettingsSection title={t('teams.requests.title')}>
-          <SettingsGroup as="ul">
+          <SettingsGroup as="ul" rows={requests.map((request) => request.id)}>
             {requests.length === 0 ? (
               <SettingsRow as="li" description={t('teams.requests.empty')} />
             ) : (
@@ -326,7 +324,10 @@ export function TeamDetails({
             </button>
           }
         >
-          <SettingsGroup as="ul">
+          <SettingsGroup
+            as="ul"
+            rows={[...(link ? ['link'] : []), ...invitations.map((invitation) => invitation.id)]}
+          >
             {link ? <NewLink link={link} onDone={() => setNewLink(null)} /> : null}
             <InvitationList
               invitations={invitations}
@@ -514,7 +515,7 @@ function NewLink({ link, onDone }: { link: string; onDone: () => void }) {
   const t = useT();
   const labelId = useId();
   const helpId = useId();
-  const { state, copy } = useCopy();
+  const [failed, setFailed] = useState(false);
   return (
     <SettingsRow
       as="li"
@@ -523,27 +524,29 @@ function NewLink({ link, onDone }: { link: string; onDone: () => void }) {
       description={t('teams.invitations.linkHelp')}
       descriptionId={helpId}
       details={
-        <input
-          readOnly
-          aria-labelledby={labelId}
-          aria-describedby={helpId}
-          className={`${INPUT} w-full font-mono text-[13px]`}
-          value={link}
-          onFocus={(event) => event.target.select()}
-        />
+        <>
+          <input
+            readOnly
+            aria-labelledby={labelId}
+            aria-describedby={helpId}
+            className={`${INPUT} w-full font-mono text-[13px]`}
+            value={link}
+            onFocus={(event) => event.target.select()}
+          />
+          {failed ? (
+            <ErrorText role="alert" className="mt-1 text-xs">
+              {t('teams.invitations.copyFailed')}
+            </ErrorText>
+          ) : null}
+        </>
       }
     >
-      <button
-        type="button"
-        className={SECONDARY}
-        onClick={async () => {
-          if (await copy(link)) announce(t('teams.invitations.copied'));
-        }}
-      >
-        <CrossfadeLabel id={state === 'copied' ? 'copied' : 'copy'}>
-          {state === 'copied' ? t('teams.invitations.copied') : t('teams.invitations.copy')}
-        </CrossfadeLabel>
-      </button>
+      <CopyButton
+        text={link}
+        label={t('teams.invitations.copy')}
+        copiedLabel={t('teams.invitations.copied')}
+        onCopy={(copied) => setFailed(!copied)}
+      />
       <button type="button" className={`${GHOST} ui-ghost-end`} onClick={onDone}>
         {t('teams.invitations.done')}
       </button>

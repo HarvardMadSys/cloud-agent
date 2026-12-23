@@ -28,7 +28,7 @@ def alerts(monkeypatch) -> list[tuple[str, dict[str, str]]]:
     async def deliver(event, details):
         sent.append((event, details))
 
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
     return sent
 
 
@@ -312,7 +312,7 @@ async def test_a_run_cut_short_while_it_alerts_leaves_the_alert_to_the_next(
     h = harness(monkeypatch, kind=kind, identified=kind != "acquire")
     _fails(h, kind)
     deliver = AsyncMock(side_effect=[asyncio.CancelledError(), None, None])
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
     worker = ComputeResourceWorker(h.reconciler, autoscaler=AsyncMock())
     for _ in range(quiet_runs):
         await worker.execute_claimed(h.operation)

@@ -1,10 +1,13 @@
 import type { AgentJobApi } from '@/lib/api/agents';
+import type { ApiSchemas } from '@/lib/api/generated';
 
 export function jobRow(fields: Partial<AgentJobApi>): AgentJobApi {
   return { attempt_telemetry: [], ...fields } as AgentJobApi;
 }
 
-export const RUNNING_JOB: AgentJobApi = {
+// Most turn rows the tests build start here. Typed against the published schema as well, a field
+// the API stops sending, or a required one it adds, fails the type check here.
+const running: AgentJobApi & ApiSchemas['AgentJobResponse'] = {
   id: 'ajob_1',
   thread_id: 'athr_1',
   parent_job_id: null,
@@ -27,3 +30,5 @@ export const RUNNING_JOB: AgentJobApi = {
   revision: 1,
   thread_revision: 1,
 };
+
+export const RUNNING_JOB: AgentJobApi = running;

@@ -480,6 +480,34 @@ The revision waits at most five seconds for each lock and fails without a
 change when it cannot get one; apply it again. The downgrade puts the table and
 the functions back, empty.
 
+### Archives of deleted sandboxes are uploaded in parts
+
+`0174_deletion_composite_sha256` adds a nullable column to `agent_sandboxes`: the
+checksum S3 answers for a deletion's archive that was stored in parts. It is
+empty for every archive stored before, and those are still verified by the
+SHA-256 of the whole object. The control plane being replaced serves on the
+revision. The revision waits at most five seconds for its lock and fails without
+a change when it cannot get it; apply it again.
+
+**Archive to S3 and delete** needs a control plane and a host of this release.
+While only one of them is updated, each such request fails and the container
+stays, and an administrator has to make the request again after the rollout. That
+includes the requests the control plane makes for the sandboxes of deleted chats,
+and requests whose archive the host had packed before its update. Deletions that
+an earlier release had already verified in S3 finish as before, and so does
+**Delete without archive**. Update the hosts soon after the control plane.
+
+The archive's S3 identity needs `s3:AbortMultipartUpload` on
+`cloud-agent/sandbox/deletion/*`. A bucket set up as
+[operations](operations.md#sandbox-archives) describes grants it already. Check
+that the bucket's `AbortIncompleteMultipartUpload` rule covers that prefix. It
+now matters for these archives too: it removes the parts of an upload that
+neither the control plane nor a later attempt could abort, up to 100 GiB each,
+which S3 keeps and charges for otherwise.
+
+The downgrade drops the column. A control plane of the earlier release cannot
+verify an archive stored in parts, so let deletions finish before it.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

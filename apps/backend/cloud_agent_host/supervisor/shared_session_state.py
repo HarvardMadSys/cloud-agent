@@ -132,6 +132,8 @@ class SharedSessionDescriptor:
     profiling_truncated: bool = False
     #: A lifecycle check or final archive is queued, running, or needs retry.
     lifecycle_pending: bool = False
+    #: The archive or deletion request that holds the stopped group, and makes it busy.
+    archive_request_id: str | None = None
 
 
 @dataclass(frozen=True, eq=False)
@@ -525,6 +527,7 @@ class SharedSessionState:
                 1 for owner in group.operation_tokens.values() if owner == member.thread_id
             ),
             snapshotting=group.life.exclusive is not None,
+            archive_request_id=group.life.archive_request_id,
             activation_generation=member.activation_generation,
             process_generation=member.process_generation,
             residency_generation=member.residency_generation,

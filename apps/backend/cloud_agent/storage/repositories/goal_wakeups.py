@@ -27,11 +27,10 @@ _WAKEUP_COLUMNS = (
 )
 
 
+# A CTE, because PostgreSQL may run a subquery of ``IN`` once per row of the table. Each run would
+# lease the next wakeup, more than the caller asked for and handles.
 _CLAIM_SQL = f"""
-UPDATE agent_goal_wakeups
-SET lease_owner = $1, lease_expires_at = clock_timestamp() + make_interval(secs => $2),
-    attempts = attempts + 1, updated_at = NOW()
-WHERE id IN (
+WITH due AS MATERIALIZED (
     SELECT id FROM agent_goal_wakeups
     WHERE state = 'pending'
       AND waiting_job_id IS NULL
@@ -43,6 +42,10 @@ WHERE id IN (
     LIMIT $3
     FOR UPDATE SKIP LOCKED
 )
+UPDATE agent_goal_wakeups
+SET lease_owner = $1, lease_expires_at = clock_timestamp() + make_interval(secs => $2),
+    attempts = attempts + 1, updated_at = NOW()
+WHERE id IN (SELECT id FROM due)
 RETURNING {_WAKEUP_COLUMNS}
 """
 

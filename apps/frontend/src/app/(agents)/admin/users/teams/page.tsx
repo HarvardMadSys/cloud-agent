@@ -20,25 +20,23 @@ import {
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { RetryNotice } from '@/components/ui/RetryNotice';
-import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 import { SearchField } from '@/components/ui/SearchField';
 
+import { CursorList } from '../../CursorList';
 import { AccountName } from '../../accountNames';
 import { useAdminView } from '../../adminKept';
-import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../adminPage';
+import { AdminPage } from '../../AdminPage';
 import { teams as teamsRead } from '../../reads/teams';
-import { FILTER_ROW, PAGE_STACK } from '../../console';
-import { useQueryFilters } from '../filters';
+import { FILTER_ROW } from '../../console';
 import { UsersTabs } from '../UsersTabs';
 import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
-import { AdminRequired, BUTTON, LoadMore, Time } from '../../shared';
+import { AdminRequired, BUTTON, Time } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
+import { useQueryFilters } from '../../useQueryFilters';
 
 const STATES: { value: AdminTeamStateFilter; label: string }[] = [
   { value: 'active', label: 'Active' },
@@ -100,7 +98,7 @@ function AdminTeams() {
   const [{ q: query, state }, setFilters] = useQueryFilters(filtersFromQuery, queryFromFilters);
   const [draft, setDraft] = useState(query);
   const [denied, setDenied] = useState(false);
-  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages({
+  const list = useCursorPages({
     first: useAdminView(teamsRead, query, state),
     next: async (before, _last, signal) => {
       const next = await listAdminTeams({ q: query, state, before }, signal);
@@ -109,7 +107,7 @@ function AdminTeams() {
     merge: (previous, next) => ({ ...next, teams: [...previous.teams, ...next.teams] }),
     onDenied: useCallback(() => setDenied(true), []),
   });
-  const teams = page?.teams ?? [];
+  const teams = list.page?.teams ?? [];
 
   // A search the address bar brings (Back, Forward, a link) shows in the box.
   useEffect(() => {
@@ -119,138 +117,120 @@ function AdminTeams() {
   if (denied) return <AdminRequired />;
 
   return (
-    // The list is drawn on the page, so the page is the surface a card used to be.
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto bg-surface">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <PageHeader
-          oneLine
-          title="Users"
-          description="Every team on the platform, who is in it, and what changed."
-          details="Owners and admins manage their teams from Settings."
+    <AdminPage section="users">
+      <PageHeader
+        oneLine
+        title="Users"
+        description="Every team on the platform, who is in it, and what changed."
+        details="Owners and admins manage their teams from Settings."
+      />
+      <UsersTabs current="teams" />
+
+      <div className={`${FILTER_ROW} gap-x-4`}>
+        <form
+          role="search"
+          className="flex min-w-0 flex-1 basis-64 gap-2 sm:max-w-md"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const q = draft.trim();
+            setFilters((current) => ({ ...current, q }));
+          }}
+        >
+          <SearchField
+            size="lg"
+            label="Search teams"
+            value={draft}
+            onChange={setDraft}
+            placeholder="Team name, team id or member user id"
+            maxLength={256}
+            className="flex-1"
+          />
+          <button type="submit" className={`${BUTTON} h-9`}>
+            Search
+          </button>
+        </form>
+        <SegmentedControl
+          kind="pressed"
+          label="Show"
+          items={STATES}
+          value={state}
+          onChange={(next) => setFilters((current) => ({ ...current, state: next }))}
         />
-        <AdminNavigation current="users" />
-        <UsersTabs current="teams" />
+      </div>
 
-        <div className={`${FILTER_ROW} gap-x-4`}>
-          <form
-            role="search"
-            className="flex min-w-0 flex-1 basis-64 gap-2 sm:max-w-md"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const q = draft.trim();
-              setFilters((current) => ({ ...current, q }));
-            }}
-          >
-            <SearchField
-              size="lg"
-              label="Search teams"
-              value={draft}
-              onChange={setDraft}
-              placeholder="Team name, team id or member user id"
-              maxLength={256}
-              className="flex-1"
-            />
-            <button type="submit" className={`${BUTTON} h-9`}>
-              Search
-            </button>
-          </form>
-          <SegmentedControl
-            kind="pressed"
-            label="Show"
-            items={STATES}
-            value={state}
-            onChange={(next) => setFilters((current) => ({ ...current, state: next }))}
-          />
-        </div>
-
-        {error && (
-          <RetryNotice
-            className="text-sm"
-            message={stale ? `${error} The rows below are from the previous read.` : error}
-            label="Retry"
-            onRetry={reload}
-          />
-        )}
-
-        {loading ? (
-          <LoadingLine>Loading…</LoadingLine>
-        ) : teams.length === 0 ? (
-          page && <EmptyState>{nothingFound(state, query)}</EmptyState>
-        ) : (
-          <TableScroll label="Teams table">
-            <table className={`${DATA_TABLE} min-w-[720px]`}>
-              <thead>
-                <tr>
-                  <th scope="col" className={DATA_TH}>
-                    Team
-                  </th>
-                  <th scope="col" className={DATA_TH}>
-                    Owner
-                  </th>
-                  <th scope="col" className={`${DATA_TH} text-right`}>
-                    Members
-                  </th>
-                  <th scope="col" className={`${DATA_TH} text-right`}>
-                    Admins
-                  </th>
-                  <th scope="col" className={`${DATA_TH} text-right`}>
-                    Waiting
-                  </th>
-                  <th scope="col" className={`${DATA_TH} text-right`}>
-                    Created
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {teams.map((team) => (
-                  <tr key={team.id} className={DATA_ROW}>
-                    <td className={DATA_TD}>
-                      <div className="flex flex-wrap items-center gap-x-3">
-                        <Link
-                          href={`/admin/users/teams/${encodeURIComponent(team.id)}`}
-                          className="ui-focus-ring rounded font-medium text-foreground hover:underline"
-                        >
-                          {team.name}
-                        </Link>
-                        {team.state === 'deleted' && (
-                          <span className="text-xs">
-                            <StatusText tone="neutral">Deleted</StatusText>
-                          </span>
-                        )}
-                      </div>
-                      <div className="font-mono text-xs text-muted">{team.id}</div>
-                    </td>
-                    <td className={DATA_TD}>
-                      <Owner team={team} />
-                    </td>
-                    <td className={`${DATA_TD} ${NUMERIC}`}>
+      <CursorList
+        list={list}
+        what="teams"
+        count={teams.length}
+        empty={<EmptyState>{nothingFound(state, query)}</EmptyState>}
+      >
+        <TableScroll label="Teams table">
+          <table className={`${DATA_TABLE} min-w-[720px]`}>
+            <thead>
+              <tr>
+                <th scope="col" className={DATA_TH}>
+                  Team
+                </th>
+                <th scope="col" className={DATA_TH}>
+                  Owner
+                </th>
+                <th scope="col" className={`${DATA_TH} text-right`}>
+                  Members
+                </th>
+                <th scope="col" className={`${DATA_TH} text-right`}>
+                  Admins
+                </th>
+                <th scope="col" className={`${DATA_TH} text-right`}>
+                  Waiting
+                </th>
+                <th scope="col" className={`${DATA_TH} text-right`}>
+                  Created
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {teams.map((team) => (
+                <tr key={team.id} className={DATA_ROW}>
+                  <td className={DATA_TD}>
+                    <div className="flex flex-wrap items-center gap-x-3">
                       <Link
-                        href={`/admin/users?team=${encodeURIComponent(team.id)}`}
-                        aria-label={`${team.member_count} ${team.member_count === 1 ? 'member' : 'members'} of ${team.name}`}
-                        className="ui-focus-ring rounded text-foreground hover:underline"
+                        href={`/admin/users/teams/${encodeURIComponent(team.id)}`}
+                        className="ui-focus-ring rounded font-medium text-foreground hover:underline"
                       >
-                        {team.member_count}
+                        {team.name}
                       </Link>
-                    </td>
-                    <td className={`${DATA_TD} ${NUMERIC}`}>{team.admin_count}</td>
-                    <td className={`${DATA_TD} ${NUMERIC}`}>{team.pending_request_count}</td>
-                    <td className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}>
-                      <Time value={team.created_at} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </TableScroll>
-        )}
-
-        {page && page.next_cursor !== null && (
-          <LoadMore loading={moreLoading} onClick={() => void loadMore()} className="self-start">
-            Show more
-          </LoadMore>
-        )}
-      </section>
-    </div>
+                      {team.state === 'deleted' && (
+                        <span className="text-xs">
+                          <StatusText tone="neutral">Deleted</StatusText>
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono text-xs text-muted">{team.id}</div>
+                  </td>
+                  <td className={DATA_TD}>
+                    <Owner team={team} />
+                  </td>
+                  <td className={`${DATA_TD} ${NUMERIC}`}>
+                    <Link
+                      href={`/admin/users?team=${encodeURIComponent(team.id)}`}
+                      aria-label={`${team.member_count} ${team.member_count === 1 ? 'member' : 'members'} of ${team.name}`}
+                      className="ui-focus-ring rounded text-foreground hover:underline"
+                    >
+                      {team.member_count}
+                    </Link>
+                  </td>
+                  <td className={`${DATA_TD} ${NUMERIC}`}>{team.admin_count}</td>
+                  <td className={`${DATA_TD} ${NUMERIC}`}>{team.pending_request_count}</td>
+                  <td className={`${DATA_TD} ${NUMERIC} whitespace-nowrap text-muted`}>
+                    <Time value={team.created_at} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableScroll>
+      </CursorList>
+    </AdminPage>
   );
 }
 

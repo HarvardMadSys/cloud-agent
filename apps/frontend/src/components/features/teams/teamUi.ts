@@ -3,12 +3,10 @@ import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import type { Translator } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 
-// A row's controls are a line high; a finger gets the full target.
-const ROW_HEIGHT = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
-export const INPUT = `ui-input ${ROW_HEIGHT} min-w-0`;
-export const SECONDARY = `ui-button ui-button-secondary ${ROW_HEIGHT}`;
-export const GHOST = `ui-button ui-button-ghost ${ROW_HEIGHT}`;
-export const DANGER = `ui-button ui-button-secondary ${ROW_HEIGHT} text-status-error`;
+export const INPUT = 'ui-input min-w-0';
+export const SECONDARY = 'ui-button ui-button-secondary';
+export const GHOST = 'ui-button ui-button-ghost';
+export const DANGER = 'ui-button ui-button-secondary text-status-error';
 /** What opens under a row: set off by a hairline, with no box of its own. */
 export const DETAILS = 'border-t border-border/60 pt-3';
 

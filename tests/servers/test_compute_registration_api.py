@@ -13,7 +13,6 @@ from httpx import ASGITransport, AsyncClient
 from cloud_agent.api import compute_registration
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.domain.host_pool import hash_secret
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 
 TOKEN = "node-token-" + "x" * 40
 KEY = (
@@ -45,7 +44,6 @@ def client_for(outcome: str | None) -> tuple[AsyncClient, Registrations]:
             repository=registrations,  # type: ignore[arg-type]
             registry=SimpleNamespace(),  # type: ignore[arg-type]
             secrets=SimpleNamespace(),  # type: ignore[arg-type]
-            configuration=ComputeConfiguration(),
         )
     app.include_router(compute_registration.router)
     return AsyncClient(transport=ASGITransport(app=app), base_url="https://test"), registrations

@@ -123,17 +123,16 @@ def chosen_node_type(configuration: dict[str, Any]) -> str | None:
     return value.strip() if isinstance(value, str) and value.strip() else None
 
 
-def picks_node_type(allocation: dict[str, Any]) -> bool:
+def picks_node_type(allocation: dict[str, Any], provider: ComputeProvider) -> bool:
     """Whether the provider picks this server's node type from its preference list."""
     configuration = allocation.get("configuration") or {}
     return (
-        # CloudLab accepts an experiment before placing it; other providers
-        # refuse a type they cannot place when it is requested.
-        allocation.get("provider_id") == "cloudlab"
-        and allocation.get("mode") == "provision"
+        allocation.get("mode") == "provision"
         and allocation.get("management_mode") == "manage"
         and bool(configuration.get("node_types"))
         and chosen_node_type(configuration) is None
+        # The others refuse at once a type they cannot place.
+        and provider.capabilities().places_after_accepting
     )
 
 
@@ -186,7 +185,7 @@ class ComputeAcquisition:
             return
         if (
             not allocation.get("external_id")
-            and picks_node_type(allocation)
+            and picks_node_type(allocation, provider)
             and await self.await_placement(operation, allocation, observation)
         ):
             return
@@ -227,7 +226,7 @@ class ComputeAcquisition:
         if not await self.repository.clear_bootstrap_hold(
             node_id=node["id"], host=intent.host, **self.steps.fence(operation)
         ):
-            raise ValueError("bootstrap_binding_changed")
+            raise StorageConflict(ConflictCode.BOOTSTRAP_BINDING_CHANGED)
         await self.steps.finish(
             operation,
             "succeeded",
@@ -263,7 +262,9 @@ class ComputeAcquisition:
             except ProviderError as exc:
                 # CloudLab removes an experiment it failed on its own. Gone before its
                 # failure was seen, it gives way to the next type.
-                if exc.code != "resource_visibility_unknown" or not picks_node_type(allocation):
+                if exc.code != "resource_visibility_unknown" or not picks_node_type(
+                    allocation, provider
+                ):
                     raise
                 await self.release_unplaced(operation, allocation, ref)
                 return None
@@ -385,7 +386,7 @@ class ComputeAcquisition:
             await self._give_up(operation, allocation, observation, BOOT_TIMEOUT)
         if not (operation.get("parameters") or {}).get("rotation_operation_id"):
             # The move that asked for a replacement node has its own limit and alert.
-            await self.reconciler.rotation.notify_server(
+            await self.steps.notify(
                 "compute_server_boot_timeout", allocation, "not ready after 2 hours"
             )
         # Release needs the complete node scope, which a provider shows only once it is ready.
@@ -620,7 +621,7 @@ class ComputeAcquisition:
         self, operation: dict[str, Any], allocation: dict[str, Any]
     ) -> NodeRegistration:
         """Mint the one-time token this acquisition's node registers its host keys with."""
-        url = compute_config.current_registration_url(self.commands.configuration)
+        url = compute_config.registration_url()
         if not url:
             raise ProviderError(
                 "registration_unavailable",
@@ -881,7 +882,7 @@ class ComputeAcquisition:
             if unplaced:
                 skip = tuple(dict.fromkeys(entry["node_type"] for entry in unplaced))
                 preferred = (allocation.get("configuration") or {}).get("node_types") or []
-                if picks_node_type(allocation) and set(preferred) <= set(skip):
+                if picks_node_type(allocation, provider) and set(preferred) <= set(skip):
                     oldest = min(datetime.fromisoformat(entry["at"]) for entry in unplaced)
                     retry_at = oldest + _UNPLACED_TYPE_SKIP
                     raise ProviderError(

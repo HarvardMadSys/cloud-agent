@@ -13,10 +13,9 @@ from cloud_agent import settings
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 from cloud_agent.providers.compute.compute_config import (
-    ComputeConfiguration,
-    current_observation_seconds,
-    current_poll_seconds,
-    current_registration_url,
+    observation_seconds,
+    poll_seconds,
+    registration_url,
 )
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.workers import compute_resources
@@ -31,8 +30,7 @@ def clean_settings():
 
 def test_provider_can_be_enabled_changed_and_disabled_without_rebuilding_registry():
     settings.apply_settings(1, {})
-    configuration = ComputeConfiguration().with_runtime_settings()
-    registry = build_registry(configuration, resolver=AsyncMock(), transport=AsyncMock())
+    registry = build_registry(resolver=AsyncMock(), transport=AsyncMock())
     # Chameleon needs no deployment setting: each account names its own site.
     assert set(registry.entries) == {"existing_ssh", "chameleon"}
 
@@ -47,8 +45,8 @@ def test_provider_can_be_enabled_changed_and_disabled_without_rebuilding_registr
 
 
 def test_cloudlab_ssh_checks_host_keys_by_default_without_weakening_existing_ssh():
-    configuration = ComputeConfiguration(cloudlab_api_url="https://portal.example/api")
-    registry = build_registry(configuration, resolver=AsyncMock(), transport=AsyncMock())
+    settings.apply_settings(1, {"compute.cloudlab_api_url": "https://portal.example/api"})
+    registry = build_registry(resolver=AsyncMock(), transport=AsyncMock())
     cloudlab = registry.get("cloudlab")
 
     # A new experiment registers its host key at first boot by default.
@@ -121,8 +119,8 @@ def test_cloudlab_ssh_checks_host_keys_by_default_without_weakening_existing_ssh
 @pytest.mark.parametrize(("mode", "source"), [("provision", "none"), ("attach", "")])
 def test_cloudlab_refuses_ssh_without_host_key_checking(mode, source):
     """A request to turn host-key checking off is refused and names the fix."""
-    configuration = ComputeConfiguration(cloudlab_api_url="https://portal.example/api")
-    registry = build_registry(configuration, resolver=AsyncMock(), transport=AsyncMock())
+    settings.apply_settings(1, {"compute.cloudlab_api_url": "https://portal.example/api"})
+    registry = build_registry(resolver=AsyncMock(), transport=AsyncMock())
 
     with pytest.raises(ComputeRefusal) as refused:
         registry.get("cloudlab").configuration(
@@ -139,7 +137,7 @@ def test_cloudlab_refuses_ssh_without_host_key_checking(mode, source):
 
 
 def test_key_only_connection_error_does_not_require_a_hidden_host_key_field():
-    registry = build_registry(ComputeConfiguration(), resolver=AsyncMock(), transport=AsyncMock())
+    registry = build_registry(resolver=AsyncMock(), transport=AsyncMock())
 
     with pytest.raises(ComputeRefusal) as refused:
         registry.get("existing_ssh").validate_secret({}, "not-a-private-key")
@@ -187,9 +185,9 @@ async def test_cloudlab_borrows_the_control_planes_pool():
         requests.append(str(request.url))
         return httpx.Response(200, json={"experiments": []})
 
+    settings.apply_settings(1, {"compute.cloudlab_api_url": "https://portal.example/api"})
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as shared:
         registry = build_registry(
-            ComputeConfiguration(cloudlab_api_url="https://portal.example/api"),
             resolver=SimpleNamespace(resolve=credential),
             transport=AsyncMock(),
             client=shared,
@@ -205,9 +203,9 @@ def test_the_compute_runtime_lends_its_registry_the_shared_pool(monkeypatch):
 
     lent: dict[str, object] = {}
 
-    def registry(configuration, **kwargs):
+    def registry(**kwargs):
         lent.update(kwargs)
-        return build_registry(configuration, **kwargs)
+        return build_registry(**kwargs)
 
     monkeypatch.setattr(bootstrap_compute, "build_registry", registry)
     shared = object()
@@ -217,13 +215,9 @@ def test_the_compute_runtime_lends_its_registry_the_shared_pool(monkeypatch):
     assert lent["client"] is shared
 
 
-def test_explicit_configuration_stays_fixed_while_runtime_reads_current_saved_values():
-    fixed = ComputeConfiguration(
-        poll_seconds=17,
-        observation_seconds=75,
-        registration_url="https://fixed.example/v1/compute/node-registrations",
-    )
-    live = fixed.with_runtime_settings()
+def test_the_runtime_reads_the_current_saved_values():
+    assert poll_seconds() == 30
+    assert observation_seconds() == 120
     settings.apply_settings(
         1,
         {
@@ -232,29 +226,19 @@ def test_explicit_configuration_stays_fixed_while_runtime_reads_current_saved_va
             "public_api_url": "https://agents.example/api",
         },
     )
-    assert current_poll_seconds(fixed) == 17
-    assert current_observation_seconds(fixed) == 75
-    assert current_registration_url(fixed) == fixed.registration_url
-    assert current_poll_seconds(live) == 35
-    assert current_observation_seconds(live) == 90
-    assert (
-        current_registration_url(live) == "https://agents.example/api/v1/compute/node-registrations"
-    )
+    assert poll_seconds() == 35
+    assert observation_seconds() == 90
+    assert registration_url() == "https://agents.example/api/v1/compute/node-registrations"
     settings.apply_settings(
         2,
         {"compute.registration_url": "https://public.example/v1/compute/node-registrations"},
     )
-    assert current_registration_url(live) == "https://public.example/v1/compute/node-registrations"
+    assert registration_url() == "https://public.example/v1/compute/node-registrations"
 
 
 async def test_scheduler_reloads_poll_interval_between_passes(monkeypatch):
     settings.apply_settings(1, {"compute.poll_seconds": 10})
-    configuration = ComputeConfiguration().with_runtime_settings()
-    reconciler = SimpleNamespace(
-        repository=SimpleNamespace(),
-        commands=SimpleNamespace(configuration=configuration),
-        schedule=AsyncMock(),
-    )
+    reconciler = SimpleNamespace(repository=SimpleNamespace(), schedule=AsyncMock())
     autoscaler = SimpleNamespace(reconcile=AsyncMock())
     worker = compute_resources.ComputeResourceWorker(reconciler, autoscaler=autoscaler)
     delays = []

@@ -1,7 +1,7 @@
 'use client';
 
 import { usePathname, useRouter } from 'next/navigation';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { useOpenAbout } from '@/components/AboutDialog';
@@ -27,7 +27,6 @@ import {
   InfoIcon,
   LogOutIcon,
   MailIcon,
-  RefreshIcon,
   MonitorIcon,
   MoonIcon,
   PulseIcon,
@@ -46,7 +45,10 @@ import {
   MENU_ROW,
   MENU_ROW_SELECTED,
 } from '@/components/ui/menuStyles';
-import { CheckIcon, ForwardIcon, MoreIcon } from '@/components/ui/icons';
+import { moveFocusAmong } from '@/components/ui/listKeys';
+import { menuRows, usePopupMenu } from '@/components/ui/usePopupMenu';
+import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
+import { CheckIcon, ForwardIcon, MoreIcon, RefreshIcon } from '@/components/ui/icons';
 import { accountSignInUrl } from '@/lib/auth/signin';
 import { LOCALES, LOCALE_LABELS } from '@/lib/i18n/locales';
 import { THEME_PREFERENCES, type ThemePreference } from '@/lib/theme';
@@ -68,7 +70,14 @@ const THEME_LABEL_KEYS = {
   system: 'settings.appearance.system',
 } as const;
 
-const MENU_WIDTH = 248;
+/** Centred on its button, and as tall as its links need. */
+const PLACEMENT = {
+  align: 'center',
+  gap: 6,
+  width: 248,
+  maxHeight: 600,
+  preferredHeight: 600,
+} as const;
 const SUBMENU_WIDTH = 216;
 /** A submenu grows with its longest label, such as "<organization> Docs"; past this it is cut. */
 const SUBMENU_MAX_WIDTH = 360;
@@ -137,7 +146,7 @@ function UsageItem({ pathname, ...item }: ItemProps & { pathname: string }) {
     <PageItem
       href={USAGE_PATH}
       icon={ChartIcon}
-      label={t('settings.usage.title')}
+      label={t('usage.title')}
       current={pathname === USAGE_PATH ? 'page' : undefined}
       {...item}
     />
@@ -278,18 +287,13 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const submenuPanel = useRef<HTMLDivElement>(null);
-  const submenuParents = useRef<Partial<Record<Submenu, HTMLButtonElement | null>>>({});
-  const [open, setOpen] = useState(false);
-  const focusFirstOnOpen = useRef(false);
+  /** The row the open submenu belongs to. */
+  const submenuParent = useRef<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState<false | 'pointer' | 'keyboard'>(false);
   const [submenu, setSubmenu] = useState<Submenu | null>(null);
   // Opening the submenu moves focus into it from the keyboard, not when the pointer merely passes
   // over its parent.
   const focusSubmenu = useRef(false);
-  const [menuPosition, setMenuPosition] = useState<{
-    left: number;
-    top: number;
-    transformOrigin: string;
-  } | null>(null);
   const [submenuPosition, setSubmenuPosition] = useState<{
     left: number;
     top: number;
@@ -304,144 +308,87 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
       : t('nav.docs');
   const hasHelp = Boolean(branding.docsUrl || branding.contactUrl);
 
-  const dismiss = useCallback(() => {
-    setOpen(false);
+  const closeSubmenu = () => {
     setSubmenu(null);
-    setMenuPosition(null);
     setSubmenuPosition(null);
-  }, []);
+  };
   const close = (returnFocus = true) => {
-    dismiss();
+    setOpen(false);
+    closeSubmenu();
     if (returnFocus) trigger.current?.focus();
   };
-
-  // Placed after the panel has rendered, because its height depends on which links this deployment
-  // has: above the trigger when that sits low on the screen, below it otherwise.
-  useLayoutEffect(() => {
-    if (!open || !menu.current || !trigger.current) return;
-    const anchor = trigger.current.getBoundingClientRect();
-    const height = menu.current.offsetHeight;
-    const width = Math.min(MENU_WIDTH, window.innerWidth - EDGE * 2);
-    const centered = anchor.left + (anchor.width - width) / 2;
-    const left = Math.max(EDGE, Math.min(centered, window.innerWidth - width - EDGE));
-    const above = anchor.top > window.innerHeight / 2;
-    let top = above ? anchor.top - height - 6 : anchor.bottom + 6;
-    top = Math.max(EDGE, Math.min(top, window.innerHeight - height - EDGE));
-    // The panel grows from the trigger's centre (`ui-pop`).
-    const originX = Math.max(0, Math.min(anchor.left + anchor.width / 2 - left, width));
-    // Whole pixels, so the panel's hairlines are sharp.
-    setMenuPosition({
-      left: Math.round(left),
-      top: Math.round(top),
-      transformOrigin: `${originX}px ${above ? '100%' : '0'}`,
-    });
-    // Pointer opening gives the panel keyboard control without highlighting a row the pointer has
+  const popup = usePopupMenu({
+    open: open !== false,
+    onOpenChange: (next) => (next ? setOpen('keyboard') : close(false)),
+    triggerRef: trigger,
+    menuRef: menu,
+    submenuRef: submenuPanel,
+    placement: PLACEMENT,
+    // Opened with the pointer, the panel takes the keys without highlighting a row the pointer has
     // never visited.
-    if (focusFirstOnOpen.current) {
-      menu.current.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
-    } else {
-      menu.current.focus({ preventScroll: true });
-    }
-  }, [open]);
+    initialFocus: open === 'pointer' ? 'menu' : 'first',
+  });
+  useTopLayerEscape(submenu !== null, closeSubmenu, submenuParent);
 
-  // Beside its parent item: to the right when it fits, else to the left, else over the menu.
+  // Beside its parent item: to the right when it fits, else to the left, else over the menu. Placed
+  // again with the menu, and with a window whose edge moved while the menu stayed where it was.
   useLayoutEffect(() => {
-    const parent = submenu ? submenuParents.current[submenu] : null;
-    if (!submenu || !parent || !menu.current || !submenuPanel.current || !menuPosition) {
-      setSubmenuPosition(null);
-      return;
-    }
-    const item = parent.getBoundingClientRect();
-    const panel = menu.current.getBoundingClientRect();
-    const height = submenuPanel.current.offsetHeight;
-    const width = submenuPanel.current.offsetWidth;
-    let left = panel.right + 4;
-    if (left + width > window.innerWidth - EDGE) left = panel.left - width - 4;
-    if (left < EDGE) left = Math.max(EDGE, window.innerWidth - width - EDGE);
-    const top = Math.max(EDGE, Math.min(item.top - 6, window.innerHeight - height - EDGE));
-    // It grows from its parent row (`ui-pop`): from the edge beside the menu,
-    // at the row's middle, or from the row itself where it covers the menu.
-    const originX = Math.max(
-      0,
-      Math.min((left > panel.left ? panel.right : panel.left) - left, width),
-    );
-    const originY = Math.max(0, Math.min(item.top + item.height / 2 - top, height));
-    setSubmenuPosition({
-      left: Math.round(left),
-      top: Math.round(top),
-      transformOrigin: `${originX}px ${originY}px`,
-    });
+    if (!submenu) return;
+    const place = () => {
+      const item = submenuParent.current?.getBoundingClientRect();
+      const panel = menu.current?.getBoundingClientRect();
+      if (!item || !panel || !submenuPanel.current) return;
+      const { offsetHeight: height, offsetWidth: width } = submenuPanel.current;
+      let left = panel.right + 4;
+      if (left + width > window.innerWidth - EDGE) left = panel.left - width - 4;
+      if (left < EDGE) left = Math.max(EDGE, window.innerWidth - width - EDGE);
+      const top = Math.max(EDGE, Math.min(item.top - 6, window.innerHeight - height - EDGE));
+      // It grows from its parent row (`ui-pop`): from the edge beside the menu,
+      // at the row's middle, or from the row itself where it covers the menu.
+      const originX = Math.max(
+        0,
+        Math.min((left > panel.left ? panel.right : panel.left) - left, width),
+      );
+      const originY = Math.max(0, Math.min(item.top + item.height / 2 - top, height));
+      setSubmenuPosition({
+        left: Math.round(left),
+        top: Math.round(top),
+        transformOrigin: `${originX}px ${originY}px`,
+      });
+    };
+    place();
     if (focusSubmenu.current) {
       focusSubmenu.current = false;
       focusIntoSubmenu();
     }
-  }, [submenu, menuPosition]);
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [submenu, popup.style]);
 
   function focusIntoSubmenu() {
     const panel = submenuPanel.current;
     if (!panel) return;
-    const items = panel.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]');
-    (panel.querySelector<HTMLElement>('[aria-checked="true"]') ?? items[0])?.focus();
+    (panel.querySelector<HTMLElement>('[aria-checked="true"]') ?? menuRows(panel)[0])?.focus();
   }
 
-  // Resizing and scrolling would leave a fixed panel floating away from its row.
-  useEffect(() => {
-    if (!open) return;
-    const outside = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (
-        !menu.current?.contains(target) &&
-        !submenuPanel.current?.contains(target) &&
-        !trigger.current?.contains(target)
-      )
-        dismiss();
-    };
-    document.addEventListener('pointerdown', outside);
-    window.addEventListener('resize', dismiss);
-    window.addEventListener('scroll', dismiss, true);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      window.removeEventListener('resize', dismiss);
-      window.removeEventListener('scroll', dismiss, true);
-    };
-  }, [open, dismiss]);
+  /** Closes the submenu for the pointer, which has gone to another row. */
+  const leaveSubmenu = () => {
+    if (submenuPanel.current?.contains(document.activeElement)) menu.current?.focus();
+    closeSubmenu();
+  };
 
-  const openSubmenu = (key: Submenu, withFocus: boolean) => {
+  const openSubmenu = (key: Submenu, parent: HTMLButtonElement, withFocus: boolean) => {
     if (key === submenu) {
       // The pointer opened it on its way to this click. Nothing re-renders, so focus it now rather
       // than leave the request pending for the next submenu.
       if (withFocus) focusIntoSubmenu();
       return;
     }
+    leaveSubmenu();
+    submenuParent.current = parent;
     focusSubmenu.current = withFocus;
     setSubmenu(key);
   };
-
-  const closeSubmenu = () => {
-    const parent = submenu ? submenuParents.current[submenu] : null;
-    setSubmenu(null);
-    parent?.focus();
-  };
-
-  function moveFocus(panel: HTMLElement | null, key: string) {
-    if (!panel) return;
-    const items = [
-      ...panel.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]'),
-    ];
-    if (!items.length) return;
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    const next =
-      key === 'Home'
-        ? 0
-        : key === 'End'
-          ? items.length - 1
-          : current < 0
-            ? key === 'ArrowDown'
-              ? 0
-              : items.length - 1
-            : (current + (key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-    items[next].focus();
-  }
 
   // About belongs to the agents layout, so it outlasts this menu when the task list folds.
   const openAbout = () => {
@@ -464,22 +411,20 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
 
   const parentItem = (key: Submenu, icon: React.ReactNode, text: string) => (
     <button
-      ref={(element) => {
-        submenuParents.current[key] = element;
-      }}
       type="button"
       role="menuitem"
       tabIndex={-1}
       aria-haspopup="menu"
       aria-expanded={submenu === key}
       className={`${MENU_ROW} ${submenu === key ? 'bg-surface-hover' : ''}`}
-      onPointerEnter={() => openSubmenu(key, false)}
-      onClick={() => openSubmenu(key, true)}
+      onPointerEnter={(event) => openSubmenu(key, event.currentTarget, false)}
+      onClick={(event) => openSubmenu(key, event.currentTarget, true)}
       onKeyDown={(event) => {
-        if (event.key === 'ArrowRight') {
-          event.preventDefault();
-          openSubmenu(key, true);
-        }
+        if (event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        // The menu's own keys close the submenu.
+        event.stopPropagation();
+        openSubmenu(key, event.currentTarget, true);
       }}
     >
       <span className="text-muted">{icon}</span>
@@ -489,7 +434,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
   );
 
   // Hovering an ordinary item closes an open submenu, as in a native menu.
-  const plain = { tabIndex: -1, onPointerEnter: () => setSubmenu(null) } as const;
+  const plain = { tabIndex: -1, onPointerEnter: leaveSubmenu } as const;
 
   return (
     <>
@@ -497,24 +442,14 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
         ref={trigger}
         type="button"
         aria-haspopup="menu"
-        aria-expanded={open}
+        aria-expanded={open !== false}
         aria-label={label ? `${t('nav.account')}: ${label}` : t('nav.account')}
         title={t('nav.account')}
         onClick={(event) => {
-          if (open) {
-            close();
-          } else {
-            focusFirstOnOpen.current = event.detail === 0;
-            setOpen(true);
-          }
+          if (open) close();
+          else setOpen(event.detail === 0 ? 'keyboard' : 'pointer');
         }}
-        onKeyDown={(event) => {
-          if (!open && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-            event.preventDefault();
-            focusFirstOnOpen.current = true;
-            setOpen(true);
-          }
-        }}
+        onKeyDown={popup.triggerKeyDown}
         className={`ui-focus-ring ${TRIGGER[variant]} transition-colors hover:bg-surface-hover ${variant === 'sidebar' && open ? 'bg-surface-hover' : ''}`}
       >
         <Avatar size={AVATAR_SIZE[variant]} profile={profile} label={label} />
@@ -533,23 +468,13 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
               role="menu"
               tabIndex={-1}
               aria-label={t('nav.account')}
-              style={{
-                width: Math.min(MENU_WIDTH, window.innerWidth - EDGE * 2),
-                ...(menuPosition ?? { left: -9999, top: -9999 }),
-              }}
+              style={popup.style}
               className={`${PANEL} ui-pop outline-none`}
+              // A row that scrolls away leaves its submenu behind.
+              onScroll={leaveSubmenu}
               onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  close();
-                } else if (event.key === 'Tab') {
-                  close(false);
-                } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-                  event.preventDefault();
-                  setSubmenu(null);
-                  moveFocus(menu.current, event.key);
-                }
+                popup.onKeyDown(event);
+                if (event.defaultPrevented) closeSubmenu();
               }}
             >
               {signedInAs ? (
@@ -616,7 +541,6 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
               >
                 <ItemText icon={LogOutIcon}>{t('nav.logOut')}</ItemText>
               </button>
-              <ExitGhost />
             </div>
             {submenu ? (
               <div
@@ -640,15 +564,14 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                 // Placed from its own layout size, which its growing does not change.
                 className={`${PANEL} ui-pop`}
                 onKeyDown={(event) => {
-                  if (event.key === 'Escape' || event.key === 'ArrowLeft') {
+                  if (event.key === 'ArrowLeft') {
                     event.preventDefault();
-                    event.stopPropagation();
                     closeSubmenu();
+                    submenuParent.current?.focus();
                   } else if (event.key === 'Tab') {
-                    close(false);
-                  } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-                    event.preventDefault();
-                    moveFocus(submenuPanel.current, event.key);
+                    close();
+                  } else {
+                    moveFocusAmong(event, menuRows(submenuPanel.current), { wrap: true });
                   }
                 }}
               >

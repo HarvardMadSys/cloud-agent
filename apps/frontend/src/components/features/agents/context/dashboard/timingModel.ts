@@ -57,12 +57,12 @@ export function bandAt(bands: readonly { leftPct: number }[], pct: number): numb
   return hit;
 }
 
-/** CSS colours for the gradient (Tailwind classes cannot be interpolated into one). */
+/** The palette's light steps for the gradient: Tailwind classes cannot be interpolated into one. */
 const TIMING_CSS: Record<TimingKind, string> = {
-  reasoning: 'rgb(139 92 246)',
-  text: 'rgb(236 72 153)',
-  toolarg: 'rgb(245 158 11)',
-  tools: 'rgb(20 184 166)',
+  reasoning: 'rgb(147 51 234)',
+  text: 'rgb(232 121 249)',
+  toolarg: 'rgb(14 165 233)',
+  tools: 'rgb(37 99 235)',
   unsplit: 'rgb(100 116 139)',
 };
 

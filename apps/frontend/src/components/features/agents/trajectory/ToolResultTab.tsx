@@ -15,7 +15,7 @@ export function ResultState({ step }: { step: TrajectoryStep }) {
     const { text, stripped } = stripAnsi(resultEmptyText(step, t));
     return (
       <>
-        <TextBlock text={text} what={t('stepDetails.result')} maxHeight="max-h-40" />
+        <TextBlock text={text} what={t('stepDetails.result')} height="sm" />
         {stripped ? (
           <p className="text-[12px] text-secondary">{t('stepDetails.ansiStripped')}</p>
         ) : null}
@@ -29,7 +29,7 @@ export function ResultState({ step }: { step: TrajectoryStep }) {
         <TextBlock
           text={stripAnsi(step.outputPreview).text}
           what={t('stepDetails.outputSoFar')}
-          maxHeight="max-h-40"
+          height="sm"
         />
       </>
     );

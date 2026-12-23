@@ -1,29 +1,18 @@
 'use client';
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { inertCopy } from '@/lib/exitGhost';
+import { correctPlace, exitCopy, inertCopy, placeCopy } from '@/lib/exitGhost';
+import { playFadeIn } from '@/lib/fade';
 import { slideFrom } from '@/lib/glide';
-import {
-  fadeAllowed,
-  motionAllowed,
-  UI_DURATION_ENTER_MS,
-  UI_DURATION_EXIT_MS,
-  UI_DURATION_FAST_MS,
-  UI_EASE,
-  UI_SHIFT_SM_PX,
-} from '@/lib/motion';
+import { fadeAllowed, motionAllowed, UI_SHIFT_SM_PX } from '@/lib/motion';
 
 /** How far below its place the tray starts and ends: it comes from the composer. */
 const TRAVEL_PX = 2 * UI_SHIFT_SM_PX;
 
 function enter(tray: HTMLElement) {
   if (!fadeAllowed(tray)) return;
-  const moves = motionAllowed(tray);
-  tray.animate([{ opacity: 0 }, { opacity: 1 }], {
-    duration: moves ? UI_DURATION_ENTER_MS : UI_DURATION_FAST_MS,
-    easing: UI_EASE,
-  });
-  if (moves) slideFrom(tray, TRAVEL_PX);
+  playFadeIn(tray);
+  if (motionAllowed(tray)) slideFrom(tray, TRAVEL_PX);
 }
 
 /**
@@ -37,32 +26,14 @@ function leave(tray: HTMLElement, read: RefObject<boolean>) {
   if (!width || !height) return;
   const { opacity } = getComputedStyle(tray);
   const copy = inertCopy(tray);
-  Object.assign(copy.style, {
-    position: 'fixed',
-    top: `${top}px`,
-    left: `${left}px`,
-    width: `${width}px`,
-    height: `${height}px`,
-    margin: '0',
-  });
+  placeCopy(copy, 'fixed', { top, left, width, height });
   queueMicrotask(() => {
     if (tray.isConnected || !host.isConnected || !read.current) return;
     host.append(copy);
-    // Something above it can be what it is placed against, not the window.
-    const at = copy.getBoundingClientRect();
-    copy.style.top = `${top - (at.top - top)}px`;
-    copy.style.left = `${left - (at.left - left)}px`;
-    const moves = motionAllowed(copy);
-    const to = moves ? { opacity: 0, transform: `translateY(${TRAVEL_PX}px)` } : { opacity: 0 };
-    const from = moves ? { opacity, transform: 'translateY(0)' } : { opacity };
-    const remove = () => copy.remove();
-    copy
-      .animate([from, to], {
-        duration: moves ? UI_DURATION_EXIT_MS : UI_DURATION_FAST_MS,
-        easing: UI_EASE,
-        fill: 'forwards',
-      })
-      .finished.then(remove, remove);
+    correctPlace(copy, { top, left });
+    const sunk = { opacity: 0, transform: `translateY(${TRAVEL_PX}px)` };
+    if (motionAllowed(copy)) exitCopy(copy, { opacity, transform: 'translateY(0)' }, sunk);
+    else exitCopy(copy, { opacity });
   });
 }
 

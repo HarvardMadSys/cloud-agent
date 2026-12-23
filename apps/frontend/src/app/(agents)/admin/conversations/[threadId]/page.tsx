@@ -18,23 +18,17 @@ import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 
+import { LoadMore } from '../../CursorList';
+import { ReadNotice } from '../../ReadNotice';
 import { useAdminView } from '../../adminKept';
-import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../adminPage';
+import { AdminPage } from '../../AdminPage';
 import { session } from '../../reads/activity';
-import {
-  DETAIL_COLUMN,
-  DETAIL_LINK,
-  EMPTY_VALUE,
-  FINE_PRINT,
-  Notice,
-  PAGE_STACK,
-  DetailLines,
-} from '../../console';
+import { DETAIL_COLUMN, DETAIL_LINK, EMPTY_VALUE, FINE_PRINT, DetailLines } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
-import { AdminRequired, BUTTON, LoadMore, Time, TimeWithUtc } from '../../shared';
+import { AdminRequired, Time, TimeWithUtc } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 import { AccountName } from '../../accountNames';
@@ -85,7 +79,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
   const linked = useMemo(() => conversationLink(query, false), [query]);
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-  const { page, loading, reading, moreLoading, error, stale, loadMore, reload } = useCursorPages({
+  const list = useCursorPages({
     first: useAdminView(session, threadId, linked.filters ?? {}),
     unreadable: linked.error,
     next: (cursor, _last, signal) =>
@@ -93,63 +87,47 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
     merge: (previous, next) => ({ ...next, turns: [...previous.turns, ...next.turns] }),
     onDenied,
   });
+  const { page, loading, reading, error, stale, retry, reload } = list;
 
   if (denied) return <AdminRequired />;
   const context = conversationQuery(linked.filters ?? {});
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <SessionHead
-          back={<BackLink href={`/admin/activity${context}`}>All sessions</BackLink>}
-          conversation={page?.conversation}
-          actions={
-            <button
-              type="button"
-              className={BUTTON}
-              disabled={reading || Boolean(linked.error)}
-              onClick={reload}
-            >
-              Refresh session
-            </button>
-          }
-        />
-        <AdminNavigation current="activity" />
-        {error && (
-          <Notice error>
-            {error}
-            {stale && ' Couldn’t refresh; showing the previous read.'}
-          </Notice>
-        )}
-        {loading && <LoadingLine>Loading session…</LoadingLine>}
-        {page && (
-          <div className={DETAIL_COLUMN}>
-            <SessionFacts conversation={page.conversation} />
-            <Section
-              id="session-turns-heading"
-              title={`Turns (${page.conversation.turn_count})`}
-              description="Newest first. Open a turn to inspect its usage, resources, and model requests."
-            >
-              {linked.linked && (
-                <div className="mb-3">
-                  <p className={SECTION_TEXT}>
-                    Showing the full session. Matching turns are marked for the selected filters.
-                  </p>
-                  <LinkedFilters filters={linked.filters} />
-                </div>
-              )}
-              <TurnsTable turns={page.turns} context={context} linked={linked.linked} />
-              {page.next_cursor && (
-                <div className="mt-5 flex justify-center">
-                  <LoadMore loading={moreLoading} onClick={() => void loadMore()}>
-                    Load older turns
-                  </LoadMore>
-                </div>
-              )}
-            </Section>
-          </div>
-        )}
-      </section>
-    </div>
+    <AdminPage section="activity">
+      <SessionHead
+        back={<BackLink href={`/admin/activity${context}`}>All sessions</BackLink>}
+        conversation={page?.conversation}
+        actions={
+          <RefreshButton
+            label="Refresh session"
+            busy={reading || Boolean(linked.error)}
+            onClick={reload}
+          />
+        }
+      />
+      <ReadNotice error={error} stale={stale} onRetry={retry} />
+      {loading && <LoadingLine>Loading session…</LoadingLine>}
+      {page && (
+        <div className={DETAIL_COLUMN}>
+          <SessionFacts conversation={page.conversation} />
+          <Section
+            id="session-turns-heading"
+            title={`Turns (${page.conversation.turn_count})`}
+            description="Newest first. Open a turn to inspect its usage, resources, and model requests."
+          >
+            {linked.linked && (
+              <div className="mb-3">
+                <p className={SECTION_TEXT}>
+                  Showing the full session. Matching turns are marked for the selected filters.
+                </p>
+                <LinkedFilters filters={linked.filters} />
+              </div>
+            )}
+            <TurnsTable turns={page.turns} context={context} linked={linked.linked} />
+            <LoadMore list={list} what="turns" className="mt-4" />
+          </Section>
+        </div>
+      )}
+    </AdminPage>
   );
 }
 

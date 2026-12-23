@@ -1,14 +1,23 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { inTimeZone } from '@/test/timeZone';
 import { APIError } from '@/lib/utils/errors';
 
-import { accessDenied, AdminRequired, ago, LoadMore, number, timeTitle } from './shared';
+import {
+  accessDenied,
+  AdminRequired,
+  ago,
+  countOf,
+  formatAge,
+  number,
+  repoName,
+  timeTitle,
+} from './shared';
 
 afterEach(cleanup);
 
@@ -24,6 +33,21 @@ describe('list row helpers', () => {
     // 02:00 UTC on the 15th is still the 14th in New York.
     expect(ago('2026-09-15T02:00:00Z', now)).toBe('Sep 14');
     expect(ago(null, now)).toBe('Unavailable');
+  });
+
+  it('reports poll age in the largest unit that stays readable', () => {
+    expect(formatAge(12)).toBe('12s ago');
+    expect(formatAge(59.6)).toBe('1m ago');
+    expect(formatAge(120)).toBe('2m ago');
+    expect(formatAge(7200)).toBe('2h ago');
+    expect(formatAge(172800)).toBe('2d ago');
+  });
+
+  it('says one and many, and a repository without its owner', () => {
+    expect(countOf(1, 'sandbox', 'sandboxes')).toBe('1 sandbox');
+    expect(countOf(0, 'sandbox', 'sandboxes')).toBe('0 sandboxes');
+    expect(repoName('lab/scratchpad')).toBe('scratchpad');
+    expect(repoName(null)).toBe('Scratch');
   });
 
   it('says a count in English, as the words around it are, in a German browser', () => {
@@ -103,36 +127,5 @@ describe('admin access required', () => {
     expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeVisible();
     expect(screen.getByText('The audit log is visible to admins only.')).toBeVisible();
     expect(screen.queryByText('This page is visible to admins only.')).not.toBeInTheDocument();
-  });
-});
-
-describe('load more', () => {
-  it('reads the next page on a click, without passing the click on', () => {
-    const load = vi.fn();
-    render(
-      <LoadMore loading={false} onClick={load}>
-        Load more turns
-      </LoadMore>,
-    );
-    const button = screen.getByRole('button', { name: 'Load more turns' });
-    expect(button).toBeEnabled();
-    expect(button).toHaveClass('ui-button', 'ui-button-secondary');
-    fireEvent.click(button);
-    expect(load).toHaveBeenCalledTimes(1);
-    expect(load).toHaveBeenCalledWith();
-  });
-
-  it('says Loading… and takes no click while a page is read', () => {
-    const load = vi.fn();
-    render(
-      <LoadMore loading onClick={load} className="self-start">
-        Show older
-      </LoadMore>,
-    );
-    const button = screen.getByRole('button', { name: 'Loading…' });
-    expect(button).toBeDisabled();
-    expect(button).toHaveClass('ui-button', 'ui-button-secondary', 'self-start');
-    fireEvent.click(button);
-    expect(load).not.toHaveBeenCalled();
   });
 });

@@ -1,53 +1,60 @@
 'use client';
 
-// What the agent sees now: a request's input as the provider reported it (exact), over its ledger's
-// parts (estimate), the same ones the browser lists. Where the estimate covers less, a hatch marks
-// the part no record explains, without a number. Layout adapted from bowenliang123/dsh-context
-// `currentComposition.tsx` (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001). It shows
-// the latest observed request, never a live one, or the one selected.
+// What the agent sees now: a request's input as the provider reported it (exact), over one bar of
+// its parts (estimate), drawn to the reported window. A hatch marks the part of the input that no
+// record explains, without a number, and the empty track is the room left. The browser lists every
+// part. Layout adapted from bowenliang123/dsh-context `currentComposition.tsx` (Apache-2.0,
+// commit 32982aa6aa2c70fbda6b81281de98a72ea625001). It shows the latest observed request, never a
+// live one, or the one selected.
 
-import type { ReactNode, RefObject } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { useLocale } from '@/components/providers';
 import { TERM_CLASS } from '@/components/ui/Term';
 import type { ContextPointApi, LatestContextApi } from '@/lib/api/agents';
 import { relativeTime } from '@/components/features/usage/usagePresent';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
-import { useLoadWhen } from '@/lib/onDemand';
 import { Callout } from '@/components/ui/Callout';
-import { DeferredMcpSessionPanel } from '../../mcp/DeferredMcpSessionPanel';
 import type { CardNote } from '../CardInfo';
 import { useLateContent } from '../lateContent';
 import { DashCard, shareText } from './DashCard';
-import { HATCH, labelOf, swatchOf } from './palette';
+import { HATCH, PALETTE, labelOf, partOf } from './palette';
+import { PartsBar, barSpans, type BarPart, type BarSpan } from './PartsBar';
 import { requestLedger, type RequestLedger } from './requestLedger';
 import type { LoadedComposition } from './useComposition';
+import { useWidth } from './useWidth';
 
 interface Coverage {
   parts: { key: string; tokens: number; widthPct: number }[];
   estimate: number;
   /** Hatched width, % of the bar: what no record explains. */
   uncoveredPct: number;
+  /** Tokens the whole bar stands for. */
+  scale: number;
   exceeds: boolean;
 }
 
 /**
  * The bar's geometry: the ledger's parts on the observed size, or on their own estimate when that
- * is larger or no size was reported.
+ * is larger or no size was reported. With a reported `window` larger than both, the bar stands for
+ * the window, and what is left of it stays empty.
  */
 export function coverageOf(
   parts: { key: string; tokens: number }[],
   observed: number | null,
+  window: number | null = null,
 ): Coverage | null {
   const estimate = parts.reduce((sum, part) => sum + Math.max(0, part.tokens), 0);
   if (estimate <= 0) return null;
-  const scale = Math.max(estimate, observed ?? 0);
+  const input = Math.max(estimate, observed ?? 0);
+  const scale = Math.max(input, window ?? 0);
   return {
     parts: parts
       .filter((part) => part.tokens > 0)
       .map((part) => ({ ...part, widthPct: (part.tokens / scale) * 100 })),
     estimate,
-    uncoveredPct: ((scale - estimate) / scale) * 100,
+    uncoveredPct: ((input - estimate) / scale) * 100,
+    scale,
     exceeds: observed !== null && estimate > observed,
   };
 }
@@ -69,13 +76,17 @@ interface Reading {
   partsOf: ContextPointApi;
 }
 
+function windowOf({ context_window }: ContextPointApi): number | null {
+  return context_window && context_window > 0 ? context_window : null;
+}
+
 function readingOf(
   point: ContextPointApi,
   latest: LatestContextApi | null,
   composition: LoadedComposition,
 ): Reading {
   const own = latest?.point.index === point.index ? latest : null;
-  const window = point.context_window && point.context_window > 0 ? point.context_window : null;
+  const window = windowOf(point);
   const share = window && own && !own.compacted_after ? (point.prompt_tokens ?? 0) / window : 0;
   // Null when the request has no stored event to read it at.
   const read = point.event_id === null ? null : composition.value;
@@ -87,7 +98,7 @@ function readingOf(
     window,
     nearFull: share >= COMPACTION_WARNING_SHARE ? `${Math.round(Math.min(1, share) * 100)}%` : null,
     ledger,
-    coverage: ledger ? coverageOf(ledger.parts, partsOf.prompt_tokens) : null,
+    coverage: ledger ? coverageOf(ledger.parts, partsOf.prompt_tokens, windowOf(partsOf)) : null,
     partsOf,
   };
 }
@@ -141,28 +152,25 @@ function titleKey(latest: LatestContextApi | null): TranslationKey {
 }
 
 export function WindowCard({
-  permissions,
-  permissionsButton,
   point,
   latest,
   composition,
   nowMs,
   onSelect,
+  onPart,
 }: {
-  /** Opens the task's tool permissions, from the tool schemas' row; absent with none to set. */
-  permissions?: () => void;
-  /** Where focus goes when that dialog closes: the button moves with its row. */
-  permissionsButton: RefObject<HTMLButtonElement>;
   point: ContextPointApi | null;
   latest: LatestContextApi | null;
   composition: LoadedComposition;
   nowMs: number;
   onSelect: (index: number) => void;
+  /** Opens a part's items in the browser. */
+  onPart: (key: string) => void;
 }) {
   const { t, locale } = useLocale();
   if (!point) {
     return (
-      <DashCard title={t('dashboard.window.latest')}>
+      <DashCard first title={t('dashboard.window.latest')}>
         <p className="text-xs text-secondary">{t('context.empty')}</p>
       </DashCard>
     );
@@ -176,30 +184,31 @@ export function WindowCard({
   ];
   return (
     <DashCard
+      first
       title={t(titleKey(reading.latest))}
       notes={windowNotes(reading, t)}
-      aside={<span className="text-[12px] text-muted">{meta.filter(Boolean).join(' · ')}</span>}
+      aside={
+        <span className="flex flex-wrap items-baseline gap-x-3 text-[13px] text-secondary">
+          {!reading.latest && latest ? (
+            <button
+              type="button"
+              onClick={() => onSelect(latest.point.index)}
+              className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
+            >
+              {t('dashboard.window.showLatest')}
+            </button>
+          ) : null}
+          <span>{meta.filter(Boolean).join(' · ')}</span>
+        </span>
+      }
     >
       <Observed observed={point.prompt_tokens} window={reading.window} />
       <Parts
         reading={reading}
         state={trackState(point.event_id === null ? null : composition)}
-        schemasAction={
-          reading.latest && permissions ? (
-            <ToolPermissions onOpen={permissions} buttonRef={permissionsButton} />
-          ) : null
-        }
+        onPart={onPart}
       />
       <Caption reading={reading} />
-      {!reading.latest && latest ? (
-        <button
-          type="button"
-          onClick={() => onSelect(latest.point.index)}
-          className="ui-focus-ring mt-2 rounded text-[12px] ui-link [@media(pointer:coarse)]:min-h-11"
-        >
-          {t('dashboard.window.showLatest')}
-        </button>
-      ) : null}
     </DashCard>
   );
 }
@@ -207,13 +216,14 @@ export function WindowCard({
 function Observed({ observed, window }: { observed: number | null; window: number | null }) {
   const { t } = useLocale();
   const unit = t('dashboard.window.tokens');
+  const aside = 'text-[13px] leading-5 tabular-nums text-secondary';
   if (observed === null) {
     return (
-      <p className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <span className="text-base font-semibold leading-10 text-foreground">
+      <p className={HEADLINE}>
+        <span className="text-[1.375rem] font-semibold leading-[3rem] tracking-[-0.02em] text-foreground">
           {t('context.sizeNotReported')}
         </span>
-        <span className="text-[12px] tabular-nums text-muted">
+        <span className={aside}>
           {window
             ? t('context.reportedWindow', { window: formatTokens(window) })
             : t('contextInsights.windowNotReported')}
@@ -222,65 +232,44 @@ function Observed({ observed, window }: { observed: number | null; window: numbe
     );
   }
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+    <div className={HEADLINE}>
       <p className="tabular-nums text-foreground" title={t('dashboard.window.observedNote')}>
-        <b className="text-[2rem] font-semibold leading-10 tracking-[-0.03em]">
+        <b className="mr-2 text-[2.75rem] font-semibold leading-[3rem] tracking-[-0.04em]">
           {formatTokens(observed)}
-        </b>
-        <span className="text-sm text-muted">
-          {window ? ` / ${formatTokens(window)} ${unit}` : ` ${unit}`}
+        </b>{' '}
+        <span className="text-[15px] text-secondary">
+          {window ? `/ ${formatTokens(window)} ${unit}` : unit}
         </span>
+      </p>
+      <p className={`flex items-baseline gap-x-2.5 ${aside}`}>
         {window ? (
-          <span className="ml-2 text-sm font-semibold">
+          <span className="text-[1.375rem] font-semibold leading-7 tracking-[-0.02em] text-foreground">
             {`${Math.min(100, (observed / window) * 100).toFixed(1)}%`}
           </span>
         ) : null}
+        <span>
+          {window
+            ? t('dashboard.window.free', { free: formatTokens(Math.max(0, window - observed)) })
+            : t('contextInsights.windowNotReported')}
+        </span>
       </p>
-      <span className="text-[12px] tabular-nums text-muted">
-        {window
-          ? t('dashboard.window.free', { free: formatTokens(Math.max(0, window - observed)) })
-          : t('contextInsights.windowNotReported')}
-      </span>
     </div>
   );
 }
+
+const HEADLINE = 'flex flex-wrap items-baseline justify-between gap-x-6';
 
 function Caption({ reading }: { reading: Reading }) {
   const { t } = useLocale();
   if (reading.nearFull) {
     return (
-      <Callout as="p" className="mt-2 text-[12px]">
+      <Callout as="p" className="mt-3 text-[13px]">
         {t('dashboard.window.nearFullShort', { pct: reading.nearFull })}
       </Callout>
     );
   }
   if (!reading.latest?.compacted_after) return null;
-  return <p className="mt-2 text-[12px] text-secondary">{t('dashboard.window.compactedShort')}</p>;
-}
-
-/**
- * Opens the task's per-tool Allow and Deny: a denied tool's schema is no longer sent once the agent
- * has read its tool list again.
- */
-function ToolPermissions({
-  onOpen,
-  buttonRef,
-}: {
-  onOpen: () => void;
-  buttonRef: RefObject<HTMLButtonElement>;
-}) {
-  const { t } = useLocale();
-  useLoadWhen(true, DeferredMcpSessionPanel);
-  return (
-    <button
-      ref={buttonRef}
-      type="button"
-      onClick={onOpen}
-      className="ui-focus-ring rounded ui-link [@media(pointer:coarse)]:min-h-11"
-    >
-      {t('attach.mcpPermissions')}
-    </button>
-  );
+  return <p className="mt-3 text-[13px] text-secondary">{t('dashboard.window.compactedShort')}</p>;
 }
 
 /** What stands for the parts when there is no ledger: reading, failed, or nothing to read. */
@@ -290,111 +279,159 @@ function trackState(composition: LoadedComposition | null): TranslationKey {
   return 'dashboard.window.noRecorded';
 }
 
+/** The key of the hatched part, which is no category. */
+const REST = 'rest';
+/** The bar's order: each category always at its own place among the others. */
+const BAR_ORDER = [
+  'system_prompt',
+  'tool_schemas',
+  'summary',
+  'inject',
+  'skill',
+  'user',
+  'assistant',
+  'reasoning',
+  'tool_calls',
+  'tool_results',
+  'other',
+];
+/** The shortest segment drawn, in pixels. */
+const SEGMENT_LEAST = 5;
+/** The key under the bar names this many of the largest parts, from this share up. */
+const KEY_MOST = 5;
+const KEY_SHARE_LEAST = 0.05;
+
+/** From this width up the key keeps to one line, in pixels. */
+const KEY_LINE_FROM = 640;
+
+/**
+ * Leaves out the smallest parts a line of the key has no room for, so that nothing under it moves
+ * from one request to the next.
+ */
+function keepToOneLine(list: HTMLElement | null) {
+  if (!list) return;
+  const parts = [...list.querySelectorAll<HTMLElement>('[data-part-row]')];
+  for (const part of parts) part.hidden = false;
+  if (list.clientWidth < KEY_LINE_FROM) return;
+  const first = list.children[0] as HTMLElement;
+  const wraps = () => {
+    const last = [...(list.children as HTMLCollectionOf<HTMLElement>)].findLast((c) => !c.hidden)!;
+    return last.offsetTop >= first.offsetTop + first.offsetHeight;
+  };
+  for (const part of parts.reverse()) {
+    if (!wraps()) return;
+    // Hiding the part in focus would drop the focus to the page.
+    part.hidden = !part.contains(document.activeElement);
+  }
+}
+
+/** Every category's place in the bar, taken or not, so that a segment grows and closes in it. */
+function heroSpans(coverage: Coverage | null, width: number): BarSpan[] {
+  if (!coverage) return [];
+  const tokens = new Map<string, number>();
+  for (const part of coverage.parts) {
+    const key = partOf(part.key);
+    tokens.set(key, (tokens.get(key) ?? 0) + part.tokens);
+  }
+  const parts: BarPart[] = BAR_ORDER.map((key) => ({
+    key,
+    bg: PALETTE[key].bg,
+    value: tokens.get(key) ?? 0,
+  }));
+  const rest = (coverage.uncoveredPct / 100) * coverage.scale;
+  parts.push({ key: REST, bg: '', value: rest, hatched: true });
+  return barSpans(parts, coverage.scale, (SEGMENT_LEAST / width) * 100);
+}
+
 function Parts({
   reading,
   state,
-  schemasAction,
+  onPart,
 }: {
   reading: Reading;
   state: TranslationKey;
-  schemasAction: ReactNode;
+  onPart: (key: string) => void;
 }) {
   const { t, locale } = useLocale();
   const { ledger, coverage, point, partsOf } = reading;
+  const ref = useRef<HTMLDivElement>(null);
+  const width = useWidth(ref) || 960;
   const late = useLateContent<HTMLDivElement>(Boolean(ledger));
-  if (!ledger) return <p className="mt-2 text-[12px] text-secondary">{t(state)}</p>;
+  const list = useRef<HTMLUListElement>(null);
+  // On every render: another request has other parts, and a resize draws the card again.
+  useLayoutEffect(() => keepToOneLine(list.current));
+  const reads = state === 'contextRequest.loading';
+  if (!ledger) {
+    return (
+      <div ref={ref}>
+        {/* The bar's own place, so that nothing moves when it comes. */}
+        {reads ? <div className="mt-3 h-8 rounded-lg bg-surface-hover" /> : null}
+        <p className="mt-3 text-[13px] text-secondary">{t(state)}</p>
+      </div>
+    );
+  }
   const estimate = formatTokens(coverage?.estimate ?? 0);
   let name = t('dashboard.window.parts');
   if (partsOf.event_id !== point.event_id) {
     const index = (partsOf.index + 1).toLocaleString(locale);
     name = t('dashboard.window.partsOf', { index, turn: partsOf.turn_no });
   }
-  const uncovered = coverage !== null && coverage.uncoveredPct > 0;
+  const spans = heroSpans(coverage, width);
   return (
-    <div ref={late} className="mt-2">
-      <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-secondary">
-        {name} <span className="font-medium tabular-nums text-foreground">{estimate}</span>
-      </p>
-      {coverage ? (
-        <div
-          role="img"
-          aria-label={`${name} ${estimate}`}
-          className="mt-1 flex h-4 gap-px overflow-hidden rounded bg-surface-muted"
-        >
-          {coverage.parts.map((part) => (
-            <span
-              key={part.key}
-              className={`h-full ${swatchOf(part.key).bg}`}
-              style={{ width: `${part.widthPct}%` }}
+    <div ref={ref}>
+      <div ref={late}>
+        {coverage ? (
+          <div role="img" aria-label={`${name} ${estimate}`} className="mt-3">
+            <PartsBar
+              spans={spans}
+              className="h-8"
+              radius={8}
+              onPick={(key) => key !== REST && onPart(key)}
             />
-          ))}
-          {uncovered ? (
-            <span className={`h-full ${HATCH}`} style={{ width: `${coverage.uncoveredPct}%` }} />
-          ) : null}
-        </div>
-      ) : null}
-      <ul className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-x-5 gap-y-1 text-xs">
-        {coverage?.parts.map((part) => (
-          <PartRow
-            key={part.key}
-            mark={`rounded-full ${swatchOf(part.key).bg}`}
-            name={t(labelOf(part.key))}
-            action={part.key === 'tool_schemas' ? schemasAction : null}
-          >
-            {formatTokens(part.tokens)}
-            <span className="ml-1.5">{shareText(part.tokens, coverage.estimate)}</span>
-          </PartRow>
-        ))}
-        {uncovered ? (
-          <PartRow
-            mark={`rounded-sm ${HATCH}`}
-            name={t('dashboard.window.uncoveredShort')}
-            tip={t(uncoveredKey(ledger))}
-          />
+          </div>
         ) : null}
-        {/* Every request carries these; nothing measured them, so they are named without a
-            size. */}
-        {!ledger.prefixMeasured &&
-          ['system_prompt', 'tool_schemas'].map((key) => (
-            <PartRow
-              key={key}
-              mark="rounded-full border border-dashed border-muted"
-              name={t(labelOf(key))}
-              action={key === 'tool_schemas' ? schemasAction : null}
-            >
-              <span className={`text-muted ${TERM_CLASS}`} title={t('dashboard.notRecordedTip')}>
-                {t('dashboard.notRecorded')}
-              </span>
-            </PartRow>
+        <ul
+          ref={list}
+          className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13px] leading-6 text-secondary"
+        >
+          <li className="mr-1">
+            {name} <span className="font-medium tabular-nums text-foreground">{estimate}</span>
+          </li>
+          {largestSpans(spans, coverage?.estimate ?? 0).map((span) => (
+            <li key={span.key} data-part-row={span.key} className="-mx-1.5 rounded-md">
+              <button
+                type="button"
+                onClick={() => onPart(span.key)}
+                className="ui-focus-ring flex items-center gap-1.5 rounded-md px-1.5 [@media(pointer:coarse)]:min-h-11"
+              >
+                <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-[3px] ${span.bg}`} />
+                <span className="text-foreground">{t(labelOf(span.key))}</span>
+                <span className="tabular-nums">
+                  {shareText(span.value, coverage?.estimate ?? 0)}
+                </span>
+              </button>
+            </li>
           ))}
-      </ul>
+          {coverage && coverage.uncoveredPct > 0 ? (
+            <li title={t(uncoveredKey(ledger))} className="flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className={`h-2.5 w-3.5 rounded-[3px] bg-surface-hover ${HATCH}`}
+              />
+              <span className={TERM_CLASS}>{t('dashboard.window.uncoveredShort')}</span>
+            </li>
+          ) : null}
+        </ul>
+      </div>
     </div>
   );
 }
 
-function PartRow({
-  mark,
-  name,
-  tip,
-  action,
-  children,
-}: {
-  mark: string;
-  name: string;
-  tip?: string;
-  action?: ReactNode;
-  children?: ReactNode;
-}) {
-  return (
-    <li className="flex items-baseline justify-between gap-2" title={tip}>
-      <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-        <span className="flex min-w-0 items-baseline gap-1.5">
-          <span aria-hidden="true" className={`h-2 w-2 shrink-0 ${mark}`} />
-          <span className={tip ? `text-foreground ${TERM_CLASS}` : 'text-foreground'}>{name}</span>
-        </span>
-        {action}
-      </span>
-      {children ? <span className="shrink-0 tabular-nums text-foreground">{children}</span> : null}
-    </li>
-  );
+/** The parts the bar's key names, the largest first. The browser lists every one. */
+function largestSpans(spans: readonly BarSpan[], estimate: number): BarSpan[] {
+  return spans
+    .filter((span) => span.key !== REST && span.value >= estimate * KEY_SHARE_LEAST)
+    .filter((span) => span.value > 0)
+    .sort((one, other) => other.value - one.value)
+    .slice(0, KEY_MOST);
 }

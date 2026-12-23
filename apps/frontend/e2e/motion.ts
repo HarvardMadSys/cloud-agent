@@ -1,4 +1,4 @@
-import { type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * Waits until nothing in `locator` is still arriving. A sheet slides in, a
@@ -52,6 +52,41 @@ export async function playbackRate(page: Page, rate: number): Promise<void> {
   const session = await page.context().newCDPSession(page);
   await session.send('Animation.enable');
   await session.send('Animation.setPlaybackRate', { playbackRate: rate });
+}
+
+/**
+ * Makes `change` with the animations all but stopped, and expects each of `parts` to set off from
+ * where it was drawn and to end somewhere else. `during` looks at the page on the way.
+ */
+export async function expectSlides(
+  page: Page,
+  parts: Locator[],
+  change: () => Promise<void>,
+  during: () => Promise<void> = async () => {},
+) {
+  const tops = () =>
+    Promise.all(
+      parts.map((part) => part.evaluate((element) => element.getBoundingClientRect().top)),
+    );
+  await settled(page.locator('body'));
+  const before = await tops();
+  await playbackRate(page, 0.01);
+  await change();
+  // The slides start with the first frame that is laid out with the change.
+  await page.evaluate(
+    () => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))),
+  );
+  const leaving = await tops();
+  await during();
+  await playbackRate(page, 1);
+  await settled(page.locator('body'));
+  const after = await tops();
+  parts.forEach((_, index) => {
+    const way = after[index] - before[index];
+    expect(Math.abs(way), `part ${index} moves`).toBeGreaterThan(20);
+    expect((leaving[index] - before[index]) / way, `part ${index} sets off`).toBeLessThan(0.5);
+  });
+  await expect(page.locator('[data-exit-ghost]')).toHaveCount(0);
 }
 
 /** A click of `pressTwice`: where the row was drawn at it, and its slide's two ends. */

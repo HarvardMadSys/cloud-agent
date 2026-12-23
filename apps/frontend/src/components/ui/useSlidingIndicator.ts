@@ -1,6 +1,7 @@
 'use client';
 
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { placeIn } from '@/lib/geometry';
 
 /**
  * One rule under a strip of tabs that slides to the current tab, in place of
@@ -34,21 +35,6 @@ export const SLIDING_INDICATOR =
 /** The current tab of a strip, as a link or a tab marks it. */
 const CURRENT = '[aria-current="page"], [aria-selected="true"], [aria-pressed="true"]';
 
-/** Where `tab` is in `strip`, from its padding edge, or null if it is not laid out in it. */
-function placeIn(strip: HTMLElement, tab: HTMLElement) {
-  const width = tab.offsetWidth;
-  if (!width) return null;
-  let x = 0;
-  let y = tab.offsetHeight;
-  let node: HTMLElement | null = tab;
-  while (node && node !== strip) {
-    x += node.offsetLeft;
-    y += node.offsetTop;
-    node = node.offsetParent as HTMLElement | null;
-  }
-  return node === strip ? { x, y, width } : null;
-}
-
 function forcedColors(): boolean {
   try {
     return window.matchMedia?.('(forced-colors: active)').matches ?? false;
@@ -80,7 +66,7 @@ export function useSlidingIndicator<S extends HTMLElement = HTMLElement>(
     const place = () => {
       const tab = stripEl.querySelector<HTMLElement>(CURRENT);
       const at = tab && !forcedColors() ? placeIn(stripEl, tab) : null;
-      if (!at) {
+      if (!tab || !at?.width) {
         delete stripEl.dataset.sliding;
         delete rule.dataset.placed;
         delete rule.dataset.animate;
@@ -88,7 +74,7 @@ export function useSlidingIndicator<S extends HTMLElement = HTMLElement>(
         placedUnder.current = null;
         return;
       }
-      const transform = `translate(${at.x}px, ${at.y}px) scaleX(${at.width})`;
+      const transform = `translate(${at.left}px, ${at.top + tab.offsetHeight}px) scaleX(${at.width})`;
       const moved = placedUnder.current !== null && placedUnder.current.current !== current;
       placedUnder.current = { current };
       if (rule.style.transform === transform && rule.dataset.placed !== undefined) return;

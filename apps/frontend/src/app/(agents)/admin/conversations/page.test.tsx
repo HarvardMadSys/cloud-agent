@@ -164,13 +164,13 @@ describe('a long page of sessions', () => {
     expect(vi.mocked(lookupAccounts).mock.calls[0][0]).toHaveLength(50);
   });
 
-  it('draws only the rows Load more brings', async () => {
+  it('draws only the rows Show more brings', async () => {
     vi.mocked(getAdminConversations).mockResolvedValueOnce(page(rows.slice(0, 15), 'cursor'));
     vi.mocked(getAdminConversations).mockResolvedValueOnce(page(rows.slice(15, 45)));
     const nextFrame = holdFrames();
     render(<ActivityList />);
     await screen.findByRole('link', { name: 'Session 14' });
-    fireEvent.click(screen.getByRole('button', { name: 'Load more sessions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more sessions' }));
     await screen.findByRole('link', { name: 'Session 15' });
     expect(screen.getAllByRole('row')).toHaveLength(46);
     while (drawn() < 45) await nextFrame();
@@ -197,7 +197,7 @@ describe('a long page of sessions', () => {
     recent.reads = older.reads = 0;
 
     clock.mockReturnValue(start + 3_600_000);
-    fireEvent.click(screen.getByRole('button', { name: 'Load more sessions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more sessions' }));
     await screen.findByRole('link', { name: 'Session 15' });
     expect(row('Session 0')).toHaveTextContent('1h ago');
     expect(recent.reads).toBeGreaterThan(0);
@@ -338,7 +338,7 @@ describe('session navigation', () => {
     expect(Object.fromEntries(params)).toEqual(
       Object.fromEntries(new URLSearchParams(context.query)),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Load more sessions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more sessions' }));
     await screen.findByRole('link', { name: 'Second chat' });
     expect(getAdminConversations).toHaveBeenLastCalledWith(
       expect.objectContaining({ since, until, cursor: 'next', model: 'model-a' }),
@@ -364,7 +364,7 @@ describe('session navigation', () => {
       .mockResolvedValueOnce(page([conversation({ title: 'Failed conversation' })]));
     render(<List />);
     await screen.findByRole('link', { name: 'Fix login' });
-    fireEvent.click(screen.getByRole('button', { name: 'Load more sessions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more sessions' }));
     chooseOption(screen.getByLabelText('Turn result'), 'Has a turn that failed');
     await screen.findByRole('link', { name: 'Failed conversation' });
     expect(vi.mocked(getAdminConversations).mock.lastCall![0]).toMatchObject({
@@ -401,7 +401,7 @@ describe('session navigation', () => {
       .mockRejectedValueOnce(new APIError('FORBIDDEN', 'Denied', 403));
     render(<List />);
     await screen.findByRole('link', { name: 'Fix login' });
-    fireEvent.click(screen.getByRole('button', { name: 'Load more sessions' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more sessions' }));
     await screen.findByText('Admin access required');
     expect(screen.queryByText('Fix login')).not.toBeInTheDocument();
   });
@@ -546,7 +546,7 @@ describe('session turns', () => {
       .mockResolvedValueOnce({ ...all, turns: [all.turns[1], inherited] });
     render(<Detail />);
     await screen.findByRole('link', { name: 'Turn 3' });
-    fireEvent.click(screen.getByRole('button', { name: 'Load older turns' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more turns' }));
     await screen.findByRole('link', { name: 'Turn 1' });
     expect(screen.getAllByRole('link', { name: /^Turn / })).toHaveLength(3);
     expect(screen.getByRole('link', { name: /Inherited/ })).toHaveAttribute(
@@ -572,7 +572,7 @@ describe('session turns', () => {
       });
     const view = render(<Detail />);
     await screen.findByRole('link', { name: 'Turn 3' });
-    fireEvent.click(screen.getByRole('button', { name: 'Load older turns' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more turns' }));
     context.threadId = 'thread-2';
     view.rerender(<Detail />);
     await screen.findByRole('heading', { name: 'New chat' });
@@ -587,7 +587,7 @@ describe('session turns', () => {
       .mockRejectedValueOnce(new APIError('FORBIDDEN', 'Denied', 403));
     render(<Detail />);
     await screen.findByRole('link', { name: 'Turn 3' });
-    fireEvent.click(screen.getByRole('button', { name: 'Load older turns' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more turns' }));
     await screen.findByText('Admin access required');
     expect(screen.queryByText('Fix login')).not.toBeInTheDocument();
   });

@@ -22,8 +22,8 @@ import { Section } from '@/components/ui/Section';
 import { BackLink } from '@/components/ui/BackLink';
 
 import { readAdminSettings, settingsChanged } from '../../adminReads';
-import { ADMIN_PAGE } from '../../adminPage';
-import { DETAIL_COLUMN, PAGE_STACK } from '../../console';
+import { AdminPage } from '../../AdminPage';
+import { DETAIL_COLUMN } from '../../console';
 import { SETTING_HELP, SETTING_LABEL, SETTING_ROW } from '../settingRows';
 import { INTEGRATIONS_SETTINGS } from '../githubAppLinks';
 
@@ -304,20 +304,18 @@ export default function GitHubAppSetupPage() {
   // Outside the admin navigation, which names the other admin pages.
   useDocumentTitle({ key: 'pageTitle.admin.githubApp' });
   return (
-    <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
-      <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <PageHeader
-          oneLine
-          title="GitHub App"
-          description="Let users connect GitHub and agents work on their repositories."
-          back={<BackLink href={INTEGRATIONS_SETTINGS}>Back to Integrations settings</BackLink>}
-        />
-        <div className={`${DETAIL_COLUMN} max-w-[720px]`}>
-          <Suspense fallback={null}>
-            <SetupInner />
-          </Suspense>
-        </div>
-      </section>
-    </div>
+    <AdminPage>
+      <PageHeader
+        oneLine
+        title="GitHub App"
+        description="Let users connect GitHub and agents work on their repositories."
+        back={<BackLink href={INTEGRATIONS_SETTINGS}>Back to Integrations settings</BackLink>}
+      />
+      <div className={`${DETAIL_COLUMN} max-w-[720px]`}>
+        <Suspense fallback={null}>
+          <SetupInner />
+        </Suspense>
+      </div>
+    </AdminPage>
   );
 }

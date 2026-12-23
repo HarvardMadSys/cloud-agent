@@ -7,6 +7,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
 import type { useAttachments } from '../attachments/useAttachments';
+import { useFileDrop } from '../attachments/useFileDrop';
 import { ComposerSendButton, ComposerTextarea } from '../composer/ConversationComposer';
 import type { useOfferedEffort } from '../composer/effort';
 import { EffortPicker } from '../composer/EffortPicker';
@@ -17,13 +18,13 @@ import { sideChatBusy } from './sideChatState';
 export function SideChatComposer({
   send,
   attachments,
+  setActionError,
   draft,
   setDraft,
   userId,
   ready,
   unavailable,
   submitting,
-  submission,
   picker,
   pickedModel,
   pickedEffort,
@@ -41,16 +42,15 @@ export function SideChatComposer({
   send: (event: FormEvent<HTMLFormElement>) => Promise<void>;
   attachments: Pick<
     ReturnType<typeof useAttachments>,
-    'entries' | 'remove' | 'onPaste' | 'uploading'
+    'entries' | 'remove' | 'onPaste' | 'addDropped' | 'uploading'
   >;
+  setActionError: (error: string | null) => void;
   draft: string;
   setDraft: (draft: string) => void;
   userId?: string;
   ready: boolean;
   unavailable: boolean;
   submitting: boolean;
-  /** Set while a message is on its way; a paste then stages no attachment. */
-  submission: MutableRefObject<boolean>;
   picker: ReturnType<typeof turnModelPicker>;
   /** Set once the owner picks one, so the loaded turn's does not replace it. */
   pickedModel: MutableRefObject<boolean>;
@@ -68,10 +68,17 @@ export function SideChatComposer({
   status: string;
 }) {
   const t = useT();
+  /** Whether a paste or a drop attaches its files. */
+  const takesFiles = ready && !unavailable && Boolean(userId) && !submitting;
+  const drop = useFileDrop({
+    disabled: !takesFiles,
+    onDrop: (files) => void attachments.addDropped(files, setActionError),
+  });
   return (
     <form
       onSubmit={(event) => void send(event)}
-      className="rounded-xl border border-gray-200 bg-white focus-within:border-focus focus-within:ring-1 focus-within:ring-focus dark:border-white/10 dark:bg-gray-900"
+      {...drop.handlers}
+      className={`rounded-xl border border-gray-200 bg-white focus-within:border-focus focus-within:ring-1 focus-within:ring-focus dark:border-white/10 dark:bg-gray-900 ${drop.className}`}
     >
       <AttachmentStrip
         entries={attachments.entries}
@@ -86,8 +93,7 @@ export function SideChatComposer({
         disabled={unavailable || !userId}
         onChange={(event) => setDraft(event.target.value)}
         onPaste={(event) => {
-          if (!ready || unavailable || !userId || submission.current) return;
-          attachments.onPaste(event);
+          if (takesFiles) attachments.onPaste(event);
         }}
         className="w-full resize-none rounded-t-xl border-0 bg-transparent px-4 pt-3 text-sm leading-relaxed text-gray-900 placeholder:text-muted focus:outline-none focus:ring-0 dark:text-gray-50"
       />

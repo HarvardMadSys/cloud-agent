@@ -360,7 +360,7 @@ describe('admin run observation', () => {
     await screen.findByText('Exact · hooks');
     expect(screen.getByText('Approximate · messages')).toBeInTheDocument();
     expect(screen.getByText('200ms')).toBeInTheDocument();
-    expect(screen.getByText('0B')).toBeInTheDocument();
+    expect(screen.getByText('0 B')).toBeInTheDocument();
     expect(screen.getByText(/whole-sandbox totals were not collected/)).toBeInTheDocument();
     expect(screen.queryByText('16m 39s')).not.toBeInTheDocument();
     expect(screen.getByText(/2 events lost/)).toBeInTheDocument();

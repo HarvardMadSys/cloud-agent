@@ -21,7 +21,7 @@ from cloud_agent_host.service.attempt_lease import _UNRENEWABLE_LEASE_S
 from cloud_agent_host.service.host_service import run_forever
 from cloud_agent_host.service.local_settings import (
     DEFAULT_LEASE_TTL_S,
-    _local_agent_timeout_s,
+    host_setting,
 )
 from cloud_agent_host.turn.turn_child import _serve_turn
 
@@ -88,7 +88,9 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument("--lease-ttl", type=_lease_ttl_arg, default=_env_lease_ttl())
-    parser.add_argument("--agent-timeout", type=float, default=_local_agent_timeout_s())
+    parser.add_argument(
+        "--agent-timeout", type=float, default=host_setting("agent_timeout_s", None)
+    )
     # Not operator flags: the host service starts each turn's child with these.
     parser.add_argument("--turn", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--handover-fd", type=int, default=None, help=argparse.SUPPRESS)

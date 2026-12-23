@@ -4,6 +4,7 @@ import type { TranscriptPresentation } from '../conversation/transcriptPresentat
 import { useT } from '@/components/providers';
 import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
 import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import {
   memo,
   useCallback,
@@ -212,7 +213,7 @@ function WorkspacePanelsView({
         fullScreen={fullScreen}
         onToggleFullScreen={onToggleFullScreen}
       />
-      <TabPanel tab="environment" selected={tab} className="overflow-y-auto">
+      <TabPanel tab="environment" selected={tab} className={SCROLL_AREA}>
         {tab === 'environment' && (
           <WorkspaceEnvironment
             key={job.threadId}
@@ -223,7 +224,7 @@ function WorkspacePanelsView({
           />
         )}
       </TabPanel>
-      <TabPanel tab="git" selected={tab} className="overflow-y-auto p-5">
+      <TabPanel tab="git" selected={tab} className={`p-5 ${SCROLL_AREA}`}>
         {!gitInitialized ? null : recordedFile ? (
           <RecordedDiffPanel
             selection={recordedFile}

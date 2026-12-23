@@ -2086,6 +2086,8 @@
               "site_misconfigured",
               "sign_in_required",
               "sandbox_failed",
+              "sandbox_not_prepared",
+              "agent_not_started",
               "agent_missing",
               "dispatch_failed",
               "host_error",
@@ -10562,65 +10564,6 @@
         "title": "BindPhoneRequest",
         "type": "object"
       },
-      "BindingRequest": {
-        "additionalProperties": false,
-        "description": "One connection's selection for a session.",
-        "properties": {
-          "alias": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Alias"
-          },
-          "connection_id": {
-            "maximum": 9.223372036854776e+18,
-            "minimum": 1.0,
-            "title": "Connection Id",
-            "type": "integer"
-          },
-          "enabled": {
-            "default": true,
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "prompts": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Prompts",
-            "type": "object"
-          },
-          "resources": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Resources",
-            "type": "object"
-          },
-          "tools": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Tools",
-            "type": "object"
-          },
-          "use_defaults": {
-            "default": false,
-            "title": "Use Defaults",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "connection_id"
-        ],
-        "title": "BindingRequest",
-        "type": "object"
-      },
       "BindingResponse": {
         "description": "What one session is currently allowed to use.",
         "properties": {
@@ -18202,7 +18145,8 @@
         "type": "object"
       },
       "McpBindingInput": {
-        "description": "One connection's use by a session: a map of capability to policy.\n\nA name that is absent is denied. ``use_defaults`` turns the server on before its\ntools are known, and every tool it lists then asks first.",
+        "additionalProperties": false,
+        "description": "One connection's use by a session: a map of capability to policy.\n\nA new session's ``mcp_bindings`` and a change to a session's selection both take it.\nA name that is absent is denied, as ``deny`` is. ``use_defaults`` turns the server on\nbefore its tools are known, and every tool it lists then asks first.",
         "properties": {
           "alias": {
             "anyOf": [
@@ -21627,7 +21571,7 @@
         "properties": {
           "bindings": {
             "items": {
-              "$ref": "#/components/schemas/BindingRequest"
+              "$ref": "#/components/schemas/McpBindingInput"
             },
             "title": "Bindings",
             "type": "array"
@@ -45797,7 +45741,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/BindingRequest"
+                "$ref": "#/components/schemas/McpBindingInput"
               }
             }
           },

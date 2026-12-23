@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { memo } from 'react';
 
 import { getAdminRuns, type AdminRunFilters, type AdminRunsPage } from '@/lib/api/adminRuns';
-import { RetryNotice } from '@/components/ui/RetryNotice';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
 import {
@@ -19,6 +18,7 @@ import {
 } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
+import { CursorList } from '../CursorList';
 import { RunStatus } from './RunStatus';
 import { UserCell } from './UserCell';
 import {
@@ -31,7 +31,7 @@ import { useAdminView } from '../adminKept';
 import { turns } from '../reads/activity';
 import { serverTitle } from '../serverName';
 import { RowRoom, useRowSteps } from '../rowSteps';
-import { ago, LoadMore, number, timeTitle } from '../shared';
+import { ago, number, timeTitle, repoName } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
@@ -86,7 +86,7 @@ export function TurnResults({
   /** Narrow the list to one user, from a row's user. */
   onUser: (userId: string) => void;
 }) {
-  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages({
+  const list = useCursorPages({
     first: useAdminView(turns, days, filters),
     refreshKey,
     next: (cursor, last, signal) =>
@@ -95,46 +95,19 @@ export function TurnResults({
     onDenied,
     onReading,
   });
+  const runs = list.page?.runs ?? [];
 
   return (
-    <>
-      {error && (
-        <RetryNotice
-          className="text-sm"
-          message={stale ? `${error} The rows below are from the previous read.` : error}
-          label="Retry"
-          onRetry={page && !stale ? undefined : reload}
-        />
-      )}
-      {loading ? (
-        <LoadingTable />
-      ) : (
-        page && (
-          <>
-            {page.runs.length === 0 ? (
-              <EmptyRuns />
-            ) : (
-              <RunsTable runs={page.runs} user={filters.user_id} onUser={onUser} />
-            )}
-            {page.next_cursor && (
-              <div className="flex">
-                <LoadMore loading={moreLoading} onClick={() => void loadMore()}>
-                  Load more turns
-                </LoadMore>
-              </div>
-            )}
-          </>
-        )
-      )}
-    </>
+    <CursorList
+      list={list}
+      what="turns"
+      count={runs.length}
+      outline={<LoadingTable />}
+      empty={<EmptyRuns />}
+    >
+      <RunsTable runs={runs} user={filters.user_id} onUser={onUser} />
+    </CursorList>
   );
-}
-
-/** The repository's own name; the owner is the same for nearly every row. */
-function repoName(repo: string | null): string {
-  // A temporary workspace has no repository.
-  if (repo === null) return 'Scratch';
-  return repo.split('/').pop() || repo;
 }
 
 //: Why a turn has no title here. A title taken from the owner's prompt is

@@ -135,7 +135,7 @@ def alerts(monkeypatch) -> list[tuple[str, str]]:
     async def deliver(event, details):
         sent.append((event, details["reason"]))
 
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
     return sent
 
 
@@ -237,7 +237,7 @@ async def test_a_release_alerts_from_the_ninth_incomplete_list_until_somebody_wa
     h.operation["result"]["incomplete_reads"] = before
     h.provider.inspect.return_value = _UNLISTED
     deliver = AsyncMock(side_effect=[asyncio.CancelledError(), None])
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
 
     with pytest.raises(asyncio.CancelledError):
         await h.reconciler.execute(h.operation)
@@ -524,6 +524,22 @@ async def test_a_refused_inventory_keeps_what_the_node_showed(monkeypatch):
     assert scan["retained_containers"] == 1
     assert scan["blocked_reasons"] == ["retained_containers_present"]
     h.repository.commit_release.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_an_inventory_the_store_no_longer_accepts_stops_the_release(monkeypatch):
+    """The node list changed since it was read: the release stops before anything is released."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    h.bootstrap.inventory.return_value = HostInventory(complete=True)
+    h.repository.record_inventory.return_value = False
+
+    await h.reconciler.execute(h.operation)
+
+    h.repository.record_inventory.assert_awaited_once()
+    assert h.operation["state"] == "blocked"
+    assert h.operation["result"]["blocked_reasons"][0]["code"] == "resource_state_conflict"
+    h.repository.commit_release.assert_not_awaited()
+    h.provider.release.assert_not_awaited()
 
 
 @pytest.mark.asyncio

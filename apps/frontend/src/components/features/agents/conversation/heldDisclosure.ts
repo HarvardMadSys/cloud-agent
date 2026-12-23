@@ -4,7 +4,7 @@
 // this module says where.
 
 import { glideAround, glideShift } from '@/lib/glide';
-import { clampScrollTop } from './readingPosition';
+import { clampScrollTop } from '@/lib/scroll';
 
 /**
  * How long after the press a layout change is the disclosure's own: long enough for what it opened
@@ -92,7 +92,7 @@ function regionOf(toggle: Element, controls: string | null): Element | null {
  * they now are, and what it closes fades out where it was. Called at the
  * press, before the toggle's own handler changes the page.
  */
-export function glideDisclosure(toggle: Element): void {
+export function glideToggle(toggle: Element): void {
   const region = regionOf(toggle, toggle.getAttribute('aria-controls'));
   const around = region ?? toggle.closest('[data-block-key]') ?? toggle.closest('[data-turn-key]');
   if (!(around instanceof HTMLElement)) return;

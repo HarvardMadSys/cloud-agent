@@ -11,6 +11,7 @@ import {
   glideGround,
   GlideOnChange,
   glideShift,
+  standingUnder,
 } from './glide';
 
 /** Where each element is drawn, by its id: jsdom lays nothing out. */
@@ -83,6 +84,7 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, 'checkVisibility');
   Reflect.deleteProperty(HTMLElement.prototype, 'animate');
   Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations');
+  Reflect.deleteProperty(document, 'elementsFromPoint');
   document.body.innerHTML = '';
 });
 
@@ -174,6 +176,44 @@ describe('glideAround', () => {
     ]);
   });
 
+  it('draws a row that goes from one list to another as one change of both', () => {
+    document.body.innerHTML = `
+      <main id="page">
+        <ul id="one" class="ui-rows"><li id="goes"></li><li id="stays"></li></ul>
+        <section id="under"><ul id="two"><li id="there"></li></ul></section>
+      </main>`;
+    const [one, two] = ['one', 'two'].map((id) => document.getElementById(id)!);
+    tops.set('stays', 20).set('under', 100).set('two', 100).set('there', 100);
+    for (const list of [one!, two!]) glideAround(list, { rows: [...list.children] });
+    two!.prepend(document.getElementById('goes')!);
+    // The section goes up by the row its list gets, so its other row stays where it was drawn.
+    tops.set('stays', 0).set('under', 80).set('two', 80).set('goes', 80).set('there', 100);
+    layOut();
+    expect(animated).toContainEqual({ id: 'stays', from: 'translateY(20px)' });
+    expect(animated).toContainEqual({ id: 'under', from: 'translateY(20px)' });
+    expect(animated).toContainEqual({ id: 'there', from: 'translateY(-20px)' });
+    // A bordered list does not cut off the row that starts below its new edge.
+    expect(one!.dataset.rowsRising).toBe('');
+    expect(two!.dataset.rowsRising).toBeUndefined();
+  });
+
+  it.each(['row', 'part'])(
+    'moves what is under a %s in a list that grows and then scrolls',
+    (id) => {
+      document.body.innerHTML = `
+      <main id="page">
+        <ul id="list" style="overflow-y: auto; max-height: 100px"><li id="row"><p id="part"></p></li><li id="next"></li></ul>
+        <p id="after"></p>
+      </main>`;
+      // Every box is drawn 20 px high, so what is in view of the list starts above 20.
+      tops.set('next', 5).set('after', 40);
+      glideAround(document.getElementById(id));
+      tops.set('next', 15).set('after', 80);
+      layOut();
+      expect(animated.map(({ id }) => id).sort()).toEqual(['after', 'next']);
+    },
+  );
+
   it('does nothing with reduced motion', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     glideAround(page());
@@ -182,6 +222,27 @@ describe('glideAround', () => {
 
   it('reads no shift where nothing is moving', () => {
     expect(glideShift(page())).toBe(0);
+  });
+});
+
+describe('standingUnder', () => {
+  it('names what a part covers on its way, and not what moves with it', () => {
+    const box = page();
+    const after = document.getElementById('after')!;
+    const word = after.appendChild(document.createElement('b'));
+    const row = document.getElementById('row')!;
+    const under = vi.fn(() => [word, after, row, box, document.body]);
+    document.elementsFromPoint = under;
+    expect(standingUnder(word, 1, 2)).toEqual([]);
+    expect(under).not.toHaveBeenCalled();
+
+    glideAround(box);
+    tops.set('after', 90);
+    layOut();
+    expect(standingUnder(word, 1, 2)).toEqual([row, box, document.body]);
+    expect(under).toHaveBeenCalledWith(1, 2);
+    // What stands still covers nothing.
+    expect(standingUnder(row, 1, 2)).toEqual([]);
   });
 });
 
@@ -199,6 +260,11 @@ describe('clipWhileMoving', () => {
     layOut();
     clipWhileMoving(root, [at(10, 40)]);
     expect(root.dataset.gliding).toBe('');
+    // A scroller cuts its rows itself, and would lose its place.
+    const list = document.getElementById('box')!;
+    list.style.overflowY = 'auto';
+    clipWhileMoving(list, [at(10, 40)]);
+    expect(list.dataset.gliding).toBeUndefined();
   });
 });
 

@@ -113,7 +113,7 @@ def test_a_restore_out_of_attempts_fails_the_turn(monkeypatch):
 
     turn.control.release_turn.assert_not_called()
     assert turn.finish.call_args.args[0] == "failed"
-    assert "sandbox restore failed" in turn.finish.call_args.args[1]
+    assert turn.finish.call_args.args[1] == "sandbox restore failed"
     assert turn.result == 2
 
 
@@ -152,13 +152,13 @@ def _acquire_answered_after(monkeypatch, seconds: float) -> Callable[..., Any]:
 
 
 @pytest.mark.parametrize(
-    ("answered_after", "reported"),
+    ("answered_after", "logged"),
     [
         (ARCHIVE_OPERATION_TIMEOUT_S, "the checkpoint could not be loaded"),
         (float("inf"), "shared Session Supervisor did not answer in time"),
     ],
 )
-def test_a_slow_restore_never_fails_the_message(monkeypatch, answered_after, reported):
+def test_a_slow_restore_never_fails_the_message(monkeypatch, caplog, answered_after, logged):
     """The runner hears how a restore ended up to the host's deadline, and then gives up."""
     turn = _restoring_turn(
         monkeypatch,
@@ -167,7 +167,8 @@ def test_a_slow_restore_never_fails_the_message(monkeypatch, answered_after, rep
     )
 
     abandon = turn.control.abandon_chat_sandbox.call_args.kwargs
-    assert (abandon["lost"], abandon["detail"]) == (False, f"sandbox restore failed: {reported}")
+    assert (abandon["lost"], abandon["detail"]) == (False, "sandbox restore failed")
+    assert f"SandboxManagerError: {logged!r}" in caplog.text
     turn.control.release_turn.assert_called_once_with("sandbox_restore_failed")
     turn.finish.assert_not_called()
     assert turn.result == 0
@@ -205,7 +206,7 @@ def test_a_snapshot_load_unanswered_in_every_attempt_fails_the_turn_in_the_end(m
     turn.control.release_turn.assert_not_called()
     assert turn.finish.call_args.args[:2] == (
         "failed",
-        "shared Session Supervisor did not answer in time",
+        "sandbox could not be prepared for this message",
     )
 
 

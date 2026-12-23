@@ -16,10 +16,12 @@ import { APIError } from '@/lib/utils/errors';
 import { renewalPolicy } from '@/test/compute';
 import { applyChanges, startEditing } from '@/test/reviewedSettings';
 
-import { STALLED_READ_MS } from '../pollRead';
+import { STALLED_READ_MS } from '@/lib/usePoll';
 import CloudLabAutoscaling from './CloudLabAutoscaling';
 import { chooseOption } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
+import { fakePollTimers } from '@/test/pollTimers';
+import { setPageHidden } from '@/test/pageVisibility';
 
 vi.mock('@/lib/api/compute', () => ({
   getCloudLabAutoscaling: vi.fn(),
@@ -914,7 +916,7 @@ describe('CloudLab auto-scaling panel', () => {
   });
 
   it('waits for a poll slower than its tick, and cancels it when it is closed', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+    fakePollTimers();
     const slow = deferred<CloudLabAutoscalingSnapshot>();
     vi.mocked(api.getCloudLabAutoscaling)
       .mockResolvedValueOnce(autoscaling())
@@ -938,7 +940,7 @@ describe('CloudLab auto-scaling panel', () => {
   });
 
   it('replaces a poll that has not answered within the limit', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+    fakePollTimers();
     const { policy, ...rest } = autoscaling();
     vi.mocked(api.getCloudLabAutoscaling)
       .mockResolvedValueOnce(autoscaling())
@@ -953,7 +955,7 @@ describe('CloudLab auto-scaling panel', () => {
   });
 
   it('ignores a poll started before a successful save', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     const initial = autoscaling();
     const stalePoll = deferred<CloudLabAutoscalingSnapshot>();
     vi.mocked(api.getCloudLabAutoscaling)
@@ -985,7 +987,7 @@ describe('CloudLab auto-scaling panel', () => {
   });
 
   it('does not overwrite an edit when an older poll resolves in the same turn', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     const initial = autoscaling();
     const stalePoll = deferred<CloudLabAutoscalingSnapshot>();
     vi.mocked(api.getCloudLabAutoscaling)
@@ -1011,8 +1013,8 @@ describe('CloudLab auto-scaling panel', () => {
   });
 
   it('reads neither the policy nor node availability while the page is hidden', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fakePollTimers();
+    setPageHidden(true);
     render(<CloudLabAutoscaling catalog={catalog} connections={connections} activeHost={null} />);
     await screen.findByLabelText('CloudLab project');
 
@@ -1020,11 +1022,13 @@ describe('CloudLab auto-scaling panel', () => {
     expect(api.getCloudLabAutoscaling).toHaveBeenCalledOnce();
     expect(api.getCloudLabPreferredNodes).toHaveBeenCalledOnce();
 
-    hidden.mockReturnValue(false);
-    await act(async () => vi.advanceTimersByTimeAsync(60_000));
-    expect(api.getCloudLabAutoscaling).toHaveBeenCalledTimes(7);
+    // Shown again, each sends the one read that it owes, and goes on at its own pace.
+    await act(async () => setPageHidden(false));
+    expect(api.getCloudLabAutoscaling).toHaveBeenCalledTimes(2);
     expect(api.getCloudLabPreferredNodes).toHaveBeenCalledTimes(2);
-    hidden.mockRestore();
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect(api.getCloudLabAutoscaling).toHaveBeenCalledTimes(8);
+    expect(api.getCloudLabPreferredNodes).toHaveBeenCalledTimes(3);
   });
 });
 

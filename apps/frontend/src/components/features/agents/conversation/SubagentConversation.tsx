@@ -1,6 +1,6 @@
 'use client';
 
-import { useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 import { useT } from '@/components/providers';
 import {
   subagentDurationMs,
@@ -16,15 +16,9 @@ import { ToolIcon } from './activityIcons';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { formatDuration } from '@/lib/metricFormat';
+import { useFollowEnd } from '@/lib/useFollowEnd';
 import type { AgentEvent, AgentJob } from '../types';
 import { subagentNow } from './subagentNow';
-
-/** Slack for sub-pixel layout rounding when asking whether the end is reached. */
-const END_EPSILON_PX = 2;
-
-function atEnd(region: HTMLElement): boolean {
-  return region.scrollHeight - region.scrollTop - region.clientHeight <= END_EPSILON_PX;
-}
 
 /**
  * One subagent read as its own conversation. The coding agent starts subagents, so there is no
@@ -51,27 +45,19 @@ export function SubagentConversation({
   const t = useT();
   const { activity, reply } = agent;
   const backRef = useRef<HTMLButtonElement>(null);
-  // Whether the reader was at the end as of their last scroll; new records follow only then.
-  const followingRef = useRef(true);
+  // Chat's own scroller, which the conversation takes over while it is open.
+  const chat = useCallback(
+    () => backRef.current?.closest<HTMLElement>('[role="region"]') ?? null,
+    [],
+  );
   // Opening a subagent starts at its instructions. A layout effect declared first, so the follow
   // below judges that position.
   useLayoutEffect(() => {
-    const region = backRef.current?.closest<HTMLElement>('[role="region"]');
-    region?.scrollTo?.({ top: 0 });
+    chat()?.scrollTo?.({ top: 0 });
     backRef.current?.focus({ preventScroll: true });
-    if (!region) return undefined;
-    const onScroll = () => {
-      followingRef.current = atEnd(region);
-    };
-    onScroll();
-    region.addEventListener('scroll', onScroll, { passive: true });
-    return () => region.removeEventListener('scroll', onScroll);
-  }, [agent.key, jobId]);
-  // Before paint, so a followed record never flashes in below the fold.
-  useLayoutEffect(() => {
-    const region = backRef.current?.closest<HTMLElement>('[role="region"]');
-    if (region && followingRef.current && !atEnd(region)) region.scrollTop = region.scrollHeight;
-  }, [events, reply]);
+  }, [chat, agent.key, jobId]);
+  const followEnd = useFollowEnd(chat, { opensAtEnd: false, opened: `${jobId}:${agent.key}` });
+  useLayoutEffect(followEnd, [followEnd, events, reply]);
 
   const title = activity.description ?? activityTitle(t, activity.title);
   const status = subagentStatus(agent);

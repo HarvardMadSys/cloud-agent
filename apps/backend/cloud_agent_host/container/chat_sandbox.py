@@ -43,6 +43,7 @@ from cloud_agent_host.container.chat_sandbox_models import (
     MEMBER_TMPFS_ROOT,
     MEMBER_UID_BASE,
     OWNED_LABELS,
+    ArchiveExportTooLarge,
     ChatSandboxInspection,
     ChatSandboxSpec,
     ChatSandboxStatus,
@@ -81,7 +82,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("cloud_agent_host.chat_sandbox")
 
-_ARCHIVE_EXPORT_TIMEOUT_S = 600.0
+# The largest deletion archive (100 GiB) at 30 MB/s.
+_ARCHIVE_EXPORT_TIMEOUT_S = 3600.0
+# Docker walks the container's own files for its size.
+_ARCHIVE_SIZE_TIMEOUT_S = 300.0
 
 
 def _pinned_image_gone(spec: ChatSandboxSpec, stderr: str) -> bool:
@@ -294,6 +298,50 @@ class ChatSandboxManager(
             raise SandboxError("sandbox archive requires a stopped or dead container")
         return current
 
+    @staticmethod
+    def _watched(
+        argv: list[str], *, output: BinaryIO, timeout: float, check: Callable[[], None]
+    ) -> bool | None:
+        """Run a Docker command that may take long; return whether it succeeded.
+
+        ``check`` raises to stop it. ``None`` is one stopped after ``timeout``.
+        """
+        process = subprocess.Popen(argv, stdout=output, stderr=subprocess.DEVNULL)
+        try:
+            deadline = time.monotonic() + timeout
+            while process.poll() is None:
+                check()
+                if time.monotonic() >= deadline:
+                    return None
+                time.sleep(0.1)
+            return process.returncode == 0
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
+
+    def _stopped_archive_bytes(
+        self, container_id: str, check: Callable[[], None]
+    ) -> tuple[int, int]:
+        """The sizes of the container's own files, and of those with its image's.
+
+        An export holds the first at least, and about the second: the image may have files the
+        container replaced. Both are 0 when Docker does not say, and the export is then only
+        watched while it runs.
+        """
+        argv = [
+            self.backend.docker_binary,
+            *("container", "inspect", "--size"),
+            *("--format", "{{.SizeRw}} {{.SizeRootFs}}", container_id),
+        ]
+        with tempfile.TemporaryFile() as output:
+            if self._watched(argv, output=output, timeout=_ARCHIVE_SIZE_TIMEOUT_S, check=check):
+                output.seek(0)
+                with contextlib.suppress(ValueError):
+                    own_bytes, whole_bytes = output.read().split()
+                    return int(own_bytes), int(whole_bytes)
+        return 0, 0
+
     def export_stopped_archive(
         self,
         spec: ChatSandboxSpec,
@@ -301,8 +349,13 @@ class ChatSandboxManager(
         container_id: str,
         output: BinaryIO,
         max_bytes: int,
+        check: Callable[[int], None],
     ) -> dict[str, Any]:
-        """Export the stopped container's filesystem to ``output``; return its policy metadata."""
+        """Export the stopped container's filesystem to ``output``; return its policy metadata.
+
+        ``check`` gets the bytes yet to be written, as far as Docker can tell, before the export and
+        while it runs, and raises to stop it.
+        """
         self.require_stopped_archive(spec, container_id=container_id)
         metadata_result = self.exact.run(
             [self.backend.docker_binary, "container", "inspect", container_id], timeout=30
@@ -315,32 +368,33 @@ class ChatSandboxManager(
                 raise ValueError("container identity changed")
         except (IndexError, TypeError, ValueError) as exc:
             raise SandboxError("sandbox archive metadata is invalid") from exc
-        process: subprocess.Popen[bytes] | None = None
+
+        def watch() -> None:
+            written = os.fstat(output.fileno()).st_size
+            if written > max_bytes:
+                raise ArchiveExportTooLarge("sandbox archive exceeds the size limit")
+            check(max(0, whole_bytes - written))
+
         try:
-            with tempfile.TemporaryFile() as errors:
-                process = subprocess.Popen(
-                    [self.backend.docker_binary, "container", "export", container_id],
-                    stdout=output,
-                    stderr=errors,
-                )
-                deadline = time.monotonic() + _ARCHIVE_EXPORT_TIMEOUT_S
-                while process.poll() is None:
-                    if os.fstat(output.fileno()).st_size > max_bytes:
-                        raise SandboxError("sandbox archive exceeds the S3 upload size limit")
-                    if time.monotonic() >= deadline:
-                        raise SandboxError("sandbox archive export timed out")
-                    time.sleep(0.1)
-                if process.returncode != 0:
-                    raise SandboxError("sandbox archive filesystem export failed")
-                output.flush()
-                if os.fstat(output.fileno()).st_size > max_bytes:
-                    raise SandboxError("sandbox archive exceeds the S3 upload size limit")
+            own_bytes, whole_bytes = self._stopped_archive_bytes(container_id, lambda: check(0))
+            if own_bytes > max_bytes:
+                raise ArchiveExportTooLarge("sandbox archive exceeds the size limit")
+            watch()
+            exported = self._watched(
+                [self.backend.docker_binary, "container", "export", container_id],
+                output=output,
+                timeout=_ARCHIVE_EXPORT_TIMEOUT_S,
+                check=watch,
+            )
+            if exported is None:
+                raise ArchiveExportTooLarge("sandbox archive export takes too long")
+            if not exported:
+                raise SandboxError("sandbox archive filesystem export failed")
+            output.flush()
+            if os.fstat(output.fileno()).st_size > max_bytes:
+                raise ArchiveExportTooLarge("sandbox archive exceeds the size limit")
         except OSError as exc:
             raise SandboxError("sandbox archive filesystem export failed") from exc
-        finally:
-            if process is not None and process.poll() is None:
-                process.kill()
-                process.wait(timeout=10)
         self.require_stopped_archive(spec, container_id=container_id)
         config = metadata.get("Config") or {}
         host_config = metadata.get("HostConfig") or {}

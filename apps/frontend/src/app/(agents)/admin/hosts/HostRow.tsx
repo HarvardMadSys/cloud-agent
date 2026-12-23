@@ -20,9 +20,9 @@ import {
   memoryCell,
   storageCell,
 } from './capacity';
-import { countOf } from './format';
 import { CapabilityCell, RowToggle, StatusBadge } from './hostCells';
 import { reasonLabel } from './sandboxCapacity';
+import { countOf } from '../shared';
 
 interface HostRowProps {
   /** The physical server name the row stands for. */

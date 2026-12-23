@@ -1,20 +1,42 @@
 'use client';
 
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Markdown } from '@/components/ui/Markdown';
 import { useT } from '@/components/providers';
-import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { getAgentThreadMessage } from '@/lib/api/agents/threads';
 import { failure, say } from '@/lib/i18n/translate';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { GoalIcon } from '../goal/GoalIcon';
-import { AssistantMessage, UserMessage } from './MessageBubbles';
+import { goalReply } from '../goal/goalReport';
+import { GoalReportNote } from '../goal/GoalRoundNote';
+import { useLoadedReport } from '../goal/loadedReport';
+import { AssistantMessage } from './MessageBubbles';
+import { TurnPrompt } from './TurnPrompt';
 import { ForkIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import type { AgentThreadMessage, AttachedFile, GoalTurn } from '../types';
 import { SteerBadge } from '../trajectory/SteerBadge';
 
 const NOT_PLACED = { duringStep: null };
+
+/**
+ * The message as it is drawn, with what was `read` of it so far. A reply that may end with a goal
+ * report is drawn without it; `reportOnly` says so while there is nothing else.
+ */
+function drawnMessage(
+  message: AgentThreadMessage,
+  read: { content: string; incomplete: boolean } | null,
+  reportOnly: string,
+): AgentThreadMessage {
+  const { unreadReport } = message;
+  if (!unreadReport) return read ? { ...message, content: read.content } : message;
+  const { text, report } = read
+    ? goalReply(read.content, unreadReport, read.incomplete)
+    : { text: message.content };
+  return {
+    ...message,
+    content: text.trim() ? text : message.content || reportOnly,
+    ...(report && message.underGoal ? { report } : {}),
+  };
+}
 
 /** A preview stays explicit, and each expansion fetches only one bounded chunk. */
 export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
@@ -25,26 +47,29 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
     content: string;
     next: number | null;
   } | null>(null);
+  const { give } = useLoadedReport();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const current = useRef(message.id);
   current.current = message.id;
   const held = expanded?.id === message.id ? expanded : null;
-  const content = held?.content ?? message.content;
+  const { unreadReport } = message;
+  const content = held?.content ?? unreadReport?.content ?? message.content;
   const next = held ? held.next : message.nextOffset;
-  const incomplete = message.contentTruncated && next != null;
+  const incomplete = message.contentTruncated === true && next != null;
+  const shown = drawnMessage(message, held && { content, incomplete }, t('goal.reportOnly'));
   async function load() {
     if (loading || next == null) return;
     setLoading(true);
     setError(null);
     try {
       const chunk = await getAgentThreadMessage(message.jobId, message.id, next);
-      if (current.current === message.id)
-        setExpanded({
-          id: message.id,
-          content: content + chunk.content,
-          next: chunk.next_offset ?? null,
-        });
+      if (current.current !== message.id) return;
+      const read = content + chunk.content;
+      const further = chunk.next_offset ?? null;
+      setExpanded({ id: message.id, content: read, next: further });
+      const { report } = unreadReport ? goalReply(read, unreadReport, further !== null) : {};
+      if (report) give(report);
     } catch (cause) {
       if (current.current === message.id)
         setError(say(t, failure(cause, 'transcript.loadMoreFailed')));
@@ -56,7 +81,7 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
     <>
       <ThreadTurnBody
         {...props}
-        message={{ ...message, content }}
+        message={shown}
         onRewind={!incomplete && props.onRewind ? () => props.onRewind?.(content) : undefined}
       />
       {incomplete && (
@@ -104,6 +129,7 @@ function ThreadTurnBody({
     return (
       <AssistantMessage
         text={message.content}
+        report={message.report && <GoalReportNote report={message.report} />}
         footer={footer}
         endsTurn={endsTurn}
         blockKey={blockKey}
@@ -120,61 +146,15 @@ function ThreadTurnBody({
       />
     );
   }
-  if (goalTurn) {
-    // Not a bubble, because nobody wrote it. The round's body is the platform's standing
-    // instruction, collapsed because it repeats every round.
-    const report = reportKey(goalTurn);
-    return (
-      <div data-block-key={blockKey} className="my-4">
-        <details className="group rounded-lg border border-dashed border-gray-300 px-3 py-2 dark:border-white/15">
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-secondary">
-            <GoalIcon className="h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">
-              {t('goal.turnWork', { round: goalTurn.round ?? 1 })}
-            </span>
-            {report ? (
-              <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[12px] dark:bg-white/10">
-                {t(report)}
-              </span>
-            ) : null}
-            {goalTurn.reportDetail ? (
-              <span
-                className="min-w-0 max-w-64 shrink-0 truncate text-[12px] text-secondary"
-                title={goalTurn.reportDetail}
-              >
-                {goalTurn.reportDetail}
-              </span>
-            ) : null}
-          </summary>
-          <div className="mt-2 text-xs text-secondary">
-            <Markdown text={message.content} />
-          </div>
-        </details>
-      </div>
-    );
-  }
   return (
-    <UserMessage
+    <TurnPrompt
       text={message.content}
+      // A message sent into a round is its owner's, unlike the round's own prompt.
+      goalTurn={message.midTurn ? undefined : goalTurn}
       {...{ blockKey, busy, onRewind, attachments }}
       // The stored copy of a message sent into the turn does not say which step it arrived during;
       // its record in the turn's events does.
       badge={message.midTurn ? <SteerBadge steer={NOT_PLACED} /> : undefined}
     />
   );
-}
-
-/**
- * The badge for what a round said about the goal, or nothing. Read from the platform's own parse:
- * an unreadable report is shown as that, never as a completion, and an `absent` one is a round
- * that keeps working.
- */
-function reportKey(turn: GoalTurn): TranslationKey | undefined {
-  if (turn.reportParse === 'invalid' || turn.reportParse === 'unavailable') {
-    return 'goal.reportUnreadable';
-  }
-  if (turn.reportParse !== 'valid') return undefined;
-  if (turn.reportOutcome === 'complete') return 'goal.reportComplete';
-  if (turn.reportOutcome === 'needs_input') return 'goal.reportNeedsInput';
-  return undefined;
 }
