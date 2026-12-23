@@ -3,8 +3,9 @@
 // webpack loader makes the change to `lazy-dynamic/preload-chunks.js` that Next 16 has. The nonce
 // comes from the context `next/script` reads it from.
 //
-// An upgrade of Next that changes the file stops the build here. Once its `preload` call passes a
-// nonce, remove this file and its rule in `next.config.js`.
+// The build stops here when an upgrade of Next changes the lines patched or passes a nonce itself.
+// In the second case, remove this file, its test and its rule in `next.config.js`. The test also
+// notices when the file has moved.
 
 const CHANGES = [
   [
@@ -22,6 +23,11 @@ const CHANGES = [
 ];
 
 module.exports = function addPreloadNonce(source) {
+  if (source.includes('nonce')) {
+    throw new Error(
+      `${this.resourcePath} passes a nonce itself. Remove scripts/preload-nonce-loader.js.`,
+    );
+  }
   return CHANGES.reduce((text, [from, to]) => {
     if (text.split(from).length !== 2) {
       throw new Error(
