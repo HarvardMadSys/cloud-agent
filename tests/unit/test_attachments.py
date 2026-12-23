@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from tests.support.claims import CLAIM_DEFAULTS
+from tests.support.uploads import build_upload_archive
 
 from cloud_agent.attachments.models import (
     MAX_ATTACHMENT_PATH_LENGTH,
@@ -31,7 +32,6 @@ from cloud_agent_host.container.chat_sandbox_models import CHAT_UPLOADS_DIR
 from cloud_agent_shared.errors import SandboxError
 from cloud_agent_shared.git.source_archive import (
     DEFAULT_MAX_UPLOAD_ARCHIVE_BYTES,
-    build_upload_archive,
     upload_archive_size,
 )
 

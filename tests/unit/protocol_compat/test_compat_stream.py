@@ -6,13 +6,13 @@ import json
 from typing import Any
 
 import pytest
+from tests.support.client_frames import parse_frames
 
 from cloud_agent_shared.protocol_compat.gate import prepare
 from cloud_agent_shared.protocol_compat.stream import (
     ClientStream,
     client_error,
     client_response,
-    parse_frames,
 )
 
 CLIENTS = ("responses", "anthropic_messages")

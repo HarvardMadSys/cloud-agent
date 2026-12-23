@@ -10,7 +10,7 @@ from tests.support.agent_jobs import (
 )
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_restores import ARCHIVE_HOST, claim_on_host, settled_stopped_group
-from tests.support.uploads import thread_uploads
+from tests.support.uploads import build_upload_archive, thread_uploads
 
 from cloud_agent.attachments import models
 from cloud_agent.attachments.models import (
@@ -20,7 +20,6 @@ from cloud_agent.attachments.models import (
 )
 from cloud_agent.attachments.selection import resolve_attachments
 from cloud_agent.storage.repositories import attachments as attachment_repository
-from cloud_agent_shared.git.source_archive import build_upload_archive
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
