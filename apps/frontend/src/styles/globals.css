@@ -1146,7 +1146,7 @@
 
 /*
  * `useHeaderRows.ts` puts the title beside the controls (`data-rows`) where every control that can
- * show fits beside a title of 12rem.
+ * show fits beside a title of 11rem.
  */
 .agent-conversation-header[data-rows='one'] .agent-conversation-toolbar {
   flex-direction: row;
@@ -1346,7 +1346,6 @@
     order: -1;
   }
 
-  .agent-conversation-changes-size,
   .agent-conversation-slot[data-on-composer],
   .agent-conversation-changes-slot[data-shown='false'] {
     display: none;

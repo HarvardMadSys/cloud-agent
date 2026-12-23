@@ -7,15 +7,15 @@ import { SidebarMotionSignal, type ListMotion } from '../sidebar/sidebarMotionSi
 
 /**
  * The narrowest header, in rem of its content box, whose one row holds every control that can show
- * at once and a title of 12rem, measured in English, which needs the most
+ * at once and a title of 11rem, measured in English, which needs the most
  * (`steady-header.spec.ts`).
  */
-export const ONE_ROW_FITS_REM = 72;
+export const ONE_ROW_FITS_REM = 71;
 /**
  * A little more than one row needs, so a header that only just fits does not flip as it is
  * resized.
  */
-export const ONE_ROW_FROM_REM = 74;
+export const ONE_ROW_FROM_REM = 73;
 /**
  * The least a cut title keeps. A wider font than the widths above were measured in leaves it less,
  * and the header then takes two rows.
