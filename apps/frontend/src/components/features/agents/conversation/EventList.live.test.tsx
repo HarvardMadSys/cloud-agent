@@ -1,160 +1,220 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentJobEventApi } from '@/lib/api/agents';
-import { RUNNING_JOB } from '@/test/agentJobs';
-import { stepRow, stepToggle } from '@/test/chatSteps';
-import { toDisplayJob } from '../adapt/jobAdapter';
-import type { RunState } from '../runState';
+import { displayJob } from '@/test/displayJob';
+import type { AgentEvent, AgentJob, ToolUseEvent } from '../types';
 import { EventList } from './ChatMessages';
+import { RowDisclosureProvider } from './steps/rowDisclosure';
 import type { TranscriptPresentation } from './transcriptPresentation';
 
-// While a turn runs, what its agent does now is said once: by the running call's row, by Compact's
-// line, or by a line at the end.
+const jobId = 'ajob_1';
 
-const at = (seconds: number) => `2026-12-22T10:00:${String(seconds).padStart(2, '0')}Z`;
-const event = (id: number, event_type: string, payload: object): AgentJobEventApi => ({
-  id,
-  attempt_id: 1,
-  seq: id,
-  event_type,
-  payload: payload as Record<string, unknown>,
-  created_at: at(id),
+function call(id: number, change: Partial<ToolUseEvent> = {}): ToolUseEvent {
+  return {
+    kind: 'tool_use',
+    tool: 'Bash',
+    id: `call_${id}`,
+    detail: `step ${id}`,
+    input: { command: `step ${id}`, description: `Do step ${id}` },
+    output: ['done'],
+    resultState: 'received',
+    attemptNo: 1,
+    sourceEventId: id,
+    ...change,
+  };
+}
+
+const waiting = (id: number, change: Partial<ToolUseEvent> = {}) =>
+  call(id, { output: undefined, resultState: 'waiting', at: '2026-12-22T10:00:00Z', ...change });
+
+const said = (id: number, text: string): AgentEvent => ({
+  kind: 'message',
+  text,
+  attemptNo: 1,
+  sourceEventId: id,
+});
+const thought = (id: number): AgentEvent => ({
+  kind: 'thinking',
+  text: 'Consider the parser.',
+  attemptNo: 1,
+  sourceEventId: id,
 });
 
-const READY = event(1, 'lifecycle', { phase: 'workspace_ready' });
-const STARTED = event(2, 'lifecycle', { phase: 'turn_started' });
-const TESTS = event(3, 'tool_use', { id: 'a', name: 'Bash', input: { command: 'npm test' } });
-const TESTED = event(4, 'tool_result', { tool_use_id: 'a', content: '7 passed' });
-const SAID = event(5, 'message', { text: 'The tests pass.' });
-const RUNNING = [READY, STARTED, TESTS];
+function thinking(change: Partial<AgentJob> = {}): AgentJob {
+  return displayJob({
+    id: jobId,
+    state: 'running',
+    liveNote: 'Waiting for LLM response',
+    liveNoteStartedAt: '2026-12-22T10:00:00Z',
+    ...change,
+  });
+}
 
-function list(
-  log: AgentJobEventApi[],
-  presentation: TranscriptPresentation,
-  { live = true, run }: { live?: boolean; run?: RunState } = {},
-) {
-  const job = toDisplayJob(RUNNING_JOB, { events: log });
+const calling = (event: ToolUseEvent) =>
+  thinking({ liveNote: 'Running tool call', liveTool: { call: event } });
+
+function view(events: AgentEvent[], job: AgentJob, presentation: TranscriptPresentation) {
   return (
-    <EventList
-      events={job.events}
-      jobId={job.id}
-      presentation={presentation}
-      live={live}
-      running={{ job, run }}
-    />
+    <RowDisclosureProvider>
+      <EventList {...{ events, jobId, presentation }} live running={{ job }} />
+    </RowDisclosureProvider>
   );
 }
 
-const status = () => screen.getByRole('status', { name: 'Agent status' });
-const onlyReadOut = (element: HTMLElement) => element.closest('.sr-only') !== null;
-/** A new activity is said once the one before it was up long enough to read. */
-const readable = () => act(() => vi.advanceTimersByTime(5000));
+const regions = () => screen.queryAllByRole('status', { name: 'Agent status' });
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: Date.parse(at(9)) });
+  vi.useFakeTimers();
+  vi.setSystemTime('2026-12-22T10:00:12Z');
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
 
-describe('what a running agent does now', () => {
-  it.each(['standard', 'detailed'] as const)(
-    'is said by the running call’s row in %s, and only read out beside it',
-    (presentation) => {
-      const { rerender } = render(list(RUNNING, presentation));
-      const row = stepRow('Run npm test');
-      expect(within(row).getByRole('timer', { hidden: true })).toHaveTextContent('6s');
-      expect(screen.getAllByRole('timer', { hidden: true })).toHaveLength(1);
-      expect(onlyReadOut(status())).toBe(true);
-      expect(status()).toHaveTextContent('Running npm test');
-      const region = status();
-
-      // The call ended, so the end of the transcript says what comes next.
-      rerender(list([...RUNNING, TESTED], presentation));
-      readable();
-      expect(stepToggle('Run npm test')).toHaveTextContent('7 passed');
-      expect(onlyReadOut(status())).toBe(false);
-      expect(status()).toHaveTextContent('Thinking…');
-      // A live region that is new to the page is not read out.
-      expect(status()).toBe(region);
-      expect(stepRow('Run npm test')).toBe(row);
-      expect(row).not.toContainElement(screen.getByRole('timer', { hidden: true }));
-    },
-  );
-
-  it('is said by the line itself in Compact, until something comes after it', () => {
-    const { rerender } = render(list(RUNNING, 'compact'));
-    const line = () => document.querySelector<HTMLElement>('[data-work-stretch]')!;
-    expect(line()).toContainElement(status());
-    expect(line()).toHaveTextContent('Run npm test');
-    expect(screen.getAllByRole('timer', { hidden: true })).toHaveLength(1);
-
-    rerender(list([...RUNNING, TESTED], 'compact'));
-    readable();
-    expect(line()).toContainElement(status());
-    expect(screen.getAllByRole('timer', { hidden: true })).toHaveLength(1);
-
-    rerender(list([...RUNNING, TESTED, SAID], 'compact'));
-    readable();
-    expect(screen.getByRole('button', { name: '1 step' })).toBeVisible();
-    expect(line()).not.toContainElement(status());
-    expect(onlyReadOut(status())).toBe(false);
-  });
-
-  it('is said by a subagent’s row while one of its calls runs', () => {
-    const log = [
-      event(3, 'tool_use', { id: 's', name: 'Agent', input: { description: 'Review it' } }),
-      event(4, 'tool_use', {
-        id: 'n',
-        name: 'Read',
-        input: { file_path: 'a.ts' },
-        parent_tool_use_id: 's',
-      }),
-    ];
-    render(list([READY, STARTED, ...log], 'standard'));
-    expect(stepToggle('Review it')).toBeVisible();
-    expect(screen.getAllByRole('timer', { hidden: true })).toHaveLength(1);
-    expect(onlyReadOut(status())).toBe(true);
-  });
-
-  it('is said at the end while the running call draws no row', () => {
-    const todos = { todos: [{ content: 'Review', status: 'pending' }] };
-    const log = [event(3, 'tool_use', { id: 't', name: 'TodoWrite', input: todos })];
-    render(list([READY, STARTED, ...log], 'standard'));
-    expect(onlyReadOut(status())).toBe(false);
-    expect(screen.getAllByRole('timer', { hidden: true })).toHaveLength(1);
-  });
-
+describe('what the running agent does, read out', () => {
   it.each(['compact', 'standard', 'detailed'] as const)(
-    'is left to the row of a setup or a request being retried in %s',
-    (presentation) => {
-      const setup = event(1, 'lifecycle', { phase: 'workspace_preparing' });
-      const { unmount } = render(list([setup], presentation, { run: 'settingUp' }));
-      expect(screen.getByText('Setting up sandbox…')).toBeVisible();
-      expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
-      unmount();
+    'comes from one region that stays, whatever shows the words (%s)',
+    (level) => {
+      const before = [said(1, 'Now the tests.')];
+      const { rerender } = render(view(before, thinking(), level));
+      const [region] = regions();
+      expect(region).toHaveTextContent('Thinking…');
 
-      const retry = event(5, 'lifecycle', { phase: 'api_retry', attempt: 2, max_retries: 9 });
-      const { rerender } = render(list([...RUNNING, TESTED, retry], presentation));
-      expect(screen.getByText(/Retrying \(2 of 9\)/)).toBeVisible();
-      expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
+      rerender(view([...before, waiting(2)], calling(waiting(2)), level));
+      expect(regions()).toEqual([region]);
+      expect(region).toHaveTextContent('Running step 2');
 
-      // Over, the retry no longer says what the run waits for.
-      rerender(list([...RUNNING, TESTED, retry, { ...SAID, id: 6, seq: 6 }], presentation));
-      expect(onlyReadOut(status())).toBe(false);
+      const retry: AgentEvent = { kind: 'model_retry', attempt: 1, attemptNo: 1, sourceEventId: 3 };
+      rerender(view([...before, call(2), retry], thinking(), level));
+      expect(regions()).toEqual([region]);
+      // The row of the retried request says what the run waits for.
+      expect(region).toHaveTextContent(/^$/);
+
+      rerender(view([...before, call(2)], thinking(), level));
+      expect(regions()).toEqual([region]);
+      expect(region).toHaveTextContent('Thinking…');
     },
   );
+});
 
-  it.each(['compact', 'standard', 'detailed'] as const)(
-    'is not said in %s of a turn that is not live',
-    (presentation) => {
-      render(list(RUNNING, presentation, { live: false }));
-      expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
-    },
-  );
+describe('a call a running subagent makes', () => {
+  const launch = (change: Partial<ToolUseEvent> = {}) =>
+    waiting(1, {
+      tool: 'Agent',
+      input: { description: 'Review the backend', prompt: 'Read it.' },
+      at: '2026-12-22T09:59:00Z',
+      ...change,
+    });
+  const nested = waiting(2, { parentToolUseId: 'call_1' });
+  const row = () => screen.getByRole('button', { name: /Review the backend/ });
+  /** The words at the end of the list, which show only where no row says them. */
+  const endLine = () => regions()[0].closest('.sr-only') === null;
+
+  it('is named by the closed row that holds it, with its time', () => {
+    const { rerender } = render(view([launch(), nested], calling(nested), 'standard'));
+    expect(row()).toHaveTextContent('Do step 2');
+    expect(row()).toHaveTextContent('12s');
+    expect(endLine()).toBe(false);
+
+    fireEvent.click(row());
+    expect(row()).not.toHaveTextContent('Do step 2');
+    expect(screen.getByRole('button', { name: /Do step 2/ })).toBeVisible();
+    fireEvent.click(row());
+
+    rerender(view([launch(), call(2, { parentToolUseId: 'call_1' })], thinking(), 'standard'));
+    expect(row()).not.toHaveTextContent('Do step 2');
+  });
+
+  it('is left to the end line by the closed row of one sent to the background', () => {
+    const started = launch({
+      input: { description: 'Review the backend', prompt: 'Read it.', run_in_background: true },
+      resultState: 'received',
+      output: ['Async agent launched successfully.'],
+    });
+    render(view([started, nested], calling(nested), 'standard'));
+    expect(row()).not.toHaveTextContent('Do step 2');
+    expect(endLine()).toBe(true);
+    expect(regions()[0]).toHaveTextContent('Running step 2');
+
+    // Open, its own row shows the call.
+    fireEvent.click(row());
+    expect(endLine()).toBe(false);
+    expect(screen.getByRole('button', { name: /Do step 2/ })).toBeVisible();
+  });
+});
+
+describe('the live line in Compact', () => {
+  const toggle = () => screen.getByRole('button', { name: /, after|^Do step/ });
+
+  it('takes the focus of a message that folds into it, without scrolling', () => {
+    const talk = [call(1), said(2, 'See [the guide](https://a.example/guide).')];
+    const { rerender } = render(view(talk, thinking(), 'compact'));
+    screen.getByRole('link', { name: 'the guide' }).focus();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    rerender(view([...talk, waiting(3)], calling(waiting(3)), 'compact'));
+    expect(screen.queryByRole('link', { name: 'the guide' })).toBeNull();
+    expect(toggle()).toHaveFocus();
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    focus.mockRestore();
+  });
+
+  it('also when that message is what it starts with, and never takes focus from elsewhere', () => {
+    const talk = [said(2, 'See [the guide](https://a.example/guide).')];
+    const page = (events: AgentEvent[], job: AgentJob) => (
+      <>
+        <button type="button">Elsewhere</button>
+        {view(events, job, 'compact')}
+      </>
+    );
+    const { rerender } = render(page(talk, thinking()));
+    screen.getByRole('link', { name: 'the guide' }).focus();
+    rerender(page([...talk, waiting(3)], calling(waiting(3))));
+    expect(toggle()).toHaveFocus();
+
+    cleanup();
+    const again = render(page(talk, thinking()));
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    elsewhere.focus();
+    again.rerender(page([...talk, waiting(3)], calling(waiting(3))));
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it('is no toggle over reasoning alone, and keeps its reading places', () => {
+    const { container, rerender } = render(view([thought(1), thought(2)], thinking(), 'compact'));
+    const anchors = () =>
+      [...container.querySelectorAll('[data-block-key]')].map((one) =>
+        one.getAttribute('data-block-key'),
+      );
+    expect(within(container).queryByRole('button')).toBeNull();
+    expect(container).toHaveTextContent('Thinking…');
+    expect(anchors()).toEqual(
+      [`${jobId}:e1`, `${jobId}:e2`].map((key) => expect.stringContaining(key)),
+    );
+
+    rerender(view([thought(1), thought(2), waiting(3)], calling(waiting(3)), 'compact'));
+    expect(toggle()).toBeVisible();
+    expect(anchors()).toHaveLength(3);
+    fireEvent.click(toggle());
+    expect(new Set(anchors()).size).toBe(3);
+  });
+});
+
+describe('a subagent’s call drawn outside the row of its start', () => {
+  it('says so in its tooltip and its name', () => {
+    render(view([call(4, { parentToolUseId: 'toolu_gone' })], thinking(), 'standard'));
+    const row = screen.getByRole('button', { name: /^Do step 4 Subagent tool/ });
+    expect(row).toHaveAttribute('title', expect.stringContaining('Delegated by toolu_gone'));
+    expect(within(row).getByText('Subagent tool')).toHaveClass('sr-only');
+  });
+
+  it('is not said of a call under that row, nor of the agent’s own', () => {
+    const start = call(1, { tool: 'Agent', input: { description: 'Review it', prompt: 'Go.' } });
+    render(view([start, call(2, { parentToolUseId: 'call_1' }), call(3)], thinking(), 'detailed'));
+    expect(screen.getByRole('button', { name: /Do step 2/ })).toBeVisible();
+    expect(screen.queryByText('Subagent tool')).toBeNull();
+  });
 });

@@ -37,6 +37,8 @@ export const chatStepsEn = english({
   'step.exitCode': 'Exit code {code}',
 
   // An open step (`steps/StepRow.tsx`).
+  'step.subagentTool': 'Subagent tool',
+  'step.delegatedBy': 'Delegated by {id}',
   'step.evidence': 'Details of {title}',
   'step.showEarlier': 'Show {count} earlier lines',
   'step.showAllLines': 'Show all {count} lines',

@@ -400,6 +400,7 @@ export function JobDetail({
         <JobSubagentPane
           state={subagentPane}
           panels={panels}
+          job={job}
           turnNo={currentTurn.displayNo}
           presentation={presentation.mode}
         />

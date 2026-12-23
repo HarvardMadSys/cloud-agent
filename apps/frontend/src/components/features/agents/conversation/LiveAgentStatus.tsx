@@ -70,27 +70,30 @@ function runningCall(tool: LiveTool): { command?: string; summary: string } | un
     : { summary };
 }
 
+/** The live region. Without `said` it is there, and says nothing. */
 export function StatusWords({
   said,
-  agent,
+  agent = '',
   tool,
 }: {
-  said: TranslationKey;
-  agent: string;
+  said?: TranslationKey;
+  agent?: string;
   tool?: LiveTool;
 }) {
   const t = useT();
   const call = useMemo(() => (tool ? runningCall(tool) : undefined), [tool]);
   const words = call
     ? `${t('liveStatus.running')} ${call.command ?? call.summary}`
-    : t(said, { agent });
+    : said
+      ? t(said, { agent })
+      : '';
   return (
     <span
       role="status"
       aria-label={t('liveStatus.region')}
       aria-live="polite"
       aria-atomic="true"
-      title={words}
+      title={words || undefined}
       className="min-w-0 truncate"
     >
       <CrossfadeLabel id={words} className="max-w-full align-bottom">
@@ -161,13 +164,16 @@ export function liveStatusOf(job: AgentJob, run: RunState | undefined): LiveStat
 /**
  * What the running agent is doing now and for how long, in one line. The line below it is a running
  * command's latest output, and is there for the whole run of an agent that reports any.
+ *
+ * Its words are the view's one live region. In a transcript (`inline`) the region stays for the
+ * whole run, since one that comes with its first words may not be read out.
  */
 export function LiveAgentStatus({
   job,
   run,
   inline = false,
   hidden = false,
-  byRow = false,
+  elsewhere = false,
 }: {
   job: AgentJob;
   /** Without it, the line says only what the note names. */
@@ -175,40 +181,66 @@ export function LiveAgentStatus({
   inline?: boolean;
   /** Said elsewhere: at the end of the view above, or by the row of a request being retried. */
   hidden?: boolean;
-  /** The running call's row shows it, so this only reads it out, which a row does not. */
-  byRow?: boolean;
+  /** Shown elsewhere, by a row or a line that is no live region: this only reads it out. */
+  elsewhere?: boolean;
 }) {
-  const current = hidden || job.state !== 'running' ? null : liveStatusOf(job, run);
+  const running = job.state === 'running';
+  const current = hidden || !running ? null : liveStatusOf(job, run);
   // What it does is said long enough to read; that it does nothing, at once.
   const doing = current ? [job.id, job.currentAttemptId, ...current.activity].join(':') : '';
   const status = useHeldState(current && { ...current, doing }, doing, !current);
-  if (!status) return null;
-  const { said, agent, tool, startedAt } = status;
-
-  const line = `text-[13px] leading-5 text-gray-600 dark:text-gray-300 ${inline ? 'py-2' : 'mb-2 px-2'}`;
-  // One tree for both, so the live region stays on the page and its next words are read out.
+  if (!status && !(inline && running)) return null;
   return (
-    <div data-glide-row={byRow ? undefined : ''} className={byRow ? 'sr-only' : line}>
+    <StatusLine
+      {...{ status, inline }}
+      shown={status !== null && !elsewhere}
+      reportsOutput={REPORTS_OUTPUT.has(job.runtime)}
+    />
+  );
+}
+
+function StatusLine({
+  status,
+  shown,
+  inline,
+  reportsOutput,
+}: {
+  status: (LiveStatus & { doing: string }) | null;
+  /** Else its words are only read out. */
+  shown: boolean;
+  inline: boolean;
+  reportsOutput: boolean;
+}) {
+  const { said, agent, tool, startedAt, doing }: Partial<NonNullable<typeof status>> = status ?? {};
+  return (
+    <div
+      data-glide-row={shown ? '' : undefined}
+      className={
+        shown
+          ? `text-[13px] leading-5 text-gray-600 dark:text-gray-300 ${inline ? 'py-2' : 'mb-2 px-2'}`
+          : 'sr-only'
+      }
+    >
       <div className="flex items-start gap-2.5">
-        <span
-          aria-hidden="true"
-          className="mt-1.5 h-2 w-2 shrink-0 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
-        />
+        {shown ? (
+          <span
+            aria-hidden="true"
+            className="mt-1.5 h-2 w-2 shrink-0 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none"
+          />
+        ) : null}
         <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
           <StatusWords said={said} agent={agent} tool={tool} />
-          {byRow ? null : (
+          {shown ? (
             <>
               <span aria-hidden="true" className="shrink-0">
                 ·
               </span>
-              <ActivityTimer key={status.doing} startedAt={startedAt} />
+              <ActivityTimer key={doing} startedAt={startedAt} />
             </>
-          )}
+          ) : null}
         </div>
       </div>
-      {!byRow && REPORTS_OUTPUT.has(job.runtime) ? (
-        <LatestOutputLine key={tool?.call.id} tool={tool} />
-      ) : null}
+      {shown && reportsOutput ? <LatestOutputLine key={tool?.call.id} tool={tool} /> : null}
     </div>
   );
 }
