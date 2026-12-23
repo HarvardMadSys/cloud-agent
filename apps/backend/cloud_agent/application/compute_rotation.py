@@ -1152,6 +1152,34 @@ class ComputeRotation:
             return
         await self._restore_source(operation, allocation)
 
+    async def _source_is_back(self, operation: dict[str, Any], allocation: dict[str, Any]) -> bool:
+        """Whether the Host serves after its restart on the original node; else wait, or block."""
+        slot, rollback = operation["result"]["slot"], operation["result"]["rollback"]
+        restarted = _moment(rollback["restarted_at"]) or _now()
+        source = self._source(operation, allocation, slot)
+        if await self._serving(slot["host"], *source, since=restarted):
+            return True
+        waiting_since = _moment(rollback.get("restart_completed_at")) or restarted
+        if _now() - waiting_since <= _VERIFY_TIMEOUT:
+            await self.steps.wait(
+                operation,
+                "rolling_back",
+                "Waiting for the Host to come back on its original node.",
+                retry=15,
+            )
+            return False
+        # A retry restarts the Host and waits for it anew.
+        again = {**rollback, "restart_completed": False, "restart_since": None}
+        await self.steps.checkpoint(operation, "rolling_back", {"rollback": again})
+        await self._block(
+            operation,
+            slot,
+            "rotation_rollback_failed",
+            "The Host did not come back online on its original node.",
+            critical=True,
+        )
+        return False
+
     async def _restore_source(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Start the Host on its original node again, whose state was never changed."""
         result = operation["result"]
@@ -1235,39 +1263,7 @@ class ComputeRotation:
                     return
                 rollback.update(restart_completed=True, restart_completed_at=_now().isoformat())
                 await self.steps.checkpoint(operation, "rolling_back", {"rollback": rollback})
-            restarted = _moment(rollback["restarted_at"]) or _now()
-            if not await self._serving(
-                slot["host"], source, source_profile, source_intent, since=restarted
-            ):
-                if _now() - (_moment(rollback.get("restart_completed_at")) or restarted) > (
-                    _VERIFY_TIMEOUT
-                ):
-                    # A retry restarts the Host and waits for it anew.
-                    await self.steps.checkpoint(
-                        operation,
-                        "rolling_back",
-                        {
-                            "rollback": {
-                                **rollback,
-                                "restart_completed": False,
-                                "restart_since": None,
-                            }
-                        },
-                    )
-                    await self._block(
-                        operation,
-                        slot,
-                        "rotation_rollback_failed",
-                        "The Host did not come back online on its original node.",
-                        critical=True,
-                    )
-                    return
-                await self.steps.wait(
-                    operation,
-                    "rolling_back",
-                    "Waiting for the Host to come back on its original node.",
-                    retry=15,
-                )
+            if not await self._source_is_back(operation, allocation):
                 return
         stopped = result.get("source_stopping") or result.get("source_stopped")
         undone = {
