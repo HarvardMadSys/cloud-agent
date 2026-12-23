@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
+from cloud_agent.domain.user_text import CREDENTIAL
 from cloud_agent.memory.agent_memory import (
     TASK_CONTEXT_LIMIT,
     claim_native_import,
@@ -30,6 +32,30 @@ def test_descriptions_and_keys():
 def test_invalid_memories_are_rejected(content):
     with pytest.raises(ValueError):
         normalize_memory(content)
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "eyJhbGciOi.eyJzdWIi.c2ln",
+        "x-eyJhbGciOi.eyJzdWIi.c2ln",
+        "https://user:pa:ss@example.com/x",
+        "redis via http://:pass@example.com",
+    ],
+)
+def test_encoded_tokens_and_urls_with_a_password_are_credentials(secret):
+    with pytest.raises(ValueError, match="credentials"):
+        normalize_memory(f"Deploy with {secret}")
+
+
+@pytest.mark.parametrize("text", ["http://" + ":" * 200_000, "-eyJ" * 50_000, "eyJ." * 50_000])
+def test_credentials_are_looked_for_in_linear_time(text):
+    """A sandbox's text is scanned on an event loop every owner shares: 64 KB took 20 seconds."""
+    started = time.perf_counter()
+    assert CREDENTIAL.search(text) is None
+    with pytest.raises(ValueError, match="at most 240"):
+        normalize_memory(text * 20)
+    assert time.perf_counter() - started < 2
 
 
 def test_memories_are_normalized():
