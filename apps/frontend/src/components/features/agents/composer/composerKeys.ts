@@ -1,16 +1,12 @@
 import type { KeyboardEvent } from 'react';
-import { hasPrimaryModifier } from '@/lib/keyboardShortcuts';
-
-/** What some browsers report, without `isComposing`, for the Enter that commits an IME's word. */
-const IME_KEY_CODE = 229;
+import { hasPrimaryModifier, isComposingText } from '@/lib/keyboardShortcuts';
 
 /**
  * Whether a composer keypress means "send" rather than "newline". Always consumed, even with
  * nothing to send; Shift+Enter breaks the line.
  */
 export function isComposerSubmit(event: KeyboardEvent<HTMLElement>): boolean {
-  const { isComposing, keyCode } = event.nativeEvent;
-  if (event.key !== 'Enter' || isComposing || keyCode === IME_KEY_CODE) return false;
+  if (event.key !== 'Enter' || isComposingText(event.nativeEvent)) return false;
   return !event.shiftKey && !event.altKey;
 }
 
