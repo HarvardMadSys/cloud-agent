@@ -30,6 +30,7 @@ from tests.support.session_forks import run_turn
 from cloud_agent.domain.conversation_refusals import PersonalMachineUnavailable
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.storage._sql.move_out import move_out_blocker
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -316,3 +317,16 @@ async def test_a_machine_takes_no_environment_run(job_store: Storage, monkeypatc
     assert await claim("laptop-1", "laptop-1-hash", shared_claim_attestation()) is None
     claimed = await claim("runner-m", "runner-m-hash", shared_claim_attestation())
     assert claimed is not None and claimed["id"] == run["id"]
+
+
+async def test_a_personal_machine_is_no_move_out_target_for_a_managed_host(
+    job_pool, job_store: Storage
+):
+    await covered(job_pool, job_store)
+    await _enrol(job_store, "laptop-2", "user-1")
+
+    async with job_pool.acquire() as conn:
+        assert await move_out_blocker(conn, ["runner-a"], need_target=True) == "no_restore_target"
+    await enrol_host(job_store, "runner-m", ARCHIVE_HOST)
+    async with job_pool.acquire() as conn:
+        assert await move_out_blocker(conn, ["runner-a"], need_target=True) is None

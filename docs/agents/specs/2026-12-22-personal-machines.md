@@ -38,7 +38,8 @@ group, a `cold` group's restore, a silent Host's stopped group):
   "leave unmoved"), and the owner's machine, enrolled again, continues it;
 - the operator's pin for new groups (`active_host`) applies to the managed
   pool only;
-- a personal machine takes no environment test or prebuild.
+- a personal machine takes no environment test or prebuild, and is no
+  destination when a managed host moves its groups out.
 
 Revoking a machine (`disabled`) already stops its claims and authentication.
 

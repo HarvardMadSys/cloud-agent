@@ -82,9 +82,11 @@ async def move_out_blocker(conn: Any, leaving: list[str], *, need_target: bool) 
         leaving,
         ExecutionProfile.UNTRUSTED_KATA_V1.value,
     )
+    # A personal machine restores only its owner's chats that name it, never a managed group.
     candidates = await conn.fetch(
         """SELECT host FROM agent_runner_hosts
            WHERE status = 'online' AND credential_hash IS NOT NULL
+             AND owner_user_id IS NULL
              AND capabilities @> $2::jsonb
              AND sandbox_archive_settings_applied_revision = $3
              AND NOT host = ANY($1::text[])
