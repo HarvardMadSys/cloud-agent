@@ -65,6 +65,8 @@ def fork_title(title: str, *, turn_no: int, rewind: bool) -> str:
 #: A batch of the turns a Fork copies, in one statement: the turns' activity trigger rewrites the new
 #: conversation's row once per statement. The copies keep their order, a microsecond apart from when
 #: the first batch is made; that batch returns the time, and later ones are given it as ``$4``.
+#: What a goal's round was and reported is read from its source: without it, the page takes the
+#: platform's prompt for its owner's message. No copy counts for the Fork's own goal, whose id is new.
 _COPY_TURNS_SQL = """
     WITH made AS MATERIALIZED (
         SELECT coalesce($4::timestamptz, clock_timestamp()) AS at
@@ -73,13 +75,17 @@ _COPY_TURNS_SQL = """
             id, thread_id, parent_job_id, turn_no, native_turn_no, user_id,
             base_sha, task_prompt, runtime, model, reasoning_effort, state,
             published_pr_url, detail, metadata,
-            fork_source_job_id, skills, model_connection_id, created_at, updated_at
+            fork_source_job_id, skills, model_connection_id,
+            turn_source, goal_round, goal_id, goal_report_parse, goal_report_outcome,
+            goal_report_reason, goal_report_detail, created_at, updated_at
         )
         SELECT copy.id, $2, copy.parent_job_id, copy.turn_no, copy.native_turn_no, $3,
                copy.base_sha, copy.task_prompt, copy.runtime, copy.model,
                copy.reasoning_effort, copy.state, copy.published_pr_url, copy.detail,
                copy.metadata::jsonb, copy.fork_source_job_id, copy.skills::jsonb,
                copy.model_connection_id,
+               source.turn_source, source.goal_round, source.goal_id, source.goal_report_parse,
+               source.goal_report_outcome, source.goal_report_reason, source.goal_report_detail,
                made.at + copy.ordinal * INTERVAL '1 microsecond',
                made.at + copy.ordinal * INTERVAL '1 microsecond'
         FROM jsonb_to_recordset($1::jsonb) AS copy(
@@ -88,7 +94,9 @@ _COPY_TURNS_SQL = """
             model text, reasoning_effort text, state text, published_pr_url text,
             detail text, metadata text, fork_source_job_id text, skills text,
             model_connection_id text
-        ), made
+        )
+        JOIN agent_jobs source ON source.id = copy.fork_source_job_id
+        CROSS JOIN made
         ORDER BY copy.ordinal
     )
     SELECT at FROM made

@@ -33,6 +33,7 @@ import type {
 } from './steps/types';
 import { WorkStretch, stretchAnchors, type LostFocus } from './steps/WorkStretch';
 import { TurnActionRow } from './TurnActionRow';
+import { TurnPrompt } from './TurnPrompt';
 import { TurnSection, type TurnParts } from './TurnSection';
 import { NoReplyNotice } from './NoReplyNotice';
 import { endedWithoutReply } from './turnReply';
@@ -387,7 +388,8 @@ export function historyTurnParts({
     opening: (
       <>
         {turn.promptCard !== null ? (
-          <UserMessage
+          <TurnPrompt
+            goalTurn={turn.goalTurn}
             text={turn.promptCard}
             blockKey={`${jobId}:prompt`}
             attachments={turn.attachments}

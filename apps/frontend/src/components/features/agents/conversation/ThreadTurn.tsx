@@ -1,14 +1,13 @@
 'use client';
 
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
-import { Markdown } from '@/components/ui/Markdown';
 import { useT } from '@/components/providers';
-import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { getAgentThreadMessage } from '@/lib/api/agents/threads';
 import { failure, say } from '@/lib/i18n/translate';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { GoalIcon } from '../goal/GoalIcon';
-import { AssistantMessage, UserMessage } from './MessageBubbles';
+import { goalReply } from '../goal/goalReport';
+import { AssistantMessage } from './MessageBubbles';
+import { TurnPrompt } from './TurnPrompt';
 import { ForkIcon } from './messageIcons';
 import { ForkActionButton } from '../fork/ForkActionButton';
 import type { AgentThreadMessage, AttachedFile, GoalTurn } from '../types';
@@ -32,7 +31,8 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
   const held = expanded?.id === message.id ? expanded : null;
   const content = held?.content ?? message.content;
   const next = held ? held.next : message.nextOffset;
-  const incomplete = message.contentTruncated && next != null;
+  const incomplete = message.contentTruncated === true && next != null;
+  const shown = message.goalTurn ? goalReply(content, message.goalTurn, incomplete).text : content;
   async function load() {
     if (loading || next == null) return;
     setLoading(true);
@@ -56,7 +56,7 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
     <>
       <ThreadTurnBody
         {...props}
-        message={{ ...message, content }}
+        message={{ ...message, content: shown }}
         onRewind={!incomplete && props.onRewind ? () => props.onRewind?.(content) : undefined}
       />
       {incomplete && (
@@ -120,61 +120,15 @@ function ThreadTurnBody({
       />
     );
   }
-  if (goalTurn) {
-    // Not a bubble, because nobody wrote it. The round's body is the platform's standing
-    // instruction, collapsed because it repeats every round.
-    const report = reportKey(goalTurn);
-    return (
-      <div data-block-key={blockKey} className="my-4">
-        <details className="group rounded-lg border border-dashed border-gray-300 px-3 py-2 dark:border-white/15">
-          <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-secondary">
-            <GoalIcon className="h-3.5 w-3.5 shrink-0" />
-            <span className="min-w-0 flex-1 truncate">
-              {t('goal.turnWork', { round: goalTurn.round ?? 1 })}
-            </span>
-            {report ? (
-              <span className="shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[12px] dark:bg-white/10">
-                {t(report)}
-              </span>
-            ) : null}
-            {goalTurn.reportDetail ? (
-              <span
-                className="min-w-0 max-w-64 shrink-0 truncate text-[12px] text-secondary"
-                title={goalTurn.reportDetail}
-              >
-                {goalTurn.reportDetail}
-              </span>
-            ) : null}
-          </summary>
-          <div className="mt-2 text-xs text-secondary">
-            <Markdown text={message.content} />
-          </div>
-        </details>
-      </div>
-    );
-  }
   return (
-    <UserMessage
+    <TurnPrompt
       text={message.content}
+      // A message sent into a round is its owner's, unlike the round's own prompt.
+      goalTurn={message.midTurn ? undefined : goalTurn}
       {...{ blockKey, busy, onRewind, attachments }}
       // The stored copy of a message sent into the turn does not say which step it arrived during;
       // its record in the turn's events does.
       badge={message.midTurn ? <SteerBadge steer={NOT_PLACED} /> : undefined}
     />
   );
-}
-
-/**
- * The badge for what a round said about the goal, or nothing. Read from the platform's own parse:
- * an unreadable report is shown as that, never as a completion, and an `absent` one is a round
- * that keeps working.
- */
-function reportKey(turn: GoalTurn): TranslationKey | undefined {
-  if (turn.reportParse === 'invalid' || turn.reportParse === 'unavailable') {
-    return 'goal.reportUnreadable';
-  }
-  if (turn.reportParse !== 'valid') return undefined;
-  if (turn.reportOutcome === 'complete') return 'goal.reportComplete';
-  if (turn.reportOutcome === 'needs_input') return 'goal.reportNeedsInput';
-  return undefined;
 }

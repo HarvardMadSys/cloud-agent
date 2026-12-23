@@ -7,6 +7,7 @@ import { memo, useCallback, useEffect, useId, useRef, useState, type CSSProperti
 
 import { ExitGhost } from '@/lib/exitGhost';
 import { useT } from '@/components/providers';
+import '@/lib/i18n/dictionaries/goal';
 
 import type { ConversationTurnNavigationEntry } from './conversationTurnNavigation';
 
@@ -80,7 +81,9 @@ function TurnPreview({ entry }: { entry: ConversationTurnNavigationEntry }) {
   return (
     <>
       <div className="line-clamp-1 break-words text-[13px] font-medium leading-[18px] text-gray-800 dark:text-gray-100">
-        {entry.promptPreview || t('turnNavigation.emptyPreview')}
+        {entry.goalRound === undefined
+          ? entry.promptPreview || t('turnNavigation.emptyPreview')
+          : t('goal.turnWork', { round: entry.goalRound })}
       </div>
       {entry.responsePreview ? (
         <div className="mt-1 line-clamp-3 break-words text-xs leading-[18px] text-secondary">

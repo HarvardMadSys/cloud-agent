@@ -146,6 +146,8 @@ export interface AgentThreadMessage {
   jobId: string;
   /** Sent into the turn while it ran; not the turn's prompt. */
   midTurn?: boolean;
+  /** Set on a goal round's last reply while only its beginning is here (`goalReport.ts`). */
+  goalTurn?: GoalTurn;
 }
 
 /** `path` is under the sandbox's `/uploads`. */
@@ -266,6 +268,8 @@ export interface GoalTurn {
   reportOutcome?: GoalReportOutcome;
   /** A failed parse's explanation, or the reason a valid report carried. */
   reportDetail?: string;
+  /** What the report names as proof, read from the round's final message. */
+  evidence?: string[];
 }
 
 export interface AgentJob {

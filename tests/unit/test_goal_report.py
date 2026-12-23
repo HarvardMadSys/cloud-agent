@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import json
 import time
+from pathlib import Path
 
 from cloud_agent.domain.goals import GoalReport, GoalReportEnvelope
 from cloud_agent.goals.models import MAX_REASON_CHARS
@@ -20,6 +21,11 @@ from cloud_agent.goals.report import (
 )
 
 _FENCE = f"```{GOAL_REPORT_FENCE}"
+#: What takes the report out of the message for Chat, by the same rules.
+_PAGE_READER = (
+    Path(__file__).resolve().parents[2]
+    / "apps/frontend/src/components/features/agents/goal/goalReport.ts"
+)
 
 
 def block(document: str, *, tail: str = "") -> str:
@@ -240,3 +246,10 @@ def test_the_closing_fence_is_the_first_one_alone_on_its_line():
             text = "".join(combination)
             for search_from in (0, 2):
                 assert _closing_fence(text, search_from) == by_definition(text, search_from), text
+
+
+def test_the_page_reads_the_same_block():
+    """A fence or version changed here alone would show the protocol in Chat again."""
+    source = _PAGE_READER.read_text(encoding="utf-8")
+    assert f"const FENCE = '{_FENCE}';" in source
+    assert f"version !== {REPORT_VERSION}" in source
