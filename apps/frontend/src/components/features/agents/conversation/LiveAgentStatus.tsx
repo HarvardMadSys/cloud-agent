@@ -216,7 +216,7 @@ function StatusLine({
 }) {
   const { said, agent, tool, startedAt, doing }: Partial<NonNullable<typeof status>> = status ?? {};
   // In Chat it is a step's row (`steps/StepHeader.tsx`), whose place the running call's takes.
-  const room = inline ? 'py-[9px] text-[14px]' : 'mb-2 px-2 text-[13px]';
+  const room = inline ? 'py-1.5 text-[14px]' : 'mb-2 px-2 text-[13px]';
   return (
     <div
       data-glide-row={shown ? '' : undefined}

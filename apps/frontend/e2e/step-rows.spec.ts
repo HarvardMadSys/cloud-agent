@@ -1,11 +1,20 @@
 import { type Locator, type Page } from '@playwright/test';
-import { chooseLevel, evidence, stepRow, stepRows, workLines } from './chatLevels';
-import { STANDARD_ACTIVITY, box, configure, noUnknownCalls, outlineGone, view } from './fixture';
+import { chooseLevel, evidence, foldLine, stepRow, stepRows, workLines } from './chatLevels';
+import {
+  STANDARD_ACTIVITY,
+  box,
+  configure,
+  emitEvents,
+  event,
+  noUnknownCalls,
+  outlineGone,
+  view,
+} from './fixture';
 import { settled } from './motion';
 import { expect, test } from './network-change';
 
-// One run of twelve calls, three of which start subagents. Standard draws a row for each, and
-// Compact one line that opens to them.
+// One run of twelve calls, three of which start subagents. Standard draws a row for each of the
+// first five and a line that opens the rest, and Compact one line that opens to them all.
 interface Call {
   name: string;
   input: Record<string, unknown>;
@@ -142,10 +151,17 @@ for (const { screen, wide, use } of SCREENS) {
   test.describe(`on ${screen}`, () => {
     test.use(use);
 
-    test('a long run has one row for each call, and one line in Compact that opens to them', async ({
+    test('a long run folds after five rows, and is one line in Compact that opens to all', async ({
       page,
     }) => {
       await openRun(page, wide);
+      await expect(stepRows(page)).toHaveCount(5);
+      await expect(foldLine(page)).toHaveText('7 more steps');
+      await expectEveryAnchor(view(page), CALLS.length);
+      const last = await box(stepRows(page).last());
+      expect((await box(foldLine(page))).y).toBeGreaterThanOrEqual(last.y + last.height - 0.5);
+      await foldLine(page).click();
+      await expect(foldLine(page)).toHaveText('Show fewer steps');
       await expectEveryRowShown(page);
       await expectEveryAnchor(view(page), CALLS.length);
 
@@ -184,6 +200,7 @@ for (const { screen, wide, use } of SCREENS) {
       page,
     }) => {
       await openRun(page, wide);
+      await foldLine(page).click();
       const row = stepRow(page, 'Run git status --short');
       const title = await box(row.getByText('Run git status --short', { exact: true }));
       const result = await box(row.locator('[data-step-result]'));
@@ -237,4 +254,72 @@ test('on a phone a subagent’s calls sit under the call that started it', async
   // Its calls are its own: the main agent took one step.
   await chooseLevel(page, 'Compact');
   await expect(workLines(page)).toHaveText(['1 step']);
+});
+
+test('the first row a fold opens takes the place of its line, wherever the reader is', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await openRun(page, true);
+  await settled(page.locator('body'));
+  const line = foldLine(page);
+  const place = await box(line);
+  const above = await box(stepRows(page).nth(4));
+
+  await line.click();
+  await expect(stepRows(page)).toHaveCount(CALLS.length);
+  await settled(page.locator('body'));
+  const first = await box(stepRow(page, CALLS[5].title));
+  expect(first.y).toBeCloseTo(place.y, 0);
+  expect((await box(stepRows(page).nth(4))).y).toBeCloseTo(above.y, 0);
+
+  // At the end of the rows, it stays under the pointer as they close above it.
+  await line.scrollIntoViewIfNeeded();
+  await settled(page.locator('body'));
+  await line.click();
+  await expect(stepRows(page)).toHaveCount(5);
+  await settled(page.locator('body'));
+  await expect(line).toBeInViewport();
+  await expect(line).toBeFocused();
+});
+
+test('while a long run goes on, its folded steps are counted and nothing above them moves', async ({
+  page,
+  request,
+}) => {
+  const run = (id: number, command: string, done: boolean) => [
+    event(id * 2, 'tool_use', { id: `c${id}`, name: 'Bash', input: { command } }, 90 - id),
+    ...(done
+      ? [event(id * 2 + 1, 'tool_result', { tool_use_id: `c${id}`, content: 'ok' }, 90 - id)]
+      : []),
+  ];
+  const done = Array.from({ length: 7 }, (_, index) => run(index + 1, `make ${index + 1}`, true));
+  await configure(request, {
+    jobs: {
+      source: { state: 'running', conversation_state: 'running', current_attempt_id: 1 },
+    },
+    threadEvents: { source: [...done.flat(), ...run(8, 'make 8', false)] },
+  });
+  await page.goto('/source');
+  await expect(foldLine(page)).toHaveText('3 more steps');
+  await outlineGone(page);
+  // The folded row cannot say what runs, so the line at the end does.
+  const status = view(page).getByRole('status', { name: 'Agent status' });
+  await expect(status).toHaveText('Running make 8');
+  await settled(page.locator('body'));
+  const before = await box(foldLine(page));
+
+  await emitEvents(request, [
+    event(17, 'tool_result', { tool_use_id: 'c8', content: 'ok' }, 1),
+    ...run(9, 'make 9', false),
+  ]);
+  await expect(foldLine(page)).toHaveText('4 more steps');
+  await expect(status).toHaveText('Running make 9');
+  await settled(page.locator('body'));
+  expect((await box(foldLine(page))).y).toBeCloseTo(before.y, 0);
+  await expect(stepRows(page)).toHaveCount(5);
+
+  await foldLine(page).click();
+  await expect(stepRow(page, 'Run make 9')).toContainText('Running');
+  await expect(stepRows(page)).toHaveCount(9);
 });

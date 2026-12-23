@@ -126,6 +126,7 @@ export type ToolKind =
   | 'subagent'
   | 'tasks'
   | 'mcp'
+  | 'question'
   | 'other';
 
 const KIND_NAMES: [ToolKind, string[]][] = [

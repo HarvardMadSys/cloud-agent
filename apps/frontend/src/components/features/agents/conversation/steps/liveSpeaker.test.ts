@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { LiveTool } from '../../trajectory/agentLiveStatus';
 import type { AgentEvent, ToolUseEvent } from '../../types';
-import { backgroundCaller, isLiveCall, liveSpeaker } from './liveSpeaker';
+import { backgroundCaller, callingGroup, isLiveCall, liveSpeaker } from './liveSpeaker';
 import type {
   ChatBlock,
   ChatRow,
@@ -40,6 +40,7 @@ const setup = (state: SetupChatRow['state']): SetupChatRow => ({
 });
 
 const block = (row: ChatRow): ChatBlock => ({ kind: 'row', row });
+const group = (...rows: ChatRow[]): ChatBlock => ({ kind: 'group', key: 'job:group', rows });
 const stretch = (...rows: ChatRow[]): ChatBlock => ({
   kind: 'stretch',
   key: 'job:stretch',
@@ -53,21 +54,30 @@ const MESSAGE = block(note({ kind: 'message', text: 'Now running the tests:' }))
 const RETRY = note({ kind: 'model_retry', attempt: 2 }, 1);
 
 describe('what says what the running agent does', () => {
-  it("is the running call's own row, wherever it stands", () => {
-    const running = block(step(call('a')));
+  it("is the group with the running call's own row, wherever it stands", () => {
+    const running = group(step(call('z', { resultState: 'received' })), step(call('a')));
     expect(liveSpeaker([running, MESSAGE], tool(call('a')))).toBe(running);
     // Also in Compact, before the line of the steps after it.
     expect(liveSpeaker([running, stretch(step(call('b')))], tool(call('a')))).toBe(running);
   });
 
-  it('is the row of the subagent the running call belongs to', () => {
-    const running = block(subagent(call('agent'), [step(call('nested'))]));
+  it('is no group that folds the row of the running call away', () => {
+    const [first, folded] = [step(call('a', { resultState: 'received' })), step(call('b'))];
+    const blocks = [MESSAGE, group(first, folded)];
+    expect(callingGroup(blocks, tool(call('b')))).toBe(blocks[1]);
+    expect(liveSpeaker(blocks, tool(call('b')), [folded])).toBeUndefined();
+    expect(callingGroup(blocks, tool(call('a')))).toBeUndefined();
+    expect(callingGroup(blocks, undefined)).toBeUndefined();
+  });
+
+  it('is the group of the subagent the running call belongs to', () => {
+    const running = group(subagent(call('agent'), [step(call('nested'))]));
     expect(liveSpeaker([running, MESSAGE], tool(call('nested')))).toBe(running);
     expect(liveSpeaker([running, MESSAGE], tool(call('agent')))).toBe(running);
   });
 
   it('is no row while the running call draws none, or its row says it ended', () => {
-    const other = block(step(call('a', { resultState: 'received' })));
+    const other = group(step(call('a', { resultState: 'received' })));
     expect(liveSpeaker([other], tool(call('todo')))).toBeUndefined();
     expect(liveSpeaker([other], tool(call('a')))).toBeUndefined();
   });
@@ -109,16 +119,16 @@ describe('a subagent that runs on after its start', () => {
 
   it('is found by its own running call, and passed over while it is silent', () => {
     const sent = subagent(call('a', { resultState: 'received' }), [nested]);
-    const blocks = [block(sent), MESSAGE];
+    const blocks = [group(sent), MESSAGE];
     expect(backgroundCaller(blocks, tool(call('b')))).toBe(sent);
     expect(liveSpeaker(blocks, tool(call('b')))).toBe(blocks[0]);
-    expect(liveSpeaker(blocks, tool(call('b')), sent)).toBeUndefined();
+    expect(liveSpeaker(blocks, tool(call('b')), [sent])).toBeUndefined();
     expect(backgroundCaller(blocks, tool(call('c')))).toBeUndefined();
   });
 
   it('is none that its start still waits for', () => {
     expect(
-      backgroundCaller([block(subagent(call('a'), [nested]))], tool(call('b'))),
+      backgroundCaller([group(subagent(call('a'), [nested]))], tool(call('b'))),
     ).toBeUndefined();
   });
 });
