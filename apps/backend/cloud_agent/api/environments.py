@@ -11,6 +11,7 @@ from cloud_agent.api._body_limits import HostBodyLimitRoute
 from cloud_agent.api._environment_route_policy import EnvironmentSensitiveRoute
 from cloud_agent.api._local_auth import terminal_open_fence
 from cloud_agent.api._owner_auth import require_agent_owner
+from cloud_agent.api._parameters import IdempotencyKey  # noqa: TC001 — FastAPI resolves it.
 from cloud_agent.api._workspace_access import fence_workspace_start
 from cloud_agent.api.deps import (
     get_agent_app_credentials,
@@ -399,7 +400,7 @@ async def set_default(
 async def copy_environment(
     environment_id: str,
     body: CopyInput,
-    idempotency_key: str | None = Header(None, max_length=128),
+    idempotency_key: IdempotencyKey | None = Header(None, max_length=128),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
@@ -552,7 +553,7 @@ async def import_variables(
 @router.post("/environment-runs", status_code=201)
 async def test_environment(
     body: TestInput,
-    idempotency_key: str | None = Header(None, max_length=128),
+    idempotency_key: IdempotencyKey | None = Header(None, max_length=128),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),
@@ -830,7 +831,8 @@ async def _action_context(
 async def start_action(
     job_id: str,
     action_id: str,
-    idempotency_key: str = Header(..., max_length=128),
+    # ``= Header(...)`` would drop what the type itself requires.
+    idempotency_key: Annotated[IdempotencyKey, Header(max_length=128)],
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
     credentials: Any = Depends(get_agent_app_credentials),

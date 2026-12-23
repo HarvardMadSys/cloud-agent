@@ -8,12 +8,15 @@ from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
+from pydantic import TypeAdapter
+from tests.support.environment_snapshots import claim, host as register_host
 from tests.support.environments import job as _job, save as _save
 from tests.support.follow_ups import append_follow_up
 
 from cloud_agent.environments.environments import EnvironmentConflict, EnvironmentNotFound
 from cloud_agent.storage._sql.environment_runs import env_run_holds_slot
 from cloud_agent.storage.assembly import Storage
+from cloud_agent_shared.event_payloads import FLATTENING_NOTICE
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -273,6 +276,47 @@ async def test_cancellation_keeps_host_capacity_until_confirmed_cleanup(
             "environment-host", "credential", _shared_claim_attestation()
         )
     )["id"] == second["id"]
+
+
+async def test_a_step_nested_too_deep_is_read_without_the_secret_it_holds(
+    job_store, job_pool, monkeypatch
+):
+    """A deep value is kept as JSON text, one escape more than the script's own output had."""
+    monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "environment-test-key")
+    secret = 'pass"word\\with\na line break'
+    env = await _save(job_store, variables=[{"name": "TOKEN", "value": secret, "secret": True}])
+    run = await job_store.environments.create_environment_run(
+        "alice",
+        repo="org/repo",
+        base_sha="a" * 40,
+        selection={"environment_id": env["id"], "environment_id_provided": True},
+        key="first",
+    )
+    await register_host(job_store)
+    claimed = await claim(job_store)
+    nested = json.dumps({"log": json.dumps({"token": secret})})
+    for _ in range(300):
+        nested = [nested]
+    steps = [{"phase": "setup", "state": "running", "output": secret, "extra": nested}]
+    assert await job_store.environments.update_environment_run(
+        run["id"], "environment-host", claimed["lease_generation"], {"steps": steps}
+    )
+    reported = await job_store.environments.get_environment_run("alice", run["id"])
+    shown = TypeAdapter(object).dump_json(reported).decode()
+    assert reported["steps"][0]["output"] == "[secret:TOKEN]"
+    assert "[secret:TOKEN]" in str(reported["steps"][0]["extra"])
+    assert FLATTENING_NOTICE.strip() in str(reported["steps"][0]["extra"])
+    assert "word" not in shown and "line break" not in shown
+
+    # A row stored before steps were flattened is still readable.
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_environment_runs SET steps=$2::jsonb WHERE id=$1",
+            run["id"],
+            json.dumps([{"phase": "setup", "extra": nested}]),
+        )
+    stored = await job_store.environments.get_environment_run("alice", run["id"])
+    TypeAdapter(object).dump_json(stored)
 
 
 async def test_revoked_credential_and_missing_replica_attestation_cannot_claim(

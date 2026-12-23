@@ -34,6 +34,7 @@ from cloud_agent.schemas.resources import (  # noqa: TC001 — Pydantic resolves
 from cloud_agent.skills.models import (
     SelectedSkill,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
+from cloud_agent_shared.event_payloads import nested_past
 from cloud_agent_shared.model_connections import MODEL_SOURCE_ID_PATTERN
 from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, SandboxPlugin
 
@@ -47,6 +48,7 @@ RESET_REASONING_EFFORT = "auto"
 #: Metadata is copied onto every later turn and returned with every job read.
 MAX_JOB_METADATA_KEYS = 64
 MAX_JOB_METADATA_BYTES = 16 * 1024
+MAX_JOB_METADATA_DEPTH = 16
 
 #: An owner's connection (``mconn_``), a provided one (``oconn_``) or a subscription (``sub_``).
 MODEL_CONNECTION_ID_PATTERN = MODEL_SOURCE_ID_PATTERN
@@ -134,8 +136,8 @@ class AgentJobCreate(BaseModel):
     metadata: dict[str, Any] | None = Field(
         None,
         description=(
-            f"Opaque caller metadata: at most {MAX_JOB_METADATA_KEYS} keys and "
-            f"{MAX_JOB_METADATA_BYTES // 1024} KiB as JSON."
+            f"Opaque caller metadata: at most {MAX_JOB_METADATA_KEYS} keys, "
+            f"{MAX_JOB_METADATA_DEPTH} levels and {MAX_JOB_METADATA_BYTES // 1024} KiB as JSON."
         ),
     )
 
@@ -185,6 +187,9 @@ class AgentJobCreate(BaseModel):
             return None
         if len(value) > MAX_JOB_METADATA_KEYS:
             raise ValueError(f"metadata may have at most {MAX_JOB_METADATA_KEYS} keys")
+        # First, because ``json.dumps`` cannot read any depth.
+        if nested_past(value, MAX_JOB_METADATA_DEPTH):
+            raise ValueError(f"metadata may nest at most {MAX_JOB_METADATA_DEPTH} levels deep")
         encoded = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
         if len(encoded.encode("utf-8")) > MAX_JOB_METADATA_BYTES:
             raise ValueError(f"metadata may be at most {MAX_JOB_METADATA_BYTES} bytes as JSON")

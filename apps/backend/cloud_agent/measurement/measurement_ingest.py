@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final
 
+from cloud_agent_shared.event_payloads import nested_past
 from cloud_agent_shared.operation_profiling import (
     BOUNDARIES_BY_OPERATION,
     COVERAGE_HOST_STARTUP,
@@ -35,6 +36,9 @@ from cloud_agent_shared.operation_profiling import (
 
 #: Longest record accepted, in bytes; bounds what no per-collection cap covers.
 MAX_RECORD_BYTES: Final = 64 * 1024
+
+#: Deepest a record may nest: twice what stages with their children and attributes reach.
+MAX_RECORD_DEPTH: Final = 32
 
 #: Longest a stored measurement id may be.
 MAX_MEASUREMENT_ID_CHARS: Final = 64
@@ -520,6 +524,8 @@ def validate_measurement(
     """Validate one producer record and return the row it becomes, filed under ``owner``."""
     if not isinstance(record, Mapping):
         raise MeasurementRejected("record must be an object")
+    if nested_past(record, MAX_RECORD_DEPTH):
+        raise MeasurementRejected(f"record nests deeper than {MAX_RECORD_DEPTH} levels")
     encoded = json.dumps(record, separators=(",", ":"), default=str).encode("utf-8")
     if len(encoded) > MAX_RECORD_BYTES:
         raise MeasurementRejected(f"record exceeds {MAX_RECORD_BYTES} bytes")
