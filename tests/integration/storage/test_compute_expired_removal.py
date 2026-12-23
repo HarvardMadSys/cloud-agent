@@ -17,7 +17,6 @@ from tests.support.compute_workflow import rig, run_next
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.ports.external.compute_provider import ProviderError
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
@@ -31,7 +30,6 @@ def _reconciler(store, hosts) -> ComputeReconciler:
         repository=repo,
         registry=ComputeProviderRegistry([]),
         secrets=ComputeSecretStore(repo, key="x" * 32),
-        configuration=ComputeConfiguration(),
     )
     return ComputeReconciler(commands=commands, host_pool=hosts, bootstrap=SimpleNamespace())
 

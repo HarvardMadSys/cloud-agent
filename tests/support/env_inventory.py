@@ -766,14 +766,6 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
         for name in ("AGENT_LOG_LEVEL", "AGENT_LOG_FORMAT")
     },
     (
-        "apps/backend/cloud_agent/providers/compute/compute_config.py",
-        "ComputeConfiguration.from_env",
-        "AGENT_CLOUDLAB_API_URL",
-    ): (
-        "the fallback field of a configuration the control plane always runs "
-        "with_runtime_settings(), where current_cloudlab_api_url reads the saved value"
-    ),
-    (
         "apps/backend/cloud_agent/api/admin_database.py",
         "deployment_pgadmin_services",
         "AGENT_PGADMIN_URL",

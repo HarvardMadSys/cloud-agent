@@ -29,7 +29,6 @@ from cloud_agent.ports.external.host_bootstrap import (
     DeploymentProfile,
     HostInventory,
 )
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import (
     ComputeProviderRegistration,
     ComputeProviderRegistry,
@@ -91,7 +90,6 @@ async def rig(store, hosts, monkeypatch):
         repository=store.compute_resources,
         registry=registry,
         secrets=ComputeSecretStore(store.compute_resources, key="x" * 32),
-        configuration=ComputeConfiguration(),
     )
     commands.deployment_profiles = AsyncMock(return_value={profile.id: profile})
     bootstrap = SimpleNamespace(

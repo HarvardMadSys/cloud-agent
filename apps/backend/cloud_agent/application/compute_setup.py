@@ -36,7 +36,6 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
-    from cloud_agent.providers.compute.compute_config import ComputeConfiguration
     from cloud_agent.providers.compute.compute_secrets import (
         ComputeSecretResolver,
         ComputeSecretStore,
@@ -189,7 +188,6 @@ class AutomaticComputeSetup:
         repository: ComputeResourceRepository,
         secrets: ComputeSecretStore,
         resolver: ComputeSecretResolver,
-        configuration: ComputeConfiguration,
         tunnels: SshTunnelSetup,
         release_directory: Path = Path("/app/compute-host-release"),
         published_sandbox_image: Callable[[str], Awaitable[str | None]] = (
@@ -200,7 +198,6 @@ class AutomaticComputeSetup:
         self.published_sandbox_image = published_sandbox_image
         self.secrets = secrets
         self.resolver = resolver
-        self.configuration = configuration
         self.tunnels = tunnels
         self.release_directory = release_directory
 

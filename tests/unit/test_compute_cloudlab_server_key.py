@@ -25,7 +25,6 @@ from cloud_agent.ports.external.compute_provider import (
     NodeRegistration,
     ProviderError,
 )
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import build_registry
 
 CONFIG = {
@@ -129,7 +128,7 @@ def test_a_key_that_needs_a_passphrase_is_never_saved():
         )
         .decode()
     )
-    registry = build_registry(ComputeConfiguration(), resolver=AsyncMock(), transport=AsyncMock())
+    registry = build_registry(resolver=AsyncMock(), transport=AsyncMock())
 
     with pytest.raises(ComputeRefusal) as refused:
         registry.get("existing_ssh").validate_secret({}, encrypted)

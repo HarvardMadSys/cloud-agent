@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 from tests.support.compute_snapshot import snapshot_repository
+from tests.support.saved_settings import adopt_settings
 
 from cloud_agent.application import (
     compute_acquisition,
@@ -230,9 +231,6 @@ def harness(monkeypatch, *, kind="acquire", identified=False):
         queue_inspection=AsyncMock(),
         extend=AsyncMock(),
         remove_server=AsyncMock(),
-        configuration=SimpleNamespace(
-            poll_seconds=30, observation_seconds=120, admin_settings=False
-        ),
     )
     bootstrap = SimpleNamespace(
         deploy=AsyncMock(
@@ -783,7 +781,10 @@ def registering(monkeypatch):
     # The adapter echoes the full validated configuration in each observation.
     ref = REF.model_copy(update={"config": {**REF.config, "host_key_source": "registration"}})
     h.allocation["configuration"] = ref.config
-    h.commands.configuration.registration_url = "https://example.org/v1/compute/node-registrations"
+    adopt_settings(
+        monkeypatch,
+        {"compute.registration_url": "https://example.org/v1/compute/node-registrations"},
+    )
     connection = SshConnection(address="node.example.org", username="agent", credential_ref="ssh-1")
     node = NODE.model_copy(update={"connection": connection})
     ready = observed().model_copy(update={"ref": ref, "nodes": (node,)})
@@ -948,7 +949,7 @@ async def test_a_registering_node_this_control_plane_reached_is_still_scanned(mo
 @pytest.mark.asyncio
 async def test_without_a_public_address_no_registering_node_is_created(monkeypatch):
     h = registering(monkeypatch)
-    h.commands.configuration.registration_url = ""
+    adopt_settings(monkeypatch, {})
     await h.reconciler.execute(h.operation)
     h.provider.acquire.assert_not_awaited()
     assert h.operation["state"] == "blocked"
