@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { useT } from '@/components/providers';
 import { BackIcon } from '@/components/ui/icons';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { PaneResizer } from '../PaneResizer';
 import { SectionLink } from '../SectionLink';
 import type { ResizablePane } from '../useResizablePane';
@@ -78,7 +79,7 @@ function PageList({
         lang={lang}
         aria-label={label}
         onScroll={measure}
-        className="min-h-0 flex-1 scroll-py-8 overflow-y-auto px-2"
+        className={`min-h-0 flex-1 scroll-py-8 px-2 ${SCROLL_AREA}`}
       >
         {children}
       </nav>

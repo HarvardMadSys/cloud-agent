@@ -103,17 +103,9 @@ function TabPreviews({
       {described ? null : (
         <DetailSection title={t('stepDetails.payload')} onOpen={() => onSelectTab('payload')}>
           {step.payloadValue !== undefined ? (
-            <ValueBlock
-              value={step.payloadValue}
-              what={t('stepDetails.arguments')}
-              maxHeight="max-h-40"
-            />
+            <ValueBlock value={step.payloadValue} what={t('stepDetails.arguments')} height="sm" />
           ) : step.payloadPreview ? (
-            <TextBlock
-              text={step.payloadPreview}
-              what={t('stepDetails.preview')}
-              maxHeight="max-h-40"
-            />
+            <TextBlock text={step.payloadPreview} what={t('stepDetails.preview')} height="sm" />
           ) : (
             <EmptyNote>{t('stepDetails.noPayload')}</EmptyNote>
           )}
@@ -133,7 +125,7 @@ function TabPreviews({
                 }
               />
             ) : (
-              <TextBlock text={resultText} what={t('stepDetails.result')} maxHeight="max-h-40" />
+              <TextBlock text={resultText} what={t('stepDetails.result')} height="sm" />
             )}
             <TruncationNote payload={resultEvents[0]?.payload ?? {}} />
           </>

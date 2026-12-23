@@ -729,6 +729,19 @@ async def test_a_claim_leases_a_wakeup_until_its_lease_expires(job_store, job_po
     assert reclaimed[0]["attempts"] == 2
 
 
+async def test_a_claim_takes_no_more_than_its_limit_whatever_the_plan(job_pool, job_store):
+    """With the statistics of a one-row table, PostgreSQL can run a subquery once per row."""
+    armed = [await _arm_test_wakeup(job_pool, job=await _create_job(job_store))]
+    async with job_pool.acquire() as conn:
+        await conn.execute("ANALYZE agent_goal_wakeups")
+    for _ in range(2):
+        armed.append(await _arm_test_wakeup(job_pool, job=await _create_job(job_store)))
+
+    for wakeup_id in armed:
+        claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
+        assert [row["id"] for row in claimed] == [wakeup_id]
+
+
 async def test_a_released_wakeup_waits_behind_the_turn_it_yielded_to(job_pool, job_store):
     job = await _create_job(job_store)
     wakeup_id = await _arm_test_wakeup(job_pool, job=job)

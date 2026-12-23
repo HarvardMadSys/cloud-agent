@@ -264,3 +264,16 @@ describe('SuggestionInput inside a modal dialog', () => {
     expect(listbox()).toBeNull();
   });
 });
+
+it('leaves the keys of an input method’s list of words alone', () => {
+  const onChoose = vi.fn();
+  render(<Field onChoose={onChoose} />);
+  fireEvent.keyDown(field(), { key: 'ArrowDown' });
+  const active = field().getAttribute('aria-activedescendant');
+  expect(active).not.toBeNull();
+  for (const key of ['ArrowDown', 'Enter']) {
+    expect(fireEvent.keyDown(field(), { key, keyCode: 229 })).toBe(true);
+  }
+  expect(field()).toHaveAttribute('aria-activedescendant', active);
+  expect(onChoose).not.toHaveBeenCalled();
+});

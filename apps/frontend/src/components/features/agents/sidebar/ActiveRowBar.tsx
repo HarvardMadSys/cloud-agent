@@ -1,12 +1,8 @@
-import { Component, type RefObject } from 'react';
-import {
-  fadeAllowed,
-  motionAllowed,
-  UI_DURATION_FAST_MS,
-  UI_DURATION_SNAPPY_MS,
-  UI_EASE,
-  UI_SPRING_SNAPPY,
-} from '@/lib/motion';
+import type { RefObject } from 'react';
+import { AroundChange } from '@/lib/aroundChange';
+import { inInertCopy } from '@/lib/exitGhost';
+import { playFadeIn } from '@/lib/fade';
+import { fadeAllowed, motionAllowed, UI_DURATION_SNAPPY_MS, UI_SPRING_SNAPPY } from '@/lib/motion';
 
 const BAR = 'data-active-row-bar';
 
@@ -34,7 +30,7 @@ export function ActiveRowBar() {
 /** The bar as drawn now, on its way from another row or not. */
 function drawnBar(list: HTMLElement | null): HTMLElement | null {
   const bars = list?.querySelectorAll<HTMLElement>(`[${BAR}]`) ?? [];
-  return [...bars].find((bar) => !bar.closest('[data-exit-ghost]')) ?? null;
+  return [...bars].find((bar) => !inInertCopy(bar)) ?? null;
 }
 
 /** Where a bar was drawn. */
@@ -60,11 +56,7 @@ function slideFrom(list: HTMLElement, from: Place) {
   const bar = drawnBar(list);
   if (!bar) return;
   if (!motionAllowed(bar)) {
-    if (!fadeAllowed(bar)) return;
-    bar.animate([{ opacity: 0 }, { opacity: 1 }], {
-      duration: UI_DURATION_FAST_MS,
-      easing: UI_EASE,
-    });
+    if (fadeAllowed(bar)) playFadeIn(bar);
     return;
   }
   const to = bar.getBoundingClientRect();
@@ -88,26 +80,18 @@ interface ActiveRowSlideProps {
 /**
  * Slides the bar from the row that was open to the one that is. Where the bar
  * was not drawn before, or is not drawn after (its row has not loaded, or its
- * project is closed), it is simply where it is. React gives only a class a
- * look at the page before a commit changes it, which is where the bar, still
- * sliding or not, is found.
+ * project is closed), it is simply where it is.
  */
-export class ActiveRowSlide extends Component<ActiveRowSlideProps> {
-  getSnapshotBeforeUpdate(previous: ActiveRowSlideProps): Place | null {
-    const list = this.props.list.current;
-    if (!list || previous.on === this.props.on) return null;
-    const bar = drawnBar(list);
-    return bar && inView(bar.getBoundingClientRect(), bar, list);
-  }
-
-  componentDidUpdate(_props: ActiveRowSlideProps, _state: unknown, from: Place | null): void {
-    const list = this.props.list.current;
+export function ActiveRowSlide({ on, list }: ActiveRowSlideProps) {
+  const before = () => {
+    const bar = drawnBar(list.current);
+    return bar && list.current && inView(bar.getBoundingClientRect(), bar, list.current);
+  };
+  const after = (from: Place) => {
+    const rows = list.current;
     // After the rows themselves have been set moving (`useFlipRows`, whose
     // observer answers first), so the bar starts from where it was on screen.
-    if (from && list) queueMicrotask(() => slideFrom(list, from));
-  }
-
-  render() {
-    return null;
-  }
+    if (rows) queueMicrotask(() => slideFrom(rows, from));
+  };
+  return <AroundChange on={on} before={before} after={after} />;
 }

@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { MoreIcon, PencilIcon, TrashIcon } from '@/components/ui/icons';
+import { IconButton } from '@/components/ui/IconButton';
 
 export function GoalActionsMenu({
   triggerRef,
@@ -45,21 +46,19 @@ export function GoalActionsMenu({
 
   return (
     <div className="relative shrink-0">
-      <button
+      <IconButton
         ref={triggerRef}
-        type="button"
         disabled={disabled}
-        aria-label={t('goal.options')}
+        label={t('goal.options')}
         title={t('goal.options')}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((value) => !value)}
         onKeyDown={popup.triggerKeyDown}
-        className="ui-focus-ring inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
       >
         <MoreIcon />
-      </button>
+      </IconButton>
       {open ? (
         <div
           ref={menu}

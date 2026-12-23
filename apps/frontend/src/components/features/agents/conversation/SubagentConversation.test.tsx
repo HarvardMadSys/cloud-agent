@@ -71,7 +71,8 @@ describe('SubagentConversation', () => {
     // Everything fit on screen, so the reader was at the end: follow.
     geometry.height = 500;
     rerender(<View events={messages(2)} />);
-    expect(geometry.top).toBe(500);
+    // The end: the content's height less the 100px that show.
+    expect(geometry.top).toBe(400);
 
     // The reader scrolls up to read; new records leave them there.
     geometry.top = 100;
@@ -85,7 +86,7 @@ describe('SubagentConversation', () => {
     fireEvent.scroll(region);
     geometry.height = 900;
     rerender(<View events={messages(4)} />);
-    expect(geometry.top).toBe(900);
+    expect(geometry.top).toBe(800);
     expect(screen.getByText('Finding 4')).toBeInTheDocument();
   });
 

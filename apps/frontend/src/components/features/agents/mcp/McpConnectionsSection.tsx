@@ -25,6 +25,7 @@ import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/featur
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
+import { IconButton } from '@/components/ui/IconButton';
 
 interface CapabilityCounts {
   tool_count: number;
@@ -76,10 +77,8 @@ function needsSignIn(connection: McpConnectionApi) {
   );
 }
 
-const COARSE = '[@media(pointer:coarse)]:min-h-11';
-const BUTTON = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
-const QUIET = `ui-button ui-button-ghost min-h-8 ${COARSE}`;
-const ICON = `ui-icon-button ui-button-ghost ui-ghost-end min-h-8 min-w-8 [--ui-glyph:0.875rem] ${COARSE} [@media(pointer:coarse)]:min-w-11`;
+const BUTTON = 'ui-button ui-button-secondary';
+const QUIET = 'ui-button ui-button-ghost';
 
 function ServerDetails({
   id,
@@ -403,7 +402,7 @@ export function McpConnectionsSection({
             }}
           />
         ) : null}
-        <SettingsGroup as="ul">
+        <SettingsGroup as="ul" rows={data ? connections.map((connection) => connection.id) : null}>
           {loading && !data ? (
             <SettingsRow as="li" description={<span role="status">Loading servers…</span>} />
           ) : null}
@@ -571,9 +570,8 @@ export function McpConnectionsSection({
                     onChange={() => void toggle(connection)}
                   />
                 ) : null}
-                <button
-                  type="button"
-                  aria-label={`Server details: ${connection.label}`}
+                <IconButton
+                  label={`Server details: ${connection.label}`}
                   title="Server details"
                   aria-expanded={open}
                   aria-controls={open ? detailsId : undefined}
@@ -584,10 +582,10 @@ export function McpConnectionsSection({
                       return next;
                     })
                   }
-                  className={ICON}
+                  className="ui-ghost-end [--ui-glyph:0.875rem]"
                 >
                   <DisclosureChevron open={open} className="text-muted" />
-                </button>
+                </IconButton>
               </SettingsRow>
             );
           })}

@@ -1,22 +1,11 @@
-import type { ComponentPropsWithoutRef } from 'react';
+import { IconButton, type IconButtonProps } from './IconButton';
 import { DialogCloseIcon } from './icons';
 
 /** The close control in the top right corner of a dialog; `label` is its name. */
-export function DialogCloseButton({
-  label,
-  ...button
-}: { label: string } & Omit<
-  ComponentPropsWithoutRef<'button'>,
-  'type' | 'aria-label' | 'className' | 'children'
->) {
+export function DialogCloseButton(button: Omit<IconButtonProps, 'children'>) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      className="ui-icon-button ui-button-ghost shrink-0"
-      {...button}
-    >
+    <IconButton {...button}>
       <DialogCloseIcon />
-    </button>
+    </IconButton>
   );
 }

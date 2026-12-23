@@ -66,7 +66,12 @@ const team = {
   id: 'ateam_1',
   name: 'Fixture team',
   state: 'active',
-  owner: { user_id: account(0).id, first_name: null, last_name: null, email: account(0).email },
+  owner: {
+    user_id: account(0).id,
+    display_name: 'Fixture owner',
+    email: account(0).email,
+    avatar_data_url: '',
+  },
   owner_standing: 'active',
   member_count: 4,
   admin_count: 1,
@@ -114,6 +119,32 @@ const timings = {
   p95_us: 9_000,
   min_us: 500,
   max_us: 20_000,
+};
+
+const LONG = 'a-name-without-a-break-that-is-wider-than-a-phone-'.repeat(2);
+const turn = {
+  id: 'ajob_1',
+  title: LONG,
+  thread_id: 'thread_1',
+  turn_no: 1,
+  user_id: account(0).id,
+  repo: `example/${LONG}`,
+  runtime: 'claude-code',
+  model: MODEL,
+  reasoning_effort: null,
+  execution_profile: 'untrusted-kata-v1',
+  state: 'failed',
+  created_at: iso(3),
+  updated_at: iso(2),
+  hosts: ['host-a'],
+  physical_hosts: ['atlas'],
+  tool_calls: 2,
+  resource_summary: null,
+};
+const sandbox = {
+  ...(answerTo('sandboxes', 'many') as { sandboxes: Record<string, unknown>[] }).sandboxes[0],
+  id: 'sandbox-1',
+  title: LONG,
 };
 
 /** Each read's answer, by its path under `/api`. */
@@ -167,6 +198,46 @@ const ANSWERS: Record<string, unknown> = {
   '/v1/admin/accounts': answerTo('accounts', 'many'),
   '/v1/admin/accounts/signup-domains': { domains: [], approval_policy: 'manual' },
   '/v1/admin/account-mail': { broadcasts: [], total: 0 },
+  [`/v1/admin/accounts/${account(0).id}`]: account(0),
+  [`/v1/admin/accounts/${account(0).id}/credentials`]: { credentials: [] },
+  '/admin/agent/teams/ateam_1': {
+    team: { ...team, name: LONG },
+    members: [],
+    join_requests: [],
+    invitations: { open: 0, expired: 0, claimed: 0, revoked: 0 },
+    departed_member_count: 0,
+  },
+  '/admin/agent/teams/ateam_1/audit-events': { events: [], next_before: null },
+  '/admin/agent/conversations/thread_1': {
+    conversation: { ...sessions.conversations[1], title: LONG },
+    turns: [{ ...turn, matches_filters: true, fork_source_job_id: null }],
+    next_cursor: null,
+  },
+  '/admin/agent/runs/ajob_1': {
+    run: turn,
+    attempts: [],
+    usage: {
+      runtime: {
+        source: 'runtime',
+        input_tokens: null,
+        output_tokens: null,
+        cache_read_tokens: null,
+      },
+    },
+    session_statistics: null,
+    sandbox_id: sandbox.id,
+    failure: { reason: 'agent_exited', exit_code: 137 },
+  },
+  '/admin/agent/sandboxes/sandbox-1/trajectory': {
+    sandbox,
+    members: [],
+    member_history_count: 0,
+    member_history_truncated: false,
+    events: [],
+    observed_at: iso(0),
+    next_cursor: null,
+    latest_checkpoint: null,
+  },
 };
 
 /**
@@ -205,6 +276,15 @@ export const ADMIN_TABS = [
     answered: 'Appearance setting 0',
   },
 ] as const;
+
+/** The pages of one account, team, session, turn and sandbox, in the same terms. */
+export const ADMIN_DETAILS = [
+  { name: 'Account', path: `/admin/users/${account(0).id}`, answered: 'Connected credentials' },
+  { name: 'Team', path: '/admin/users/teams/ateam_1', answered: LONG },
+  { name: 'Session', path: '/admin/sessions/thread_1', answered: LONG },
+  { name: 'Turn', path: '/admin/runs/ajob_1', answered: 'It exited with code 137' },
+  { name: 'Sandbox', path: '/admin/sandboxes/sandbox-1', answered: LONG },
+];
 
 /**
  * Signs in an administrator and answers every read of the admin pages. `ready` is awaited before

@@ -18,6 +18,8 @@ import {
 import { APIError } from '@/lib/utils/errors';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { answerConfirmations } from '@/test/dialogs';
+import { fakePollTimers } from '@/test/pollTimers';
+import { setPageHidden } from '@/test/pageVisibility';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -258,7 +260,7 @@ describe('sandbox member visibility and control', () => {
   });
 
   it('polls until the host reports the requested stop as complete', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.mocked(getAdminSandbox)
       .mockResolvedValueOnce(detail({ state: 'stopping', stop_requested_at: observedAt }))
       .mockResolvedValue(detail({ state: 'stopped' }));
@@ -270,7 +272,7 @@ describe('sandbox member visibility and control', () => {
   });
 
   it('pauses detail polling while preserving manual refresh and resumes when enabled', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     const view = mount(false);
     await screen.findByRole('link', { name: 'Main session' });
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
@@ -291,16 +293,16 @@ describe('sandbox member visibility and control', () => {
   });
 
   it('skips detail polling while the page is hidden', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fakePollTimers();
+    setPageHidden(true);
     mount();
     await screen.findByRole('link', { name: 'Main session' });
     await act(async () => vi.advanceTimersByTimeAsync(120_000));
     expect(getAdminSandbox).toHaveBeenCalledOnce();
-    hidden.mockReturnValue(false);
-    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    await act(async () => setPageHidden(false));
     expect(getAdminSandbox).toHaveBeenCalledTimes(2);
-    hidden.mockRestore();
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(getAdminSandbox).toHaveBeenCalledTimes(3);
   });
 
   it('keeps an outstanding detail read alive when auto refresh is paused', async () => {
@@ -751,7 +753,7 @@ describe('archive before physical sandbox deletion', () => {
   });
 
   it('polls through verified archival before reporting completed deletion', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.mocked(getAdminSandbox)
       .mockResolvedValueOnce(detail({ state: 'stopped', deletion_state: 'pending' }))
       .mockResolvedValueOnce(

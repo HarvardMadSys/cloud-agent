@@ -1,3 +1,7 @@
+import { CancelledError, type QueryKey } from '@tanstack/react-query';
+
+import { appQueryClient } from '@/lib/query/appQueryClient';
+
 import { listThreadQuestions, type AgentQuestionsApi } from './questions';
 
 export const QUESTION_READ_TTL_MS = 500;
@@ -38,12 +42,6 @@ export interface QuestionReadScope {
   watch: (threadId: string, pace: QuestionPace, read: (hinted?: boolean) => void) => () => void;
 }
 
-interface QuestionRead {
-  promise: Promise<AgentQuestionsApi>;
-  controller: AbortController;
-  settledAt: number | null;
-}
-
 interface QuestionWatcher extends QuestionPace {
   read: (hinted?: boolean) => void;
 }
@@ -54,13 +52,16 @@ interface QuestionClock {
   timer: ReturnType<typeof setInterval> | null;
 }
 
+function cancelled(): DOMException {
+  return new DOMException('The read was cancelled.', 'AbortError');
+}
+
 /** A caller leaving the page cancels its wait without cancelling another reader. */
 function withAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
   if (!signal) return promise;
-  if (signal.aborted)
-    return Promise.reject(new DOMException('The read was cancelled.', 'AbortError'));
+  if (signal.aborted) return Promise.reject(cancelled());
   return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(new DOMException('The read was cancelled.', 'AbortError'));
+    const abort = () => reject(cancelled());
     signal.addEventListener('abort', abort, { once: true });
     void promise.then(
       (value) => {
@@ -170,50 +171,41 @@ export function createQuestionClocks(pushes?: QuestionPushes): QuestionClocks {
   };
 }
 
+const NAME = 'thread-questions';
+
+let scopes = 0;
+
+/**
+ * The answers are in the app's query cache, under this owner's scope: readers that come within
+ * `QUESTION_READ_TTL_MS` of an answer share it, and readers that come while a read is under way
+ * join it. A failed read is not kept.
+ */
 export function createQuestionReadScope(pushes?: QuestionPushes): QuestionReadScope {
-  const reads = new Map<string, QuestionRead>();
+  const scope = (scopes += 1);
+  const keyOf = (threadId?: string): QueryKey =>
+    threadId === undefined ? [NAME, scope] : [NAME, scope, threadId];
   const clocks = createQuestionClocks(pushes);
   return {
     listThreadQuestions: (threadId, signal) => {
-      if (signal?.aborted) {
-        return Promise.reject(new DOMException('The read was cancelled.', 'AbortError'));
-      }
-      const now = Date.now();
-      for (const [id, held] of reads) {
-        if (held.settledAt !== null && now - held.settledAt >= QUESTION_READ_TTL_MS)
-          reads.delete(id);
-      }
-      let held = reads.get(threadId);
-      if (!held) {
-        const controller = new AbortController();
-        // Fence the promise too: an API adapter that ignores cancellation must not deliver an
-        // invalidated snapshot to a remaining reader.
-        const promise = withAbort(
-          listThreadQuestions(threadId, controller.signal),
-          controller.signal,
-        );
-        held = { promise, controller, settledAt: null };
-        reads.set(threadId, held);
-        const entry = held;
-        void promise.then(
-          () => {
-            if (reads.get(threadId) === entry) entry.settledAt = Date.now();
-          },
-          () => {
-            if (reads.get(threadId) === entry) reads.delete(threadId);
-          },
-        );
-      }
-      return withAbort(held.promise, signal);
+      if (signal?.aborted) return Promise.reject(cancelled());
+      const read = appQueryClient
+        .query({
+          queryKey: keyOf(threadId),
+          queryFn: ({ signal: request }) => listThreadQuestions(threadId, request),
+          staleTime: QUESTION_READ_TTL_MS,
+          gcTime: QUESTION_READ_TTL_MS,
+          // Offline, a read fails at once and is not left waiting.
+          networkMode: 'always',
+        })
+        .catch((cause: unknown) => {
+          // Invalidated: an answer that the API adapter delivers after it is not shown.
+          throw cause instanceof CancelledError ? cancelled() : cause;
+        });
+      return withAbort(read, signal);
     },
     invalidate: (threadId, refresh = false) => {
-      if (threadId === undefined) {
-        for (const held of reads.values()) held.controller.abort();
-        reads.clear();
-      } else {
-        reads.get(threadId)?.controller.abort();
-        reads.delete(threadId);
-      }
+      // Removing a query cancels its read, and its readers get an AbortError.
+      appQueryClient.removeQueries({ queryKey: keyOf(threadId) });
       if (refresh) clocks.refresh(threadId);
     },
     watch: clocks.watch,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PALETTE } from './palette';
+import { runMarks } from './TrendMarks';
 import { axisTicks, gapRuns, windowRuns, withWindows, type TrendColumn } from './trendModel';
 
 const column = (observed: number, cats: number[] | null, window: number | null = null) =>
@@ -57,5 +58,38 @@ describe('the palette', () => {
   it('gives every category its own colour, and one kind of mark per colour', () => {
     const fills = Object.values(PALETTE).map((swatch) => swatch.bg);
     expect(new Set(fills).size).toBe(fills.length);
+  });
+});
+
+/** `counts[i]` requests in run i + 1, `pitch` pixels apart from the axis on. */
+function marks(counts: number[], pitch: number, perRun = false) {
+  const columns = counts.flatMap((count, run) =>
+    Array.from({ length: count }, () => ({ turnNo: run + 1 }) as TrendColumn),
+  );
+  const x = (i: number) => 44 + i * pitch;
+  return runMarks(columns, x, x(columns.length - 1), perRun).map(({ label }) => label);
+}
+
+describe('runMarks', () => {
+  it('names every run in words where all of them fit', () => {
+    expect(marks([10, 10, 10], 10)).toEqual(['words', 'words', 'words']);
+  });
+
+  it('names the first in words and the rest by number where they do not', () => {
+    expect(marks([8, 4, 8], 10)).toEqual(['words', 'number', 'number']);
+  });
+
+  it('leaves out a number with no room of its own', () => {
+    expect(marks([1, 1, 20], 10)).toEqual(['words', null, null]);
+  });
+
+  it('lets no word run past the plot’s end', () => {
+    expect(marks([20, 20, 3], 10)).toEqual(['words', 'number', 'number']);
+  });
+
+  it('marks a run between its first request and the one before', () => {
+    const columns = [1, 1, 2].map((turnNo) => ({ turnNo }) as TrendColumn);
+    const [first, second] = runMarks(columns, (i) => i * 100, 300, false);
+    expect([first.place, second.place]).toEqual([0, 150]);
   });
 });

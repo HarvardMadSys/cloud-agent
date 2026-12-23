@@ -12,12 +12,12 @@ import {
   type RenewalPolicy,
 } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
 import { FINE_PRINT } from '../console';
-import { awaitsRead, startRead } from '../pollRead';
 import { ReviewChangesDialog, type ReviewOutcome } from '../settings/ReviewChangesDialog';
 import { SETTINGS_VIEW } from '../settings/settingRows';
 import { EditButton, EditingBadge, useReview } from '../settings/ReviewedEditing';
@@ -167,15 +167,15 @@ export default function CloudLabAutoscaling({
   useEffect(() => {
     mounted.current = true;
     void load(false);
-    const timer = setInterval(() => {
-      if (!savingRef.current && !document.hidden && !awaitsRead(reading.current)) void load(false);
-    }, 10_000);
     return () => {
       mounted.current = false;
       reading.current?.abort();
-      clearInterval(timer);
     };
   }, [load]);
+  usePoll(
+    () => (savingRef.current || awaitsRead(reading.current) ? undefined : load(false)),
+    10_000,
+  );
 
   const changePolicy = (
     change: (policy: CloudLabAutoscalingPolicy) => CloudLabAutoscalingPolicy,

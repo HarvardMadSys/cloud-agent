@@ -1,9 +1,12 @@
+import type { ComponentProps } from 'react';
+
 import type { AdminSandboxTrajectoryEvent } from '@/lib/api/adminSandboxes';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 
 import { AccountName } from '../../accountNames';
-import { LoadMore, Time } from '../../shared';
+import { LoadMore } from '../../CursorList';
+import { Time } from '../../shared';
 
 function eventLabel(value: string): string {
   const label = value.trim().replace(/[._-]+/g, ' ');
@@ -29,16 +32,11 @@ function detailValue(value: unknown): string {
 export function TrajectorySection({
   events,
   observedAt,
-  more,
-  loadingMore,
-  onLoadMore,
+  list,
 }: {
   events: AdminSandboxTrajectoryEvent[];
   observedAt: string;
-  /** Whether the server holds events this page has not read yet. */
-  more: boolean;
-  loadingMore: boolean;
-  onLoadMore: () => void;
+  list: ComponentProps<typeof LoadMore>['list'];
 }) {
   return (
     <Section
@@ -60,13 +58,7 @@ export function TrajectorySection({
       ) : (
         <EmptyState>No lifecycle events are recorded for this sandbox.</EmptyState>
       )}
-      {more && (
-        <div className="mt-4">
-          <LoadMore loading={loadingMore} onClick={() => onLoadMore()}>
-            Load more events
-          </LoadMore>
-        </div>
-      )}
+      <LoadMore list={list} what="events" className="mt-4" />
     </Section>
   );
 }

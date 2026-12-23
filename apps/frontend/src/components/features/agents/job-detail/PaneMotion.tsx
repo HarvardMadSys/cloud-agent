@@ -6,7 +6,7 @@
 // The page is laid out once, with the result. A pane that opened then slides
 // in from the right edge and fades in; the conversation, its composer with it,
 // slides from where it was to where it now is; and a pane that closed fades
-// out where it stood, over the conversation coming back (`leaveInPlace`). Full
+// out where it stood, over the conversation coming back (`leaveItself`). Full
 // screen fades the pane in at its new size. Everything starts from what is
 // drawn at that moment, so opening and closing in quick succession turns round
 // rather than starting over. Only transforms and opacity are animated, so a
@@ -16,14 +16,14 @@
 
 import { useCallback, useEffect, useRef } from 'react';
 import { AroundChange } from '@/lib/aroundChange';
-import { drawnNow, leaveInPlace, type Drawn, type Leaving } from '@/lib/leaveInPlace';
+import { playFadeIn } from '@/lib/fade';
+import { menuOpenIn } from '@/lib/geometry';
+import { afterLayout } from '@/lib/glide';
+import { drawnNow, leaveItself, type Drawn, type Leaving } from '@/lib/leaveItself';
 import {
   fadeAllowed,
   motionAllowed,
-  UI_DURATION_ENTER_MS,
-  UI_DURATION_FAST_MS,
   UI_DURATION_SMOOTH_MS,
-  UI_EASE,
   UI_SHIFT_LG_PX,
   UI_SPRING_SMOOTH,
 } from '@/lib/motion';
@@ -114,7 +114,7 @@ class PaneMotionController {
   private readonly leaving = new Map<string, Leaving>();
   private glide: Glide | null = null;
   /** The slide waiting for the page to be laid out, and where the column was drawn before it. */
-  private due: { from: number; observer: ResizeObserver } | null = null;
+  private due: { from: number; callOff: () => void } | null = null;
 
   constructor(private readonly row: HTMLElement) {}
 
@@ -199,11 +199,6 @@ class PaneMotionController {
     this.entering.delete(pane);
   }
 
-  private fade(pane: HTMLElement, from: number): Animation {
-    const duration = motionAllowed(pane) ? UI_DURATION_ENTER_MS : UI_DURATION_FAST_MS;
-    return pane.animate([{ opacity: from }, { opacity: 1 }], { duration, easing: UI_EASE });
-  }
-
   private enter(pane: HTMLElement, was: SeenPane | undefined) {
     this.cancelEntrance(pane);
     // The seam beside it comes with it. A pane turned round has one already drawn in it.
@@ -211,7 +206,7 @@ class PaneMotionController {
     const parts = [pane];
     if (seam instanceof HTMLElement && seam.getAttribute('role') === 'separator') parts.push(seam);
     const from = was?.opacity ?? 0;
-    const animations = parts.map((part) => this.fade(part, from));
+    const animations = parts.map((part) => playFadeIn(part, { from }));
     if (motionAllowed(pane)) {
       const x = was?.x ?? UI_SHIFT_LG_PX;
       for (const part of parts) {
@@ -229,13 +224,13 @@ class PaneMotionController {
   /** To or from full screen: the pane has its new size at once, and fades in at it. */
   private crossfade(pane: HTMLElement, was: SeenPane) {
     this.cancelEntrance(pane);
-    this.track(pane, [this.fade(pane, was.moving ? was.opacity : 0)]);
+    this.track(pane, [playFadeIn(pane, { from: was.moving ? was.opacity : 0 })]);
   }
 
   private leave(name: string, was: SeenPane) {
     this.cancelEntrance(was.element);
     const beside = was.place === 'beside';
-    const leaving = leaveInPlace(was, {
+    const leaving = leaveItself(was, {
       position: 'fixed',
       // A pane as large as the window would bare the page along its edge.
       shift: was.place !== 'full' ? UI_SHIFT_LG_PX - was.x : 0,
@@ -264,13 +259,11 @@ class PaneMotionController {
       this.slideColumn(column, scroller, from);
       return;
     }
-    const observer = new ResizeObserver(() => {
-      observer.disconnect();
+    const callOff = afterLayout(column, () => {
       this.due = null;
       this.slideColumn(column, scroller, from);
     });
-    this.due = { from, observer };
-    observer.observe(column);
+    this.due = { from, callOff };
   }
 
   private slideColumn(column: HTMLElement, scroller: HTMLElement, from: number) {
@@ -278,7 +271,7 @@ class PaneMotionController {
     const by = from - box.left;
     // A popup open in the column is placed against the window, which a column
     // with a transform would take the place of.
-    if (Math.abs(by) < 1 || column.querySelector('[aria-haspopup][aria-expanded="true"]')) return;
+    if (Math.abs(by) < 1 || menuOpenIn(column)) return;
     const opened: HTMLElement[] = [];
     const view = scroller.getBoundingClientRect();
     const inner = isTall(box, view) ? partsInView(column, view, opened) : null;
@@ -295,7 +288,7 @@ class PaneMotionController {
     for (const part of opened) part.style.setProperty('overflow-clip-margin', '100vw');
     // What floats over the column keeps to the scroller's edges, and its place there is new.
     for (const layer of scroller.parentElement?.children ?? []) {
-      if (layer !== scroller) this.fade(layer as HTMLElement, 0);
+      if (layer !== scroller) playFadeIn(layer);
     }
     // The reader's own scrolling brings in parts that are not sliding.
     const settle = () => this.settleColumn();
@@ -309,7 +302,7 @@ class PaneMotionController {
   }
 
   private settleColumn() {
-    this.due?.observer.disconnect();
+    this.due?.callOff();
     this.due = null;
     const glide = this.glide;
     this.glide = null;

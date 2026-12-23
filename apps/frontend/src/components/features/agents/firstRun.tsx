@@ -14,7 +14,7 @@ import {
 
 import { getAgentConfig, listAgentConversations, type AgentConfigApi } from '@/lib/api/agents';
 
-import { accountFlag } from './accountFlag';
+import { accountFlag } from '@/lib/storedSetting';
 import { onModelConnectionsChanged } from './composer/modelConnectionEvents';
 import { isSubscriptionId } from './composer/providedModels';
 

@@ -12,6 +12,7 @@ import {
   type OwnerContainerList,
   type UsageRangePreset,
 } from '@/lib/api/ownerUsage';
+import { awaitsRead, startRead, usePoll } from '@/lib/usePoll';
 import { BelowRead } from '@/components/ui/BelowRead';
 import { ContextInsights } from './ContextInsights';
 import { UsageHistory } from './UsageHistory';
@@ -134,7 +135,9 @@ function Containers({ onRead }: { onRead: () => void }) {
   const [list, setList] = useState<OwnerContainerList | null>(() => usageContainers.last(account));
   const [{ containers, next_cursor: cursor }, setRows] = useState(() => rowsOf(list));
   const [error, setError] = useState<TranslationKey | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
+  /** What "Show more" is reading. */
+  const [more, setMore] = useState<AbortController | null>(null);
+  const loadingMore = more !== null;
   const [nowMs, setNowMs] = useState(() => Date.now());
   // Only the latest read may land: a refresh sent before "Show more" must not replace the longer
   // list that followed it.
@@ -181,15 +184,19 @@ function Containers({ onRead }: { onRead: () => void }) {
 
   useEffect(() => {
     void refresh({ opening: true });
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refresh({ quiet: true });
-    }, CONTAINER_REFRESH_MS);
-    return () => window.clearInterval(timer);
   }, [refresh]);
+  // Not while Show more is reading: only the last read sent shows its rows. One that never answers
+  // is given up, and its button works again.
+  usePoll(() => {
+    if (awaitsRead(more)) return undefined;
+    setMore(null);
+    return refresh({ quiet: true });
+  }, CONTAINER_REFRESH_MS);
 
   async function showMore() {
     if (!cursor || loadingMore) return;
-    setLoadingMore(true);
+    const reading = startRead();
+    setMore(reading);
     const request = ++latest.current;
     try {
       const page = await getOwnerContainers({ cursor, limit: CONTAINERS_PAGE });
@@ -203,7 +210,7 @@ function Containers({ onRead }: { onRead: () => void }) {
     } catch (cause) {
       if (request === latest.current) setError(errorKey(cause));
     } finally {
-      setLoadingMore(false);
+      setMore((current) => (current === reading ? null : current));
     }
   }
 

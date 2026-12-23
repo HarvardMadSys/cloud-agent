@@ -80,16 +80,18 @@ function allPassed(): AdminSecurityChecks {
   };
 }
 
-function show(
-  data: AdminSecurityChecks | null,
-  over: { error?: string; onRetry?: () => void } = {},
-) {
+function show(data: AdminSecurityChecks | null, over: { error?: string; retry?: () => void } = {}) {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   render(
     <SecurityChecklist
-      read={{ data, error: over.error ?? null, loading: false }}
-      onRetry={over.onRetry ?? vi.fn()}
+      read={{
+        data,
+        error: over.error ?? null,
+        loading: false,
+        stale: data !== null && over.error !== undefined,
+        retry: over.retry ?? vi.fn(),
+      }}
     />,
   );
   return screen.getByRole('region', { name: 'Security checklist' });
@@ -117,7 +119,7 @@ describe('the security checklist card', () => {
     ]);
     expect(card).toHaveTextContent('2 failed · 3 warnings · 1 passed');
     expect(card).toHaveTextContent(
-      '3 actions in the last 7 days used ADMIN_TOKEN, most recently 2 h ago. They name no person.',
+      '3 actions in the last 7 days used ADMIN_TOKEN, most recently 2h ago. They name no person.',
     );
   });
 
@@ -214,12 +216,18 @@ describe('the security checklist card', () => {
   });
 
   it('says when its read failed and reads again on Retry', () => {
-    const onRetry = vi.fn();
-    const card = show(null, { error: 'Database unavailable', onRetry });
-    expect(within(card).getByRole('alert')).toHaveTextContent(
-      'Could not load: Database unavailable',
-    );
+    const retry = vi.fn();
+    const card = show(null, { error: 'Database unavailable', retry });
+    expect(within(card).getByRole('alert')).toHaveTextContent(/^Database unavailableRetry$/);
     fireEvent.click(within(card).getByRole('button', { name: 'Retry' }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the checks of the read before a failed one, and says that they are old', () => {
+    const card = show(allPassed(), { error: 'Database unavailable' });
+    expect(within(card).getByRole('alert')).toHaveTextContent(
+      'Database unavailable. What follows is from the previous read.',
+    );
+    expect(statuses(card).length).toBeGreaterThan(0);
   });
 });

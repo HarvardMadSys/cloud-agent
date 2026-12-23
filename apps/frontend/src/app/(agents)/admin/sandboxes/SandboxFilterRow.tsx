@@ -1,5 +1,6 @@
 'use client';
 
+import type { Dispatch, SetStateAction } from 'react';
 import type { ReactNode } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
@@ -8,7 +9,6 @@ import { SearchField } from '@/components/ui/SearchField';
 
 import { FILTER_ROW } from '../console';
 import { BUTTON, TOOLBAR_SELECT } from '../shared';
-import type { FilterChange } from '../users/filters';
 import type { SandboxFilters } from './filters';
 import { defaultSortDirection, SORT_OPTIONS, type SandboxActivityFilter } from './inventory';
 import { SortMark } from './SortMark';
@@ -28,7 +28,7 @@ export function SandboxFilterRow({
   count,
 }: {
   filters: SandboxFilters;
-  setFilters: (change: FilterChange<SandboxFilters>) => void;
+  setFilters: Dispatch<SetStateAction<SandboxFilters>>;
   /** A batch is running: what it was reviewed against must not change under it. */
   disabled: boolean;
   hostChoices: { value: string; label: string }[];

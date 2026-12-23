@@ -1,4 +1,4 @@
-import { type APIRequestContext, type Page } from '@playwright/test';
+import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { chooseLevel, stepRow, workLines, type Level } from './chatLevels';
 import { playbackRate, pressTwice, settled } from './motion';
 import { expect, test } from './network-change';
@@ -228,6 +228,69 @@ test('a disclosure holds its toggle still, moves the rest, and turns round midwa
   expect(reopening.startsAt).toBeCloseTo(reopening.pressedAt, 0);
   expect((await path(page)).last).toBeCloseTo(opened.last, 0);
   expect((await toggle.boundingBox())!.y).toBeCloseTo(held, 0);
+});
+
+/** The middle of `row`, and whether a press there would land on it. */
+async function middleOf(row: Locator) {
+  const { x, y, width, height } = (await row.boundingBox())!;
+  const at = { x: x + width / 2, y: y + height / 2 };
+  const onTop = () =>
+    row.evaluate((button, { x, y }) => button.contains(document.elementFromPoint(x, y)), at);
+  return { ...at, onTop };
+}
+
+test('a step takes a press while the reply still slides over it', async ({ page, request }) => {
+  const long = Array.from({ length: 12 }, (_, index) => `Point ${index + 1}. ${REPLY}`);
+  await running(page, request, [...steps, event(7, 'message', { text: long.join('\n\n') })]);
+  await finish(request);
+  await chooseLevel(page, 'Compact');
+  const line = workLines(page);
+  const row = stepRow(page, 'Read parser.ts');
+  await line.click();
+  await settled(page.locator('body'));
+  const { x, y, onTop } = await middleOf(row);
+
+  // Once with the whole press under the reply, once with the reply gone by the release.
+  for (const held of [false, true]) {
+    await line.click();
+    await expect(row).toHaveCount(0);
+    await settled(page.locator('body'));
+    await playbackRate(page, 0.01);
+    await line.click();
+    await expect(row).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(onTop).toBe(false);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    if (held) {
+      await playbackRate(page, 1);
+      await expect.poll(onTop).toBe(true);
+    }
+    await page.mouse.up();
+    await expect(row).toHaveAttribute('aria-expanded', 'true');
+    await playbackRate(page, 1);
+    await settled(page.locator('body'));
+    await row.click();
+    await expect(row).toHaveAttribute('aria-expanded', 'false');
+    await settled(page.locator('body'));
+  }
+});
+
+test('a step opens although the run moved it before the release', async ({ page, request }) => {
+  const notes = Array.from({ length: 30 }, (_, index) => `Note ${index + 1}. ${REPLY}`);
+  await running(page, request, [
+    ...steps.slice(0, 3),
+    event(4, 'message', { text: notes.join('\n\n') }),
+    ...steps.slice(4),
+  ]);
+  const row = stepRow(page, 'Read parser.ts');
+  const { x, y, onTop } = await middleOf(row);
+  expect(await onTop()).toBe(true);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await emit(request, [event(20, 'message', { text: notes.slice(0, 3).join('\n\n') })]);
+  await expect.poll(onTop).toBe(false);
+  await page.mouse.up();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
 });
 
 test('a sent message rises into the conversation once', async ({ page, request }) => {

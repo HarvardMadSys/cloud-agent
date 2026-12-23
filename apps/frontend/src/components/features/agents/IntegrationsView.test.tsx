@@ -469,11 +469,12 @@ describe('IntegrationsView', () => {
         await vi.advanceTimersByTimeAsync(120_000);
       });
       expect(mockedGetIntegrations).toHaveBeenCalledTimes(calls);
-      act(() => setPageHidden(false));
+      await act(async () => setPageHidden(false));
+      expect(mockedGetIntegrations).toHaveBeenCalledTimes(calls + 1);
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000);
       });
-      expect(mockedGetIntegrations).toHaveBeenCalledTimes(calls + 1);
+      expect(mockedGetIntegrations).toHaveBeenCalledTimes(calls + 2);
     } finally {
       setPageHidden(false);
       vi.useRealTimers();

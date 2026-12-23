@@ -96,7 +96,7 @@ describe('mail to one account', () => {
     vi.mocked(admin.listMail).mockRejectedValue(new Error('Out of reach'));
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(
-      await screen.findByText('Out of reach What follows is from the previous read.'),
+      await screen.findByText('Out of reach. What follows is from the previous read.'),
     ).toBeInTheDocument();
     expect(screen.getByText('Upgrade')).toBeInTheDocument();
   });

@@ -15,6 +15,7 @@ import {
   type AdminSandboxDetail,
 } from '@/lib/api/adminSandboxes';
 import { answerConfirmations, sayNo, sayYesTwice } from '@/test/dialogs';
+import { fakePollTimers } from '@/test/pollTimers';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -251,7 +252,7 @@ describe('a yes and a no', () => {
   });
 
   it('reads nothing while it asks, so the answer is about what was shown', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     try {
       await ask();
       const reads = vi.mocked(getAdminSandbox).mock.calls.length;

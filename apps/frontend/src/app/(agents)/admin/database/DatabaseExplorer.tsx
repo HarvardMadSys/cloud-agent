@@ -16,14 +16,16 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
+import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { databaseTables } from '../reads/database';
 import { FINE_PRINT, PAGE_STACK } from '../console';
-import { useAdminRead } from '../measurements/useAdminRead';
 import { Below, Outlined } from '../outlines';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
-import { accessDenied, BUTTON, ICON_BUTTON } from '../shared';
+import { accessDenied, BUTTON } from '../shared';
+import { useAdminRead } from '../useAdminRead';
+import { IconButton } from '@/components/ui/IconButton';
 
 const INPUT = 'ui-input disabled:opacity-50';
 const QUIET_BUTTON = 'ui-button ui-button-ghost text-secondary';
@@ -129,8 +131,7 @@ export function DatabaseExplorer({
   /** What the page shows under the explorer, drawn once the explorer has its height. */
   children?: ReactNode;
 }) {
-  const [reload, setReload] = useState(0);
-  const read = useAdminRead(useAdminView(databaseTables), reload, onDenied);
+  const read = useAdminRead(useAdminView(databaseTables), 0, onDenied);
   const tables = read.data?.tables ?? [];
   const [chosen, setChosen] = useState('');
   const [filters, setFilters] = useState<DatabaseFilter[]>([]);
@@ -223,7 +224,7 @@ export function DatabaseExplorer({
       error={read.error}
       stale={read.stale}
       none={tables.length === 0}
-      onRetry={() => setReload((n) => n + 1)}
+      onRetry={read.retry}
       below={children}
     >
       {table && (
@@ -424,14 +425,13 @@ function Explorer({
         outline={<BuilderOutline />}
         className={PAGE_STACK}
       >
-        {error && (
-          <RetryNotice
-            className="text-sm"
-            message={stale ? `${error} The tables below are from the previous read.` : error}
-            label="Retry loading tables"
-            onRetry={onRetry}
-          />
-        )}
+        <ReadNotice
+          error={error}
+          stale={stale}
+          what="tables"
+          label="Retry loading tables"
+          onRetry={onRetry}
+        />
         {!error && none && (
           <EmptyState role="status">No tables are available to browse.</EmptyState>
         )}
@@ -545,15 +545,9 @@ function FilterFields({
             )}
           </div>
         )}
-        <button
-          type="button"
-          className={ICON_BUTTON}
-          aria-label={`Remove filter ${index + 1}`}
-          title="Remove filter"
-          onClick={onRemove}
-        >
+        <IconButton label={`Remove filter ${index + 1}`} title="Remove filter" onClick={onRemove}>
           <CloseIcon />
-        </button>
+        </IconButton>
       </div>
     </div>
   );

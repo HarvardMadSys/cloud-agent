@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test';
 import { configure, noUnknownCalls } from './fixture';
+import { expectSlides, settled } from './motion';
 import { expect, test } from './network-change';
 
 function contextView() {
@@ -311,3 +312,141 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     expect(await faded()).toHaveLength(first.length);
   });
 }
+
+/** The files a conversation touched, each with a few operations to open. */
+async function routeFiles(page: Page, count: number) {
+  await page.route('**/api/v1/agent/jobs/source/thread/files**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/operations')) {
+      const operations = [1, 2, 3].map((event_id) => ({
+        call_id: `call-${event_id}`,
+        event_id,
+        result_event_id: null,
+        attempt_id: 1,
+        attempt_no: 1,
+        job_id: 'source',
+        turn_no: 1,
+        at: null,
+        tool: 'Read',
+        action: 'read',
+        kind: 'read',
+        status: 'succeeded',
+        path: url.searchParams.get('path'),
+        path_basis: 'absolute',
+        added: null,
+        removed: null,
+        patch_index: null,
+        patch_files: null,
+        renamed_to: null,
+        subagent: false,
+        superseded: false,
+        clipped: false,
+      }));
+      return route.fulfill({ json: { total: 3, operations, next_cursor: null } });
+    }
+    const files = Array.from({ length: count }, (_, index) => ({
+      path: `/workspace/file-${index}.ts`,
+      name: `file-${index}.ts`,
+      type_label: 'TS',
+      file_kind: 'code',
+      reads: 3,
+      writes: 0,
+      searches: 0,
+      images: 0,
+      failed: 0,
+      pending: 0,
+      not_recorded: 0,
+      added: 0,
+      removed: 0,
+      added_unknown_ops: 0,
+      removed_unknown_ops: 0,
+      last_at: null,
+    }));
+    return route.fulfill({
+      json: {
+        generated_at: '2026-10-17T00:00:00Z',
+        totals: {
+          files: count,
+          added: 0,
+          removed: 0,
+          added_unknown_files: 0,
+          removed_unknown_files: 0,
+          unknown_path_operations: 0,
+          search_unknown_scope: 0,
+        },
+        filter_counts: { all: count, read: count },
+        coverage: { turns: 1, attempts: 1, events_scanned: 9, events_capped: false },
+        files,
+        next_cursor: null,
+      },
+    });
+  });
+}
+
+test.describe('the files a conversation touched', () => {
+  test.use({ viewport: { width: 1280, height: 1100 } });
+
+  const files = (page: Page) => page.getByRole('list', { name: 'File activity' });
+  const file = (page: Page, index: number) =>
+    files(page)
+      .getByRole('listitem')
+      .filter({ hasText: `file-${index}.ts` });
+  const openFiles = async (page: Page, count: number) => {
+    await routeContext(page);
+    await routeFiles(page, count);
+    await page.goto('/source?view=context');
+    await page.getByRole('button', { name: /Diagnostics/ }).click();
+  };
+  const press = async (page: Page, index: number) => {
+    await file(page, index).getByRole('button').first().click();
+    await expect(file(page, index).getByRole('button').first()).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+  };
+
+  test('an opened file moves the files under it, and what is under a list that grows', async ({
+    page,
+  }) => {
+    await openFiles(page, 4);
+    await expect(file(page, 3)).toBeVisible();
+    await file(page, 3).evaluate((row) => row.scrollIntoView({ block: 'center' }));
+    const under = files(page).locator('xpath=following-sibling::*[1]');
+    await expectSlides(page, [file(page, 1), file(page, 3), under], () => press(page, 0));
+  });
+
+  test('the operations of an opened file move what is under it as they come', async ({ page }) => {
+    await openFiles(page, 4);
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/thread/files/operations**', async (route) => {
+      await asked;
+      return route.fallback();
+    });
+    await press(page, 0);
+    await expect(file(page, 0).getByText('Loading…')).toBeVisible();
+    await file(page, 3).evaluate((row) => row.scrollIntoView({ block: 'center' }));
+    const under = files(page).locator('xpath=following-sibling::*[1]');
+    await expectSlides(page, [file(page, 1), file(page, 3), under], async () => {
+      answer();
+      await expect(file(page, 0).getByRole('listitem')).toHaveCount(3);
+    });
+  });
+
+  test('a list keeps its place as a file in it opens and closes', async ({ page }) => {
+    await openFiles(page, 40);
+    await expect(file(page, 0)).toBeVisible();
+    await file(page, 20).scrollIntoViewIfNeeded();
+    const place = () => files(page).evaluate((list) => list.scrollTop);
+    const before = await place();
+    expect(before).toBeGreaterThan(100);
+    await press(page, 20);
+    await settled(page.locator('body'));
+    expect(await place()).toBe(before);
+    await file(page, 20).getByRole('button').first().click();
+    await expect(file(page, 20).getByRole('listitem')).toHaveCount(0);
+    expect(await place()).toBe(before);
+    await settled(page.locator('body'));
+    expect(await place()).toBe(before);
+  });
+});

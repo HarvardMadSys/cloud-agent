@@ -4,14 +4,7 @@ import { StatusText } from '@/components/ui/StatusText';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import { Select } from '@/components/ui/Select';
-import {
-  MENU_ACTIONS,
-  MENU_POSITIONED,
-  MENU_ROW_DESTRUCTIVE,
-  menuRowClass,
-} from '@/components/ui/menuStyles';
-import { usePopupMenu } from '@/components/ui/usePopupMenu';
-import { MoreIcon } from '@/components/ui/icons';
+import { RowMenu } from '@/components/ui/RowMenu';
 import type { AdminSettingDefinition } from '@/lib/api/adminSettings';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { SECTION_HEADING } from '@/components/ui/Section';
@@ -148,78 +141,6 @@ function ReviewChanges({
       stale={stale ? CHANGED_SINCE_REVIEW : unread ? NOT_READ : null}
       refusal={refusal}
     />
-  );
-}
-
-export function FieldActionsMenu({
-  label,
-  actionLabel,
-  actionText,
-  disabled,
-  onAction,
-}: {
-  label: string;
-  actionLabel: string;
-  actionText: string;
-  disabled: boolean;
-  onAction: (trigger: HTMLButtonElement) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
-  const menu = useRef<HTMLDivElement>(null);
-  const popup = usePopupMenu({
-    open,
-    onOpenChange: setOpen,
-    triggerRef: trigger,
-    menuRef: menu,
-    placement: { gap: 4, width: 208, maxWidth: 260, preferredHeight: 80, maxHeight: 240 },
-  });
-  return (
-    <div className="relative shrink-0">
-      <button
-        ref={trigger}
-        type="button"
-        aria-label={label}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
-        onKeyDown={popup.triggerKeyDown}
-        className="ui-icon-button ui-button-ghost h-8 w-8 text-lg"
-      >
-        <MoreIcon />
-      </button>
-      {open ? (
-        <div
-          ref={menu}
-          id={id}
-          role="menu"
-          aria-label={label}
-          style={popup.style}
-          className={`${MENU_ACTIONS} ${MENU_POSITIONED} w-52`}
-          onKeyDown={popup.onKeyDown}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            disabled={disabled}
-            className={disabled ? menuRowClass({ disabled: true }) : MENU_ROW_DESTRUCTIVE}
-            aria-label={actionLabel}
-            onClick={() => {
-              if (!trigger.current) return;
-              setOpen(false);
-              onAction(trigger.current);
-              trigger.current.focus();
-            }}
-          >
-            {actionText}
-          </button>
-        </div>
-      ) : null}
-    </div>
   );
 }
 
@@ -447,6 +368,7 @@ export function ApplicationSettingGroup({
           const id = `application-setting-${key}`;
           const configured = snapshot?.secret_configured[key] ?? false;
           const editable = editing && !field.read_only;
+          const cannotReset = busy || (field.secret && !configured);
           const showInput = editable && (!field.secret || replacing[key]);
           const value = drafts[key] ?? incoming(field);
           const options = selectOptions(field, value, incoming(field));
@@ -563,16 +485,23 @@ export function ApplicationSettingGroup({
                     )}
                   </div>
                   {editable && (
-                    <FieldActionsMenu
+                    <RowMenu
                       label={`More actions for ${field.label}`}
-                      actionLabel={`${field.secret ? 'Clear' : 'Restore default for'} ${field.label}`}
-                      actionText={field.secret ? 'Clear secret…' : 'Restore default…'}
-                      disabled={busy || (field.secret && !configured)}
-                      onAction={(trigger) => {
-                        if (!snapshot) return;
-                        returnFocus.current = trigger;
-                        setReview({ changes: { [key]: null }, reset: field, snapshot });
-                      }}
+                      disabled={cannotReset}
+                      endsRow={false}
+                      items={[
+                        {
+                          label: field.secret ? 'Clear secret…' : 'Restore default…',
+                          name: `${field.secret ? 'Clear' : 'Restore default for'} ${field.label}`,
+                          destructive: true,
+                          disabled: cannotReset,
+                          onSelect: (trigger) => {
+                            if (!snapshot) return;
+                            returnFocus.current = trigger;
+                            setReview({ changes: { [key]: null }, reset: field, snapshot });
+                          },
+                        },
+                      ]}
                     />
                   )}
                 </div>

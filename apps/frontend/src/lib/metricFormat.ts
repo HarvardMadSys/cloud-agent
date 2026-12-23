@@ -2,8 +2,8 @@
 // Context. A missing value is never formatted as a number.
 
 /**
- * Rounds the way the reader will see it, so that callers branch on the printed value: the gap
- * between the two is how "60.0s" and "1024MB" happen. The decimal is kept below 100 only.
+ * Rounds a time the way the reader will see it, so that callers branch on the printed value: the
+ * gap between the two is how "60.0s" happens. The decimal is kept below 100 only.
  */
 export function rounded(value: number): number {
   return value >= 100 ? Math.round(value) : Math.round(value * 10) / 10;
@@ -25,21 +25,60 @@ export function formatDuration(ms: number | null | undefined): string | null {
   return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }
 
-export function formatBytes(bytes: number | null | undefined): string | null {
-  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return null;
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+const toTenth = (value: number) => Math.round(value * 10) / 10;
+
+/**
+ * A size in the largest unit it reaches, chosen by the rounded value: never "1024 KB". It has one
+ * decimal at every size, unless that is a zero.
+ */
+function scaled(bytes: number, units: readonly string[], gap: string): string {
   let value = bytes;
   let unit = 0;
-  while (rounded(value) >= 1024 && unit < units.length - 1) {
+  while (toTenth(value) >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit += 1;
   }
-  return `${trim(value)}${units[unit]}`;
+  return `${toTenth(value)}${gap}${units[unit]}`;
+}
+
+const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+const BINARY_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+
+const measured = (bytes: number | null | undefined): bytes is number =>
+  typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 0;
+
+/** 1.2GB, as tight as the durations it stands among. */
+export function formatBytes(bytes: number | null | undefined): string | null {
+  return measured(bytes) ? scaled(bytes, UNITS, '') : null;
+}
+
+/** 1.8 MB, for the size of a file. */
+export function formatFileSize(bytes: number): string {
+  return scaled(bytes, UNITS, ' ');
+}
+
+/** 1.2 GiB: Admin names the binary unit, which is what the sandbox and the host report in. */
+export function formatBinaryBytes(bytes: number | null | undefined): string | null {
+  return measured(bytes) ? scaled(bytes, BINARY_UNITS, ' ') : null;
 }
 
 export function formatCpu(usec: number | null | undefined): string | null {
   if (typeof usec !== 'number' || !Number.isFinite(usec) || usec < 0) return null;
   return formatDuration(usec / 1000);
+}
+
+/** Three digits and one decimal at least, but for zeros at the end. */
+const COMPACT = new Intl.NumberFormat('en-US', {
+  notation: 'compact',
+  maximumSignificantDigits: 3,
+  maximumFractionDigits: 1,
+  roundingPriority: 'morePrecision',
+});
+
+/** 9,907 stays whole; 1,234,567 reads 1.23M, 397,212,004 reads 397.2M. A dash for none reported. */
+export function compactCount(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
+  return value < 10_000 ? value.toLocaleString('en-US') : COMPACT.format(value);
 }
 
 const TOKEN_UNITS: ReadonlyArray<readonly [number, string]> = [
@@ -53,8 +92,8 @@ export function formatTokens(value: number | null | undefined): string {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
   if (Math.round(value) < 1000) return String(Math.round(value));
   for (const [scale, suffix] of TOKEN_UNITS) {
-    const scaled = Math.round((value / scale) * 10) / 10;
-    if (scaled < 1000 || suffix === 'B') return `${scaled}${suffix}`;
+    const shown = toTenth(value / scale);
+    if (shown < 1000 || suffix === 'B') return `${shown}${suffix}`;
   }
   return '—';
 }

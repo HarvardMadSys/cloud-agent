@@ -1,7 +1,9 @@
 'use client';
 
 import { useLayoutEffect, useRef } from 'react';
-import { motionAllowed, UI_DURATION_EXIT_MS, UI_EASE } from '@/lib/motion';
+import { playExit } from '@/lib/fade';
+import { translationOf } from '@/lib/geometry';
+import { motionAllowed } from '@/lib/motion';
 
 /** Marks the copy, so a second exit never copies a copy. */
 const GHOST = 'data-exit-ghost';
@@ -25,6 +27,8 @@ const IDENTITY = [
   'data-call-group',
   'data-turn-job',
   'data-run-outcome',
+  // What names a control to a page that gives it focus once a change is drawn.
+  'data-focus',
 ];
 
 /** A copy larger than this is not worth making for a 170ms fade. */
@@ -115,6 +119,50 @@ export function isInertCopy(element: Element): boolean {
   return element.hasAttribute(GHOST);
 }
 
+/** Whether `element` is such a copy, or is in one. */
+export function inInertCopy(element: Element): boolean {
+  return element.closest(`[${GHOST}]`) !== null;
+}
+
+/** Puts `copy` out of the flow at `place`, in px, whatever margins and limits it has. */
+export function placeCopy(
+  copy: HTMLElement,
+  position: 'absolute' | 'fixed',
+  place: Partial<Record<'top' | 'left' | 'right' | 'width' | 'height', number>>,
+) {
+  Object.assign(copy.style, { position, maxWidth: 'none', margin: '0' });
+  for (const [side, px] of Object.entries(place)) copy.style.setProperty(side, `${px}px`);
+}
+
+/**
+ * Call once `element`, placed at `top` and `left` of the window, is in the page. Something above it
+ * with a transform or containment is what it is placed against instead, and this makes up for that.
+ */
+export function correctPlace(element: HTMLElement, { top, left }: { top: number; left: number }) {
+  const at = element.getBoundingClientRect();
+  const { x, y } = translationOf(element);
+  const down = top - (at.top - y);
+  const right = left - (at.left - x);
+  // Less than that is the rounding of the layout.
+  if (Math.abs(down) < 0.05 && Math.abs(right) < 0.05) return;
+  const { style } = element;
+  style.setProperty('top', `${top + down}px`, style.getPropertyPriority('top'));
+  style.setProperty('left', `${left + right}px`, style.getPropertyPriority('left'));
+}
+
+/** `playExit` for a copy, which goes from the page as it ends. */
+export function exitCopy(
+  copy: HTMLElement,
+  from: Keyframe,
+  to?: Keyframe,
+  quick?: boolean,
+): Animation {
+  const animation = playExit(copy, from, to, quick);
+  const remove = () => copy.remove();
+  animation.finished.then(remove, remove);
+  return animation;
+}
+
 /** Where `element` stands now: read from the page, or worked out from `arrived`. */
 function standing(element: HTMLElement, arrived: number | undefined) {
   if (element.isConnected) {
@@ -169,22 +217,12 @@ export function leaveGhost(element: HTMLElement, options: GhostOptions = {}): vo
       copy.scrollTop = top;
       copy.scrollLeft = left;
     }
-    const remove = () => ghost.remove();
     try {
       const leaving = panel ? from.transform : `${from.transform} scale(0.98)`;
-      const animation = ghost.animate([from, { opacity: 0, transform: leaving }], {
-        duration: UI_DURATION_EXIT_MS,
-        easing: UI_EASE,
-        fill: 'forwards',
-      });
-      panel?.animate([{ transform: 'scale(1)' }, { transform: 'scale(0.98)' }], {
-        duration: UI_DURATION_EXIT_MS,
-        easing: UI_EASE,
-        fill: 'forwards',
-      });
-      animation.finished.then(remove, remove);
+      exitCopy(ghost, from, { opacity: 0, transform: leaving });
+      if (panel) playExit(panel, { transform: 'scale(1)' }, { transform: 'scale(0.98)' });
     } catch {
-      remove();
+      ghost.remove();
     }
   });
 }

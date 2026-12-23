@@ -53,6 +53,8 @@ vi.mock('@/lib/api/adminSandboxes', () => ({
 }));
 
 import { deferred } from '@/test/deferred';
+import { fakePollTimers } from '@/test/pollTimers';
+import { setPageHidden } from '@/test/pageVisibility';
 import { ADMIN_UNANSWERED_CHANGE_MS } from '../../adminReads';
 import { changeUnderWay } from '../../changeUnderWay';
 import AdminSandboxTrajectoryPage from './page';
@@ -361,7 +363,7 @@ describe('admin sandbox trajectory', () => {
       );
     render(<AdminSandboxTrajectoryPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more events' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more events' }));
     await waitFor(() => expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(2));
     expect(getAdminSandboxTrajectory).toHaveBeenLastCalledWith(
       'sandbox/one',
@@ -378,11 +380,11 @@ describe('admin sandbox trajectory', () => {
       expect.stringContaining('Sandbox started'),
       expect.stringContaining('Sandbox stopped'),
     ]);
-    expect(screen.queryByRole('button', { name: 'Load more events' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more events' })).not.toBeInTheDocument();
   });
 
   it('does not let stale pagination overwrite a newer deletion tombstone', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     let resolveOlder!: (value: AdminSandboxTrajectory) => void;
     const olderPage = new Promise<AdminSandboxTrajectory>((resolve) => {
       resolveOlder = resolve;
@@ -418,7 +420,7 @@ describe('admin sandbox trajectory', () => {
       );
     render(<AdminSandboxTrajectoryPage />);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more events' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more events' }));
     await waitFor(() => expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(2));
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
     expect(await screen.findByText(deletedNote)).toBeInTheDocument();
@@ -441,7 +443,7 @@ describe('admin sandbox trajectory', () => {
   });
 
   it('deletes only a stopped sandbox and retains the completed trajectory', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.mocked(getAdminSandboxTrajectory)
       .mockResolvedValueOnce(trajectory())
       .mockResolvedValueOnce(
@@ -502,16 +504,18 @@ describe('admin sandbox trajectory', () => {
   });
 
   it('skips the deletion-status poll while the page is hidden', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     render(<AdminSandboxTrajectoryPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
     await screen.findByText(/The retained container will be deleted only/);
     const reads = vi.mocked(getAdminSandboxTrajectory).mock.calls.length;
-    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    setPageHidden(true);
 
     await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads);
-    hidden.mockReturnValue(false);
+    await act(async () => setPageHidden(false));
+    expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads + 1);
+    // That answer says the deletion is over.
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
     expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(reads + 1);
   });
@@ -807,7 +811,7 @@ describe('admin sandbox trajectory', () => {
     await screen.findByText('Main session');
     const out = new Error('Out of reach');
     vi.mocked(getAdminSandboxTrajectory).mockRejectedValueOnce(out);
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more events' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more events' }));
     const alert = await screen.findByText(/Out of reach/);
     expect(alert).not.toHaveTextContent('previous read');
     visit.unmount();
@@ -815,9 +819,36 @@ describe('admin sandbox trajectory', () => {
     vi.mocked(getAdminSandboxTrajectory).mockRejectedValueOnce(out);
     render(<AdminSandboxTrajectoryPage />);
     expect(
-      await screen.findByText('Out of reach What follows is from the previous read.'),
+      await screen.findByText('Out of reach. What follows is from the previous read.'),
     ).toBeInTheDocument();
     expect(screen.getByText('Main session')).toBeInTheDocument();
+  });
+
+  it('keeps the later events it has when a read again is retried', async () => {
+    const early = trajectory({
+      events: [event(1, 'created', '2026-10-10T09:00:00Z')],
+      next_cursor: 'next+page',
+    });
+    vi.mocked(getAdminSandboxTrajectory).mockResolvedValueOnce(early);
+    const visit = render(<AdminSandboxTrajectoryPage />);
+    await screen.findByText('Main session');
+    visit.unmount();
+
+    vi.mocked(getAdminSandboxTrajectory)
+      .mockRejectedValueOnce(new Error('Out of reach'))
+      .mockResolvedValueOnce(
+        trajectory({ events: [event(2, 'started', '2026-10-10T09:01:00Z')], next_cursor: null }),
+      )
+      .mockResolvedValueOnce(early);
+    render(<AdminSandboxTrajectoryPage />);
+    await screen.findByText(/previous read/);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more events' }));
+    expect(await screen.findByText('Started')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    await waitFor(() => expect(getAdminSandboxTrajectory).toHaveBeenCalledTimes(4));
+    expect(screen.getByText('Created', { selector: 'h3' })).toBeInTheDocument();
+    expect(screen.getByText('Started')).toBeInTheDocument();
   });
 
   it('no longer calls a sandbox old once its deletion has been polled', async () => {
@@ -831,16 +862,16 @@ describe('admin sandbox trajectory', () => {
     await screen.findByText('Main session');
     visit.unmount();
 
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    fakePollTimers();
     vi.mocked(getAdminSandboxTrajectory)
       .mockRejectedValueOnce(out)
       .mockResolvedValueOnce(pending)
       .mockRejectedValueOnce(out);
     render(<AdminSandboxTrajectoryPage />);
-    await screen.findByText('Out of reach What follows is from the previous read.');
+    await screen.findByText('Out of reach. What follows is from the previous read.');
     await act(async () => vi.advanceTimersByTimeAsync(3_000));
     expect(screen.queryByText(/Out of reach/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Load more events' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more events' }));
     expect(await screen.findByText('Out of reach')).toBeInTheDocument();
   });
 

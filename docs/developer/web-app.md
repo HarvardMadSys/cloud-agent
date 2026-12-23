@@ -1599,7 +1599,8 @@ says what it counts and names the other view's number where the two differ:
 | Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
 | Tool calls | The composer's status line | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. Every runtime writes one record per call, so the count means the same for each. |
 | Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |
-| Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
+| Model requests | The figures under **What the agent sees now** | The main agent's requests, with the subagents' given apart. |
+| Recent growth | The figures under **What the agent sees now** | `recentGrowth` in [`insights.ts`](../../apps/frontend/src/components/features/agents/context/dashboard/insights.ts): the mean change of the reported input over the last ten requests, or since the last compaction where that is nearer, and how many more requests like them fit the reported window. It needs four requests with a reported size, and says so when there are fewer. |
 | Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the latest run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
 | Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and the **Usage** page | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
@@ -1659,11 +1660,19 @@ checks that Context's Timing stats and the strip show the same **Elapsed**.
 
 ### Reading the Context tab
 
-The tab reads top to bottom: **What the agent sees now**, the trend and the
-browser of the selected request, the latest run's usage, the token and timing
-stats, and **Diagnostics**, which folds the context events, the file activity
-and the commands. Diagnostics starts closed and reads nothing until it is
-opened; the browser stores the choice (`agents.context.diagnostics.open`).
+The tab reads top to bottom, from how full the context is to why: **What the
+agent sees now**, four figures of the whole conversation, the trend beside the
+browser of the selected request, the token stats (with the latest run's usage)
+beside the timing stats, and **Diagnostics**, which folds the context events,
+the file activity and the commands. Diagnostics starts closed and reads nothing
+until it is opened; the browser stores the choice
+(`agents.context.diagnostics.open`). The pairs stand on two equal columns, and
+one above the other where the page is narrower than `TWO_COLUMNS_PX`.
+
+A category has one color in every card
+([`palette.ts`](../../apps/frontend/src/components/features/agents/context/dashboard/palette.ts)).
+Pointing at one in the bar, the trend's legend or a row of the browser dims the
+others in the bar, the trend and the browser.
 
 Each card shows at most one short caption. The (i) beside a card's title opens
 its notes: how each number is made and what it does not cover. A click, a tap
@@ -1675,30 +1684,37 @@ in the Trajectory explain **Continuity** in hover text alone.
 
 The Context trend always offers per request or per run, and **Overview**. Its
 views for a closer look are behind **Advanced**: **Total** or **Delta**,
-**Areas** or **DNA**, the **Duration** overlay and the **Adaptive** scale.
+**Areas** or **DNA**, the **Duration** lane and the **Adaptive** scale.
 While it is closed, the button counts the ones set away from their default that
 apply to the plot, as **Advanced (1 on)**; DNA kept on while the trend shows
-runs is not counted.
+runs is not counted. **Largest jumps**, under the trend, lists the five requests
+that added the most to the reported input, each with the category that grew the
+most. Pressing one selects it.
 
 The trend's axis is in tokens. A dashed line marks the context window over the
 requests whose agent reported one, and the legend gives each window's size. The
 reported line has a gap at a request whose size was not reported, and the legend
-counts them. A window over ten times the largest request is left above the scale, as the legend
-then says. The hatched area up
-to the reported line is input that no area itemizes. It includes the system
-prompt and tool schemas, which the areas never show.
+counts them. A window over ten times the largest request is left above the
+scale, as the legend then says. The hatched area up to the reported line is
+input that no area itemizes. It includes the system prompt and tool schemas,
+which the areas never show. The scale of **Delta** leaves out the drops at
+compactions, which run off the plot, so that the other changes stay visible. A
+line marks where each run begins, and the runs are named under the plot. A card
+beside the column under the mouse gives its numbers. After an arrow key or a tap
+it stands beside the selected column, until Escape or a press elsewhere.
 
 **What the agent sees now** is the latest request reported, never a live
 reading, because no agent CLI streams how full its window is. It shows the
-reported size, the share of the window where the agent reported one, and the
-request's parts as one bar and a list. The card's notes say how the parts'
-estimated total relates to the reported size. Until a new request's parts are
+reported size, the share of the window where the agent reported one and the
+room left in it, and the request's parts as one bar. The bar stands for the
+reported window, so its empty end is the room left. The key under it names the
+largest parts, and pressing a part there or in the bar opens it in the Context
+browser, which lists all of them. The card's notes say how the parts' estimated
+total relates to the reported size. Until a new request's parts are
 read, the ones read before stay under their own request's number. Once the agent
 has compacted the conversation after that request, the card is titled **Last
-request before the compaction**. **Tool permissions**, on the tool schemas' row,
-opens the task's per-tool Allow and Deny; an archived task and one whose session
-is lost do not offer it. While a run is live, the line over the cards repeats
-the latest request's size.
+request before the compaction**. While a run is live, a line under the
+conversation's figures repeats the latest request's size.
 
 The card's notes say what the next request will carry if the conversation
 continues: the same parts again, with this request's reply and what came after
@@ -1709,13 +1725,23 @@ the conversation, and the notes say what that removes. A finished run can still
 get a follow-up, so both stay after it ends. With an earlier request selected,
 the card is titled **Selected request** and offers **Show the latest request**.
 
-In the Context browser, the **System prompt** row opens to say what is known
-about the prompt: its size and number of parts where the request meter
+The Context browser lists the parts of the selected request, the largest first,
+with each one's change since the compared request, its size and its share. Two or
+more parts beyond the six largest are behind one line, which gives their sum. A
+part that nothing measured stays in the list, and so do the tool schemas while
+they offer **Tool permissions**. A part opens to its items. **Items of this request in order** draws every
+stored item in the order it was sent, and **Largest items** lists the five that
+take the most room, whatever their category. **Tool permissions**, on the tool
+schemas' row, opens the task's per-tool Allow and Deny; an archived task and one
+whose session is lost do not offer it.
+
+The **System prompt** row opens to say what is known about the prompt: its size and number of parts where the request meter
 measured it, or why nothing did. The platform records only the size, never the
 text, so the row cannot show the text.
 
 Sources: [`TrendControls.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/TrendControls.tsx),
 [`WindowCard.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/WindowCard.tsx),
+[`PartsTable.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PartsTable.tsx),
 [`PrefixRows.tsx`](../../apps/frontend/src/components/features/agents/context/dashboard/PrefixRows.tsx),
 [`Diagnostics.tsx`](../../apps/frontend/src/components/features/agents/context/Diagnostics.tsx),
 [`InfoPopover.tsx`](../../apps/frontend/src/components/ui/InfoPopover.tsx)
@@ -2318,8 +2344,11 @@ off, and turning the import off keeps the memories already imported
 | `GET /v1/agent/memories/projects` | The repositories the owner worked in or keeps memories for |
 
 Refusals: `memory_changed` (409, stale version), `memory_scope_full` (409),
-`memory_invalid` (422: credentials, over 240 characters, or limited to the
-current task) and `memory_not_found` (404). No response echoes memory text.
+`memory_invalid` (422, whose `reason` is `credential`, `length`, `temporary` for
+a rule limited to one task, or `empty`) and `memory_not_found` (404). No response
+echoes memory text. An owner's text may name a credential in a rule, such as
+"Never commit a token: use environment variables."; an agent's text or note may
+not put `:`, `=` or "is" after a credential's name.
 
 ### Avatars and home suggestions
 

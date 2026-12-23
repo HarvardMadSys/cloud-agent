@@ -22,6 +22,7 @@ import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { CheckIcon } from '@/components/ui/icons';
 import { keepInView, pageLanguage, popoverContainer, useAnchoredPopover } from './anchoredPopover';
 import { SearchField } from './SearchField';
+import { useDismissOutside } from './useDismissOutside';
 import { useTopLayerEscape } from './useTopLayerEscape';
 import { MENU_EMPTY, MENU_HEADING, MENU_SCROLL, menuOptionClass } from './menuStyles';
 import { assignRef, menuName, POPUP_CLASS } from './menuParts';
@@ -38,6 +39,7 @@ import {
   type SelectItem,
 } from './selectModel';
 import { MODAL_POPUP } from './useModalDialog';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 
 interface SelectProps<T extends string> {
   value: T;
@@ -227,17 +229,12 @@ function useMenuBehaviour(
   visible: boolean,
   placed: boolean,
   refs: {
-    trigger: RefObject<HTMLButtonElement>;
-    popup: RefObject<HTMLDivElement>;
     list: RefObject<HTMLDivElement>;
     search: RefObject<HTMLInputElement>;
   },
   activeId: string | undefined,
-  dismiss: () => void,
 ) {
-  const { trigger, popup, list, search } = refs;
-  const onDismiss = useRef(dismiss);
-  onDismiss.current = dismiss;
+  const { list, search } = refs;
 
   useLayoutEffect(() => {
     // A hidden popup cannot take focus, so wait for placement.
@@ -247,29 +244,6 @@ function useMenuBehaviour(
   useLayoutEffect(() => {
     if (visible && activeId) keepInView(list.current, document.getElementById(activeId));
   }, [visible, activeId, list]);
-
-  useEffect(() => {
-    if (!visible) return;
-    function inside(target: Node) {
-      return Boolean(popup.current?.contains(target) || trigger.current?.contains(target));
-    }
-    function onPointerDown(event: Event) {
-      const target = event.target as Node;
-      // A label of this control forwards its click to the trigger, which toggles the menu.
-      const label = target instanceof Element ? target.closest('label') : null;
-      const ownLabel = label && [...(trigger.current?.labels ?? [])].includes(label);
-      if (!inside(target) && !ownLabel) onDismiss.current();
-    }
-    function onFocusIn(event: Event) {
-      if (!inside(event.target as Node)) onDismiss.current();
-    }
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('focusin', onFocusIn);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('focusin', onFocusIn);
-    };
-  }, [visible, popup, trigger]);
 }
 
 /** Native required validation: the browser reports a missing selection here. */
@@ -324,13 +298,8 @@ function SelectImpl<T extends string>(
   const visible = open && !disabled && container !== null;
 
   const popoverStyle = useAnchoredPopover(visible, trigger, popup);
-  useMenuBehaviour(
-    visible,
-    popoverStyle.visibility !== 'hidden',
-    { trigger, popup, list, search },
-    activeId,
-    () => setOpen(false),
-  );
+  useMenuBehaviour(visible, popoverStyle.visibility !== 'hidden', { list, search }, activeId);
+  useDismissOutside(visible, [popup, trigger], () => setOpen(false));
   useTopLayerEscape(visible, () => close(), trigger);
 
   useEffect(() => {
@@ -370,7 +339,7 @@ function SelectImpl<T extends string>(
   }
 
   function onTriggerKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    if (visible || event.nativeEvent.isComposing) return;
+    if (visible || isComposingText(event.nativeEvent)) return;
     const initial = OPENING_KEYS[event.key];
     if (initial) {
       event.preventDefault();
@@ -401,8 +370,7 @@ function SelectImpl<T extends string>(
   }
 
   function onPopupKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || command(event))
-      return;
+    if (isComposingText(event.nativeEvent) || command(event)) return;
     const target = moveTarget(event.key, view.position, view.enabled.length);
     if (target !== null) {
       event.preventDefault();

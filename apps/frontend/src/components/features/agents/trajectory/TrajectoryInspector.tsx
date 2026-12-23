@@ -2,7 +2,7 @@
 
 // The right-hand inspector: one assistant message, one tool call, or one turn.
 
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { getAgentAttemptTelemetry, type AgentJobApi } from '@/lib/api/agents';
@@ -46,7 +46,7 @@ import type { StepFilter } from './trajectoryNavigation';
 import type { AgentJob } from '../types';
 import { Markdown } from '@/components/ui/Markdown';
 import { Fact, Facts } from '@/components/ui/Facts';
-import { CloseIcon } from '@/components/ui/icons';
+import { PaneHeader } from '@/components/ui/PaneHeader';
 import '@/lib/i18n/dictionaries/trajectory';
 
 /**
@@ -261,6 +261,16 @@ export function TrajectoryInspector({
   const t = useT();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   useEffect(() => closeButtonRef.current?.focus(), []);
+  const close = {
+    ref: closeButtonRef,
+    // The page moves focus here when a step is picked, and finds it by this marker: the label is
+    // in the reader's language.
+    'data-inspector-close': '',
+    label: t('stepDetails.close'),
+    // Not a `tip`: it would show at that focus, and take the next Escape for itself.
+    title: t('stepDetails.closeTitle'),
+    onClick: onClose,
+  };
 
   const byKey = useMemo(() => new Map(steps.map((step) => [step.key, step])), [steps]);
   const step = selection.kind === 'step' ? byKey.get(selection.stepKey) : undefined;
@@ -278,17 +288,11 @@ export function TrajectoryInspector({
     const turnNo = selection.turnNo || threadJob?.turn_no || currentJob.turnNo;
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
-          <div className="min-w-0 flex-1">
-            <p className="text-[12px] font-medium text-muted">
-              {t('stepDetails.runTurn', { turn: turnNo })}
-            </p>
-            <h2 className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-50">
-              {t('stepDetails.runDetails')}
-            </h2>
-          </div>
-          <CloseButton buttonRef={closeButtonRef} onClose={onClose} />
-        </header>
+        <PaneHeader
+          eyebrow={t('stepDetails.runTurn', { turn: turnNo })}
+          title={t('stepDetails.runDetails')}
+          close={close}
+        />
         <StepTabs
           idPrefix={`run-${selection.jobId}`}
           tabs={RUN_TABS}
@@ -312,12 +316,7 @@ export function TrajectoryInspector({
   if (!step) {
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
-          <h2 className="min-w-0 flex-1 text-[13px] font-semibold text-gray-900 dark:text-gray-50">
-            {t('stepDetails.title')}
-          </h2>
-          <CloseButton buttonRef={closeButtonRef} onClose={onClose} />
-        </header>
+        <PaneHeader title={t('stepDetails.title')} close={close} />
         <div className="p-4">
           <EmptyNote>{t('stepDetails.gone')}</EmptyNote>
         </div>
@@ -340,16 +339,12 @@ export function TrajectoryInspector({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-start gap-2 border-b border-gray-200 px-4 py-3 dark:border-white/10">
-        <div className="min-w-0 flex-1">
-          <p className="text-[12px] font-medium text-muted">{stepHeading(t, step)}</p>
-          <h2 className="truncate text-[13px] font-semibold text-gray-900 dark:text-gray-50">
-            {stepLabel(t, step)}
-          </h2>
-        </div>
-        <StepLinkButton step={step} />
-        <CloseButton buttonRef={closeButtonRef} onClose={onClose} />
-      </header>
+      <PaneHeader
+        eyebrow={stepHeading(t, step)}
+        title={stepLabel(t, step)}
+        actions={<StepLinkButton step={step} />}
+        close={close}
+      />
       <HiddenStepNotes
         step={step}
         query={query}
@@ -408,30 +403,5 @@ export function TrajectoryInspector({
         />
       )}
     </div>
-  );
-}
-
-function CloseButton({
-  buttonRef,
-  onClose,
-}: {
-  buttonRef: Ref<HTMLButtonElement>;
-  onClose: () => void;
-}) {
-  const t = useT();
-  return (
-    <button
-      ref={buttonRef}
-      type="button"
-      onClick={onClose}
-      // The page moves focus here when a step is picked, and finds it by this marker: the label is
-      // in the reader's language.
-      data-inspector-close=""
-      aria-label={t('stepDetails.close')}
-      title={t('stepDetails.closeTitle')}
-      className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted ui-press hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-white/10 dark:hover:text-gray-100"
-    >
-      <CloseIcon />
-    </button>
   );
 }

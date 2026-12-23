@@ -1,9 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-
-// Compact with a mouse, a full target under a finger.
-const BUTTON = 'ui-button-held min-h-8 [@media(pointer:coarse)]:min-h-11';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 
 /**
  * One question asked where the control that raised it is, so the page around it stays in view. A
@@ -67,7 +65,7 @@ export function ConfirmInline({
       aria-labelledby={`${id}-title`}
       aria-describedby={children ? `${id}-body` : undefined}
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+        if (event.key !== 'Escape' || isComposingText(event.nativeEvent)) return;
         event.stopPropagation();
         if (!busy) onCancel();
       }}
@@ -89,7 +87,7 @@ export function ConfirmInline({
           onClick={() => {
             if (!busy) onConfirm();
           }}
-          className={`ui-button ${danger ? 'ui-button-danger' : 'ui-button-primary'} ${BUTTON}`}
+          className={`ui-button ui-button-held ${danger ? 'ui-button-danger' : 'ui-button-primary'}`}
         >
           {confirmLabel}
         </button>
@@ -100,7 +98,7 @@ export function ConfirmInline({
           onClick={() => {
             if (!busy) onCancel();
           }}
-          className={`ui-button ui-button-secondary ${BUTTON}`}
+          className="ui-button ui-button-secondary ui-button-held"
         >
           {cancelLabel}
         </button>

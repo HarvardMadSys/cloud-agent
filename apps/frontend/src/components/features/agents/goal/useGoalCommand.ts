@@ -16,6 +16,8 @@ import {
   type ActionCommandName,
   type ComposerCommand,
 } from '../composer/composerCommands';
+import { isComposingText } from '@/lib/keyboardShortcuts';
+import { stepTarget } from '@/components/ui/listKeys';
 
 export interface ComposerAction {
   run: () => void;
@@ -137,11 +139,10 @@ export function useGoalCommand({
   );
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
-    if (!open) return false;
+    if (!open || isComposingText(event.nativeEvent)) return false;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      const step = event.key === 'ArrowDown' ? 1 : matches.length - 1;
-      setActiveIndex((index) => (index + step) % matches.length);
+      setActiveIndex((index) => stepTarget(event, index, matches.length, { wrap: true }) ?? index);
       return true;
     }
     if (event.key === 'Escape') {

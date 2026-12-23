@@ -3,6 +3,7 @@
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { MovingRows } from '@/components/ui/MovingRows';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale, useT } from '@/components/providers';
 import {
@@ -154,7 +155,9 @@ function Teams({ account }: { account: string }) {
           </SettingsGroup>
         </SettingsSection>
       ) : (
-        <ul
+        <MovingRows
+          as="ul"
+          rows={teams.map((team) => team.id)}
           className="mt-10 divide-y divide-border border-y border-border"
           aria-label={t('teams.listLabel')}
         >
@@ -190,7 +193,7 @@ function Teams({ account }: { account: string }) {
               </Disclosing>
             );
           })}
-        </ul>
+        </MovingRows>
       )}
     </SettingsPage>
   );

@@ -3,7 +3,8 @@ import { read, sources } from './colorTestSupport';
 
 /**
  * Fails when a small control is built by hand where `components/ui` has it: a switch, a spinner, a
- * disclosure or its chevron, or the tint of a tick box.
+ * disclosure or its chevron, the tint of a tick box, an icon button, a copy to the clipboard or a
+ * box of code.
  */
 
 const TRANSCRIPT = 'components/features/agents/conversation';
@@ -12,7 +13,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
   {
     name: 'a switch',
     use: 'components/ui/Switch',
-    pattern: /role="switch"/,
+    pattern: /(?<!\[)role="switch"/,
     allowed: { 'components/ui/Switch.tsx': 'the switch' },
   },
   {
@@ -56,6 +57,90 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       'components/ui/PopupChevron.tsx': 'the chevron',
     },
   },
+  {
+    name: 'an icon button',
+    use: 'components/ui/IconButton',
+    pattern: /\bui-icon-button\b/,
+    allowed: {
+      'components/ui/IconButton.tsx': 'the button',
+      'components/features/agents/composer/ConversationComposer.tsx': 'Send, filled',
+      [`${TRANSCRIPT}/SideChatComposer.tsx`]: 'Stop, outlined',
+    },
+  },
+  {
+    // A square of its own size or padding around one icon. A class list kept in a constant is not
+    // seen, nor is one with neither.
+    name: 'an icon button without its class',
+    use: 'components/ui/IconButton',
+    pattern:
+      /<button\b[^<]*?className=\{?["'`][^"'`]*(?:[\s"'`]h-(\d+) w-\1\b|[\s"'`]p-(?:0\.5|1|1\.5|2)[\s"'`])[^<]*<(?:[A-Z]\w*\b[^<]*\/>|svg\b[\s\S]*?<\/svg>)\s*<\/button>/,
+    allowed: {
+      'app/(agents)/admin/AccountAnchor.tsx': 'an account’s initial',
+      'components/features/agents/attachments/AttachmentStrip.tsx': 'laid on a picture',
+      'components/features/agents/composer/SubscriptionMode.tsx': 'in a chip of the accent’s tint',
+      'components/features/agents/job-detail/HeaderControls.tsx':
+        'a 36px toggle of the task header',
+      'components/features/agents/sidebar/ForkChevron.tsx': 'laid over the end of a row',
+      'components/ui/InfoPopover.tsx': 'a round mark beside a heading',
+      'components/ui/TableScroll.tsx': 'outlined, at the edge of a wide table',
+    },
+  },
+  {
+    name: 'a field with no height',
+    use: '`ui-input`, or a height for a mouse and one for a touch',
+    pattern:
+      /<input\b(?![^<]*\btype=(?:"|\{[^}]*')(?:checkbox|radio|file|hidden))[^<]*?className="(?![^"]*(?:\bui-input\b|(?<=[\s"])(?:min-h|h|py|p)-))/,
+    allowed: {},
+  },
+  {
+    name: 'the head of a pane',
+    use: 'components/ui/PaneHeader',
+    pattern: /<header\b[^<>]*\sclassName=\{?["'`][^"'`]*\bflex\b[^"'`]*\bborder-b\b/,
+    allowed: {
+      [`${TRANSCRIPT}/SubagentPane.tsx`]: 'the head of one subagent among those it lists',
+      'components/features/agents/workspace/TerminalPane.tsx': 'the tabs of the terminals',
+    },
+  },
+  {
+    name: 'a copy to the clipboard',
+    use: 'components/ui/CopyButton, or useCopy for a button of its own',
+    pattern: /\bclipboard\s*\??\.\s*write(?:Text)?\b/,
+    allowed: {
+      'components/ui/CopyFeedback.tsx': 'useCopy',
+      'components/features/agents/trajectory/StepDetailParts.tsx': 'a shortcut, with no button',
+    },
+  },
+  {
+    name: 'a box of code',
+    use: 'components/ui/CodeBox',
+    pattern: /<pre\b/,
+    allowed: {
+      'components/ui/CodeBox.tsx': 'the box',
+      'components/ui/Markdown.tsx': 'a fence in prose',
+      'components/ui/BoundedMarkdown.tsx': 'prose too deep to format',
+      [`${TRANSCRIPT}/ChatMessages.tsx`]: 'the dark log of a message',
+      [`${TRANSCRIPT}/steps/StepEvidence.tsx`]: 'a text the transcript folds',
+      [`${TRANSCRIPT}/ToolCallReadingView.tsx`]: 'a diff',
+      'components/features/agents/job-detail/GitPanel.tsx': 'a diff',
+      'components/features/agents/workspace/RecordedDiffPanel.tsx': 'a diff',
+    },
+  },
+  {
+    name: 'the touch size a control already has',
+    use: 'the coarse pointer rule in globals.css',
+    // Written out only where the control is made smaller than its own 32px for a mouse.
+    pattern:
+      /["'`](?=[^"'`]*\bui-(?:button|icon-button|tab|input)\b)(?=[^"'`]*pointer:coarse\)\]:min-h-11)(?![^"'`]*\smin-h-\d)[^"'`]*["'`]/,
+    allowed: {
+      'components/features/settings/OfferedModels.tsx': 'one of its two sizes is smaller',
+    },
+  },
+  {
+    name: 'a height that a touch cannot enlarge',
+    use: 'the 32px of the control itself',
+    pattern: /["'`][^"'`]*\bui-(?:button|icon-button|tab|input)\b[^"'`]*\smin-h-8\b/,
+    allowed: {},
+  },
 ];
 
 /** A file without its comments, which may name what they describe. */
@@ -64,7 +149,7 @@ const code = (file: string) =>
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/^\s*\/\/.*$/gm, '');
 
-const files = sources(/\.tsx$/);
+const files = sources();
 
 describe('shared controls', () => {
   it.each(RULES)('$name comes from $use', ({ pattern, allowed }) => {

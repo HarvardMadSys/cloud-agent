@@ -2,7 +2,7 @@
 
 import { TabStrip } from '@/components/ui/TabStrip';
 import { FormField } from '@/components/ui/FormField';
-import { formatBytes } from '@/lib/attachmentLimits';
+import { formatFileSize } from '@/lib/metricFormat';
 
 import { getErrorMessage } from '@/lib/utils/errors';
 
@@ -24,6 +24,7 @@ import {
   SKILL_BUTTON,
   SKILL_PRIMARY,
 } from './SkillDialog';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 const IMPORT_SOURCES = [
   { value: 'github', label: 'GitHub' },
@@ -82,7 +83,7 @@ export function SkillImportDialog({
         // Checked before reading the file; without /config, the API's own cap applies.
         const maxBytes = limits?.max_skill_bytes ?? MAX_SKILL_BYTES;
         if (file.size > maxBytes)
-          throw new Error(`SKILL.md must be no larger than ${formatBytes(maxBytes)}.`);
+          throw new Error(`SKILL.md must be no larger than ${formatFileSize(maxBytes)}.`);
         input = { content: await skillText(file) };
       }
       const result = await previewSkillImport(input);
@@ -199,9 +200,9 @@ export function SkillImportDialog({
               <span>Revision {preview.source_revision.slice(0, 7)}</span>
             ) : null}
           </div>
-          <pre className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap break-words rounded-xl border border-gray-200 bg-gray-50 p-4 text-xs leading-relaxed text-gray-800 dark:border-white/10 dark:bg-gray-950 dark:text-gray-200">
+          <CodeBox label="SKILL.md" className="mt-2">
             {preview.instructions}
-          </pre>
+          </CodeBox>
           <p className="mt-3 text-xs text-secondary">
             Imports the instructions in SKILL.md. Referenced files and scripts are not included.
           </p>
@@ -240,7 +241,7 @@ export function SkillImportDialog({
               label="Skill file"
               hint={
                 <>
-                  {limits ? `Up to ${formatBytes(limits.max_skill_bytes)}. ` : ''}Include YAML
+                  {limits ? `Up to ${formatFileSize(limits.max_skill_bytes)}. ` : ''}Include YAML
                   frontmatter with name and description, followed by Markdown instructions.
                 </>
               }

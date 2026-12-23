@@ -1,9 +1,10 @@
 'use client';
 
-// The Context dashboard: the selected request's window card and the trend, the browser, then the
-// token and timing cards. The arrangement follows bowenliang123/dsh-context's Context tab
-// (Apache-2.0, commit 32982aa6aa2c70fbda6b81281de98a72ea625001). It measures its own width, not the
-// window's, since the main area narrows when the workspace is open.
+// The Context dashboard: the selected request in its window, the conversation's figures, the trend
+// beside the browser, then the token and timing cards. One selected request drives all of it. The
+// arrangement began as bowenliang123/dsh-context's Context tab (Apache-2.0, commit
+// 32982aa6aa2c70fbda6b81281de98a72ea625001). It measures its own width, not the window's, since the
+// main area narrows when the workspace is open.
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
@@ -16,13 +17,17 @@ import { hasLostContext } from '../../conversationJob';
 import type { ThreadStatsStatus } from '../../conversation/useThreadStats';
 import { useMcpPermissionsDialog } from '../../mcp/McpPermissionsDialog';
 import type { AgentJob } from '../../types';
+import { ContextOverview } from '../ContextOverview';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { ContextBrowser } from './ContextBrowser';
 import { ContextTrend } from './ContextTrend';
+import { LargestJumps } from './LargestJumps';
+import type { OpenPart } from './PartsTable';
 import { SelectedRequest } from './SelectedRequest';
 import { TimingStats } from './TimingStats';
 import { TokenStats } from './TokenStats';
 import { useComposition, useCompositionCache } from './useComposition';
+import { useCrossHighlight } from './useCrossHighlight';
 import { useWidth } from './useWidth';
 import { WindowCard } from './WindowCard';
 
@@ -77,7 +82,7 @@ export function ContextDashboard({
   job: ContextJob;
   conversationKey: string;
   view: ThreadContextApi;
-  /** The latest run's own tokens, a line over the conversation's totals. */
+  /** The latest run's own tokens, a line under the conversation's totals. */
   runUsage: ReactNode;
   stats: AgentThreadStatsApi | null;
   statsStatus: ThreadStatsStatus;
@@ -101,21 +106,25 @@ export function ContextDashboard({
   const permissionsButton = useRef<HTMLButtonElement>(null);
   const permissions = useMcpPermissionsDialog(job, permissionsButton);
   const closed = Boolean(job.archivedAt) || hasLostContext(job);
+  // They act on what comes next, so only the latest request offers them.
+  const settable = !closed && point !== null && point.index === view.latest?.point.index;
+  const [part, setPart] = useState<OpenPart>({ key: null, asked: 0 });
+  const linked = useRef<HTMLDivElement>(null);
+  const highlight = useCrossHighlight(linked);
   const totals = (
-    <div className={layout === 'narrow' ? 'grid gap-8' : 'grid grid-cols-2 gap-x-12 gap-y-8'}>
-      <TokenStats tokens={view.tokens} stats={stats} status={statsStatus} />
+    <div className={layout === 'narrow' ? 'grid gap-8' : `${PAIR} gap-y-8`}>
+      <TokenStats tokens={view.tokens} stats={stats} status={statsStatus} footer={runUsage} />
       <TimingStats timing={timing} loading={loading} />
     </div>
   );
   const windowCard = (
     <WindowCard
-      permissions={closed ? undefined : permissions.open}
-      permissionsButton={permissionsButton}
       point={point}
       latest={view.latest}
       composition={composition}
       nowMs={nowMs}
       onSelect={onSelect}
+      onPart={(key) => setPart(({ asked }) => ({ key, asked: asked + 1 }))}
     />
   );
   const trend = (
@@ -127,7 +136,17 @@ export function ContextDashboard({
         keys={view.category_keys}
         selected={point?.index ?? null}
         onSelect={onSelect}
-        footer={<SelectedRequest point={point} onOpenPoint={onOpenPoint} onOpenTurn={onOpenTurn} />}
+        footer={
+          <>
+            <SelectedRequest point={point} onOpenPoint={onOpenPoint} onOpenTurn={onOpenTurn} />
+            <LargestJumps
+              points={view.requests}
+              keys={view.category_keys}
+              selected={point?.index ?? null}
+              onSelect={onSelect}
+            />
+          </>
+        }
       />
     </div>
   );
@@ -139,26 +158,38 @@ export function ContextDashboard({
       points={view.requests}
       selected={point?.index ?? null}
       onSelect={onSelect}
+      part={part}
+      onPart={(key) => setPart(({ asked }) => ({ key, asked }))}
+      permissions={
+        settable && permissions.open
+          ? { open: permissions.open, button: permissionsButton }
+          : undefined
+      }
       onOpenPoint={onOpenPoint}
       onOpenTurn={onOpenTurn}
     />
   );
   return (
     <div ref={ref} data-layout={layout} className="grid gap-8">
-      {/* One tree for every layout: a card that moved to another parent would
-          mount again, and lose its open notes and the focus in them. */}
       <div
-        className={`grid gap-x-12 gap-y-8 ${layout === 'wide' ? 'grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] items-start' : ''}`}
+        ref={linked}
+        {...highlight}
+        className={`grid min-w-0 grid-cols-[minmax(0,1fr)] gap-8 ${highlight.className}`}
       >
-        <div className="grid min-w-0 gap-8">
-          {windowCard}
+        {windowCard}
+        <ContextOverview view={view} />
+        {/* One tree for every layout: a card that moved to another parent would
+            mount again, and lose its open notes and the focus in them. */}
+        <div className={`grid gap-y-8 ${layout === 'wide' ? `${PAIR} items-start` : ''}`}>
           {trend}
+          {browser}
         </div>
-        {browser}
       </div>
-      {runUsage}
       {totals}
       {permissions.dialog}
     </div>
   );
 }
+
+/** Two cards side by side, on the same two columns wherever the view pairs them. */
+const PAIR = 'grid grid-cols-[repeat(2,minmax(0,1fr))] gap-x-12';

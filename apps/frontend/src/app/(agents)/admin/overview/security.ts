@@ -3,11 +3,10 @@
 
 import type { SecurityCheck, SecurityCheckStatus } from '@/lib/api/adminOverview';
 
-import { describeWhen } from '../audit/describe';
 import { auditHref } from '../audit/filters';
-import { countOf } from '../hosts/format';
 import { guideUrl } from '../settings/SettingHelp';
 import { listed } from '../settings/settingSecrets';
+import { countOf, ago } from '../shared';
 
 /** The actor id the audit trail records for the shared `ADMIN_TOKEN`. */
 const SHARED_TOKEN_ACTOR = 'admin-token';
@@ -154,7 +153,7 @@ function adminTokenRow(
   const window = `the last ${countOf(days, 'day', 'days')}`;
   let line: string;
   if (check.actions > 0) {
-    const latest = check.latest_at ? `, most recently ${describeWhen(check.latest_at, now)}` : '';
+    const latest = check.latest_at ? `, most recently ${ago(check.latest_at, now)}` : '';
     line = `${countOf(check.actions, 'action', 'actions')} in ${window} used ADMIN_TOKEN${latest}. They name no person.`;
     if (!check.token_set) line += ' The token is no longer set.';
   } else {

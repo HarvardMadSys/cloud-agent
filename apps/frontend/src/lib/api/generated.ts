@@ -1760,16 +1760,6 @@ export interface ApiSchemas {
     password?: string | null;
     phone: string;
   };
-  /** One connection's selection for a session. */
-  BindingRequest: {
-    alias?: string | null;
-    connection_id: number;
-    enabled?: boolean;
-    prompts?: Record<string, string>;
-    resources?: Record<string, string>;
-    tools?: Record<string, string>;
-    use_defaults?: boolean;
-  };
   /** What one session is currently allowed to use. */
   BindingResponse: {
     alias: string;
@@ -3099,8 +3089,9 @@ export interface ApiSchemas {
   /**
    * One connection's use by a session: a map of capability to policy.
    *
-   * A name that is absent is denied. ``use_defaults`` turns the server on before its
-   * tools are known, and every tool it lists then asks first.
+   * A new session's ``mcp_bindings`` and a change to a session's selection both take it.
+   * A name that is absent is denied, as ``deny`` is. ``use_defaults`` turns the server on
+   * before its tools are known, and every tool it lists then asks first.
    */
   McpBindingInput: {
     /** Stable prefix for the tool names this connection contributes. */
@@ -3783,7 +3774,7 @@ export interface ApiSchemas {
   };
   /** Replace a session's selection wholesale. */
   ReplaceBindingsRequest: {
-    bindings?: ApiSchemas['BindingRequest'][];
+    bindings?: ApiSchemas['McpBindingInput'][];
   };
   /** Branches of one repository the caller is entitled to. */
   RepoBranchesResponse: {

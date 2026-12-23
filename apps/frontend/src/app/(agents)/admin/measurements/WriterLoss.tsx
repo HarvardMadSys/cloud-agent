@@ -3,7 +3,7 @@
 import { useAdminView } from '../adminKept';
 import { measurementWriter } from '../reads/measurements';
 import { number } from '../shared';
-import { useAdminRead } from './useAdminRead';
+import { useAdminRead } from '../useAdminRead';
 
 /** Nothing is shown for a healthy writer. The counters are this replica's, not the fleet's. */
 export function WriterLoss({ onDenied, refreshKey }: { onDenied: () => void; refreshKey: number }) {

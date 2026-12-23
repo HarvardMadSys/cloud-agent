@@ -1,19 +1,17 @@
 // @vitest-environment jsdom
-import { answerQueue, pageConfig } from '@/test/jobDetailPage';
+import { answerQueue, laterTurn, pageConfig } from '@/test/jobDetailPage';
 import { displayJob } from '@/test/displayJob';
 import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getAgentConfig, type AgentConfigApi, type AgentJobApi } from '@/lib/api/agents';
+import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { submitThreadMessage } from '@/lib/api/pendingMessages';
 import { JobDetail } from './JobDetail';
 import { announceModelConnectionsChanged } from './composer/modelConnectionEvents';
 import type { AgentJob } from './types';
 import { undeclaredEfforts } from '@/test/connectionConfig';
-import { RUNNING_JOB } from '@/test/agentJobs';
-import { soleTurnConversationState } from '@/test/conversationState';
 
 answerQueue('ajob_1', 'succeeded');
 
@@ -47,25 +45,6 @@ function makeJob(overrides: Partial<AgentJob> = {}): AgentJob {
     modelConnectionId: OTHER,
     ...overrides,
   });
-}
-
-function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
-  return {
-    ...RUNNING_JOB,
-    id: 'ajob_later',
-    thread_id: 'ajob_1',
-    parent_job_id: 'ajob_1',
-    repo: 'owner/repository',
-    base_sha: 'abcdef1',
-    current_attempt_id: null,
-    turn_no: 2,
-    state: 'succeeded',
-    conversation_state: soleTurnConversationState(overrides.state ?? 'succeeded'),
-    task_prompt: 'Later',
-    runtime: 'codex',
-    model: 'shared',
-    ...overrides,
-  };
 }
 
 async function send(prompt: string) {
@@ -136,7 +115,9 @@ describe('follow-up model sources', () => {
     render(
       <JobDetail
         job={makeJob()}
-        threadJobs={[laterTurn({ model: 'mine', model_connection_id: CONNECTION })]}
+        threadJobs={[
+          laterTurn({ runtime: 'codex', model: 'mine', model_connection_id: CONNECTION }),
+        ]}
       />,
     );
     await waitFor(() =>

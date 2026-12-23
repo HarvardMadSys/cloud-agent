@@ -223,7 +223,7 @@ describe('Admin → Teams', () => {
       ),
     );
     // The next page starts after the last team shown, not after a row count.
-    fireEvent.click(await screen.findByRole('button', { name: 'Show more' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more teams' }));
     await waitFor(() =>
       expect(listAdminTeams).toHaveBeenLastCalledWith(
         { q: 'bob', state: 'all', before: 'ateam_1' },

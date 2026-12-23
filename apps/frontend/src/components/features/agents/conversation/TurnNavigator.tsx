@@ -7,8 +7,10 @@ import { memo, useCallback, useEffect, useId, useRef, useState, type CSSProperti
 
 import { ExitGhost } from '@/lib/exitGhost';
 import { useT } from '@/components/providers';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 
 import type { ConversationTurnNavigationEntry } from './conversationTurnNavigation';
+import { stepTarget } from '@/components/ui/listKeys';
 
 /**
  * Distance between neighbouring marks, and the height of each mark's hit area. Marks never
@@ -224,8 +226,7 @@ function TurnRailRail({
   const preview = previewIndex < 0 ? undefined : entries[previewIndex];
   const naturalHeight = entries.length * TURN_PITCH_PX;
 
-  const moveFocus = (index: number) => {
-    const next = Math.max(0, Math.min(entries.length - 1, index));
+  const moveFocus = (next: number) => {
     setFocusIndex(next);
     markRefs.current[next]?.focus();
     setPreviewKey(entries[next].key);
@@ -257,15 +258,8 @@ function TurnRailRail({
       }}
       onKeyDown={(event) => {
         // Arrow keys move between marks; the transcript scrolls only on Enter or Space.
-        const next = {
-          ArrowDown: focusIndex + 1,
-          ArrowRight: focusIndex + 1,
-          ArrowUp: focusIndex - 1,
-          ArrowLeft: focusIndex - 1,
-          Home: 0,
-          End: entries.length - 1,
-        }[event.key];
-        if (next === undefined) return;
+        const next = stepTarget(event, focusIndex, entries.length, { arrows: 'both' });
+        if (next === null) return;
         event.preventDefault();
         moveFocus(next);
       }}
@@ -273,7 +267,7 @@ function TurnRailRail({
       <div
         ref={scrollerRef}
         onScroll={syncScrollState}
-        className="h-full overflow-y-auto overscroll-contain"
+        className={`h-full ${SCROLL_AREA}`}
         style={{ scrollbarWidth: 'none', ...railMask(scrollLimits.up, scrollLimits.down) }}
       >
         <div className="relative" style={{ height: naturalHeight }}>

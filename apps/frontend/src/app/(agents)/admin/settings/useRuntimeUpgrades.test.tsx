@@ -8,7 +8,7 @@ import {
   type RuntimeUpgrades,
 } from '@/lib/api/adminRuntimeUpgrades';
 import { deferred } from '@/test/deferred';
-import { STALLED_READ_MS } from '../pollRead';
+import { STALLED_READ_MS } from '@/lib/usePoll';
 import { useRuntimeUpgrades } from './useRuntimeUpgrades';
 
 vi.mock('@/lib/api/adminRuntimeUpgrades', () => ({

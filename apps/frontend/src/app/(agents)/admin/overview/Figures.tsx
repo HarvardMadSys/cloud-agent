@@ -12,11 +12,12 @@ import type {
   AdminOverviewTopUsers,
   AdminSecurityChecks,
 } from '@/lib/api/adminOverview';
+import { compactCount } from '@/lib/metricFormat';
 
 import { EMPTY_VALUE } from '../console';
 import type { ServerSummary } from '../hosts/serverStatus';
 import { number } from '../shared';
-import { compactCount, reportedTokens } from '../usage/dashboard';
+import { reportedTokens } from '../usage/dashboard';
 import { SECURITY_ID } from './attention';
 import { SERVERS_HREF } from '../serverName';
 import type { AreaRead } from './OverviewSection';

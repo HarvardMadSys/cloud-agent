@@ -23,8 +23,7 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import '@/lib/i18n/dictionaries/sshServers';
 
-const COARSE = '[@media(pointer:coarse)]:min-h-11';
-const ACTION = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
+const ACTION = 'ui-button ui-button-secondary';
 
 function status(server: SshServerApi): { label: TranslationKey; tone: StatusTone } {
   if (server.status === 'ready') return { label: 'ssh.statusReady', tone: 'success' };
@@ -247,13 +246,9 @@ export function SshServersSection() {
           />
           {loading && servers.length === 0 ? (
             <SettingsLoading>{t('common.loading')}</SettingsLoading>
-          ) : servers.length === 0 && configured && !error ? (
-            <SettingsGroup>
-              <SettingsRow description={t('ssh.empty')} />
-            </SettingsGroup>
-          ) : null}
-          {servers.length > 0 ? (
-            <SettingsGroup as="ul">
+          ) : servers.length > 0 || (configured && !error) ? (
+            <SettingsGroup as="ul" rows={servers.map((server) => server.id)}>
+              {servers.length === 0 ? <SettingsRow as="li" description={t('ssh.empty')} /> : null}
               {servers.map((server) => {
                 const state = status(server);
                 return (

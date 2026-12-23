@@ -173,7 +173,7 @@ describe('the security checklist rows', () => {
         }),
       );
       expect(used.line).toBe(
-        '4 actions in the last 7 days used ADMIN_TOKEN, most recently 3 h ago. They name no person.',
+        '4 actions in the last 7 days used ADMIN_TOKEN, most recently 3h ago. They name no person.',
       );
       expect(row(token({ status: 'warning', actions: 1, token_set: false })).line).toBe(
         '1 action in the last 7 days used ADMIN_TOKEN. They name no person. The token is no longer set.',

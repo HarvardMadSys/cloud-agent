@@ -413,6 +413,6 @@ test('Measurements keeps the last run, and says so, when the list of runs cannot
     last: answerLast,
   });
   nameRuns();
-  await expect(page.getByText('Couldn’t refresh the list of runs')).toBeVisible();
+  await expect(page.getByText('The runs below are from the previous read.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'File listing' }).first()).toBeVisible();
 });

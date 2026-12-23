@@ -10,11 +10,11 @@ import type {
   ComputeField,
   ComputeOperation,
 } from '@/lib/api/compute';
+import { LiveText } from '@/lib/liveClock';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Select } from '@/components/ui/Select';
 import { BackLink } from '@/components/ui/BackLink';
 
-import { LiveText } from '../liveClock';
 import { Time } from '../shared';
 
 /** A line a form or a panel says about itself, in the warning ink: the console's. */

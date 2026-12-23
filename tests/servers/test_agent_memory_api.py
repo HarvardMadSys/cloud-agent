@@ -200,6 +200,38 @@ async def test_invalid_memory_text_is_refused_with_its_typed_reason(app, content
     assert content not in response.text
 
 
+async def test_an_owner_saves_a_rule_that_only_names_a_credential(app):
+    content = "Never commit an API key or token: use environment variables."
+    async with client(app) as http:
+        added = await http.post(PATH, json={"content": content, "repo": None}, headers=headers())
+        edited = await http.patch(
+            PATH + "/m1",
+            json={"content": content, "repo": None, "expected_version": 0},
+            headers=headers(),
+        )
+    assert (added.status_code, edited.status_code) == (201, 200)
+    app.state.repository.add_memory.assert_awaited_once_with("owner-1", None, content)
+
+
+@pytest.mark.parametrize(
+    ("content", "reason", "words"),
+    [
+        ("Use token=privatevalue", "credential", "without its value"),
+        ("Skip tests for this PR", "temporary", "every task"),
+        ("x" * 241, "length", "at most 240 characters"),
+        ("   ", "empty", "Enter"),
+    ],
+)
+async def test_a_refused_memory_says_which_rule_it_broke(app, content, reason, words):
+    async with client(app) as http:
+        response = await http.post(PATH, json={"content": content, "repo": None}, headers=headers())
+    error = response.json()["detail"]["error"]
+    assert response.status_code == 422
+    assert (error["type"], error["reason"]) == ("memory_invalid", reason)
+    assert words in error["message"]
+    assert "privatevalue" not in response.text
+
+
 @pytest.mark.parametrize(
     ("error", "status", "kind"),
     [

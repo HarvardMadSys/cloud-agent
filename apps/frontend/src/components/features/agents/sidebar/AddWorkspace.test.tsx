@@ -13,14 +13,17 @@ import {
 import { AddWorkspace } from './AddWorkspace';
 import { agentConfig } from '@/test/connectionConfig';
 
-/** Another popup that opens while the workspace panel is still open. */
+/**
+ * Another popup that opens while the workspace panel is still open, and gives focus to nothing: the
+ * panel closes when focus goes elsewhere.
+ */
 function OtherPopup() {
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   useTopLayerEscape(open, () => setOpen(false), trigger);
   return (
     <>
-      <button ref={trigger} type="button" onClick={() => setOpen(true)}>
+      <button type="button" onClick={() => setOpen(true)}>
         Other
       </button>
       {open ? <div role="menu" aria-label="Other menu" /> : null}
@@ -100,6 +103,29 @@ describe('add workspace picker', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New project' })).toHaveFocus();
   });
+  it('moves through the repositories with the arrows, Home and End, and back to the search field', async () => {
+    vi.mocked(getAgentConfig).mockResolvedValue(config(['owner/a', 'owner/b', 'owner/c']));
+    render(<AddWorkspace userId="alice" existing={[]} onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }));
+    await screen.findByTitle('owner/a');
+    const input = screen.getByRole('textbox');
+    const press = (key: string, more = {}) =>
+      fireEvent.keyDown(document.activeElement!, { key, ...more });
+    // The caret's own keys, and those of an input method's list of words.
+    expect(press('End')).toBe(true);
+    expect(press('ArrowDown', { keyCode: 229 })).toBe(true);
+    expect(input).toHaveFocus();
+    press('ArrowDown');
+    expect(screen.getByTitle('owner/a')).toHaveFocus();
+    press('End');
+    expect(screen.getByTitle('owner/c')).toHaveFocus();
+    press('ArrowDown');
+    expect(screen.getByTitle('owner/c')).toHaveFocus();
+    press('Home');
+    expect(screen.getByTitle('owner/a')).toHaveFocus();
+    press('ArrowUp');
+    expect(input).toHaveFocus();
+  });
   it('does not accept an arbitrary repository and closes on Escape or outside click', async () => {
     vi.mocked(getAgentConfig).mockResolvedValue(config());
     const select = vi.fn();
@@ -130,8 +156,8 @@ describe('add workspace picker', () => {
     const trigger = screen.getByRole('button', { name: 'New project' });
     fireEvent.click(trigger);
     await screen.findByTitle('owner/repo');
-    // A click event alone sends no pointerdown, like reaching the other
-    // trigger by keyboard, so the workspace panel stays open beneath it.
+    // A click event alone sends no pointerdown and moves no focus, so the workspace panel stays
+    // open beneath it.
     fireEvent.click(screen.getByRole('button', { name: 'Other' }));
     expect(screen.getByRole('menu', { name: 'Other menu' })).toBeInTheDocument();
 

@@ -6,6 +6,7 @@ import '@/lib/i18n/dictionaries/taskPage';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import type { SkeletonPhase } from '@/lib/useSkeleton';
 import { Bone } from '@/components/ui/Bone';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 import { UserMessage } from '../conversation/MessageBubbles';
 import type { TaskOpening } from '../taskOpening';
 import { CHAT_COLUMN_MAX_WIDTH, CHAT_PROSE_MEASURE } from './TranscriptOverlays';
@@ -131,7 +132,7 @@ export function TaskOpeningView({
           </div>
         </div>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div className={`flex min-h-0 flex-1 flex-col ${SCROLL_AREA}`}>
         <div
           className={`mx-auto flex w-full flex-1 flex-col px-4 pb-4 pt-4 ${CHAT_COLUMN_MAX_WIDTH} ${CHAT_PROSE_MEASURE}`}
         >

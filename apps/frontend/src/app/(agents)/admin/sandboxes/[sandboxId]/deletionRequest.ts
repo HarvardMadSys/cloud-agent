@@ -82,7 +82,7 @@ export function deletionRequest(
     moreRequest,
     actionRequest,
     setTrajectory,
-    setLoadingMore,
+    setMoreLoading,
     setDeleting,
     setActionError,
     setDenied,
@@ -92,7 +92,7 @@ export function deletionRequest(
     | 'moreRequest'
     | 'actionRequest'
     | 'setTrajectory'
-    | 'setLoadingMore'
+    | 'setMoreLoading'
     | 'setDeleting'
     | 'setActionError'
     | 'setDenied'
@@ -130,7 +130,7 @@ export function deletionRequest(
     actionRequest.current = controller;
     moreRequest.current?.abort();
     moreRequest.current = null;
-    setLoadingMore(false);
+    setMoreLoading(false);
     setDeleting(true);
     setActionError(null);
     try {

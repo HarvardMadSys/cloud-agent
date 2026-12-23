@@ -13,6 +13,7 @@ from cloud_agent.memory import memory_tool
 from cloud_agent.memory.agent_memory import (
     AgentMemoryDisabled,
     AgentMemoryFull,
+    AgentMemoryInvalid,
     AgentMemoryNotFound,
     AgentMemoryTaskEnded,
 )
@@ -101,6 +102,9 @@ async def test_invalid_arguments_change_nothing(name, arguments):
         (AgentMemoryNotFound("x"), "No active memory"),
         (AgentMemoryDisabled("x"), "turned memory off"),
         (AgentMemoryFull("x"), "full of memories the owner wrote"),
+        (AgentMemoryInvalid("length"), "at most 240 characters"),
+        (AgentMemoryInvalid("credential"), "without its value"),
+        (AgentMemoryInvalid("temporary"), "every task"),
         (ValueError("x"), "at most 240 characters"),
         (RuntimeError("database down"), "temporarily unavailable"),
     ],

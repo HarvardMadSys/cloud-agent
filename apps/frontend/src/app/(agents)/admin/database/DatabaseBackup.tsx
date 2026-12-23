@@ -8,9 +8,9 @@ import { LoadingLine } from '@/components/ui/LoadingLine';
 import { useAdminView } from '../adminKept';
 import { databaseBackup } from '../reads/database';
 import { FINE_PRINT } from '../console';
-import { useAdminRead } from '../measurements/useAdminRead';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { accessDenied } from '../shared';
+import { useAdminRead } from '../useAdminRead';
 
 export function useDatabaseBackup(onDenied: () => void) {
   const read = useAdminRead(useAdminView(databaseBackup), 0, onDenied);

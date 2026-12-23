@@ -2,9 +2,9 @@ import type { AdminAuditActor, AdminAuditLogEntry, HostSettingDefinition } from 
 import { asRecord } from '@/lib/record';
 import { shortId } from '@/lib/shortId';
 
-import { countOf } from '../hosts/format';
 import { formatSettingValue } from '../hosts/settings';
 import { agentName } from '../settings/AgentVersions';
+import { countOf } from '../shared';
 
 type Details = Record<string, unknown>;
 
@@ -509,18 +509,4 @@ export function describeActor(
   }
   if (type === 'system') return { label: SYSTEM[raw] ?? 'System', title: raw, tone: 'quiet' };
   return { label: 'Not signed in', title: raw, tone: 'quiet' };
-}
-
-/** Days are the viewer's local days, as the exact time on hover is. */
-export function describeWhen(iso: string, now: number = Date.now()): string {
-  const time = new Date(iso).getTime();
-  const seconds = Math.max(0, (now - time) / 1000);
-  if (seconds < 60) return 'Just now';
-  if (seconds < 3_600) return `${Math.floor(seconds / 60)} min ago`;
-  if (seconds < 86_400) return `${Math.floor(seconds / 3_600)} h ago`;
-  // The day before today's, not anything under two days old.
-  const yesterday = new Date(now);
-  yesterday.setDate(yesterday.getDate() - 1);
-  if (new Date(time).toDateString() === yesterday.toDateString()) return 'Yesterday';
-  return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }

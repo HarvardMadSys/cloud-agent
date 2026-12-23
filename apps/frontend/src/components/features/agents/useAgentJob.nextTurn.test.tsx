@@ -13,11 +13,18 @@ import {
   type AgentThreadEventApi,
 } from '@/lib/api/agents';
 import { deferred } from '@/test/deferred';
+import { setPageHidden } from '@/test/pageVisibility';
 import { stored } from '@/test/storedEvents';
 
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
-import { PUSH_BATCH_MS, receiveJobChange, resetAgentPush, setAgentPushLive } from './agentPush';
+import {
+  PUSH_BATCH_MS,
+  PUSH_FALLBACK_POLL_MS,
+  receiveJobChange,
+  resetAgentPush,
+  setAgentPushLive,
+} from './agentPush';
 import type { AgentEvent, AgentJob } from './types';
 import { useAgentJob } from './useAgentJob';
 import { threadFields } from '@/test/agentJobs';
@@ -271,4 +278,22 @@ describe('a conversation opened again', () => {
     expect(seen.length).toBeGreaterThan(0);
     for (const state of seen) expect(state).toEqual([FINISHED, STARTING]);
   });
+});
+
+it('reads a waiting turn again each time the page is shown, and not while it is hidden', async () => {
+  renderHook(() => useAgentJob('job-2'));
+  await act(async () => {});
+  const reads = vi.mocked(getAgentJob).mock.calls.length;
+  try {
+    setPageHidden(true);
+    await act(async () => vi.advanceTimersByTimeAsync(PUSH_FALLBACK_POLL_MS * 3));
+    expect(getAgentJob).toHaveBeenCalledTimes(reads);
+    await act(async () => setPageHidden(false));
+    expect(getAgentJob).toHaveBeenCalledTimes(reads + 1);
+    setPageHidden(true);
+    await act(async () => setPageHidden(false));
+    expect(getAgentJob).toHaveBeenCalledTimes(reads + 2);
+  } finally {
+    setPageHidden(false);
+  }
 });

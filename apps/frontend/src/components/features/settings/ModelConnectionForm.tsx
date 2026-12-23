@@ -316,7 +316,7 @@ export function ModelConnectionForm({
             type="submit"
             disabled={!busy && incomplete(fields, connection, maxModels)}
             aria-disabled={busy}
-            className="ui-button ui-button-primary min-h-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            className="ui-button ui-button-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
           >
             {actionLabel(busy, verify, t)}
           </button>
@@ -324,7 +324,7 @@ export function ModelConnectionForm({
             type="button"
             onClick={onCancel}
             disabled={busy}
-            className="ui-button ui-button-secondary min-h-8 [@media(pointer:coarse)]:min-h-11"
+            className="ui-button ui-button-secondary"
           >
             {t('connections.cancel')}
           </button>

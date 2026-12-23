@@ -26,7 +26,7 @@ import type {
   TurnResourceSummaryApi,
   TurnStorageIoResourcesApi,
 } from '@/lib/api/adminRuns';
-import { formatDuration, rounded, trim } from '@/lib/metricFormat';
+import { formatDuration, trim, formatBinaryBytes } from '@/lib/metricFormat';
 
 import { number } from '../shared';
 
@@ -153,26 +153,6 @@ export function formatCpuSeconds(usec: number | null | undefined): string | null
   return `${seconds.toFixed(places)} CPU-s`;
 }
 
-/**
- * The legible form of a memory quantity, in binary units.
- *
- * Binary because the sandbox measures pages: "1.2 GiB" is a number a reader
- * can compare against a process's own report, while a decimal relabelling of
- * the same bytes is not.
- */
-export function formatMemoryBytes(bytes: number | null | undefined): string | null {
-  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return null;
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-  let value = bytes;
-  let unit = 0;
-  // Compared after rounding, so 1023.6 MiB climbs to GiB instead of printing as 1024.
-  while (rounded(value) >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${trim(value)} ${units[unit]}`;
-}
-
 /** The sampling period a memory peak was measured at, as its method sentence. */
 export function memoryMethod(intervalMs: number): string {
   const period = formatDuration(intervalMs) ?? `${intervalMs}ms`;
@@ -236,7 +216,7 @@ export function memoryCell(
   state: TurnResourceState | 'interrupted',
 ): ResourceCell {
   const title = reasonSentences(metric.reason_codes).join(' ') || undefined;
-  const shown = bytes === null || metric.status === 'unavailable' ? null : formatMemoryBytes(bytes);
+  const shown = bytes === null || metric.status === 'unavailable' ? null : formatBinaryBytes(bytes);
   if (shown === null) return { text: UNAVAILABLE, title };
   const markers = isPartial(metric) ? ['observed'] : [];
   return {
@@ -412,8 +392,8 @@ function memoryBasis(metric: TurnMemoryResourcesApi): string {
 
 /** Read/write byte counters, stated per direction because either can stand alone. */
 function ioValue(storage: TurnStorageIoResourcesApi): string | null {
-  const read = formatMemoryBytes(storage.read_bytes);
-  const write = formatMemoryBytes(storage.write_bytes);
+  const read = formatBinaryBytes(storage.read_bytes);
+  const write = formatBinaryBytes(storage.write_bytes);
   if (read === null && write === null) return null;
   return `${read ?? UNAVAILABLE} read / ${write ?? UNAVAILABLE} written`;
 }
@@ -470,7 +450,7 @@ function cpuReading(summary: TurnResourceSummaryApi): ResourceReading {
 function memoryReading(summary: TurnResourceSummaryApi): ResourceReading {
   const notes = reasonSentences(summary.memory.reason_codes);
   const shown =
-    summary.memory.status === 'unavailable' ? null : formatMemoryBytes(summary.memory.peak_bytes);
+    summary.memory.status === 'unavailable' ? null : formatBinaryBytes(summary.memory.peak_bytes);
   if (shown === null) {
     return { value: UNAVAILABLE, method: memoryMethod(summary.memory.sample_interval_ms), notes };
   }
@@ -509,10 +489,10 @@ function turnSummaryReadings(summary: TurnResourceSummaryApi): ResourceReading[]
 export function turnSummaryRows(summary: TurnResourceSummaryApi): TurnSummaryRow[] {
   const [cpu, memory, storage] = turnSummaryReadings(summary);
   const memoryValue =
-    summary.memory.status === 'unavailable' ? null : formatMemoryBytes(summary.memory.peak_bytes);
+    summary.memory.status === 'unavailable' ? null : formatBinaryBytes(summary.memory.peak_bytes);
   const memoryObserved = summary.memory.status === 'partial' || summary.state !== 'final';
   const storageValue = (bytes: number | null) => {
-    const shown = summary.storage_io.status === 'unavailable' ? null : formatMemoryBytes(bytes);
+    const shown = summary.storage_io.status === 'unavailable' ? null : formatBinaryBytes(bytes);
     return shown ?? UNAVAILABLE;
   };
   const context = (reading: ResourceReading) => {

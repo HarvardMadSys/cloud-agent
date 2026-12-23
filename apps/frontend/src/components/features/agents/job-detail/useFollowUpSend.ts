@@ -83,7 +83,7 @@ export function useFollowUpSend({
   const { setValue: setFollowUp } = draft;
   const { inherited, settings, attachments, mcp, ssh } = followUp;
   const { choice, effort } = settings;
-  const { chosenSkills, setChosenSkills, setGoalHint, followUpBox, readingFiles } = followUp;
+  const { chosenSkills, setChosenSkills, setGoalHint, followUpBox } = followUp;
   const { submitting, setSubmitting, sendRequestedRef, actionRequestedRef } = followUp;
   const { actionAcceptedJobId, setActionAcceptedJobId, setActionError } = followUp;
   // True only while the draft's own command starts (`startCommand`).
@@ -154,7 +154,6 @@ export function useFollowUpSend({
       contextLost ||
       isArchived ||
       attachments.uploading ||
-      readingFiles ||
       mcp.saving ||
       ssh.saving
     );

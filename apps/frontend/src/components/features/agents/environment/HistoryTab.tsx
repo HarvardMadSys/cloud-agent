@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { variableCount } from './EnvironmentStatus';
 import { RestoreVersion } from './RestoreVersion';
 import { SCRIPTS } from './ScriptsTab';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 export function HistoryTab({
   history,
@@ -86,9 +87,9 @@ export function HistoryTab({
               version[key] ? (
                 <div key={key}>
                   <p className="mb-1 text-xs text-secondary">{t(label)}</p>
-                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-2 font-mono text-xs">
+                  <CodeBox label={t(label)} height="sm">
                     {version[key]}
-                  </pre>
+                  </CodeBox>
                 </div>
               ) : null,
             )}

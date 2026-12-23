@@ -135,8 +135,14 @@ it('opens nothing once the reader has backed out, or from a press beside the lin
   click(between);
   press(archive);
   click(between);
+  // The browser took the press for a scroll, or it was another button's.
+  press(a);
+  a.dispatchEvent(new Event('pointercancel', { bubbles: true }));
+  click(between);
+  press(a, { button: 2 });
+  click(between);
   expect(opened).not.toHaveBeenCalled();
-  expect(reached).toHaveBeenCalledTimes(3);
+  expect(reached).toHaveBeenCalledTimes(5);
 });
 
 it('opens nothing from a row that has left the list', () => {
