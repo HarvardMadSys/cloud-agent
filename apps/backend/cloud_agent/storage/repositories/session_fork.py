@@ -22,6 +22,7 @@ from cloud_agent.storage._sql.sandbox import (
 from cloud_agent.storage._sql.sandbox_transitions import (
     ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_2_SQL,
     ESTABLISH_SESSION_FORK_RESIDENCIES_MEMBERS_SQL,
+    FAIL_UNSTARTED_SESSION_FORK_SOURCE_SQL,
     FINALIZE_SESSION_FORK_GROUP_SQL,
     FINALIZE_SESSION_FORK_MEMBERS_2_SQL,
     FINALIZE_SESSION_FORK_MEMBERS_SQL,
@@ -96,6 +97,14 @@ _COPY_TURNS_SQL = """
 #: The most JSON text one batch of copies carries. Postgres holds a statement's whole parameter at
 #: once and caps a ``jsonb`` value at 256 MiB, and a chat has no limit on its turns.
 _COPY_BATCH_CHARS = 8 * 1024 * 1024
+
+#: Deletes the child of a Fork that failed: a conversation without a turn, which nobody has seen.
+_DELETE_CHILD_SQL = """
+    UPDATE agent_threads
+    SET deleted_at = NOW(), updated_at = NOW()
+    WHERE id = $1 AND deleted_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM agent_jobs WHERE thread_id = $1)
+"""
 
 
 def _copy_batches(copies: list[dict[str, Any]], limit: int) -> Iterator[str]:
@@ -961,6 +970,37 @@ class PostgresSessionForkRepository(SessionForkRepository):
             return await read_job(conn, anchor_id)
 
     @override
+    async def fail_unstarted_session_fork(self, *, operation_id: str, error: str) -> bool:
+        async with self._pool.acquire() as conn, conn.transaction():
+            failed = await conn.fetchrow(
+                """
+                UPDATE agent_session_forks
+                SET state = 'failed', last_error = $2,
+                    coordinator_token = NULL, coordinator_lease_expires_at = NULL,
+                    updated_at = NOW(), completed_at = NOW()
+                WHERE id = $1 AND state = 'preparing' AND source_residency_generation IS NULL
+                  AND (coordinator_lease_expires_at IS NULL
+                       OR coordinator_lease_expires_at <= clock_timestamp())
+                RETURNING sandbox_id, source_thread_id, target_thread_id
+                """,
+                operation_id,
+                error,
+            )
+            if failed is None:
+                return False
+            # The reaper's locks, in its order: the child, then both members in thread order.
+            source, target = failed["source_thread_id"], failed["target_thread_id"]
+            await conn.execute(
+                "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", target
+            )
+            await lock_memberships(conn, [source, target])
+            await conn.execute(FAIL_UNSTARTED_SESSION_FORK_SOURCE_SQL, source, operation_id, error)
+            await conn.execute(REAP_STALLED_SESSION_FORKS_GROUP_SQL, failed["sandbox_id"])
+            await conn.execute(REAP_STALLED_SESSION_FORKS_TARGET_SQL, target, operation_id, error)
+            await conn.execute(_DELETE_CHILD_SQL, target)
+        return True
+
+    @override
     async def reap_stalled_session_forks(
         self, *, stall_seconds: float = 900.0
     ) -> list[dict[str, Any]]:
@@ -1083,15 +1123,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                     operation["id"],
                     changed["last_error"],
                 )
-                await conn.execute(
-                    """
-                    UPDATE agent_threads
-                    SET deleted_at = NOW(), updated_at = NOW()
-                    WHERE id = $1 AND deleted_at IS NULL
-                      AND NOT EXISTS (SELECT 1 FROM agent_jobs WHERE thread_id = $1)
-                    """,
-                    operation["target_thread_id"],
-                )
+                await conn.execute(_DELETE_CHILD_SQL, operation["target_thread_id"])
                 item = dict(changed)
                 item["recovery_action"] = "cleanup"
                 item["cleanup_residencies"] = cleanup
