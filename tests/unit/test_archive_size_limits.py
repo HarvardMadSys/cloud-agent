@@ -554,6 +554,7 @@ class _Checkout(_Manager):
             expected_container_id=_CONTAINER_ID,
             preparation_id="ajob_initial",
             base_sha="b" * 40,
+            marker_payload=self.marker,
         )
 
 

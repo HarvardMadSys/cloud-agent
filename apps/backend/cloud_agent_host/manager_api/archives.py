@@ -76,10 +76,11 @@ class ArchiveRoutes:
                 body.token,
                 expected_spec=shared_spec(body),
                 expected_container_id=body.expected_container_id,
-                capture=lambda backend, _spec, _members: controller.probe_initial(
+                capture=lambda backend, _spec, _members, marker: controller.probe_initial(
                     backend,
                     expected_container_id=body.expected_container_id,
                     preparation_id=body.preparation_id,
+                    marker_payload=marker,
                 ),
             ),
             SandboxError,
@@ -107,11 +108,12 @@ class ArchiveRoutes:
                 body.token,
                 expected_spec=shared_spec(body),
                 expected_container_id=body.expected_container_id,
-                capture=lambda backend, _spec, _members: controller.capture_initial(
+                capture=lambda backend, _spec, _members, marker: controller.capture_initial(
                     backend,
                     expected_container_id=body.expected_container_id,
                     preparation_id=body.preparation_id,
                     base_sha=body.base_sha,
+                    marker_payload=marker,
                 ),
             ),
             SandboxError,

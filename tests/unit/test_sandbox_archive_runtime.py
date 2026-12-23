@@ -335,6 +335,7 @@ def test_in_flight_call_keeps_its_service_until_the_revision_swaps() -> None:
                 _initial_backend(),
                 expected_container_id="container",
                 preparation_id="ajob",
+                marker_payload=None,
             )
         )
     )
@@ -735,6 +736,7 @@ def test_initial_recovery_uses_marker_policy_before_current_policy(current_polic
         _initial_backend(),
         expected_container_id="container",
         preparation_id="ajob_replacement",
+        marker_payload=manager.initial_marker,
     )
 
     recovered = next(service for service in services if service.initial_probe_calls)
@@ -758,6 +760,7 @@ def test_capture_with_a_prepared_initial_marker_reconciles_instead_of_replacing_
         expected_container_id="container",
         preparation_id="ajob",
         base_sha="b" * 40,
+        marker_payload=manager.initial_marker,
     )
 
     recovered = next(service for service in services if service.initial_probe_calls)
@@ -791,6 +794,7 @@ def test_untrusted_initial_marker_fails_closed_before_current_policy(kind: str) 
             _initial_backend(),
             expected_container_id="container",
             preparation_id="ajob",
+            marker_payload=manager.initial_marker,
         )
 
     assert all(service.initial_probe_calls == 0 for service in services)
@@ -1033,6 +1037,7 @@ def test_a_restored_container_probes_its_baseline_under_the_current_policy() -> 
         restored,
         expected_container_id="container-b",
         preparation_id="ajob",
+        marker_payload=manager.initial_marker,
     )
 
     assert [(service.config.revision, service.initial_probe_calls) for service in services] == [

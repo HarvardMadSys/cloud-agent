@@ -68,7 +68,7 @@ _PROCESS_OWNERS = "stat -c %u /proc/[0-9]* 2>/dev/null; [ $? -le 1 ]"
 IDENTITIES_AT_ONCE = 4
 
 
-def _side_by_side(calls: Sequence[Callable[[], Result]]) -> list[Result | BaseException]:
+def side_by_side(calls: Sequence[Callable[[], Result]]) -> list[Result | BaseException]:
     """What each of ``calls`` returned or raised, in order, once every one of them has ended.
 
     A host with no thread to spare runs them one after another.
@@ -232,7 +232,7 @@ def freeze(
         # Each census sees and stops only its own identity's processes, so none waits for another.
         # All have ended before a failed one is raised: the resume below then meets none running.
         failure: BaseException | None = None
-        for outcome in _side_by_side([functools.partial(census_of, uid) for uid in target_uids]):
+        for outcome in side_by_side([functools.partial(census_of, uid) for uid in target_uids]):
             if isinstance(outcome, BaseException):
                 failure = outcome if failure is None else failure
             else:
@@ -317,7 +317,7 @@ def thaw(
         functools.partial(_writer_uids, manager, spec, slot_ids),
         read_manifest,
     ]
-    outcomes: list[Any] = _side_by_side(calls)
+    outcomes: list[Any] = side_by_side(calls)
     for outcome in outcomes:
         if isinstance(outcome, BaseException):
             raise outcome
@@ -502,7 +502,7 @@ def _resume(
             return None
         return result.stderr.decode("utf-8", "replace")[:300]
 
-    outcomes = _side_by_side([functools.partial(resume, uid) for uid in target_uids])
+    outcomes = side_by_side([functools.partial(resume, uid) for uid in target_uids])
     errors = [str(outcome) for outcome in outcomes if outcome is not None]
     if errors:
         detail = next((error for error in errors if error), "writer census changed")

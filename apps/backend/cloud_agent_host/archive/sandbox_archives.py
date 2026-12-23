@@ -473,8 +473,8 @@ class SandboxArchiveService:
     ) -> dict[str, object]:
         """Build the one pre-prompt workspace baseline and store it.
 
-        ``marker_payload`` is the marker the caller read from this exact container inside the same
-        frozen boundary. While the hand-off spool has room, this returns
+        ``marker_payload`` is the marker the supervisor read from this exact container under the
+        barrier it still holds. While the hand-off spool has room, this returns
         ``upload: pending`` once the bundle is durable there and committed under the container's
         marker; the upload follows in the background.
         """

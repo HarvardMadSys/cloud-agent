@@ -332,7 +332,7 @@ def test_without_room_in_the_spool_the_capture_stores_before_returning(tmp_path)
 
 
 def test_a_marker_the_caller_read_is_not_read_again(tmp_path) -> None:
-    """The controller already read it inside the same frozen boundary."""
+    """The supervisor already read it, under the barrier it still holds."""
     manager = _Manager(_spec(), running=True)
     service = _service(manager, _Uploader(_config()), _spool(tmp_path))
     reads: list[object] = []
@@ -483,6 +483,7 @@ def _controller_capture(controller: SandboxArchiveController, manager: _Manager)
         expected_container_id=_CONTAINER_ID,
         preparation_id=_PREPARATION_ID,
         base_sha=_BASE_SHA,
+        marker_payload=manager.marker,
     )
 
 
@@ -714,7 +715,7 @@ async def test_the_route_answers_a_pending_upload() -> None:
     supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
 
     def capture_initial_archive(_thread_id, _token, *, capture, **_kwargs):
-        return capture(None, None, ())
+        return capture(None, None, (), None)
 
     supervisor.capture_initial_archive = capture_initial_archive  # type: ignore[attr-defined]
     app = create_app(

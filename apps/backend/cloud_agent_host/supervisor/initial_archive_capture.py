@@ -6,6 +6,7 @@ through the lifecycle controller and keeps the writers frozen.
 
 from __future__ import annotations
 
+import functools
 import logging
 import secrets
 import time
@@ -20,6 +21,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     RetainedChatLost,
 )
+from cloud_agent_host.container.chat_sandbox_writers import side_by_side
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.session_lifecycle import (
@@ -93,6 +95,35 @@ class InitialArchiveCapture:
         ):
             raise SessionBusy("a sibling member is active during initial archive capture")
 
+    def _freeze_and_read_marker(
+        self, spec: ChatSandboxSpec, *, slots: list[int], expected_container_id: str
+    ) -> tuple[str, bytes | BaseException | None]:
+        """Freeze the workspace's writers and, meanwhile, read the initial archive's marker.
+
+        The caller holds the exclusive barrier: only a capture under it writes that marker, and no
+        workspace writer can, frozen or not. The freeze stops none of guest root's processes, which
+        the read is one of. Both have ended when this returns or raises. A failed freeze is raised;
+        a failed read is returned, so that the caller keeps the manifest to resume the writers with.
+        """
+        calls: list[Callable[[], Any]] = [
+            functools.partial(
+                self._manager.freeze_shared_writers,
+                spec,
+                slot_ids=slots,
+                token=secrets.token_hex(16),
+                expected_container_id=expected_container_id,
+            ),
+            functools.partial(
+                self._manager.read_initial_archive_marker,
+                spec,
+                expected_container_id=expected_container_id,
+            ),
+        ]
+        manifest, marker = side_by_side(calls)
+        if isinstance(manifest, BaseException):
+            raise manifest
+        return manifest, marker
+
     def capture_initial_archive(  # noqa: C901, PLR0912, PLR0915 complexity baseline, #771
         self,
         thread_id: str,
@@ -105,6 +136,7 @@ class InitialArchiveCapture:
                 RetainedChatBackend,
                 ChatSandboxSpec,
                 tuple[SharedMemberManifest, ...],
+                bytes | None,
             ],
             dict[str, Any],
         ],
@@ -114,6 +146,8 @@ class InitialArchiveCapture:
         The runner has finished checkout and setup under the addressed lease, but
         has not created a resident CLI process or admitted its prompt. Every other
         writer is excluded, and setup descendants are frozen while Docker copies.
+        ``capture``'s last argument is the initial archive's marker as this container held it before
+        the capture, or ``None``.
         """
         with self._state.lock:
             group, member = self._state.leased_member(thread_id, token)
@@ -182,16 +216,16 @@ class InitialArchiveCapture:
         capture_error: BaseException | None = None
         result: dict[str, Any] | None = None
         try:
-            manifest = self._manager.freeze_shared_writers(
-                group.spec,
-                slot_ids=slots,
-                token=secrets.token_hex(16),
-                expected_container_id=expected_container_id,
+            manifest, marker = self._freeze_and_read_marker(
+                authoritative_spec, slots=slots, expected_container_id=expected_container_id
             )
+            if isinstance(marker, BaseException):
+                raise marker
             result = capture(
                 RetainedChatBackend(self._manager, group.spec),
                 authoritative_spec,
                 authoritative_members,
+                marker,
             )
         except BaseException as exc:
             capture_error = exc
