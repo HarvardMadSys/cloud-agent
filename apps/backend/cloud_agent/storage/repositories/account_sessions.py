@@ -113,25 +113,29 @@ class SessionsMixin(LocalAccountRepository):
 
     @override
     async def browser_state(self, token_hash: bytes) -> BrowserState | None:
+        # One statement, since every signed-in request makes it. The members join on the outside,
+        # so a browser that holds none still answers with one row, of NULLs. OFFSET 0 keeps each
+        # account's read a lookup by id: merged into the outer joins, there are more of them than
+        # the planner reorders, and it read every account.
         async with self._pool.acquire() as conn:
-            browser = await conn.fetchrow(
-                "SELECT id, active_account_id FROM agent_local_browser_sessions "
-                "WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()",
+            rows = await conn.fetch(
+                "SELECT browser.id AS browser_id, browser.active_account_id, "
+                f"b.session_id, {_SESSION_LIVE} AS live, s.created_at AS session_started_at, "
+                "account.* FROM agent_local_browser_sessions browser LEFT JOIN ("
+                "agent_local_browser_accounts b "
+                "JOIN agent_local_sessions s ON s.id = b.session_id "
+                f"CROSS JOIN LATERAL (SELECT {ACCOUNT_COLUMNS} {ACCOUNT_FROM} "
+                "WHERE a.id = b.account_id OFFSET 0) account"
+                ") ON b.browser_id = browser.id "
+                "WHERE browser.token_hash = $1 AND browser.revoked_at IS NULL "
+                "AND browser.expires_at > NOW() ORDER BY b.added_at, account.id",
                 token_hash,
             )
-            if browser is None:
-                return None
-            rows = await conn.fetch(
-                f"SELECT b.session_id, {_SESSION_LIVE} AS live, "
-                f"s.created_at AS session_started_at, {ACCOUNT_COLUMNS} "
-                f"{ACCOUNT_FROM} JOIN agent_local_browser_accounts b ON b.account_id = a.id "
-                "JOIN agent_local_sessions s ON s.id = b.session_id "
-                "WHERE b.browser_id = $1 ORDER BY b.added_at, a.id",
-                browser["id"],
-            )
+        if not rows:
+            return None
         return BrowserState(
-            id=browser["id"],
-            active_account_id=browser["active_account_id"],
+            id=rows[0]["browser_id"],
+            active_account_id=rows[0]["active_account_id"],
             accounts=[
                 BrowserAccount(
                     account=record(row),
@@ -140,6 +144,7 @@ class SessionsMixin(LocalAccountRepository):
                     session_started_at=row["session_started_at"],
                 )
                 for row in rows
+                if row["session_id"] is not None
             ],
         )
 
