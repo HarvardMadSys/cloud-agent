@@ -81,6 +81,10 @@ class AgentMemoryFull(ValueError):
     """The scope already holds its limit of memories its owner wrote."""
 
 
+class AgentMemoryExists(ValueError):
+    """The scope already has an active memory with this text."""
+
+
 class AgentMemoryDisabled(ValueError):
     """The owner turned memory off for this scope."""
 

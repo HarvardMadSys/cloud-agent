@@ -13,6 +13,7 @@ from cloud_agent.memory.agent_memory import (
     ACTIVE_LIMIT,
     AgentMemoryConflict,
     AgentMemoryDisabled,
+    AgentMemoryExists,
     AgentMemoryFull,
     AgentMemoryNotFound,
     AgentMemoryTaskEnded,
@@ -125,41 +126,48 @@ async def test_owner_changes_are_versioned_scoped_and_owner_only(job_store, job_
     assert len((await memories.list_memories("bob", "owner/api"))["memories"]) == 1
 
 
-@pytest.mark.parametrize("scope", ["owner/api", None], ids=["edited", "moved"])
-async def test_an_edit_that_repeats_an_active_memory_takes_its_place(job_store, job_pool, scope):
+async def test_an_edit_or_restore_never_repeats_an_active_memory(job_store, job_pool):
+    """The same comparison as adding one, in the scope the memory ends up in."""
     memories = job_store.agent_memory
-    twin = await memories.add_memory("alice", "owner/api", "Use tabs")
-    edited = await memories.add_memory("alice", scope, "Use spaces")
-
-    saved = await memories.update_memory(
-        "alice", edited["id"], content="use  tabs.", repo="owner/api", expected_version=0
+    tabs = await memories.add_memory("alice", None, "Use tabs.")
+    brief = await memories.add_memory("alice", None, "Reply briefly.")
+    project = await memories.add_memory("alice", "owner/api", "Use tabs")
+    for memory, content in ((brief, "use tabs"), (project, "Use tabs!")):
+        with pytest.raises(AgentMemoryExists):
+            await memories.update_memory(
+                "alice", memory["id"], content=content, repo=None, expected_version=0
+            )
+    # A refused edit changes nothing, and a memory never stands in its own way.
+    scope = await memories.list_memories("alice", None)
+    assert {m["content"] for m in scope["memories"]} == {"Use tabs.", "Reply briefly."}
+    assert [m["version"] for m in scope["memories"]] == [0, 0]
+    edited = await memories.update_memory(
+        "alice", tabs["id"], content="Use Tabs", repo=None, expected_version=0
     )
+    assert edited["content"] == "Use Tabs"
 
-    listed = await memories.list_memories("alice", "owner/api")
-    assert [m["id"] for m in listed["memories"]] == [saved["id"]] == [edited["id"]]
-    assert [m["id"] for m in listed["archived"]] == [twin["id"]]
-    assert (
-        await job_pool.fetchval(
-            "SELECT superseded_by FROM agent_memories WHERE id = $1", twin["id"]
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_memories SET status = 'archived', archived_at = NOW() WHERE id = $1",
+            tabs["id"],
         )
-        == edited["id"]
-    )
+    again = await memories.add_memory("alice", None, "Use tabs.")
+    with pytest.raises(AgentMemoryExists):
+        await memories.restore_memory("alice", tabs["id"], expected_version=1)
+    await memories.delete_memory("alice", again["id"], expected_version=0)
+    restored = await memories.restore_memory("alice", tabs["id"], expected_version=1)
+    assert restored["status"] == "active"
 
 
-async def test_restoring_a_memory_that_was_saved_again_keeps_the_active_one(job_store, job_pool):
-    memories = job_store.agent_memory
-    old = await memories.add_memory("alice", None, "Use tabs")
-    await job_pool.execute(
-        "UPDATE agent_memories SET status = 'archived', archived_at = NOW() WHERE id = $1",
-        old["id"],
-    )
-    current = await memories.add_memory("alice", None, "Use tabs")
-
-    restored = await memories.restore_memory("alice", old["id"], expected_version=0)
-
-    assert restored["id"] == current["id"]
-    listed = await memories.list_memories("alice", None)
-    assert ([m["id"] for m in listed["memories"]], listed["archived"]) == ([current["id"]], [])
+async def test_a_refused_repeat_archives_nothing_for_room(job_store, job_pool):
+    await _fill(job_pool, "agent")
+    moved = await job_store.agent_memory.add_memory("alice", "owner/api", "Rule 5")
+    with pytest.raises(AgentMemoryExists):
+        await job_store.agent_memory.update_memory(
+            "alice", moved["id"], content="Rule 5", repo=None, expected_version=0
+        )
+    scope = await job_store.agent_memory.list_memories("alice", None)
+    assert len(scope["memories"]) == ACTIVE_LIMIT and scope["archived"] == []
 
 
 async def test_purge_forgets_expired_archives_only(job_store, job_pool):

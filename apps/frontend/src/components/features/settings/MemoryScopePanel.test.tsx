@@ -312,6 +312,15 @@ describe('one scope of durable memories', () => {
     await waitFor(() => expect(restoreMemory).toHaveBeenCalledWith(old, expect.any(AbortSignal)));
   });
 
+  it('says that an edit would repeat a saved memory', async () => {
+    vi.mocked(updateMemory).mockRejectedValueOnce(new APIError('memory_exists', 'No.', 409));
+    render(panel());
+    const row = (await screen.findByText(saved.content)).closest('li')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('already saved');
+  });
+
   it('names the reason a change was refused', async () => {
     vi.mocked(addMemory).mockRejectedValueOnce(new APIError('memory_scope_full', 'Full.', 409));
     vi.mocked(addMemory).mockRejectedValueOnce(new APIError('memory_invalid', 'Invalid.', 422));
