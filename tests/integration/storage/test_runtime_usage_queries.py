@@ -26,6 +26,7 @@ from cloud_agent.api import admin_usage, owner_usage
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_storage
 from cloud_agent.ports import admin_queries
+from cloud_agent.storage.repositories.admin._common import read_view
 from cloud_agent.usage.admin_usage import MAX_USAGE_ATTEMPTS, MAX_USAGE_RUNS
 from cloud_agent.usage.usage_batches import top_users
 
@@ -515,43 +516,182 @@ async def test_batches_partition_exactly_the_runs_the_cohort_selects(ledger_db, 
         await batches(deadline=time.monotonic() - 1)
 
 
-async def test_every_owners_batches_rank_the_users_as_the_usage_page_does(
-    ledger_db, ledger_store, admin_token
-):
-    """Without an owner, batches hold every owner's runs, and the ranking is the Usage page's."""
-    await _turn(ledger_db, ledger_store, user_id="owner-one")
-    for hour in (1, 2):
-        await _turn(
-            ledger_db, ledger_store, user_id="owner-two", created_at=START + timedelta(hours=hour)
-        )
-    # A turn whose agent reported nothing still counts as a run of its owner.
-    await _run_at(ledger_db, ledger_store, START + timedelta(hours=3), user_id="owner-three")
+async def _top_users(store, *, max_runs: int = MAX_USAGE_RUNS):
     since, until = datetime(2026, 9, 9, tzinfo=UTC), datetime(2026, 9, 11, tzinfo=UTC)
+    return await top_users(store.admin_usage, since=since, until=until, top=20, max_runs=max_runs)
 
-    read = [
-        batch
-        async for batch in ledger_store.admin_usage.batched_selection(
-            since=since,
-            until=until,
-            user_id=None,
-            thread_ids=None,
-            max_runs=2,
-            max_attempts=MAX_USAGE_ATTEMPTS,
-            deadline=time.monotonic() + 30,
-        )
-    ]
-    single, _ = await _selection(ledger_store)
-    assert [row["id"] for cohort, _ in read for row in cohort] == [row["id"] for row in single]
-    assert {row["user_id"] for row in single} == {"owner-one", "owner-two", "owner-three"}
 
-    ranked = await top_users(ledger_store.admin_usage, since=since, until=until, top=5, max_runs=2)
-    async with _client(ledger_store) as client:
-        page = (await client.get("/admin/agent/usage", params=WINDOW, headers=admin_token)).json()
-    assert ranked.batches == 2
+async def _assert_as_the_usage_page(store, headers, ranked) -> dict:
+    """``ranked`` is what the Usage page, which reduces every run by itself, says of the window."""
+    async with _client(store) as client:
+        page = (await client.get("/admin/agent/usage", params=WINDOW, headers=headers)).json()
     assert ranked.summary.model_dump(mode="json") == page["summary"]
     assert ranked.by_user.model_dump(mode="json") == page["by_user"]
-    assert [group.key for group in ranked.by_user.groups] == [
-        "owner-two",
-        "owner-one",
-        "owner-three",
-    ]
+    return page
+
+
+def _reported(index: int) -> dict:
+    """One of the shapes an agent's report takes: whole, without a counter, wide, or none."""
+    usage = {
+        "input_tokens": 100 + index,
+        "output_tokens": 10 + index,
+        "cache_read_input_tokens": 1000 + index,
+        "cache_creation_input_tokens": index,
+    }
+    if index % 5 == 1:
+        del usage["cache_creation_input_tokens"]
+    if index % 5 == 2:
+        usage = {"output_tokens": 7}
+    if index % 5 == 3:
+        usage["output_tokens"] = 10**25 + index
+    payload = {"text": "Working.", "usage_id": f"msg-{index}"}
+    return payload if index % 5 == 4 else {**payload, "usage": usage}
+
+
+async def _mixed_runs(db, store) -> list[int]:
+    """Runs of four owners in every state and runtime, with none to three attempts each."""
+    attempts = []
+    for index in range(48):
+        job = await _create_job(store, user_id=f"owner-{index % 4}", model="model-a")
+        for attempt_no in range(1, index % 7 % 4 + 1):
+            step = index + attempt_no
+            # An attempt whose agent never wrote an event has no stored usage to be stale.
+            events = [] if step % 6 == 0 else [("message", _reported(step))]
+            attempts.append(await _attempt(db, job, attempt_no=attempt_no, events=events))
+        state = ("succeeded", "failed", "cancelled", "running", "queued")[index % 5]
+        await _settle(db, [job["id"]], START + timedelta(minutes=index), state=state)
+        runtime = ("claude-code", "codex", "pi", "opencode")[index // 4 % 4]
+        async with db.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_jobs SET runtime = $2 WHERE id = $1", job["id"], runtime
+            )
+    return attempts
+
+
+async def test_the_database_sums_every_owner_as_the_usage_page_does(
+    ledger_db, ledger_store, admin_token
+):
+    """Before the runs' usage is stored, once it is, and when some of it is no longer current."""
+    attempts = await _mixed_runs(ledger_db, ledger_store)
+    # A Fork's copy and a run before the window count for nobody.
+    copy = await _turn(ledger_db, ledger_store, user_id="owner-copy")
+    await _turn(
+        ledger_db, ledger_store, user_id="owner-early", created_at=START - timedelta(days=3)
+    )
+    # Their usage is stored and current, so only the window and the copy's mark leave them out.
+    await _selection(ledger_store, since=START - timedelta(days=9), user_id="owner-copy")
+    await _selection(ledger_store, since=START - timedelta(days=9), user_id="owner-early")
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET fork_source_job_id = (SELECT id FROM agent_jobs WHERE id <> $1"
+            " LIMIT 1) WHERE id = $1",
+            copy["id"],
+        )
+
+    first = await _top_users(ledger_store, max_runs=9)
+    assert first.batches > 1
+    # That read stored what it reduced, so the database now sums every run.
+    second = await _top_users(ledger_store)
+    assert second.batches == 0
+    page = await _assert_as_the_usage_page(ledger_store, admin_token, second)
+    assert first.summary == second.summary and first.by_user == second.by_user
+    assert {group["key"] for group in page["by_user"]["groups"]} == {f"owner-{n}" for n in range(4)}
+    # The runs cover every status, a metric no report left out, and one wider than a bigint.
+    assert all(page["summary"]["status_counts"].values()), page["summary"]
+    assert page["summary"]["active_runs"] > 0
+    assert page["summary"]["totals"]["tokens_out"] > 2**63
+    assert page["summary"]["unknown_rows"]["cache_write"] > 0
+
+    async with ledger_db.acquire() as conn:
+        # One reporting attempt of each of five runs, so that each run differs in one way.
+        stored = await conn.fetch(
+            "SELECT DISTINCT ON (a.job_id) a.id, s.rollup->'output_tokens' AS output"
+            " FROM agent_attempt_thread_stats s"
+            " JOIN agent_attempts a ON a.id = s.attempt_id"
+            " WHERE a.id = ANY($1::bigint[]) AND s.rollup->'saw_usage' = 'true'"
+            " AND s.rollup->'output_tokens' < '1000' ORDER BY a.job_id, a.id LIMIT 5",
+            attempts,
+        )
+        missing, older, malformed, behind, emptied = (row["id"] for row in stored)
+        await conn.execute("DELETE FROM agent_attempt_thread_stats WHERE attempt_id = $1", missing)
+        await conn.execute(
+            "UPDATE agent_attempt_thread_stats SET reducer_version = 1,"
+            " rollup = rollup || '{\"output_tokens\": 999999}' WHERE attempt_id = $1",
+            older,
+        )
+        await conn.execute(
+            "UPDATE agent_attempt_thread_stats SET rollup = '{}' WHERE attempt_id = $1", malformed
+        )
+        await conn.execute(
+            "INSERT INTO agent_job_events (job_id, attempt_id, seq, event_type, payload)"
+            " SELECT job_id, id, 2, 'message', $2::jsonb FROM agent_attempts WHERE id = $1",
+            behind,
+            json.dumps(report("msg-later", output=5000)),
+        )
+        # Without its events an attempt reported nothing, whatever is stored for it.
+        await conn.execute("DELETE FROM agent_job_events WHERE attempt_id = $1", emptied)
+    third = await _top_users(ledger_store)
+    assert third.batches == 1
+    # Only the later report and the deleted one changed what the runs add up to.
+    changed = 5000 - int(stored[-1]["output"])
+    assert third.summary.totals.tokens_out == second.summary.totals.tokens_out + changed
+    await _assert_as_the_usage_page(ledger_store, admin_token, third)
+
+
+async def test_only_the_runs_the_database_cannot_sum_are_read(ledger_db, ledger_store):
+    """The sums come first; then a run with a stale attempt comes whole, its other one included."""
+    current = await _turn(ledger_db, ledger_store, user_id="owner-one")
+    retried = await _create_job(ledger_store, user_id="owner-one", model="model-a")
+    for attempt_no in (1, 2):
+        events = [("message", report(f"msg-{attempt_no}"))]
+        await _attempt(ledger_db, retried, attempt_no=attempt_no, events=events)
+    await _settle(ledger_db, [retried["id"]], START)
+    await _selection(ledger_store)
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "DELETE FROM agent_attempt_thread_stats s USING agent_attempts a"
+            " WHERE a.id = s.attempt_id AND a.job_id = $1 AND a.attempt_no = 2",
+            retried["id"],
+        )
+
+    async def parts(**changes):
+        arguments = {
+            "since": START - timedelta(hours=1),
+            "until": START + timedelta(hours=1),
+            "max_runs": MAX_USAGE_RUNS,
+            "max_attempts": MAX_USAGE_ATTEMPTS,
+            "deadline": time.monotonic() + 30,
+            **changes,
+        }
+        return [part async for part in ledger_store.admin_usage.owner_sums(**arguments)]
+
+    (sums, *none), (no_sums, cohort, rows) = await parts()
+    assert none == [[], []] and no_sums == []
+    assert [(row["user_id"], row["run_count"]) for row in sums] == [("owner-one", 1)]
+    assert [row["id"] for row in cohort] == [retried["id"]] != [current["id"]]
+    assert [(row["attempt_no"], row["saw_usage"]) for row in rows] == [(1, True), (2, True)]
+    # Read once, it is stored: nothing is left to reduce.
+    ((sums, *none),) = await parts()
+    assert none == [[], []] and [row["run_count"] for row in sums] == [2]
+
+    with pytest.raises(admin_queries.UsageQueryUnavailable):
+        await parts(deadline=time.monotonic() - 1)
+
+
+async def test_the_owners_sums_may_run_until_the_deadline_and_no_longer(ledger_db, ledger_store):
+    """The one statement over the window has the read's deadline; the others keep five seconds."""
+    since, until = START, START + timedelta(days=1)
+    async with read_view(ledger_db) as conn:
+        await ledger_store.admin_usage._current_sums(
+            conn, since=since, until=until, deadline=time.monotonic() + 30
+        )
+        assert await conn.fetchval("SHOW statement_timeout") == "5s"
+
+    async with ledger_db.acquire() as conn, conn.transaction():
+        await conn.execute("LOCK TABLE agent_attempt_thread_stats IN ACCESS EXCLUSIVE MODE")
+        started = time.monotonic()
+        with pytest.raises(admin_queries.UsageQueryUnavailable):
+            await top_users(
+                ledger_store.admin_usage, since=since, until=until, top=5, deadline_s=0.3
+            )
+        assert time.monotonic() - started < 4

@@ -81,11 +81,11 @@ card links to the page where an administrator acts on it:
 the failed-turn count and the sensitive actions in one read. The servers come
 from the Servers routes. `GET /admin/agent/overview/top-users` returns the top
 token users with the week it counted, which ends when it is read. It gives the
-Usage page's numbers for that week, but sums them in bounded batches, as an
-owner's own usage is summed, so a week with more turns than one Usage read
-takes is counted rather than refused. Each card loads on its own, so a card
-whose read fails shows the error and **Retry** while the others still show
-their numbers.
+Usage page's numbers for that week, but the database sums them, and only turns
+whose stored token counts are out of date are read one by one, so a week with
+more turns than one Usage read takes is counted rather than refused. Each card
+loads on its own, so a card whose read fails shows the error and **Retry**
+while the others still show their numbers.
 
 ### The security checklist
 
