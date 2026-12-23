@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from tests.support.owner_sums import owner_parts
 
 from cloud_agent.api import admin_overview
 from cloud_agent.domain.audit import ACTIONS, PEOPLE, SENSITIVE_ACTIONS, actions_in
@@ -80,9 +81,10 @@ class FakeTrail:
 
 
 class FakeUsage:
-    """Every owner's runs, handed out in batches of ``max_runs`` as the keyset read does."""
+    """Every owner's runs: ``summed`` as rows per owner, ``jobs`` in batches of ``max_runs``."""
 
     def __init__(self) -> None:
+        self.summed: list[dict[str, Any]] = []
         self.jobs: list[dict[str, Any]] = []
         self.calls: list[dict[str, Any]] = []
         self.batches = 0
@@ -91,17 +93,13 @@ class FakeUsage:
     async def selection(self, **_: Any) -> Any:
         raise UsageQueryTooLarge
 
-    async def batched_selection(self, *, max_runs: int, **kwargs: Any):
+    async def owner_sums(self, *, max_runs: int, **kwargs: Any):
         self.calls.append({"max_runs": max_runs, **kwargs})
         if self.error is not None:
             raise self.error
-        for offset in range(0, len(self.jobs), max_runs):
-            batch = self.jobs[offset : offset + max_runs]
-            self.batches += 1
-            yield (
-                [{key: value for key, value in job.items() if key != "usage"} for job in batch],
-                [row for job in batch for row in job["usage"]],
-            )
+        for part in owner_parts(self.summed, self.jobs, max_runs=max_runs):
+            self.batches += bool(part[1])
+            yield part
 
 
 def _turn(index: int, user_id: str, tokens: int) -> dict[str, Any]:
@@ -253,12 +251,19 @@ async def test_only_an_admin_reads_the_top_users(overview_api) -> None:
 
 @pytest.mark.asyncio
 async def test_top_users_sum_a_week_too_large_for_one_usage_read(overview_api) -> None:
-    """More turns than ``MAX_USAGE_RUNS`` is summed in batches; the Usage read would refuse it."""
+    """More turns than ``MAX_USAGE_RUNS`` are summed; the Usage read would refuse them.
+
+    Those the database could not sum are read in batches and added to its sums.
+    """
     client, _, _, app = overview_api
     usage = app.state.storage.admin_usage
     # Seven accounts, so five are ranked and two go to the remainder.
     usage.jobs = [
         _turn(index, f"acct-{index % 7}", 10 + index % 7) for index in range(MAX_USAGE_RUNS + 1)
+    ]
+    usage.summed = [
+        _turn(index, f"acct-{index % 7}", 10 + index % 7)
+        for index in range(MAX_USAGE_RUNS + 1, MAX_USAGE_RUNS + 50)
     ]
 
     response = await client.get("/admin/agent/overview/top-users", headers=ADMIN)
@@ -267,7 +272,7 @@ async def test_top_users_sum_a_week_too_large_for_one_usage_read(overview_api) -
     assert response.headers["cache-control"] == "no-store"
     assert usage.batches == 2
     body = response.json()
-    prepared = prepare_jobs(usage.jobs, terminal_states=TERMINAL_STATES)
+    prepared = prepare_jobs([*usage.jobs, *usage.summed], terminal_states=TERMINAL_STATES)
     assert body["summary"] == aggregate_prepared(prepared).model_dump(mode="json")
     # The first five of the Usage page's ``by_user`` breakdown, and the rest as one row.
     expected = ranked_breakdown(
@@ -282,7 +287,7 @@ async def test_top_users_sum_a_week_too_large_for_one_usage_read(overview_api) -
         "acct-2",
     ]
     assert body["by_user"]["group_count"] == 7
-    assert body["summary"]["run_count"] == MAX_USAGE_RUNS + 1
+    assert body["summary"]["run_count"] == MAX_USAGE_RUNS + 50
 
 
 @pytest.mark.asyncio
@@ -294,8 +299,6 @@ async def test_top_users_count_the_last_seven_days_up_to_each_read(overview_api)
     first = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
     second = (await client.get("/admin/agent/overview/top-users", headers=ADMIN)).json()
 
-    assert [call["user_id"] for call in usage.calls] == [None, None]
-    assert [call["thread_ids"] for call in usage.calls] == [None, None]
     for call, body in zip(usage.calls, (first, second), strict=True):
         assert call["until"] - call["since"] == timedelta(days=7)
         assert body["since"] == call["since"].isoformat().replace("+00:00", "Z")
