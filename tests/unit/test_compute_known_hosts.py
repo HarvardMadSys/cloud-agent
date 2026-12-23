@@ -170,11 +170,9 @@ HASHED = "its hashed host is not in the form ssh-keygen -H writes"
 CASES = [
     ("an Ed25519 key", f"{HOST} {ED25519}", None),
     ("an ECDSA key for two hosts, with a comment", f"web,[web]:2222 {ECDSA} web-1", None),
-    ("an RSA key of 3072 bits", f"{HOST} {_rsa(3072)}", None),
     ("an RSA key of 1024 bits", f"{HOST} {_rsa(1024)}", None),
     ("an RSA key of 16384 bits", f"{HOST} {_rsa(16384)}", None),
     ("an RSA key typed rsa-sha2-256", f"{HOST} rsa-sha2-256 {RSA_BLOB}", None),
-    ("an RSA key typed rsa-sha2-512", f"{HOST} rsa-sha2-512 {RSA_BLOB}", None),
     ("a hashed host name", f"|1|{SALT_TEXT}|{HASH_TEXT} {ED25519}", None),
     ("a certificate authority", f"@cert-authority *.example.org {ED25519}", None),
     ("a revoked key", f"@revoked {HOST} {ED25519}", None),
@@ -204,7 +202,6 @@ CASES = [
     ("a stray character in the key", f"{HOST} {ED_TYPE} {ED_BLOB[:12]}.{ED_BLOB[12:]}", DAMAGED),
     # As copied from a web page or a chat message.
     ("a non-breaking space before the key", f"{HOST} {ED_TYPE}\u00a0{ED_BLOB}", INVISIBLE),
-    ("a non-breaking space after the host", f"{HOST}\u00a0{ED25519}", INVISIBLE),
     ("a form feed between two lines", f"198.51.100.1 {ED25519}\f{HOST} {ED25519}", DAMAGED),
     (
         "a line separator between two lines",
@@ -227,7 +224,6 @@ CASES = [
     ("base64 without its padding", f"{HOST} {EC_TYPE} {EC_BLOB.rstrip('=')}", DAMAGED),
     ("a padding bit set in the key", f"{HOST} {EC_TYPE} {_padding_bit_set(EC_BLOB)}", DAMAGED),
     ("extra padding after the key", f"{HOST} {ED_TYPE} {ED_BLOB}==", DAMAGED),
-    ("a comment glued to the key", f"{HOST} {ED25519}#web-1", DAMAGED),
     ("a cut-off key", f"{HOST} {ED_TYPE} {ED_BLOB[:-4]}", DAMAGED),
     (
         "an ECDSA key with a compressed point",

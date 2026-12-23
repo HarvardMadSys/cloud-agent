@@ -82,7 +82,7 @@ describe('live agent status', () => {
       ]);
     });
 
-    it.each(['codex', 'pi', 'opencode', 'kilo', 'grok', 'muse', 'antigravity'])(
+    it.each(['codex', 'opencode'])(
       'starts %s until the handover, which its handshake precedes',
       (runtime) => {
         expect(

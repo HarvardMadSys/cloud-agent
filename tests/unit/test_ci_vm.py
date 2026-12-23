@@ -502,9 +502,8 @@ def test_the_vms_unit_checks_the_filter_before_it_starts_the_vm() -> None:
     assert wanted <= set(unit.splitlines())
 
 
-@pytest.mark.parametrize(
-    ("unit", "directives"),
-    [
+def test_the_units_say_what_the_design_rests_on() -> None:
+    expected = [
         # A new ticket for every VM, and a new VM after every one.
         (
             "units/ci-vm@.service",
@@ -520,10 +519,9 @@ def test_the_vms_unit_checks_the_filter_before_it_starts_the_vm() -> None:
         # One job, then off; and what it printed reaches the server's journal.
         ("guest/ci-runner.service", ["ExecStopPost=+/usr/bin/systemctl --no-block poweroff"]),
         ("guest/ci-runner.service", ["StandardOutput=file:/dev/ttyS0", "LoadCredential=jitconfig"]),
-    ],
-)
-def test_the_units_say_what_the_design_rests_on(unit: str, directives: list[str]) -> None:
-    assert set(directives) <= set((VM / unit).read_text().splitlines())
+    ]
+    for unit, directives in expected:
+        assert set(directives) <= set((VM / unit).read_text().splitlines()), unit
 
 
 # ── The installer and the image ──────────────────────────────────────────

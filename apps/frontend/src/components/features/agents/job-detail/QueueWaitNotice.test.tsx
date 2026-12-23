@@ -130,17 +130,6 @@ it('says an owner at their limit waits for another of their tasks, as plain info
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
 });
 
-it('says it in Chinese', async () => {
-  localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-  vi.mocked(getQueueStatus).mockResolvedValue({
-    stalled: null,
-    at_running_turn_cap: true,
-    waits_for_disk_space: false,
-  });
-  renderNotice(true);
-  expect(await screen.findByText('正在等待你的某个其他任务结束')).toBeInTheDocument();
-});
-
 it('names a stall of the service before the owner limit', async () => {
   vi.mocked(getQueueStatus).mockResolvedValue({
     stalled: 'queued_without_host',

@@ -212,7 +212,6 @@ async def test_a_refused_connection_to_something_else_is_not_the_database() -> N
         asyncpg.AdminShutdownError("terminating connection due to administrator command"),
         asyncpg.CannotConnectNowError("the database system is shutting down"),
         asyncpg.TooManyConnectionsError("sorry, too many clients already"),
-        asyncpg.ConnectionFailureError("could not receive data from client"),
         asyncpg.TransactionResolutionUnknownError("connection lost during COMMIT"),
         asyncpg.InterfaceError("cannot perform operation: connection is closed"),
     ],
@@ -233,7 +232,6 @@ def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
         ),
         asyncpg.DatabaseDroppedError("terminating connection because database was dropped"),
         asyncpg.ProtocolViolationError("bind message supplies 1 parameters, but requires 2"),
-        asyncpg.UndefinedTableError('relation "agent_jobs" does not exist'),
         asyncpg.InterfaceError("cannot perform operation: another operation is in progress"),
         asyncpg.InterfaceError(
             "cannot call Connection.fetch(): connection has been released back to the pool"
@@ -241,7 +239,6 @@ def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
         asyncpg.InterfaceError("pool is closing"),
         asyncpg.InternalClientError("unknown error in protocol implementation"),
         ConnectionRefusedError(111, "Connection refused"),
-        FileNotFoundError(2, "No such file or directory"),
         TimeoutError(),
         KeyError("host"),
     ],

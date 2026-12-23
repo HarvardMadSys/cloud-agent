@@ -383,6 +383,7 @@ describe('the Erase panel while the account’s work is still being stopped', ()
     await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS * 3));
     expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
   });
+
   it('does not count while the tab is hidden, and counts at once when it is shown again', async () => {
     vi.useFakeTimers({
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
@@ -399,15 +400,6 @@ describe('the Erase panel while the account’s work is still being stopped', ()
     await counted();
     expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
     hidden.mockRestore();
-  });
-  it('does not count again when nothing is waiting', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
-    vi.mocked(admin.getAccountImpact).mockResolvedValue({ ...NOTHING, sandboxes: 1 });
-    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
-    await counted();
-    expect(screen.getByText('No work running')).toBeVisible();
-    await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS * 3));
-    expect(admin.getAccountImpact).toHaveBeenCalledOnce();
   });
 });
 

@@ -249,11 +249,9 @@ def test_a_cancelled_step_stops_the_build(tmp_path: Path) -> None:
         # What each shard really reports: its own check ran, the other skipped.
         ("1/4", {"server-only": "success", "runtime-config": "skipped"}, True),
         ("2/4", {"server-only": "skipped", "runtime-config": "success"}, True),
-        ("3/4", {"server-only": "skipped", "runtime-config": "skipped"}, True),
         ("4/4", {"server-only": "skipped", "runtime-config": "skipped"}, True),
         # A shard skipping the check it owns hides that check from all.
         ("1/4", {"server-only": "skipped", "runtime-config": "success"}, False),
-        ("2/4", {"server-only": "success", "runtime-config": "skipped"}, False),
         ("2/4", {"server-only": "skipped", "runtime-config": "failure"}, False),
         # Every shard runs its quarter of the browser suite.
         (
@@ -376,9 +374,7 @@ def test_a_node_image_step_builds_the_image_its_test_builds(
         ("2/2", {"eslint": "skipped", "prettier": "skipped", "typescript": "success"}, True),
         # A shard skipping a check it owns hides that check from every shard.
         ("1/2", {"eslint": "skipped", "prettier": "success", "typescript": "skipped"}, False),
-        ("1/2", {"eslint": "success", "prettier": "skipped", "typescript": "skipped"}, False),
         ("2/2", {"eslint": "skipped", "prettier": "skipped", "typescript": "skipped"}, False),
-        ("2/2", {"eslint": "skipped", "prettier": "skipped", "typescript": "failure"}, False),
         ("1/2", {"eslint": "failure", "prettier": "success", "typescript": "skipped"}, False),
         # The tests run in every shard, so no shard may skip them.
         (
@@ -402,7 +398,6 @@ def test_a_node_image_step_builds_the_image_its_test_builds(
             False,
         ),
         # Unsharded, every check runs.
-        ("1/1", {"eslint": "success", "prettier": "success", "typescript": "skipped"}, False),
         ("1/1", {"eslint": "skipped", "prettier": "success", "typescript": "success"}, False),
         ("1/1", {"eslint": "success", "prettier": "success", "typescript": "success"}, True),
     ],

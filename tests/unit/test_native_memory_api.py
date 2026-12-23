@@ -269,12 +269,12 @@ def test_the_host_s_notes_are_imported_under_its_lease(worker) -> None:
     ]
 
 
-@pytest.mark.parametrize("state", ["no_repository", "memory_off", "import_off", "stopped"])
-def test_a_job_that_cannot_import_says_why_without_losing_its_lease(worker, state) -> None:
-    with _client(_Memories({"state": state})) as client:
-        response = client.post(_PATH, headers=worker, json=_body(("a.md", "Use pnpm.")))
-    assert response.status_code == 200
-    assert response.json()["state"] == state
+def test_a_job_that_cannot_import_says_why_without_losing_its_lease(worker) -> None:
+    for state in ("no_repository", "memory_off", "import_off", "stopped"):
+        with _client(_Memories({"state": state})) as client:
+            response = client.post(_PATH, headers=worker, json=_body(("a.md", "Use pnpm.")))
+        assert response.status_code == 200, state
+        assert response.json()["state"] == state
 
 
 def test_notes_that_are_not_the_jobs_own_agents_are_refused(worker) -> None:

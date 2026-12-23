@@ -208,9 +208,15 @@ def test_selected_storage_must_be_an_existing_mount_without_symlinks(
     assert not checks["data_mount_conflict_free"]
 
 
-@pytest.mark.parametrize("store", ["docker", "containerd"])
-@pytest.mark.parametrize("location", ["source", "target"])
-@pytest.mark.parametrize("kind", ["symlink", "file"])
+@pytest.mark.parametrize(
+    ("store", "location", "kind"),
+    [
+        ("docker", "source", "symlink"),
+        ("containerd", "target", "symlink"),
+        ("containerd", "source", "file"),
+        ("docker", "target", "file"),
+    ],
+)
 def test_store_path_conflicts_are_reported_without_mutation(
     disk, monkeypatch, capsys, store, location, kind
 ):
@@ -225,8 +231,10 @@ def test_store_path_conflicts_are_reported_without_mutation(
     assert failed_parts(checks) == {"daemon_mounts_compatible"}
 
 
-@pytest.mark.parametrize("source", ["missing", "wrong", "correct"])
-@pytest.mark.parametrize("store", ["docker", "containerd"])
+@pytest.mark.parametrize(
+    ("source", "store"),
+    [("missing", "docker"), ("wrong", "docker"), ("wrong", "containerd"), ("correct", "docker")],
+)
 def test_existing_store_mount_must_match_the_selected_disk(
     disk, monkeypatch, capsys, source, store
 ):

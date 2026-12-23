@@ -76,16 +76,14 @@ def _image_inputs() -> dict[str, set[str]]:
     return inputs
 
 
-@pytest.mark.parametrize(
-    ("path", "names"),
-    [pytest.param(path, names, id=path) for path, names in sorted(_image_inputs().items())],
-)
-def test_each_copied_or_embedded_input_selects_the_image_that_ships_it(
-    path: str, names: set[str]
-) -> None:
-    selected = _classify_paths([path])
-    assert selected["docker"] == "true"
-    assert names <= {cell["name"] for cell in image_matrix(selected["image_scope"])}
+def test_each_copied_or_embedded_input_selects_the_image_that_ships_it() -> None:
+    missed = {}
+    for path, names in sorted(_image_inputs().items()):
+        selected = _classify_paths([path])
+        built = {cell["name"] for cell in image_matrix(selected["image_scope"])}
+        if selected["docker"] != "true" or not names <= built:
+            missed[path] = selected
+    assert not missed
 
 
 SOURCE_ONLY = [
@@ -116,9 +114,9 @@ def test_a_source_only_pull_request_leaves_the_images_to_the_push_after_it(
     assert "outputs.images" not in jobs["compose"]["if"]
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_a_pull_request_that_changes_a_build_input_or_mcp_still_builds_images() -> None:
+    """Alone, or beside source."""
+    inputs = [
         *sorted(cell["dockerfile"] for cell in cells()),
         ".dockerignore",
         "pyproject.toml",
@@ -136,12 +134,17 @@ def test_a_source_only_pull_request_leaves_the_images_to_the_push_after_it(
         "apps/backend/cloud_agent_host/runtime_mcp.py",
         ".github/workflows/ci.yml",
         "scripts/ci_image_matrix.py",
-    ],
-)
-def test_a_pull_request_that_changes_a_build_input_or_mcp_still_builds_images(path: str) -> None:
-    """Alone, or beside source."""
-    for paths in ([path], ["apps/backend/cloud_agent/api/jobs.py", path]):
-        assert _classify_paths(paths, event="pull_request")["images"] == "true", paths
+    ]
+    changes = [
+        paths
+        for path in inputs
+        for paths in ([path], ["apps/backend/cloud_agent/api/jobs.py", path])
+    ]
+    assert not [
+        paths
+        for paths in changes
+        if _classify_paths(paths, event="pull_request")["images"] != "true"
+    ]
 
 
 KATA_DOCKERFILES = (
@@ -161,9 +164,9 @@ def _kata_inputs() -> list[str]:
     ]
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
+def test_a_change_to_what_the_kata_check_starts_runs_it() -> None:
+    """Every input of the runner and the sandbox, their directories, and CI."""
+    inputs = [
         *_kata_inputs(),
         "deploy/host/sandbox_host.sh",
         "deploy/host/setup_kata_runtime.sh",
@@ -171,11 +174,8 @@ def _kata_inputs() -> list[str]:
         ".gitattributes",
         ".github/workflows/ci.yml",
         "scripts/ci_image_matrix.py",
-    ],
-)
-def test_a_change_to_what_the_kata_check_starts_runs_it(path: str) -> None:
-    """Every input of the runner and the sandbox, their directories, and CI."""
-    assert _classify_paths([path])["kata"] == "true"
+    ]
+    assert not [path for path in inputs if _classify_paths([path])["kata"] != "true"]
 
 
 @pytest.mark.parametrize("dockerfile", KATA_DOCKERFILES)

@@ -39,9 +39,9 @@ _UNSTORABLE: list[Any] = [
 ]
 
 
-@pytest.mark.parametrize("value", _STORABLE)
-def test_text_postgres_can_store_is_storable(value: Any) -> None:
-    assert is_storable_json(value)
+def test_text_postgres_can_store_is_storable() -> None:
+    for value in _STORABLE:
+        assert is_storable_json(value), value
 
 
 @pytest.mark.parametrize("value", _UNSTORABLE)
@@ -63,11 +63,11 @@ def test_any_depth_is_read(leaf: str, storable: bool) -> None:
     assert is_storable_json(value) is storable
 
 
-@pytest.mark.parametrize("value", _STORABLE + _UNSTORABLE)
-def test_storable_means_the_replacing_helpers_change_nothing(value: Any) -> None:
-    assert is_storable_json(value) == (storable_json(value) == value)
-    if isinstance(value, str):
-        assert is_storable_json(value) == (storable_text(value) == value)
+def test_storable_means_the_replacing_helpers_change_nothing() -> None:
+    for value in _STORABLE + _UNSTORABLE:
+        assert is_storable_json(value) == (storable_json(value) == value), value
+        if isinstance(value, str):
+            assert is_storable_json(value) == (storable_text(value) == value), value
 
 
 def test_a_number_json_cannot_write_becomes_null() -> None:
@@ -76,6 +76,6 @@ def test_a_number_json_cannot_write_becomes_null() -> None:
     assert finite_json(float("inf")) is None
 
 
-@pytest.mark.parametrize("value", _STORABLE + _UNSTORABLE)
-def test_any_other_value_is_returned_as_it_is(value: Any) -> None:
-    assert finite_json(value) is value
+def test_any_other_value_is_returned_as_it_is() -> None:
+    for value in _STORABLE + _UNSTORABLE:
+        assert finite_json(value) is value

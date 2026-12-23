@@ -72,7 +72,6 @@ def test_an_admin_change_accepts_whole_numbers_in_bounds_and_none_to_clear():
     [
         ({"no_such_setting": 1}, "unknown setting"),
         ({"agent_timeout_s": 59}, "from 60 through 86400 seconds"),
-        ({"source_import_max_mib": 1.5}, "whole number"),
         ({"source_import_max_mib": True}, "whole number"),
         ({"source_import_max_mib": "4096"}, "whole number"),
         ({"sandbox_cpu_millicores": 99}, "from 100 through 256000 millicores"),

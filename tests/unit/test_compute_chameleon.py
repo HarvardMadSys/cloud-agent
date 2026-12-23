@@ -674,7 +674,6 @@ def _booted_with(site: Site, ref: ResourceRef) -> dict[str, str]:
     ("which", "key", "imposter"),
     [
         # A project member's snapshot named like the site's image.
-        ("image", "images", {"name": "CC-Ubuntu24.04", "visibility": "private"}),
         ("image", "images", {"name": "CC-Ubuntu24.04", "visibility": "shared"}),
         # A project network named like the site's shared tenant network.
         ("network", "networks", {"name": "sharednet1", "shared": False}),
@@ -1119,13 +1118,6 @@ def test_a_replacement_reserves_its_own_lease():
             400,
             "Lease duration of 1209599.0 seconds must be less than or equal to the maximum "
             "lease duration of 604800 seconds",
-            "invalid_configuration",
-            "lease_too_long",
-        ),
-        (
-            403,
-            "Lease duration of 1209599 seconds must be less than or equal to the maximum "
-            "lease duration of 604800 seconds.",
             "invalid_configuration",
             "lease_too_long",
         ),

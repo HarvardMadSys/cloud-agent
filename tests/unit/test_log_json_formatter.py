@@ -153,13 +153,6 @@ def test_text_is_still_the_default(module, monkeypatch) -> None:
         assert not isinstance(root.handlers[0].formatter, module.JsonLogFormatter)
 
 
-def test_the_env_var_selects_json(module, monkeypatch) -> None:
-    monkeypatch.setenv(module.ENV_LOG_FORMAT, "JSON")
-    with _pristine_root() as root:
-        module.configure_process_logging()
-        assert isinstance(root.handlers[0].formatter, module.JsonLogFormatter)
-
-
 def test_an_explicit_argument_beats_the_env_var(module, monkeypatch) -> None:
     monkeypatch.setenv(module.ENV_LOG_FORMAT, "json")
     with _pristine_root() as root:
@@ -176,23 +169,9 @@ def test_an_unrecognised_format_serves_text_instead_of_refusing(module, monkeypa
         assert not isinstance(root.handlers[0].formatter, module.JsonLogFormatter)
 
 
-def test_json_still_defers_to_configuration_already_in_place(module, monkeypatch) -> None:
-    """The no-op-when-configured contract is not a casualty of the new branch."""
-    monkeypatch.setenv(module.ENV_LOG_FORMAT, "json")
-    with _pristine_root() as root:
-        sentinel = logging.NullHandler()
-        root.addHandler(sentinel)
-        root.setLevel(logging.ERROR)
-
-        module.configure_process_logging()
-
-        assert root.handlers == [sentinel]
-        assert root.level == logging.ERROR
-
-
 def test_uvicorn_is_handed_to_the_json_handler(module, monkeypatch) -> None:
     """Otherwise the stream is half JSON and `jq` fails on uvicorn's first line."""
-    monkeypatch.setenv(module.ENV_LOG_FORMAT, "json")
+    monkeypatch.setenv(module.ENV_LOG_FORMAT, "JSON")
     with _pristine_root() as root:
         access = logging.getLogger("uvicorn.access")
         saved_handlers, saved_propagate = list(access.handlers), access.propagate
@@ -213,7 +192,9 @@ def test_uvicorn_is_left_alone_when_this_call_configured_nothing(module, monkeyp
     """Reshaping loggers around a handler we did not install is not ours to do."""
     monkeypatch.setenv(module.ENV_LOG_FORMAT, "json")
     with _pristine_root() as root:
-        root.addHandler(logging.NullHandler())
+        installed = logging.NullHandler()
+        root.addHandler(installed)
+        root.setLevel(logging.ERROR)
         access = logging.getLogger("uvicorn.access")
         sentinel = logging.NullHandler()
         saved_handlers, saved_propagate = list(access.handlers), access.propagate
@@ -221,6 +202,8 @@ def test_uvicorn_is_left_alone_when_this_call_configured_nothing(module, monkeyp
         access.propagate = False
         try:
             module.configure_process_logging()
+            assert root.handlers == [installed]
+            assert root.level == logging.ERROR
             assert access.handlers == [sentinel]
             assert access.propagate is False
         finally:

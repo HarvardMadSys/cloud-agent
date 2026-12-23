@@ -73,8 +73,10 @@ describe('Markdown that nests too deeply to render', () => {
     expect(answer.container.querySelector('pre')?.textContent).toBe(`**Done**\n\n${text}`);
   });
 
-  it.each(Object.keys(REALISTIC))('renders %s', (name) => {
-    expect(nestsTooDeep(REALISTIC[name])).toBe(false);
+  it('renders what is long without being deep', () => {
+    for (const name of Object.keys(REALISTIC)) {
+      expect.soft(nestsTooDeep(REALISTIC[name]), name).toBe(false);
+    }
   });
 });
 

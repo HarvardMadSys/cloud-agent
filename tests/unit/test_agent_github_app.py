@@ -628,9 +628,10 @@ async def test_a_ref_to_resolve_can_only_ever_name_a_ref(config):
     assert requested == [b"/repos/o/n/commits/release/1.2", b"/repos/o/n/commits/fix%2312%25"]
 
 
-@pytest.mark.parametrize(
-    ("ref", "accepted"),
-    [
+def test_ref_names_follow_git_s_own_rules():
+    from cloud_agent.domain.source_control import is_ref_name
+
+    expected = [
         ("main", True),
         ("release/1.2", True),
         ("feature/x#1", True),
@@ -645,12 +646,8 @@ async def test_a_ref_to_resolve_can_only_ever_name_a_ref(config):
         ("a b", False),
         ("a?b", False),
         ("a\nb", False),
-    ],
-)
-def test_ref_names_follow_git_s_own_rules(ref, accepted):
-    from cloud_agent.domain.source_control import is_ref_name
-
-    assert is_ref_name(ref) is accepted
+    ]
+    assert [(ref, is_ref_name(ref)) for ref, _ in expected] == expected
 
 
 @pytest.mark.asyncio

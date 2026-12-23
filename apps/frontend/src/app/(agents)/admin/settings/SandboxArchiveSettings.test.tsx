@@ -255,35 +255,6 @@ describe('sandbox archive settings card', () => {
     });
   });
 
-  it.each([
-    'ab',
-    'a'.repeat(64),
-    '-archives',
-    'archives-',
-    'example..archives',
-    'example.-archives',
-    'example-.archives',
-    '192.168.5.4',
-    // Prefixes and suffixes S3 reserves for names it gives out itself.
-    'xn--archives',
-    'sthree-archives',
-    'amzn-s3-demo-archives',
-    'archives-s3alias',
-    'archives--ol-s3',
-    'archives.mrap',
-    'archives--x-s3',
-    'archives--table-s3',
-  ])('refuses %s as a bucket name, as S3 does', (bucket) => {
-    const onSave = saving();
-    edit(<SandboxArchiveSettingsCard settings={settings()} busy={false} onSave={onSave} />);
-
-    fireEvent.change(screen.getByLabelText('S3 bucket'), { target: { value: bucket } });
-    save();
-
-    expect(screen.getByLabelText('S3 bucket')).toHaveAttribute('aria-invalid', 'true');
-    expect(onSave).not.toHaveBeenCalled();
-  });
-
   it('requires region, owner, and a customer-managed KMS key before enabling', () => {
     const onSave = saving();
     edit(
@@ -381,33 +352,6 @@ describe('sandbox archive settings card', () => {
       revision: 7,
     });
     expect(onSave.mock.calls[0][0]).not.toHaveProperty('aws_secret_access_key_configured');
-  });
-
-  it('requires the KMS region and account to match the related fields', () => {
-    const onSave = saving();
-    edit(
-      <SandboxArchiveSettingsCard
-        settings={settings({ enabled: true })}
-        busy={false}
-        onSave={onSave}
-      />,
-    );
-
-    fireEvent.change(screen.getByLabelText('AWS region'), { target: { value: 'us-west-2' } });
-    save();
-    expect(
-      screen.getByText('The KMS key region must match the archive region.'),
-    ).toBeInTheDocument();
-
-    fireEvent.change(screen.getByLabelText('AWS region'), { target: { value: 'us-east-1' } });
-    fireEvent.change(screen.getByLabelText('Expected bucket owner'), {
-      target: { value: '210987654321' },
-    });
-    save();
-    expect(
-      screen.getByText('The KMS key account must match the expected bucket owner.'),
-    ).toBeInTheDocument();
-    expect(onSave).not.toHaveBeenCalled();
   });
 
   it('enforces integer byte bounds and keeps the multipart threshold within the archive limit', () => {

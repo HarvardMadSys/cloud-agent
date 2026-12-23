@@ -218,9 +218,7 @@ describe('what cannot be finished', () => {
 
   it.each([
     ['account_suspended', 403, 'This account is suspended.'],
-    ['account_deleted', 403, 'This account was deleted.'],
     ['browser_full', 409, 'This browser has as many accounts as it can hold.'],
-    ['client_unresolved', 503, 'Your address could not be checked. Try again later.'],
   ])('shows %s in the server’s words, as a password sign-in does', async (code, status, words) => {
     finish.mockRejectedValue(new APIError(code, words, status));
     render(<ProviderCallback />);

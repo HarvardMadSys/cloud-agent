@@ -91,7 +91,27 @@ describe('validateSandboxArchiveSettings', () => {
   });
 
   it('refuses a bucket name S3 refuses', () => {
-    for (const bucket of ['', 'ab', 'Example_Archives']) {
+    for (const bucket of [
+      '',
+      'ab',
+      'a'.repeat(64),
+      'Example_Archives',
+      '-archives',
+      'archives-',
+      'example..archives',
+      'example.-archives',
+      'example-.archives',
+      '192.168.5.4',
+      // Prefixes and suffixes S3 reserves for names it gives out itself.
+      'xn--archives',
+      'sthree-archives',
+      'amzn-s3-demo-archives',
+      'archives-s3alias',
+      'archives--ol-s3',
+      'archives.mrap',
+      'archives--x-s3',
+      'archives--table-s3',
+    ]) {
       expect(errorsOf({ bucket })).toEqual({
         bucket: 'Enter an S3 bucket name: 3 to 63 lowercase letters, digits, dots or hyphens.',
       });

@@ -23,14 +23,16 @@ function sources(): { file: string; text: string }[] {
     .map((file) => ({ file, text: readFileSync(path.join(SOURCE, file), 'utf8') }));
 }
 
-test.each(names)('%s is hidden from a screen reader and drawn at the size asked for', (name) => {
-  const Icon = icons[name];
-  const { container, rerender } = render(<Icon className="text-muted" />);
-  const svg = container.querySelector('svg')!;
-  expect(svg).toHaveAttribute('aria-hidden', 'true');
-  expect(svg).toHaveClass('h-4', 'w-4', 'shrink-0', 'text-muted');
-  rerender(<Icon size={12} />);
-  expect(container.querySelector('svg')).toHaveClass('h-3', 'w-3');
+test('every icon is hidden from a screen reader and drawn at the size asked for', () => {
+  for (const name of names) {
+    const Icon = icons[name];
+    const { container, rerender } = render(<Icon className="text-muted" />);
+    const svg = container.querySelector('svg')!;
+    expect.soft(svg, name).toHaveAttribute('aria-hidden', 'true');
+    expect.soft(svg, name).toHaveClass('h-4', 'w-4', 'shrink-0', 'text-muted');
+    rerender(<Icon size={12} />);
+    expect.soft(container.querySelector('svg'), name).toHaveClass('h-3', 'w-3');
+  }
 });
 
 // The whole tag, past the `>` of an arrow function in it.

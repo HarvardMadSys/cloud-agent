@@ -1,5 +1,7 @@
 """Replica-local shared-sandbox claim compatibility."""
 
+from itertools import product
+
 import pytest
 
 from cloud_agent.domain.execution_profiles import (
@@ -45,19 +47,18 @@ def test_the_current_image_may_continue_its_groups_and_create_new_ones() -> None
     assert shared_sandbox_claim_attested(current, expected_deployment_sha=TARGET)
 
 
-@pytest.mark.parametrize("helper_id", sorted(set(SHARED_SANDBOX_HELPER_PINS) - {FORK_HELPER}))
-@pytest.mark.parametrize("version", [None, "0"])
-def test_every_other_helper_is_required_for_a_follow_up_too(
-    helper_id: str, version: str | None
-) -> None:
+def test_every_other_helper_is_required_for_a_follow_up_too() -> None:
     """Missing or at another version: a turn-time helper must be exactly the pin."""
-    helpers = _helpers_without(helper_id)
-    if version is not None:
-        helpers[helper_id] = version
-    other = _current(helper_versions=helpers)
+    for helper_id, version in product(
+        SHARED_SANDBOX_HELPER_PINS.keys() - {FORK_HELPER}, (None, "0")
+    ):
+        helpers = _helpers_without(helper_id)
+        if version is not None:
+            helpers[helper_id] = version
+        other = _current(helper_versions=helpers)
 
-    assert not compatible_shared_sandbox_followup_attested(other)
-    assert not shared_sandbox_claim_attested(other, expected_deployment_sha=TARGET)
+        assert not compatible_shared_sandbox_followup_attested(other), helper_id
+        assert not shared_sandbox_claim_attested(other, expected_deployment_sha=TARGET)
 
 
 @pytest.mark.parametrize("fork_helper", [None, "1"])

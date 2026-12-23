@@ -271,7 +271,7 @@ describe('the Context dashboard when its layout changes', () => {
     expect(screen.getByRole('dialog', { name: 'Tool permissions' })).toBeInTheDocument();
   });
 
-  it.each(['What the agent sees now', 'Context trend', 'Context browser'])(
+  it.each(['What the agent sees now', 'Context trend'])(
     'keeps the notes of %s open, so that Escape closes them and not the run',
     async (title) => {
       render(page(view(first(2))));

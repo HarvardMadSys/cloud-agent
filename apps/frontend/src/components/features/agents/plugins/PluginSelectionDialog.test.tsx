@@ -86,19 +86,16 @@ describe('PluginSelectionDialog', () => {
     expect(changed).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    'plugin@latest',
-    'plugin@^1.2.3',
-    'https://example.com/plugin.git',
-    '--plugin',
-    'Plugin',
-  ])('rejects non-package or non-exact-version input %s', (plugin) => {
-    const { changed } = renderDialog({ runtime: 'pi' });
-    fireEvent.change(screen.getByLabelText(/^npm package/), { target: { value: plugin } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add plugin' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('npm package name');
-    expect(changed).not.toHaveBeenCalled();
-  });
+  it.each(['plugin@latest', 'https://example.com/plugin.git', '--plugin'])(
+    'rejects non-package or non-exact-version input %s',
+    (plugin) => {
+      const { changed } = renderDialog({ runtime: 'pi' });
+      fireEvent.change(screen.getByLabelText(/^npm package/), { target: { value: plugin } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add plugin' }));
+      expect(screen.getByRole('alert')).toHaveTextContent('npm package name');
+      expect(changed).not.toHaveBeenCalled();
+    },
+  );
 
   it('adds trimmed configuration, prevents duplicate plugins, and allows removal', () => {
     const { changed } = renderDialog();

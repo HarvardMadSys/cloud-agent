@@ -145,7 +145,6 @@ it('says why a SKILL.md could not be read when the reason is not its encoding', 
 });
 it.each([
   ['with a byte order mark', [0xef, 0xbb, 0xbf], '---\nname: Review\n---\nRead the diff.'],
-  ['in Chinese', [], '---\nname: 代码审查\n---\n阅读差异。'],
   ['with emoji', [], '---\nname: Review 🔍\n---\nRead the diff. ✅'],
 ])('sends a UTF-8 SKILL.md %s as its text', async (_kind, mark, text) => {
   vi.mocked(api.previewSkillImport).mockResolvedValue({

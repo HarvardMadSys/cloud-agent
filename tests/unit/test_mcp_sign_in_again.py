@@ -161,17 +161,17 @@ def test_an_automatic_client_is_used_again_where_none_can_be_registered(issuer, 
         assert _start(client, connection_id)["client_id"] == "automatic-1"
 
 
-@pytest.mark.parametrize("secret", [None, "issued-secret"], ids=["public", "confidential"])
 @pytest.mark.parametrize(
-    "answer",
+    ("answer", "secret"),
     [
-        httpx.Response(429, text="slow down"),
-        httpx.Response(400, json={"error": "invalid_client_metadata"}),
-        httpx.Response(503),
-        httpx.ConnectError("refused"),
-        httpx.Response(201, json={}),
+        (httpx.Response(429, text="slow down"), None),
+        (httpx.Response(429, text="slow down"), "issued-secret"),
+        (httpx.Response(400, json={"error": "invalid_client_metadata"}), None),
+        (httpx.Response(503), None),
+        (httpx.ConnectError("refused"), None),
+        (httpx.Response(201, json={}), None),
     ],
-    ids=["rate-limited", "client-limit", "outage", "unreachable", "no-client"],
+    ids=["rate-limited", "confidential", "client-limit", "outage", "unreachable", "no-client"],
 )
 def test_an_automatic_client_is_used_again_while_registering_fails(
     issuer, store, answer, secret

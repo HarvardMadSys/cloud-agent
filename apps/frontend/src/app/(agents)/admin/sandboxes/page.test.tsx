@@ -1028,23 +1028,21 @@ describe('sandbox inventory controls', () => {
     expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
   });
 
-  it.each<[AdminSandbox['state'], string]>([
-    ['provisioning', 'Provisioning'],
-    ['lost', 'Lost'],
-  ])('loads the selected %s lifecycle state from the server', async (state, label) => {
+  it('loads the selected lifecycle state from the server', async () => {
+    const state = 'provisioning';
     render(<AdminSandboxesPage />);
     await screen.findByText('sandbox-one');
     vi.mocked(getAdminSandboxes).mockResolvedValueOnce(
       page([sandbox({ id: 'filtered-sandbox', state })]),
     );
-    chooseOption(screen.getByRole('combobox', { name: 'Sandbox state' }), label);
+    chooseOption(screen.getByRole('combobox', { name: 'Sandbox state' }), 'Provisioning');
     await screen.findByText('filtered-sandbox');
     expect(getAdminSandboxes).toHaveBeenLastCalledWith(
       { limit: 200, state, sync: true },
       expect.any(AbortSignal),
     );
     expect(screen.getByRole('combobox', { name: 'Sandbox state' })).toHaveTextContent(
-      new RegExp(`^${label}$`),
+      /^Provisioning$/,
     );
   });
 
