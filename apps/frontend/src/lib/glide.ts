@@ -184,6 +184,14 @@ function pageOf(element: Element): Element {
   return scrollerOf(element) ?? document.documentElement;
 }
 
+/**
+ * Whether `scroller` is a list that scrolls only past a height of its own. It holds its rows with
+ * no page around them, and until it scrolls it grows, and moves what is around it.
+ */
+function growsFirst(scroller: Element): scroller is HTMLElement {
+  return getComputedStyle(scroller).maxHeight !== 'none';
+}
+
 function viewOf(scroller: Element): Box {
   if (scroller !== document.documentElement) return boxOf(scroller);
   return { top: 0, left: 0, width: window.innerWidth, height: window.innerHeight };
@@ -405,15 +413,15 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
   if (!element?.isConnected || typeof ResizeObserver === 'undefined') return;
   if (!motionAllowed(element) || document.visibilityState === 'hidden') return;
   const scroller = pageOf(element);
-  const root = options.within ?? childHolding(scroller, element);
+  const bounded = growsFirst(scroller);
+  const page = bounded ? scroller : childHolding(scroller, element);
+  const root = options.within ?? page;
   if (!(root instanceof HTMLElement) || !root.contains(element)) return;
   // One too large to copy leaves row by row instead: only what is in view is drawn.
   const closing = new Set(
     (options.closing ?? []).filter((node): node is Element => !!node && copyable(node)),
   );
-  // A box that scrolls only past a height of its own grows until then, and moves what is around it.
-  const bounded = scrollerOf(element);
-  if (bounded && getComputedStyle(bounded).maxHeight !== 'none') glideAround(bounded, { rows: [] });
+  if (bounded) glideAround(scroller, { rows: [] });
   const began = performance.now();
   // A second change before the first is drawn is drawn with it, from what the
   // reader last saw: the page between the two was never on screen. Another list
@@ -462,7 +470,6 @@ export function glideAround(element: HTMLElement | null, options: GlideOptions =
     for (const { target } of moved) known.add(target);
     for (const place of places) bringIn(place, root, known, slides, view);
     // Of the page: a narrower `within` only says which parts move.
-    const page = childHolding(scroller, element);
     if (page instanceof HTMLElement) clipWhileMoving(page, slides);
     showRising(own);
     // Beside the element, which may itself be hidden now.

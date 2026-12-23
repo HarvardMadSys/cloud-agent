@@ -3,7 +3,7 @@
 // Parts of the Context Browser (`dashboard/ContextBrowser.tsx`): the provider's input, the CLI's
 // own account and the reconstructed items. None of it is called the live window.
 
-import { Disclosing } from '@/components/ui/Disclosing';
+import { DisclosedChange, Disclosing } from '@/components/ui/Disclosing';
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
@@ -18,7 +18,6 @@ import {
   type ReconstructedCompositionApi,
   type RequestCompositionApi,
 } from '@/lib/api/agents';
-import { GlideOnChange } from '@/lib/glide';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatTokens } from '@/lib/metricFormat';
 import type { OpenPoint, OpenTurn } from './ContextSections';
@@ -379,7 +378,6 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
   // Only the newest read answers: the item is read again when the page refreshes with another of
   // the task's runs as its job.
   const reads = useRef(0);
-  const body = useRef<HTMLDivElement>(null);
   const last = pages.at(-1);
   const next = last ? last.next_offset : 0;
   const load = (offset: number) => {
@@ -411,9 +409,8 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
   if (failed) return <Note>{t('contextRequest.error')}</Note>;
   const text = pages.map((page) => page.text).join('');
   return (
-    <div ref={body} className="mt-1">
-      {/* The entries under this one move on as its text comes in. */}
-      <GlideOnChange on={pages.length} target={body} within={() => body.current!.closest('ul')} />
+    <div className="mt-1">
+      <DisclosedChange on={pages.length} />
       <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-surface-muted p-2 font-mono text-[12px] text-foreground">
         {text}
       </pre>

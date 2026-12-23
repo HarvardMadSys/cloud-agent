@@ -3,7 +3,7 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { EVENTS, REQUESTS, routeContext } from './contextFixture';
 import { configure, noUnknownCalls } from './fixture';
-import { settled } from './motion';
+import { expectSlides, settled } from './motion';
 import { expect, test } from './network-change';
 
 const LATEST = REQUESTS.length;
@@ -84,6 +84,39 @@ test.describe('on a wide window', () => {
       .click();
     await expect(row).toHaveAttribute('aria-expanded', 'true');
     await expect(row).toBeInViewport();
+  });
+
+  test('the text of an item moves everything under it as it comes', async ({ page }) => {
+    await open(page);
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/thread/context/content/**', async (route) => {
+      await asked;
+      const text = 'a line\n'.repeat(40);
+      const whole = { offset: 0, text, total_chars: text.length, truncated: false };
+      await route.fulfill({ json: { ...whole, next_offset: null } });
+    });
+    const browser = card(page, 'Context browser');
+    await browser.getByRole('button', { name: /smaller parts/ }).click();
+    await browser.getByRole('button', { name: /^User messages/ }).click();
+    const items = browser.getByRole('listitem').getByRole('listitem');
+    await items.first().getByRole('button', { name: 'Show content' }).click();
+    await expect(browser.getByText('Loading')).toBeVisible();
+    const under = card(page, 'Timing stats');
+    // Only what is in view slides.
+    await under.evaluate((element) => element.scrollIntoView({ block: 'end' }));
+    await settled(page.locator('body'));
+    const place = await box(items.first());
+    await expectSlides(
+      page,
+      [items.last(), browser.getByText('Largest items'), under],
+      async () => {
+        answer();
+        await expect(browser.locator('pre')).toContainText('a line');
+      },
+    );
+    // The page has not scrolled for it.
+    expect((await box(items.first())).y).toBe(place.y);
   });
 
   test('a part pointed at stands out everywhere, and nothing does afterwards', async ({ page }) => {

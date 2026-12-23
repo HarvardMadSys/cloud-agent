@@ -1,10 +1,8 @@
 'use client';
 
-import { useRef } from 'react';
 import { useLocale } from '@/components/providers';
-import { Disclosing } from '@/components/ui/Disclosing';
+import { DisclosedChange, Disclosing } from '@/components/ui/Disclosing';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
-import { GlideOnChange } from '@/lib/glide';
 import type { Translator } from '@/lib/i18n/translate';
 import {
   getAgentFileOperations,
@@ -203,7 +201,7 @@ function Operations({
   revision: string;
 }) {
   const { t, locale } = useLocale();
-  const { pages, error, retry, loadMore, loadingMore, moreError } =
+  const { pages, loading, error, retry, loadMore, loadingMore, moreError } =
     usePagedRead<FileOperationsPageApi>(
       `${conversationKey}\u0000${path}`,
       `${jobId}:${revision}`,
@@ -211,15 +209,17 @@ function Operations({
         getAgentFileOperations(jobId, path, { limit: OPERATIONS_PAGE, cursor }, signal),
     );
 
-  const body = useRef<HTMLDivElement>(null);
   const failed = error ? <FileReadError onRetry={retry} /> : null;
   const operations = pages.flatMap((page) => page.operations);
   const last = pages.at(-1);
   return (
-    <div ref={body} data-disclosure-body="">
-      {/* The files under this one move on as its operations come in. */}
-      <GlideOnChange on={pages.length} target={body} within={() => body.current!.closest('ul')} />
-      {last ? (
+    <div data-disclosure-body="">
+      <DisclosedChange on={loading ? 'loading' : pages.length} />
+      {loading || (failed && pages.length === 0) ? (
+        (failed ?? (
+          <p className="border-t border-border px-3 py-2 text-muted">{t('common.loading')}</p>
+        ))
+      ) : (
         <div className="mb-1 ml-4 mr-1 border-l-2 border-border py-1 pl-2">
           {failed}
           {operations.length === 0 ? (
@@ -238,14 +238,16 @@ function Operations({
             </ol>
           )}
           <p className="flex flex-wrap items-center gap-2 text-[12px] text-secondary">
-            <span>
-              {t('files.ops.recorded', {
-                shown: operations.length.toLocaleString(locale),
-                total: pages[0].total.toLocaleString(locale),
-              })}
-            </span>
+            {last ? (
+              <span>
+                {t('files.ops.recorded', {
+                  shown: operations.length.toLocaleString(locale),
+                  total: pages[0].total.toLocaleString(locale),
+                })}
+              </span>
+            ) : null}
             {moreError ? <span>{t('files.moreError')}</span> : null}
-            {last.next_cursor ? (
+            {last?.next_cursor ? (
               <button
                 type="button"
                 onClick={() => void loadMore()}
@@ -263,10 +265,6 @@ function Operations({
             ) : null}
           </p>
         </div>
-      ) : (
-        (failed ?? (
-          <p className="border-t border-border px-3 py-2 text-muted">{t('common.loading')}</p>
-        ))
       )}
     </div>
   );

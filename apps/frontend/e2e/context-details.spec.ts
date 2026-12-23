@@ -415,6 +415,24 @@ test.describe('the files a conversation touched', () => {
     await expectSlides(page, [file(page, 1), file(page, 3), under], () => press(page, 0));
   });
 
+  test('the operations of an opened file move what is under it as they come', async ({ page }) => {
+    await openFiles(page, 4);
+    let answer = () => {};
+    const asked = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/thread/files/operations**', async (route) => {
+      await asked;
+      return route.fallback();
+    });
+    await press(page, 0);
+    await expect(file(page, 0).getByText('Loading…')).toBeVisible();
+    await file(page, 3).evaluate((row) => row.scrollIntoView({ block: 'center' }));
+    const under = files(page).locator('xpath=following-sibling::*[1]');
+    await expectSlides(page, [file(page, 1), file(page, 3), under], async () => {
+      answer();
+      await expect(file(page, 0).getByRole('listitem')).toHaveCount(3);
+    });
+  });
+
   test('a list keeps its place as a file in it opens and closes', async ({ page }) => {
     await openFiles(page, 40);
     await expect(file(page, 0)).toBeVisible();

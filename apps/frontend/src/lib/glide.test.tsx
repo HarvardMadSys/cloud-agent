@@ -195,19 +195,22 @@ describe('glideAround', () => {
     expect(two!.dataset.rowsRising).toBeUndefined();
   });
 
-  it('moves what is around a box that grows until it scrolls', () => {
-    document.body.innerHTML = `
+  it.each(['row', 'part'])(
+    'moves what is under a %s in a list that grows and then scrolls',
+    (id) => {
+      document.body.innerHTML = `
       <main id="page">
-        <ul id="list" style="overflow-y: auto; max-height: 100px"><li id="row"></li><li id="next"></li></ul>
+        <ul id="list" style="overflow-y: auto; max-height: 100px"><li id="row"><p id="part"></p></li><li id="next"></li></ul>
         <p id="after"></p>
       </main>`;
-    // Every box is drawn 20 px high, so what is in view of the list starts above 20.
-    tops.set('next', 5).set('after', 40);
-    glideAround(document.getElementById('row'));
-    tops.set('next', 15).set('after', 80);
-    layOut();
-    expect(animated.map(({ id }) => id).sort()).toEqual(['after', 'next']);
-  });
+      // Every box is drawn 20 px high, so what is in view of the list starts above 20.
+      tops.set('next', 5).set('after', 40);
+      glideAround(document.getElementById(id));
+      tops.set('next', 15).set('after', 80);
+      layOut();
+      expect(animated.map(({ id }) => id).sort()).toEqual(['after', 'next']);
+    },
+  );
 
   it('does nothing with reduced motion', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));

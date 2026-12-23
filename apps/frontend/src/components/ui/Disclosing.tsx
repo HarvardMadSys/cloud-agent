@@ -1,10 +1,17 @@
 'use client';
 
-import { useRef, type HTMLAttributes, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useRef,
+  type HTMLAttributes,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { AroundChange } from '@/lib/aroundChange';
 import { inInertCopy } from '@/lib/exitGhost';
 import { playFadeIn } from '@/lib/fade';
-import { afterLayout, arriveInOrder, glideAround, drawn } from '@/lib/glide';
+import { afterLayout, arriveInOrder, glideAround, GlideOnChange, drawn } from '@/lib/glide';
 import { fadeAllowed, motionAllowed } from '@/lib/motion';
 
 /**
@@ -56,6 +63,9 @@ export function glideHolder(holder: HTMLElement) {
 
 type Tag = 'div' | 'li' | 'section' | 'details';
 
+/** What holds the open section, for `DisclosedChange` in it. */
+const Holding = createContext<RefObject<HTMLElement | null>>({ current: null });
+
 /** Whether the section is open; which ones are, for a holder that has several. */
 type Open = boolean | string;
 
@@ -85,9 +95,17 @@ export function Disclosing({
       {...(as === 'details' ? { open: Boolean(open) } : {})}
     >
       <AroundChange on={open ?? false} before={note} />
-      {children}
+      <Holding.Provider value={holder}>{children}</Holding.Provider>
     </Holder>
   );
+}
+
+/**
+ * Put in a section that reads what it shows once it is open: when `on` changes, what stands under
+ * the section's row slides to its new place.
+ */
+export function DisclosedChange({ on }: { on: string | number }) {
+  return <GlideOnChange on={on} target={useContext(Holding)} />;
 }
 
 /**
