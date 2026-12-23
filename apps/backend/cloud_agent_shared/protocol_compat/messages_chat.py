@@ -456,6 +456,7 @@ class OpenAIToAnthropicStreamTranslator:
         self._current_text_index: int | None = None
         #: The open tool blocks' Anthropic index, by OpenAI tool index.
         self._tool_blocks: dict[int, int] = {}
+        self._called_tool = False
         self._next_index = 0
         self._finish_reason: str | None = None
         self._usage: dict[str, int] = {"input_tokens": 0, "output_tokens": 0}
@@ -476,6 +477,9 @@ class OpenAIToAnthropicStreamTranslator:
             yield from self._emit_message_start()
         yield from self._close_blocks()
         stop_reason = _FINISH_REASON_MAP.get(self._finish_reason or "stop", "end_turn")
+        # As in ``openai_response_to_anthropic``: a tool call finished with "stop".
+        if stop_reason == "end_turn" and self._called_tool:
+            stop_reason = "tool_use"
         yield self._sse(
             "message_delta",
             {
@@ -611,6 +615,7 @@ class OpenAIToAnthropicStreamTranslator:
         if idx not in self._tool_blocks:
             yield from self._close_blocks(tools=False)
             self._tool_blocks[idx] = self._take_index()
+            self._called_tool = True
             yield self._start_block(
                 self._tool_blocks[idx],
                 {

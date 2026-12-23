@@ -9,12 +9,12 @@ reproduced in `LICENSE.hybridinference` (Copyright (c) 2026 Harvard SEAS).
 | This file | Upstream file | Changes |
 |---|---|---|
 | `responses_chat.py` | `apps/backend/serving/responses_translator.py` | Relative imports; helpers split out (`_image_part_to_block`, `_append_input_item`, `_response_object`); the `previous_response_id` and `store` parameters, the list of dropped fields and the accessors nothing here reads are gone. |
-| `messages_chat.py` | `apps/backend/serving/adapters/anthropic_translator.py` | Relative import; helpers split out (`_split_inline_system`, `_bucket_block`, and the stream translator's block handling); `extract_anthropic_usage_from_sse` (Gateway billing), the input-token estimate, the `usage` property and the `user` and `reasoning_effort` parameters are gone. **Behavior change:** an image in a `tool_result` is kept as an image part (`_tool_result_images`) instead of the `[image]` placeholder; the ported test `test_request_tool_result_image_block_is_kept_not_replaced` asserts the new behavior. |
+| `messages_chat.py` | `apps/backend/serving/adapters/anthropic_translator.py` | Relative import; helpers split out (`_split_inline_system`, `_bucket_block`, and the stream translator's block handling); `extract_anthropic_usage_from_sse` (Gateway billing), the input-token estimate, the `usage` property and the `user` and `reasoning_effort` parameters are gone. **Behavior change:** an image in a `tool_result` is kept as an image part (`_tool_result_images`) instead of the `[image]` placeholder; the ported test `test_request_tool_result_image_block_is_kept_not_replaced` asserts the new behavior. **Behavior change:** a stream that called a tool and finished with `stop` ends with `tool_use`, as the non-streamed answer does upstream. |
 | `_messages.py` | `apps/backend/serving/utils/messages.py` | None. |
 | `_token_utils.py` | `apps/backend/serving/utils/token_utils.py` | `extract_reasoning_tokens` and `extract_cache_tokens` rewritten over one lookup helper (`_first_int`, `_nested_cache_read`), same lookups in the same order. |
 
 What the translators send and return is upstream's, except for the behavior
-change above. The upstream regression tests, ported for what is still here,
+changes above. The upstream regression tests, ported for what is still here,
 live in `tests/unit/protocol_compat/test_*_upstream.py` and must keep passing.
 
 Not vendored: `serving/adapters/claude_format.py` (the opposite direction,
@@ -31,7 +31,8 @@ the ported tests plus `tests/unit/protocol_compat/`.
 
 Everything else here is Cloud Agent's own: `gate.py` (refuses what a Chat
 upstream cannot carry rather than dropping it), `stream.py` (never reports
-success for an upstream stream that did not finish), `namespaces.py` and
+success for an upstream stream that did not finish, and numbers the tool calls
+of one that leaves out or repeats their `index`), `namespaces.py` and
 `tool_images.py` (a tool's images, carried in the user message after its tool
 messages, since a tool message holds text only). The
 member-private launcher and loopback service, which do the I/O, are the host's
