@@ -853,7 +853,7 @@ cmd_check() {
 cmd_status() {
   compose ps
   printf '\n'
-  local services=(mcp-tunnel control-plane-tunnel archive-relay sandbox-manager runner)
+  local services=(mcp-tunnel model-tunnel control-plane-tunnel archive-relay sandbox-manager runner)
   compose logs --tail 20 "${services[@]}"
 }
 
