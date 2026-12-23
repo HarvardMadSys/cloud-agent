@@ -277,6 +277,38 @@ async def test_a_notes_new_version_replaces_its_own_earlier_import(job_store, jo
     assert (linked["origin"], linked["source_job_ids"]) == ("manual", [job["id"]])
 
 
+async def test_approving_a_note_the_owner_has_written_since_keeps_the_owners_memory(
+    job_store, job_pool
+):
+    memories = job_store.agent_memory
+    job, fence = await _job(job_store)
+    await memories.import_native_memories(**fence, memories=[_note("pm.md", "Use npm.")])
+    [first] = await _pending(job_store)
+    await _approve(job_store, first)
+    notes = [_note("pm.md", "Use pnpm.")]
+    await memories.import_native_memories(**fence, memories=notes)
+    [second] = await _pending(job_store)
+    written = await memories.add_memory("alice", _REPO, "Use pnpm")
+
+    approved = await _approve(job_store, second)
+
+    assert (approved["id"], approved["origin"]) == (written["id"], "manual")
+    assert approved["source_job_ids"] == [job["id"]]
+    scope = await memories.list_memories("alice", _REPO)
+    assert [m["id"] for m in scope["memories"]] == [written["id"]]
+    assert scope["pending"] == []
+    # The version approved before gives way to the owner's memory, not to the deleted import.
+    assert [m["id"] for m in scope["archived"]] == [first["id"]]
+    assert (
+        await job_pool.fetchval(
+            "SELECT superseded_by FROM agent_memories WHERE id = $1", first["id"]
+        )
+        == written["id"]
+    )
+    # The note is not proposed again.
+    assert await memories.import_native_memories(**fence, memories=notes) == _counts(known=1)
+
+
 async def test_a_notes_new_version_leaves_the_memory_another_note_still_has(job_store, job_pool):
     memories = job_store.agent_memory
     _, fence = await _job(job_store)

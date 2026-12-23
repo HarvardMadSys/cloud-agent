@@ -125,6 +125,43 @@ async def test_owner_changes_are_versioned_scoped_and_owner_only(job_store, job_
     assert len((await memories.list_memories("bob", "owner/api"))["memories"]) == 1
 
 
+@pytest.mark.parametrize("scope", ["owner/api", None], ids=["edited", "moved"])
+async def test_an_edit_that_repeats_an_active_memory_takes_its_place(job_store, job_pool, scope):
+    memories = job_store.agent_memory
+    twin = await memories.add_memory("alice", "owner/api", "Use tabs")
+    edited = await memories.add_memory("alice", scope, "Use spaces")
+
+    saved = await memories.update_memory(
+        "alice", edited["id"], content="use  tabs.", repo="owner/api", expected_version=0
+    )
+
+    listed = await memories.list_memories("alice", "owner/api")
+    assert [m["id"] for m in listed["memories"]] == [saved["id"]] == [edited["id"]]
+    assert [m["id"] for m in listed["archived"]] == [twin["id"]]
+    assert (
+        await job_pool.fetchval(
+            "SELECT superseded_by FROM agent_memories WHERE id = $1", twin["id"]
+        )
+        == edited["id"]
+    )
+
+
+async def test_restoring_a_memory_that_was_saved_again_keeps_the_active_one(job_store, job_pool):
+    memories = job_store.agent_memory
+    old = await memories.add_memory("alice", None, "Use tabs")
+    await job_pool.execute(
+        "UPDATE agent_memories SET status = 'archived', archived_at = NOW() WHERE id = $1",
+        old["id"],
+    )
+    current = await memories.add_memory("alice", None, "Use tabs")
+
+    restored = await memories.restore_memory("alice", old["id"], expected_version=0)
+
+    assert restored["id"] == current["id"]
+    listed = await memories.list_memories("alice", None)
+    assert ([m["id"] for m in listed["memories"]], listed["archived"]) == ([current["id"]], [])
+
+
 async def test_purge_forgets_expired_archives_only(job_store, job_pool):
     old = await job_store.agent_memory.add_memory("alice", None, "Old archive")
     recent = await job_store.agent_memory.add_memory("alice", None, "Recent archive")

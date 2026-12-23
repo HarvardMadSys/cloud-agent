@@ -34,7 +34,11 @@ class AgentMemoryRepository(Protocol):
         repo: str | None,
         expected_version: int,
     ) -> dict[str, Any]:
-        """Rewrite or move an active memory at the version the owner examined; the edit makes it manual."""
+        """Rewrite or move an active memory at the version the owner examined; the edit makes it manual.
+
+        Another active memory of that scope with the same text is archived, and
+        names this one in ``superseded_by``.
+        """
         ...
 
     async def delete_memory(self, user_id: str, memory_id: str, *, expected_version: int) -> None:
@@ -44,7 +48,11 @@ class AgentMemoryRepository(Protocol):
     async def restore_memory(
         self, user_id: str, memory_id: str, *, expected_version: int
     ) -> dict[str, Any]:
-        """Make an archived memory active again, within its scope's limit."""
+        """Make an archived memory active again, within its scope's limit.
+
+        When an active memory already says the same, that one is returned and
+        the archived copy is deleted.
+        """
         ...
 
     async def approve_memory(
@@ -53,7 +61,9 @@ class AgentMemoryRepository(Protocol):
         """Make an imported memory that waits for approval active, within its scope's limit.
 
         It stays marked as imported. An approved earlier version of the same
-        note is archived in its favour, and names it in ``superseded_by``.
+        note is archived in its favour, and names it in ``superseded_by``. When
+        an active memory already says the same, that one takes its place and
+        gains its sources.
         """
         ...
 

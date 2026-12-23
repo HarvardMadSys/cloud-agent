@@ -2159,7 +2159,9 @@ A scope holds up to 30 active memories of at most 240 characters. When it is
 full, an imported memory is archived first, the least recently used, and then
 the least recently used one an agent saved; owner-written or edited ones never
 are, so a scope full of them refuses a new one. Archived memories can be
-restored for 90 days.
+restored for 90 days. A scope holds one active memory of each text: an edit
+that repeats another archives the other, and restoring or approving a memory
+whose text is already active keeps the active one.
 
 Claude Code also keeps notes of its own in a chat's sandbox, its auto memory.
 A repository takes them until its owner turns off its **Import Claude Code

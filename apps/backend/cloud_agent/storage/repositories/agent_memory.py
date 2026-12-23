@@ -104,6 +104,12 @@ async def _active(conn: Any, user_id: str, repo: str | None) -> list[asyncpg.Rec
     )
 
 
+def _same_text(memories: list[asyncpg.Record], content: str) -> asyncpg.Record | None:
+    """The one of these memories that already says ``content``, if any."""
+    key = memory_key(content)
+    return next((row for row in memories if memory_key(row["content"]) == key), None)
+
+
 async def _pending(conn: Any, user_id: str, repo: str) -> list[asyncpg.Record]:
     """The repository's imported memories that wait for their owner's approval."""
     return await conn.fetch(
@@ -388,7 +394,6 @@ async def _import_native(
             continue
         pending = await _pending(conn, user_id, repo)
         scope = [*await _active(conn, user_id, repo), *pending]
-        key = memory_key(memory.content)
         previous = await _previous_native(conn, user_id, repo, memory)
         # Only a waiting import gives way, and only when no other note still has its text.
         replaced = (
@@ -398,7 +403,7 @@ async def _import_native(
             and previous["id"] not in keep
             else None
         )
-        match = next((row for row in scope if memory_key(row["content"]) == key), None)
+        match = _same_text(scope, memory.content)
         if match is not None:
             memory_id, outcome = (await _add_source(conn, match["id"], job_id))["id"], "linked"
         elif replaced is None and len(pending) >= PENDING_LIMIT:
@@ -490,20 +495,20 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
         async with self._pool.acquire() as conn, conn.transaction():
             await _lock(conn, user_id)
             active = await _active(conn, user_id, repo)
-            for row in active:
-                if memory_key(row["content"]) == memory_key(content):
-                    if row["origin"] != "manual":
-                        row = await conn.fetchrow(
-                            f"""
-                            UPDATE agent_memories
-                            SET origin = 'manual', version = version + 1,
-                                updated_at = clock_timestamp()
-                            WHERE id = $1
-                            RETURNING {_COLUMNS}
-                            """,
-                            row["id"],
-                        )
-                    return _view(row)
+            row = _same_text(active, content)
+            if row is not None:
+                if row["origin"] != "manual":
+                    row = await conn.fetchrow(
+                        f"""
+                        UPDATE agent_memories
+                        SET origin = 'manual', version = version + 1,
+                            updated_at = clock_timestamp()
+                        WHERE id = $1
+                        RETURNING {_COLUMNS}
+                        """,
+                        row["id"],
+                    )
+                return _view(row)
             await _make_room(conn, user_id, repo, active)
             row = await _insert(conn, user_id, repo, content, origin="manual", source_job_ids=[])
         return _view(row)
@@ -551,8 +556,13 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
                 version=expected_version,
                 action="saving",
             )
+            active = [m for m in await _active(conn, user_id, repo) if m["id"] != memory_id]
+            twin = _same_text(active, content)
+            if twin is not None:
+                await _archive(conn, twin["id"], superseded_by=memory_id)
+                active.remove(twin)
             if repo != row["repo"]:
-                await _make_room(conn, user_id, repo, await _active(conn, user_id, repo))
+                await _make_room(conn, user_id, repo, active)
             row = await conn.fetchrow(
                 f"""
                 UPDATE agent_memories
@@ -592,7 +602,12 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
                 action="restoring it",
             )
             repo = row["repo"]
-            await _make_room(conn, user_id, repo, await _active(conn, user_id, repo))
+            active = await _active(conn, user_id, repo)
+            twin = _same_text(active, row["content"])
+            if twin is not None:
+                await conn.execute("DELETE FROM agent_memories WHERE id = $1", memory_id)
+                return _view(twin)
+            await _make_room(conn, user_id, repo, active)
             row = await conn.fetchrow(
                 f"""
                 UPDATE agent_memories
@@ -621,9 +636,19 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
             )
             repo = row["repo"]
             earlier = await _approved_earlier_version(conn, user_id, memory_id)
+            active = [m for m in await _active(conn, user_id, repo) if m["id"] != earlier]
+            twin = _same_text(active, row["content"])
             if earlier is not None:
-                await _archive(conn, earlier, superseded_by=memory_id)
-            await _make_room(conn, user_id, repo, await _active(conn, user_id, repo))
+                await _archive(
+                    conn, earlier, superseded_by=memory_id if twin is None else twin["id"]
+                )
+            if twin is not None:
+                for job_id in row["source_job_ids"]:
+                    twin = await _add_source(conn, twin["id"], job_id)
+                # Its import record stays, which keeps the note from being proposed again.
+                await conn.execute("DELETE FROM agent_memories WHERE id = $1", memory_id)
+                return _view(twin)
+            await _make_room(conn, user_id, repo, active)
             row = await conn.fetchrow(
                 f"""
                 UPDATE agent_memories
@@ -756,9 +781,7 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
             if not await _enabled(conn, user_id, repo):
                 raise AgentMemoryDisabled("Memory is turned off for this scope.")
             active = await _active(conn, user_id, repo)
-            match = next(
-                (row for row in active if memory_key(row["content"]) == memory_key(content)), None
-            )
+            match = _same_text(active, content)
             if match is not None:
                 row = await _add_source(conn, match["id"], job_id)
             else:
@@ -779,15 +802,8 @@ class PostgresAgentMemoryRepository(AgentMemoryRepository):
             old = await self._visible_memory(conn, task, memory_id)
             if memory_key(old["content"]) == memory_key(content):
                 return _view(old)
-            active = await _active(conn, user_id, old["repo"])
-            match = next(
-                (
-                    row
-                    for row in active
-                    if row["id"] != memory_id and memory_key(row["content"]) == memory_key(content)
-                ),
-                None,
-            )
+            # Never the old one itself: its text differs.
+            match = _same_text(await _active(conn, user_id, old["repo"]), content)
             if match is not None:
                 new = await _add_source(conn, match["id"], job_id)
             else:
