@@ -557,6 +557,25 @@ async def test_failed_phone_sign_ins_are_in_the_accounts_history(env, pool):
     ]
 
 
+async def test_applying_from_the_waiting_list_tells_the_administrators_once(env, monkeypatch):
+    monkeypatch.setenv("AGENT_LOCAL_SIGNUP_NOTIFY_EMAILS", "review@example.edu")
+    account_id = await make_account(env.state.storage, "late@example.edu")
+
+    def notices() -> list[tuple[str, str]]:
+        sent = [mail for mail in env.state.account_mailer.sent if mail.kind == "new_application"]
+        return [(mail.to, mail.details["purpose"]) for mail in sent]
+
+    async with _client(env) as http:
+        assert (await _login(http, "late@example.edu")).status_code == 200
+        for purpose in ("Thesis", "Asked again while waiting"):
+            applied = await http.post("/v1/waitlist", json={"purpose": purpose})
+            assert applied.json()["status"] == "pending"
+        assert notices() == [("review@example.edu", "Thesis")]
+        assert (await _admin(http, env, account_id, "reject")).status_code == 200
+        await http.post("/v1/waitlist", json={"purpose": "Second try"})
+        assert notices()[1:] == [("review@example.edu", "Second try")]
+
+
 async def test_phone_sign_in_is_refused_until_switched_on(env):
     async with _client(env) as http:
         refused = await http.post(

@@ -566,11 +566,13 @@ class PostgresLocalAccountRepository(
         return found
 
     @override
-    async def submit_application(self, *, account_id: str, purpose: str) -> AccountRecord:
+    async def submit_application(
+        self, *, account_id: str, purpose: str
+    ) -> tuple[AccountRecord, bool]:
         async with self._pool.acquire() as conn, conn.transaction():
             current = await locked_account(conn, account_id)
             if not plan_waitlist_submission(current):
-                return current
+                return current, False
             await conn.execute(
                 """
                 UPDATE agent_local_admissions
@@ -582,7 +584,7 @@ class PostgresLocalAccountRepository(
                 purpose,
             )
             await conn.execute(BUMP_VERSION_SQL, account_id)
-            return await read_account(conn, account_id)
+            return await read_account(conn, account_id), True
 
     @override
     async def apply_admin_action(

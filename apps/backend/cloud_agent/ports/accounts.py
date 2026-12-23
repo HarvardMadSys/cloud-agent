@@ -681,8 +681,13 @@ class LocalAccountRepository(AccountBroadcasts, AccountTeams, Protocol):
         """
         ...
 
-    async def submit_application(self, *, account_id: str, purpose: str) -> AccountRecord:
-        """Apply, or resubmit after a rejection or revocation; repeating pending is a no-op."""
+    async def submit_application(
+        self, *, account_id: str, purpose: str
+    ) -> tuple[AccountRecord, bool]:
+        """Apply, or resubmit after a rejection or revocation; repeating pending is a no-op.
+
+        The flag says whether this call made the application pending.
+        """
         ...
 
     async def apply_admin_action(

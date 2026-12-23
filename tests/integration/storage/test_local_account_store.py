@@ -211,8 +211,10 @@ async def test_suspension_and_sign_in_racing_leave_no_live_session(storage, pool
 async def test_applying_bumps_the_version_once_and_is_idempotent(storage):
     account_id = await make_account(storage, "apply@example.org")
     before = await storage.local_accounts.get_account(account_id)
-    first = await storage.local_accounts.submit_application(account_id=account_id, purpose="why")
-    again = await storage.local_accounts.submit_application(account_id=account_id, purpose="other")
+    submit = storage.local_accounts.submit_application
+    first, applied = await submit(account_id=account_id, purpose="why")
+    again, reapplied = await submit(account_id=account_id, purpose="other")
+    assert (applied, reapplied) == (True, False)
     assert first.admission_status == again.admission_status == "pending"
     assert first.version == before.version + 1 == again.version
     assert again.purpose == "why"
