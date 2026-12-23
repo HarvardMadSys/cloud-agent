@@ -59,7 +59,6 @@ from cloud_agent_host.turn.acquire_retry import (
 from cloud_agent_host.turn.group_reservation import (
     GroupPlan,
     GroupRefused,
-    owner_visible_error,
     plan_group,
     reserve_group,
 )
@@ -71,6 +70,13 @@ from cloud_agent_host.turn.source_preparation import (
     _import_retained_base,
     _resident_base_ready,
     _retained_head,
+)
+from cloud_agent_host.turn.startup_requests import (
+    HandBack,
+    ask_control_plane,
+    fails_instead,
+    owner_visible_error,
+    unanswered_goes_back,
 )
 from cloud_agent_host.turn.subscription_models import report_refused_start_models
 from cloud_agent_host.turn.turn_stream import (
@@ -194,15 +200,8 @@ def _stage(measurement: operation_profiling.Measurement | None, name: str) -> st
     return name
 
 
-class _HandBack(Exception):
-    """The sandbox manager refused the turn before anything ran; the turn goes back.
-
-    ``reason`` is the release reason the control plane records.
-    """
-
-    def __init__(self, reason: str, detail: str) -> None:
-        super().__init__(detail)
-        self.reason = reason
+#: What the owner reads before a failure no stage explains.
+_UNEXPECTED = "shared live chat failed unexpectedly"
 
 
 def _run_shared_live_attempt(
@@ -226,7 +225,9 @@ def _run_shared_live_attempt(
     operation_profiling.mark(measurement, "validate")
     try:
         plan = plan_group(job, backend=backend, host=host, settings=settings)
-        reservation = reserve_group(plan, control=control, host=host, measurement=measurement)
+        reservation = reserve_group(
+            plan, control=control, heart=heart, host=host, measurement=measurement
+        )
         attempt = _SharedLiveAttempt(
             plan,
             reservation,
@@ -241,6 +242,13 @@ def _run_shared_live_attempt(
     except GroupRefused as refused:
         finish_attempt("failed", str(refused))
         return 2
+    except HandBack as unanswered:
+        if fails_instead(job, unanswered) and not heart.cancel_requested:
+            finish_attempt("failed", str(unanswered))
+            return 2
+        # The release takes back a reservation whose answer was lost, and ends a stopped
+        # turn as cancelled.
+        return 0 if control.release_turn(unanswered.reason) else 2
     except LeaseLost:
         return 3
     return attempt.run()
@@ -317,6 +325,7 @@ class _SharedLiveAttempt:
         self.locally_settled = False
         self.abandoned = False
         self.turn_admitted = False
+        self.admission_asked = False  # the control plane may have admitted it
         self.terminals_suspended = False
         self.context_invalid = False
         self.failure_detail: str | None = None
@@ -336,22 +345,13 @@ class _SharedLiveAttempt:
         try:
             return self._run_stages()
         except LeaseLost:
-            if self._refused_for_a_stop():
-                return 0
-            self.workspace_prepared = False  # no marker without the lease
-            self.failure_detail = "attempt lease lost during shared live execution"
-            operation_profiling.finish(
-                self.measurement, outcome="lease_lost", failure_stage=self.stage
-            )
-            return 3
-        except _HandBack as exc:
+            return 0 if self._refused_for_a_stop() else self._end_without_lease()
+        except HandBack as exc:
             return self._hand_back(exc)
         except (DriverError, SandboxError, SandboxManagerError, WorktreeError) as exc:
             return self._fail_unfinished(exc, str(exc))
         except Exception as exc:
-            return self._fail_unfinished(
-                exc, f"shared live chat failed unexpectedly: {owner_visible_error(exc)}"
-            )
+            return self._fail_unfinished(exc, f"{_UNEXPECTED}: {owner_visible_error(exc)}")
         finally:
             self._close()
 
@@ -383,7 +383,26 @@ class _SharedLiveAttempt:
         return self.supervisor, self.lease_token
 
     def _lifecycle(self, phase: str, **fields: Any) -> None:
-        self.control.append_event(NormalizedEvent("lifecycle", {"phase": phase, **fields}))
+        event = NormalizedEvent("lifecycle", {"phase": phase, **fields})
+        if self.turn_admitted:
+            self.control.append_event(event)
+            return
+        with unanswered_goes_back(_UNEXPECTED):
+            self.control.append_event(event)
+
+    def _ask[Answer](self, operation: str, call: Callable[[], Answer]) -> Answer:
+        """Make a control-plane request before the prompt: repeated, or the turn goes back."""
+        return ask_control_plane(operation, self.job, call, heart=self.heart, failure=_UNEXPECTED)
+
+    def _ask_after_events(self, operation: str, call: Callable[[], None]) -> None:
+        """Make a request that writes an event of its own, after the events queued before it.
+
+        They are delivered first, under their own retry: once the sender has given up on
+        them, a repeat of ``call`` would go on without them.
+        """
+        with unanswered_goes_back(_UNEXPECTED):
+            self.control.flush()
+        self._ask(operation, call)
 
     def _slot_id(self) -> int:
         return int(
@@ -456,15 +475,15 @@ class _SharedLiveAttempt:
             # The Stop, or the lost lease, ends the turn, not the conflict.
             if self._stopped_before_admission(None):
                 return 0
-            raise _HandBack("sandbox_busy", f"sandbox busy: {stopped.refusal}") from stopped
+            raise HandBack("sandbox_busy", f"sandbox busy: {stopped.refusal}") from stopped
         except SandboxManagerError as exc:
             if self.restore is not None and exc.status_code == 424:
-                raise _HandBack(
+                raise HandBack(
                     RESTORE_FAILED_RELEASE_REASON, f"sandbox restore failed: {exc}"
                 ) from exc
             if exc.status_code == 409:
                 # A conflict that lasts, a stale lease, or one that outlasted the retries.
-                raise _HandBack("sandbox_busy", f"sandbox busy: {exc}") from exc
+                raise HandBack("sandbox_busy", f"sandbox busy: {exc}") from exc
             self.context_invalid = self.has_context and exc.status_code == 410
             raise
         self.lease = lease
@@ -507,11 +526,14 @@ class _SharedLiveAttempt:
         """Record the running group, announce the turn, and hold the workspace's terminals."""
         job, lease = self.job, self.lease
         self.stage = _stage(self.measurement, "sandbox_running")
-        self.running = self.control.mark_chat_sandbox_running(
-            sandbox_generation=self.spec.generation,
-            activation_generation=self.activation_generation,
-            container_id=str(lease["container_id"]),
-            context_status=self.context_status,
+        self.running = self._ask(
+            "sandbox_running_retry",
+            lambda: self.control.mark_chat_sandbox_running(
+                sandbox_generation=self.spec.generation,
+                activation_generation=self.activation_generation,
+                container_id=str(lease["container_id"]),
+                context_status=self.context_status,
+            ),
         )
         # Unless the sandbox manager proved the group bridge, every command checks for itself.
         self.retained = RetainedChatBackend(
@@ -535,8 +557,11 @@ class _SharedLiveAttempt:
         if self._stopped_before_admission(None):
             return 0
         self.stage = _stage(self.measurement, "terminal_suspend")
-        self.control.suspend_terminals("workspace_preparing")
-        self.terminals_suspended = True
+        self.terminals_suspended = True  # also when the answer that says so is lost
+        self._ask_after_events(
+            "terminal_suspend_retry",
+            lambda: self.control.suspend_terminals("workspace_preparing"),
+        )
         return None
 
     def _prepare_workspace(self) -> int | None:
@@ -654,15 +679,21 @@ class _SharedLiveAttempt:
         A follow-up re-populates a container that may have been rebuilt.
         """
         self.stage = "uploads"
-        imported_uploads = _import_uploads(
-            job=self.job,
-            control=self.control,
-            manager=self.manager,
-            spec=self.spec,
-            # A recovered baseline already holds the earlier thread uploads; a
-            # replacement first turn can still add files of its own.
-            fresh_container=not (self.has_context or self.recovered_initial or self.kept_prepared),
-            container_id=str(self.lease["container_id"]),
+        # Repeated whole: its receipt says what an interrupted import left to do.
+        imported_uploads = self._ask(
+            "uploads_retry",
+            lambda: _import_uploads(
+                job=self.job,
+                control=self.control,
+                manager=self.manager,
+                spec=self.spec,
+                # A recovered baseline already holds the earlier thread uploads; a
+                # replacement first turn can still add files of its own.
+                fresh_container=not (
+                    self.has_context or self.recovered_initial or self.kept_prepared
+                ),
+                container_id=str(self.lease["container_id"]),
+            ),
         )
         if imported_uploads:
             self._lifecycle("uploads_imported", files=imported_uploads, path=CHAT_UPLOADS_DIR)
@@ -755,7 +786,7 @@ class _SharedLiveAttempt:
             if exit_code is not None:
                 return exit_code
         self.stage = _stage(self.measurement, "terminal_resume")
-        self.control.resume_terminals()
+        self._ask_after_events("terminal_resume_retry", self.control.resume_terminals)
         self.terminals_suspended = False
         return None
 
@@ -885,8 +916,10 @@ class _SharedLiveAttempt:
         """Open a residency for a new CLI process and start it under that residency."""
         job = self.job
         supervisor, token = self._acquired()
-        residency = self.control.establish_shared_residency(
-            sandbox_id=self.spec.sandbox_id,
+        # A repeat opens the next residency, which replaces one whose answer was lost.
+        residency = self._ask(
+            "sandbox_residency_retry",
+            lambda: self.control.establish_shared_residency(sandbox_id=self.spec.sandbox_id),
         )
         credential = str(residency.get("credential") or "")
         # A turn on its owner's own vendor sign-in has none.
@@ -967,12 +1000,15 @@ class _SharedLiveAttempt:
             continuity = ("hot", "live")
         elif self.has_context:
             continuity = ("warm_native", "restored")
-        self.control.record_chat_process(
-            sandbox_generation=self.spec.generation,
-            activation_generation=self.activation_generation,
-            residency_generation=self.launch.residency_generation,
-            process_generation=process_generation,
-            continuity=continuity,
+        self._ask(
+            "sandbox_process_retry",
+            lambda: self.control.record_chat_process(
+                sandbox_generation=self.spec.generation,
+                activation_generation=self.activation_generation,
+                residency_generation=self.launch.residency_generation,
+                process_generation=process_generation,
+                continuity=continuity,
+            ),
         )
 
     def _admit_prompt(self) -> int | None:
@@ -980,16 +1016,20 @@ class _SharedLiveAttempt:
         self.stage = _stage(self.measurement, "prompt_admission")
         if self._stopped_before_admission(self.base_sha):
             return 0
-        _retry_control_receipt(
-            "prompt_admission_retry",
-            self.job.job_id,
-            lambda: self.control.admit_chat_turn(
-                sandbox_generation=self.spec.generation,
-                activation_generation=self.activation_generation,
-                residency_generation=self.launch.residency_generation,
-            ),
-            heart=self.heart,
-        )
+        self.admission_asked = True
+        with unanswered_goes_back(_UNEXPECTED):
+            # Not given up on for a Stop: an admission whose answer was lost would end with
+            # the chat's context lost, and the turn ends at once when its stream begins.
+            _retry_control_receipt(
+                "prompt_admission_retry",
+                self.job.job_id,
+                lambda: self.control.admit_chat_turn(
+                    sandbox_generation=self.spec.generation,
+                    activation_generation=self.activation_generation,
+                    residency_generation=self.launch.residency_generation,
+                ),
+                heart=self.heart,
+            )
         self.turn_admitted = True
         return None
 
@@ -1130,7 +1170,7 @@ class _SharedLiveAttempt:
     def _fail(self, detail: str, *, lost: bool, code: int = 1) -> int:
         self.failure_detail = detail
         self._abandon_before_finish(lost=lost, detail=detail)
-        self.finish_attempt("failed", detail, base_sha=self.base_sha)
+        self._finish_decided("failed", detail, self.base_sha)
         return code
 
     def _fail_unfinished(self, exc: Exception, detail: str) -> int:
@@ -1140,28 +1180,42 @@ class _SharedLiveAttempt:
         self._report_failure()
         return 2
 
-    def _hand_back(self, exc: _HandBack) -> int:
+    def _end_without_lease(self) -> int:
+        self.workspace_prepared = False  # no marker without the lease
+        self.failure_detail = "attempt lease lost during shared live execution"
+        operation_profiling.finish(self.measurement, outcome="lease_lost", failure_stage=self.stage)
+        return 3
+
+    def _hand_back(self, exc: HandBack) -> int:
         # The chat is unchanged. The activation is released, a group being
         # restored back to its checkpoint, and the turn back to the queue. Out of
         # restore attempts, the control plane marks the group lost instead.
+        try:
+            if self._stopped_before_admission(self.base_sha):
+                return 0
+        except LeaseLost:
+            return self._end_without_lease()
+        if fails_instead(self.job, exc):
+            return self._fail_unfinished(exc, str(exc))
         self.failure_detail = str(exc)
         _log_control_failure(self.stage, self.job.job_id, exc)
-        self.abandoned = True
-        try:
-            group = self.control.abandon_chat_sandbox(
-                sandbox_generation=self.spec.generation,
-                activation_generation=self.activation_generation,
-                lost=False,
-                detail=self.failure_detail,
-                idle_timeout_seconds=self.idle_timeout_s,
-            )
-        except Exception as abandon_exc:
-            _log_control_failure("sandbox_abandon", self.job.job_id, abandon_exc)
-            return 2
-        if isinstance(group, dict) and group.get("state") == "lost":
+        if self.terminals_suspended:
+            # Released, this attempt may no longer do it, and the next one may be long in
+            # coming.
+            with contextlib.suppress(Exception):
+                self.control.resume_terminals()
+            self.terminals_suspended = False
+        group = self._abandon_before_finish(lost=False, detail=self.failure_detail)
+        if group.get("state") == "lost":
             self._report_failure()
             return 2
-        return 0 if self.control.release_turn(exc.reason) else 2
+        # Fenced by the lease alone, so it is sent even when the abandon got no answer.
+        if self.control.release_turn(exc.reason):
+            return 0
+        if self.admission_asked:
+            # Admitted after all, though its prompt was never sent.
+            self._report_failure()
+        return 2
 
     def _close(self) -> None:
         # A path that stopped before the prompt handoff still reports the stage
@@ -1183,9 +1237,10 @@ class _SharedLiveAttempt:
             with contextlib.suppress(Exception):
                 self.control.resume_terminals()
 
-    def _abandon_before_finish(self, *, lost: bool, detail: str | None) -> None:
+    def _abandon_before_finish(self, *, lost: bool, detail: str | None) -> dict[str, Any]:
+        """Release the activation; the group as the control plane left it, ``{}`` if unknown."""
         if self.abandoned or self.settled:
-            return
+            return {}
         if self.workspace_prepared and not (lost or self.turn_admitted or self.heart.lease_lost):
             prepared_workspace.leave_from(self)  # still under the lease
         if (
@@ -1199,17 +1254,29 @@ class _SharedLiveAttempt:
                 )
             except Exception as exc:
                 _log_control_failure("supervisor_abandon", self.job.job_id, exc)
-        try:
-            self.control.abandon_chat_sandbox(
+        self.abandoned = True
+
+        def abandon() -> dict[str, Any]:
+            return self.control.abandon_chat_sandbox(
                 sandbox_generation=self.spec.generation,
                 activation_generation=self.activation_generation,
                 lost=lost,
                 detail=detail,
                 idle_timeout_seconds=self.idle_timeout_s,
             )
+
+        try:
+            if self.turn_admitted:
+                group = abandon()
+            else:
+                # The chat goes on only if this, or the end of the turn, lands under the lease.
+                group = _retry_control_receipt(
+                    "sandbox_abandon_retry", self.job.job_id, abandon, heart=self.heart
+                )
         except Exception as exc:
             _log_control_failure("sandbox_abandon", self.job.job_id, exc)
-        self.abandoned = True
+            return {}
+        return group if isinstance(group, dict) else {}
 
     def _report_failure(self) -> None:
         # Telemetry never gates the authoritative transition. Masked before it
@@ -1227,9 +1294,9 @@ class _SharedLiveAttempt:
             _log_control_failure("finish", self.job.job_id, exc)
 
     def _finish_decided(self, state: str, detail: str, base_sha: str | None) -> None:
-        # The outcome is already durable, so an exhausted retry is logged and
-        # left to the lease reaper, which ends the job from that state and never
-        # replays the prompt. A fence refusing a retry (LeaseLost) is usually the
+        # An exhausted retry is logged and left to the lease reaper, which ends
+        # the job from what is already settled or abandoned and never replays an
+        # admitted prompt. A fence refusing a retry (LeaseLost) is usually the
         # earlier try having landed.
         try:
             _retry_lifecycle_receipt(
