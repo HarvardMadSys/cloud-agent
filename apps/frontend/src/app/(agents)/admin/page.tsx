@@ -27,7 +27,8 @@ import {
   TopUsersSection,
 } from './overview/sections';
 import { SecurityChecklist } from './overview/SecurityChecklist';
-import { Below, Outlined, useDrawn } from './outlines';
+import { useDrawn } from '@/components/ui/BelowRead';
+import { Below, Outlined } from './outlines';
 import { AdminRequired } from './shared';
 
 export default function AdminOverviewPage() {

@@ -37,7 +37,7 @@ import {
 } from '../reads/servers';
 import { useAgainAfterChange } from '../adminKept';
 import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
-import { useDrawn } from '../outlines';
+import { useDrawn } from '@/components/ui/BelowRead';
 import { accessDenied, Time } from '../shared';
 import type { ServerLoad } from './serverLoad';
 

@@ -14,7 +14,10 @@ import { MoreIcon, MoreVerticalIcon } from '@/components/ui/icons';
 
 export interface RowMenuItem {
   label: string;
-  onSelect: () => void;
+  /** Its accessible name, where the label alone does not say what it acts on. */
+  name?: string;
+  /** Told the menu's button, which has the focus again. */
+  onSelect: (trigger: HTMLButtonElement) => void;
   title?: string;
   icon?: ReactNode;
   destructive?: boolean;
@@ -99,6 +102,7 @@ export function RowMenu({
                 type="button"
                 role="menuitem"
                 tabIndex={-1}
+                aria-label={item.name}
                 title={item.title}
                 disabled={item.disabled}
                 className={
@@ -109,9 +113,10 @@ export function RowMenu({
                       : MENU_ROW
                 }
                 onClick={() => {
+                  if (!trigger.current) return;
                   setOpen(false);
-                  trigger.current?.focus();
-                  item.onSelect();
+                  trigger.current.focus();
+                  item.onSelect(trigger.current);
                 }}
               >
                 {item.icon}
