@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent_host.drivers import (
+    INTERRUPT_REQUEST_PREFIX,
     STEER_REQUEST_PREFIX,
     DriverError,
     InputOutcome,
@@ -679,7 +680,7 @@ class CodexAppServerSession(JsonResidentSession[CodexRuntime]):
             raise DriverError("Codex turn id is not available for interrupt")
         self._write_json(
             {
-                "id": self._request_id("interrupt"),
+                "id": self._request_id(INTERRUPT_REQUEST_PREFIX),
                 "method": "turn/interrupt",
                 "params": {
                     "threadId": self.runtime.session_id,

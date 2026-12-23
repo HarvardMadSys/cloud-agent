@@ -300,6 +300,24 @@ def test_an_http_question_can_be_rejected_by_its_reader(tmp_path):
     assert (command["request_id"], command["reject"], command["answers"]) == ("que-1", True, [])
 
 
+def test_a_refused_answer_is_an_error_of_the_turn_that_sent_it_only(tmp_path):
+    process, turn, _request = _http_turn(tmp_path)
+    (pending,) = turn.pending_questions()
+    assert answer_question(turn, pending["request_id"], {"0": ["B"]}).accepted
+    command = json.loads(process.sent[-1])
+    refusal = json.dumps({"bridge": "command_error", "id": command["id"], "detail": "gone"})
+    (own,) = turn.events_for_line(refusal)
+    process.feed = _turn_lines(
+        {"bridge": "settled", "turn_id": turn.protocol_turn_id, "status": "completed"}
+    )
+    turn.wait()
+
+    successor = turn._session.start_turn(TurnInput(prompt="next", model="m"))
+    (late,) = successor.events_for_line(refusal)
+
+    assert (own.event_type, late.event_type) == ("error", "raw")
+
+
 def test_late_question_command_error_cannot_replace_a_newer_restoration(tmp_path):
     process, turn, request = _http_turn(tmp_path)
     turn.events_for_line(json.dumps(request))

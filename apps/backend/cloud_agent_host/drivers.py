@@ -257,6 +257,8 @@ def user_message_event(pending: PendingInput, *, raw_line: str) -> HarnessEvent:
 #: Prefix of the request id a Codex steer is sent under: a reply arriving after its turn
 #: settled is recognised by it and dropped, not read as the next turn's protocol error.
 STEER_REQUEST_PREFIX = "steer"
+#: The same for an interrupt, whose refusal arrives late whenever the interrupt did.
+INTERRUPT_REQUEST_PREFIX = "interrupt"
 
 
 @dataclass(frozen=True)
@@ -867,6 +869,7 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         """What ``line`` is if it answers a request sent mid-turn, else ``None``.
 
         Only the answer that accepts a steer is an event: the turn took the message there.
+        An interrupt's answer may arrive in the next turn, whose error a refusal is not.
         """
         value = self._session.read_line(line)
         if value is None or "method" in value or ("result" not in value and "error" not in value):
@@ -884,7 +887,9 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         if (
             reply is None
             and steer is None
-            and not request_id.startswith(f"{STEER_REQUEST_PREFIX}-")
+            and not request_id.startswith(
+                (f"{STEER_REQUEST_PREFIX}-", f"{INTERRUPT_REQUEST_PREFIX}-")
+            )
         ):
             return None
         # A refusal, or an answer after its turn settled: nobody waits for it.

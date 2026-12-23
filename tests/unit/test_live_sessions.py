@@ -20,6 +20,7 @@ from cloud_agent_host.drivers import (
 )
 from cloud_agent_host.runtimes import (
     EMPTY_RUNTIME_MCP_CONFIG,
+    ERROR,
     ClaudeCodeRuntime,
     CodexRuntime,
     OpencodeRuntime,
@@ -633,6 +634,28 @@ def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, runtime
     assert session.process_alive()
     second.interrupt()
     session.close()
+
+
+@pytest.mark.parametrize("runtime_id", ["codex", "opencode"])
+def test_a_refused_late_interrupt_is_no_error_of_the_next_turn(tmp_path, runtime_id):
+    process = _LiveProcess()
+    session, first = _json_runtime_turn(runtime_id, process, tmp_path)
+    process.feed = _turn_lines(_json_settlement(runtime_id))
+    list(first.iter_events())
+    first.interrupt()
+    interrupt = json.loads(process.sent[-1])
+
+    if runtime_id == "codex":
+        process.feed = _turn_lines({"id": "turn-5", "result": {"turn": {"id": "turn-b"}}})
+        refusal = {"id": interrupt["id"], "error": {"code": -32600, "message": "no active turn"}}
+    else:
+        refusal = {"bridge": "command_error", "id": interrupt["id"], "detail": "stale turn"}
+    second = session.start_turn(TurnInput(prompt="successor", model="m"))
+    (event,) = second.events_for_line(json.dumps(refusal))
+
+    assert interrupt["id"].startswith("interrupt-")
+    assert event.event_type != ERROR
+    assert event.raw_line == json.dumps(refusal)
 
 
 @pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
