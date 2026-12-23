@@ -873,9 +873,10 @@ starts the count again.
 The alert `compute_operation_failing` is sent once when another operation ends in
 one of these ways, at a read's sixth error, when a replacement cannot be stopped
 after six errors, when a release has read the server nine times in a row without
-its whole node list, and when the release of an abandoned replacement node stops
-for any reason. It names the Host or server and the kind of operation; the control
-plane's log has the type of an internal error under `compute_operation_failed`.
+its whole node list or failed six times in a row to stop a node's runner, and
+when the release of an abandoned replacement node stops for any reason. It names
+the Host or server and the kind of operation; the control plane's log has the
+type of an internal error under `compute_operation_failed`.
 
 | Result | Recovery |
 | --- | --- |
@@ -944,7 +945,9 @@ moved away (handed over through a checkpoint, restored elsewhere or deleted),
 retrying each until the Host confirms, and counts them in `superseded_removed`.
 It then stops each node's runner with `docker stop`, removes the runner's
 leftover self-test sandboxes, and keeps the findings under `inventory`; the
-sandbox manager keeps running. It retries only when Docker could not be read and
+sandbox manager keeps running. While the runner cannot be stopped, as when Docker
+does not run on the node, the release waits (`host_quiesce_failed`) and tries
+again by itself. It repeats the inventory only when Docker could not be read and
 nothing else was found; any finding stops it for attention.
 
 ## Moving sandboxes out before a lease ends
@@ -1088,6 +1091,25 @@ Docker and an empty node, and the move stopped Docker there. Start it with
 networks and volumes, and the Host's files under `/var/lib/cloud-agent`. Then
 release the server. The records of the ended replacement can be removed only
 after that release has begun.
+
+A server whose Host is moving is not released, and a server that is being
+released is not moved. Cancel the one before you ask for the other, or wait until
+it ends; a retry is refused in the same way. Two releases of the old server go
+ahead: the one the move itself asks for after the takeover, and an
+administrator's while the move is blocked at a point where **Cancel** is refused,
+because the old node began to stop. Retry such a move first. If it keeps failing,
+release the old server. While the Host still belongs to the old server, its chats
+hold that release back, as for any server. Once the Host had moved:
+
+1. Start the release. The move stopped Docker on the old node, so the release
+   waits (`host_quiesce_failed`).
+2. Save what you need from that node: it has the original files, and the copy on
+   the replacement may not start. Start Docker and empty the node as described
+   for `replacement_ended` above. Containers that the move stopped stay stopped.
+   If `docker ps` lists one, stop it first.
+3. A release that found something on the node blocks (`inventory_not_empty`).
+   Retry it once the node is empty.
+4. When the release is finished, cancel the move.
 
 A move that is still open when its old server has been released cannot go on,
 unless only its cleanup is left. Once that release is finished, **Cancel** ends

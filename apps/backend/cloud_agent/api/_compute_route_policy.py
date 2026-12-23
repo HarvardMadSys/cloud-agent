@@ -56,7 +56,9 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
     ConflictCode.REVISION_CONFLICT: "The resource changed; review its current configuration.",
     ConflictCode.IDEMPOTENCY_CONFLICT: "This request ID belongs to different parameters.",
     ConflictCode.RELEASE_COMMITTED: "Release is committed and can no longer be cancelled.",
-    ConflictCode.RESOURCE_RETIRING: "The resource is retiring and cannot accept new dependencies.",
+    ConflictCode.RESOURCE_RETIRING: (
+        "This server is being released. To keep the server, cancel the release first."
+    ),
     ConflictCode.EXTERNAL_OPERATION_UNRESOLVED: (
         "The external operation is unresolved; reconcile its result before continuing."
     ),
@@ -87,9 +89,13 @@ _STORAGE_ERRORS: dict[ConflictCode, str] = {
     ConflictCode.RESOURCE_IDENTITY_CHANGED: "The resource identity changed and requires review.",
     ConflictCode.HOST_IDENTITY_CONFLICT: "This Host identity is already bound to another resource.",
     ConflictCode.INVALID_OPERATION_STATE: "The operation state no longer allows this action.",
-    ConflictCode.ROTATION_IN_PROGRESS: "This server is already moving to a replacement node.",
+    ConflictCode.ROTATION_IN_PROGRESS: (
+        "This server is moving to a replacement node. Cancel the move first, or wait for it."
+    ),
     ConflictCode.ROTATION_SWITCHING: (
-        "The old node is stopped or the Host already moved; wait for the move or its rollback."
+        "The old node is stopped or the Host already moved. Wait for the move or its rollback. "
+        "If the move is blocked, retry it, or release the old server. Cancelling the move after "
+        "that release keeps the replacement as a server of its own."
     ),
     ConflictCode.ROTATION_SOURCE_ENDED: (
         "The old server has ended. Retry the move first: it says whether the replacement "
