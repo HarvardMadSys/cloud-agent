@@ -237,3 +237,19 @@ async def test_a_last_event_id_this_server_never_sent_is_ignored(
         body = "".join([chunk async for chunk in response.aiter_text()])
 
     assert '"text": "one"' in body
+
+
+async def test_an_events_number_is_bounded_by_its_bigint_column(
+    client: AsyncClient, store: FakeStorage
+):
+    job_id, auth = await _worker_auth(client)
+
+    async def send(event_seq: int) -> int:
+        event = {"event_seq": event_seq, "event_type": "message", "payload": {"text": "one"}}
+        response = await client.post(
+            f"/v1/agent/worker/jobs/{job_id}/events:batch", json={"events": [event]}, headers=auth
+        )
+        return response.status_code
+
+    assert await send(2**31) == 201
+    assert await send(2**63) == 422

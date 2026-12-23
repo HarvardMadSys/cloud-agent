@@ -125,7 +125,6 @@ def test_every_integer_a_request_carries_has_a_bound() -> None:
         "GoalRequest.revision",
         "GoalRevisionRequest.revision",
         "UpdateSkill.revision",
-        "WorkerBatchEvent.event_seq",
         "WorkerProcessObservation.process_seq",
         "WorkerProcessObservation.tool_call_seqs",
         "WorkerToolCallResources.call_seq",

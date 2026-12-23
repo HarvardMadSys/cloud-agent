@@ -27969,7 +27969,7 @@
         "properties": {
           "event_seq": {
             "description": "The worker's own number for this event; a replayed one is stored once.",
-            "maximum": 2147483647.0,
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Event Seq",
             "type": "integer"

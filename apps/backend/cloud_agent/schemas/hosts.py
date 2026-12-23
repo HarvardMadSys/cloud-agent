@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, Field, StrictInt, ValidationError, model_validator
 
@@ -122,21 +122,36 @@ class SandboxCheckpointBeat(SandboxCheckpointReceipt):
     """The latest restorable checkpoint a host stored for one retained group."""
 
 
+#: How many of the incidents dropped with their sandboxes one log line names.
+_LOGGED_INCIDENTS: Final = 20
+
+
 def _usable_rows[T: BaseModel](model: type[T], rows: Any) -> Any:
     """The ``rows`` of a beat that ``model`` takes; the others are logged and left out.
 
     An omitted row changes nothing stored, while a refused beat costs every chat on the
     host its lease.
+
+    The incidents of a row left out are logged, and lost: the answer confirms a beat's
+    incidents all together, and a row unusable in one beat is usually so in the next, so
+    withholding the answer would hold back every other sandbox's incidents for good.
     """
     if not isinstance(rows, list):
         return rows
     kept: list[T] = []
     refusal: ValidationError | None = None
+    incidents: list[str] = []
     for row in rows:
         try:
             kept.append(model.model_validate(row))
         except ValidationError as exc:
             refusal = refusal or exc
+            if isinstance(row, dict):
+                sandbox = str(row.get("sandbox_id"))[:128]
+                incidents += [
+                    f"{sandbox!r} {incident.kind} {incident.incident_id}"
+                    for incident in parse_incidents(row.get("incidents"))
+                ]
     if refusal is not None:
         first = refusal.errors(include_input=False, include_url=False)[0]
         logger.warning(
@@ -146,6 +161,8 @@ def _usable_rows[T: BaseModel](model: type[T], rows: Any) -> Any:
                 "row": model.__name__,
                 "dropped": len(rows) - len(kept),
                 "first_refusal": f"{'.'.join(map(str, first['loc']))}:{first['type']}",
+                "incidents_dropped": len(incidents),
+                "incidents": incidents[:_LOGGED_INCIDENTS],
             },
         )
     return kept
