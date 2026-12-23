@@ -224,6 +224,7 @@ export function ArchiveDeleteDialog({
       {skipped > 0 ? (
         <p>{counted(t, skipped, 'archive.deleteSkippedOne', 'archive.deleteSkipped')}</p>
       ) : null}
+      {count > scratchJobIds.length ? <p>{t('archive.deleteUnpushed')}</p> : null}
       <ScratchFilesNotice count={count} jobIds={scratchJobIds} />
       {titles.length > 0 ? (
         <ul className="space-y-1.5 rounded-lg bg-surface-muted p-3 text-xs text-foreground">
