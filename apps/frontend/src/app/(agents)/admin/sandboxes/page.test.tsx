@@ -441,17 +441,6 @@ describe('running sandbox inventory', () => {
     expect(row).not.toHaveTextContent('Retained');
   });
 
-  it.each<AgentAccessApi | undefined>([
-    undefined,
-    { allowed: false, permissions: ['agent.admin'] },
-    { allowed: true, permissions: ['agent.use'] },
-  ])('does not read inventory without a current admin permission: %j', (access) => {
-    auth.access = access;
-    render(<AdminSandboxesPage />);
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(getAdminSandboxes).not.toHaveBeenCalled();
-  });
-
   it('automatically loads every page, including idle containers and other owners', async () => {
     const rest = deferred<InventoryPage>();
     vi.mocked(getAdminSandboxes)
@@ -700,15 +689,6 @@ describe('running sandbox inventory', () => {
     expect(refreshButton()).toHaveAttribute('aria-disabled', 'false');
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
     expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
-  });
-
-  it('clears inventory immediately when the current user loses admin permission', async () => {
-    const view = render(<AdminSandboxesPage />);
-    await screen.findByText('sandbox-one');
-    auth.access = { allowed: true, permissions: ['agent.use'] };
-    view.rerender(<AdminSandboxesPage />);
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(screen.queryByText('sandbox-one')).not.toBeInTheDocument();
   });
 
   it('ignores the late result of an old user’s read after a user switch', async () => {

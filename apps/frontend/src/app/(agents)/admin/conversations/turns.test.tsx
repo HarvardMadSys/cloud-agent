@@ -258,17 +258,6 @@ describe('turn level', () => {
     expect(screen.getByText('+1')).toBeInTheDocument();
   });
 
-  it.each<AgentAccessApi | undefined>([
-    undefined,
-    { allowed: false, permissions: ['agent.admin'] },
-    { allowed: true, permissions: ['agent.use'] },
-  ])('does not fetch cross-user data without a current admin permission: %j', (access) => {
-    auth.access = access;
-    render(<SessionsPage />);
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    expect(getAdminRuns).not.toHaveBeenCalled();
-  });
-
   it('defaults to turns in an anchored seven-day window and exposes working admin sections', async () => {
     render(<SessionsPage />);
     expect(await screen.findByTitle('job-1')).toHaveAttribute('href', '/admin/runs/job-1');

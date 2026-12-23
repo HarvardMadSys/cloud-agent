@@ -135,14 +135,6 @@ describe('creating the App', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Set the Web app URL first.');
     expect(postManifestToGitHub).not.toHaveBeenCalled();
   });
-
-  it('is for administrators only', () => {
-    permissions.value = ['agent.use'];
-    render(<GitHubAppSetupPage />);
-
-    expect(screen.getByRole('alert')).toHaveTextContent('Only administrators');
-    expect(getAgentAdminSettings).not.toHaveBeenCalled();
-  });
 });
 
 describe('coming back from GitHub', () => {

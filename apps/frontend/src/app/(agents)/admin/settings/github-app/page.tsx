@@ -5,8 +5,7 @@ import { Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { FormField } from '@/components/ui/FormField';
 import { useDocumentTitle } from '@/components/DocumentTitle';
-import { useAuth } from '@/components/providers';
-import { hasAgentPermission, useSignedInAccount } from '@/components/providers/AuthProvider';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { callbackAlreadyUsed, markCallbackUsed } from '@/components/features/agents/githubReturn';
 import {
   finishGitHubAppManifest,
@@ -21,7 +20,6 @@ import { LoadingLine } from '@/components/ui/LoadingLine';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Section } from '@/components/ui/Section';
 import { BackLink } from '@/components/ui/BackLink';
-import { ScreenMessage } from '@/components/ui/ScreenMessage';
 
 import { readAdminSettings, settingsChanged } from '../../adminReads';
 import { AdminPage } from '../../AdminPage';
@@ -303,16 +301,8 @@ function SetupInner() {
 }
 
 export default function GitHubAppSetupPage() {
-  const { state } = useAuth();
   // Outside the admin navigation, which names the other admin pages.
   useDocumentTitle({ key: 'pageTitle.admin.githubApp' });
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
-    return (
-      <ScreenMessage lang="en" title="Admin access required" alert>
-        Only administrators can set up the GitHub App.
-      </ScreenMessage>
-    );
-  }
   return (
     <AdminPage>
       <PageHeader

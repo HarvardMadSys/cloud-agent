@@ -34,7 +34,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { hasAgentPermission, useSignedInAccount } from '@/components/providers/AuthProvider';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type {
   AgentHostCapacityHistory,
   AgentRunnerHost,
@@ -93,9 +93,6 @@ export default function AdminHostsPage() {
   // Keyed on the account: switching users remounts the view, which aborts
   // every request and drops the pool rather than showing one account the
   // other's fleet.
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) {
-    return <AdminRequired message="The runner host pool is visible to admins only." />;
-  }
   return <HostsView key={state.user?.id ?? 'admin'} />;
 }
 

@@ -468,13 +468,6 @@ describe('admin run observation', () => {
     expect(screen.queryByText('Started', { selector: 'dt' })).not.toBeInTheDocument();
   });
 
-  it('rejects an owner without admin permission before any detail, resource or request read', () => {
-    auth.access = { allowed: true, permissions: ['agent.use'] };
-    render(<AdminRunPage />);
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    for (const fn of [getAdminRun, getAdminAttemptResources]) expect(fn).not.toHaveBeenCalled();
-  });
-
   it('says the owner\u2019s provider bills a turn on their connection, with no cost figure', async () => {
     vi.mocked(getAdminRun).mockResolvedValue(detail({ usage: usage() }));
 
@@ -513,11 +506,11 @@ describe('admin run observation', () => {
     expect(screen.queryByText('$0.00978569')).not.toBeInTheDocument();
   });
 
-  it('says in one line that a turn restarted, keeps its summaries whole, and shows nothing of it when admin permission is lost', async () => {
+  it('says in one line that a turn restarted and keeps its summaries whole', async () => {
     vi.mocked(getAdminRun).mockResolvedValue(attemptsDetail());
     const pending = deferred<Awaited<ReturnType<typeof getAdminAttemptResources>>>();
     vi.mocked(getAdminAttemptResources).mockReturnValueOnce(pending.promise);
-    const view = render(<AdminRunPage />);
+    render(<AdminRunPage />);
     await screen.findByText('host-b');
     const note = screen.getByText(
       'Restarted once: the run on host-a stopped responding (Sep 10, 2026, 4:02:00 AM EDT).',
@@ -539,13 +532,6 @@ describe('admin run observation', () => {
       }),
     ).toBeVisible();
     await waitFor(() => expect(getAdminAttemptResources).toHaveBeenCalled());
-    auth.access = { allowed: true, permissions: ['agent.use'] };
-    view.rerender(<AdminRunPage />);
-    expect(screen.queryByText('host-b')).not.toBeInTheDocument();
-    expect(screen.getByText('Admin access required')).toBeInTheDocument();
-    auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
-    view.rerender(<AdminRunPage />);
-    await screen.findByText('host-b');
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 

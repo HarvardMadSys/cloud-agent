@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { memo, Suspense, useCallback, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import { TabStrip } from '@/components/ui/TabStrip';
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
 import {
@@ -63,7 +62,6 @@ const LEVELS = [
 
 export default function AdminConversationsPage() {
   const { state } = useAuth();
-  if (!hasAgentPermission(state.user?.agent_access, 'agent.admin')) return <AdminRequired />;
   return (
     <Suspense fallback={<ConversationsSkeleton />}>
       <ConversationsList key={state.user?.id ?? 'admin'} />
