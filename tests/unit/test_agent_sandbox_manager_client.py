@@ -539,3 +539,38 @@ async def test_a_shared_chat_failure_names_the_chat_sandbox_not_the_host_process
         502,
         "The chat's sandbox gave an answer that could not be read. Try again.",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "call",
+    [
+        lambda manager: manager.shared_chat_sandbox_status("athr_one"),
+        lambda manager: manager.git("athr_one"),
+        lambda manager: manager.require_reachable(),
+        lambda manager: manager.health(),
+        lambda manager: manager.list_sandboxes(),
+    ],
+    ids=["shared", "workspace", "require_reachable", "health", "inventory"],
+)
+async def test_a_manager_that_does_not_answer_is_named_for_the_log_only(call):
+    def unreachable(request):
+        raise httpx.ConnectError("connection refused", request=request)
+
+    with pytest.raises(SandboxManagerError) as failure:
+        await call(_broker(unreachable))
+
+    assert failure.value.status_code == 503
+    assert failure.value.log_reason.endswith(" ConnectError: connection refused")
+    assert failure.value.log_reason not in f"{failure.value} {failure.value!r}"
+
+
+@pytest.mark.asyncio
+async def test_only_a_missing_answer_goes_without_its_traceback():
+    def undecodable(request):
+        raise httpx.DecodingError("a bug, not an outage", request=request)
+
+    for answer in (undecodable, lambda _request: httpx.Response(500, json={"detail": "failed"})):
+        with pytest.raises(SandboxManagerError) as failure:
+            await _broker(answer).git("athr_one")
+        assert failure.value.log_reason is None

@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import json
+import logging
 import os
 import posixpath
 import re
 import selectors
 import shlex
 import subprocess
+import tarfile
 import tempfile
 import time
 from typing import TYPE_CHECKING
@@ -18,6 +21,7 @@ from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
     ACTIVATION_TMPFS,
     CHAT_STATE_DIR,
+    CHAT_UPLOADS_DIR,
     CHAT_WORKDIR,
     CLAUDE_SHARED_PROJECTS_DIR,
     MEMBER_UID_BASE,
@@ -26,12 +30,15 @@ from cloud_agent_host.container.chat_sandbox_models import (
     RetainedChatLost,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_shared.git.source_archive import MAX_UPLOAD_NAME_BYTES, upload_name_too_long
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from typing import IO, Any, BinaryIO
 
     from _typeshed import SupportsWrite
 
+logger = logging.getLogger("cloud_agent_host.chat_sandbox")
 
 #: ``docker cp`` time allowed per GiB, and the floor for a smaller archive. The floor also bounds a
 #: Docker daemon that accepts an export but never produces its first tar header.
@@ -173,6 +180,62 @@ SHARED_WORKSPACE_PERMISSIONS_SCRIPT = (
     f"git -C {CHAT_WORKDIR} config core.sharedRepository group"
 )
 _FULL_OBJECT_ID = re.compile(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})")
+#: Left in ``/uploads`` for the agent when files of the conversation could not be written there.
+SKIPPED_UPLOADS_NOTE = "FILES-NOT-IMPORTED.txt"
+
+
+@contextlib.contextmanager
+def _writable_uploads(archive: BinaryIO) -> Iterator[BinaryIO]:
+    """An upload archive without the files whose names the sandbox cannot write.
+
+    The control plane refuses such a name when a file is attached. One that a conversation holds
+    all the same must not stop it: every later turn would import the file again and fail.
+    """
+    start = archive.tell()
+    with tarfile.open(fileobj=archive, mode="r:") as uploads:
+        skipped = [
+            member.name
+            for member in uploads
+            if member.isfile() and upload_name_too_long(member.name)
+        ]
+    # By way of the end: a seek within Python's read buffer would not move the descriptor itself,
+    # which is what ``docker cp`` reads from.
+    archive.seek(0, os.SEEK_END)
+    archive.seek(start)
+    if not skipped:
+        yield archive
+        return
+    logger.warning(
+        "uploads with names the sandbox cannot write were skipped",
+        extra={"event": "sandbox_uploads_skipped", "files": len(skipped)},
+    )
+    with tempfile.TemporaryFile(prefix="cloud-agent-uploads-") as writable:
+        _copy_writable_uploads(archive, writable, skipped=skipped)
+        writable.seek(0)
+        yield writable
+
+
+def _copy_writable_uploads(archive: BinaryIO, writable: BinaryIO, *, skipped: list[str]) -> None:
+    """Copy what the sandbox can write, with a note that names what is ``skipped``."""
+    note = (
+        "These files are attached to this conversation but are not in this directory, because a "
+        f"file or folder name in their path is longer than {MAX_UPLOAD_NAME_BYTES} bytes. The "
+        "user can shorten the name and attach the file again.\n\n"
+        + "".join(f"- {json.dumps(path, ensure_ascii=False)}\n" for path in skipped)
+    ).encode()
+    header = tarfile.TarInfo(SKIPPED_UPLOADS_NOTE)
+    header.size, header.mode = len(note), 0o444
+    with (
+        tarfile.open(fileobj=archive, mode="r:") as uploads,
+        tarfile.open(
+            fileobj=writable, mode="w", format=tarfile.PAX_FORMAT, encoding="utf-8"
+        ) as kept,
+    ):
+        # First, so that an upload of the same name replaces it.
+        kept.addfile(header, io.BytesIO(note))
+        for member in uploads:
+            if not upload_name_too_long(member.name):
+                kept.addfile(member, uploads.extractfile(member))
 
 
 def _pump_archive_export(
@@ -415,10 +478,17 @@ class WorkspaceFilesMixin(MemberExecMixin):
         """Write a validated tar, or a real file positioned at its start, through ``docker cp``.
 
         A file becomes the command's standard input, so a large checkout is never read into this
-        process.
+        process. An upload the sandbox cannot write is left out (:func:`_writable_uploads`).
         """
         self.exact.require(spec)
         self._validate_container_path(path)
+        if path == CHAT_UPLOADS_DIR and not isinstance(archive, bytes):
+            with _writable_uploads(archive) as uploads:
+                self._copy_archive_in(spec, path, uploads)
+        else:
+            self._copy_archive_in(spec, path, archive)
+
+    def _copy_archive_in(self, spec: ChatSandboxSpec, path: str, archive: bytes | BinaryIO) -> None:
         if isinstance(archive, bytes):
             size, input_bytes, stdin = len(archive), archive, None
         else:
