@@ -1,11 +1,6 @@
 import { type Locator, type Page } from '@playwright/test';
 import { expect, test } from './network-change';
-import {
-  BUSY_ACCOUNT,
-  NEW_ACCOUNT,
-  routeOwnerUsage,
-  type UsageRead,
-} from './usageSettingsFixtures';
+import { BUSY_ACCOUNT, NEW_ACCOUNT, routeOwnerUsage, type UsageRead } from './usageFixtures';
 
 // The Usage page in the production build, at the widths where its labels,
 // units and columns were cut or wrapped: beside the task list on a desktop and

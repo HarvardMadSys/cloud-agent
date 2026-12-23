@@ -14,7 +14,7 @@ import {
   projectChoice,
   projectFilters,
 } from './contextInsightsPresent';
-import { SettingsRow } from './layout';
+import { SettingsRow } from '@/components/features/settings/layout';
 import { compactCount } from './usagePresent';
 
 /** How long typing pauses before the search is sent. */

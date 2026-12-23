@@ -26,7 +26,7 @@ import { held } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 
 import { SEARCH_DEBOUNCE_MS } from './ContextInsightsFilters';
-import { CONTAINER_REFRESH_MS, UsageSettings } from './UsageSettings';
+import { CONTAINER_REFRESH_MS, UsageSections } from './UsageSections';
 
 vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/ownerUsage')>()),
@@ -190,7 +190,7 @@ function section() {
   return render(
     <SiteConfigProvider config={NEUTRAL_SITE_CONFIG}>
       <LocaleProvider>
-        <UsageSettings />
+        <UsageSections />
       </LocaleProvider>
     </SiteConfigProvider>,
   );
@@ -212,7 +212,7 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
-describe('UsageSettings', () => {
+describe('UsageSections', () => {
   it('counts and links the owner’s containers, and shows the period’s usage, leaving cost to the provider', async () => {
     section();
     await screen.findByText('Fix login bug');
@@ -493,7 +493,7 @@ async function chooseRange(name: string) {
   fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name }));
 }
 
-describe('UsageSettings: one range for History and Context insights', () => {
+describe('UsageSections: one range for History and Context insights', () => {
   beforeEach(() => {
     vi.mocked(getContextInsights).mockImplementation(async ({ range }) =>
       richInsights({ ...WEEK, preset: range }),
@@ -682,7 +682,7 @@ describe('UsageSettings: one range for History and Context insights', () => {
   });
 });
 
-describe('UsageSettings through a change of language', () => {
+describe('UsageSections through a change of language', () => {
   // Chinese loads on demand, and these tests read it synchronously.
   beforeAll(async () => {
     await loadDictionary('zh-CN');
@@ -693,7 +693,7 @@ describe('UsageSettings through a change of language', () => {
       <SiteConfigProvider config={NEUTRAL_SITE_CONFIG}>
         <LocaleProvider>
           <LanguageMenu />
-          <UsageSettings />
+          <UsageSections />
         </LocaleProvider>
       </SiteConfigProvider>,
     );

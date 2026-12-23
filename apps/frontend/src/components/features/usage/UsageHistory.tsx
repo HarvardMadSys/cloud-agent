@@ -9,7 +9,7 @@ import type { TranslationKey } from '@/lib/i18n/translate';
 import type { OwnerResourceHistory, OwnerTokenUsage, UsageRangePreset } from '@/lib/api/ownerUsage';
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import { UsageChart } from './UsageChart';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { usageResources, usageTokens } from './usageReads';
 import { ByModelOutline } from './UsageOutlines';
 import { FOOTNOTE, LoadError, RangeNote, errorKey } from './UsageParts';

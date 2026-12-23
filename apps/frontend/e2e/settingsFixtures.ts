@@ -3,7 +3,7 @@
 
 import { type Page } from '@playwright/test';
 import { chatOnly, connectionList, connectionView } from './modelConnectionFixtures';
-import { BUSY_ACCOUNT } from './usageSettingsFixtures';
+import { BUSY_ACCOUNT } from './usageFixtures';
 
 const environment = {
   id: 'env-1',

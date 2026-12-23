@@ -39,7 +39,7 @@ import {
   SETTINGS_PATHS,
   USAGE_PATH,
 } from '@/components/features/settings/navigation';
-import { usePreloadedUsage } from '@/components/features/settings/usePreloadedUsage';
+import { usePreloadedUsage } from '@/components/features/usage/usePreloadedUsage';
 import {
   MENU_ACTIONS,
   MENU_DIVIDER,

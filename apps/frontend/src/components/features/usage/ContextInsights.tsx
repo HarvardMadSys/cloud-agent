@@ -25,7 +25,7 @@ import { ContextActivityHeatmap, HeatmapFrame } from './ContextActivityHeatmap';
 import { Bar, ContextCompositionChart } from './ContextCompositionChart';
 import { ContextInsightsFilterBar, ContextProjectGroups } from './ContextInsightsFilters';
 import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { INSIGHTS_PAGE, usageInsights } from './usageReads';
 import { Badge } from '@/components/ui/Badge';
 import { CompositionOutline } from './UsageOutlines';

@@ -12,11 +12,11 @@ import {
   type OwnerContainerList,
   type UsageRangePreset,
 } from '@/lib/api/ownerUsage';
-import { BelowRead } from './BelowRead';
+import { BelowRead } from '@/components/ui/BelowRead';
 import { ContextInsights } from './ContextInsights';
 import { UsageHistory } from './UsageHistory';
 import { ContainersOutline } from './UsageOutlines';
-import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import {
   CONTAINERS_PAGE,
   FIRST_USAGE_RANGE,
@@ -78,7 +78,7 @@ const STATE_COUNT: Record<ContainerState, TranslationKey> = {
  * Your containers now, then history and context insights over one shared range. All are read at
  * once; each is drawn when the lists above it have their length.
  */
-export function UsageSettings() {
+export function UsageSections() {
   const { t } = useLocale();
   const account = useSignedInAccount();
   const [range, setRange] = useState<UsageRangePreset>(FIRST_USAGE_RANGE);

@@ -1,14 +1,14 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { SettingsPage } from './SettingsPage';
-import { UsageSettings } from './UsageSettings';
+import { SettingsPage } from '@/components/features/settings/SettingsPage';
+import { UsageSections } from './UsageSections';
 
-export function UsageSettingsView() {
+export function UsageView() {
   const t = useT();
   return (
     <SettingsPage title={t('settings.usage.title')} description={t('settings.usage.description')}>
-      <UsageSettings />
+      <UsageSections />
     </SettingsPage>
   );
 }

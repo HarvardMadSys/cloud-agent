@@ -5,7 +5,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
-import { tickIndexes } from '@/components/features/settings/usagePresent';
+import { tickIndexes } from '@/components/features/usage/usagePresent';
 import { TabStrip } from '@/components/ui/TabStrip';
 import type { AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
 
