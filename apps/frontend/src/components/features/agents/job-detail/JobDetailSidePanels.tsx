@@ -14,7 +14,6 @@ import {
   type ReactNode,
 } from 'react';
 import type { StoredEvent } from '../trajectory/trajectorySteps';
-import { WorkspaceEnvironment } from '../environment/WorkspaceEnvironment';
 import { chatSignIn } from '../composer/providedModels';
 import { PANE_SEAM_PX, PaneResizer } from '../PaneResizer';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
@@ -32,6 +31,7 @@ import {
   SideChat,
   TerminalWorkspace,
   TrajectoryInspector,
+  WorkspaceEnvironment,
   WorkspaceFiles,
 } from './LazyPanels';
 import type { JobDetailPanels } from './useJobDetailPanels';
