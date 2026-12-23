@@ -19,7 +19,7 @@ from tests.support.db import due_stop, heartbeat_one
 from tests.support.follow_ups import append_follow_up
 from tests.support.session_forks import refused_fork, run_turn as _run_turn
 
-from cloud_agent.domain.conversation_refusals import SandboxContextLost
+from cloud_agent.domain.conversation_refusals import SandboxContextLost, TurnNotSettled
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -398,7 +398,7 @@ async def test_a_success_that_skipped_settlement_is_refused_loudly(job_pool, job
         "attempt_id": claim["attempt_id"],
         "lease_generation": claim["lease_generation"],
     }
-    with pytest.raises(ValueError, match="settle"):
+    with pytest.raises(TurnNotSettled, match="settle"):
         await job_store.attempt_commands.transition(
             **fence, from_states=("running",), to_state="succeeded"
         )
