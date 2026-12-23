@@ -597,19 +597,23 @@ def test_interrupted_import_retries_without_requiring_new_turn_uploads():
 
 
 def test_streaming_upload_archive_memory_does_not_scale_with_total_bytes():
-    import tempfile
-    import tracemalloc
+    import subprocess
+    import sys
 
-    from cloud_agent_shared.git.source_archive import write_upload_archive
-
-    tracemalloc.start()
-    try:
-        with tempfile.TemporaryFile() as archive:
-            write_upload_archive(((f"{i}.bin", b"x" * (1024 * 1024)) for i in range(60)), archive)
-            assert archive.tell() > 60 * 1024 * 1024
-        _, peak = tracemalloc.get_traced_memory()
-    finally:
-        tracemalloc.stop()
+    # In a process of its own: the peak counts every thread, also one an earlier test left here.
+    script = """
+import tempfile, tracemalloc
+from cloud_agent_shared.git.source_archive import write_upload_archive
+tracemalloc.start()
+with tempfile.TemporaryFile() as archive:
+    write_upload_archive(((f"{i}.bin", b"x" * (1024 * 1024)) for i in range(60)), archive)
+    print(archive.tell(), tracemalloc.get_traced_memory()[1])
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", script], capture_output=True, text=True, check=True
+    )
+    written, peak = map(int, done.stdout.split())
+    assert written > 60 * 1024 * 1024
     assert peak < 8 * 1024 * 1024
 
 
