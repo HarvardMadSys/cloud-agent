@@ -267,8 +267,15 @@ ROUTES = (
                 "upload",
                 {
                     **_STORED,
-                    "upload_url": "https://s3.invalid/object",
-                    "upload_headers": {"a": "1", "b": "2", "c": "3", "d": "4"},
+                    "upload_id": "upload-1",
+                    "parts": [
+                        {
+                            "number": 1,
+                            "url": "https://s3.invalid/object",
+                            "headers": {"a": "1", "b": "2"},
+                            "expires_in": 300,
+                        }
+                    ],
                 },
             ),
             ("commit", _STORED),

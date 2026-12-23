@@ -2,15 +2,22 @@
 
 The destination and credentials are the deployment's sandbox archive policy. The host
 
-receives a short-lived upload capability for one checksum-bound object, never an AWS
+receives short-lived upload capabilities, each for one checksum-bound part of one object, never an
 
-credential or a caller-selected bucket or key.
+AWS credential or a caller-selected bucket or key.
+
+An archive is stored with a multipart upload, since a single PUT takes at most 5 GiB. S3 gives a
+multipart object no SHA-256 of its whole content, only one over its parts' SHA-256 digests. The
+control plane computes that same value from the digests the host took of the parts, and accepts the
+object only if S3's equals it: every part, their order and their number are then as the host hashed
+them.
 """
 
 from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import hmac
 import re
 from dataclasses import dataclass, field
@@ -21,17 +28,27 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
+from cloud_agent.logging_utils import get_logger
+from cloud_agent.schemas.archive_requests import ARCHIVE_REQUEST_EXPIRES_S
 from cloud_agent_shared.sandbox_archive_settings import (
+    GIB,
+    MAX_DELETION_ARCHIVE_BYTES,
+    MAX_MULTIPART_PARTS,
     SANDBOX_ARCHIVE_PREFIX,
     SandboxArchivePolicy,
     SandboxArchivePolicyError,
 )
 
-MAX_ARCHIVE_BYTES = 5 * 1024**3
-UPLOAD_EXPIRES_SECONDS = 900
+logger = get_logger(__name__)
 ARCHIVE_CONTENT_TYPE = "application/octet-stream"
 _SHA256 = re.compile(r"[0-9a-fA-F]{64}\Z")
+#: A SHA-256 digest in base64, as S3 writes it.
+_PART_SHA256 = re.compile(r"[A-Za-z0-9+/]{43}=\Z")
 _BUCKET = re.compile(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]\Z")
+#: What S3 answers to a completion whose parts are not those it got, or cannot make one object.
+_REFUSED_PARTS_CODES = frozenset(
+    {"BadDigest", "EntityTooSmall", "InvalidPart", "InvalidPartOrder", "InvalidRequest"}
+)
 #: Lifecycle archives use the ``v1/`` and ``v2/`` key spaces beside it.
 DELETION_ARCHIVE_PREFIX = f"{SANDBOX_ARCHIVE_PREFIX}/deletion"
 
@@ -44,8 +61,15 @@ class SandboxArchiveUnavailable(SandboxArchiveError):
     """No archive bucket is configured for this deployment."""
 
 
+class SandboxArchiveMissing(SandboxArchiveError):
+    """No object is stored at the key.
+
+    S3 also answers so to a credential that may read the object but not list its bucket.
+    """
+
+
 class SandboxArchiveVerificationError(SandboxArchiveError):
-    """The stored object does not attest the expected complete archive."""
+    """What S3 stored is not the expected complete archive; no retry changes that."""
 
 
 class _ArchivePolicySource(Protocol):
@@ -62,6 +86,12 @@ class _S3Client(Protocol):
     ) -> str: ...
 
     def head_object(self, **kwargs: Any) -> dict[str, Any]: ...
+
+    def create_multipart_upload(self, **kwargs: Any) -> dict[str, Any]: ...
+
+    def complete_multipart_upload(self, **kwargs: Any) -> dict[str, Any]: ...
+
+    def abort_multipart_upload(self, **kwargs: Any) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True)
@@ -115,12 +145,38 @@ def regional_s3_client(source: SandboxArchivePolicy | SandboxArchiveConfiguratio
 
 
 @dataclass(frozen=True)
-class ArchiveUpload:
-    """One PUT capability; its required headers must be sent unchanged."""
+class ArchiveParts:
+    """An archive as its host packed it: its SHA-256 and size, and each part's SHA-256."""
 
-    upload_url: str
-    key: str
-    headers: dict[str, str]
+    sha256: str
+    size_bytes: int
+    part_bytes: int
+    part_sha256s: tuple[str, ...]
+
+    @classmethod
+    def from_receipt(cls, receipt: dict[str, Any]) -> ArchiveParts:
+        """Read a host's prepare receipt; refuse parts that do not make up the whole archive."""
+        sha256: Any = receipt.get("sha256")
+        size_bytes: Any = receipt.get("size_bytes")
+        part_bytes, digests = receipt.get("part_bytes"), receipt.get("part_sha256s")
+        _archive_checksum(sha256, size_bytes)
+        if (
+            type(part_bytes) is not int
+            or part_bytes <= 0
+            or not isinstance(digests, list)
+            or len(digests) != -(-size_bytes // part_bytes)
+            or len(digests) > MAX_MULTIPART_PARTS
+            or not all(isinstance(value, str) and _PART_SHA256.match(value) for value in digests)
+        ):
+            raise ValueError("The host did not describe the archive's parts")
+        return cls(sha256, size_bytes, part_bytes, tuple(digests))
+
+    @property
+    def composite_sha256(self) -> str:
+        """What S3 answers as the SHA-256 of an object made of exactly these parts."""
+        digests = b"".join(base64.b64decode(value) for value in self.part_sha256s)
+        composite = base64.b64encode(hashlib.sha256(digests).digest()).decode("ascii")
+        return f"{composite}-{len(self.part_sha256s)}"
 
 
 @dataclass(frozen=True)
@@ -131,17 +187,36 @@ class ArchiveReceipt:
     version_id: str | None = None
 
 
-def _archive_checksum(sha256: str, size_bytes: int) -> str:
+def _archive_checksum(sha256: Any, size_bytes: Any) -> str:
     if not isinstance(sha256, str) or not _SHA256.fullmatch(sha256):
         raise SandboxArchiveError("A complete SHA-256 digest is required for the archive")
     if (
         not isinstance(size_bytes, int)
         or isinstance(size_bytes, bool)
         or size_bytes <= 0
-        or size_bytes > MAX_ARCHIVE_BYTES
+        or size_bytes > MAX_DELETION_ARCHIVE_BYTES
     ):
-        raise SandboxArchiveError("The archive must be between 1 byte and 5 GiB")
+        raise SandboxArchiveError(
+            f"The archive must be between 1 byte and {MAX_DELETION_ARCHIVE_BYTES // GIB} GiB"
+        )
     return base64.b64encode(bytes.fromhex(sha256)).decode("ascii")
+
+
+def _s3_code(exc: BotoCoreError | ClientError) -> str:
+    """S3's error code, or what kept the SDK from getting an answer."""
+    code = exc.response.get("Error", {}).get("Code") if isinstance(exc, ClientError) else None
+    return code or type(exc).__name__
+
+
+def _log_s3_failure(action: str, exc: BotoCoreError | ClientError) -> None:
+    """Log S3's error code, without its text."""
+    logger.warning("Sandbox archive upload was not %s", action, extra={"error": _s3_code(exc)})
+
+
+def deletion_archive_key(sandbox_id: str, request_id: str, *, prefix: str) -> str:
+    """Name the request's object, before the host produces its bytes."""
+    segments = (prefix.strip("/"), _identifier(sandbox_id), _identifier(request_id), "archive.tar")
+    return "/".join(filter(None, segments))
 
 
 def _identifier(value: str) -> str:
@@ -157,7 +232,7 @@ def _identifier(value: str) -> str:
 
 
 class S3SandboxArchiveStore:
-    """Prepare conditional S3 PUTs and verify service-computed SHA-256 checksums."""
+    """Run conditional multipart uploads and verify service-computed SHA-256 checksums."""
 
     def __init__(
         self,
@@ -194,64 +269,138 @@ class S3SandboxArchiveStore:
     def key_for(self, sandbox_id: str, request_id: str) -> str:
         """Name the request object before the host produces its archive bytes."""
         self._require_available()
-        key = "/".join(
-            filter(
-                None,
-                (
-                    self.configuration.prefix.strip("/"),
-                    _identifier(sandbox_id),
-                    _identifier(request_id),
-                    "archive.tar",
-                ),
-            )
-        )
+        key = deletion_archive_key(sandbox_id, request_id, prefix=self.configuration.prefix)
         if len(key.encode("utf-8")) > 1024:
             raise SandboxArchiveError("The configured archive object key exceeds the S3 limit")
         return key
 
-    async def prepare_upload(
-        self, sandbox_id: str, request_id: str, sha256: str, size_bytes: int
-    ) -> ArchiveUpload:
-        """Sign one immutable, size-bound, checksum-bound single PUT archive."""
+    async def start_upload(self, key: str) -> str:
+        """Begin the archive's multipart upload; answer its upload id."""
         self._require_available()
-        checksum = _archive_checksum(sha256, size_bytes)
-        key = self.key_for(sandbox_id, request_id)
-        headers = {
-            "Content-Type": ARCHIVE_CONTENT_TYPE,
-            "Content-Length": str(size_bytes),
-            "x-amz-checksum-sha256": checksum,
-            "If-None-Match": "*",
-        }
 
-        def prepare() -> str:
-            return self._get_client().generate_presigned_url(
-                "put_object",
+        def create() -> str:
+            answer = self._get_client().create_multipart_upload(
+                Bucket=self.configuration.bucket,
+                Key=key,
+                ContentType=ARCHIVE_CONTENT_TYPE,
+                # S3 then refuses a part without its SHA-256, and keeps the composite.
+                ChecksumAlgorithm="SHA256",
+            )
+            return str(answer["UploadId"])
+
+        try:
+            return await asyncio.to_thread(create)
+        except (BotoCoreError, ClientError):
+            raise SandboxArchiveError("Unable to begin the sandbox archive upload") from None
+
+    async def sign_parts(
+        self, key: str, upload_id: str, archive: ArchiveParts, numbers: list[int]
+    ) -> list[dict[str, Any]]:
+        """Sign one PUT for each numbered part, bound to its exact length and SHA-256."""
+
+        def sign(number: int) -> dict[str, Any]:
+            offset = (number - 1) * archive.part_bytes
+            length = min(archive.part_bytes, archive.size_bytes - offset)
+            checksum = archive.part_sha256s[number - 1]
+            url = self._get_client().generate_presigned_url(
+                "upload_part",
                 Params={
                     "Bucket": self.configuration.bucket,
                     "Key": key,
-                    "ContentType": ARCHIVE_CONTENT_TYPE,
-                    "ContentLength": size_bytes,
+                    "UploadId": upload_id,
+                    "PartNumber": number,
+                    "ContentLength": length,
                     "ChecksumSHA256": checksum,
-                    "IfNoneMatch": "*",
                 },
-                ExpiresIn=UPLOAD_EXPIRES_SECONDS,
+                ExpiresIn=ARCHIVE_REQUEST_EXPIRES_S,
                 HttpMethod="PUT",
+            )
+            headers = {"Content-Length": str(length), "x-amz-checksum-sha256": checksum}
+            return {
+                "number": number,
+                "url": url,
+                "headers": headers,
+                "expires_in": ARCHIVE_REQUEST_EXPIRES_S,
+            }
+
+        try:
+            return await asyncio.to_thread(lambda: [sign(number) for number in numbers])
+        except (BotoCoreError, ClientError):
+            raise SandboxArchiveError("Unable to sign the sandbox archive upload") from None
+
+    async def complete_upload(
+        self, key: str, upload_id: str, archive: ArchiveParts, etags: dict[int, str]
+    ) -> None:
+        """Have S3 assemble the parts into the object, unless the key already has one.
+
+        A failure is only logged. The object may be there all the same, from an earlier attempt or
+        because the answer was lost, and :meth:`verify_archive` decides that.
+
+        Raises:
+            SandboxArchiveVerificationError: S3 refused the parts as not those it got.
+
+        """
+
+        def complete() -> None:
+            self._get_client().complete_multipart_upload(
+                Bucket=self.configuration.bucket,
+                Key=key,
+                UploadId=upload_id,
+                MultipartUpload={
+                    "Parts": [
+                        {"PartNumber": number, "ETag": etags[number], "ChecksumSHA256": checksum}
+                        for number, checksum in enumerate(archive.part_sha256s, start=1)
+                    ]
+                },
+                MpuObjectSize=archive.size_bytes,
+                IfNoneMatch="*",
             )
 
         try:
-            upload_url = await asyncio.to_thread(prepare)
-        except (BotoCoreError, ClientError):
-            raise SandboxArchiveError("Unable to prepare the sandbox archive upload") from None
-        return ArchiveUpload(upload_url=upload_url, key=key, headers=headers)
+            await asyncio.to_thread(complete)
+        except (BotoCoreError, ClientError) as exc:
+            _log_s3_failure("completed", exc)
+            await self.abort_upload(key, upload_id)
+            if _s3_code(exc) in _REFUSED_PARTS_CODES:
+                raise SandboxArchiveVerificationError("S3 refused the archive's parts") from None
 
-    async def verify_archive(self, key: str, sha256: str, size_bytes: int) -> ArchiveReceipt:
+    async def abort_upload(self, key: str, upload_id: str) -> None:
+        """Have S3 drop an unfinished upload's parts; the bucket's lifecycle rule covers a failure.
+
+        An upload that did complete, or was dropped before, has nothing left to drop. A part that
+        was still on its way then may be stored after it, until the upload is dropped again.
+        """
+        try:
+            await asyncio.to_thread(
+                lambda: self._get_client().abort_multipart_upload(
+                    Bucket=self.configuration.bucket, Key=key, UploadId=upload_id
+                )
+            )
+        except (BotoCoreError, ClientError) as exc:
+            if _s3_code(exc) != "NoSuchUpload":
+                _log_s3_failure("aborted", exc)
+
+    async def verify_archive(
+        self, key: str, sha256: str, size_bytes: int, composite_sha256: str | None = None
+    ) -> ArchiveReceipt:
         """Verify a current object key or an already trusted, persisted S3 receipt URI.
 
-        A persisted URI keeps its original bucket and prefix. Callers must obtain it from the
+        S3's own checksum of the object must be ``composite_sha256`` for an archive stored in parts
+        (:attr:`ArchiveParts.composite_sha256`), and ``sha256`` for one stored with a single PUT.
 
+        A persisted URI keeps its original bucket and prefix. Callers must obtain it from the
         control-plane deletion record, never from a browser or host-selected location.
+
+        Raises:
+            SandboxArchiveMissing: S3 has no object there.
+            SandboxArchiveVerificationError: The object is not that archive.
+            SandboxArchiveError: S3 did not answer, or not with the object's state.
+
         """
-        checksum = _archive_checksum(sha256, size_bytes)
+        whole = _archive_checksum(sha256, size_bytes)
+        checksum, checksum_type = (
+            (composite_sha256, "COMPOSITE") if composite_sha256 else (whole, "FULL_OBJECT")
+        )
         bucket = self.configuration.bucket
         persisted_uri = key.startswith("s3://")
         if persisted_uri:
@@ -292,10 +441,13 @@ class S3SandboxArchiveStore:
 
         try:
             remote = await asyncio.to_thread(inspect)
-        except (BotoCoreError, ClientError):
-            raise SandboxArchiveVerificationError(
-                "Unable to verify the sandbox archive in S3"
-            ) from None
+        except (BotoCoreError, ClientError) as exc:
+            answer = (
+                exc.response.get("ResponseMetadata", {}) if isinstance(exc, ClientError) else {}
+            )
+            if answer.get("HTTPStatusCode") in {403, 404}:
+                raise SandboxArchiveMissing("S3 has no object at the archive's key") from None
+            raise SandboxArchiveError("Unable to verify the sandbox archive in S3") from None
         actual_checksum = remote.get("ChecksumSHA256")
         actual_size = remote.get("ContentLength")
         if (
@@ -304,7 +456,7 @@ class S3SandboxArchiveStore:
             or not isinstance(actual_size, int)
             or isinstance(actual_size, bool)
             or actual_size != size_bytes
-            or remote.get("ChecksumType") not in {None, "FULL_OBJECT"}
+            or remote.get("ChecksumType") not in {None, checksum_type}
         ):
             raise SandboxArchiveVerificationError("The S3 archive checksum or size does not match")
         version = remote.get("VersionId")

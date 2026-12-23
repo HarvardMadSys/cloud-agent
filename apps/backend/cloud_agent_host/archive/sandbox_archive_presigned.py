@@ -70,6 +70,8 @@ _S3_CONNECTIONS: Final = 32
 #: How long a call waits for a window another call is having signed, before it asks for its own: two
 #: signing attempts.
 _WINDOW_WAIT_S: Final = 135.0
+#: A body is sent in pieces of this size when its upload may be stopped.
+_BODY_PIECE_BYTES: Final = 256 * 1024
 _RETRY_STATUSES: Final = frozenset({500, 502, 503, 504})
 _RETRY_CODES: Final = frozenset(
     {"InternalError", "RequestTimeout", "ServiceUnavailable", "SlowDown"}
@@ -280,9 +282,11 @@ class PresignedS3ArchiveClient:
         *,
         transport: httpx.BaseTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
+        stopped: Callable[[], bool] | None = None,
     ) -> None:
-        """Send S3 requests over ``transport``."""
+        """Send S3 requests over ``transport``, and give up a body once ``stopped`` says so."""
         self._signer = signer
+        self._stopped = stopped
         self._clock = clock
         self._http = httpx.Client(
             transport=transport,
@@ -452,8 +456,17 @@ class PresignedS3ArchiveClient:
         headers = dict(signed.headers)
         # S3 compresses nothing; the stored bytes are what is read.
         headers.setdefault("accept-encoding", "identity")
-        request = self._http.build_request(signed.method, signed.url, headers=headers, content=body)
+        content = body if body is None or self._stopped is None else self._pieces(body)
+        request = self._http.build_request(
+            signed.method, signed.url, headers=headers, content=content
+        )
         return self._http.send(request, stream=True)
+
+    def _pieces(self, body: bytes) -> Iterator[bytes]:
+        for start in range(0, len(body), _BODY_PIECE_BYTES):
+            if self._stopped is not None and self._stopped():
+                raise httpx.WriteError("the upload was stopped")
+            yield body[start : start + _BODY_PIECE_BYTES]
 
 
 class _StreamingBody:

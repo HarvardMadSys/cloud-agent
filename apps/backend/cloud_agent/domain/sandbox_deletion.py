@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 #: Automatic attempts one deletion request may spend before an administrator
 #: has to resume it.
 DELETION_RETRY_MAX_ATTEMPTS = 8
-#: How long after a request (or its resumption) automatic retries continue.
+#: How long after the first attempt at a request, or at its resumption, automatic retries continue.
 DELETION_RETRY_WINDOW_SECONDS = 24 * 60 * 60
 #: The first retry's delay, doubled for every attempt after it, up to the cap.
 DELETION_RETRY_BASE_SECONDS = 60
@@ -57,6 +58,22 @@ class DeletionDecision:
     terminal_reason: str | None
 
 
+def _retry_delay_seconds(retry_count: int) -> float:
+    return min(
+        DELETION_RETRY_BASE_SECONDS * (2 ** max(retry_count - 1, 0)), DELETION_RETRY_MAX_SECONDS
+    )
+
+
+def is_last_deletion_attempt(
+    *, retry_count: int, retry_started_at: datetime, now: datetime
+) -> bool:
+    """Whether an attempt that fails ``now`` is the last automatic one its request gets."""
+    next_at = now + timedelta(seconds=_retry_delay_seconds(retry_count))
+    return retry_count >= DELETION_RETRY_MAX_ATTEMPTS or next_at >= retry_started_at + timedelta(
+        seconds=DELETION_RETRY_WINDOW_SECONDS
+    )
+
+
 def decide_deletion_failure(failure: DeletionFailure) -> DeletionDecision:
     """Decide whether a failed deletion is retried, and what is recorded.
 
@@ -78,10 +95,7 @@ def decide_deletion_failure(failure: DeletionFailure) -> DeletionDecision:
     error = failure.error
     delay_seconds: float | None = None
     if retry_scheduled:
-        delay_seconds = min(
-            DELETION_RETRY_BASE_SECONDS * (2 ** max(failure.retry_count - 1, 0)),
-            DELETION_RETRY_MAX_SECONDS,
-        )
+        delay_seconds = _retry_delay_seconds(failure.retry_count)
         final_error = error[:400]
     elif retry_exhausted:
         final_error = (

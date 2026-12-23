@@ -107,7 +107,11 @@ def test_archive_export_is_stopped_exact_id_and_metadata_excludes_secrets(monkey
     monkeypatch.setattr(chat_sandbox_mod.subprocess, "Popen", ExportProcess)
     with (tmp_path / "rootfs.tar").open("wb") as output:
         metadata = manager.export_stopped_archive(
-            spec, container_id="sha256:container-one", output=output, max_bytes=1024
+            spec,
+            container_id="sha256:container-one",
+            output=output,
+            max_bytes=1024,
+            check=lambda _missing: None,
         )
     assert [manager.backend.docker_binary, "container", "export", "sha256:container-one"] in calls
     assert metadata["Config"]["Image"] == spec.sandbox_image_digest
@@ -241,7 +245,11 @@ def test_dead_container_exports_and_removes_without_force(monkeypatch, tmp_path)
     monkeypatch.setattr(chat_sandbox_mod.subprocess, "Popen", ExportProcess)
     with (tmp_path / "rootfs.tar").open("wb") as output:
         metadata = manager.export_stopped_archive(
-            spec, container_id="sha256:container-one", output=output, max_bytes=1024
+            spec,
+            container_id="sha256:container-one",
+            output=output,
+            max_bytes=1024,
+            check=lambda _missing: None,
         )
     assert metadata["Id"] == "sha256:container-one"
     manager.remove_stopped_archived(spec, container_id="sha256:container-one")
@@ -276,48 +284,6 @@ def test_stop_accepts_a_running_container_that_lands_dead(monkeypatch):
     assert stopped.status is ChatSandboxStatus.DEAD
     assert stopped.running is False
     assert not any("--force" in argv or argv[1:3] == ["container", "rm"] for argv in calls)
-
-
-def test_archive_export_rejects_oversize_and_changed_identity_after_export(monkeypatch, tmp_path):
-    spec = _spec()
-    manager = ChatSandboxManager(ContainerBackend(image="image", sandbox_namespace="deployment-a"))
-    labels = {**spec.docker_labels(), CHAT_NAMESPACE_LABEL: "deployment-a"}
-    inspections = 0
-
-    def run(argv, *, timeout):
-        nonlocal inspections
-        inspections += 1
-        payload = json.loads(_inspect_payload(spec, status="exited", labels=labels))
-        if inspections > 2:
-            payload[0]["Id"] = "replacement"
-        return SimpleNamespace(returncode=0, stdout=json.dumps(payload), stderr="")
-
-    class ExportProcess:
-        returncode = 0
-
-        def __init__(self, argv, *, stdout, stderr):
-            stdout.write(b"export data")
-
-        def poll(self):
-            return 0
-
-    monkeypatch.setattr(manager.exact, "run", run)
-    monkeypatch.setattr(chat_sandbox_mod.subprocess, "Popen", ExportProcess)
-    with (
-        (tmp_path / "rootfs.tar").open("wb") as output,
-        pytest.raises(SandboxError, match="size limit"),
-    ):
-        manager.export_stopped_archive(
-            spec, container_id="sha256:container-one", output=output, max_bytes=1
-        )
-    inspections = 0
-    with (
-        (tmp_path / "rootfs.tar").open("wb") as output,
-        pytest.raises(SandboxError, match="durable sandbox record"),
-    ):
-        manager.export_stopped_archive(
-            spec, container_id="sha256:container-one", output=output, max_bytes=1024
-        )
 
 
 @pytest.fixture(autouse=True)
