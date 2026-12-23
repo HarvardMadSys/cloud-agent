@@ -8,15 +8,7 @@ import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { inTimeZone } from '@/test/timeZone';
 import { APIError } from '@/lib/utils/errors';
 
-import {
-  accessDenied,
-  AdminRequired,
-  ago,
-  LoadMore,
-  number,
-  RetryAlert,
-  timeTitle,
-} from './shared';
+import { accessDenied, AdminRequired, ago, LoadMore, number, timeTitle } from './shared';
 
 afterEach(cleanup);
 
@@ -110,26 +102,6 @@ describe('admin access required', () => {
     expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeVisible();
     expect(screen.getByText('The audit log is visible to admins only.')).toBeVisible();
     expect(screen.queryByText('This page is visible to admins only.')).not.toBeInTheDocument();
-  });
-});
-
-describe('retry alert', () => {
-  it('announces the failure and reads again on Retry', () => {
-    const retry = vi.fn();
-    render(<RetryAlert onRetry={retry}>Could not read the audit log.</RetryAlert>);
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not read the audit log.');
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(retry).toHaveBeenCalledTimes(1);
-    // A retry starts a read of its own: the click event is not passed on.
-    expect(retry).toHaveBeenCalledWith();
-  });
-
-  it('shows no Retry without a way to read again', () => {
-    render(<RetryAlert>Initial duration must be a whole number from 1 to 168 hours.</RetryAlert>);
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Initial duration must be a whole number from 1 to 168 hours.',
-    );
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 });
 

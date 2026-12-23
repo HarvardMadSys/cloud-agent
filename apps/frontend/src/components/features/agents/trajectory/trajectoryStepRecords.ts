@@ -1,6 +1,7 @@
 // What a step's stored records say.
 
-import { asRecord, asText } from './payload';
+import { asText } from './payload';
+import { asRecord } from '@/lib/record';
 import type {
   AssistantBlock,
   AssistantUsage,

@@ -9,6 +9,7 @@ import type {
   SandboxArchiveSettingsUpdate,
 } from '@/lib/api/adminArchiveSettings';
 import { SANDBOX_ARCHIVE_PREFIX } from '@/lib/api/adminArchiveSettings';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import { FINE_PRINT, SECTION_HEADING } from '../console';
 import { AdvancedSettings, SettingsSection } from '../SettingsSection';
@@ -72,14 +73,6 @@ const CHECK_ROW = 'flex items-start gap-3 border-t border-border/60 py-3.5 first
 
 function secretState(configured: boolean): string {
   return configured ? 'Configured · value hidden' : 'Not configured';
-}
-
-function ErrorText({ id, error }: { id: string; error: string | undefined }) {
-  return error ? (
-    <p id={id} role="alert" className="mt-1 block text-xs leading-5 text-status-error">
-      {error}
-    </p>
-  ) : null;
 }
 
 /**
@@ -148,7 +141,11 @@ function ArchiveField({
         placeholder={readOnly ? empty : placeholder}
         className={INPUT}
       />
-      <ErrorText id={errorId} error={error} />
+      {error && (
+        <ErrorText id={errorId} role="alert" className="mt-1 text-xs leading-5">
+          {error}
+        </ErrorText>
+      )}
     </FieldRow>
   );
 }
@@ -496,9 +493,9 @@ export default function SandboxArchiveSettingsCard({
             </div>
 
             {errors.form && (
-              <p role="alert" className="text-sm text-status-error">
+              <ErrorText role="alert" className="text-sm">
                 {errors.form}
-              </p>
+              </ErrorText>
             )}
           </div>
         </AdvancedSettings>

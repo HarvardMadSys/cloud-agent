@@ -1,6 +1,5 @@
 'use client';
 
-import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import { RowMenu } from '@/components/ui/RowMenu';
@@ -24,6 +23,7 @@ import {
   StatusText,
   type StatusTone,
 } from '@/components/features/settings/layout';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import '@/lib/i18n/dictionaries/sshServers';
 
 const COARSE = '[@media(pointer:coarse)]:min-h-11';
@@ -63,23 +63,12 @@ function Messages({
         </p>
       ) : null}
       {error ? (
-        <ErrorText
-          as="div"
-          role="alert"
-          className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] leading-5"
-        >
-          <span key={errorKey} className="min-w-0 break-words">
-            {say(t, error)}
-          </span>
-          <button
-            type="button"
-            aria-disabled={loading}
-            onClick={onRetry}
-            className={`${QUIET} shrink-0 ${WAITING}`}
-          >
-            {t('common.retry')}
-          </button>
-        </ErrorText>
+        <RetryNotice
+          className="mt-3 text-[13px] leading-5"
+          message={<span key={errorKey}>{say(t, error)}</span>}
+          busy={loading}
+          onRetry={onRetry}
+        />
       ) : null}
       {!configured ? (
         <p className="mt-3 text-[13px] leading-5 text-secondary">{t('ssh.unconfigured')}</p>

@@ -443,7 +443,9 @@
     border-bottom-color: rgb(var(--ui-border-strong) / 0.45);
   }
 
-  .ui-tab[aria-selected='true'] {
+  .ui-tab[aria-selected='true'],
+  .ui-tab[aria-pressed='true'],
+  .ui-tab[aria-current='page'] {
     @apply border-accent text-foreground;
   }
 
@@ -504,18 +506,6 @@
     min-height: 44px;
     border-radius: 10px;
     font-size: 15px;
-  }
-
-  .auth-method-tabs {
-    @apply grid grid-cols-2 gap-1 rounded-xl border border-border bg-surface-muted p-1;
-  }
-
-  .auth-method-tab {
-    @apply min-h-9 border border-transparent text-secondary hover:text-foreground;
-  }
-
-  .auth-method-tab[aria-selected='true'] {
-    @apply border-border bg-surface-raised text-foreground shadow-sm;
   }
 
   .ui-select {
@@ -1298,10 +1288,14 @@
     border-bottom-color: Canvas;
   }
 
-  .ui-tab[aria-selected='true'] {
+  .ui-tab[aria-selected='true'],
+  .ui-tab[aria-pressed='true'],
+  .ui-tab[aria-current='page'] {
     border-bottom-color: Highlight;
   }
 
+  .ui-segment:is([aria-selected='true'], [aria-pressed='true']):not(:focus-visible),
+  :checked:not(:focus-visible) + .ui-segment,
   #job-workspace-pane [role='tab'][aria-selected='true']:not(.ui-tab):not(:focus-visible) {
     outline: 2px solid Highlight;
     outline-offset: -2px;

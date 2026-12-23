@@ -142,17 +142,3 @@ export function toolKind(event: Pick<ToolUseEvent, 'tool' | 'input' | 'mcpServer
   const key = toolKey(event.tool);
   return KIND_NAMES.find(([, names]) => names.some((name) => key.includes(name)))?.[0] ?? 'other';
 }
-
-/** Keep unresolved, interrupted, and failed calls visible when completed activity folds. */
-export function toolNeedsAttention(event: ToolUseEvent): boolean {
-  if (event.outputIsError) return true;
-  if (
-    event.resultState &&
-    ['failed', 'cancelled', 'unknown', 'not_recorded', 'waiting'].includes(event.resultState)
-  ) {
-    return true;
-  }
-  // An empty recorded output still counts as a result, and so does an explicit received state
-  // without a body.
-  return event.resultState !== 'received' && event.output === undefined;
-}

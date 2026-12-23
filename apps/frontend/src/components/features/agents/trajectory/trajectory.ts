@@ -1,7 +1,8 @@
 // One row per stored event, projected from the raw API events rather than Chat's display model:
 // nothing is folded, deduplicated, or hidden, unknown types included.
 
-import { asRecord, asText } from './payload';
+import { asText } from './payload';
+import { asRecord } from '@/lib/record';
 import type { StoredEvent } from './trajectorySteps';
 
 /** The lanes the minimap groups events into, coarse on purpose. */

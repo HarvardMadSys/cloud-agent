@@ -154,7 +154,7 @@ describe('the live stretch', () => {
     rerender(draw({ stretch: stretch(0, 0, []), status: THINKING }));
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByText(/after/)).toBeNull();
-    expect(screen.getByRole('status')).toHaveTextContent(/^Thinking…$/);
+    expect(screen.getByText('Thinking…')).toBeVisible();
   });
 
   it('names a running call by its title, and does not count it as done', () => {
@@ -166,13 +166,9 @@ describe('the live stretch', () => {
     expect(screen.getByRole('button')).toHaveTextContent(/^Title of b$/);
   });
 
-  it('announces the activity politely, outside the toggle and without the clock', () => {
-    render(draw({ stretch: stretch(10), status: THINKING }));
-    const region = screen.getByRole('status', { name: 'Agent status' });
-    expect(region).toHaveTextContent(/^Thinking…$/);
-    expect(region).toHaveAttribute('aria-live', 'polite');
-    expect(region).toHaveAttribute('aria-atomic', 'true');
-    expect(screen.getByRole('button')).not.toContainElement(region);
+  it('is no live region itself: the list has one for whatever shows the words', () => {
+    const { container } = render(draw({ stretch: stretch(10), status: THINKING }));
+    expect(container.querySelector('[role="status"], [aria-live="polite"]')).toBeNull();
   });
 
   it('holds each activity long enough to read, and ends at once', () => {
@@ -180,13 +176,12 @@ describe('the live stretch', () => {
     const rows = [step('a'), step('b', 'waiting')];
     const { rerender } = render(draw({ stretch: stretch(1), status: THINKING }));
     rerender(draw({ stretch: stretch(2, 0, rows), status: running('b') }));
-    expect(screen.getByRole('status')).toHaveTextContent('Thinking…');
+    expect(screen.getByRole('button')).toHaveTextContent('Thinking…');
     act(() => vi.advanceTimersByTime(300));
-    expect(screen.getByRole('status')).toHaveTextContent('Title of b');
+    expect(screen.getByRole('button')).toHaveTextContent('Title of b');
 
     rerender(draw({ stretch: stretch(2), completed: true }));
     expect(screen.getByRole('button', { name: '2 steps' })).toHaveClass('ui-enter');
-    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('stays open as it grows, settles, and is drawn again', () => {

@@ -4,7 +4,6 @@ export const teamsEn = english({
   'teams.signIn': 'Sign in to see your teams.',
   'teams.pendingTitle': 'Waiting for approval',
   'teams.loadFailed': 'Teams could not be loaded.',
-  'teams.retry': 'Retry',
   'teams.loading': 'Loading…',
   'teams.empty':
     'You are not in any team yet. Create one, or open an invitation link someone sent you.',

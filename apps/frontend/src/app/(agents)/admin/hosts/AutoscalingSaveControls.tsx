@@ -1,5 +1,6 @@
 import { ReviewFooter } from '../settings/ReviewedEditing';
-import { buttonClass, ErrorNotice, WARNING_TEXT } from './compute-ui';
+import { buttonClass, WARNING_TEXT } from './compute-ui';
+import { Notice } from '../console';
 
 /**
  * The form's error, conflict and saved notices, the revision, and while
@@ -38,7 +39,9 @@ export default function AutoscalingSaveControls({
 }) {
   return (
     <>
-      <ErrorNotice error={error} />
+      <Notice error className="my-3">
+        {error}
+      </Notice>
       {conflict && (
         <div>
           <p className={WARNING_TEXT}>

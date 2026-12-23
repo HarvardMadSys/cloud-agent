@@ -4,6 +4,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import type { AccountIdentity, AuthOptions, SignInProvider } from '@/lib/api/accounts';
 import type { OwnerProof } from '@/lib/api/accountSelf';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { StatusLine } from '@/components/ui/ErrorText';
 import { SettingsRow } from '@/components/features/settings/layout';
 import { AccountField } from './AccountFrame';
 import { PasswordInput } from './PasswordInput';
@@ -32,14 +33,15 @@ export interface RowProps {
   onChanged: () => void;
 }
 
-function RowNotice({ error, children }: { error?: boolean; children: ReactNode }) {
+function RowNotice({ error = false, children }: { error?: boolean; children: ReactNode }) {
   return (
-    <p
-      role={error ? 'alert' : 'status'}
-      className={`max-w-lg text-pretty text-[13px] leading-5 ${error ? 'text-status-error' : 'text-secondary'}`}
+    <StatusLine
+      error={error}
+      className="max-w-lg text-pretty text-[13px] leading-5"
+      quietClassName="text-secondary"
     >
       {children}
-    </p>
+    </StatusLine>
   );
 }
 

@@ -105,6 +105,7 @@ export function JobMainPane({
         agent={openSubagent}
         events={subagentEvents}
         jobId={openSubagentJobId ?? job.id}
+        job={job}
         presentation={presentation.mode}
         onBack={() => setSubagent(null)}
         onInspectEvent={events.length > 0 ? panels.inspectTranscriptEvent : undefined}

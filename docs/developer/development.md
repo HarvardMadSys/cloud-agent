@@ -356,7 +356,9 @@ it the general jobs use `chameleon` without asking and the ARM64 jobs run
 hosted. CI's runner and tunnel image cells and Real-Kata qualification use `chameleon` only. The
 sandbox image cell and its Kilo conformance cases run on `ubuntu-24.04` for
 every event: the sandbox build, the image loaded uncompressed and the copies
-its tests make outgrow the pool's smaller machines. CI holds no
+its tests make outgrow the pool's smaller machines. `Real Docker checks` runs
+there for every event too, because its tests limit how long a container may
+take and Docker on one pool machine stalls past that. CI holds no
 publishing credential: its token is read-only, and its one secret on those
 runners is the Docker Hub login it pulls with.
 

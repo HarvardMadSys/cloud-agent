@@ -6,6 +6,7 @@ import { useT } from '@/components/providers';
 import type { TranslationKey } from '@/lib/i18n/dictionaries/en';
 import { getAgentThreadMessage } from '@/lib/api/agents/threads';
 import { failure, say } from '@/lib/i18n/translate';
+import { ErrorText } from '@/components/ui/ErrorText';
 import { GoalIcon } from '../goal/GoalIcon';
 import { AssistantMessage, UserMessage } from './MessageBubbles';
 import { ForkIcon } from './messageIcons';
@@ -69,7 +70,7 @@ export function ThreadTurn(props: ComponentProps<typeof ThreadTurnBody>) {
           >
             {loading ? t('common.loading') : t('transcript.loadMore')}
           </button>
-          {error && <p role="alert">{error}</p>}
+          {error && <ErrorText role="alert">{error}</ErrorText>}
         </div>
       )}
     </>

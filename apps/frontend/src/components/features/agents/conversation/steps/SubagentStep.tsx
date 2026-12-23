@@ -12,7 +12,8 @@ import type { LiveTool } from '../../trajectory/agentLiveStatus';
 import { runClock } from '../../runState';
 import type { ToolUseEvent } from '../../types';
 import { ToolIcon } from '../activityIcons';
-import { subagentReturn, subagentStatus } from '../activityOverview';
+import { subagentReturn } from '../activityOverview';
+import { ActivityTimer } from '../LiveAgentStatus';
 import { SubagentSwitch } from '../SubagentSwitch';
 import {
   DelegationReplyDetails,
@@ -30,6 +31,8 @@ import {
 import { CallOutcomeMark, callDuration, callFailed, toolResultLabel } from '../callOutcome';
 import { toolSummary } from '../toolSummary';
 import { useRowDisclosure } from './rowDisclosure';
+import { endedByItself, failedSteps, recordedStatus } from './rowOutcome';
+import { readStep } from './stepReading';
 import { StepRow, type StepRowProps } from './StepRow';
 import type { SubagentChatRow } from './types';
 
@@ -40,21 +43,6 @@ type Delegation = Extract<ToolActivity, { kind: 'delegation' }>;
 function delegationOf(event: ToolUseEvent): Delegation | undefined {
   const activity = parseToolActivity(event.tool, event.input, event.mcpServer);
   return activity?.kind === 'delegation' ? activity : undefined;
-}
-
-/** Calls whose own ending says more than a state read from their result. */
-function endedByItself(event: ToolUseEvent): boolean {
-  return (
-    event.stoppedByOwner === true ||
-    event.resultState === 'skipped' ||
-    event.resultState === 'unknown'
-  );
-}
-
-/** The subagent's recorded state; one sent to the background records its end on its call. */
-function recordedStatus({ call: { event }, agent }: SubagentChatRow): string | undefined {
-  if (endedByItself(event)) return undefined;
-  return (agent && subagentStatus(agent)) ?? event.backgroundEnd;
 }
 
 /**
@@ -90,7 +78,7 @@ function readSubagent(row: SubagentChatRow, t: Translator): SubagentReading {
   const { event } = row.call;
   const delegation = delegationOf(event);
   const status = recordedStatus(row);
-  const failed = callFailed(event) || status === 'failed' || status === 'errored';
+  const failed = failedSteps(row) > 0;
   const reply = row.agent?.reply;
   return {
     title:
@@ -147,6 +135,33 @@ function RowMark({ failed, running }: { failed: boolean; running: boolean }) {
   );
 }
 
+/**
+ * The call the subagent waits for, while its row is closed over it and the call that started it is
+ * waited for too. One that runs on in the background stays as it was recorded.
+ */
+function callUnder({ call, steps }: SubagentChatRow, live?: LiveTool): ToolUseEvent | undefined {
+  if (call.event.resultState !== 'waiting') return undefined;
+  const waiting = steps
+    .flatMap((step) => step.calls)
+    .map(({ event }) => event)
+    .filter((event) => event.resultState === 'waiting');
+  return waiting.find((event) => isLive(event, live)) ?? waiting.at(-1);
+}
+
+function RunningCall({ event }: { event: ToolUseEvent }) {
+  const { title } = readStep([event], useT());
+  return (
+    <>
+      <span title={title} className="min-w-0 truncate">
+        {title}
+      </span>{' '}
+      <span aria-hidden="true" className="shrink-0 tabular-nums">
+        <ActivityTimer key={event.id ?? event.sourceEventId} startedAt={event.at ?? undefined} />
+      </span>
+    </>
+  );
+}
+
 /** How the subagent stands: its recorded state, or else how its call ended. */
 function RowOutcome({ row, status }: { row: SubagentChatRow; status?: string }) {
   const t = useT();
@@ -162,7 +177,16 @@ function RowOutcome({ row, status }: { row: SubagentChatRow; status?: string }) 
   return <CallOutcomeMark event={event} />;
 }
 
-function RowWords({ row, reading }: { row: SubagentChatRow; reading: SubagentReading }) {
+function RowWords({
+  row,
+  reading,
+  running: under,
+}: {
+  row: SubagentChatRow;
+  reading: SubagentReading;
+  /** The subagent's own running call, where only this row can say it. */
+  running?: ToolUseEvent;
+}) {
   const t = useT();
   const { title, agentType, status, failed, reason, running, duration } = reading;
   const count = row.steps.reduce((sum, step) => sum + step.calls.length, 0);
@@ -177,7 +201,7 @@ function RowWords({ row, reading }: { row: SubagentChatRow; reading: SubagentRea
             {t(count === 1 ? 'subagent.calls.one' : 'subagent.calls.other', { count })}
           </span>
         ) : null}{' '}
-        <RowOutcome row={row} status={status} />{' '}
+        {under ? <RunningCall event={under} /> : <RowOutcome row={row} status={status} />}{' '}
         {reason ? <span className="min-w-0 truncate text-status-error">{reason}</span> : null}
       </span>{' '}
       <span className="col-start-3 row-start-1 text-[13px] tabular-nums text-muted sm:col-start-4">
@@ -243,6 +267,7 @@ function SubagentEvidence({
             <StepRow
               key={step.key}
               row={step}
+              nested
               liveTool={
                 step.calls.some((call) => isLive(call.event, liveTool)) ? liveTool : undefined
               }
@@ -282,7 +307,7 @@ function overlaidAnchors({ anchors, steps }: SubagentChatRow, open: boolean): st
 }
 
 function SubagentStepView(props: SubagentStepProps) {
-  const { row, openByDefault, jobId } = props;
+  const { row, openByDefault, jobId, liveTool } = props;
   const t = useT();
   const bodyId = useId();
   const { open, setOpen, arrive } = useRowDisclosure(row.key, openByDefault);
@@ -311,7 +336,11 @@ function SubagentStepView(props: SubagentStepProps) {
           title={`${toolSummary(event)} · ${toolResultLabel(event, t)}`}
           className="ui-focus-ring ui-press-wide grid min-h-[38px] min-w-0 flex-1 grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-x-2 rounded-lg px-2.5 py-[7px] text-left text-[14.5px] sm:grid-cols-[20px_minmax(0,auto)_minmax(10rem,1fr)_auto] sm:gap-x-2.5 sm:py-0 [@media(pointer:coarse)]:min-h-11"
         >
-          <RowWords row={row} reading={reading} />
+          <RowWords
+            row={row}
+            reading={reading}
+            running={open ? undefined : callUnder(row, liveTool)}
+          />
         </button>
         <SwitchTarget>
           <SubagentSwitch event={event} jobId={jobId} compact />

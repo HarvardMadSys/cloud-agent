@@ -10,6 +10,7 @@ import {
   type OperatorModelUsageRow,
 } from '@/lib/api/adminOperatorModels';
 import { formatUsdCost } from '@/lib/money';
+import { ErrorText } from '@/components/ui/ErrorText';
 
 import { AccountName } from '../accountNames';
 import { number } from '../shared';
@@ -206,9 +207,9 @@ export function ProvidedModelUsage({
         <p className="mt-1 text-xs leading-5 text-status-error">{t('adminModels.usage.invalid')}</p>
       ) : null}
       {error ? (
-        <p role="alert" className="mt-2 text-sm text-status-error">
+        <ErrorText role="alert" className="mt-2 text-sm">
           {error}
-        </p>
+        </ErrorText>
       ) : null}
       {usage && usage.rows.length === 0 ? (
         <p className="mt-2 text-sm text-secondary">{t('adminModels.usage.empty')}</p>

@@ -4,6 +4,7 @@
 // index with only the session in it, and they render this button.
 import { useT } from '@/components/providers/LocaleProvider';
 import { say } from '@/lib/i18n/translate';
+import { ErrorText } from '@/components/ui/ErrorText';
 import type { ThreadHistoryControl } from './useThreadHistory';
 
 export function ThreadHistoryButton({ history }: { history?: ThreadHistoryControl }) {
@@ -19,7 +20,7 @@ export function ThreadHistoryButton({ history }: { history?: ThreadHistoryContro
       >
         {history.loading ? t('transcript.loadingOlder') : t('transcript.loadOlder')}
       </button>
-      {history.error && <p role="alert">{say(t, history.error)}</p>}
+      {history.error && <ErrorText role="alert">{say(t, history.error)}</ErrorText>}
     </div>
   );
 }

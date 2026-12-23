@@ -22,6 +22,7 @@ import {
   type OwnJoinRequest,
   type Team,
 } from '@/lib/api/teams';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { TeamDetails } from './TeamDetails';
 import { GHOST, INPUT, SECONDARY, formatTeamTime, teamErrorMessage } from './teamUi';
 import '@/lib/i18n/dictionaries/teams';
@@ -129,16 +130,7 @@ function Teams() {
       ) : null}
 
       {failed ? (
-        <ErrorText
-          as="div"
-          role="alert"
-          className="mt-10 flex flex-wrap items-center gap-3 text-sm"
-        >
-          {t('teams.loadFailed')}
-          <button type="button" className={SECONDARY} onClick={refresh}>
-            {t('teams.retry')}
-          </button>
-        </ErrorText>
+        <RetryNotice className="mt-10 text-sm" message={t('teams.loadFailed')} onRetry={refresh} />
       ) : teams === null ? (
         <SettingsSection>
           <SettingsLoading>{t('teams.loading')}</SettingsLoading>

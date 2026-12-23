@@ -33,7 +33,6 @@ export const integrationsEn = english({
   'integrations.loadFailed': 'Could not load integrations.',
   'integrations.disconnectFailed': 'Could not disconnect {name}.',
   'integrations.disconnectIntegrationFailed': 'Could not disconnect the integration.',
-  'integrations.tryAgain': 'Try again',
 
   'integrations.return.connecting': 'Connecting {name}…',
   'integrations.return.failedTitle': 'Could not connect {name}',

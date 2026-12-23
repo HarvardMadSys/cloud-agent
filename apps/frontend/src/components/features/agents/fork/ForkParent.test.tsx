@@ -96,13 +96,13 @@ describe('a fork’s trajectory', () => {
     trajectory({ status: 'failed', steps: [] }, PARENT, []);
     expect(divider()).toHaveTextContent('could not be loaded');
     expect(screen.queryByText('No events recorded')).not.toBeInTheDocument();
-    expect(within(divider()).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(within(divider()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
   });
 
   it('offers to read again after a failed read', () => {
     const retry = vi.fn();
     trajectory({ status: 'failed', steps: [], retry }, PARENT, []);
-    fireEvent.click(within(divider()).getByRole('button', { name: 'Try again' }));
+    fireEvent.click(within(divider()).getByRole('button', { name: 'Retry' }));
     expect(retry).toHaveBeenCalledOnce();
   });
 

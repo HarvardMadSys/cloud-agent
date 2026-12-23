@@ -2,7 +2,8 @@
 // repeats its tool and message ids, and the keys of the steps built from them.
 
 import type { AgentJobEventApi, AgentThreadEventApi } from '@/lib/api/agents';
-import { asRecord, asText } from './payload';
+import { asText } from './payload';
+import { asRecord } from '@/lib/record';
 import type { StoredEvent } from './trajectorySteps';
 
 export function scopeOf(event: StoredEvent): string {

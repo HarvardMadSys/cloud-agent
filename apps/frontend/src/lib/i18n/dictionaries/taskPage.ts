@@ -6,7 +6,7 @@ export const taskPageEn = english({
   'workspaceFiles.pathPlaceholder': 'Open file or folder by path…',
   'workspaceFiles.openPath': 'Open',
   'workspaceFiles.root': 'Workspace root',
-  'workspaceFiles.retry': 'Try again',
+  'workspaceFiles.retry': 'Retry',
   'workspaceFiles.retryFolder': 'Retry loading folder {path}',
   'workspaceFiles.retryFile': 'Retry loading file',
   'workspaceFiles.copyPath': 'Copy path',

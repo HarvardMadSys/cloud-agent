@@ -73,7 +73,8 @@ describe("the agent's live status", () => {
   it('leaves the waiting to the retry row while the request is retried', () => {
     const { rerender } = render(<JobDetail job={running([...ANSWERING, ...RETRYING])} />);
 
-    expect(screen.queryByRole('status', { name: 'Agent status' })).not.toBeInTheDocument();
+    // The one live region is there for the next words, and says none.
+    expect(screen.getByRole('status', { name: 'Agent status' })).toHaveTextContent(/^$/);
     expect(screen.getByText(/The model provider is busy\. Retrying \(2 of 15\)/)).toBeVisible();
 
     rerender(

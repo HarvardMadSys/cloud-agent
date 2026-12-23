@@ -8,17 +8,47 @@ import {
   useCallback,
   useContext,
   useMemo,
-  useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react';
 
-const RowDisclosures = createContext<Map<string, boolean> | null>(null);
+interface Choice {
+  open: boolean;
+  /** The drawn row the reader pressed. */
+  by: object;
+}
+
+/** The choices by row. One row may be drawn in two places, and both follow its choice. */
+class RowChoices {
+  private readonly choices = new Map<string, Choice>();
+  private readonly listeners = new Map<string, Set<() => void>>();
+
+  get(key: string): Choice | undefined {
+    return this.choices.get(key);
+  }
+
+  set(key: string, choice: Choice): void {
+    this.choices.set(key, choice);
+    this.listeners.get(key)?.forEach((listener) => listener());
+  }
+
+  subscribe(key: string, listener: () => void): () => void {
+    const listeners = this.listeners.get(key) ?? new Set();
+    this.listeners.set(key, listeners.add(listener));
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0) this.listeners.delete(key);
+    };
+  }
+}
+
+const RowDisclosures = createContext<RowChoices | null>(null);
 
 /** Holds the choices of one conversation. */
 export function RowDisclosureProvider({ children }: { children: ReactNode }) {
-  const choices = useRef(new Map<string, boolean>());
-  return <RowDisclosures.Provider value={choices.current}>{children}</RowDisclosures.Provider>;
+  const [choices] = useState(() => new RowChoices());
+  return <RowDisclosures.Provider value={choices}>{children}</RowDisclosures.Provider>;
 }
 
 export interface RowDisclosure {
@@ -28,18 +58,23 @@ export interface RowDisclosure {
   arrive: boolean;
 }
 
+/** Without a provider the row keeps its own choice. */
 export function useRowDisclosure(key: string, openByDefault: boolean): RowDisclosure {
-  const choices = useContext(RowDisclosures);
-  const [local, setLocal] = useState<{ key: string; open: boolean; pressed: boolean } | null>(null);
-  const current = local?.key === key ? local : null;
-  const open = current?.open ?? choices?.get(key) ?? openByDefault;
-  const setOpen = useCallback(
-    (next: boolean) => {
-      choices?.set(key, next);
-      setLocal({ key, open: next, pressed: true });
-    },
+  const shared = useContext(RowDisclosures);
+  const [own] = useState(() => new RowChoices());
+  const [here] = useState(() => ({}));
+  const choices = shared ?? own;
+  const subscribe = useCallback(
+    (listener: () => void) => choices.subscribe(key, listener),
     [choices, key],
   );
-  const arrive = open && current?.pressed === true;
+  const read = () => choices.get(key);
+  const choice = useSyncExternalStore(subscribe, read, read);
+  const open = choice?.open ?? openByDefault;
+  const arrive = open && choice?.by === here;
+  const setOpen = useCallback(
+    (next: boolean) => choices.set(key, { open: next, by: here }),
+    [choices, key, here],
+  );
   return useMemo(() => ({ open, setOpen, arrive }), [open, setOpen, arrive]);
 }

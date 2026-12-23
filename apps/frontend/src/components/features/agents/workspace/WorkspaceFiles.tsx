@@ -18,6 +18,7 @@ import { TreeLevel } from './WorkspaceFileTree';
 import { useSettledCount } from './useSettledCount';
 import { useWorkspaceChanges } from './useWorkspaceChanges';
 import { ErrorText, StatusLine } from '@/components/ui/ErrorText';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 
 /** Below this the tree and the file take turns instead of sharing the width. */
 const TWO_PANE_MIN_WIDTH = 560;
@@ -32,6 +33,11 @@ function sourceNote(
 ): TranslationKey | null {
   if (folder?.error) return 'workspaceFiles.unavailable';
   return (file?.source ?? source) === 'workspace' ? null : 'common.loading';
+}
+
+/** The number of changes beside their tab, where there are any. */
+function countLabel(count: number | null | undefined, locale: string): string | undefined {
+  return count ? count.toLocaleString(locale) : undefined;
 }
 
 /** Read-only: changing a run's files by hand belongs in the conversation, not here. */
@@ -122,7 +128,6 @@ export function WorkspaceFiles({
   currentCopyScope.current = copyScope;
   const paneRef = useRef<HTMLElement | null>(null);
   const previewRef = useRef<HTMLDivElement | null>(null);
-  const tabRefs = useRef<Partial<Record<SidebarMode, HTMLButtonElement | null>>>({});
   const focusPreview = useRef(false);
   const returnPath = useRef<string | null>(null);
   const focusList = useRef(false);
@@ -192,7 +197,7 @@ export function WorkspaceFiles({
       const row = Array.from(
         panel?.querySelectorAll<HTMLButtonElement>('[data-workspace-file]') ?? [],
       ).find((button) => button.dataset.workspaceFile === returnPath.current);
-      (row ?? tabRefs.current[mode])?.focus({ preventScroll: true });
+      (row ?? document.getElementById(`${listId}-tab-${mode}`))?.focus({ preventScroll: true });
       row?.scrollIntoView?.({ block: 'nearest' });
     }
   }, [active, fileLoading, listId, mode, narrow, selected, showTree]);
@@ -228,7 +233,7 @@ export function WorkspaceFiles({
   const refreshEmpty = useRefreshFromEmpty(
     empty,
     reload,
-    () => tabRefs.current[mode] ?? previewRef.current,
+    () => document.getElementById(`${listId}-tab-${mode}`) ?? previewRef.current,
   );
 
   return (
@@ -341,52 +346,23 @@ export function WorkspaceFiles({
                 narrow ? 'w-full' : 'w-56'
               }`}
             >
-              <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 text-[12px]">
-                <div
-                  role="tablist"
-                  aria-label={t('workspaceFiles.fileList')}
-                  className="flex min-w-0 items-center gap-1"
-                >
-                  {(['files', 'changes'] as SidebarMode[]).map((key) => (
-                    <button
-                      key={key}
-                      type="button"
-                      ref={(node) => {
-                        tabRefs.current[key] = node;
-                      }}
-                      id={`${listId}-tab-${key}`}
-                      role="tab"
-                      aria-selected={mode === key}
-                      aria-controls={`${listId}-panel-${key}`}
-                      tabIndex={mode === key ? 0 : -1}
-                      onClick={() => setMode(key)}
-                      onKeyDown={(event) => {
-                        const next =
-                          event.key === 'Home'
-                            ? 'files'
-                            : event.key === 'End'
-                              ? 'changes'
-                              : ['ArrowLeft', 'ArrowRight'].includes(event.key)
-                                ? key === 'files'
-                                  ? 'changes'
-                                  : 'files'
-                                : null;
-                        if (!next) return;
-                        event.preventDefault();
-                        setMode(next);
-                        tabRefs.current[next]?.focus();
-                      }}
-                      className="ui-focus-ring ui-press my-1.5 min-h-7 rounded-md px-2 font-medium text-secondary hover:text-foreground aria-selected:bg-surface-hover aria-selected:text-foreground [@media(pointer:coarse)]:min-h-11"
-                    >
-                      {t(key === 'files' ? 'workspaceFiles.allFiles' : 'jobPage.changes')}
-                      {key === 'changes' && changeCount ? (
-                        <span className="ml-1 text-[12px] text-muted">
-                          {changeCount.toLocaleString(locale)}
-                        </span>
-                      ) : null}
-                    </button>
-                  ))}
-                </div>
+              <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1.5 text-[12px]">
+                <SegmentedControl
+                  kind="tab"
+                  size="sm"
+                  idPrefix={listId}
+                  label={t('workspaceFiles.fileList')}
+                  items={[
+                    { value: 'files', label: t('workspaceFiles.allFiles') },
+                    {
+                      value: 'changes',
+                      label: t('jobPage.changes'),
+                      count: countLabel(changeCount, locale),
+                    },
+                  ]}
+                  value={mode}
+                  onChange={setMode}
+                />
                 <button
                   type="button"
                   onClick={reload}

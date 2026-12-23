@@ -57,7 +57,6 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'contextInsights.semantics':
     '大小指单次模型请求的输入 token，以各 Agent CLI 报告的为准，不是窗口此刻有多满。缓存命中是各 Agent 报告的输入 token 中读自缓存的比例，由服务端汇总；破折号表示没有记录。',
 
-  'context.retry': '重试',
   'context.notFound': '这个任务没有可显示的上下文。',
   'context.compactedAfter': '这次请求之后 CLI 压缩过上下文，窗口里现在的内容比这里显示的少。',
   'context.turnActive': '运行中，新的请求会陆续出现。',

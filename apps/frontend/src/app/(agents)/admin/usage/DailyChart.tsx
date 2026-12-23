@@ -5,14 +5,10 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
-import {
-  SLIDING_INDICATOR,
-  SLIDING_STRIP,
-  useSlidingIndicator,
-} from '@/components/ui/useSlidingIndicator';
+import { TabStrip } from '@/components/ui/TabStrip';
 import type { AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
 
-import { FINE_PRINT, VIEW_TAB } from '../console';
+import { FINE_PRINT } from '../console';
 import { number } from '../shared';
 import {
   compactCount,
@@ -25,15 +21,11 @@ import {
 } from './dashboard';
 import { activityHref, runsHref } from './present';
 
-const CHART_METRICS: { metric: UsageMetric; label: string }[] = [
-  { metric: 'tokens_in', label: 'Input tokens' },
-  { metric: 'tokens_out', label: 'Output tokens' },
-  { metric: 'turns', label: 'Turns' },
+const CHART_METRICS: { value: UsageMetric; label: string }[] = [
+  { value: 'tokens_in', label: 'Input tokens' },
+  { value: 'tokens_out', label: 'Output tokens' },
+  { value: 'turns', label: 'Turns' },
 ];
-
-// Its underline is one rule that slides between the metrics (`useSlidingIndicator`), and the tab's
-// own until that is placed.
-const METRIC_TAB = `${VIEW_TAB} aria-pressed:border-accent aria-pressed:font-medium aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus group-data-[sliding]/strip:aria-pressed:border-b-transparent`;
 
 export function DailyChart({
   days,
@@ -44,41 +36,24 @@ export function DailyChart({
 }) {
   const [metric, setMetric] = useState<UsageMetric>('tokens_in');
   const [pointed, setPointed] = useState<number | null>(null);
-  // `days.length === 0` because the tabs are not drawn without a day.
-  const rule = useSlidingIndicator<HTMLDivElement>(metric, days.length === 0);
   if (days.length === 0) return null;
   const values = days.map((day) => metricValue(day.usage, metric));
   const peak = Math.max(0, ...values.map((value) => value ?? 0));
   const ticks = new Set(tickIndexes(days.length));
   // The day pointed at, otherwise the latest.
   const shown = pointed !== null && pointed < days.length ? pointed : days.length - 1;
-  const label = CHART_METRICS.find((item) => item.metric === metric)?.label ?? '';
+  const label = CHART_METRICS.find((item) => item.value === metric)?.label ?? '';
   return (
     <section aria-label={`${label} by day`}>
       <div className="flex flex-wrap items-center gap-x-5 border-b border-border">
-        <div
-          ref={rule.strip}
-          role="group"
-          aria-label="Chart"
-          className={`flex flex-wrap gap-x-5 ${SLIDING_STRIP}`}
-        >
-          {CHART_METRICS.map((item) => (
-            <button
-              key={item.metric}
-              type="button"
-              aria-pressed={item.metric === metric}
-              onClick={() => setMetric(item.metric)}
-              className={METRIC_TAB}
-            >
-              {item.label}
-            </button>
-          ))}
-          <span
-            ref={rule.indicator}
-            aria-hidden="true"
-            className={`${SLIDING_INDICATOR} -mt-0.5 h-0.5 bg-accent`}
-          />
-        </div>
+        <TabStrip
+          kind="pressed"
+          label="Chart"
+          items={CHART_METRICS}
+          current={metric}
+          onChange={setMetric}
+          divider={false}
+        />
         <p className="ml-auto py-2 text-xs leading-5 tabular-nums text-foreground">
           {dayReading(days[shown], metric)}
         </p>

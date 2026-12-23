@@ -5,8 +5,8 @@ import { useState } from 'react';
 import { confirmComputeOperationAbsent, type ComputeOperation } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { SECTION_HEADING } from '../console';
-import { buttonClass, CHECK_ROW, ErrorNotice } from './compute-ui';
+import { Notice, SECTION_HEADING } from '../console';
+import { buttonClass, CHECK_ROW } from './compute-ui';
 
 /**
  * Close an acquisition whose provider result is unknown or never arrived, once
@@ -58,7 +58,9 @@ export default function ConfirmNothingCreated({
         />
         I checked the provider portal, and it has no experiment for this request.
       </label>
-      <ErrorNotice error={error} />
+      <Notice error className="my-3">
+        {error}
+      </Notice>
       <button className={buttonClass} type="submit" disabled={!checked || busy}>
         {busy ? 'Closing request…' : 'Nothing was created'}
       </button>

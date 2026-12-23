@@ -3,6 +3,7 @@
 import { useModalDialog } from '@/components/ui/useModalDialog';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { Select } from '@/components/ui/Select';
+import { TabStrip } from '@/components/ui/TabStrip';
 
 import { useRef, useState } from 'react';
 import { McpImportStep } from './McpImportStep';
@@ -19,7 +20,12 @@ import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { ExitGhost } from '@/lib/exitGhost';
 
-type McpAddMode = 'servers' | 'directory' | 'json';
+const ADD_METHODS = [
+  { value: 'servers', label: 'MCP servers' },
+  { value: 'directory', label: 'MCP directory' },
+  { value: 'json', label: 'JSON configuration' },
+] as const;
+type McpAddMode = (typeof ADD_METHODS)[number]['value'];
 
 const FIELD =
   'mt-1 w-full rounded-lg border border-gray-200 dark:border-white/10 bg-transparent px-3 py-2 text-sm text-gray-900 dark:text-gray-100';
@@ -264,32 +270,19 @@ export function McpAddDialog({
           </div>
           <DialogCloseButton label="Close" onClick={onClose} disabled={saving} />
         </div>
-        <nav
-          aria-label="Add methods"
-          className="flex shrink-0 gap-5 overflow-x-auto border-b border-gray-200 dark:border-white/10 px-6"
-        >
-          {(
-            [
-              { key: 'servers', label: 'MCP servers' },
-              { key: 'directory', label: 'MCP directory' },
-              { key: 'json', label: 'JSON configuration' },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              disabled={saving}
-              aria-pressed={mode === item.key}
-              onClick={() => {
-                setMode(item.key);
-                setError(null);
-              }}
-              className={`-mb-px shrink-0 whitespace-nowrap border-b-2 py-3 text-sm ${mode === item.key ? 'border-accent font-medium text-foreground' : 'border-transparent text-secondary'}`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </nav>
+        <TabStrip
+          kind="pressed"
+          landmark
+          label="Add methods"
+          items={ADD_METHODS}
+          current={mode}
+          onChange={(next) => {
+            setMode(next);
+            setError(null);
+          }}
+          disabled={saving}
+          className="shrink-0 px-6"
+        />
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
           <div hidden={mode !== 'json'}>
             <McpImportStep onAdded={onAdded} onBusyChange={setSaving} />

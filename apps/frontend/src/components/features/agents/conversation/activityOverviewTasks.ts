@@ -1,6 +1,7 @@
 import { recordedTasks, type ActivityTask, type ToolActivity } from './toolActivity';
 import type { ToolUseEvent } from '../types';
-import { isRecord, parseJsonText as parsed } from '../trajectory/payload';
+import { parseJsonText as parsed } from '../trajectory/payload';
+import { isRecord } from '@/lib/record';
 
 type TaskActivity = Extract<ToolActivity, { kind: 'tasks' }>;
 

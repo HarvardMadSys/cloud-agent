@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import { Children, type ReactNode } from 'react';
 
+import { StatusLine } from '@/components/ui/ErrorText';
+
 import { CopyableId } from './CopyableId';
 import styles from './StatStrip.module.css';
 
@@ -126,15 +128,6 @@ export function Stat({
     </div>
   );
 }
-
-/** The row a page's view tabs sit in, with a hairline under it. */
-export const VIEW_TABS = 'flex flex-wrap gap-x-5 border-b border-border';
-/**
- * One view tab. The current one is marked by `aria-current="page"` on a link
- * or `aria-selected="true"` on a tab, and takes the underline from either.
- */
-export const VIEW_TAB =
-  '-mb-px inline-flex min-h-11 items-center border-b-2 border-transparent text-sm text-secondary transition-colors hover:text-foreground aria-[current=page]:border-accent aria-[current=page]:font-medium aria-[current=page]:text-foreground aria-selected:border-accent aria-selected:font-medium aria-selected:text-foreground';
 
 /** A quiet filter chip, for a quick view with its count. Pressed when chosen. */
 export const QUICK_VIEW =
@@ -262,23 +255,31 @@ export const WARNING_TEXT = 'text-sm leading-6 text-status-warning';
 
 /**
  * What a page, a form or a list says about a read or a change, as text on the
- * page: an error in the error ink and announced at once, a warning in the
- * warning ink, anything else quietly.
+ * page: an error in the error ink, with its mark, and announced at once, a
+ * warning in the warning ink, anything else quietly. With nothing to say it
+ * draws nothing.
  */
 export function Notice({
-  error,
+  error = false,
   warning,
+  className = '',
   children,
 }: {
   error?: boolean;
   warning?: boolean;
+  /** Its margins, where the page around it leaves no gap. */
+  className?: string;
   children: ReactNode;
 }) {
-  const ink = error ? 'text-status-error' : warning ? 'text-status-warning' : 'text-secondary';
+  if (!children) return null;
   return (
-    <p role={error ? 'alert' : 'status'} className={`break-words text-sm leading-6 ${ink}`}>
+    <StatusLine
+      error={error}
+      quietClassName={warning ? 'text-status-warning' : 'text-secondary'}
+      className={`break-words text-sm leading-6 ${className}`}
+    >
       {children}
-    </p>
+    </StatusLine>
   );
 }
 

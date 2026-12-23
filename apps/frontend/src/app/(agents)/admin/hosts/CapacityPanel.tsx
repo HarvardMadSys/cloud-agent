@@ -16,6 +16,7 @@
 
 import type { AgentHostCapacityHistory, CapacityRange } from '@/lib/api/admin';
 import { Select } from '@/components/ui/Select';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 import { FINE_PRINT, QUICK_VIEW, SECTION_HEADING, Status } from '../console';
 import CapacityChart from './CapacityChart';
@@ -163,16 +164,12 @@ export default function CapacityPanel({
       )}
 
       {error !== null && (
-        <p role="alert" className="mt-3 text-xs leading-5 text-status-error">
-          History could not be read: {error}
-          <button
-            type="button"
-            onClick={onRetry}
-            className="ui-focus-ring ml-2 rounded underline underline-offset-2"
-          >
-            Retry
-          </button>
-        </p>
+        <RetryNotice
+          className="mt-3 text-xs leading-5"
+          message={<>History could not be read: {error}</>}
+          label="Retry"
+          onRetry={onRetry}
+        />
       )}
 
       {source === null ? null : loading && history === null ? (
