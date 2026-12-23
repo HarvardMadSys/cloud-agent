@@ -175,8 +175,8 @@ class WorkspaceRoutes:
                 raise HTTPException(
                     status_code=413,
                     detail=(
-                        f"The workspace is larger than this server's {limits.download_mib} MiB "
-                        "download limit."
+                        "The workspace, including its Git data, is larger than this server's "
+                        f"{limits.download_mib} MiB download limit."
                     ),
                 ) from exc
             return {}

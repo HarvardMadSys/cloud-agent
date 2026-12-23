@@ -14,6 +14,7 @@ import httpx
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
 from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent_shared.environment import environment_payload
+from cloud_agent_shared.host_settings import HOST_SETTINGS_BY_KEY
 from cloud_agent_shared.operation_profiling import (
     MAX_CONTEXT_CHARS,
     PROFILING_CONTEXT_HEADER,
@@ -33,6 +34,9 @@ SHARED_SESSION_FORK_TIMEOUT_S = 180.0
 SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S = 960.0
 #: How long a request waits for a host to run an environment's scripts.
 ENVIRONMENT_PREPARATION_TIMEOUT_S = 1050.0
+#: How long a Git read waits: the longest an administrator may let one run on the host, and a
+#: little more for its answer to arrive.
+GIT_READ_TIMEOUT_S = HOST_SETTINGS_BY_KEY["workspace_command_timeout_s"].maximum + 10.0
 
 #: The most this process buffers from a reply carrying workspace content. The manager's
 #: own bounds, which a misbehaving host need not keep, stop an honest one at 24 MiB.
@@ -493,6 +497,8 @@ class SandboxManagerClient:
                 **({"sign_in": dict(sign_in)} if sign_in is not None else {}),
             },
             headers=self._profiling_headers(profiling),
+            # The host first runs what is left of the environment's scripts.
+            timeout=ENVIRONMENT_PREPARATION_TIMEOUT_S if environment is not None else 30,
         )
 
     async def new_sign_in(
@@ -634,12 +640,16 @@ class SandboxManagerClient:
         params = {"metadata": "true", **({"base_sha": base_sha} if base_sha else {})}
         if changes_limit is not None:
             params["changes_limit"] = str(changes_limit)
-        return await self._request("GET", workspace_id, "git", params=params, timeout=70)
+        return await self._request(
+            "GET", workspace_id, "git", params=params, timeout=GIT_READ_TIMEOUT_S
+        )
 
     async def git(self, workspace_id: str, base_sha: str | None = None) -> dict[str, Any]:
         """Read live status, base-relative diff, and recent commits."""
         params = {"base_sha": base_sha} if base_sha else None
-        return await self._request("GET", workspace_id, "git", params=params, timeout=70)
+        return await self._request(
+            "GET", workspace_id, "git", params=params, timeout=GIT_READ_TIMEOUT_S
+        )
 
     async def shared_chat_sandbox_status(
         self, thread_id: str, *, timeout: float = 60
