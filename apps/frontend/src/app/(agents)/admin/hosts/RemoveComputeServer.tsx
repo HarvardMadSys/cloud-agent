@@ -19,8 +19,8 @@ const SETTLE_OPERATION = new Set(['external_operation_unresolved']);
 const RELEASE_FIRST = new Set(['resource_release_required', 'autoscaling_member_active']);
 // Refusals a server whose machine is gone meets when its provider cannot
 // confirm it, so that its release never completes. Force removal takes the
-// administrator's word for it instead. For a server that was never created it
-// gives up freeing what its acquisition set aside.
+// administrator's word for it instead. For a server without a machine it gives
+// up freeing what its acquisition set aside.
 const FORCEABLE = new Set([
   'resource_release_required',
   'autoscaling_member_active',
@@ -30,14 +30,18 @@ const FORCEABLE = new Set([
 // A forced removal ended the server, but something still holds its records.
 const ENDED_RECORDS_KEPT = 'server_ended_records_kept';
 
-/** Its acquisition ended before the provider made a machine. */
-function neverCreated(allocation: ComputeAllocation): boolean {
-  return allocation.state === 'absent';
+/** No resource of its provider is recorded for it, and it has no Host. */
+function machineless(allocation: ComputeAllocation): boolean {
+  return (
+    allocation.provider_id !== 'existing_ssh' &&
+    !allocation.external_id &&
+    allocation.nodes.every((node) => node.hosts.length === 0)
+  );
 }
 
 function forceable(allocation: ComputeAllocation, code: string): boolean {
   // All that can still hold it is the release of what its acquisition set aside.
-  if (neverCreated(allocation)) return code === 'external_operation_unresolved';
+  if (allocation.state === 'absent') return code === 'external_operation_unresolved';
   return allocation.state !== 'terminated' && FORCEABLE.has(code);
 }
 
@@ -186,13 +190,18 @@ export default function RemoveComputeServer({
       {forceOffered && allocation && (
         <ForceRemoval
           name={name}
-          statement={neverCreated(allocation) ? NEVER_CREATED : MACHINE_GONE}
+          statement={removalStatement(allocation)}
           busy={busy}
           onForce={() => void forceRemove(allocation)}
         />
       )}
     </div>
   );
+}
+
+function removalStatement(allocation: ComputeAllocation): typeof MACHINE_GONE {
+  if (!machineless(allocation)) return MACHINE_GONE;
+  return allocation.state === 'absent' ? NEVER_CREATED : MAY_BE_CREATED;
 }
 
 // What the administrator states, and what that may cost.
@@ -204,9 +213,18 @@ const MACHINE_GONE = {
     'Their chats’ queued messages fail. A sandbox with a saved checkpoint continues on another server. Refused while one of this server’s Hosts reported in the last 10 minutes.',
   confirm: 'I confirm this server’s machine is gone.',
 };
+// The provider confirmed nothing, or its answer to the request was lost.
+const MAY_BE_CREATED = {
+  consequence:
+    'No machine is on record for this server, but the provider may have created one: its answer to the request can have been lost. Such a machine keeps running, and is billed, until it is deleted at the provider. Cloud Agent does not look for it or delete it. It cancels the server’s waiting operations and removes its records.',
+  warning: 'A machine, a public IP address or a lease may stay at the provider.',
+  details:
+    'Cloud Agent keeps no record of them. Look for a machine created for this server at the provider, and delete it there yourself, with its address and its lease.',
+  confirm: 'I will look for this machine at the provider and delete what I find there.',
+};
 const NEVER_CREATED = {
   consequence:
-    'This server was never created. Cloud Agent is still freeing what its acquisition set aside at the provider, which normally takes seconds. Use this only when that does not finish, for example because the provider no longer answers. Cloud Agent then stops trying and removes the server’s records.',
+    'No machine was created for this server. Cloud Agent may still be freeing what its acquisition set aside at the provider, which normally takes seconds. Use this only when that does not finish, for example because the provider no longer answers. Cloud Agent then stops trying and removes the server’s records.',
   warning: 'A public IP address or a lease may stay allocated at the provider.',
   details: 'Cloud Agent keeps no record of it. Check the provider, and delete it there yourself.',
   confirm: 'I will check the provider for a public IP address or a lease left there.',
