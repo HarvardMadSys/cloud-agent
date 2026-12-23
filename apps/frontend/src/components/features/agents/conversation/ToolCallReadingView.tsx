@@ -88,7 +88,7 @@ const DIFF_SPOKEN = { add: 'toolCall.addedLine', del: 'toolCall.removedLine' } a
 
 /** The frame of a diff that stands alone, and of one on a step's evidence, which has its own. */
 const DIFF_FRAME = 'max-h-72 rounded-md border border-gray-200 py-1 dark:border-white/10';
-const EVIDENCE_FRAME = 'max-h-[28rem] py-2';
+const EVIDENCE_FRAME = 'max-h-[28rem]';
 
 export function InlineDiff({
   reading,

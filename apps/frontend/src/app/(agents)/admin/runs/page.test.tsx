@@ -549,6 +549,20 @@ describe('admin run observation', () => {
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 
+  it('does not blame the model provider when the agent’s own server failed', async () => {
+    vi.mocked(getAdminRun).mockResolvedValue(
+      detail({ run: run({ state: 'failed' }), failure: { reason: 'agent_server_failed' } }),
+    );
+    render(<AdminRunPage />);
+    const failure = within(await screen.findByRole('region', { name: 'Why it failed' }));
+    expect(
+      failure.getByText(
+        'The agent’s own server process stopped answering or failed during the turn.',
+      ),
+    ).toBeVisible();
+    expect(failure.queryByText(/model provider/)).not.toBeInTheDocument();
+  });
+
   it('says why a failed turn failed, in one line per empty summary and without its message', async () => {
     vi.mocked(getAdminRun).mockResolvedValue(
       detail({

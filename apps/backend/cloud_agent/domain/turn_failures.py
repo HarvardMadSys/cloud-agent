@@ -12,6 +12,7 @@ from typing import Literal
 
 TurnFailureReason = Literal[
     "agent_error",
+    "agent_server_failed",
     "agent_exited",
     "setup_failed",
     "timed_out",
@@ -36,6 +37,7 @@ FAILURE_PATTERNS: tuple[tuple[TurnFailureReason, str], ...] = (
     ("agent_error", r"^agent reported an error: "),
     ("agent_exited", r"^agent exited -?[0-9]+"),
     ("setup_failed", r"^(setup|Environment (setup|update|start)) failed \(-?[0-9]+\)"),
+    ("agent_server_failed", r"^agent server failed: "),
     ("sandbox_failed", r"^sandbox failed: "),
     ("host_error", r"^shared live chat failed unexpectedly"),
     ("timed_out", r"^shared Agent CLI turn exceeded its execution timeout"),

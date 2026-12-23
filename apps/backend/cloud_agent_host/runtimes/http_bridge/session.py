@@ -20,6 +20,7 @@ from cloud_agent_host.runtimes import (
     LIFECYCLE,
     MESSAGE,
     RAW,
+    SERVER_FAILED_PREFIX,
     THINKING,
     TOOL_RESULT,
     cut_by_runner,
@@ -71,6 +72,8 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         #: the result the same update carries.
         self.unopened_call: HarnessEvent | None = None
         self.context = ContextRecords()
+        #: Why the bridge is failing this turn, which it then settles as failed.
+        self.bridge_failure: str | None = None
 
     def set_text(self, part_id: str, message_id: str, text: str) -> None:
         """Keep a text part's whole text so far, and the message it belongs to."""
@@ -102,21 +105,21 @@ class HttpAgentLiveTurn(JsonResidentTurn[ResidentLiveRuntime]):
         return self._cancelled
 
 
-def _bridge_failure_event(
-    value: dict[str, Any], line: str, turn: HttpAgentLiveTurn
-) -> HarnessEvent:
-    """A bridge failure in the bridge's own words, except during a Stop.
+def _ends_turn(value: dict[str, Any], turn: JsonResidentTurn[ResidentLiveRuntime]) -> bool:
+    """Whether a ``fatal`` or ``command_error`` ends ``turn``; a question's reply may fail alone."""
+    command_id = value.get("id")
+    return value.get("bridge") == "fatal" or command_id == "" or command_id == turn.protocol_turn_id
+
+
+def _bridge_failure_event(detail: str, line: str, turn: HttpAgentLiveTurn) -> HarnessEvent:
+    """The bridge's own failure, except during a Stop.
 
     A stopped turn's failure is the Stop's (an abort that timed out), whose cost the
     run's outcome already tells.
     """
     if turn.stopped:
         return _raw_row(line)
-    return HarnessEvent(
-        ERROR,
-        cut_by_runner({"text": str(value.get("detail") or "")}, text=2000),
-        raw_line=line,
-    )
+    return HarnessEvent(ERROR, cut_by_runner({"text": detail}, text=2000), raw_line=line)
 
 
 #: The server's events the answer is put together from.
@@ -238,10 +241,8 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             self._require_readable_kind(value)
         if bridge == "settled" and value.get("turn_id") == turn.protocol_turn_id:
             return True, value.get("status") != "completed", True
-        if one_of(bridge, {"fatal", "command_error"}):
-            command_id = value.get("id")
-            if bridge == "fatal" or command_id == "" or command_id == turn.protocol_turn_id:
-                return True, True, False
+        if one_of(bridge, {"fatal", "command_error"}) and _ends_turn(value, turn):
+            return True, True, False
         return False, False, False
 
     @staticmethod
@@ -363,7 +364,10 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
         if bridge == "context":
             return HarnessEvent(LIFECYCLE, bridge_report(value, runtime=self.runtime.name))
         if one_of(bridge, {"fatal", "command_error"}):
-            return _bridge_failure_event(value, line, turn)
+            prefix = SERVER_FAILED_PREFIX if _ends_turn(value, turn) else ""
+            return _bridge_failure_event(f"{prefix}{value.get('detail') or ''}", line, turn)
+        if bridge == "diagnostic" and value.get("turn_id") == turn.protocol_turn_id:
+            turn.bridge_failure = str(value.get("detail") or "")
         return _raw_row(line)
 
     def _native_event(self, event: Any, line: str, turn: HttpAgentLiveTurn) -> HarnessEvent:
@@ -529,7 +533,12 @@ class HttpAgentLiveSession(JsonResidentSession[ResidentLiveRuntime]):
             and turn.message_roles.get(message_id) == "assistant"
             and not turn.context.is_synthetic(part_id)
         ]
-        return [*injected, *(answer or [self.event_for_protocol_line(line, turn)])]
+        ended = answer or [self.event_for_protocol_line(line, turn)]
+        failed = value.get("status") != "completed"
+        if failed and turn.bridge_failure is not None and not turn.stopped:
+            failure = f"{SERVER_FAILED_PREFIX}{turn.bridge_failure}"
+            ended.append(_bridge_failure_event(failure, line, turn))
+        return [*injected, *ended]
 
     def interrupt_turn(self, turn: JsonResidentTurn[ResidentLiveRuntime]) -> None:
         """Interrupt only the active bridge turn on the resident session."""

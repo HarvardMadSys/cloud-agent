@@ -23,6 +23,8 @@ interface Choice {
 class RowChoices {
   private readonly choices = new Map<string, Choice>();
   private readonly listeners = new Map<string, Set<() => void>>();
+  /** The rows a group does not fold. */
+  readonly kept = new Set<string>();
 
   get(key: string): Choice | undefined {
     return this.choices.get(key);
@@ -56,6 +58,16 @@ export interface RowDisclosure {
   setOpen: (open: boolean) => void;
   /** The reader opened it here with a press, so what it shows arrives (`ui-arrive`). */
   arrive: boolean;
+}
+
+/**
+ * The rows the reader has been in while a group drew them all: more steps do not fold those away.
+ * Nothing is drawn anew when one is added, since only the next steps can fold it.
+ */
+export function useKeptRows(): Set<string> {
+  const shared = useContext(RowDisclosures);
+  const [own] = useState(() => new Set<string>());
+  return shared?.kept ?? own;
 }
 
 /** Without a provider the row keeps its own choice. */
