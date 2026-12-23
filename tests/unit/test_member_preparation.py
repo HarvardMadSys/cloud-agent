@@ -33,10 +33,13 @@ from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.launch import inference as inference_facet
 from cloud_agent_host.member_setup.compat_helper import helper_key
 from cloud_agent_host.member_setup.member_preparation import (
+    REQUEST_ENV,
+    REQUEST_LIMIT_BYTES,
     RUNNER,
     TOOL_HOOKS_SCRIPT,
     MemberPreparation,
     MemberStep,
+    _request,
 )
 from cloud_agent_host.resident_transport import ResidentLaunch, ResidentTransportFactory
 from cloud_agent_host.runtimes.base import MERGED_MCP_SERVER_NAME, AgentRuntime
@@ -72,12 +75,13 @@ class _LocalExec:
 
     def exec_capture(self, _spec, argv, **kwargs):
         self.calls.append((list(argv), kwargs))
+        environment = dict(os.environ) if self.environment is None else self.environment
         return subprocess.run(
             argv,
             input=kwargs.get("input_bytes"),
             capture_output=True,
             cwd=kwargs["workdir"],
-            env=self.environment,
+            env={**environment, **(kwargs.get("env") or {})},
             timeout=kwargs["timeout_s"],
             check=False,
         )
@@ -208,23 +212,33 @@ def test_a_runner_that_ends_early_fails_the_step_it_was_in(tmp_path, capsys):
     assert calls[-1] == ["/bin/sh", "-c", f"touch {after}"]
 
 
-def test_kata_executes_member_steps_individually(tmp_path):
-    manager = _LocalExec()
+def _kata(manager: _LocalExec) -> _LocalExec:
     manager.backend = SimpleNamespace(runtime=KATA_RUNTIME)
+    return manager
+
+
+def test_kata_runs_the_queue_in_one_exec_without_stdin(tmp_path):
+    """Kata can close an exec's output with its stdin, which would lose the later reports."""
+    manager = _kata(_LocalExec())
     preparation = _preparation(manager)
     log = tmp_path / "log"
-    _queue(preparation, _step(f"echo first >> {log}"), _step(f"echo second >> {log}"))
+    _queue(
+        preparation,
+        _step(f"cat >> {log}", input_bytes=b"first\n"),
+        _step(f"echo second >> {log}"),
+    )
 
     preparation.run()
 
     assert log.read_text() == "first\nsecond\n"
-    assert len(manager.calls) == 2
-    assert all(call[0][0] == "/bin/sh" for call in manager.calls)
+    ((argv, kwargs),) = manager.calls
+    assert argv == ["python3", "-I", "-c", RUNNER]
+    assert kwargs["input_bytes"] is None
+    assert set(kwargs["env"]) == {REQUEST_ENV}
 
 
 def test_kata_reap_failure_stops_all_following_steps(tmp_path):
-    manager = _LocalExec()
-    manager.backend = SimpleNamespace(runtime=KATA_RUNTIME)
+    manager = _kata(_LocalExec())
     preparation = _preparation(manager)
     after = tmp_path / "after"
     reap = _step(
@@ -240,13 +254,11 @@ def test_kata_reap_failure_stops_all_following_steps(tmp_path):
 
     assert manager.reaper_ensured == 1
     assert len(manager.calls) == 1
-    assert manager.calls[0][1]["input_bytes"] == b"baseline\n"
     assert not after.exists()
 
 
 def test_kata_soft_failure_continues_and_retry_preserves_order(tmp_path, capsys):
-    manager = _LocalExec()
-    manager.backend = SimpleNamespace(runtime=KATA_RUNTIME)
+    manager = _kata(_LocalExec())
     preparation = _preparation(manager)
     secured = tmp_path / "secured"
     after = tmp_path / "after"
@@ -265,21 +277,60 @@ def test_kata_soft_failure_continues_and_retry_preserves_order(tmp_path, capsys)
 
     assert "hooks not installed: step failed: hooks-error" in capsys.readouterr().err
     assert secured.exists() and after.exists()
-    assert len(manager.calls) == 4
+    assert len(manager.calls) == 2, "the queue, then its rest once the home was secured"
 
 
-def test_successful_runner_with_missing_reports_does_not_blame_next_step():
-    def truncated(_spec, argv, **kwargs):
-        return subprocess.CompletedProcess(argv, 0, b'{"status": 0, "stderr": ""}\n', b"")
+def test_a_queue_too_long_for_one_variable_runs_one_step_at_a_time(tmp_path):
+    manager = _LocalExec()
+    preparation = _preparation(manager)
+    copy = tmp_path / "copy"
+    large = b"x" * REQUEST_LIMIT_BYTES
+    _queue(preparation, _step(f"cat > {copy}", input_bytes=large), _step(f"echo end >> {copy}"))
 
-    preparation = _preparation(
-        SimpleNamespace(exec_capture=truncated, backend=SimpleNamespace(runtime=None))
-    )
-    _queue(preparation, _step("true"), _step("true", failure="stale cleanup"))
-    with pytest.raises(
-        SandboxError, match=r"incomplete report \(1 of 2 steps\); outcome is unknown"
-    ):
-        preparation.run()
+    preparation.run()
+
+    assert copy.read_bytes() == large + b"end\n"
+    assert [argv[0] for argv, _kwargs in manager.calls] == ["/bin/sh", "/bin/sh"]
+
+
+def test_the_longest_batched_queue_fits_one_environment_string(tmp_path):
+    """Linux refuses a longer one with E2BIG, before the runner starts."""
+    manager = _LocalExec()
+    preparation = _preparation(manager)
+    copy = tmp_path / "copy"
+
+    def steps(size: int) -> list[MemberStep]:
+        return [_step(f"cat > {copy}", input_bytes=b"x" * size), _step("true")]
+
+    size = 3 * ((REQUEST_LIMIT_BYTES - len(_request(steps(0)))) // 4)
+    assert REQUEST_LIMIT_BYTES - 4 < len(_request(steps(size))) <= REQUEST_LIMIT_BYTES
+    _queue(preparation, *steps(size))
+
+    preparation.run()
+
+    assert len(manager.calls) == 1
+    assert copy.stat().st_size == size
+
+
+def test_steps_whose_reports_were_lost_run_again_one_by_one(tmp_path, caplog):
+    """The runner ended well, so nothing failed; the launch goes on without its reports."""
+    manager = _LocalExec()
+    log = tmp_path / "log"
+
+    def truncated(spec, argv, **kwargs):
+        result = manager.exec_capture(spec, argv, **kwargs)
+        if argv[-1] == RUNNER:
+            result.stdout = result.stdout.splitlines(keepends=True)[0]
+        return result
+
+    preparation = _preparation(SimpleNamespace(exec_capture=truncated, backend=manager.backend))
+    _queue(preparation, *(_step(f"echo {name} >> {log}") for name in ("a", "b", "c")))
+
+    preparation.run()
+
+    assert log.read_text().split() == ["a", "b", "c", "b", "c"]
+    assert [argv[0] for argv, _kwargs in manager.calls] == ["python3", "/bin/sh", "/bin/sh"]
+    assert [record.event for record in caplog.records] == ["member_preparation_reports_lost"]
 
 
 def test_a_step_for_another_uid_is_refused():
@@ -327,7 +378,7 @@ class _Guest:
 
     def exec_capture(self, _spec, argv, **kwargs):
         if argv == ["python3", "-I", "-c", RUNNER]:
-            steps = json.loads(kwargs["input_bytes"])
+            steps = json.loads(kwargs["env"][REQUEST_ENV])
             names = [_name(step["argv"]) for step in steps]
             self.events.append(("runner", names, kwargs["user_uid"]))
             reports = []
@@ -612,7 +663,7 @@ def test_the_hooks_reach_the_members_own_settings_through_the_queue(driver):
 
     def capture(spec, argv, **kwargs):
         if argv == ["python3", "-I", "-c", RUNNER]:
-            captured.extend(json.loads(kwargs["input_bytes"]))
+            captured.extend(json.loads(kwargs["env"][REQUEST_ENV]))
         return recorded(spec, argv, **kwargs)
 
     manager.exec_capture = capture
