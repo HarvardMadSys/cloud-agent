@@ -4812,6 +4812,14 @@ msgstr ""
 
 #: ../developer/operations.md:2094
 msgid ""
+"When the provider's answer to a server's creation was lost, no machine "
+"is on record, but one may be running and billed. **Force removal** "
+"neither looks for it nor deletes it: find it at the provider and delete "
+"it there, with its address and its lease."
+msgstr "如果服务商对创建请求的应答丢失了，记录里没有机器，但可能有一台正在运行并计费。**Force removal** 不会去查找它，也不会删除它：请到服务商那里找到它，连同它的地址和租约一起删除。"
+
+#: ../developer/operations.md:2094
+msgid ""
 "Force removal changes nothing while one of the server's hosts reported in"
 " the last 10 minutes, an operation is running, the server is moving to a "
 "replacement node, or the default placement pin, a running attempt or a "

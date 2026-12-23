@@ -1,4 +1,5 @@
 import type { AdminAuditActor } from './admin';
+import type { ApiSchemas } from './generated';
 import { getJson, jsonRequest, requestJson, withQuery } from './request';
 
 const ROOT = '/admin/agent';
@@ -159,6 +160,11 @@ export interface ComputeAllocation {
   nodes: ComputeNode[];
 }
 
+/** Why a move stopped with a replacement that may hold the last copy of its Host's files. */
+export type LastCopyReason = NonNullable<
+  ApiSchemas['CancelComputeOperation']['acknowledged_reason']
+>;
+
 export interface ComputeOperation {
   id: string;
   request_id: string;
@@ -170,6 +176,8 @@ export interface ComputeOperation {
   created_at: string;
   updated_at: string;
   allowed_actions: string[];
+  /** Set when a cancel deletes such a copy: the cancel is refused unless it names this reason. */
+  cancel_acknowledgement?: LastCopyReason | null;
   blocked_reasons: BlockedReason[];
   result?: Record<string, unknown> | null;
 }
@@ -390,6 +398,11 @@ export const actOnComputeOperation = (id: string, action: 'retry' | 'cancel') =>
     `/compute-operations/${encodeURIComponent(id)}/${action}`,
     {},
   );
+/** Cancel a move and delete the copy its replacement holds, for the reason the page showed. */
+export const cancelMoveAndDeleteCopy = (id: string, reason: LastCopyReason) =>
+  write<{ operation: ComputeOperation }>(`/compute-operations/${encodeURIComponent(id)}/cancel`, {
+    acknowledged_reason: reason,
+  });
 
 /** Only the public half comes back. */
 export const generateComputeSshKey = (name: string) =>

@@ -27,6 +27,7 @@ from cloud_agent.schemas.compute import (  # noqa: TC001 - FastAPI request model
     AddDeploymentProfile,
     AddServerRequest,
     AutomaticDeploymentSetup,
+    CancelComputeOperation,
     ChameleonDefaults,
     CheckServerRequest,
     CloudLabDefaults,
@@ -570,7 +571,7 @@ async def retry(
 async def cancel(
     operation_id: str,
     request: Request,
-    payload: ComputeOperationAction,
+    payload: CancelComputeOperation,
     actor: str = Depends(verify_admin_access),
     commands: ComputeCommands = Depends(get_compute_commands),
 ) -> dict[str, Any]:
@@ -580,7 +581,12 @@ async def cancel(
         raise ComputeRefusal(
             "operation_not_cancellable", "The operation cannot be cancelled in its current state."
         )
-    result = await commands.operation_view(await commands.repository.cancel_operation(operation_id))
+    # The repository compares the acknowledgement with the move's reason under its locks.
+    result = await commands.operation_view(
+        await commands.repository.cancel_operation(
+            operation_id, acknowledged_reason=payload.acknowledged_reason
+        )
+    )
     await _audit(request, actor, "operation.cancel", operation_id=operation_id)
     return {"operation": result}
 

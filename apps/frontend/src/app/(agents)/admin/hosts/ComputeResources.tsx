@@ -6,7 +6,6 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { FormField } from '@/components/ui/FormField';
 import {
-  actOnComputeOperation,
   resolveComputeOperation,
   type ComputeAllocation,
   type ComputeCatalog,
@@ -20,6 +19,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 
 import AddComputeServer from './AddComputeServer';
 import ConfirmNothingCreated from './ConfirmNothingCreated';
+import OperationActions from './OperationActions';
 import RemoveComputeServer from './RemoveComputeServer';
 import ServerDetail, { HostFeedback, RemovalSection, type ServerTab } from './ServerDetail';
 import ServersHead from './ServersHead';
@@ -571,33 +571,12 @@ export default function ComputeResources({
           <p className="mt-3 break-all text-xs text-muted">
             Request: {currentOperation.request_id}
           </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {(['retry', 'cancel'] as const)
-              .filter((action) => currentOperation.allowed_actions.includes(action))
-              .map((action) => (
-                <button
-                  key={action}
-                  className={buttonClass}
-                  type="button"
-                  disabled={busy === currentOperation.id}
-                  onClick={async () => {
-                    setBusy(currentOperation.id);
-                    setError(null);
-                    try {
-                      receiveOperation(
-                        (await actOnComputeOperation(currentOperation.id, action)).operation,
-                      );
-                    } catch (error) {
-                      setError(getErrorMessage(error));
-                    } finally {
-                      setBusy(null);
-                    }
-                  }}
-                >
-                  {action === 'retry' ? 'Retry operation' : 'Cancel operation'}
-                </button>
-              ))}
-          </div>
+          <OperationActions
+            key={`actions-${currentOperation.id}`}
+            operation={currentOperation}
+            onOperation={receiveOperation}
+            onRefused={() => void refresh()}
+          />
           <Notice error className="my-3">
             {error}
           </Notice>
