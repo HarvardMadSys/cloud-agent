@@ -85,7 +85,7 @@ test.beforeEach(async ({ page }) => {
 // word as well.
 for (const { width, rows, shows } of [
   { width: 1720, rows: 'one', shows: 'all' },
-  { width: 1640, rows: 'one', shows: 'size' },
+  { width: 1620, rows: 'one', shows: 'size' },
   { width: 1512, rows: 'one', shows: 'share' },
   { width: 1460, rows: 'two', shows: 'all' },
   { width: 1084, rows: 'two', shows: 'all' },

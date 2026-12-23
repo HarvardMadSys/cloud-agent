@@ -276,7 +276,7 @@ it('puts the controls that come and go first: subagents, Stop, to-dos, Activity,
   expect(names.at(-1)).toBe('Open workspace');
 });
 
-it('holds Stop’s place for the wider of Stop and Stopping…, and Changes’ for a rounded count', () => {
+it('holds Stop’s place for the wider of Stop and Stopping…, and keeps no room beside Changes', () => {
   render(header());
 
   // Unseen stand-ins share each place's one cell and set its width.
@@ -286,8 +286,10 @@ it('holds Stop’s place for the wider of Stop and Stopping…, and Changes’ f
   const stop = standIns(screen.getByRole('button', { name: 'Stop' }));
   expect(stop.map((standIn) => standIn.textContent)).toEqual(['StopEsc', 'Stopping…']);
   expect(stop[1].firstElementChild).toHaveClass('agent-conversation-stopping-size');
-  const changes = standIns(screen.getByRole('button', { name: /^Changes/ }));
-  expect(changes.map((standIn) => standIn.textContent)).toEqual(['Changes999']);
+  // Room for a longer count showed as a gap before Changes. Its capsule fits two digits instead.
+  const changes = screen.getByRole('button', { name: /^Changes/ });
+  expect(standIns(changes)).toEqual([]);
+  expect(changes.lastElementChild).toHaveClass('min-w-[2ch]', 'box-content', 'tabular-nums');
 });
 
 it('keeps the places of the to-dos and subagent toggles, for counts of two digits', () => {
@@ -327,7 +329,7 @@ it('keeps the places of the to-dos and subagent toggles, for counts of two digit
   expect(places()[1]).toContainElement(todos);
   expect(subagents).toHaveAttribute('data-activity-toggle', 'subagents');
   expect(subagents).not.toHaveClass('border');
-  expect(subagents).toHaveClass('text-muted');
+  expect(subagents).toHaveClass('text-secondary');
 });
 
 it('leaves the to-dos’ toggle to the message box in a narrow header, unless a subagent hides that box', () => {

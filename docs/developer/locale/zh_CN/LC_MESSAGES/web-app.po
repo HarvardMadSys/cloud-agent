@@ -2254,25 +2254,28 @@ msgstr ""
 "之间调整，并保存在浏览器中（`agents.activity.width`）。宽度不足 1024px 时，它是盖在页面上的浮层。离开 Chat "
 "会关闭它。它与工作区、检查器和子 agent 面板共用右侧区域：打开它会关闭工作区和检查器，子 agent 面板会让位给它。"
 
-#: ../developer/web-app.md:1134
+#: ../developer/web-app.md:1004
 msgid ""
 "The to-do list has one heading, the name of the call that recorded it, "
 "with its progress (**6 of 6**), and each to-do has one mark: a check once"
 " done, a dot while in progress and an empty ring while pending. Any other"
 " recorded state, such as **Blocked**, keeps a chip, and a to-do with no "
-"recorded state shows none. A disclosure in the list, like those in the "
-"Environment tab, turns a chevron in 160ms in place of the browser's "
-"triangle (`DisclosureChevron.tsx`). Sources: "
+"recorded state shows none. A disclosure in the list turns the app's "
+"chevron in place of the browser's triangle, as every disclosure does "
+"([Shared components](#shared-components)). Sources: "
 "[`JobActivityPane.tsx`](../../apps/frontend/src/components/features/agents"
 "/job-detail/JobActivityPane.tsx) and "
 "[`ToolActivityDetails.tsx`](../../apps/frontend/src/components/features/agents/conversation/ToolActivityDetails.tsx)."
 msgstr ""
-"待办列表只有一个标题，即记录它的那次调用的名称，旁边是进度（**6 of "
-"6**）；每条待办只有一个标记：完成后是对勾，进行中是圆点，待处理是空心圆环。其他记录的状态（例如 "
-"**Blocked**）保留标签，没有记录状态的待办不显示标签。列表里的展开项和 Environment 标签页里的一样，用一个在 160ms "
-"内转动的箭头代替浏览器自带的三角形（`DisclosureChevron.tsx`）。源码：[`JobActivityPane.tsx`](../../apps/frontend/src/components/features/agents"
-"/job-detail/JobActivityPane.tsx) 和 "
-"[`ToolActivityDetails.tsx`](../../apps/frontend/src/components/features/agents/conversation/ToolActivityDetails.tsx)。"
+"待办列表只有一个标题，即记录它的那次调用的名称，旁边是进度（**6 of 6**）；每"
+"条待办只有一个标记：完成后是对勾，进行中是圆点，待处理是空心圆环。其他记录的"
+"状态（例如 **Blocked**）保留标签，没有记录状态的待办不显示标签。列表里的展开"
+"项用应用自己的箭头代替浏览器自带的三角形，所有展开项都是如此（见[共用组件"
+"](#shared-components)）。源码："
+"[`JobActivityPane.tsx`](../../apps/frontend/src/components/features/agents/job-detail/JobActivityPane.tsx) "
+"和 "
+"[`ToolActivityDetails.tsx`](../../apps/frontend/src/components/features/agents/conversation/ToolActivityDetails.tsx)"
+"。"
 
 #: ../developer/web-app.md:1143
 msgid "A subagent's reply, under **Returned to the main agent**, comes from:"
@@ -2755,8 +2758,8 @@ msgstr ""
 "Fork，或者它的会话还没准备好），消息上不提供这两个控件；没有工作区的任务在任何消息上都不提供。对于屏幕上这一轮，任务菜单里的 Fork "
 "会说明原因。"
 
+#: ../developer/web-app.md:1319
 #, python-brace-format
-#: ../developer/web-app.md:1378
 msgid ""
 "A fork's header has a **Shared workspace** badge, whose tooltip names the"
 " task it came from; in a header of one row, or one of 26rem to 56rem, the"
@@ -2768,18 +2771,20 @@ msgid ""
 "**Forked from “title” at turn N** and links to that task. If an earlier "
 "task in the chain cannot be read, or the chain is longer than four tasks,"
 " the divider says that the earliest steps are missing. If the read fails,"
-" the divider offers **Try again**, and opening the Trajectory again also "
+" the divider offers **Retry**, and opening the Trajectory again also "
 "reads again. Run details is offered for the fork's own turns only. "
 "Context's notes on copied runs link to the same task."
 msgstr ""
-"Fork 的页头有一个 **Shared workspace** 标记，它的提示文字写出它来自哪个任务；页头只有一行，或者宽度在 26rem 到 "
-"56rem 之间时，标记只显示图标。Fork 复制来源的轮次，但不复制它们的事件，所以它的 Trajectory "
-"从运行这些轮次的任务里读取：先对它 Fork 自的那一轮（`fork_anchor_job_id`）读取 `GET "
-"/v1/agent/jobs/{job_id}/thread/events`，再沿 Fork "
-"链向上，最多读四个任务。继承来的步骤排在最前面，显示为浅色，下方有一条分隔线，写着 **Forked from “title” at turn "
-"N**，并链接到那个任务。如果链上更早的某个任务无法读取，或者这条链超过四个任务，分隔线会说明最早的那些步骤缺失。如果读取失败，分隔线提供 "
-"**Try again**，再次打开 Trajectory 也会重新读取。只有 Fork 自己的轮次提供 Run details。Context "
-"中关于复制来的运行的说明也链接到同一个任务。"
+"Fork 的页头有一个 **Shared workspace** 标记，它的提示文字写出它来自哪个任务"
+"；页头只有一行，或者宽度在 26rem 到 56rem 之间时，标记只显示图标。Fork 复制"
+"来源的轮次，但不复制它们的事件，所以它的 Trajectory 从运行这些轮次的任务里读"
+"取：先对它 Fork 自的那一轮（`fork_anchor_job_id`）读取 `GET "
+"/v1/agent/jobs/{job_id}/thread/events`，再沿 Fork 链向上，最多读四个任务。继"
+"承来的步骤排在最前面，显示为浅色，下方有一条分隔线，写着 **Forked from "
+"“title” at turn N**，并链接到那个任务。如果链上更早的某个任务无法读取，或者"
+"这条链超过四个任务，分隔线会说明最早的那些步骤缺失。如果读取失败，分隔线提供"
+" **Retry**，再次打开 Trajectory 也会重新读取。只有 Fork 自己的轮次提供 Run "
+"details。Context 中关于复制来的运行的说明也链接到同一个任务。"
 
 #: ../developer/web-app.md:1392
 msgid ""
@@ -4872,6 +4877,287 @@ msgstr ""
 "quiet`（[`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)"
 " 里的 `TURN_ACTION`），只有图标的再加上 `ui-button-quiet-icon`。手写的实色填充加浅色文字会让 "
 "`buttonStyles.test.ts` 失败。"
+
+#: ../developer/web-app.md:2114
+msgid "Shared components"
+msgstr "共用组件"
+
+#: ../developer/web-app.md:2116
+msgid ""
+"A page is put together from the parts in "
+"[`components/ui`](../../apps/frontend/src/components/ui), so that a "
+"control looks, moves and answers the keyboard the same way everywhere. "
+"Look here before drawing one by hand:"
+msgstr ""
+"页面由 [`components/ui`](../../apps/frontend/src/components/ui) 中的部件组成"
+"，因此同一种控件在各处的外观、动效和键盘操作都相同。自己动手画之前，先在这里"
+"查找："
+
+#: ../developer/web-app.md
+msgid "For"
+msgstr "用途"
+
+#: ../developer/web-app.md
+msgid "Note"
+msgstr "说明"
+
+#: ../developer/web-app.md
+msgid "Two to five choices, or views of one panel"
+msgstr "二到五个选项，或同一面板的几种视图"
+
+#: ../developer/web-app.md
+msgid "[`SegmentedControl`](../../apps/frontend/src/components/ui/SegmentedControl.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"`kind` says what is chosen: `radio` for a setting, `tab` for panels, "
+"`pressed` for a view"
+msgstr "`kind` 说明选的是什么：设置用 `radio`，面板用 `tab`，视图用 `pressed`"
+
+#: ../developer/web-app.md
+msgid "The tabs of a page"
+msgstr "页面的标签页"
+
+#: ../developer/web-app.md
+msgid "[`TabStrip`](../../apps/frontend/src/components/ui/TabStrip.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "The rule under the current tab slides to the next one"
+msgstr "当前标签下的横线会滑到下一个标签"
+
+#: ../developer/web-app.md
+msgid "The sections of a long page"
+msgstr "长页面的各个分区"
+
+#: ../developer/web-app.md
+msgid "[`SectionList`](../../apps/frontend/src/components/ui/SectionList.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "On or off"
+msgstr "开或关"
+
+#: ../developer/web-app.md
+msgid "[`Switch`](../../apps/frontend/src/components/ui/Switch.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "Details that open in place"
+msgstr "原地展开的详情"
+
+#: ../developer/web-app.md
+msgid "[`Disclosure`](../../apps/frontend/src/components/ui/Disclosure.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "`PopupChevron` marks a button that opens a menu or list"
+msgstr "`PopupChevron` 表示按钮会打开菜单或列表"
+
+#: ../developer/web-app.md
+msgid "A labelled field"
+msgstr "带标签的字段"
+
+#: ../developer/web-app.md
+msgid "[`FormField`](../../apps/frontend/src/components/ui/FormField.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "Ties the label, hint and error to the control"
+msgstr "把标签、提示和错误与控件关联起来"
+
+#: ../developer/web-app.md
+msgid "A search box"
+msgstr "搜索框"
+
+#: ../developer/web-app.md
+msgid "[`SearchField`](../../apps/frontend/src/components/ui/SearchField.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "A dialog"
+msgstr "对话框"
+
+#: ../developer/web-app.md
+msgid "[`DialogFrame`](../../apps/frontend/src/components/ui/DialogFrame.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+#, python-brace-format
+msgid ""
+"A press outside closes it until something is typed; "
+"`closeOnScrim={false}` never lets it"
+msgstr "输入内容之前，点击外部会关闭它；`closeOnScrim={false}` 则始终不允许"
+
+#: ../developer/web-app.md
+msgid "A question before an action"
+msgstr "操作前的确认"
+
+#: ../developer/web-app.md
+msgid ""
+"[`useConfirm`](../../apps/frontend/src/components/ui/useConfirm.tsx), "
+"[`ConfirmInline`](../../apps/frontend/src/components/ui/ConfirmInline.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid ""
+"The first asks in a dialog, the second in the row it is about. Focus "
+"starts on Cancel"
+msgstr "前者在对话框中询问，后者在相关的那一行里询问。焦点起始于 Cancel"
+
+#: ../developer/web-app.md
+msgid "The top of a page"
+msgstr "页面顶部"
+
+#: ../developer/web-app.md
+msgid "[`PageHeader`](../../apps/frontend/src/components/ui/PageHeader.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "The title, what the page is for, `BackLink` and the actions"
+msgstr "标题、页面用途、`BackLink` 和操作"
+
+#: ../developer/web-app.md
+msgid "A group on a page, and its values"
+msgstr "页面上的一组内容及其数值"
+
+#: ../developer/web-app.md
+msgid ""
+"[`Section`](../../apps/frontend/src/components/ui/Section.tsx), "
+"[`Facts`](../../apps/frontend/src/components/ui/Facts.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "A page that only says something"
+msgstr "只显示一条消息的页面"
+
+#: ../developer/web-app.md
+msgid "[`ScreenMessage`](../../apps/frontend/src/components/ui/ScreenMessage.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "Not found, no access, an error"
+msgstr "未找到、无权访问、出错"
+
+#: ../developer/web-app.md
+msgid "A read or a request that failed"
+msgstr "读取或请求失败"
+
+#: ../developer/web-app.md
+msgid ""
+"[`RetryNotice`](../../apps/frontend/src/components/ui/RetryNotice.tsx), "
+"[`ErrorText`](../../apps/frontend/src/components/ui/ErrorText.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "The button says **Retry** unless given a `label`"
+msgstr "按钮显示 **Retry**，除非给了 `label`"
+
+#: ../developer/web-app.md
+msgid "Something to notice"
+msgstr "需要注意的内容"
+
+#: ../developer/web-app.md
+msgid "[`Callout`](../../apps/frontend/src/components/ui/Callout.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "`tone` is warning or error"
+msgstr "`tone` 为 warning 或 error"
+
+#: ../developer/web-app.md
+msgid "Waiting"
+msgstr "等待"
+
+#: ../developer/web-app.md
+msgid ""
+"[`Bone`](../../apps/frontend/src/components/ui/Bone.tsx), "
+"[`LoadingLine`](../../apps/frontend/src/components/ui/LoadingLine.tsx), "
+"[`Spinner`](../../apps/frontend/src/components/ui/Spinner.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "An outline has the height of what replaces it"
+msgstr "占位轮廓与替换它的内容高度相同"
+
+#: ../developer/web-app.md
+msgid "A list with nothing in it"
+msgstr "空列表"
+
+#: ../developer/web-app.md
+msgid "[`EmptyState`](../../apps/frontend/src/components/ui/EmptyState.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "A state, a tag, a row of figures"
+msgstr "状态、标记、一行数字"
+
+#: ../developer/web-app.md
+msgid ""
+"[`StatusText`](../../apps/frontend/src/components/ui/StatusText.tsx), "
+"[`Badge`](../../apps/frontend/src/components/ui/Badge.tsx), "
+"[`StatStrip`](../../apps/frontend/src/components/ui/StatStrip.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "A dot carries the colour; the words say the same"
+msgstr "圆点带颜色，文字说明同样的状态"
+
+#: ../developer/web-app.md
+msgid "A data table"
+msgstr "数据表格"
+
+#: ../developer/web-app.md
+msgid ""
+"[`TableScroll`](../../apps/frontend/src/components/ui/TableScroll.tsx), "
+"[`dataTable`](../../apps/frontend/src/components/ui/dataTable.ts)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "The box scrolls sideways and keeps the first column in view"
+msgstr "容器可横向滚动，第一列保持可见"
+
+#: ../developer/web-app.md
+msgid "The menu of a section, such as Settings and Admin"
+msgstr "分区的菜单，例如 Settings 和 Admin"
+
+#: ../developer/web-app.md
+msgid "[`SectionSidebar`](../../apps/frontend/src/components/features/agents/sidebar/SectionSidebar.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md
+msgid "The bar beside the current row slides to the next one"
+msgstr "当前行旁的竖条会滑到下一行"
+
+#: ../developer/web-app.md
+msgid "An icon"
+msgstr "图标"
+
+#: ../developer/web-app.md
+msgid "[`icons`](../../apps/frontend/src/components/ui/icons.tsx)"
+msgstr ""
+
+#: ../developer/web-app.md:2144
+msgid ""
+"Motion comes from [`motion.ts`](../../apps/frontend/src/lib/motion.ts), "
+"and every part keeps still for a reader who asked for less of it. A part "
+"that lacks something gets a new property; it is not copied."
+msgstr ""
+"动效来自 [`motion.ts`](../../apps/frontend/src/lib/motion.ts)；如果读者要求"
+"减少动效，每个部件都保持静止。部件缺少某项功能时，为它增加一个属性，不要复制"
+"一份。"
+
+#: ../developer/web-app.md:2148
+msgid ""
+"Tests beside the parts and in `src/styles` read the source and fail on a "
+"copy made by hand. Each lists the few places that differ on purpose, with"
+" the reason. Add to such a list only for a control that is something "
+"else."
+msgstr ""
+"部件旁边和 `src/styles` 中的测试会读取源码，发现手写的副本就会失败。每个测试"
+"都列出少数有意不同的地方及其原因。只有当某个控件确实是另一种东西时，才把它加"
+"入列表。"
 
 #: ../developer/web-app.md:2252
 msgid "Smaller features"

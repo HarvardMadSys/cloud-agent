@@ -287,13 +287,14 @@ hours. Later pushes need the same jobs, so nothing is released meanwhile
 either way, but a push that fixes CI itself waits too: cancel the waiting run
 with `gh run cancel <run-id>`, and the newest push's run starts.
 
-Every run splits the default tier, the PostgreSQL tier, the frontend unit
-tests and `Web builds` over two runners each (`Tests (1/2)` and so on): hosted
-VMs for a pull request from a fork or Dependabot, and the general jobs' runners (see Runners
-and forks below) for everything else. `scripts/ci_shard.py` deals whole test
-files to the pytest shards; Vitest and Playwright use `--shard`. Each
-`Web builds` shard runs one of the two build guards and half of the browser
-tests. To run one shard locally:
+Every run splits the default tier, the PostgreSQL tier and the frontend unit
+tests over two runners each (`Tests (1/2)` and so on), and `Web builds` over
+four: hosted VMs for a pull request from a fork or Dependabot, and the general
+jobs' runners (see Runners and forks below) for everything else.
+`scripts/ci_shard.py` deals whole test files to the pytest shards; Vitest and
+Playwright use `--shard`. Each `Web builds` shard runs a quarter of the browser
+tests, and the first two each run one of the two build guards as well. To run
+one shard locally:
 
 ```bash
 uv run pytest -m "not external and not dbtest" \

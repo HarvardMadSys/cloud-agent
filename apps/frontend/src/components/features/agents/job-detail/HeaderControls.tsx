@@ -17,19 +17,19 @@ import {
   SLIDING_STRIP,
   useSlidingIndicator,
 } from '@/components/ui/useSlidingIndicator';
-import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { shortcutAriaLabel, shortcutKeys } from '@/lib/keyboardShortcuts';
 import { UI_DURATION_ENTER_MS } from '@/lib/motion';
 import { ActivityIcon } from '../conversation/ActivityWindow';
 import { BoxesIcon } from '../conversation/SubagentPane';
-import { changeCountLabel, useChangeCount } from '../workspace/changeCount';
+import { useChangeCount } from '../workspace/changeCount';
 import type { ActivityKind } from './JobActivityPane';
 import type { JobDetailPanels } from './useJobDetailPanels';
 import { usePrepareView } from './viewPreparation';
 
 // The controls of the task header's second row. Each has a place that keeps its width whether the
 // control shows or not, so nothing in the row moves under the pointer. The to-dos' toggle and
-// Changes show from the start, so Chat's row has no empty place.
+// Changes show from the start, so Chat's row has no empty place. Room kept for a longer count is
+// drawn only where it parts two groups: beside Stop, not between two controls that belong together.
 
 const VIEW_LABELS = {
   chat: 'jobPage.view.chat',
@@ -181,19 +181,22 @@ export function HeaderSlot({
   );
 }
 
-const CHANGES_BUTTON =
-  'ui-focus-ring ui-press inline-flex min-h-9 items-center whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 [@media(pointer:coarse)]:min-h-11';
-const CHANGES_COUNT = 'ml-1 rounded bg-gray-100 dark:bg-white/5 px-1.5 py-0.5 text-[12px]';
-/** The widest count of hundreds, which the place is kept for. */
-const WIDE_CHANGE_COUNT = 999;
+/** One ink for every control at rest, so that none of them reads as switched off. */
+const TOGGLE_OFF = 'text-secondary hover:bg-surface-hover hover:text-foreground';
+const TOGGLE_ON = 'bg-surface-hover text-foreground';
 
-/** The count's place before there is one: as wide as a zero, which it often turns into. */
-const CHANGES_UNCOUNTED = `${CHANGES_COUNT} before:invisible before:content-['0']`;
+const CHANGES_BUTTON = `ui-focus-ring ui-press inline-flex min-h-9 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[13px] font-medium ${TOGGLE_OFF} [@media(pointer:coarse)]:min-h-11`;
+/**
+ * The count's capsule fits two digits whatever it holds, so up to 99 files it keeps its width. Its
+ * tint is ink, not a surface, so that it still shows on the button's hover fill.
+ */
+const CHANGES_COUNT =
+  'box-content inline-flex h-[1.125rem] min-w-[2ch] items-center justify-center rounded-full bg-foreground/[0.07] px-[0.3125rem] text-xs tabular-nums';
 
 /**
- * Changes opens the workspace's Git tab. It shows from the start, with an empty badge until
- * `count` is known. Its place fits a count of hundreds; a wider count widens the place. Below
- * 34rem its place comes with the first changed file and is as wide as its count.
+ * Changes opens the workspace's Git tab. It shows from the start, with an empty capsule until
+ * `count` is known. Its place is as wide as the button: room kept for a longer count would show as
+ * a gap beside it. Below 34rem it comes with the first changed file.
  */
 export function ChangesSlot({
   count,
@@ -206,24 +209,10 @@ export function ChangesSlot({
   onOpen: () => void;
 }) {
   const t = useT();
-  const { locale } = useLocale();
   const changes = useChangeCount(count ?? 0);
   const known = count !== undefined;
-  const sizes = [
-    <span key="wide" className={`agent-conversation-changes-size ${CHANGES_BUTTON}`}>
-      {t('jobPage.changes')}
-      <span className={CHANGES_COUNT}>
-        {changeCountLabel(WIDE_CHANGE_COUNT, LOCALE_HTML_LANG[locale])}
-      </span>
-    </span>,
-  ];
   return (
-    <HeaderSlot
-      shown
-      empty={!count}
-      sizes={sizes}
-      className="agent-conversation-changes-slot hidden sm:grid"
-    >
+    <HeaderSlot shown empty={!count} className="agent-conversation-changes-slot hidden sm:grid">
       <Tooltip
         content={
           known ? changes.title : t(failed ? 'jobPage.changesUncounted' : 'jobPage.countingChanges')
@@ -231,11 +220,9 @@ export function ChangesSlot({
       >
         <button type="button" onClick={onOpen} className={CHANGES_BUTTON}>
           {t('jobPage.changes')}
-          {known ? (
-            <span className={CHANGES_COUNT}>{changes.label}</span>
-          ) : (
-            <span aria-hidden="true" className={CHANGES_UNCOUNTED} />
-          )}
+          <span aria-hidden={known ? undefined : true} className={CHANGES_COUNT}>
+            {known ? changes.label : null}
+          </span>
         </button>
       </Tooltip>
     </HeaderSlot>
@@ -328,8 +315,6 @@ export function StopSlot({
 
 const COUNT_TOGGLE =
   'ui-focus-ring ui-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium tabular-nums [@media(pointer:coarse)]:h-11';
-const TOGGLE_ON = 'bg-surface-hover text-foreground';
-const TOGGLE_OFF = 'text-muted hover:bg-surface-hover hover:text-foreground';
 /** A toggle's place is kept for counts of up to two digits. */
 const WIDE_COUNT = '88';
 
