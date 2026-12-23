@@ -649,11 +649,11 @@ class ChatSandboxManager(
                 raise SandboxError(
                     f"chat sandbox started into unexpected state {started.status.value!r}"
                 )
-            with substage(observer, "guest_network_sync"):
-                self._network_lifecycle._sync_kata_guest_network(spec, started, addresses)
             with substage(observer, "guest_network_check"):
-                self._network_lifecycle._verify_guest_network(
+                self._network_lifecycle._prove_guest_network(
                     spec,
+                    started,
+                    addresses,
                     expected_container_id=container_id,
                     defer_network_release=defer_network_release,
                 )

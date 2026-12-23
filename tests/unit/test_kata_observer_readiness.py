@@ -172,6 +172,17 @@ def test_kata_exec_delivers_eof_and_preserves_input_and_literal_arguments(monkey
     assert json.loads(result.stdout) == [(payload or b"").hex(), literal]
 
 
+def _switched(*, returncode: int = 0, uid: int = 10001, effective: int = 0) -> SimpleNamespace:
+    """What guest root prints once it has become the sandbox user."""
+    report = {"kernel": "guest-kernel", "uid": uid, "nnp": 1, "seccomp": 0}
+    held = {"effective": effective, "permitted": effective}
+    return SimpleNamespace(
+        returncode=returncode,
+        stdout="" if returncode else json.dumps({**report, **held}),
+        stderr="setpriv: setresuid failed" if returncode else "",
+    )
+
+
 @pytest.mark.parametrize(
     "failure",
     [
@@ -186,6 +197,9 @@ def test_kata_exec_delivers_eof_and_preserves_input_and_literal_arguments(monkey
         "kernel_type",
         "kernel_shared",
         "status_type",
+        "switch_refused",
+        "switch_keeps_root",
+        "switch_keeps_capabilities",
     ],
 )
 def test_readiness_requires_events_and_member_isolation_and_cleans_up(monkeypatch, failure):
@@ -194,6 +208,7 @@ def test_readiness_requires_events_and_member_isolation_and_cleans_up(monkeypatc
     monkeypatch.setattr(chat_sandbox.os, "uname", lambda: SimpleNamespace(release="host-kernel"))
     calls = []
     privileged_calls = []
+    switch_calls = []
     cleanup_calls = []
 
     def run(argv, **kwargs):
@@ -229,6 +244,13 @@ def test_readiness_requires_events_and_member_isolation_and_cleans_up(monkeypatc
         )
 
     def privileged(spec, argv, **kwargs):
+        if argv[0] == "/usr/bin/setpriv":
+            switch_calls.append(argv)
+            return _switched(
+                returncode=int(failure == "switch_refused"),
+                uid=0 if failure == "switch_keeps_root" else 10001,
+                effective=int(failure == "switch_keeps_capabilities"),
+            )
         privileged_calls.append(argv)
         return SimpleNamespace(
             returncode=int(failure == "observer"),
@@ -281,6 +303,10 @@ def test_readiness_requires_events_and_member_isolation_and_cleans_up(monkeypatc
         "kernel_shared",
         "status_type",
     }
+    assert bool(switch_calls) != early_failure
+    if (failure or "").startswith("switch_"):
+        early_failure = True
+        assert cleanup_calls == []
     if not early_failure:
         reap = ["python3", "-I", MEMBER_REAPER_TARGET, "reap", str(MEMBER_UID_BASE)]
         assert cleanup_calls[0][0] == reap
@@ -531,13 +557,17 @@ def _probe_stubs(monkeypatch, manager, *, cursor, observations):
     monkeypatch.setattr(
         manager,
         "_kata_privileged_exec",
-        lambda spec, argv, **kwargs: SimpleNamespace(
-            returncode=0,
-            stdout=(
-                "freeinference-guest-observer-v2\n"
-                '{"window":{"cpu":true,"storage_io":true,"pss":true,"counters":7}}\n'
-            ),
-            stderr="",
+        lambda spec, argv, **kwargs: (
+            _switched()
+            if argv[0] == "/usr/bin/setpriv"
+            else SimpleNamespace(
+                returncode=0,
+                stdout=(
+                    "freeinference-guest-observer-v2\n"
+                    '{"window":{"cpu":true,"storage_io":true,"pss":true,"counters":7}}\n'
+                ),
+                stderr="",
+            )
         ),
     )
     monkeypatch.setattr(manager, "begin_guest_observation", lambda spec, user_uid: cursor)

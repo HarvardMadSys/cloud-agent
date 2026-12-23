@@ -177,7 +177,8 @@ class GroupRegistration:
             return self._create_from_snapshot(
                 spec, environment_snapshot, facts=facts, observer=observer
             )
-        return self._manager.create(spec, facts=facts, observer=observer), None
+        with self._manager.network.prepared_beside(spec, observer=observer):
+            return self._manager.create(spec, facts=facts, observer=observer), None
 
     def _restore_group(
         self,
@@ -199,13 +200,14 @@ class GroupRegistration:
             self._manager.remove_superseded(spec, keep_checkpoint=restore.checkpoint_id)
             self._archive.forget(spec.sandbox_id, before=spec.generation)
             image = self._archive.restore_checkpoint(spec.sandbox_id, restore)
-            return self._manager.create(
-                spec,
-                image=image,
-                checkpoint_id=restore.checkpoint_id,
-                facts=facts,
-                observer=observer,
-            )
+            with self._manager.network.prepared_beside(spec, observer=observer):
+                return self._manager.create(
+                    spec,
+                    image=image,
+                    checkpoint_id=restore.checkpoint_id,
+                    facts=facts,
+                    observer=observer,
+                )
         except SandboxRestoreFailed:
             raise
         except Exception as exc:
@@ -242,16 +244,15 @@ class GroupRegistration:
         try:
             image = self._archive.environment_snapshot(snapshot)
             if image is not None:
-                return (
-                    self._manager.create(
+                with self._manager.network.prepared_beside(spec, observer=observer):
+                    created = self._manager.create(
                         spec,
                         image=image,
                         environment_snapshot=(snapshot.owner, snapshot.snapshot_id),
                         facts=facts,
                         observer=observer,
-                    ),
-                    None,
-                )
+                    )
+                return created, None
         except CheckpointArchiveInvalid:
             failure = "invalid"
         except Exception as exc:
@@ -264,7 +265,8 @@ class GroupRegistration:
                     "error_type": type(exc).__name__,
                 },
             )
-        return self._manager.create(spec, facts=facts, observer=observer), failure
+        with self._manager.network.prepared_beside(spec, observer=observer):
+            return self._manager.create(spec, facts=facts, observer=observer), failure
 
     def _current_group_locked(self, spec: ChatSandboxSpec, deadline: float) -> _Group | None:
         """The sandbox's group once no creation of it is in progress, never an older generation.

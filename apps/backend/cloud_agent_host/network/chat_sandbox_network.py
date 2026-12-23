@@ -6,11 +6,13 @@ Evidence is kept for the current operation only, never across starts, except
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import ipaddress
 import json
 import logging
 import re
+import threading
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
@@ -29,11 +31,13 @@ from cloud_agent_host.container.chat_sandbox_models import (
     ChatSandboxStatus,
     RetainedChatLost,
 )
+from cloud_agent_host.container.guest_root_exec import GUEST_SYNC_FAILED
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.network import chat_network_ownership
 from cloud_agent_host.network.guest_network_check import GuestNetworkCheckMixin
 from cloud_agent_host.network.guest_network_resync import GuestNetworkResync
 from cloud_agent_host.network.network_guard import GUARD_RENEW_S
+from cloud_agent_shared.operation_profiling import substage
 
 if TYPE_CHECKING:
     import builtins
@@ -63,6 +67,9 @@ RELAY_GATEWAY_PRIORITY = -1
 CHAT_BOOTSTRAP_NETWORK = "bridge"
 #: Docker's built-in null network, which a container reports once its last endpoint is gone.
 CHAT_NULL_NETWORK = "none"
+#: What the one exec that writes a started guest's network files and checks them may take: the
+#: write's 30 s and the check's 45 s.
+GUEST_SYNC_AND_CHECK_TIMEOUT_S = 75.0
 #: The resolver of a container created with no group network, as the guest observer probe is:
 #: loopback, so nothing resolves.
 CHAT_OFFLINE_DNS = "127.0.0.1"
@@ -106,6 +113,22 @@ class ChatNetworkContainers(Protocol):
 
         The group network's one guest-root operation, with no argv of its own. ``mark`` also writes
         that mark into both files.
+        """
+        ...
+
+    def sync_guest_network_then(
+        self,
+        spec: ChatSandboxSpec,
+        addresses: dict[str, str],
+        resolver: str,
+        argv: builtins.list[str],
+        *,
+        timeout_s: float,
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Do :meth:`sync_guest_network`, then run ``argv`` as the sandbox user, in one exec.
+
+        ``argv`` never runs as guest root, and not at all when the write fails, which is the exit
+        code :data:`~cloud_agent_host.container.guest_root_exec.GUEST_SYNC_FAILED`.
         """
         ...
 
@@ -360,17 +383,63 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         Docker's 127.0.0.11 resolver lives in a host network namespace, not in the Kata guest, so
         nothing resolves there by itself. Under runc the container shares it and needs neither.
         """
-        if self.backend.runtime != KATA_RUNTIME or not current.running:
-            return
-        network = self.network_for(spec)
-        if current.networks != (network,):
+        if not self._writes_guest_network(spec, current):
             return
         if addresses is None:
-            addresses = self.relay_addresses(network)
+            addresses = self.relay_addresses(self.network_for(spec))
         resolver = str(self._network().dns_server)
         result = self._containers.sync_guest_network(spec, addresses, resolver)
         if result.returncode != 0:
             raise SandboxError("Kata guest network sync failed: " + result.stderr[:300])
+
+    def _writes_guest_network(self, spec: ChatSandboxSpec, current: ChatSandboxInspection) -> bool:
+        """Whether this is a running Kata guest on exactly its bridge, whose files are written."""
+        return (
+            self.backend.runtime == KATA_RUNTIME
+            and current.running
+            and current.networks == (self.network_for(spec),)
+        )
+
+    def _prove_guest_network(
+        self,
+        spec: ChatSandboxSpec,
+        current: ChatSandboxInspection,
+        addresses: dict[str, str] | None = None,
+        *,
+        expected_container_id: str,
+        defer_network_release: bool,
+    ) -> None:
+        """Write a started guest's network files, then check from inside that the rules hold it.
+
+        A Kata guest does both in one exec, since each exec into the VM costs a noticeable part of a
+        start. The check begins only after both files are written, as the sandbox user.
+        """
+        if not self._writes_guest_network(spec, current):
+            self._verify_guest_network(
+                spec,
+                expected_container_id=expected_container_id,
+                defer_network_release=defer_network_release,
+            )
+            return
+        if addresses is None:
+            addresses = self.relay_addresses(self.network_for(spec))
+        result = self._containers.sync_guest_network_then(
+            spec,
+            addresses,
+            str(self._network().dns_server),
+            self._guest_check_argv(),
+            timeout_s=GUEST_SYNC_AND_CHECK_TIMEOUT_S,
+        )
+        if result.returncode == GUEST_SYNC_FAILED:
+            raise SandboxError(
+                "Kata guest network sync failed: " + result.stderr.decode(errors="replace")[:300]
+            )
+        self._require_guest_check_passed(
+            spec,
+            result,
+            expected_container_id=expected_container_id,
+            defer_network_release=defer_network_release,
+        )
 
     def _resync_kata_guest_network(
         self,
@@ -733,6 +802,36 @@ class ChatSandboxNetwork(GuestNetworkCheckMixin):
         """Renew the host-rule verification before it lapses, so a start need not."""
         if self.backend.sandbox_network is not None:
             self.backend.network_guard().ensure(max_age_s=GUARD_RENEW_S)
+
+    @contextlib.contextmanager
+    def prepared_beside(
+        self, spec: ChatSandboxSpec, *, observer: StageObserver | None = None
+    ) -> Iterator[None]:
+        """Make the group's bridge and attach its relays while the block creates the container.
+
+        Only a head start: it proves nothing, gives the host's rules no exceptions and attaches no
+        sandbox. The start that follows reconciles and verifies the same bridge as if it had found
+        it there, so a failure here is only logged, and the start reports it if it remains. The
+        block ends only after this work does, so the two never overlap. A bridge whose container was
+        never created is pruned like any other without an owner.
+        """
+
+        def prepare() -> None:
+            try:
+                self._ensure_group_network(spec, sync_exceptions=False)
+            except Exception as exc:
+                logger.warning(
+                    "chat_group_network_not_prepared",
+                    extra={"sandbox_id": spec.sandbox_id, "detail": str(exc)[:300]},
+                )
+
+        worker = threading.Thread(target=prepare, daemon=True, name="group-network-prepare")
+        worker.start()
+        try:
+            yield
+        finally:
+            with substage(observer, "group_network_wait"):
+                worker.join()
 
     def _ensure_group_network(
         self,

@@ -53,6 +53,19 @@ class _ObserverProbeRace(SandboxError):
     """
 
 
+#: Prints what a process holds: its kernel, user, capabilities and whether it can gain more.
+_ISOLATION_REPORT = [
+    "python3",
+    "-I",
+    "-c",
+    "import json, os; "
+    "s=dict(line.split(':',1) for line in open('/proc/self/status') if ':' in line); "
+    "print(json.dumps(dict(kernel=os.uname().release, uid=os.getuid(), "
+    "nnp=int(s['NoNewPrivs']), seccomp=int(s['Seccomp']), "
+    "effective=int(s['CapEff'],16), permitted=int(s['CapPrm'],16))))",
+]
+
+
 class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
     """Probe, run and read a chat's guest observer and tool marks; part of ``ChatSandboxManager``."""
 
@@ -147,6 +160,23 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
             raise SandboxError("Kata member exec lacks non-root, seccomp or no-new-privileges")
         return guest_kernel
 
+    def _probe_sandbox_user_switch(self, spec: ChatSandboxSpec) -> None:
+        """Prove that guest root can give up its privileges, as every cold start's check does.
+
+        Seccomp is not compared: Docker decides it for a privileged exec, not the switch.
+        """
+        switched = self._kata_privileged_exec(spec, self._as_sandbox_user(_ISOLATION_REPORT))
+        try:
+            observed = json.loads(switched.stdout)
+            held = {name: observed[name] for name in ("uid", "nnp", "effective", "permitted")}
+        except (ValueError, TypeError, KeyError) as exc:
+            raise SandboxError(
+                "Kata guest root could not switch to the sandbox user: " + switched.stderr[:300]
+            ) from exc
+        expected = {"uid": self.backend.uid, "nnp": 1, "effective": 0, "permitted": 0}
+        if switched.returncode != 0 or held != expected:
+            raise SandboxError("Kata guest root keeps privileges as the sandbox user")
+
     def _probe_guest_observer_once(self) -> str:
         """One probe, on a sandbox of its own that is removed however it ends."""
         self._remove_abandoned_probes()
@@ -173,21 +203,12 @@ class GuestObserverMixin(ContainerCreationMixin, MemberExecMixin):
                 raise SandboxError("Kata observer probe start failed: " + started.stderr[:300])
             isolation = self.exec_capture(
                 spec,
-                [
-                    "python3",
-                    "-I",
-                    "-c",
-                    "import json, os; "
-                    "s=dict(line.split(':',1) for line in open('/proc/self/status') "
-                    "if ':' in line); "
-                    "print(json.dumps(dict(kernel=os.uname().release, uid=os.getuid(), "
-                    "nnp=int(s['NoNewPrivs']), seccomp=int(s['Seccomp']), "
-                    "effective=int(s['CapEff'],16), permitted=int(s['CapPrm'],16))))",
-                ],
+                _ISOLATION_REPORT,
                 workdir="/",
                 timeout_s=30,
             )
             guest_kernel = self._probe_member_isolation(isolation)
+            self._probe_sandbox_user_switch(spec)
             cleanup = self.exec_capture(
                 spec,
                 ["python3", "-I", MEMBER_REAPER_TARGET, "reap", str(MEMBER_UID_BASE)],
