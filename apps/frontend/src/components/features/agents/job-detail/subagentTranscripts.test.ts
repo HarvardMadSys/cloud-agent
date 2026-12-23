@@ -3,6 +3,7 @@ import { cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentJobApi, AgentThreadEventApi } from '@/lib/api/agents';
+import { jobRow } from '@/test/agentJobs';
 import { displayEvents, ownedBySubagent, subagentDisplayEvents } from '../adapt/transcriptFold';
 import { turnActivityOverview, type OverviewSubagent } from '../conversation/activityOverview';
 import type { ConversationTurnDescription } from '../conversation/conversationTurnNavigation';
@@ -166,6 +167,28 @@ describe('every box’s transcript', () => {
     expect(files(first)).toEqual(['other-call.py', 'no-thread.py', 'both.py']);
     const second = subagentTranscript(events, 'job-a', codex(SECOND, ['thread-b']), []);
     expect(files(second)).toEqual(['other-thread.py']);
+  });
+
+  it('says a call was stopped by the owner once the turn’s Stop is known', () => {
+    const events = [
+      ...LAUNCHES,
+      read(10, 'toolu_a', 'src/first.py'),
+      stored(11, 'status', { phase: 'cancelled' }),
+    ];
+    const turn = (cancel_requested: boolean) =>
+      jobRow({ id: 'job-a', state: 'cancelled', current_attempt_id: 1, cancel_requested });
+    const { result, rerender } = renderHook(
+      (asked: boolean) => useSubagentTranscripts({ ...props(events), threadJobs: [turn(asked)] }),
+      { initialProps: false },
+    );
+    const before = result.current[0].events;
+    rerender(true);
+    expect(result.current[0].events).not.toBe(before);
+    expect(folded).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ cancel_requested: true }),
+    );
   });
 
   it('reads nothing while the pane is closed', () => {
