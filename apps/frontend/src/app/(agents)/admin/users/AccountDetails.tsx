@@ -66,10 +66,25 @@ function attemptLine(t: Translator, locale: Locale, event: LoginEvent): string {
   return [when, codeLabel(t, SIGN_IN_METHODS, event.method), outcome, event.ip].join(' · ');
 }
 
+const notesOf = (account: AccountEntry) => ({
+  note: account.admin_note ?? '',
+  message: account.suspension_message ?? '',
+});
+
 export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSaved: () => void }) {
   const t = useT();
-  const [note, setNote] = useState(account.admin_note ?? '');
-  const [message, setMessage] = useState(account.suspension_message ?? '');
+  /**
+   * The account that the notes were edited from. Save names its version, so the server refuses one
+   * that would replace what somebody else has written since.
+   */
+  const [from, setFrom] = useState(account);
+  const [{ note, message }, setNotes] = useState(() => notesOf(account));
+  if (account.waitlist.version > from.waitlist.version) {
+    const [before, now] = [notesOf(from), notesOf(account)];
+    const edited = note !== before.note || message !== before.message;
+    if (!edited) setNotes(now);
+    if (!edited || (before.note === now.note && before.message === now.message)) setFrom(account);
+  }
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const id = useId();
@@ -77,7 +92,7 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
     setBusy(true);
     setError(null);
     try {
-      await saveAccountNotes(account, { admin_note: note, suspension_message: message });
+      setFrom(await saveAccountNotes(from, { admin_note: note, suspension_message: message }));
       onSaved();
     } catch (cause) {
       setError(getErrorMessage(cause));
@@ -94,7 +109,7 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
           rows={2}
           maxLength={2000}
           value={note}
-          onChange={(e) => setNote(e.target.value)}
+          onChange={(e) => setNotes({ note: e.target.value, message })}
         />
       </FormField>
       <FormField layout="divided" label={t('adminAccounts.notes.message')}>
@@ -104,7 +119,7 @@ export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSa
           rows={2}
           maxLength={2000}
           value={message}
-          onChange={(e) => setMessage(e.target.value)}
+          onChange={(e) => setNotes({ note, message: e.target.value })}
         />
       </FormField>
       {error && <Notice error>{error}</Notice>}

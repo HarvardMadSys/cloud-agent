@@ -332,8 +332,6 @@ describe('Admin Database', () => {
       </StrictMode>,
     );
     await screen.findByLabelText('Table');
-    expect(loadTables.mock.calls[0][0]?.aborted).toBe(true);
-    expect(loadTables.mock.calls[1][0]?.aborted).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Run query' }));
     await screen.findByText('job-one');
   });
@@ -369,10 +367,17 @@ describe('Admin Database', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it('aborts a pending status read when the page unmounts', async () => {
-    load.mockReturnValueOnce(new Promise(() => {}));
-    render(<AdminDatabasePage />).unmount();
-    expect(load.mock.calls[0][0]?.aborted).toBe(true);
+  it('does not ask for the status again once the page has gone', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      load.mockResolvedValue({ enabled: true, available: false, url: null });
+      const view = render(<AdminDatabasePage />);
+      view.unmount();
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(load).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('allows the first admin to choose credentials and polls until pgAdmin starts', async () => {

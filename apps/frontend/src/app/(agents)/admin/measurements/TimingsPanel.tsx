@@ -1,15 +1,15 @@
 'use client';
 
-import { useCallback } from 'react';
-
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
-import { summarizeProfilingRun, type ProfilingRun } from '@/lib/api/adminMeasurements';
+import type { ProfilingRun } from '@/lib/api/adminMeasurements';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
+import { useAdminView } from '../adminKept';
+import { profilingSummary } from '../reads/measurements';
 import { FILTER_ROW, FINE_PRINT, Notice } from '../console';
 import { INPUT, number } from '../shared';
 import {
@@ -21,6 +21,16 @@ import {
 import { runLabel } from './runLabel';
 import { useAdminRead } from './useAdminRead';
 
+function ReadFailure({ error, stale }: { error: string | null; stale: boolean }) {
+  if (!error) return null;
+  return (
+    <Notice error>
+      {error}
+      {stale && ' Couldn’t refresh; showing the previous read.'}
+    </Notice>
+  );
+}
+
 /** As tall as the menu of runs, whether or not there is one. */
 const RUN_ROW = `${FILTER_ROW} min-h-8 [@media(pointer:coarse)]:min-h-11`;
 
@@ -30,15 +40,18 @@ export function TimingsPanel({
   onPick,
   onDenied,
   refreshKey,
+  unsettled,
 }: {
   runId: string;
   runs: ProfilingRun[];
   onPick: (runId: string) => void;
   onDenied: () => void;
   refreshKey: number;
+  /** The list may still say that the run is gone, so no error about it is shown yet. */
+  unsettled: boolean;
 }) {
-  const read = useCallback((signal: AbortSignal) => summarizeProfilingRun(runId, signal), [runId]);
-  const { data, error, loading, stale } = useAdminRead(read, refreshKey, onDenied);
+  const view = useAdminView(profilingSummary, runId);
+  const { data, error, loading, stale } = useAdminRead(view, refreshKey, onDenied);
   const rows = data ? timingRows(data) : [];
   const run = runs.find((entry) => entry.run_id === runId) ?? null;
 
@@ -67,12 +80,7 @@ export function TimingsPanel({
         )}
       </div>
 
-      {error && (
-        <Notice error>
-          {error}
-          {stale && ' Couldn’t refresh; showing the previous read.'}
-        </Notice>
-      )}
+      {!unsettled && <ReadFailure error={error} stale={stale} />}
 
       {loading && !data ? (
         <RowsOutline />

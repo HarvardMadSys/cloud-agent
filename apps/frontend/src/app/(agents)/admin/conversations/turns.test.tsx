@@ -543,7 +543,7 @@ describe('turn level', () => {
     await screen.findByTitle('current-match');
     await act(async () => pending.resolve(page([run({ id: 'stale-match' })])));
     expect(screen.queryByTitle('stale-match')).not.toBeInTheDocument();
-    expect(vi.mocked(getAdminRuns).mock.calls[0][1]?.aborted).toBe(true);
+    expect(screen.getByTitle('current-match')).toBeInTheDocument();
   });
 
   it('ignores a late pagination response after Status changes the filter scope', async () => {

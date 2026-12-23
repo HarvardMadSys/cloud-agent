@@ -82,6 +82,8 @@ class ForkService:
         self._sessions = sessions
         self._transport_factory = transport_factory
         self._native_forker = native_forker
+        #: Forks the control plane has ended: a request of one that arrives late starts nothing.
+        self._ended: set[str] = set()
 
     def fork_native(
         self,
@@ -105,8 +107,10 @@ class ForkService:
         self._lifecycle.recover_start_archive_completion(group)
         with self._state.lock:
             self._require_source_locked(group, source, "before fork admission")
+            if operation_id in self._ended:
+                raise SessionLeaseLost("this native session fork has ended")
             group.lifecycle.admit(Operation.MUTATION)
-            activity_token = f"fork:{operation_id}"
+            activity_token = self._activity_token(operation_id)
             if activity_token in group.operation_tokens:
                 raise SessionBusy("native session fork is already running")
             group.operation_tokens[activity_token] = source_thread_id
@@ -135,6 +139,37 @@ class ForkService:
             with self._state.lock:
                 group.operation_tokens.pop(activity_token, None)
                 self._state.arm_idle_if_quiescent(group)
+
+    def end(self, operation_id: str, *, target_thread_id: str) -> bool:
+        """End a Fork that has failed: from now on no request of it runs here.
+
+        Its child, which an earlier request may have made without its answer arriving, is closed
+        and gives its slot back. Returns False, and changes nothing, while a request of the Fork
+        still runs, or a turn of the child.
+        """
+        activity_token = self._activity_token(operation_id)
+        with self._state.lock:
+            if any(
+                activity_token in group.operation_tokens for group in self._state.groups.values()
+            ):
+                return False
+            group = self._state.members.get(target_thread_id)
+            child = None if group is None else group.members.get(target_thread_id)
+            if child is not None and (child.lease_token or child.current_turn is not None):
+                return False
+            self._ended.add(operation_id)
+            if group is not None:
+                group.members.pop(target_thread_id, None)
+                self._state.members.pop(target_thread_id, None)
+        if child is not None and child.transport is not None:
+            with contextlib.suppress(Exception):
+                child.transport.close()
+        return True
+
+    @staticmethod
+    def _activity_token(operation_id: str) -> str:
+        """What a group's operation tokens hold while a request of the Fork runs."""
+        return f"fork:{operation_id}"
 
     def _require_source_locked(self, group: _Group, source: _Member, when: str) -> None:
         if not self._state.holds_locked(group, source):

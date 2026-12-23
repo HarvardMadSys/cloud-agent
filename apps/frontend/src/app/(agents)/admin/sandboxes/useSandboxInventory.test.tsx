@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 import { getAdminSandboxes } from '@/lib/api/adminSandboxes';
 
+import { ADMIN_UNANSWERED_CHANGE_MS } from '../adminReads';
+import { changeUnderWay } from '../changeUnderWay';
 import { useSandboxInventory } from './useSandboxInventory';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({ getAdminSandboxes: vi.fn() }));
@@ -58,4 +60,35 @@ it('does not poll a hidden tab and resumes with a delta rather than a full walk'
     { limit: 200, sync: true, cursor: 'latest' },
     expect.any(AbortSignal),
   );
+});
+
+it('reads the list again once a change under way when it opened has ended', async () => {
+  vi.useFakeTimers();
+  const end = changeUnderWay();
+  vi.mocked(getAdminSandboxes).mockClear().mockResolvedValue({
+    mode: 'delta',
+    sandboxes: [],
+    total_count: null,
+    observed_at: '2026-10-22T00:00:00Z',
+    next_cursor: null,
+    change_cursor: 'latest',
+  });
+  const options = {
+    revision: 0,
+    stateFilter: 'running' as const,
+    includeArchived: false,
+    denied: false,
+    denyAccess: vi.fn(),
+    autoRefreshRef: { current: true },
+    batchBusyRef: { current: false },
+    setLoading: vi.fn(),
+    setError: vi.fn(),
+    setSnapshot: vi.fn(),
+  };
+  renderHook(() => useSandboxInventory(options));
+  // A read waits for the change only so long.
+  await act(() => vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS));
+  expect(getAdminSandboxes).toHaveBeenCalledTimes(1);
+  await act(async () => end());
+  expect(getAdminSandboxes).toHaveBeenCalledTimes(2);
 });

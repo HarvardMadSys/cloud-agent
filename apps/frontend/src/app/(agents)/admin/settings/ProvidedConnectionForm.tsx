@@ -72,7 +72,7 @@ async function submit(
  * cancelled once sent; a refusal keeps every input.
  */
 export function ProvidedConnectionForm({
-  connection,
+  connection: edited,
   onSaved,
   onCancel,
   onAccessDenied,
@@ -84,6 +84,9 @@ export function ProvidedConnectionForm({
   onAccessDenied?: (cause: unknown) => void;
 }) {
   const t = useT();
+  // As it was when the form opened: what differs from that is what was changed here, whatever the
+  // list has read since.
+  const [connection] = useState(edited);
   const [fields, setFields] = useState<ProvidedFields>(() => initialFields(connection));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

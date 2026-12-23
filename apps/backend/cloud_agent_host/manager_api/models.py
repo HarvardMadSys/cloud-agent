@@ -316,6 +316,13 @@ class SharedForkRequest(SharedSandboxIdentityRequest):
     target_launch: SharedResidentLaunchConfig
 
 
+class SharedForkEndRequest(BaseModel):
+    """One failed Fork of a member, and the child it was to make."""
+
+    operation_id: str = Field(..., min_length=1, max_length=256)
+    target_thread_id: str = Field(..., min_length=1, max_length=256)
+
+
 class SharedInitialArchiveRequest(SharedSandboxIdentityRequest):
     """Exact fresh activation whose prepared workspace becomes the baseline."""
 

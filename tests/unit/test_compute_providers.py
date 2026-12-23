@@ -1457,3 +1457,26 @@ def test_registration_applies_only_to_nodes_this_control_plane_creates():
         adapter.validate_config("attach", {**without_list, "external_id": EXPERIMENT})
     with pytest.raises(ProviderError):
         adapter.validate_config("provision", {**without_list, "host_key_source": "known_hosts"})
+
+
+def test_every_reason_a_provider_writes_is_in_the_exported_vocabulary():
+    """Diagnostics drop a reason the port does not list, so none may be missing.
+
+    Typed reasons are held to the list by mypy; this covers the ones written
+    straight into a diagnostics dictionary and the Portal's own codes.
+    """
+    import re
+    from pathlib import Path
+
+    from cloud_agent.ports.external.compute_provider import DIAGNOSTIC_REASONS
+    from cloud_agent.providers.compute import cloudlab
+
+    sources = Path(cloudlab.__file__).parent
+    written = {
+        reason
+        for path in sources.glob("*.py")
+        for reason in re.findall(r'"provider_reason_code": "([a-z_]+)"', path.read_text())
+    }
+    assert written, "no literal provider reasons found"
+    assert written <= DIAGNOSTIC_REASONS
+    assert cloudlab._REASON_CODES <= DIAGNOSTIC_REASONS

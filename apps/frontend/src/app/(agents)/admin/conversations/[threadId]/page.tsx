@@ -20,8 +20,10 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
+import { useAdminView } from '../../adminKept';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../adminPage';
+import { session } from '../../reads/activity';
 import {
   DETAIL_COLUMN,
   DETAIL_LINK,
@@ -85,12 +87,8 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
   const linked = useMemo(() => conversationLink(query, false), [query]);
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-  const first = useCallback(
-    (signal: AbortSignal) => getAdminConversation(threadId, linked.filters ?? {}, signal),
-    [threadId, linked],
-  );
-  const { page, loading, moreLoading, error, loadMore, reload } = useCursorPages({
-    first,
+  const { page, loading, reading, moreLoading, error, stale, loadMore, reload } = useCursorPages({
+    first: useAdminView(session, threadId, linked.filters ?? {}),
     unreadable: linked.error,
     next: (cursor, _last, signal) =>
       getAdminConversation(threadId, { ...linked.filters, cursor }, signal),
@@ -110,7 +108,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
             <button
               type="button"
               className={BUTTON}
-              disabled={loading || Boolean(linked.error)}
+              disabled={reading || Boolean(linked.error)}
               onClick={reload}
             >
               Refresh session
@@ -118,7 +116,12 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
           }
         />
         <AdminNavigation current="activity" />
-        {error && <Notice error>{error}</Notice>}
+        {error && (
+          <Notice error>
+            {error}
+            {stale && ' Couldn’t refresh; showing the previous read.'}
+          </Notice>
+        )}
         {loading && <LoadingLine>Loading session…</LoadingLine>}
         {page && (
           <div className={DETAIL_COLUMN}>

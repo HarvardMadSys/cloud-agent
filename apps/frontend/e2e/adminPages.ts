@@ -11,7 +11,7 @@ const rows = <T>(size: Size, few: number, many: number, row: (index: number) => 
   Array.from({ length: { none: 0, few, many }[size] }, (_, index) => row(index));
 const pad = (index: number) => String(index).padStart(3, '0');
 
-function account(index: number) {
+export function account(index: number) {
   const reviewed = { purpose: null, review_reason: null, version: 1, submitted_at: iso(600) };
   return {
     id: `01JF8Z6Q3V0R5K7N2M4P6T8${pad(index)}`,
@@ -371,6 +371,9 @@ const READS = {
 } satisfies Record<string, [string, (size: Size) => unknown]>;
 
 export type Read = keyof typeof READS;
+
+/** What a read answers with, for a deployment of that size. */
+export const answerTo = (read: Read, size: Size): unknown => READS[read][1](size);
 
 /** The reads each page makes, besides the console's own two. */
 export const PAGES = {
