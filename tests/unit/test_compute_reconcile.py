@@ -18,6 +18,7 @@ from cloud_agent.application import (
     compute_diagnostic_values,
     compute_reconcile,
     compute_retirement,
+    compute_steps,
 )
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_setup import HostRelease
@@ -1402,7 +1403,7 @@ def _recorded_events(monkeypatch, h) -> list:
     async def notify(event, *, host, reason):
         events.append((event, host, reason))
 
-    monkeypatch.setattr(h.reconciler.rotation, "_notify", notify)
+    monkeypatch.setattr(compute_steps, "_deliver", notify)
     return events
 
 

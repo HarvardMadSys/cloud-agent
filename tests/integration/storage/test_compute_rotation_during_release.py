@@ -10,7 +10,7 @@ from unittest.mock import AsyncMock
 import pytest
 from tests.support.compute_rotation import ready_slot, rig, run_all
 
-from cloud_agent.application import compute_rotation
+from cloud_agent.application import compute_steps
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderReceipt
 from cloud_agent.schemas.compute import RetireComputeRequest, RotateComputeRequest
@@ -326,7 +326,7 @@ async def test_releasing_the_old_server_of_a_stuck_move_waits_until_its_sandboxe
     async def deliver(event, details):
         alerts.append((event, details["reason"]))
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     r.nodes.holding.add("first-node")
     monkeypatch.setattr(r.nodes, "deploy", AsyncMock(side_effect=RuntimeError("a defect")))
     await _request(r, "rotate", "move")

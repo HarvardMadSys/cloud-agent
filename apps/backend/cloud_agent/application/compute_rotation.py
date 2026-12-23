@@ -32,7 +32,6 @@ from cloud_agent.application.compute_release import (
 from cloud_agent.application.compute_rotation_ended import ENDED, EndedSource, has_left
 from cloud_agent.application.compute_setup import load_control_plane_host_release
 from cloud_agent.application.host_commands import HostCommands
-from cloud_agent.deployment.operational_health import deliver_event
 from cloud_agent.domain.compute import (
     ComputeRefusal,
     discard_request_id,
@@ -317,7 +316,7 @@ class ComputeRotation:
                 and operation["id"] not in self._reminded
             ):
                 self._reminded.add(operation["id"])
-                await self.notify_server(
+                await self.steps.notify(
                     "compute_rotation_unfinished",
                     row,
                     str(operation.get("step") or operation["state"]),
@@ -717,7 +716,7 @@ class ComputeRotation:
                 }
             )
             await self.steps.checkpoint(operation, "releasing_candidate", {"attempts": attempts})
-            await self._alert(
+            await self.steps.alert(
                 operation, "compute_rotation_attempt_failed", host=slot["host"], reason=code
             )
         discard = await self._abandon(operation, current)
@@ -846,7 +845,7 @@ class ComputeRotation:
             running = await self.repository.running_attempts(host=host)
         if running:
             if expires is not None and expires - now <= _LATE_DRAIN:
-                await self._alert(
+                await self.steps.alert(
                     operation,
                     "compute_rotation_drain_overdue",
                     host=host,
@@ -874,7 +873,7 @@ class ComputeRotation:
         expires = _moment(allocation.get("expires_at"))
         started = _moment(operation["result"].get("started_at")) or now
         if expires is not None and await self._drain_deadline(slot["host"], expires) <= started:
-            await self._alert(
+            await self.steps.alert(
                 operation,
                 "compute_rotation_lead_time_short",
                 host=slot["host"],
@@ -1118,7 +1117,7 @@ class ComputeRotation:
 
     async def _defer_cleanup(self, operation: dict[str, Any], host: str, code: str) -> None:
         """Keep serving on the new node while cleanup retries from its checkpoint."""
-        await self._alert(operation, "compute_rotation_cleanup_failed", host=host, reason=code)
+        await self.steps.alert(operation, "compute_rotation_cleanup_failed", host=host, reason=code)
         await self.steps.wait(
             operation,
             "cleaning_up",
@@ -1136,7 +1135,7 @@ class ComputeRotation:
             "rolling_back",
             {"rollback": {"class": failure_class, "code": code, "at": _now().isoformat()}},
         )
-        await self._alert(
+        await self.steps.alert(
             operation,
             "compute_rotation_attempt_failed",
             host=operation["result"]["slot"]["host"],
@@ -1435,7 +1434,7 @@ class ComputeRotation:
                 scope=None,
                 **self.steps.fence(operation),
             )
-        await self._alert(
+        await self.steps.alert(
             operation,
             "compute_rotation_failed" if critical else "compute_rotation_blocked",
             host=slot["host"] if slot else operation["allocation_id"],
@@ -1453,44 +1452,3 @@ class ComputeRotation:
                 "interruptions": None,
             },
         )
-
-    async def _alert(
-        self, operation: dict[str, Any], event: str, *, host: str, reason: str
-    ) -> None:
-        """Alert once per operation and event; delivery failures never stop the work."""
-        await self.alert_once(operation, event, event, host=host, reason=reason)
-
-    async def alert_once(
-        self, operation: dict[str, Any], mark: str, event: str, *, host: str, reason: str
-    ) -> None:
-        """Alert unless the operation has ``mark``, and mark it once the alert was sent.
-
-        Call it before the write that ends the run: a run cut short while it sends is claimed
-        again and sends then.
-        """
-        sent = list((operation.get("result") or {}).get("alerts") or [])
-        if mark in sent:
-            return
-        await self._notify(event, host=host, reason=reason)
-        await self.steps.checkpoint(operation, operation["step"], {"alerts": [*sent, mark]})
-
-    async def notify_server(self, event: str, row: dict[str, Any], reason: str) -> None:
-        """Alert about a server."""
-        await self._notify(event, host=self.server_name(row), reason=reason)
-
-    @staticmethod
-    def server_name(row: dict[str, Any]) -> str:
-        """A server's name in an alert: its Host when it has one."""
-        hosts = row.get("hosts") or []
-        return str(hosts[0]["host"] if hosts else row["name"])
-
-    @staticmethod
-    async def _notify(event: str, *, host: str, reason: str) -> None:
-        logger.warning(event, extra={"host": host, "reason": reason})
-        try:
-            await deliver_event(event, {"host": host, "reason": reason})
-        except Exception as exc:
-            logger.warning(
-                "compute_alert_delivery_failed",
-                extra={"event": event, "error_type": type(exc).__name__},
-            )
