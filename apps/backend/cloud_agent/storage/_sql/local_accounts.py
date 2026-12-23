@@ -168,6 +168,8 @@ async def delete_login_events(conn: Any, account_id: str) -> int:
     ``normalize_phone`` reads it: without spaces, brackets and hyphens, and with or without the
     default country code. An event that is another account's login name stays.
     """
+    # The class is Python's ``\s``: PostgreSQL's leaves out the no-break spaces and some controls.
+    # The phone's forms are read once, not once for each event that names no account.
     status = await conn.execute(
         r"""
         WITH phone AS (
@@ -185,10 +187,11 @@ async def delete_login_events(conn: Any, account_id: str) -> int:
                                       WHEN 'provider' THEN 'provider:' || value END, 320)
                 FROM agent_local_login_identities WHERE account_id = $1))
            OR (e.account_id IS NULL
-               AND EXISTS (
-                SELECT 1 FROM phone
-                WHERE regexp_replace(e.identifier, '[\s()-]', '', 'g')
-                      IN ('raw:' || number, 'raw:' || national))
+               AND (SELECT count(*) FROM phone) > 0
+               AND regexp_replace(
+                    e.identifier, '[\s\u001c-\u001f\u0085\u00a0\u2007\u202f()-]', '', 'g'
+                   ) = ANY(ARRAY(SELECT 'raw:' || number FROM phone
+                                 UNION ALL SELECT 'raw:' || national FROM phone))
                AND NOT EXISTS (
                 SELECT 1 FROM agent_local_login_identities other
                 WHERE other.kind = 'login_name' AND other.account_id <> $1

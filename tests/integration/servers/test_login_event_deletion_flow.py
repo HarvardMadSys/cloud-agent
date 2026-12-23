@@ -8,6 +8,9 @@ HTTP and real Postgres, so each writes the identifier in its own form.
 
 from __future__ import annotations
 
+import re
+import sys
+
 import pytest
 from tests.integration.servers.test_account_ways_in_flow import _Texts
 from tests.integration.servers.test_login_lockout import _stretch_windows
@@ -22,6 +25,8 @@ from tests.integration.servers.test_provider_sign_in_flow import (
     signing_key as signing_key,
 )
 from tests.support.local_accounts import finish_termination, make_account
+
+from cloud_agent.application.phone_accounts import normalize_phone
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -127,7 +132,13 @@ async def test_events_recorded_under_an_identifier_alone_go_with_the_account(
     assert [row["identifier"] for row in left] == [_STRANGER, _STRANGER]
 
 
-_TYPED = ("+8613800138000", "+86 138-0013-8000", "13800138000", "(138) 0013 8000")
+_TYPED = (
+    "+8613800138000",
+    "+86 138-0013-8000",
+    "+86\u00a0138\u00a00013\u00a08000",
+    "13800138000",
+    "(138) 0013 8000",
+)
 
 
 @pytest.mark.parametrize(
@@ -151,9 +162,27 @@ async def test_a_phone_number_typed_into_the_password_box_goes_with_the_account(
                 "/v1/auth/login", json={"identifier": typed, "password": "Wrong1Horse"}
             )
             assert refused.status_code == 401, refused.text
-    assert len(await _unnamed(pool)) == 6
-    assert await storage.local_accounts.purge_login_events(account_id=account) == 4 - len(left)
+    assert len(await _unnamed(pool)) == 7
+    assert await storage.local_accounts.purge_login_events(account_id=account) == 5 - len(left)
     assert await _unnamed(pool) == {"raw:+8613800138001", "raw:+1 380 013 8000"} | left
+
+
+async def test_any_space_a_phone_number_may_be_typed_with_is_matched(env, pool):
+    """PostgreSQL's class of spaces is smaller than the one ``normalize_phone`` removes."""
+    storage = env.state.storage
+    account = await make_account(storage, _EMAIL)
+    await _link(pool, account)
+    spaces = [c for c in map(chr, range(1, sys.maxunicode + 1)) if re.match(r"\s", c)]
+    assert "\u00a0" in spaces
+    async with pool.acquire() as conn:
+        await conn.executemany(
+            "INSERT INTO agent_local_login_events (method, identifier, outcome, ip) "
+            "VALUES ('password', $1, 'failure', '203.0.113.7')",
+            [(f"raw:+86{space}13800138000",) for space in spaces],
+        )
+    assert all(normalize_phone(f"+86{space}13800138000") == _PHONE for space in spaces)
+    await storage.local_accounts.purge_login_events(account_id=account)
+    assert await _unnamed(pool) == set()
 
 
 async def test_a_login_name_that_reads_as_the_accounts_phone_number_keeps_its_events(env, pool):
