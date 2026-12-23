@@ -227,7 +227,7 @@ class ComputeAcquisition:
         if not await self.repository.clear_bootstrap_hold(
             node_id=node["id"], host=intent.host, **self.steps.fence(operation)
         ):
-            raise ValueError("bootstrap_binding_changed")
+            raise StorageConflict(ConflictCode.BOOTSTRAP_BINDING_CHANGED)
         await self.steps.finish(
             operation,
             "succeeded",

@@ -448,10 +448,12 @@ class ComputeReconciler:
                 raise ProviderError("unsupported_operation", "Unknown compute operation")
         except (ProviderError, ComputeRefusal, ComputeSecretError) as exc:
             await self._refused(operation, allocation, exc)
-        except ValueError as exc:
-            if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
+        except StorageConflict as exc:
+            # Any other error, a plain ValueError too, is unexpected: the worker settles it
+            # through ``interrupted``.
+            code = exc.code
+            if code is ConflictCode.OPERATION_LEASE_LOST:
                 return
-            code = exc.code if isinstance(exc, StorageConflict) else None
             if code is ConflictCode.RESOURCE_IDENTITY_CHANGED and operation.get("allocation_id"):
                 await self._hold_changed_identity(operation)
             message = "Resource state changed; inspect the operation before retrying."
@@ -470,7 +472,7 @@ class ComputeReconciler:
                 if not operation.get("result", {}).get("unresolved_creates"):
                     result["external_pending"] = False
             result["blocked_reasons"] = [reason]
-            await self._report_stopped_discard(operation, str(code or reason["code"]))
+            await self._report_stopped_discard(operation, str(code))
             await self.steps.finish(operation, "blocked", operation["step"], message, result=result)
 
     async def interrupted(self, operation: dict[str, Any], exc: Exception) -> None:

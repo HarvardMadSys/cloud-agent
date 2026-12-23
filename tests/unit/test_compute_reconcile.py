@@ -335,8 +335,8 @@ async def test_rotated_autoscale_connection_blocks_before_provider_acquire(monke
         hosts=[],
         scope_complete=False,
     )
-    h.repository.assert_autoscale_acquire_connections_verified.side_effect = ValueError(
-        "autoscaling_connection_unverified"
+    h.repository.assert_autoscale_acquire_connections_verified.side_effect = StorageConflict(
+        ConflictCode.AUTOSCALING_CONNECTION_UNVERIFIED
     )
 
     await h.reconciler.execute(h.operation)
@@ -345,6 +345,22 @@ async def test_rotated_autoscale_connection_blocks_before_provider_acquire(monke
     assert h.operation["state"] == "blocked"
     assert h.operation["result"]["external_pending"] is False
     assert autoscaling_acquire_can_cancel(h.operation, h.allocation)
+
+
+@pytest.mark.asyncio
+async def test_a_value_error_that_reads_like_a_refusal_is_no_refusal(monkeypatch):
+    """Only a store's typed refusal blocks the operation; anything else is an unexpected error."""
+    h = harness(monkeypatch)
+    h.allocation.update(autoscaling_owned=True, nodes=[], hosts=[], scope_complete=False)
+    h.repository.assert_autoscale_acquire_connections_verified.side_effect = ValueError(
+        "autoscaling_connection_unverified"
+    )
+
+    with pytest.raises(ValueError, match="autoscaling_connection_unverified"):
+        await h.reconciler.execute(h.operation)
+
+    h.provider.acquire.assert_not_awaited()
+    assert h.operation["state"] != "blocked"
 
 
 @pytest.mark.asyncio
