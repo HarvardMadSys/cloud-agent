@@ -233,6 +233,19 @@ def test_one_echo_can_take_several_messages(tmp_path):
     assert turn._written == []
 
 
+def test_an_echo_takes_no_message_whose_text_another_contains(tmp_path):
+    """Claude folds the question into this turn, and runs the command as its own afterwards."""
+    process, _, turn, events = _claude_turn(tmp_path)
+    _read(process, events, _assistant(_tool_use("toolu_1")))
+    turn.inject("/cost", message_id="apmsg_1")
+    turn.inject("why is /cost so high", message_id="apmsg_2")
+
+    taken = turn.events_for_line(json.dumps(_echo("why is /cost so high")))
+
+    assert [event.payload["pending_message_id"] for event in taken] == ["apmsg_2"]
+    assert [pending.message_id for pending in turn._written] == ["apmsg_1"]
+
+
 def test_the_prompts_echo_is_not_an_event(tmp_path):
     process, _, _turn, events = _claude_turn(tmp_path)
 
@@ -340,6 +353,26 @@ def _late_messages(process: _StreamingProcess, turn, events, *texts: str) -> Non
     process.emit(_tool_result("toolu_1"), _assistant(_text("all done")), _RESULT)
 
 
+def test_a_stop_with_a_message_not_read_yet_keeps_the_process(tmp_path):
+    """The pinned 2.1.337 keeps the message through an interrupt and opens its turn at once."""
+    acknowledged = {"type": "control_response", "response": {"subtype": "success"}}
+    stopped = {"type": "result", "subtype": "error_during_execution", "is_error": True}
+    process = _StreamingProcess()
+    _, session, turn, events = _claude_turn(tmp_path, process)
+    process.emit(_assistant(_tool_use("toolu_1")))
+    next(events)
+    turn.inject("also check the docs", message_id="apmsg_1")
+    turn.interrupt()
+    process.emit(acknowledged, _tool_result("toolu_1"), stopped)
+    process.emit(_INIT, acknowledged, _echo("also check the docs"), stopped)
+
+    list(events)
+
+    assert turn.wait().status == "cancelled"
+    # So a background command Claude started outlives the Stop.
+    assert session.retire_after_turn is False
+
+
 def test_a_turn_of_its_own_that_does_not_end_is_left_to_the_old_process(tmp_path, monkeypatch):
     monkeypatch.setattr(claude_session, "CLAUDE_UNANSWERED_END_S", 0.05)
     process = _StreamingProcess()
@@ -353,27 +386,45 @@ def test_a_turn_of_its_own_that_does_not_end_is_left_to_the_old_process(tmp_path
     assert session.retire_after_turn is True
 
 
+_TASK_LISTED = {
+    "type": "system",
+    "subtype": "background_tasks_changed",
+    "tasks": [{"task_id": "bash-1", "task_type": "local_bash"}],
+}
+_NOTICE = _echo("<task-notification>\n<task-id>bash-1</task-id>\n</task-notification>")
+_BY_NOTICE = {"origin": {"kind": "task-notification"}}
+
+
 @pytest.mark.parametrize(
-    ("texts", "echoes", "another_follows"),
+    ("texts", "echoes", "origin", "another_follows"),
     [
-        (["check the docs", "and the tests"], [_echo("check the docs\n", "and the tests")], False),
+        (["check it", "and test it"], [_echo("check it\n", "and test it")], {}, False),
         # A slash command is run as a turn of its own, which need not echo it.
-        (["/cost"], [], False),
-        (["/cost", "and the tests"], [], True),
-        (["/cost", "and the tests"], [_echo("and the tests")], True),
+        (["/cost"], [], {}, False),
+        (["/cost", "and test it"], [], {}, True),
+        (["/cost", "and test it"], [_echo("and test it")], {}, True),
+        (["/cost", "why is /cost so high"], [_echo("why is /cost so high")], {}, True),
+        # A background task ended too, and Claude took its notice first. A turn that fails
+        # before it echoes the notice, and one of a CLI that does not mark its result.
+        (["check it"], [], _BY_NOTICE, True),
+        (["check it"], [_NOTICE], {}, True),
+        (["check it"], [_NOTICE, _echo("check it")], _BY_NOTICE, False),
     ],
 )
-def test_late_messages_claude_answers_in_two_turns_leave_neither_to_the_next(
-    tmp_path, texts, echoes, another_follows
+def test_a_process_with_another_turn_to_run_for_late_messages_is_retired(
+    tmp_path, texts, echoes, origin, another_follows
 ):
+    """Only the first such turn is read: a second one's end would end the owner's next turn."""
     process = _StreamingProcess()
     _, session, turn, events = _claude_turn(tmp_path, process)
+    process.emit(_TASK_LISTED)
+    next(events)
     _late_messages(process, turn, events, *texts)
     process.emit(
         _INIT,
         *echoes,
         {"type": "control_response", "response": {"subtype": "success"}},
-        {"type": "result", "subtype": "error_during_execution", "is_error": True},
+        {"type": "result", "subtype": "error_during_execution", "is_error": True, **origin},
     )
 
     assert list(events)[-1].event_type == TURN_COMPLETED

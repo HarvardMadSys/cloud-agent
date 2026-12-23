@@ -136,6 +136,19 @@ def _refusal(request: dict[str, Any]) -> str:
     return "This interaction is unavailable. Ask the user in chat instead."
 
 
+def _echoed_messages(written: list[PendingInput], echo: str) -> list[PendingInput]:
+    """The messages of ``written`` that one echo carries, in their order.
+
+    The longest is matched first and used up: one message may contain another's text.
+    """
+    found: list[PendingInput] = []
+    for pending in sorted(written, key=lambda pending: len(pending.text), reverse=True):
+        if pending.text in echo:
+            echo = echo.replace(pending.text, "\0", 1)
+            found.append(pending)
+    return [pending for pending in written if pending in found]
+
+
 #: The CLI's config when the member has no directory of its own: on the state mount, so
 #: sessions survive the container.
 CLAUDE_STATE_CONFIG_DIR = f"{STATE_MOUNT_TARGET}/claude"
@@ -277,7 +290,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                 if unread:
                     # The CLI is about to answer them as a turn of its own, but they are
                     # the next turn's.
-                    self._session.discard_unanswered_turn([pending.text for pending in unread])
+                    self._session.discard_unanswered_turn(unread)
                 # A process that died right after its result must not linger as a zombie.
                 self._process.poll()
                 return
@@ -292,7 +305,7 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         _, echoed, notice = self._background.read(line)
         if echoed is not None and notice is None:
             with self._input_lock:
-                taken = [pending for pending in self._written if pending.text in echoed]
+                taken = _echoed_messages(self._written, echoed)
                 self._written = [pending for pending in self._written if pending not in taken]
             if taken:
                 return [user_message_event(pending, raw_line=line) for pending in taken]
@@ -643,7 +656,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 return
             yield line
 
-    def discard_unanswered_turn(self, unread: list[str]) -> None:
+    def discard_unanswered_turn(self, unread: list[PendingInput]) -> None:
         """Stop the turn Claude opens by itself for ``unread``, the messages it read too late.
 
         It belongs to nobody: it is interrupted and read to its end. Its messages go as the
@@ -657,7 +670,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         if not self._read_unanswered_turn(unread):
             self.retire_after_turn = True
 
-    def _read_unanswered_turn(self, unread: list[str]) -> bool:
+    def _read_unanswered_turn(self, unread: list[PendingInput]) -> bool:
         """Interrupt and read the turn Claude opens for ``unread``; whether it was the last.
 
         It starts at once with a ``system``/``init`` line.
@@ -668,14 +681,17 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             return False
         deadline = time.monotonic() + CLAUDE_UNANSWERED_END_S
         background = BackgroundWork(self._claude_tasks)
-        interrupted = acknowledged = False
-        taken = 0
+        interrupted = acknowledged = noticed = False
+        waiting = unread
         while line is not None:
             read, echoed, notice = background.read(line)
             record = read or {}
             kind = record.get("type")
-            if echoed is not None and notice is None:
-                taken += sum(text in echoed for text in unread)
+            if notice is not None:
+                noticed = True
+            elif echoed is not None:
+                taken = _echoed_messages(waiting, echoed)
+                waiting = [pending for pending in waiting if pending not in taken]
             if not interrupted and kind == "system" and record.get("subtype") == "init":
                 with contextlib.suppress(DriverError, OSError):
                     self.interrupt_turn(None)
@@ -684,8 +700,10 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 acknowledged = True
             elif kind == "result":
                 # One turn takes every waiting message, except a slash command: Claude runs
-                # that as a turn of its own and need not echo it.
-                taken = taken or int(not is_task_notification(record))
+                # that as a turn of its own and need not echo it. A turn about a background
+                # task that took no message leaves them all to come.
+                if waiting == unread and not (noticed or is_task_notification(record)):
+                    waiting = waiting[1:]
                 break
             try:
                 line = self.next_line(max(0.0, deadline - time.monotonic()))
@@ -697,7 +715,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 line = self.next_line(1.0)
                 if line is not None and (json_object(line) or {}).get("type") != "control_response":
                     self._pushed_back.append(line)
-        return taken >= len(unread)
+        return not waiting
 
     def start_turn(self, turn_input: TurnInput) -> HarnessTurn[ClaudeCodeRuntime]:
         """Feed one user turn to the resident process, spawning it lazily."""
