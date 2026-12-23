@@ -11,6 +11,7 @@ import {
   glideGround,
   GlideOnChange,
   glideShift,
+  standingUnder,
 } from './glide';
 
 /** Where each element is drawn, by its id: jsdom lays nothing out. */
@@ -83,6 +84,7 @@ afterEach(() => {
   Reflect.deleteProperty(HTMLElement.prototype, 'checkVisibility');
   Reflect.deleteProperty(HTMLElement.prototype, 'animate');
   Reflect.deleteProperty(HTMLElement.prototype, 'getAnimations');
+  Reflect.deleteProperty(document, 'elementsFromPoint');
   document.body.innerHTML = '';
 });
 
@@ -220,6 +222,27 @@ describe('glideAround', () => {
 
   it('reads no shift where nothing is moving', () => {
     expect(glideShift(page())).toBe(0);
+  });
+});
+
+describe('standingUnder', () => {
+  it('names what a part covers on its way, and not what moves with it', () => {
+    const box = page();
+    const after = document.getElementById('after')!;
+    const word = after.appendChild(document.createElement('b'));
+    const row = document.getElementById('row')!;
+    const under = vi.fn(() => [word, after, row, box, document.body]);
+    document.elementsFromPoint = under;
+    expect(standingUnder(word, 1, 2)).toEqual([]);
+    expect(under).not.toHaveBeenCalled();
+
+    glideAround(box);
+    tops.set('after', 90);
+    layOut();
+    expect(standingUnder(word, 1, 2)).toEqual([row, box, document.body]);
+    expect(under).toHaveBeenCalledWith(1, 2);
+    // What stands still covers nothing.
+    expect(standingUnder(row, 1, 2)).toEqual([]);
   });
 });
 

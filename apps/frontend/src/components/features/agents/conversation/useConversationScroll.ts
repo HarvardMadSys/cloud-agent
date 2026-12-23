@@ -27,6 +27,8 @@ import {
   type BlockBox,
   type TurnBox,
 } from './transcriptGeometry';
+import { pressedControl } from './pressedControl';
+import { holdPresses } from '@/lib/heldPress';
 import { rootRem } from '@/lib/rootRem';
 import {
   END_SLACK_PX,
@@ -642,10 +644,13 @@ export function useConversationScroll({
       if (heldRef.current !== null) glideToggle(heldRef.current.toggle);
     };
     const unwatch = watchReaderScroll(container, noteGesture);
+    // Before `onClick`, which then hears only of the click on what was pressed.
+    const letGo = holdPresses(container, pressedControl);
     container.addEventListener('scroll', onScroll, { passive: true });
     container.addEventListener('click', onClick, { capture: true });
     return () => {
       unwatch();
+      letGo();
       container.removeEventListener('scroll', onScroll);
       container.removeEventListener('click', onClick, { capture: true });
     };
