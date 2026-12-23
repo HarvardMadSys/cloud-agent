@@ -294,6 +294,18 @@ class ComputeAcquisition:
         await self._save_live_observation(operation, allocation, observation)
         if operation.get("step") == "releasing_failed":
             await self._release_unready(operation, allocation, observation)
+        if (
+            operation["kind"] == "acquire"
+            and boot_retried(operation)
+            and registers_host_keys(allocation)
+        ):
+            # The window its node has to register its keys may have ended meanwhile, whether
+            # the node is up by now or not.
+            await self.repository.reopen_node_registration(
+                allocation_id=allocation["id"],
+                ttl_seconds=_REGISTRATION_TTL_SECONDS,
+                **self.steps.fence(operation),
+            )
         if observation.state != "ready":
             await self._wait_for_boot(operation, allocation, observation)
             return False
@@ -327,18 +339,8 @@ class ComputeAcquisition:
         allocation: dict[str, Any],
         observation: ResourceObservation,
     ) -> None:
-        """Let the provider take the server's next step, or give up once it had its time.
-
-        A server whose Host was deployed has booted before, so it is only restarting.
-        """
-        if operation["kind"] == "acquire" and not (operation.get("result") or {}).get("deployed"):
-            if boot_retried(operation) and registers_host_keys(allocation):
-                # The window its node has to register its keys may have ended with the wait.
-                await self.repository.reopen_node_registration(
-                    allocation_id=allocation["id"],
-                    ttl_seconds=_REGISTRATION_TTL_SECONDS,
-                    **self.steps.fence(operation),
-                )
+        """Let the provider take the server's next step, or give up once it had its time."""
+        if operation["kind"] == "acquire":
             await self.steps.checkpoint(operation, operation["step"], boot_look(operation, _now()))
             if boot_overdue(operation):
                 await self._give_up_boot(operation, allocation, observation)
@@ -355,9 +357,11 @@ class ComputeAcquisition:
 
         No Host took work on it. The auto-scaling pool's server is released, so that the pool
         can add another. Any other is left as it is for its administrator, who may know that it
-        boots slowly.
+        boots slowly. So is one whose Host was deployed: it booted before, and something else is
+        wrong with it.
         """
-        if allocation.get("autoscaling_owned"):
+        deployed = (operation.get("result") or {}).get("deployed")
+        if allocation.get("autoscaling_owned") and not deployed:
             await self.steps.checkpoint(operation, operation["step"], {"boot_timed_out": True})
             await self._release_unready(operation, allocation, observation)
         if not (operation.get("parameters") or {}).get("rotation_operation_id"):

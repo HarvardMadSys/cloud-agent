@@ -122,3 +122,19 @@ async def test_a_failed_alert_does_not_stop_the_pass() -> None:
 async def test_a_pool_without_timeouts_keeps_no_count() -> None:
     repository, alert = _pool(_ended("a", minutes=0, booted=True))
     assert "boot_timeouts" not in (await _pass(repository, alert))["last_decision"]
+
+
+async def test_a_pool_that_adds_no_servers_still_releases_idle_ones() -> None:
+    repository, alert = _pool(
+        {**member("old"), "created_at": NOW - timedelta(days=2)},
+        {**member("new"), "created_at": NOW - timedelta(days=1)},
+        scale_down_enabled=True,
+    )
+    repository.state["runtime"] |= {
+        "idle_since": NOW - timedelta(hours=2),
+        "last_decision": {"action": "steady", "boot_timeouts": {"count": 3, "until": str(NOW)}},
+    }
+    await _pass(repository, alert)
+    assert repository.runtime_updates[-1]["blocker_code"] == "boot_timeouts"
+    assert [queued["allocation_id"] for queued in repository.scale_downs] == ["new"]
+    assert repository.scale_downs[0]["decision"]["boot_timeouts"]["count"] == 3

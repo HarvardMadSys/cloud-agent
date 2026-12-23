@@ -754,10 +754,11 @@ gives the reason.
   runs does not count, nor does time the control plane itself was away.
 - **Servers that do not boot.** A server its provider does not make ready within
   two hours is released, and the pool adds another. After three in a row the pool
-  adds no more, **Current status** says so, and `compute_pool_boot_timeouts`
-  alerts once. Check the account, the node types and the profile at the provider,
-  then save a change to the pool's settings, or turn auto-scaling off and on. A
-  server that becomes ready starts the count again.
+  adds no more, though it still releases idle servers; **Current status** says so,
+  and `compute_pool_boot_timeouts` alerts once. Check the account, the node types
+  and the profile at the provider, then save a change to the pool's settings, or
+  turn auto-scaling off and on. A server that becomes ready starts the count
+  again.
 - **A server without a confirmed slot limit** that still reports delays growth for
   the same 15 minutes, then no longer does while another server has one. It keeps
   counting toward the minimum.
@@ -810,13 +811,13 @@ chosen under **SSH key**.
    provider's side or is rate limited leaves the operation's message as it
    was, and is reported only after reads have failed for 10 minutes.
    A server its provider has not shown ready within two hours stops as `blocked`
-   with `boot_timeout`, and `compute_server_boot_timeout` alerts. Time the
-   provider did not answer or the control plane was away does not count. Look the
-   server up at the provider, then retry to wait two more hours. If it will not
-   boot, delete it there, then
+   with `boot_timeout`, and `compute_server_boot_timeout` alerts. Time the control
+   plane was away or the operation was stopped counts as ten minutes at most. Look
+   the server up at the provider, then retry to wait two more hours. If it will
+   not boot, delete it there, then
    [force its removal](operations.md#removing-a-server). One that the auto-scaling
-   pool added is released instead, its operation ends as `failed` with that
-   reason, and the pool can add another.
+   pool added is released instead, unless its Host was already installed: its
+   operation ends as `failed` with that reason, and the pool can add another.
 5. Optionally select the ready Host as the **global sandbox location**.
    Readiness does not change the saved location.
 6. Before enabling renewal, review the allocation's full scope. Attached or

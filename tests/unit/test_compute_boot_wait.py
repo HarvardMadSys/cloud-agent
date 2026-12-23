@@ -92,32 +92,37 @@ async def test_a_retry_hours_after_the_request_waits_for_the_boot(monkeypatch):
     h.provider.release.assert_not_awaited()
 
 
-async def test_time_the_control_plane_was_away_does_not_count(monkeypatch):
+async def test_time_the_control_plane_was_away_counts_as_ten_minutes_at_most(monkeypatch):
     """A lease started meanwhile, and its instance boots only when the control plane asks."""
     h = _booting(monkeypatch, waited=timedelta(minutes=5), looked_ago=timedelta(hours=3), pool=True)
     advance = _takes_steps(h)
     await h.reconciler.execute(h.operation)
     advance.assert_awaited_once()
     assert h.operation["state"] == "waiting"
-    assert h.operation["result"]["boot_waited_seconds"] == 300
+    assert h.operation["result"]["boot_waited_seconds"] == 15 * 60
     h.provider.release.assert_not_awaited()
 
 
-async def test_a_boot_step_that_keeps_failing_ends_with_the_limit(monkeypatch):
+@pytest.mark.parametrize("code", ["rate_limited", "result_unknown"])
+async def test_a_boot_step_that_keeps_failing_ends_with_the_limit(monkeypatch, code):
+    """The operation backs off to a try every ten minutes, and is claimed a little later."""
     h = _booting(monkeypatch, waited=timedelta(0), pool=True)
-    _takes_steps(h).side_effect = ProviderError("provider_unavailable", "No", retryable=True)
+    _takes_steps(h).side_effect = ProviderError(code, "No", retryable=code == "rate_limited")
     h.provider.release.return_value = ProviderReceipt(
         outcome="confirmed", resource=REF, observation=observed(state="terminated")
     )
-    looks = 0
     clock = {"now": NOW}
     monkeypatch.setattr(compute_acquisition, "_now", lambda: clock["now"])
-    while h.operation["state"] in {"running", "waiting"} and looks < 100:
-        looks += 1
-        clock["now"] += timedelta(minutes=5)
+    longest = 0.0
+    while h.operation["state"] in {"running", "waiting"} and clock["now"] < NOW + timedelta(days=1):
         h.operation["state"] = "running"
         await h.reconciler.execute(h.operation)
-    assert (h.operation["state"], looks) == ("failed", 24)
+        delay = h.repository.finish_operation.await_args.kwargs["retry_after_seconds"] or 0
+        longest = max(longest, delay)
+        clock["now"] += timedelta(seconds=delay + 15)
+    assert longest == 600
+    assert h.operation["state"] == "failed"
+    assert BOOT_LIMIT <= clock["now"] - NOW < BOOT_LIMIT + timedelta(minutes=20)
 
 
 async def test_a_server_that_was_ready_is_not_given_up_for_a_restart(monkeypatch):
@@ -141,11 +146,21 @@ async def test_a_server_ready_after_all_is_no_longer_marked_as_timed_out(monkeyp
     assert "boot_timed_out" not in h.operation["result"]
 
 
-async def test_a_server_with_its_host_deployed_is_never_given_up(monkeypatch):
+async def test_a_server_with_its_host_deployed_is_never_released_for_a_restart(monkeypatch):
     """It booted before. Its registration was refused, and hours later it restarts."""
-    h = _booting(monkeypatch, waited=BOOT_LIMIT, pool=True, deployed=True)
+    h = _booting(monkeypatch, waited=timedelta(0), looked_ago=None, pool=True, deployed=True)
+    h.allocation["name"] = "pool-machine"
+    h.allocation["hosts"] = []
     await h.reconciler.execute(h.operation)
     assert (h.operation["state"], h.operation["step"]) == ("waiting", "waiting_for_resource")
+
+    # It never comes back: that stops for attention too, and still releases nothing.
+    h.operation["state"] = "running"
+    h.operation["result"]["boot_waited_seconds"] = BOOT_LIMIT.total_seconds()
+    await h.reconciler.execute(h.operation)
+    assert (h.operation["state"], _reason(h)) == ("blocked", "boot_timeout")
+    h.alerts.assert_awaited_once()
+    assert h.alerts.await_args.args[0] == "compute_server_boot_timeout"
     h.provider.release.assert_not_awaited()
 
 

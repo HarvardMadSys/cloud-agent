@@ -85,7 +85,7 @@ def _seconds(policy: Mapping[str, Any], key: str) -> float:
 
 
 def _autoscale_gate(
-    members: list[dict[str, Any]], *, enabled: bool, active_host: Any, timeouts: int
+    members: list[dict[str, Any]], *, enabled: bool, active_host: Any
 ) -> tuple[str | None, str | None, dict[str, Any], dict[str, Any] | None]:
     """Decide whether a blocker or an in-flight operation holds this poll.
 
@@ -126,13 +126,6 @@ def _autoscale_gate(
         message = (
             "An autoscaled retirement needs administrator resolution before another "
             "server can be created."
-        )
-    elif timeouts >= MAX_BOOT_TIMEOUTS:
-        code = BOOT_TIMEOUTS
-        message = (
-            f"{timeouts} servers in a row did not boot within 2 hours and were released. The pool "
-            "adds no more. Check its account, node types and profile at the provider. To let it "
-            "try again, save a change to its settings, or turn auto-scaling off and on."
         )
     elif in_flight is not None:
         decision = {
@@ -188,6 +181,18 @@ def _grow(action: str, silent: set[str]) -> _Plan:
             f"A server has not reported for {minutes} minutes and no longer counts."
         )
     return _Plan(decision, "grow")
+
+
+def _without_growth(plan: _Plan, timeouts: int) -> tuple[str, str, _Plan]:
+    """The blocker of a pool whose servers do not boot, and its plan without a new server."""
+    message = (
+        f"{timeouts} servers in a row did not boot within 2 hours and were released. The pool "
+        "adds no more. Check its account, node types and profile at the provider. To let it "
+        "try again, save a change to its settings, or turn auto-scaling off and on."
+    )
+    if plan.action == "grow":
+        plan = _Plan({"action": "blocked", "reason": BOOT_TIMEOUTS})
+    return BOOT_TIMEOUTS, message, plan
 
 
 def _reporting(slot_status: list[dict[str, Any]]) -> set[str]:
@@ -337,7 +342,7 @@ class CloudLabAutoscaler:
 
         boots = counted_boots(runtime.get("last_decision") or {}, members)
         blocker_code, blocker_message, decision, in_flight = _autoscale_gate(
-            members, enabled=enabled, active_host=active_host, timeouts=boot_timeouts(boots)
+            members, enabled=enabled, active_host=active_host
         )
         plan = _Plan(decision)
         if enabled and blocker_code is None and in_flight is None:
@@ -351,6 +356,8 @@ class CloudLabAutoscaler:
                 idle_since=idle_since,
                 cooling_down=cooldown_until is not None and cooldown_until > now,
             )
+        if enabled and blocker_code is None and boot_timeouts(boots) >= MAX_BOOT_TIMEOUTS:
+            blocker_code, blocker_message, plan = _without_growth(plan, boot_timeouts(boots))
 
         updates = {
             "pressure_since": pressure_since,

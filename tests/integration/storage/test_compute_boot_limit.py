@@ -77,8 +77,9 @@ async def test_an_administrators_server_that_never_boots_stops_for_attention(
     await r.repo.remove_allocation(allocation_id=server["id"], expected_revision=revision)
 
 
+@pytest.mark.parametrize("ready_by_then", [False, True])
 async def test_a_retry_waits_as_long_again_and_lets_the_node_register(
-    host_pool_db, host_pool_store, hosts, monkeypatch
+    host_pool_db, host_pool_store, hosts, monkeypatch, ready_by_then
 ):
     r = await _stuck(host_pool_store, hosts, monkeypatch)
     await _look(r, host_pool_db)
@@ -89,12 +90,22 @@ async def test_a_retry_waits_as_long_again_and_lets_the_node_register(
             "UPDATE agent_compute_node_registrations SET expires_at=NOW()-INTERVAL '1 minute'"
         )
 
+    ((external_id, experiment),) = r.cloud.experiments.items()
+    if ready_by_then:
+        # The node is up, and what it posted after its window closed was refused.
+        r.cloud.experiments[external_id] = experiment.model_copy(
+            update={"state": "ready", "raw_state": "ready", "scope_complete": True}
+        )
+
     await r.repo.retry_operation(stopped["id"])
     again = await _look(r, host_pool_db)
 
     assert (again["state"], _reasons(again)) == ("waiting", [])
+    assert again["step"] == (
+        "waiting_for_registration" if ready_by_then else "waiting_for_resource"
+    )
     assert again["result"]["boot_waited_seconds"] == 0
-    await r.cloud.finish_boot(next(iter(r.cloud.experiments)))
+    await r.cloud.finish_boot(external_id)
     assert (await _look(r, host_pool_db))["state"] == "succeeded"
 
 

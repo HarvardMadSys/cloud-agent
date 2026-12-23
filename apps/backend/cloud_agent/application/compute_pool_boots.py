@@ -2,8 +2,8 @@
 
 The pool releases a server its provider never shows ready and adds another. If the cause is
 the account, the node type or the disk image, the next one fails too, and the pool would rent
-one every two hours without end. After ``MAX_BOOT_TIMEOUTS`` in a row it stops until an
-administrator saves its settings.
+one every two hours without end. After ``MAX_BOOT_TIMEOUTS`` in a row it adds no more until
+an administrator saves its settings. It still releases idle servers.
 
 The count is kept with the pool's last decision, because the records of a released server are
 deleted about an hour later.

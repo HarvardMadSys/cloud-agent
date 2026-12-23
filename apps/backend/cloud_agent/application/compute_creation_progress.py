@@ -20,8 +20,8 @@ CREATION_PATIENCE_SECONDS = 600
 BOOT_LIMIT = timedelta(hours=2)
 #: An administrator's server still not ready after ``BOOT_LIMIT``; a retry waits as long again.
 BOOT_TIMEOUT = "boot_timeout"
-#: The longest time between two looks at the provider that counts toward ``BOOT_LIMIT``. A
-#: waiting acquisition looks every 30 seconds.
+#: The most that the time between two looks at the provider counts toward ``BOOT_LIMIT``. A
+#: waiting acquisition looks every 30 seconds, and one whose requests fail every ten minutes.
 _LOOK_GAP = timedelta(minutes=10)
 #: How long each provider usually takes from the request to a booted node.
 _USUAL_BOOT = {"cloudlab": "10 to 15 minutes", "chameleon": "10 to 20 minutes"}
@@ -44,15 +44,15 @@ def booting_message(provider_id: str | None) -> str:
 def boot_look(operation: dict[str, Any], now: datetime) -> dict[str, Any]:
     """The result of a look that finds the server not ready: how long it was waited for.
 
-    Only the time between two looks counts. After a longer gap the control plane was away,
-    the provider did not answer, or the operation was stopped, and the provider may not have
-    been asked for the next step of the boot yet.
+    A gap of any length counts as ``_LOOK_GAP`` at most. In a longer one the control plane was
+    away or the operation was stopped, and nothing asked the provider for the next step of the
+    boot.
     """
     result = operation.get("result") or {}
     waited = float(result.get("boot_waited_seconds") or 0)
     last = moment(result.get("boot_looked_at"))
-    if last is not None and timedelta(0) < now - last <= _LOOK_GAP:
-        waited += (now - last).total_seconds()
+    if last is not None and now > last:
+        waited += min(now - last, _LOOK_GAP).total_seconds()
     return {"boot_looked_at": now.isoformat(), "boot_waited_seconds": waited}
 
 
