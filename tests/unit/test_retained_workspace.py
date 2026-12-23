@@ -470,6 +470,23 @@ def test_retained_writer_refuses_a_fifo_without_blocking_on_it(tmp_path, swapped
     assert refused.returncode == 49, refused.stderr
 
 
+@pytest.mark.parametrize("swapped_in", [False, True], ids=["already_there", "swapped_in"])
+def test_retained_reader_refuses_a_fifo_without_blocking_on_it(tmp_path, swapped_in):
+    """A FIFO with no writer would hold the open, and the read, until the exec's timeout."""
+    os.mkfifo(tmp_path / "pipe")
+    prefix = _FIFO_SWAPPED_IN_AFTER_THE_CHECK if swapped_in else ""
+
+    refused = subprocess.run(
+        [sys.executable, "-c", prefix + _READ_PROGRAM, str(tmp_path), "pipe", "100", "1"],
+        capture_output=True,
+        check=False,
+        timeout=10,
+    )
+
+    assert refused.returncode == 49, refused.stderr
+    assert json.loads(refused.stdout) == {"error": "workspace path is not a regular file"}
+
+
 def _read_image(root, relative: str, *, max_bytes: int = 1024):
     result = subprocess.run(
         [sys.executable, "-c", _READ_PROGRAM, str(root), relative, str(max_bytes), "1", "images"],
