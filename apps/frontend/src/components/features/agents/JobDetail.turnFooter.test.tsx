@@ -354,7 +354,7 @@ describe('the footer every turn ends with', () => {
     expect(names('earlier-turn')).toEqual(['Copy message', 'View execution']);
   });
 
-  it('keeps a stopped turn’s actions in its footer, under the card that says why', () => {
+  it('offers View changes once on a stopped turn, in the card that says why above its footer', () => {
     render(
       <JobDetail
         {...conversation({
@@ -366,9 +366,10 @@ describe('the footer every turn ends with', () => {
       />,
     );
     const turn = screen.getByRole('region', { name: 'Run 2' });
-    const card = within(turn).getByText('Run stopped');
+    const card = within(turn).getByText('Run stopped').parentElement!;
     const footer = footerOf('newest-turn');
-    expect(within(footer).getByRole('button', { name: 'View changes' })).toBeInTheDocument();
+    expect(within(card).getByRole('button', { name: 'View changes' })).toBeInTheDocument();
+    expect(within(turn).getAllByRole('button', { name: 'View changes' })).toHaveLength(1);
     expect(within(footer).getByRole('button', { name: 'Download workspace' })).toBeInTheDocument();
     expect(within(footer).getAllByRole('button').at(-1)).toHaveAccessibleName('View execution');
     expect(card.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
