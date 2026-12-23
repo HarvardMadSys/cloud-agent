@@ -1,5 +1,7 @@
 """Unreviewed PR code never shares a runner or credential with publication.
 
+A fork's never reaches a persistent runner at all.
+
 Exercise the workflow's runner expressions for every cell rather than accepting
 an expression merely because it contains a hosted runner somewhere. Runner-group
 restrictions are also required in GitHub: a fork can propose workflow edits.
@@ -55,7 +57,21 @@ def _expression(
     source = value.removeprefix("${{").removesuffix("}}").strip()
     # What .github/actions/runner-pools outputs: the self-hosted labels when a
     # runner of the pool is online, the hosted VM otherwise.
-    pools = POOLS_ONLINE if pools_online else POOLS_OFFLINE
+    pools = dict(POOLS_ONLINE if pools_online else POOLS_OFFLINE)
+    if "needs.changes.outputs.general" in source:
+        # `changes` also decides where a pull request's general jobs run.
+        pools["general"] = json.loads(
+            _expression(
+                _document()["jobs"]["changes"]["outputs"]["general"],
+                event,
+                cell,
+                fork=fork,
+                pools_online=pools_online,
+            )
+        )
+    # The pool action does not run on a pull request, so it outputs nothing.
+    picked = "" if event == "pull_request" else json.dumps(pools["general"])
+    source = source.replace("steps.pools.outputs.general", repr(picked))
     for job in ("changes", "commit", "pools"):
         for pool, labels in pools.items():
             source = source.replace(
@@ -150,18 +166,56 @@ CACHE_WARMER = "pr-caches"
 SANDBOX_CACHE = "type=gha,scope=sandbox-amd64"
 
 
+#: The jobs a pull request from this repository's own branches runs on the pool.
+#: The image jobs stay hosted for every pull request.
+GENERAL = {"lint", "test", "test-db", "check", "web-build", "docs-build"}
+
+
 @pytest.mark.parametrize("fork", [True, False], ids=["fork", "same-repository"])
-def test_pull_requests_run_every_check_on_disposable_native_hosted_runners(fork: bool) -> None:
-    """Forks, collaborators and same-repository PRs all take the hosted path."""
+def test_only_this_repositorys_pull_requests_reach_a_pool_and_only_for_general_jobs(
+    fork: bool,
+) -> None:
+    """A fork's code runs on a VM made for it; a branch's general jobs use `chameleon`.
+
+    The organization gets 20 hosted VMs at once, and pull requests queued for
+    them while the pool stood idle.
+    """
     for name, job in _document()["jobs"].items():
         if name == "kata":
             continue  # Its explicit PR exclusion is checked below.
         for cell in _cells(job):
-            expected = "ubuntu-24.04-arm" if cell.get("arch") == "arm64" else "ubuntu-24.04"
-            assert _runner_labels(job, "pull_request", cell, fork=fork) == [expected], (
-                name,
-                cell,
-            )
+            hosted = "ubuntu-24.04-arm" if cell.get("arch") == "arm64" else "ubuntu-24.04"
+            pool = not fork and name in GENERAL
+            expected = POOLS_ONLINE["general"] if pool else [hosted]
+            assert _runner_labels(job, "pull_request", cell, fork=fork) == expected, (name, cell)
+
+
+def test_a_pull_request_on_the_pool_saves_no_dependency_cache() -> None:
+    """Every pool runner has cache paths, and so cache entries, of its own.
+
+    Saved per pull request as well, they would evict dev's node_modules and
+    sandbox layers, which every pull request restores, from the 10GB limit.
+    """
+    checked = set()
+    for name in GENERAL:
+        for step in _document()["jobs"][name]["steps"]:
+            uses, options = step.get("uses", ""), step.get("with", {})
+            if uses.startswith("astral-sh/setup-uv@"):
+                option, off, on = "save-cache", False, True
+            elif uses.startswith("actions/setup-node@"):
+                option, off, on = "cache", "", "npm"
+            else:
+                assert not re.match(r"actions/cache(/save)?@", uses), (name, uses)
+                continue
+            for event, environment, expected in (
+                ("pull_request", "self-hosted", off),
+                ("push", "self-hosted", on),
+                ("push", "github-hosted", on),
+            ):
+                value = _expression(options[option], event, {}, runner_environment=environment)
+                assert value == expected, (name, event, environment)
+            checked.add(name)
+    assert checked == GENERAL
 
 
 @pytest.mark.parametrize("online", [True, False], ids=["pools-online", "pools-offline"])
@@ -358,9 +412,12 @@ def test_warmed_dependency_caches_use_the_paths_pull_requests_restore() -> None:
     assert 'echo "UV_CACHE_DIR=${RUNNER_TEMP}/uv-cache"' in warmer
     assert 'echo "npm_config_cache=${RUNNER_TEMP}/npm-cache"' in warmer
     node = next(step for step in warmer_job["steps"] if step.get("name") == "Set up Node")
-    assert node["with"] == next(
+    checks = next(
         step["with"] for step in jobs["check"]["steps"] if step.get("name") == "Set up Node"
     )
+    # What a pull request on a hosted VM, a fork's included, restores.
+    cache = _expression(checks["cache"], "pull_request", {}, fork=True)
+    assert node["with"] == {**checks, "cache": cache}
 
 
 def _uses(step: dict, action: str) -> bool:

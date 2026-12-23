@@ -13,10 +13,12 @@ on:
   pull_request:
     branches: [main, dev]
 
-# Pull requests run unreviewed code, so every PR job runs on a disposable
-# GitHub-hosted VM with a read-only token and no secrets. Pushes and manual
-# dispatches prefer the persistent pools (`changes` picks them,
-# .github/actions/runner-pools). A fork can edit this file, so these expressions
+# A pull request from a fork runs every job on a disposable GitHub-hosted VM. One
+# from a branch of this repository, whose author can push here anyway, runs its
+# general jobs on the persistent `chameleon` pool, because the organization gets
+# only 20 hosted VMs at once. Both get a read-only token and no secrets. Pushes
+# and manual dispatches prefer the persistent pools (.github/actions/runner-pools).
+# `changes` makes both choices. A fork can edit this file, so these expressions
 # are not the boundary: the runner groups are (#464), and until then the
 # runners' job-started hook (deploy/ci-runner/job-started.sh).
 permissions:
@@ -49,7 +51,12 @@ jobs:
     runs-on: [ubuntu-24.04]
     timeout-minutes: 10
     outputs:
-      general: ${{ steps.pools.outputs.general }}
+      # A head repository that is gone is null here, so it counts as a fork.
+      general: >-
+        ${{ github.event_name == 'pull_request' &&
+        (github.event.pull_request.head.repo.full_name == github.repository &&
+        '["self-hosted","Linux","X64","chameleon"]' || '["ubuntu-24.04"]') ||
+        steps.pools.outputs.general }}
       arm64: ${{ steps.pools.outputs.arm64 }}
       backend: ${{ steps.classify.outputs.backend }}
       web: ${{ steps.classify.outputs.web }}
@@ -75,7 +82,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Not on a pull request, whose jobs run hosted and get no secrets.
+      # Not on a pull request, which gets no secrets: `outputs.general` above
+      # names its runners.
       - name: Pick runner pools
         id: pools
         if: github.event_name != 'pull_request'
@@ -243,7 +251,7 @@ jobs:
     name: Lint
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    runs-on: ${{ fromJSON(needs.changes.outputs.general) }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -269,6 +277,9 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
           prune-cache: false
+          # Each pool runner has a cache path, and so an entry, of its own. Pull
+          # requests saving theirs would push dev's out of the 10GB limit.
+          save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: Set up Python
         run: uv python install ${{ env.PYTHON_VERSION }}
@@ -331,7 +342,7 @@ jobs:
   test:
     name: Tests (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: changes
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    runs-on: ${{ fromJSON(needs.changes.outputs.general) }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -358,6 +369,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
           prune-cache: false
+          save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: Set up Python
         run: uv python install ${{ env.PYTHON_VERSION }}
@@ -560,7 +572,7 @@ jobs:
     name: Tests (Postgres, ${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    runs-on: ${{ fromJSON(needs.changes.outputs.general) }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -618,6 +630,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
           prune-cache: false
+          save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: Set up Python
         run: uv python install ${{ env.PYTHON_VERSION }}
@@ -715,7 +728,7 @@ jobs:
     name: Web (${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.web == 'true'
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    runs-on: ${{ fromJSON(needs.changes.outputs.general) }}
     timeout-minutes: 50
     strategy:
       fail-fast: false
@@ -741,13 +754,16 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
+          # Each pool runner has a cache path, and so an entry, of its own: a
+          # pull request there would miss, then upload 200MB.
+          cache: ${{ (github.event_name != 'pull_request' || runner.environment == 'github-hosted') && 'npm' || '' }}
           cache-dependency-path: apps/frontend/package-lock.json
 
       # A pull request restores the node_modules that `npm ci` left on a hosted
       # VM for dev (pr-caches.yml) when manifest, lock, Node version and platform
-      # are the same. Only a dev push saves the entry, so a pull request cannot
-      # change what another one restores.
+      # are the same. A pool runner may keep another Node version, and then runs
+      # `npm ci`. Only a dev push saves the entry, so a pull request cannot change
+      # what another one restores.
       - name: Restore node_modules
         id: node-modules
         if: github.event_name == 'pull_request'
@@ -922,7 +938,7 @@ jobs:
     name: Web builds (${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.web == 'true' && needs.changes.outputs.web_build != 'false'
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    runs-on: ${{ fromJSON(needs.changes.outputs.general) }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -952,7 +968,9 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
-          cache: npm
+          # Each pool runner has a cache path, and so an entry, of its own: a
+          # pull request there would miss, then upload 200MB.
+          cache: ${{ (github.event_name != 'pull_request' || runner.environment == 'github-hosted') && 'npm' || '' }}
           cache-dependency-path: apps/frontend/package-lock.json
 
       # The entry `check` restores, for the same reasons.
@@ -1958,7 +1976,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.docs == 'true'
     timeout-minutes: 15
-    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-24.04"]' || needs.changes.outputs.general) }}
+    runs-on: ${{ fromJSON(needs.changes.outputs.general) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1977,6 +1995,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: true
           prune-cache: false
+          save-cache: ${{ github.event_name != 'pull_request' }}
 
       - name: Set up Python
         run: uv python install ${{ env.PYTHON_VERSION }}

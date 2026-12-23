@@ -286,8 +286,8 @@ with `gh run cancel <run-id>`, and the newest push's run starts.
 
 Every run splits the default tier, the PostgreSQL tier, the frontend unit
 tests and `Web builds` over two runners each (`Tests (1/2)` and so on): hosted
-VMs for a pull request, and the general jobs' runners (see Runners and forks
-below) for a push or a manual dispatch. `scripts/ci_shard.py` deals whole test
+VMs for a pull request from a fork, and the general jobs' runners (see Runners
+and forks below) for everything else. `scripts/ci_shard.py` deals whole test
 files to the pytest shards; Vitest and Playwright use `--shard`. Each
 `Web builds` shard runs one of the two build guards and half of the browser
 tests. To run one shard locally:
@@ -300,7 +300,7 @@ uv run pytest -m "not external and not dbtest" \
 Within those jobs, a pull request runs only what its changes can affect.
 `scripts/ci_affected.py` decides this in `Classify Changes`, and prints each
 choice with its reason in the job log and the run summary. When every change is
-under `docs/` or `apps/frontend/`, the default tier runs on one VM
+under `docs/` or `apps/frontend/`, the default tier runs on one runner
 (`Tests (1/1)`) and only the test files that read those directories: the ones
 listed in `tests/reads_docs_or_web.txt`, every test file whose source names
 either directory or imports a module under `tests/` that does, and every test
@@ -344,23 +344,38 @@ and without them build from scratch, more slowly.
 
 #### Runners and forks
 
-Every pull request, from a fork or from a branch here, runs on disposable
-GitHub-hosted VMs (`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04`
-otherwise), with a read-only token that checkout does not persist, anonymous
-registry pulls and no secrets. Pushes to `dev` and `main` and authorized manual
-dispatches prefer the self-hosted pools: the first job of each workflow asks
-the API whether a `chameleon` or `image-verify-arm64` runner is online, and
-jobs fall back to `ubuntu-24.04` or `ubuntu-24.04-arm` when none is. Listing
-runners needs the `RUNNER_POOLS_TOKEN` secret (Administration: read); without
-it the general jobs use `chameleon` without asking and the ARM64 jobs run
-hosted. CI's runner and tunnel image cells and Real-Kata qualification use `chameleon` only. The
+A pull request from a fork runs every job on disposable GitHub-hosted VMs
+(`ubuntu-24.04-arm` for ARM64 artifacts, `ubuntu-24.04` otherwise). One from a
+branch of this repository runs its general jobs (lint, tests, web checks, web
+builds and docs) on the self-hosted `chameleon` pool, and its image jobs,
+secret scan and Docker checks on hosted VMs. The organization gets 20 hosted
+VMs at once, and pull requests waited up to 19 minutes for one while the pool
+was idle. Those general jobs do not ask whether the pool is online: while it is
+down they wait, and a pull request that changes the `general` output of
+`Classify Changes` in `ci.yml` back to `ubuntu-24.04` runs hosted itself.
+
+Either kind of pull request gets a read-only token that checkout does not
+persist, anonymous registry pulls and no secrets. A job on the pool is still
+root on its machine through the `docker` group, and the machine keeps what it
+leaves. So anyone who can push a branch here can run unreviewed code there, and
+reach what later jobs on that machine hold, those of other repositories
+included. This was accepted for the shorter queue; publication stays off the
+pool for that reason.
+
+Pushes to `dev` and `main` and authorized manual dispatches prefer the
+self-hosted pools: the first job of each workflow asks the API whether a
+`chameleon` or `image-verify-arm64` runner is online, and jobs fall back to
+`ubuntu-24.04` or `ubuntu-24.04-arm` when none is. Listing runners needs the
+`RUNNER_POOLS_TOKEN` secret (Administration: read); without it the general jobs
+use `chameleon` without asking and the ARM64 jobs run hosted. CI's runner and
+tunnel image cells and Real-Kata qualification use `chameleon` only. The
 sandbox image cell and its Kilo conformance cases run on `ubuntu-24.04` for
 every event: the sandbox build, the image loaded uncompressed and the copies
 its tests make outgrow the pool's smaller machines. `Real Docker checks` runs
 there for every event too, because its tests limit how long a container may
-take and Docker on one pool machine stalls past that. CI holds no
-publishing credential: its token is read-only, and its one secret on those
-runners is the Docker Hub login it pulls with.
+take and Docker on one pool machine stalls past that. CI holds no publishing
+credential: its token is read-only, and its one secret on those runners is the
+Docker Hub login it pulls with.
 
 Publication never uses the self-hosted pools, and neither does the
 [fast-forward to `main`](../../.github/workflows/sync-main.yml), whose push
