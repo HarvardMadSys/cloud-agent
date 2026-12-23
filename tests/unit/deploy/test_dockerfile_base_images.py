@@ -59,6 +59,14 @@ def test_every_base_image_is_pinned_by_version_and_digest(path: Path) -> None:
             )
 
 
+def test_dependabot_reads_this_repositorys_own_actions():
+    """`/` alone covers the workflows, so an action's own pins would never move."""
+    config = yaml.safe_load((REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
+    (update,) = (u for u in config["updates"] if u["package-ecosystem"] == "github-actions")
+    assert list((REPO_ROOT / ".github/actions").glob("*/action.yml")), "guards the guard"
+    assert {"/", "/.github/actions/*"} <= set(update["directories"])
+
+
 def test_dependabot_proposes_the_new_digests():
     config = yaml.safe_load((REPO_ROOT / ".github/dependabot.yml").read_text(encoding="utf-8"))
     docker = {

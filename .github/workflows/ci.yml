@@ -4,7 +4,6 @@ name: CI
 # match is reported as `skipped`, while a workflow that was filtered out looks
 # like one that has not started. `CI Gate` can then assert that every job
 # succeeded or was skipped.
-# with each other.
 
 on:
   workflow_dispatch:
@@ -33,7 +32,6 @@ permissions:
 # has a `timeout-minutes` of at least twice its longest run, and publish.yml
 # waits for two runs at the largest. No limit covers a job still waiting for a
 # runner: cancel that run by hand (`gh run cancel`).
-# the newest push's run starts.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -57,6 +55,7 @@ jobs:
         ${{ github.event_name == 'pull_request' &&
         (github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.user.login != 'dependabot[bot]' &&
+        !startsWith(github.head_ref, 'dependabot/') &&
         '["self-hosted","Linux","X64","chameleon"]' || '["ubuntu-24.04"]') ||
         steps.pools.outputs.general }}
       arm64: ${{ steps.pools.outputs.arm64 }}
@@ -1157,7 +1156,6 @@ jobs:
   # start it. In one job, because passing an image between jobs would need a
   # registry credential in the pull-request path. The publication workflow runs
   # the same `deploy/release/smoke.py`.
-  # the one applied to the bytes that get published.
   artifacts:
     name: ${{ matrix.artifact.name }} (${{ matrix.artifact.arch }})
     needs: changes
@@ -1447,7 +1445,6 @@ jobs:
   # Each cell builds the sandbox itself. Everything from the SDK step to the
   # builder removal is copied from `artifacts`, where each step is explained;
   # `test_artifacts_workflow.py` fails if the copies diverge.
-  # image these cases run is the image the sandbox cell builds and starts.
   mcp:
     name: MCP conformance (kilo, ${{ matrix.case }})
     needs: changes
