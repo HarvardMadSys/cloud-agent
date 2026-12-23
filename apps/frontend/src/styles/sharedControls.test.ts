@@ -149,6 +149,22 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     },
   },
   {
+    name: 'an empty list in a box',
+    use: 'components/ui/EmptyState with `boxed`',
+    // Dashed with its words in the middle, or a line in the quiet ink with a border all round.
+    pattern:
+      /["'`](?=[^"'`]*\bborder-dashed\b)(?=[^"'`]*\btext-center\b)|<(?:p|li)\b[^>]*className=\{?["'`](?=[^"'`]*(?<=[\s"'`])border\s)(?=[^"'`]*\btext-(?:secondary|muted)\b)/,
+    allowed: {
+      'components/features/agents/context/commands/CommandExecutions.tsx':
+        'the line that stands there while the list is read',
+      'components/features/agents/environment/WorkspaceEnvironment.tsx':
+        'says that the environment is archived',
+      'components/features/auth/TermsDocument.tsx':
+        'a note over the terms, which are there to read',
+      'components/ui/EmptyState.tsx': 'the part',
+    },
+  },
+  {
     name: 'a filter that is removed',
     use: 'AppliedFilter in components/ui/FilterChip',
     pattern:

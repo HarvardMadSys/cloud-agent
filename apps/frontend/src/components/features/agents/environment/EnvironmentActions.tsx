@@ -3,6 +3,7 @@
 import { FormField } from '@/components/ui/FormField';
 import { MovingRows } from '@/components/ui/MovingRows';
 import { useT } from '@/components/providers';
+import { EmptyState } from '@/components/ui/EmptyState';
 import type { EnvironmentAction } from '@/lib/api/environments';
 import type { TranslationKey, TranslationVars } from '@/lib/i18n/translate';
 import { CloseIcon } from '@/components/ui/icons';
@@ -87,9 +88,9 @@ export function EnvironmentActions({
       <p className="text-sm text-secondary">{t('environment.actionsHelp')}</p>
       <MovingRows as="ol" rows={actions.map((action) => action.id)} className="space-y-2">
         {actions.length === 0 ? (
-          <li className="rounded-lg border border-dashed border-border px-4 py-6 text-center text-sm text-secondary">
+          <EmptyState as="li" boxed>
             {t('environment.noActions')}
-          </li>
+          </EmptyState>
         ) : null}
         {actions.map((action, index) => (
           <li key={action.id} className="space-y-2 rounded-lg border border-border p-3">

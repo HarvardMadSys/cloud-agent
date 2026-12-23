@@ -2,6 +2,7 @@
 
 import { Switch } from '@/components/ui/Switch';
 import { Disclosure } from '@/components/ui/Disclosure';
+import { EmptyState } from '@/components/ui/EmptyState';
 import Link from 'next/link';
 import { McpNoToolsYet, McpProgramTools } from './McpProgramTools';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -363,17 +364,12 @@ function McpSessionPanelContent({ threadId }: McpSessionPanelProps) {
           <LoadingLine className="mt-3 text-sm">Loading servers…</LoadingLine>
         ) : null}
         {loaded && bindings.length === 0 ? (
-          <div className="mt-4 rounded-xl border border-dashed border-gray-200 p-5 text-center dark:border-white/10">
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              Connect a server to give your agent access to your tools and data.
-            </p>
-            <Link
-              href="/settings/plugins"
-              className="mt-3 inline-block text-sm font-medium text-gray-900 underline dark:text-gray-100"
-            >
+          <EmptyState as="div" boxed className="mt-4 text-sm">
+            <p>Connect a server to give your agent access to your tools and data.</p>
+            <Link href="/settings/plugins" className="ui-link mt-3 inline-block font-medium">
               Add MCP server
             </Link>
-          </div>
+          </EmptyState>
         ) : null}
         {bindings.map((binding) => {
           const selection = selections[binding.connection_id] ?? draftSelection(binding);

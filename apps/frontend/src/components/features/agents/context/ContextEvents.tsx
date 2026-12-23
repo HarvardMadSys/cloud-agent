@@ -6,6 +6,7 @@
 // the trend.
 
 import { Disclosure } from '@/components/ui/Disclosure';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { ShowMore } from '@/components/ui/ShowMore';
 import { useRef, useState } from 'react';
@@ -115,9 +116,9 @@ export function ContextEvents({
         ))}
       </div>
       {shown.length === 0 ? (
-        <p className="mt-2 rounded-lg border border-border px-3 py-2 text-xs text-secondary">
+        <EmptyState boxed className="mt-2 text-xs">
           {t(kind ? 'context.events.noneOfKind' : 'context.events.none')}
-        </p>
+        </EmptyState>
       ) : (
         <ol
           ref={rows}

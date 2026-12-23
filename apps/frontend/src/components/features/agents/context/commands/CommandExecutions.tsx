@@ -5,6 +5,7 @@
 
 import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SearchField } from '@/components/ui/SearchField';
@@ -244,9 +245,9 @@ function CommandList({
   }
   if (page.executions.length === 0) {
     return (
-      <p className="mt-2 rounded-md border border-border px-2 py-1.5 text-[12px] text-secondary">
+      <EmptyState boxed className="mt-2 text-xs">
         {t(page.summary.total === 0 ? 'executions.empty' : 'executions.noMatch')}
-      </p>
+      </EmptyState>
     );
   }
   return (
