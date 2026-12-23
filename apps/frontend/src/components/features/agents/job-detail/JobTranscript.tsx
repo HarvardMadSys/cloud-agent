@@ -14,8 +14,6 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { AttemptTurnFooter, shownAttemptId } from '../conversation/AttemptTurnFooter';
-import { LiveAgentStatus } from '../conversation/LiveAgentStatus';
 import { useUsageNote } from '../conversation/LedgerUsage';
 import { EventList, EventRow, historyTurnParts } from '../conversation/ChatMessages';
 import { UserMessage } from '../conversation/MessageBubbles';
@@ -39,12 +37,7 @@ import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
 import { TurnSection } from '../conversation/TurnSection';
 import { EventsRead, useArrivals } from '../conversation/useArrivals';
-import { useFooterDisclosure } from '../conversation/useFooterDisclosure';
-import {
-  hasEndedTranscript,
-  isLiveTranscript,
-  showsLiveStatus,
-} from '../conversation/transcriptStatus';
+import { hasEndedTranscript, isLiveTranscript } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
 import { OutgoingArrival, outgoingTurnParts, type OutgoingMessageView } from './OutgoingMessage';
@@ -148,34 +141,11 @@ function lastPlace(
   return <TranscriptTurn key={displayNo} section={section} />;
 }
 
-/**
- * The shown attempt's measurements. While it runs they are a line of the turn's footer; once it
- * settles they sit above its results. The disclosure is kept here so it stays open when they move.
- */
-function useMeasurements(
-  job: AgentJob,
-  attemptNo: number,
-  selectedAttemptIsCurrent: boolean,
-): { inFooter?: ReactNode; settled?: ReactNode } {
-  const inProgress = selectedAttemptIsCurrent && job.state === 'running';
-  const disclosure = useFooterDisclosure(
-    `${job.id}:${shownAttemptId(job, attemptNo) ?? attemptNo}`,
-  );
-  const measurements = (
-    <AttemptTurnFooter
-      job={job}
-      attemptNo={attemptNo}
-      variant={inProgress ? 'live' : 'settled'}
-      disclosure={disclosure}
-    />
-  );
-  return inProgress ? { inFooter: measurements } : { settled: measurements };
-}
+/** Whether the shown attempt is the one that completed the turn, not one it replaced. */
+const completedTranscript = (job: AgentJob, selectedAttemptIsCurrent: boolean) =>
+  selectedAttemptIsCurrent && isSuccessfulState(job.state);
 
-/**
- * How the newest turn ends: its card and footer, with what the shown attempt left. While that runs,
- * its measurements are a line of the footer (`status`); once it settles they sit above its results.
- */
+/** How the newest turn ends: its card and footer, with what the shown attempt left. */
 function CurrentTurnEnd({
   job,
   selectedAttemptIsCurrent,
@@ -373,7 +343,6 @@ export function JobTranscript({
   );
   const live = isLiveTranscript(job, selectedAttemptIsCurrent);
   const ended = hasEndedTranscript(job, selectedAttemptIsCurrent);
-  const statusShown = showsLiveStatus(live, visibleEvents, presentation);
   // What the running turn adds fades in (`useArrivals`). The rows the
   // subagent pane shows for now are known, so closing it fades nothing.
   const activity = useRef<HTMLDivElement>(null);
@@ -393,7 +362,6 @@ export function JobTranscript({
     live,
     lastVisibleMessageIndex >= 0 || currentReplyId !== undefined,
   );
-  const measurements = useMeasurements(job, attemptNo, selectedAttemptIsCurrent);
   const storedTurns = useStoredTurns(job, historyTurns, currentTurn, outgoing !== null);
   const newestTurn = (
     <TurnSection
@@ -503,9 +471,14 @@ export function JobTranscript({
           <GlideOnChange
             target={activity}
             scope={`${job.id}:${attemptNo}`}
-            on={[shownKeys.length, shownKeys.at(-1), job.state, statusShown, presentation].join(
-              '|',
-            )}
+            on={[
+              shownKeys.length,
+              shownKeys.at(-1),
+              job.state,
+              // The running call's row takes over the line at the end.
+              job.liveTool?.call.id,
+              presentation,
+            ].join('|')}
             enabled={read && live}
           />
         </>
@@ -516,19 +489,16 @@ export function JobTranscript({
         <EventList
           events={visibleEvents}
           presentation={presentation}
-          completed={isSuccessfulState(job.state)}
+          completed={completedTranscript(job, selectedAttemptIsCurrent)}
           live={live}
+          running={{ job, run }}
           startedAt={job.startedAt}
           firstRun={firstRun}
           onInspectEvent={hasStoredEvents ? inspectTranscriptEvent : undefined}
-          showActivityDetails={false}
           jobId={job.id}
           renderEvent={(event, index, blockKey) => (
             <EventRow
               event={event}
-              presentation={presentation}
-              jobId={job.id}
-              onInspectEvent={hasStoredEvents ? inspectTranscriptEvent : undefined}
               blockKey={blockKey}
               busy={forking}
               firstRun={firstRun}
@@ -549,7 +519,6 @@ export function JobTranscript({
       }
       underRows={
         <>
-          <LiveAgentStatus job={job} run={run} inline hidden={!statusShown} />
           <CurrentTurnNoReply
             job={job}
             turn={currentTurn}
@@ -562,7 +531,6 @@ export function JobTranscript({
           />
         </>
       }
-      measurements={measurements.settled}
       results={
         <TurnResults
           shown={selectedAttemptIsCurrent}
@@ -576,7 +544,6 @@ export function JobTranscript({
           <CurrentTurnEnd
             job={job}
             selectedAttemptIsCurrent={selectedAttemptIsCurrent}
-            status={measurements.inFooter}
             events={currentTurn.events}
             onOpenTerminal={() => openWorkspace('terminal')}
             firstRun={firstRun}
@@ -609,7 +576,6 @@ export function JobTranscript({
               outputs={recordedOutputs.get(turn.jobId)}
               onOpenFile={openStoredFile}
               threadId={job.threadId}
-              showActivityDetails={false}
               rewindAnchorJobId={rewindAnchorJobId}
               busy={forking}
               onFork={forkWorkspace && offersFork(turn) ? forkStoredTurn : undefined}

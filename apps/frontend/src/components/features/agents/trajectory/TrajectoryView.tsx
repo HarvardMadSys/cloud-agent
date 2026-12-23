@@ -12,7 +12,7 @@ import { isLiveRunState } from '../runState';
 import { MovingList } from './MovingList';
 import { NewSteps } from './NewSteps';
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
-import { executionSteps, filterSteps } from './trajectoryStepText';
+import { executionSteps, filterSteps, listedSteps } from './trajectoryStepText';
 import { copyText } from './StepDetailParts';
 import { TrajectoryKeysDialog } from './TrajectoryKeysDialog';
 import {
@@ -124,16 +124,20 @@ export function TrajectoryView({
   const [keysOpen, setKeysOpen] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const steps = useMemo(() => executionSteps(allSteps), [allSteps]);
+  // The list's rows. Unlike the steps, they hold the platform's records without a number.
+  const rows = useMemo(() => listedSteps(allSteps), [allSteps]);
   const visible = useMemo(
-    () => applyStepFilter(filterSteps(steps, query, t), filter),
-    [steps, query, t, filter],
+    () => applyStepFilter(filterSteps(rows, query, t), filter),
+    [rows, query, t, filter],
   );
-  const counts = useMemo(() => filterCounts(steps), [steps]);
-  const { shown, context } = useMemo(() => withContext(steps, visible), [steps, visible]);
+  const counts = useMemo(() => filterCounts(rows), [rows]);
+  const { shown, context } = useMemo(() => withContext(rows, visible), [rows, visible]);
+  const visibleSteps = useMemo(() => executionSteps(visible), [visible]);
   const narrowing = narrowingOf(query, filter);
   const narrowed = narrowing !== null;
   const planView = usePlanView({
     steps,
+    rows,
     shown,
     context,
     inherited,
@@ -151,10 +155,10 @@ export function TrajectoryView({
     <TrajectoryLiveRow status={status} onStepRow={running !== null} />
   ) : null;
   const scroll = useTrajectoryScroll({
-    steps,
+    steps: rows,
     shown: drawn,
     reached: shown,
-    listed: visible,
+    listed: visibleSteps,
     narrowed,
     selectedKey,
     live: live !== undefined && isLiveRunState(live.run),
@@ -239,7 +243,7 @@ export function TrajectoryView({
 
   const toggleFilter = (next: StepFilter) => onFilterChange(filter === next ? null : next);
   const keyTargets: TrajectoryKeyTargets = {
-    all: steps,
+    all: rows,
     listed: visible,
     selectedKey,
     onSelectStep: select,
@@ -322,7 +326,7 @@ export function TrajectoryView({
           counts={counts}
           onFilterChange={onFilterChange}
           matching={visible.length}
-          total={steps.length}
+          total={focused ? steps.length : rows.length}
           inRange={focused?.size ?? null}
           onClearRange={() => setRange(null)}
           subagents={subagents}
@@ -351,7 +355,7 @@ export function TrajectoryView({
             items={planView.items}
             steps={steps}
             plan={plan}
-            results={{ jobs, outputs, onOpenFile }}
+            results={{ jobs, newest: live?.job, outputs, onOpenFile }}
             isOpen={folds.isOpen}
             onToggle={toggle}
             onFold={onFold}
@@ -368,7 +372,7 @@ export function TrajectoryView({
           {planView.dividerAfter ? divider : null}
           {visible.length === 0 ? (
             <p data-list-row="" className="px-3 py-6 text-center text-[12px] text-secondary">
-              {emptyListNote(t, { total: steps.length, subagentFilter, query })}
+              {emptyListNote(t, { total: rows.length, subagentFilter, query })}
             </p>
           ) : null}
           {liveRow}

@@ -140,11 +140,9 @@ describe('diagnostics', () => {
   it('keeps the reasons the owner can read when a diagnostic comes with them', () => {
     const text = 'Reached maximum number of turns (8); [ede_diagnostic] result_type=assistant';
 
-    // The diagnostic stays with the row, for the Detailed view to list.
     expect(toDisplayEvent(event(5, 'error', { text }))).toEqual({
       kind: 'lifecycle',
       text: 'Reached maximum number of turns (8)',
-      diagnosticReasons: '[ede_diagnostic] result_type=assistant',
       sourceEventId: 5,
     });
   });

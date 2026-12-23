@@ -27,7 +27,7 @@ export interface TranscriptPresentationState {
 /** Choosing a level, or making the shown level this task's own. */
 export type TranscriptPresentationChange = { mode: TranscriptPresentation } | { taskOnly: boolean };
 
-const DEFAULT_PRESENTATION: TranscriptPresentation = 'compact';
+const DEFAULT_PRESENTATION: TranscriptPresentation = 'standard';
 
 const INITIAL: TranscriptPresentationState = {
   mode: DEFAULT_PRESENTATION,

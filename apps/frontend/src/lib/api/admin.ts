@@ -324,8 +324,8 @@ export interface AdminAuditLogEntry {
   details: Record<string, unknown> | null;
   success: boolean;
   outcome: AdminAuditOutcome;
-  /** Null while a `requested` row still runs. */
-  result: 'applied' | 'failed' | 'cancelled' | null;
+  /** Null while a `requested` row still runs; `unrecorded` when what came of it was not kept. */
+  result: 'applied' | 'failed' | 'cancelled' | 'unrecorded' | null;
   result_at: string | null;
   progress_at: string | null;
   reason: string | null;

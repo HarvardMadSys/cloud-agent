@@ -22,6 +22,7 @@ import { modelConnectionsEn } from './modelConnections';
 import { environmentEditorEn } from './environmentEditor';
 import { environmentActionsEn } from './environmentActions';
 import { taskPageEn } from './taskPage';
+import { chatStepsEn } from './chatSteps';
 import { conversationActivityEn } from './conversationActivity';
 import { messageQueueEn } from './messageQueue';
 import { goalEn } from './goal';
@@ -58,6 +59,7 @@ export const en = {
   ...environmentEditorEn,
   ...environmentActionsEn,
   ...taskPageEn,
+  ...chatStepsEn,
   ...conversationActivityEn,
   ...messageQueueEn,
   ...goalEn,

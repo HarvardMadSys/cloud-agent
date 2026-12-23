@@ -1,5 +1,5 @@
 import { type Page } from '@playwright/test';
-import { configure, noUnknownCalls } from './fixture';
+import { configure, noUnknownCalls, STANDARD_ACTIVITY } from './fixture';
 import { expect, test } from './network-change';
 
 // The muted ink is left to timestamps, counts, keyboard hints, placeholders and short states; a
@@ -327,13 +327,20 @@ const SCREENS = [
   {
     name: "a task's Chat",
     path: '/source',
-    shown: ['The lint passes after the change.', 'Show process', 'Other conversation'],
+    shown: ['The lint passes after the change.', 'Edit tailwind.config.ts', 'Other conversation'],
   },
   {
-    name: "a task's Chat with its process open",
+    name: "a task's Chat in Compact",
+    path: '/source',
+    level: 'compact',
+    shown: ['The lint passes after the change.', '4 steps', 'Other conversation'],
+  },
+  {
+    name: "a task's Chat with its steps open",
     path: '/worked',
-    shown: ['The lint passes after the change.', 'Show process', 'Other conversation'],
-    process: ['Review the colour tokens', 'Map the inks to Tailwind classes', 'Run the lint'],
+    level: 'detailed',
+    shown: ['The lint passes after the change.', 'Review the colour tokens', 'npm run lint'],
+    todos: ['Map the inks to Tailwind classes', 'Run the lint'],
   },
   {
     name: 'My settings',
@@ -350,13 +357,16 @@ const SCREENS = [
 
 async function open(page: Page, screen: (typeof SCREENS)[number], theme: 'light' | 'dark') {
   await page.addInitScript((value) => localStorage.setItem('agents.theme', value), theme);
+  await page.addInitScript(([key, level]) => localStorage.setItem(key, level), [
+    STANDARD_ACTIVITY[0],
+    screen.level ?? STANDARD_ACTIVITY[1],
+  ] as const);
   if (screen.admin) await asAdministrator(page);
   await page.goto(screen.path);
   for (const text of screen.shown) await expect(page.getByText(text).first()).toBeVisible();
-  if (screen.process) {
-    await page.getByText('Show process').first().click();
+  if (screen.todos) {
     await page.getByRole('button', { name: 'Show to-dos' }).click();
-    for (const text of screen.process) await expect(page.getByText(text).first()).toBeVisible();
+    for (const text of screen.todos) await expect(page.getByText(text).first()).toBeVisible();
   }
   await expect(page.locator('html')).toHaveClass(theme === 'dark' ? /\bdark\b/ : /^(?!.*\bdark\b)/);
   await page.evaluate(() => document.fonts.ready);

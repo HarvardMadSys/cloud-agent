@@ -10,12 +10,13 @@ import {
 } from './activityOverview';
 import { EventList } from './ChatMessages';
 import { UserMessage } from './MessageBubbles';
-import type { InspectTranscriptEvent } from './ToolCallChip';
+import type { InspectEvent } from './steps/types';
 import { ToolIcon } from './activityIcons';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { formatDuration } from '@/lib/metricFormat';
-import type { AgentEvent } from '../types';
+import type { AgentEvent, AgentJob } from '../types';
+import { subagentNow } from './subagentNow';
 
 /** Slack for sub-pixel layout rounding when asking whether the end is reached. */
 const END_EPSILON_PX = 2;
@@ -32,6 +33,7 @@ export function SubagentConversation({
   agent,
   events,
   jobId,
+  job,
   presentation,
   onBack,
   onInspectEvent,
@@ -39,9 +41,11 @@ export function SubagentConversation({
   agent: OverviewSubagent;
   events: AgentEvent[];
   jobId: string;
+  /** The conversation's newest turn, whose live attempt the subagent may be in. */
+  job?: AgentJob;
   presentation?: TranscriptPresentation;
   onBack: () => void;
-  onInspectEvent?: InspectTranscriptEvent;
+  onInspectEvent?: InspectEvent;
 }) {
   const t = useT();
   const { activity, reply } = agent;
@@ -81,6 +85,7 @@ export function SubagentConversation({
   ].filter((value): value is string => !!value);
   const answered = events.some((event) => event.kind === 'message');
   const returned = subagentReturn(agent);
+  const now = subagentNow(agent, events, jobId, job);
 
   return (
     <section aria-label={t('subagent.region', { title })} className="flex-1">
@@ -131,6 +136,8 @@ export function SubagentConversation({
           events={events}
           presentation={presentation}
           completed={status === 'completed'}
+          live={now !== null}
+          now={now}
           onInspectEvent={onInspectEvent}
           jobId={jobId}
           finalMessage={subagentFinalMessage(agent, events)}

@@ -6,11 +6,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 import { RUNNING_JOB } from '@/test/agentJobs';
+import { stepResult, stepRow, stepToggle, workLine } from '@/test/chatSteps';
 import { displayEvents } from '../adapt/transcriptFold';
 import { EventList } from './ChatMessages';
 import type { TranscriptPresentation } from './transcriptPresentation';
-
-// In the run's details, red is a rose dot or rose result text.
 
 const jobId = 'ajob_1';
 const STOPPED_JOB: AgentJobApi = {
@@ -57,73 +56,33 @@ function renderLog(
   render(<EventList {...{ events, jobId, presentation }} />);
 }
 
-/** The run's chips, in the order of its calls. */
-function chips(): HTMLElement[] {
-  return within(screen.getByRole('list', { name: 'Tool calls' })).getAllByRole('listitem');
-}
+const RED = /rose|red-\d|status-error/;
 
-function mark(item: HTMLElement) {
-  return item.querySelector<HTMLElement>('[data-outcome]')!;
-}
-
-/** Each call's details, opened where the view folds them. */
-function openDetails() {
-  const show = screen.queryByRole('button', { name: /^Show tool calls?$/ });
-  if (show) fireEvent.click(show);
-  const hide = screen.getByRole('button', { name: /^Hide tool calls?$/ });
-  return document.getElementById(hide.getAttribute('aria-controls')!)!;
-}
-
-/** One call's section of the details, by its number in the run. */
-function callSection(details: HTMLElement, number: number): HTMLElement {
-  return within(details).getByText(`Bash · Call ${number}`).closest('section')!;
+/** The call's row, open: out of Compact's line, and by a press where the level leaves it closed. */
+function openRow(title: string, presentation: TranscriptPresentation): HTMLElement {
+  if (presentation === 'compact') fireEvent.click(workLine(/^\d steps?/));
+  if (presentation !== 'detailed') fireEvent.click(stepToggle(title));
+  return stepRow(title);
 }
 
 afterEach(cleanup);
 
 describe('a call the owner stopped', () => {
   it.each(['standard', 'compact', 'detailed'] as const)(
-    'reads Stopped by you on a plain chip in the %s view',
+    'reads Stopped by you in %s, with neither red nor the message to the agent',
     (presentation) => {
       renderLog(presentation);
+      const row = openRow('Run npm test', presentation);
 
-      const item = chips()[1];
-      expect(item).toHaveTextContent('Stopped by you');
-      expect(item).not.toHaveTextContent('Call failed');
-      expect(item.className).not.toMatch(/rose|amber/);
-      expect(mark(item)).toHaveAttribute('data-outcome', 'stopped');
-      expect(mark(item).className).toContain('text-muted');
-    },
-  );
-
-  it.each(['standard', 'compact'] as const)(
-    'keeps the message to the agent out of its details in the %s view',
-    (presentation) => {
-      renderLog(presentation);
-      const details = openDetails();
-      const section = callSection(details, 2);
-
-      expect(within(section).getByText('Stopped by you')).toBeVisible();
+      expect(stepResult('Run npm test')).toHaveTextContent(/^Stopped by you$/);
+      expect(row).not.toHaveTextContent('Call failed');
       expect(
-        within(section).getByText('No output was recorded before the call stopped.'),
+        within(row).getByText('No output was recorded before the call stopped.'),
       ).toBeVisible();
       expect(screen.queryByText(/doesn't want to proceed/)).not.toBeInTheDocument();
-      expect(screen.queryByText('Message sent to agent')).not.toBeInTheDocument();
-      // Neither its dot, its mark nor its result is red.
-      expect(section.querySelector('[class*="rose"]')).toBeNull();
+      expect(row.innerHTML).not.toMatch(RED);
     },
   );
-
-  it('shows the message to the agent in the Detailed view, under its own heading', () => {
-    renderLog('detailed');
-    const section = callSection(openDetails(), 2);
-
-    expect(within(section).getByText('Message sent to agent')).toBeVisible();
-    const notice = within(section).getByText(/doesn't want to proceed/);
-    expect(notice).toHaveTextContent(NOTICE);
-    expect(notice.className).not.toMatch(/red|rose/);
-    expect(section.querySelector('[class*="rose"]')).toBeNull();
-  });
 
   it('shows what a stopped call returned when that is its own output', () => {
     // Codex records an interrupted call's own result, which is no error.
@@ -135,24 +94,20 @@ describe('a call the owner stopped', () => {
         native_tool_status: 'cancelled',
       }),
     ]);
-    const section = callSection(openDetails(), 1);
+    const row = openRow('Run tail -f log', 'standard');
 
-    expect(chips()[0]).toHaveTextContent('Stopped by you');
-    expect(within(section).getByText(/line 1/)).toHaveClass('text-gray-800');
-    expect(section.querySelector('[class*="rose"]')).toBeNull();
-    expect(screen.queryByText('Message sent to agent')).not.toBeInTheDocument();
+    expect(stepResult('Run tail -f log')).toHaveTextContent('Stopped by you');
+    expect(within(row).getByText(/line 1/)).toBeVisible();
+    expect(row.innerHTML).not.toMatch(RED);
   });
 
   it('says Cancelled, not Stopped by you, when the owner did not stop the run', () => {
     renderLog('standard', LOG, { ...STOPPED_JOB, state: 'failed', cancel_requested: false });
 
-    expect(chips()[1]).toHaveTextContent('Cancelled');
-    expect(chips()[1]).not.toHaveTextContent('Stopped by you');
-    // Whoever stopped it, the message is the model's, and grey.
-    const section = callSection(openDetails(), 2);
-    expect(
-      within(section).getByText('No output was recorded before the call stopped.'),
-    ).toBeVisible();
+    // Whoever stopped it, the message is the model's.
+    const row = openRow('Run npm test', 'standard');
+    expect(stepResult('Run npm test')).toHaveTextContent(/^Cancelled$/);
+    expect(within(row).getByText('No output was recorded before the call stopped.')).toBeVisible();
     expect(screen.queryByText(/doesn't want to proceed/)).not.toBeInTheDocument();
   });
 
@@ -179,17 +134,14 @@ describe('a call the owner stopped', () => {
 
 describe('a call that failed', () => {
   it.each(['standard', 'compact', 'detailed'] as const)(
-    'stays red with its output in the %s view',
+    'stays red with its output in %s',
     (presentation) => {
       renderLog(presentation);
-      const failed = chips()[0];
+      const row = openRow('Run npm run lint', presentation);
 
-      expect(failed).toHaveTextContent('Call failed');
-      expect(failed.className).toMatch(/rose/);
-      expect(mark(failed)).toHaveAttribute('data-outcome', 'failed');
-      const section = callSection(openDetails(), 1);
-      expect(within(section).getByText(/2 errors/)).toHaveClass('text-rose-700');
-      expect(section.querySelector('.bg-rose-600')).not.toBeNull();
+      expect(stepToggle('Run npm run lint')).toHaveTextContent('Call failed');
+      expect(stepResult('Run npm run lint')).toHaveClass('text-status-error');
+      expect(within(row).getByRole('group', { name: 'Result' })).toHaveTextContent('2 errors');
     },
   );
 });

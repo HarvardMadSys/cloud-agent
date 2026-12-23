@@ -88,7 +88,6 @@
     {
       "files": [
         "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
-        "src/components/features/agents/conversation/TurnFooter.tsx",
         "src/lib/api/agentChanges.ts"
       ],
       "rules": { "complexity": ["error", 25] }

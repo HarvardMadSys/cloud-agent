@@ -152,7 +152,6 @@
     "apps/frontend/src/app/(agents)/admin/hosts/page.test.tsx": 1,
     "apps/frontend/src/app/(agents)/connected/page.test.tsx": 6,
     "apps/frontend/src/app/(agents)/layout.test.tsx": 1,
-    "apps/frontend/src/components/features/agents/conversation/TurnFooter.test.tsx": 1,
     "apps/frontend/src/components/features/agents/sidebar/AccountMenu.test.tsx": 2,
     "deploy/control-plane/github-relay-certs.sh": 1,
     "deploy/host/deploy.sh": 1,
