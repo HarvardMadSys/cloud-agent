@@ -192,7 +192,11 @@ it('asks nothing while the page is hidden, and at once when it shows again', asy
   vi.useFakeTimers();
   const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
   try {
-    vi.mocked(getQueueStatus).mockResolvedValue({ stalled: null, at_running_turn_cap: false });
+    vi.mocked(getQueueStatus).mockResolvedValue({
+      stalled: null,
+      at_running_turn_cap: false,
+      waits_for_disk_space: false,
+    });
     renderNotice(true);
     await act(async () => {});
     hidden.mockReturnValue(true);
