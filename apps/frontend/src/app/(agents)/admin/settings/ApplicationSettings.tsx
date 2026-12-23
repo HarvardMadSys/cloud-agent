@@ -14,12 +14,15 @@ import { appQueryClient } from '@/lib/query/appQueryClient';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Callout } from '@/components/ui/Callout';
 
 import { adminSettingsQuery, readAdminSettings, saveAdminSettings } from '../adminReads';
-import { AdvancedSettings, usePendingEditors } from '../SettingsSection';
+import { AdvancedSettings, usePendingEditors } from '../AdvancedSettings';
 import { accessDenied } from '../shared';
 import { ApplicationSettingGroup } from './ApplicationSettingGroup';
-import { NOTICE, NOTICE_MUTED } from './settingRows';
+import { NOTICE } from './settingRows';
 import { SettingsIcon } from './SettingsIcon';
 import { applicationCategory, compareCategories, organizeCategory } from './settingsOrganization';
 import { GOVERNING_SETTINGS, inactiveSettingGovernor, settingReader } from './settingsVisibility';
@@ -330,10 +333,7 @@ export function ApplicationSettingsFeedback({ settings }: { settings: Applicatio
         </p>
       )}
       {snapshot?.setup?.required && (
-        <div
-          role="status"
-          className={`${NOTICE} border-l-2 border-status-warning pl-4 text-status-warning`}
-        >
+        <Callout role="status" className={NOTICE}>
           <h3 className="font-semibold">Administrator setup required</h3>
           <p className="mt-1">Complete the missing settings below to enable these features.</p>
           {snapshot.setup.groups
@@ -361,7 +361,7 @@ export function ApplicationSettingsFeedback({ settings }: { settings: Applicatio
               Ask the deployment administrator to configure {field.label} before saving credentials.
             </p>
           ))}
-        </div>
+        </Callout>
       )}
       {recoveryToken && snapshot?.setup && !snapshot.setup.required && (
         <p role="status" className={`${NOTICE} text-status-success`}>
@@ -427,7 +427,7 @@ export function ApplicationSettingsCategory({
       <div className={showHeading ? 'px-4 sm:px-5' : undefined}>
         <div className={showHeading ? 'mt-5' : undefined}>
           {!definitions?.some((field) => isSettingVisible(field.key)) && (
-            <p className="py-4 text-sm text-secondary">No settings on this page.</p>
+            <EmptyState className="py-4 text-sm">No settings on this page.</EmptyState>
           )}
           {organized.groups.map(({ title, fields }) => (
             <ApplicationSettingGroup
@@ -479,9 +479,7 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
     <section className="ui-card mt-6 p-4 sm:p-6" aria-label="Application settings">
       <ApplicationSettingsHeader settings={settings} />
       {settings.loading && !snapshot && (
-        <p role="status" className={NOTICE_MUTED}>
-          Loading application settings…
-        </p>
+        <LoadingLine className={NOTICE}>Loading application settings…</LoadingLine>
       )}
       <ApplicationSettingsFeedback settings={settings} />
       {groups.size > 0 && (
@@ -513,9 +511,7 @@ export default function ApplicationSettings(options: ApplicationSettingsOptions)
         </div>
       )}
       {snapshot && groups.size === 0 && (
-        <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-secondary">
-          No application settings are available.
-        </p>
+        <EmptyState className="mt-5 text-sm">No application settings are available.</EmptyState>
       )}
     </section>
   );

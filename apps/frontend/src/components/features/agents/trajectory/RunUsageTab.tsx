@@ -6,10 +6,11 @@
 import { useT } from '@/components/providers';
 import type { AgentJobUsageApi } from '@/lib/api/agents';
 
-import { DetailRow, DetailRows, DetailSection, EmptyNote, recordedCount } from './StepDetailParts';
+import { DetailSection, EmptyNote, recordedCount } from './StepDetailParts';
 import { usageSourceKey } from '../composer/providedModels';
 import { reportedInput } from '../conversation/reportedInput';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 /** A provided-model turn says it ran on this deployment's key; an owner's turn shows nothing. */
 function UsageSourceRow({ usage }: { usage: Parameters<typeof usageSourceKey>[0] }) {
@@ -17,9 +18,9 @@ function UsageSourceRow({ usage }: { usage: Parameters<typeof usageSourceKey>[0]
   const sourceKey = usageSourceKey(usage);
   if (!sourceKey) return null;
   return (
-    <DetailRows>
-      <DetailRow label={t('runDetails.cost')}>{t(sourceKey)}</DetailRow>
-    </DetailRows>
+    <Facts look="small">
+      <Fact label={t('runDetails.cost')}>{t(sourceKey)}</Fact>
+    </Facts>
   );
 }
 
@@ -56,23 +57,23 @@ export function RunUsageTab({
       {error ? <ErrorText className="text-[12px]">{error}</ErrorText> : null}
       <UsageSourceRow usage={usage} />
       <DetailSection title={t('runDetails.reported')}>
-        <DetailRows>
-          <DetailRow
+        <Facts look="small">
+          <Fact
             label={t(own ? 'runDetails.inputRaw' : 'runDetails.inputTokens')}
             tip={t(own ? 'metric.inputRaw' : 'metric.inputTokens')}
           >
             {recordedCount(input?.tokens, t)}
-          </DetailRow>
-          <DetailRow label={t('stepDetails.outputTokens')}>
+          </Fact>
+          <Fact label={t('stepDetails.outputTokens')}>
             {recordedCount(usage.runtime.output_tokens, t)}
-          </DetailRow>
-          <DetailRow label={t('runDetails.cacheRead')} tip={cacheTip('metric.cacheRead')}>
+          </Fact>
+          <Fact label={t('runDetails.cacheRead')} tip={cacheTip('metric.cacheRead')}>
             {recordedCount(usage.runtime.cache_read_tokens, t)}
-          </DetailRow>
-          <DetailRow label={t('runDetails.cacheWrite')} tip={cacheTip('metric.cacheWrite')}>
+          </Fact>
+          <Fact label={t('runDetails.cacheWrite')} tip={cacheTip('metric.cacheWrite')}>
             {recordedCount(usage.runtime.cache_write_tokens, t)}
-          </DetailRow>
-        </DetailRows>
+          </Fact>
+        </Facts>
         <p className="text-[12px] text-secondary">{t('runDetails.usageNote')}</p>
       </DetailSection>
     </>

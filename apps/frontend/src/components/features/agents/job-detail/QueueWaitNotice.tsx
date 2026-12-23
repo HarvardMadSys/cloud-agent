@@ -2,6 +2,7 @@
 
 import { useT } from '@/components/providers';
 import { getQueueStatus, type OwnerQueueStatus } from '@/lib/api/queueStatus';
+import { Callout } from '@/components/ui/Callout';
 import { useEffect, useState, type ReactNode } from 'react';
 
 /** The server answers from a 15 s look. */
@@ -68,15 +69,11 @@ export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: bo
     );
   }
   return (
-    <div
-      role="status"
-      data-stall={stall}
-      className="my-1 flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200"
-    >
+    <Callout role="status" data-stall={stall} className="my-1 flex items-start gap-2 text-[13px]">
       <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber-500" />
       <span>
         <span className="font-medium">{t('jobPage.queueStall.title')}</span> {t(STALL_TEXT[stall])}
       </span>
-    </div>
+    </Callout>
   );
 }

@@ -5,8 +5,7 @@
 
 import type { ReactNode } from 'react';
 import { useSkeleton } from '@/lib/useSkeleton';
-
-const BONE = 'block rounded bg-surface-hover motion-safe:animate-pulse';
+import { Bone } from '@/components/ui/Bone';
 
 /** Mounted while `id` is read. It holds its place unseen until the outline is due. */
 function Outline({
@@ -30,7 +29,7 @@ function Outline({
 function Line({ width, className = '' }: { width: string; className?: string }) {
   return (
     <span className={`flex h-5 items-center ${className}`}>
-      <span className={`${BONE} h-3 ${width}`} />
+      <Bone className={`h-3 ${width}`} />
     </span>
   );
 }
@@ -50,8 +49,8 @@ export function ByModelOutline() {
   return (
     <Outline id="by-model" className="pb-1.5">
       <Line width="w-20" className="mb-1 mt-4" />
-      <Line width="w-1/2" className="my-1.5" />
-      <Line width="w-2/3" className="mb-2 mt-[0.5625rem]" />
+      <Line width="w-1/2" className="!h-9" />
+      <Line width="w-2/3" className="!h-10" />
     </Outline>
   );
 }
@@ -61,7 +60,7 @@ export function CompositionOutline() {
   return (
     <Outline id="composition" className="pb-4">
       <Line width="w-1/2" className="mt-0.5" />
-      <span className={`${BONE} mt-2 h-2 w-full !rounded-full`} />
+      <Bone className="mt-2 h-2 w-full !rounded-full" />
       <Line width="w-2/3" className="mt-3" />
     </Outline>
   );

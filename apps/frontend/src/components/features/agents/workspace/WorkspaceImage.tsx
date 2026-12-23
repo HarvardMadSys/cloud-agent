@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { getAgentJobImage } from '@/lib/api/agents';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 const IMAGE_NAME = /\.(png|jpe?g|gif|webp)$/i;
 
@@ -101,11 +102,7 @@ export function LargeFilePreview({
   const { url, failed } = useWorkspaceImage(jobId, image ? path : null);
   if (!image || failed) return <>{fallback}</>;
   if (!url) {
-    return (
-      <p role="status" className="p-4 text-sm text-muted">
-        {t('workspaceFiles.loadingImage')}
-      </p>
-    );
+    return <LoadingLine className="p-4 text-sm">{t('workspaceFiles.loadingImage')}</LoadingLine>;
   }
   return <FittedImage src={url} alt={t('workspaceFiles.previewAlt', { name: basename(path) })} />;
 }

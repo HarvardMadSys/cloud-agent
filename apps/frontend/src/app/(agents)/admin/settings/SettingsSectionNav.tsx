@@ -5,7 +5,8 @@ import type { MutableRefObject, ReactNode, RefObject } from 'react';
 
 import { SectionList } from '@/components/ui/SectionList';
 
-import { SECTION_HEADING } from '../console';
+import { SECTION_HEADING } from '@/components/ui/Section';
+
 import { applicationCategoryTab } from './settingsOrganization';
 import type { SettingsTab } from './settingsSections';
 

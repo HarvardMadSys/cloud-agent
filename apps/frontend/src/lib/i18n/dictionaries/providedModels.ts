@@ -49,6 +49,7 @@ export const providedModelsEn = english({
   'adminModels.accounts.account': 'Account',
   'adminModels.accounts.model': 'Model',
   'adminModels.usage.title': 'Usage',
+  'adminModels.usage.table': 'Usage by day, account and model',
   'adminModels.usage.description':
     'What each account used per UTC day and model, as the provider’s answers reported it. Cost is the tokens each answer said it used, at the prices the provider listed for the model at the time: an estimate, not the provider’s bill, and nothing is limited by it. Input tokens include the cached ones.',
   'adminModels.usage.showSection': 'Show usage by day',

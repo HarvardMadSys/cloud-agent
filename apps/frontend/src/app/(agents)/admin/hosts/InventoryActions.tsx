@@ -9,7 +9,6 @@
 import Link from 'next/link';
 import { Tooltip } from '@/components/ui/Tooltip';
 import type { ComputeCatalog } from '@/lib/api/compute';
-import { HEAD_ACTIONS } from '../console';
 import { CREDENTIALS_SETUP } from './ComputeCredentials';
 import { buttonClass, primaryClass } from './compute-ui';
 
@@ -56,7 +55,7 @@ export function InventoryActions({
     <div
       role="group"
       aria-label="Server inventory actions"
-      className={`${HEAD_ACTIONS} min-w-[min(100%,20rem)] justify-end`}
+      className="flex min-w-[min(100%,20rem)] flex-wrap items-center gap-2 sm:justify-end"
     >
       {/* Server setup, accounts, SSH keys and auto-scaling are all set up in one place. */}
       <Link className={buttonClass} href={CREDENTIALS_SETUP}>

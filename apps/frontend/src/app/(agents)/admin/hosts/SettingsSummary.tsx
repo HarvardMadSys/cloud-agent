@@ -6,10 +6,12 @@ import type {
   ComputeField,
   ComputeProvider,
 } from '@/lib/api/compute';
+import { Fact, Facts } from '@/components/ui/Facts';
+import { Section } from '@/components/ui/Section';
 
 import { CREDENTIALS_SETUP, SSH_KEY_SECTION, providerSettingsSection } from './ComputeCredentials';
-import { EMPTY_VALUE, Fact, Facts } from '../console';
-import { buttonClass, PanelSection, TEXT_LINK, WARNING_TEXT } from './compute-ui';
+import { EMPTY_VALUE } from '../console';
+import { buttonClass, TEXT_LINK, WARNING_TEXT } from './compute-ui';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
 
@@ -60,7 +62,8 @@ export function SshKeySummary({
   if (!needed) return null;
   const href = `${CREDENTIALS_SETUP}#${SSH_KEY_SECTION}`;
   return (
-    <PanelSection
+    <Section
+      level={3}
       title="SSH key"
       actions={
         <Link className={`text-sm ${TEXT_LINK}`} href={href}>
@@ -88,7 +91,7 @@ export function SshKeySummary({
           </Link>
         </div>
       )}
-    </PanelSection>
+    </Section>
   );
 }
 
@@ -114,7 +117,8 @@ export default function SettingsSummary({
   const href = `${CREDENTIALS_SETUP}#${providerSettingsSection(provider.id)}`;
   const title = `${provider.label} settings`;
   return (
-    <PanelSection
+    <Section
+      level={3}
       title={title}
       actions={
         <Link className={`text-sm ${TEXT_LINK}`} href={href}>
@@ -145,6 +149,6 @@ export default function SettingsSummary({
           </Link>
         </div>
       )}
-    </PanelSection>
+    </Section>
   );
 }

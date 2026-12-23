@@ -103,6 +103,23 @@ for (const width of [1084, 768, 390]) {
   });
 }
 
+test('the models table shows on a phone that it has more columns, beside its header', async ({
+  page,
+}) => {
+  await open(page, 390);
+  const table = page.getByRole('region', { name: 'By model' });
+  const strip = page.getByTestId('columns-strip');
+  await strip.scrollIntoViewIfNeeded();
+  // Under the caption, which the table holds.
+  const head = (await table.locator('thead').boundingBox())!;
+  expect((await strip.boundingBox())!.y).toBeCloseTo(head.y, 0);
+  await strip.getByRole('button', { name: 'Show the remaining columns' }).click();
+  await expect(table.getByRole('columnheader', { name: 'Runs' })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId('more-columns-fade')).toBeHidden();
+  // Its caption stays over the columns scrolled to.
+  await expect(table.getByText('By model')).toBeInViewport({ ratio: 1 });
+});
+
 test('the chart switcher is one row on a phone and scrolls to the measure chosen', async ({
   page,
 }) => {

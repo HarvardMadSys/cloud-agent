@@ -5,10 +5,11 @@ import { useState } from 'react';
 import { forgetAgentRunnerHost } from '@/lib/api/admin';
 import { removeComputeServer, type ComputeAllocation } from '@/lib/api/compute';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
 import { TypedConfirmation } from '../TypedConfirmation';
 
-import { Notice, SECTION_HEADING } from '../console';
+import { Notice } from '../console';
 import { buttonClass, CHECK_ROW } from './compute-ui';
 import { countOf } from './format';
 

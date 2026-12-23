@@ -5,8 +5,8 @@ import {
   saveChameleonDefaults,
   type ChameleonDefaults,
 } from '@/lib/api/compute';
+import { Section } from '@/components/ui/Section';
 
-import { SettingsSection } from '../SettingsSection';
 import {
   DefaultField,
   NODE_TYPES_LABEL,
@@ -61,10 +61,11 @@ export default function ChameleonSettings({
     >
       {(editor) => (
         <>
-          <SettingsSection
+          <Section
+            level={3}
+            ruled={false}
             title="Lease"
             description="How long a new lease lasts, and the bare-metal hardware it reserves."
-            className=""
           >
             <DefaultField
               label="Initial duration (hours)"
@@ -90,12 +91,13 @@ export default function ChameleonSettings({
               rows={7}
               hint="A lease reserves the first type with a node free for its whole length. Put one type per line, or separate with commas. Leave blank to take any bare-metal node."
             />
-          </SettingsSection>
+          </Section>
 
-          <SettingsSection
+          <Section
+            level={3}
+            ruled={false}
             title="Image and network"
             description="What each node boots and how it is reached. The defaults suit both bare-metal sites."
-            className=""
           >
             {RESOURCES.map(({ key, label, hint }) => (
               <DefaultField
@@ -112,12 +114,13 @@ export default function ChameleonSettings({
                 onValue={(value) => editor.edit({ [key]: value })}
               />
             ))}
-          </SettingsSection>
+          </Section>
 
-          <SettingsSection
+          <Section
+            level={3}
+            ruled={false}
             title="Access"
             description="The user the control plane signs in as, with the SSH key in Settings → Compute."
-            className=""
           >
             <DefaultField
               label="Chameleon SSH user"
@@ -130,7 +133,7 @@ export default function ChameleonSettings({
               value={editor.draft.ssh_username}
               onValue={(value) => editor.edit({ ssh_username: value })}
             />
-          </SettingsSection>
+          </Section>
         </>
       )}
     </ProviderDefaults>

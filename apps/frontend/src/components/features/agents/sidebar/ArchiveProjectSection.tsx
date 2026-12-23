@@ -388,7 +388,7 @@ export function ArchiveProjectSection({
         <div
           id={pageId}
           data-disclosure-body=""
-          className="relative divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white px-3 sm:px-4 dark:divide-white/5 dark:border-white/10 dark:bg-gray-900"
+          className="ui-card relative divide-y divide-gray-100 px-3 sm:px-4 dark:divide-white/5"
         >
           <ArchivedRows
             sessions={visible}

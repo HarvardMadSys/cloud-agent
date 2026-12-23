@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import { useT } from '@/components/providers';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 import { BelowRead } from './BelowRead';
 import { KeptSignInsCard } from './KeptSignInsCard';
 import { ModelConnectionsSettings } from './ModelConnectionsSettings';
@@ -29,9 +30,7 @@ export function ModelsSettingsView() {
       {provided ? (
         <ProvidedModelsCard sources={provided} />
       ) : (
-        <p role="status" className="mt-10 text-[13px] leading-5 text-muted">
-          {t('common.loading')}
-        </p>
+        <LoadingLine className="mt-10 text-[13px] leading-5">{t('common.loading')}</LoadingLine>
       )}
       <ModelConnectionsSettings
         folded={provided && provided.length > 0}

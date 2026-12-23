@@ -3,6 +3,7 @@
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useT } from '@/components/providers';
 import { GlideOnChange } from '@/lib/glide';
+import { Callout } from '@/components/ui/Callout';
 import {
   memo,
   useCallback,
@@ -496,9 +497,7 @@ export function JobTranscript({
           ) : null}
 
           {selectedAttempt?.status === 'superseded' && selectedAttempt.note ? (
-            <div className="my-3 rounded-lg border border-amber-200 dark:border-amber-500/25 bg-amber-50 dark:bg-amber-500/10 px-3 py-2 text-[13px] text-amber-800 dark:text-amber-300">
-              {selectedAttempt.note}
-            </div>
+            <Callout className="my-3 text-[13px]">{selectedAttempt.note}</Callout>
           ) : null}
 
           {/* Rows make room for what the run adds, and close over the steps that

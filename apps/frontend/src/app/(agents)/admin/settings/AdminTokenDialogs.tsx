@@ -25,6 +25,7 @@ import {
   SCOPES,
 } from './adminTokenText';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { Callout } from '@/components/ui/Callout';
 
 const INPUT = 'ui-input mt-1 block w-full rounded-lg';
 const SECONDARY = 'ui-button ui-button-secondary';
@@ -237,13 +238,10 @@ export function AdminTokenSecretDialog({
         </button>
       }
     >
-      <p
-        role="note"
-        className="rounded-xl border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-sm leading-6 text-foreground"
-      >
+      <Callout as="p" role="note" className="text-sm leading-6">
         This is the only time it is shown. The server keeps only a hash of it, so it cannot be shown
         again: if it is lost, revoke it and create another.
-      </p>
+      </Callout>
       <div className="mt-4 flex min-w-0 items-start gap-2">
         <code
           aria-label={`Admin token ${created.token.name}`}

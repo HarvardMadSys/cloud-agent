@@ -12,9 +12,10 @@ import {
   getSecurityChecks,
 } from '@/lib/api/adminOverview';
 import { getComputeServers } from '@/lib/api/compute';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from './AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from './AdminPageHeader';
+import { ADMIN_PAGE } from './adminPage';
 import { DETAIL_COLUMN } from './console';
 import { serverInventory } from './hosts/format';
 import { currentServers } from './hosts/serverStatus';
@@ -69,8 +70,9 @@ export default function AdminOverviewPage() {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <AdminPageHeader
-          section="Overview"
+        <PageHeader
+          oneLine
+          title="Overview"
           description="Applications waiting, failed turns, servers, token use, security checks and recent sensitive actions."
           details="Each is linked to the page where you act on it."
         />

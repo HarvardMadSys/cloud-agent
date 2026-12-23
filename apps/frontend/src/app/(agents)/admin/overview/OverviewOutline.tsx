@@ -1,5 +1,7 @@
+import { Bone } from '@/components/ui/Bone';
+
 import { DETAIL_COLUMN, Stat, StatStrip } from '../console';
-import { Bone, GroupOutline } from '../outlines';
+import { GroupOutline } from '../outlines';
 
 const AREAS = 'grid gap-x-12 gap-y-9 sm:grid-cols-2';
 

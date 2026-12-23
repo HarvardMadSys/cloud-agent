@@ -1,6 +1,7 @@
 import type { CloudLabAutoscalingPolicy } from '@/lib/api/compute';
+import { Section } from '@/components/ui/Section';
 
-import { NumericField, Section } from './autoscaling-ui';
+import { NumericField } from './autoscaling-ui';
 import { CHECK_ROW, FORM_ROW } from './compute-ui';
 
 /** Whether the pool scales, why it cannot be enabled yet, and its host range. */
@@ -16,7 +17,7 @@ export default function AutoscalingPoolSize({
   changePolicy: (change: (policy: CloudLabAutoscalingPolicy) => CloudLabAutoscalingPolicy) => void;
 }) {
   return (
-    <Section title="Pool size">
+    <Section level={3} title="Pool size">
       <label className={CHECK_ROW}>
         <input
           className="mt-1 h-4 w-4"
