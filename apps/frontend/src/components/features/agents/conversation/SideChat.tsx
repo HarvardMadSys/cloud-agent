@@ -26,6 +26,7 @@ import { liveTurnOf, sideChatReview, sideChatTurnState } from './sideChatState';
 import { SideChatComposer } from './SideChatComposer';
 import { SideChatNotices } from './SideChatNotices';
 import { SideChatTranscript } from './SideChatTranscript';
+import type { TranscriptPresentation } from './transcriptPresentation';
 import type { SideChatTab } from '../workspace/useWorkspaceTabs';
 import { useMountedRef } from '@/lib/useMountedRef';
 
@@ -37,6 +38,8 @@ interface SideChatProps {
   config: AgentConfigApi | null;
   active: boolean;
   tab: SideChatTab;
+  /** The level the task's own Chat shows. */
+  presentation?: TranscriptPresentation;
 }
 
 function SideChatBoundary(props: SideChatProps) {
@@ -58,6 +61,7 @@ function SideChatContent({
   config,
   active: selected,
   tab,
+  presentation,
 }: SideChatProps) {
   const visible = usePageVisible();
   const active = selected && visible;
@@ -299,6 +303,7 @@ function SideChatContent({
           turns={turns}
           liveTurn={liveTurn}
           current={current}
+          presentation={presentation}
         />
         <div ref={scroll.composerRef} className="sticky bottom-0 bg-white p-3 dark:bg-gray-900">
           {scroll.awayFromBottom ? (
