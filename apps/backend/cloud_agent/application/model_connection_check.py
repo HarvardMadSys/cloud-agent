@@ -58,6 +58,7 @@ from cloud_agent.mcp.net_policy import (
     protected_policy,
     validate_endpoint,
 )
+from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import pinned_transport
 from cloud_agent_shared.model_connections import (
     ANTHROPIC_MESSAGES,
@@ -221,7 +222,7 @@ def _client(
     transport: httpx.AsyncBaseTransport | None, *, secret: bool = True
 ) -> httpx.AsyncClient:
     return httpx.AsyncClient(
-        transport=transport or pinned_transport(),
+        transport=transport or pinned_transport(verify=shared_tls_context()),
         follow_redirects=False,
         trust_env=False,
         timeout=httpx.Timeout(_READ_TIMEOUT_S, connect=_CONNECT_TIMEOUT_S),

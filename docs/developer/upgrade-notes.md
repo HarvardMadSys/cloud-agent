@@ -196,6 +196,16 @@ interrupted, apply the revision again, which drops the invalid index and builds
 it anew. The control plane being replaced serves on this revision, and the
 downgrade drops the index.
 
+### Erasing an account checks its foreign keys through indexes
+
+`0172_foreign_key_indexes` adds four indexes, which erasing an account with
+many turns needs to finish in seconds, and drops thirteen that no query needs.
+It changes no row. Every index is built and dropped `CONCURRENTLY`: writes go
+on, and each step waits for the transactions already running to finish. When it
+is interrupted, apply the revision again, which drops an invalid index and
+builds it anew. The control plane being replaced serves on this revision. The
+downgrade refuses nothing: it builds the thirteen again and drops the four.
+
 ### Imported notes wait for their owner's approval
 
 `0161_pending_native_memories` lets a memory's status be `pending`: a memory

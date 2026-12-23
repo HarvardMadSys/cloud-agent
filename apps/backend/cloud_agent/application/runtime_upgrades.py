@@ -22,6 +22,7 @@ import httpx
 
 from cloud_agent.domain.host_pool import HOST_ONLINE
 from cloud_agent.domain.runtimes import KIND_SELECTION, KIND_UPDATE
+from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent_shared.runtime_catalog import (
     RuntimeDefinition,
     downloadable_runtimes,
@@ -159,6 +160,7 @@ class RegistryClient:
             base_url=registry,
             timeout=_REGISTRY_TIMEOUT_S,
             transport=self._transport,
+            verify=shared_tls_context(),
             headers={"accept": "application/json"},
         )
 

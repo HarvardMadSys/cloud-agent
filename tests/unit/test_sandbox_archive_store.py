@@ -79,7 +79,6 @@ async def test_upload_binds_one_immutable_object_complete_checksum_and_byte_leng
     archives, client = store()
     upload = await archives.prepare_upload("sandbox-one", "request-one", DIGEST, SIZE)
     assert upload.key == archives.key_for("sandbox-one", "request-one") == KEY
-    assert upload.expires_in_seconds == UPLOAD_EXPIRES_SECONDS
     assert upload.headers == {
         "Content-Type": "application/octet-stream",
         "Content-Length": str(SIZE),

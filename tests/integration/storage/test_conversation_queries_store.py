@@ -69,6 +69,20 @@ async def test_ownership_is_answered_as_the_full_job_read_answers_it(
     assert await conversation_queries.owns_job(job_id=job["id"], user_id=_OWNER) is False
 
 
+async def test_a_jobs_conversation_is_answered_whoever_owns_it_and_once_deleted(
+    conversation_store, conversation_queries: PostgresConversationQueries, conversation_db
+) -> None:
+    """Its callers hold a lease, not an account; the write they make next checks the lease."""
+    job = await _create_job(conversation_store, user_id=_OWNER)
+    assert await conversation_queries.job_thread_id(job["id"]) == job["thread_id"]
+    async with conversation_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_threads SET deleted_at = NOW() WHERE id = $1", job["thread_id"]
+        )
+    assert await conversation_queries.job_thread_id(job["id"]) == job["thread_id"]
+    assert await conversation_queries.job_thread_id("ajob_missing") is None
+
+
 async def test_the_running_turn_cap_counts_only_the_owners_turns_that_run(
     conversation_store, conversation_queries: PostgresConversationQueries, conversation_db
 ) -> None:

@@ -551,6 +551,13 @@ class HarnessTurn(Generic[_RuntimeT]):
         """
         raise NotImplementedError
 
+    def inject_before_stream(self, text: str, *, message_id: str) -> InputOutcome:
+        """:meth:`inject` for a caller whose return is what lets the stream be read.
+
+        Waiting for an answer only the stream can read would hold up the turn.
+        """
+        return self.inject(text, message_id=message_id)
+
     def wait(self) -> TurnResult:
         """Wait for exit and return the contract-checked result."""
         raise NotImplementedError
@@ -852,11 +859,10 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
             self._replies[request_id] = reply
         return reply
 
-    def expect_steer(self, request_id: str, pending: PendingInput) -> _ProtocolReply:
-        """Register a steer: its sender waits, and the stream reports it taken."""
+    def expect_steer(self, request_id: str, pending: PendingInput) -> None:
+        """Register a steer, which the stream reports taken whether or not its sender waits."""
         with self._replies_lock:
             self._steers[request_id] = pending
-        return self.expect_reply(request_id)
 
     def forget_reply(self, request_id: str) -> None:
         """Stop waiting; a late answer is then dropped by its prefix."""
@@ -892,6 +898,19 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
 
     def inject(self, text: str, *, message_id: str) -> InputOutcome:
         """Hand ``text`` to the running turn through the session's native seam."""
+        return self._inject_once(PendingInput(message_id, text), self._session.inject_input)
+
+    def inject_before_stream(self, text: str, *, message_id: str) -> InputOutcome:
+        """Hand ``text`` over without waiting for an answer nobody reads yet."""
+        return self._inject_once(PendingInput(message_id, text), self._session.inject_unanswered)
+
+    def _inject_once(
+        self,
+        pending: PendingInput,
+        send: Callable[[JsonResidentTurn[_LiveRuntimeT], PendingInput], InputOutcome],
+    ) -> InputOutcome:
+        """``send`` one message id once; a replay gets the first call's outcome."""
+        message_id = pending.message_id
         with self._input_receipts_lock:
             receipt = self._input_receipts.get(message_id)
             owner = receipt is None
@@ -902,7 +921,7 @@ class JsonResidentTurn(HarnessTurn[_LiveRuntimeT], Generic[_LiveRuntimeT]):
         if not owner:
             return receipt.result()
         try:
-            outcome = self._session.inject_input(self, PendingInput(message_id, text))
+            outcome = send(self, pending)
         except BaseException as exc:
             # The native call may have taken the message first: every waiter must see that
             # uncertainty, not a refusal the control plane would requeue.
@@ -1015,6 +1034,12 @@ class JsonResidentSession(HarnessSession[_LiveRuntimeT], Generic[_LiveRuntimeT])
     ) -> InputOutcome:
         """Hand ``pending`` to ``turn`` mid-turn; a protocol without a seam declines."""
         return InputOutcome(False, INPUT_UNSUPPORTED)
+
+    def inject_unanswered(
+        self, turn: JsonResidentTurn[_LiveRuntimeT], pending: PendingInput
+    ) -> InputOutcome:
+        """:meth:`inject_input` that must not wait for an answer in the turn's stream."""
+        return self.inject_input(turn, pending)
 
     def _next_line(self) -> str:
         if self._lines is None:

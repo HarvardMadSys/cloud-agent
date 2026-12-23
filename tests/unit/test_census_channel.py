@@ -782,6 +782,8 @@ def test_the_managers_shutdown_closes_every_census_channel_after_the_supervisor(
         endpoint_calls=SimpleNamespace(seal_and_wait=sealed),
         command_pool=SimpleNamespace(shutdown=lambda wait: None),
         archive_pool=SimpleNamespace(shutdown=lambda wait: None),
+        preparation_pool=SimpleNamespace(shutdown=lambda wait: None),
+        stop_pool=SimpleNamespace(shutdown=lambda wait: None),
         incidents=SimpleNamespace(close=lambda: None),
         supervisor_start=SimpleNamespace(ready=True),
         supervisor=SimpleNamespace(
