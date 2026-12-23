@@ -16,7 +16,7 @@ import {
   projectFilters,
 } from './contextInsightsPresent';
 import { SettingsRow } from '@/components/features/settings/layout';
-import { compactCount } from './usagePresent';
+import { compactCount } from '@/lib/metricFormat';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 
 export function ContextInsightsFilterBar({

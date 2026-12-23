@@ -4,7 +4,7 @@
 // `/uploads`, so a chip names the path on hover and opens nothing.
 
 import { useT } from '@/components/providers';
-import { formatBytes } from '@/lib/attachmentLimits';
+import { formatFileSize } from '@/lib/metricFormat';
 import { FolderIcon } from '@/components/ui/icons';
 import { FileIcon, fileCountText } from '../attachments/AttachmentStrip';
 import type { AgentThreadMessage, AttachedFile } from '../types';
@@ -89,7 +89,7 @@ export function SentAttachments({ files }: { files: AttachedFile[] }) {
             {chip.label}
           </span>
           <span className="shrink-0 text-[12px] text-muted">
-            {chip.folder ? fileCountText(t, chip.files) : formatBytes(chip.bytes)}
+            {chip.folder ? fileCountText(t, chip.files) : formatFileSize(chip.bytes)}
           </span>
         </li>
       ))}

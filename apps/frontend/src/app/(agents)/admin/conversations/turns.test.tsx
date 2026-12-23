@@ -75,10 +75,10 @@ vi.mock('@/lib/api/adminConversations', async (importOriginal) => ({
 import { getAdminRuns } from '@/lib/api/adminRuns';
 import { getAdminConversations } from '@/lib/api/adminConversations';
 import SessionsPage from './page';
-import { formatMemoryBytes } from '../runs/presentTurnResources';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { deferred } from '@/test/deferred';
+import { formatBinaryBytes } from '@/lib/metricFormat';
 
 function run(overrides: Partial<AdminRun> = {}): AdminRun {
   return {
@@ -588,7 +588,7 @@ describe('turn level resource cells', () => {
     await screen.findByTitle('job-1');
     expect(within(row('job-1')).getByText('80 CPU-s')).toBeInTheDocument();
     expect(
-      within(row('job-1')).getByText(`${formatMemoryBytes(1_288_490_189)} \u00b7 sampled`),
+      within(row('job-1')).getByText(`${formatBinaryBytes(1_288_490_189)} \u00b7 sampled`),
     ).toBeInTheDocument();
     // An unsupported I/O metric does not make the row read as a zero.
     expect(screen.queryByText(/^0 B$/)).not.toBeInTheDocument();

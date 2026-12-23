@@ -8,8 +8,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 
 import { useAccountNames } from '../accountNames';
 import { FILTER_ROW } from '../console';
-import { countOf } from '../hosts/format';
-import { accessDenied, ADMIN_CONFIRM, BUTTON, DANGER_BUTTON } from '../shared';
+import { accessDenied, ADMIN_CONFIRM, BUTTON, DANGER_BUTTON, countOf } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
 import {
   DESTRUCTIVE,

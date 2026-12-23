@@ -5,6 +5,7 @@
 // the number of accounts, the row density and Refresh. The filters live in the
 // address bar.
 
+import type { Dispatch, SetStateAction } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
@@ -14,7 +15,7 @@ import { useSearchText } from '@/lib/useSearchText';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { FILTER_ROW, QUICK_VIEW } from '../console';
 import type { Density } from './density';
-import { filtersFromQuery, queryFromFilters, type FilterChange, type UserFilters } from './filters';
+import { filtersFromQuery, queryFromFilters, type UserFilters } from './filters';
 import { COUNT_VIEWS, FILTERS, SORTS, STATES, translated } from './options';
 
 /** A filter's select: sharing the row on a phone, its own width beside the search. */
@@ -40,7 +41,7 @@ function Views({
 }: {
   counts: Record<string, number> | undefined;
   filters: UserFilters;
-  onChange: (change: FilterChange) => void;
+  onChange: Dispatch<SetStateAction<UserFilters>>;
 }) {
   const t = useT();
   return (
@@ -125,7 +126,7 @@ export function Toolbar({
   onDensity,
 }: {
   filters: UserFilters;
-  onChange: (change: FilterChange) => void;
+  onChange: Dispatch<SetStateAction<UserFilters>>;
   counts: Record<string, number> | undefined;
   /** Undefined until the first answer. */
   total: number | undefined;

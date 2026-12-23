@@ -35,7 +35,7 @@ import { profilingControl, type ProfilingControlRead } from '../reads/measuremen
 import { runnerPool } from '../reads/servers';
 import { FINE_PRINT, Notice } from '../console';
 import { accessDenied, BUTTON, dateTime, INPUT, number, timeTitle } from '../shared';
-import { useAdminRead } from './useAdminRead';
+import { useAdminRead } from '../useAdminRead';
 
 const LIVE_POLL_MS = 5000;
 const IDLE_POLL_MS = 30000;

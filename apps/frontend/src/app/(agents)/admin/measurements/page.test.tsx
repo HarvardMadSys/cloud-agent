@@ -328,7 +328,7 @@ describe('admin measurements page', () => {
       operation: ['files.open'],
     });
     await waitFor(() => expect(replace).toHaveBeenCalled());
-    expect(String(replace.mock.calls.at(-1)?.[2])).toBe('/?operation=files.open');
+    expect(String(replace.mock.calls.at(-1)?.[2])).toBe('?operation=files.open');
     expect(summarizeProfilingRun).toHaveBeenCalledTimes(1);
     replace.mockRestore();
   });
@@ -353,7 +353,7 @@ describe('admin measurements page', () => {
     expect(vi.mocked(getMeasurement).mock.calls[0][0]).toBe('msm_1');
     expect(listMeasurements).toHaveBeenCalledTimes(1);
     expect(button).toHaveAttribute('aria-expanded', 'true');
-    await waitFor(() => expect(String(replace.mock.calls.at(-1)?.[2])).toBe('/?measurement=msm_1'));
+    await waitFor(() => expect(String(replace.mock.calls.at(-1)?.[2])).toBe('?measurement=msm_1'));
 
     expect(within(timeline).getByRole('rowheader', { name: 'Resolve' })).toBeInTheDocument();
     const read = within(timeline).getByRole('rowheader', { name: 'Read' }).closest('tr')!;
@@ -569,7 +569,7 @@ describe('admin measurements page', () => {
     await waitFor(() =>
       expect(vi.mocked(listMeasurements).mock.calls.at(-1)?.[0]).toMatchObject({ run_id: 'run-1' }),
     );
-    await waitFor(() => expect(String(replace.mock.calls.at(-1)?.[2])).toBe('/?run=run-1'));
+    await waitFor(() => expect(String(replace.mock.calls.at(-1)?.[2])).toBe('?run=run-1'));
     replace.mockRestore();
   });
 

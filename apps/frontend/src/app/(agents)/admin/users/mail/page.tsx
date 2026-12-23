@@ -27,10 +27,10 @@ import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { accountMail } from '../../reads/users';
 import { DETAIL_COLUMN, Notice } from '../../console';
-import { useAdminRead } from '../../measurements/useAdminRead';
 import { AdminRequired, dateTime, timeTitle } from '../../shared';
 import { stateLabel } from '../options';
 import { MailComposer } from './MailComposer';
+import { useAdminRead } from '../../useAdminRead';
 
 /** What each status of a message is called. */
 const MAIL_STATUSES = [

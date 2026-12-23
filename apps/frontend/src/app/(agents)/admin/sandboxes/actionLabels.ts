@@ -4,8 +4,8 @@
 
 import type { ConfirmQuestion } from '@/components/ui/useConfirm';
 
-import { countOf } from '../hosts/format';
 import type { SandboxAction } from './sandboxActions';
+import { countOf } from '../shared';
 
 /** The actions that delete sandboxes, whose buttons are red. */
 export const DESTRUCTIVE: ReadonlySet<SandboxAction> = new Set(['delete', 'discard']);

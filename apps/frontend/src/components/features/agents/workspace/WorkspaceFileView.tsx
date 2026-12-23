@@ -13,6 +13,7 @@ import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { basename, FittedImage, LargeFilePreview } from './WorkspaceImage';
 import { WorkspaceMarkdown } from './WorkspaceMarkdown';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
+import { formatFileSize } from '@/lib/metricFormat';
 
 /** Rows rendered at once; the API already caps a preview at 512 KB. */
 const MAX_PREVIEW_LINES = 4000;
@@ -21,15 +22,6 @@ export function statusClass(status?: AgentJobFileStatus | null): string {
   if (status === 'added') return CHANGE_INK.added;
   if (status === 'deleted') return CHANGE_INK.deleted;
   return CHANGE_INK.modified;
-}
-
-function formatFileSize(size?: number | null): string {
-  if (size === undefined || size === null) return '';
-  if (size < 1024) return `${size} B`;
-  const kilobytes = (size / 1024).toFixed(1);
-  // By the rounded value, or a size just under a megabyte reads "1024.0 KB".
-  if (Number(kilobytes) < 1024) return `${kilobytes} KB`;
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export type MarkdownView = 'preview' | 'source';
@@ -238,7 +230,7 @@ function FileMeta({
   const contents = !file.binary && !file.truncated ? file.content : null;
   return (
     <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b border-gray-100 bg-surface px-4 py-1.5 text-[12px] text-secondary dark:border-white/5">
-      <span>{formatFileSize(file.size)}</span>
+      <span>{file.size == null ? null : formatFileSize(file.size)}</span>
       {file.status ? (
         <span className={`font-medium ${statusClass(file.status)}`}>{file.status}</span>
       ) : null}

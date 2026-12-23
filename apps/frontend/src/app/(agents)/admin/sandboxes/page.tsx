@@ -8,9 +8,9 @@ import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminPage } from '../AdminPage';
 import { AdminRequired } from '../shared';
-import { useQueryFilters } from '../users/filters';
 import { queryFromSandboxFilters, sandboxFiltersFromQuery } from './filters';
 import { SandboxResults } from './SandboxResults';
+import { useQueryFilters } from '../useQueryFilters';
 
 const ADMINS_ONLY = 'Sandboxes across users are visible to admins only.';
 

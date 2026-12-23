@@ -5,9 +5,10 @@
 
 import { useLocale } from '@/components/providers';
 import type { ContextComposition } from '@/lib/api/ownerUsage';
+import { compactCount } from '@/lib/metricFormat';
 import { CATEGORY_COLOR, categoryLabel } from '../agents/context/requestPresent';
 import { recordedSlices, type CompositionSlice } from './contextInsightsPresent';
-import { compactCount, formatShare } from './usagePresent';
+import { formatShare } from './usagePresent';
 
 function sliceColor(slice: CompositionSlice): string {
   return CATEGORY_COLOR[slice.key] ?? CATEGORY_COLOR.other;

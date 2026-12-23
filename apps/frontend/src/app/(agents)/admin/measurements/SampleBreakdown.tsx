@@ -11,10 +11,10 @@ import { coverageLine, measuredBetween, partialReasons } from './present';
 import { RowsSkeleton } from './RowsSkeleton';
 import type { MeasurementSelection } from './selection';
 import { Timeline } from './Timeline';
-import { useAdminRead } from './useAdminRead';
 import { useAdminView } from '../adminKept';
 import { sampleDetail } from '../reads/measurements';
 import { CodeBox } from '@/components/ui/CodeBox';
+import { useAdminRead } from '../useAdminRead';
 
 export function SampleBreakdown({
   measurementId,

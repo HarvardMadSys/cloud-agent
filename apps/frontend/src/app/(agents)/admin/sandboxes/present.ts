@@ -1,4 +1,5 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
+import { formatBinaryBytes } from '@/lib/metricFormat';
 
 export const STALE_RESOURCE_SECONDS = 90;
 
@@ -14,13 +15,7 @@ export function finiteMetric(value: number | null | undefined): number | null {
 }
 
 export function formatBytes(value: number | null | undefined): string {
-  const amount = finiteMetric(value);
-  if (amount === null) return 'Unavailable';
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-  const index = amount === 0 ? 0 : Math.min(4, Math.floor(Math.log(amount) / Math.log(1024)));
-  const safeIndex = Math.max(0, index);
-  const converted = amount / 1024 ** safeIndex;
-  return `${converted.toLocaleString('en-US', { maximumFractionDigits: 1 })} ${units[safeIndex]}`;
+  return formatBinaryBytes(value) ?? 'Unavailable';
 }
 
 export function formatCpu(value: number | null | undefined): string {

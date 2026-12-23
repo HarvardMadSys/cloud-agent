@@ -20,7 +20,6 @@ import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { account as accountRead } from '../../reads/users';
 import { DETAIL_COLUMN, DetailLines } from '../../console';
-import { useAdminRead } from '../../measurements/useAdminRead';
 import { AdminRequired } from '../../shared';
 import { ErasureSummary, SUMMARY } from '../AccountActions';
 import { AccountPanel } from '../AccountPanel';
@@ -28,6 +27,7 @@ import { ConnectedCredentials } from '../ConnectedCredentials';
 import { peopleHref } from '../filters';
 import { accountName, signInLabel } from '../naming';
 import { AccountStates, AccountSummary } from '../UserTable';
+import { useAdminRead } from '../../useAdminRead';
 
 /** The account as the page heads it: its name, and how it signs in with its id. */
 function heading(account: AccountEntry | null, id: string, t: Translator) {

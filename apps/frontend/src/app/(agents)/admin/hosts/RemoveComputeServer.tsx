@@ -11,7 +11,7 @@ import { TypedConfirmation } from '../TypedConfirmation';
 
 import { Notice } from '../console';
 import { buttonClass, CHECK_ROW } from './compute-ui';
-import { countOf } from './format';
+import { countOf } from '../shared';
 
 // Refusals whose way out is elsewhere on this server: an operation to settle
 // in its activity, or a resource to release first.

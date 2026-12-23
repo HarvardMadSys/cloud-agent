@@ -32,11 +32,11 @@ import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { teams as teamsRead } from '../../reads/teams';
 import { FILTER_ROW } from '../../console';
-import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
 import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
 import { AdminRequired, BUTTON, Time } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
+import { useQueryFilters } from '../../useQueryFilters';
 
 const STATES: { value: AdminTeamStateFilter; label: string }[] = [
   { value: 'active', label: 'Active' },

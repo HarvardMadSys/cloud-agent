@@ -129,17 +129,25 @@ export function TimeWithUtc({ value }: { value: string | null | undefined }) {
   );
 }
 
-/** `4m ago`, `5h ago`, `3d ago`, then the local calendar day. */
-export function ago(value: string | null | undefined, now: number = Date.now()): string {
-  const time = Date.parse(value ?? '');
-  if (!Number.isFinite(time)) return 'Unavailable';
-  const minutes = Math.floor(Math.max(0, now - time) / 60_000);
-  if (minutes < 1) return 'just now';
+/** `12s ago`, `4m ago`, `5h ago`, `3d ago`: an age in seconds, for what reports in often. */
+export function formatAge(seconds: number): string {
+  // Rounded before the unit is chosen, so 59.6 seconds is a minute, not "60s".
+  const whole = Math.max(0, Math.round(seconds));
+  if (whole < 60) return `${whole}s ago`;
+  const minutes = Math.floor(whole / 60);
   if (minutes < 60) return `${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+/** When something happened: `just now`, its age, and after a week the local calendar day. */
+export function ago(value: string | null | undefined, now: number = Date.now()): string {
+  const time = Date.parse(value ?? '');
+  if (!Number.isFinite(time)) return 'Unavailable';
+  const seconds = Math.floor((now - time) / 1000);
+  if (seconds < 60) return 'just now';
+  if (seconds < 7 * 86_400) return formatAge(seconds);
   return formatter('en-US', 'monthDay', false).format(time);
 }
 
@@ -150,4 +158,16 @@ export function number(value: number | null | undefined): string {
   return typeof value === 'number' && Number.isFinite(value)
     ? ENGLISH_NUMBER.format(value)
     : 'Unavailable';
+}
+
+/** A count with its noun in the right number: "1 sandbox", "2 sandboxes". */
+export function countOf(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+/** The repository's own name; the owner is the same for nearly every row. */
+export function repoName(repo: string | null): string {
+  // A temporary workspace has no repository.
+  if (repo === null) return 'Scratch';
+  return repo.split('/').pop() || repo;
 }

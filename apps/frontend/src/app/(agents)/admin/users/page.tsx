@@ -19,13 +19,14 @@ import { AccountPanel } from './AccountPanel';
 import { AccountTools } from './AccountTools';
 import { useDensity } from './density';
 import { accountLabel } from './naming';
-import { queryFromFilters, useUserFilters } from './filters';
+import { queryFromFilters, filtersFromQuery } from './filters';
 import { Toolbar } from './Toolbar';
-import { useAdminRead } from '../measurements/useAdminRead';
 import { Outlined } from '../outlines';
 import { AdminRequired } from '../shared';
 import { UserTable, UserTableOutline } from './UserTable';
 import { UsersTabs } from './UsersTabs';
+import { useAdminRead } from '../useAdminRead';
+import { useQueryFilters } from '../useQueryFilters';
 
 const PAGE_SIZE = 50;
 /** Rows outlined while a view is read for the first time, and how many it has is unknown. */
@@ -114,7 +115,7 @@ function Rows({
 function PeopleView() {
   const { state, refreshUser } = useAuth();
   const t = useT();
-  const [filters, setFilters] = useUserFilters();
+  const [filters, setFilters] = useQueryFilters(filtersFromQuery, queryFromFilters);
   const [offset, setOffset] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);

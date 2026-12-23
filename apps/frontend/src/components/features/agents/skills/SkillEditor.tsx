@@ -1,7 +1,7 @@
 'use client';
 
 import { FormField } from '@/components/ui/FormField';
-import { formatBytes } from '@/lib/attachmentLimits';
+import { formatFileSize } from '@/lib/metricFormat';
 
 import { getErrorMessage } from '@/lib/utils/errors';
 
@@ -28,6 +28,7 @@ export function SkillEditor({
 }) {
   const editing = Boolean(skill);
   const limits = useSkillLimits();
+  const largest = limits && formatFileSize(limits.max_skill_bytes);
   const formId = useId();
   const [name, setName] = useState(skill?.name ?? '');
   const [description, setDescription] = useState(skill?.description ?? '');
@@ -41,7 +42,7 @@ export function SkillEditor({
     if (busy) return;
     setError(null);
     if (limits && new TextEncoder().encode(instructions).length > limits.max_skill_bytes) {
-      setError(`Skill instructions must be no larger than ${formatBytes(limits.max_skill_bytes)}.`);
+      setError(`Skill instructions must be no larger than ${largest}.`);
       return;
     }
     setBusy(true);
@@ -116,11 +117,7 @@ export function SkillEditor({
         </FormField>
         <FormField
           label="Instructions"
-          hint={
-            <>
-              Markdown supported{limits ? ` · up to ${formatBytes(limits.max_skill_bytes)}` : ''}.
-            </>
-          }
+          hint={<>Markdown supported{largest ? ` · up to ${largest}` : ''}.</>}
         >
           <textarea
             required

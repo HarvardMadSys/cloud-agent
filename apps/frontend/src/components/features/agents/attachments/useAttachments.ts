@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'react';
-import { formatBytes, type AttachmentLimits } from '@/lib/attachmentLimits';
+import type { AttachmentLimits } from '@/lib/attachmentLimits';
+import { formatFileSize } from '@/lib/metricFormat';
 import { isSafeUploadPath, isUploadNameTooLong, uploadPathFor } from '@/lib/attachmentPath';
 import { imagesFromClipboard } from '@/lib/clipboardImages';
 import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
@@ -146,7 +147,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
           continue;
         }
         if (limits && file.size > limits.max_file_bytes) {
-          reject(t('attach.errorFileTooLarge', { limit: formatBytes(limits.max_file_bytes) }));
+          reject(t('attach.errorFileTooLarge', { limit: formatFileSize(limits.max_file_bytes) }));
           continue;
         }
         if (limits && tally.current.count + 1 > limits.max_files) {
@@ -154,7 +155,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
           continue;
         }
         if (limits && tally.current.bytes + file.size > limits.max_total_bytes) {
-          reject(t('attach.errorTotalTooLarge', { limit: formatBytes(limits.max_total_bytes) }));
+          reject(t('attach.errorTotalTooLarge', { limit: formatFileSize(limits.max_total_bytes) }));
           continue;
         }
         tally.current.count += 1;

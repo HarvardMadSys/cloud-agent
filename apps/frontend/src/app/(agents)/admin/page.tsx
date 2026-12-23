@@ -16,7 +16,6 @@ import { computeServers, runnerPool } from './reads/servers';
 import { DETAIL_COLUMN } from './console';
 import { serverInventory } from './hosts/format';
 import { currentServers } from './hosts/serverStatus';
-import { useAdminRead } from './measurements/useAdminRead';
 import { Attention } from './overview/Attention';
 import { Figures } from './overview/Figures';
 import { OverviewOutline } from './overview/OverviewOutline';
@@ -31,6 +30,7 @@ import {
 import { SecurityChecklist } from './overview/SecurityChecklist';
 import { Below, Outlined } from './outlines';
 import { AdminRequired } from './shared';
+import { useAdminRead } from './useAdminRead';
 
 export default function AdminOverviewPage() {
   const userId = useAuth().state.user?.id ?? null;

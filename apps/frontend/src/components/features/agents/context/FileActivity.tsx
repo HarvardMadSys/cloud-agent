@@ -16,7 +16,6 @@ import {
   type FileActivityFilter,
   type FileActivitySort,
 } from '@/lib/api/agents';
-import { compactCount } from '@/components/features/usage/usagePresent';
 import type { Translator } from '@/lib/i18n/translate';
 import { usePoll } from '@/lib/usePoll';
 import { useSearchText } from '@/lib/useSearchText';
@@ -28,6 +27,7 @@ import { FILTER_LABEL, SORT_LABEL } from './fileActivityPresent';
 import { usePagedRead } from './usePagedRead';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 import { SearchField } from '@/components/ui/SearchField';
+import { compactCount } from '@/lib/metricFormat';
 
 const PAGE = 25;
 /** How often a shown section re-reads while its conversation has a running turn. */

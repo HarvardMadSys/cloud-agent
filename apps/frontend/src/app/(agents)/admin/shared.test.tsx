@@ -8,7 +8,16 @@ import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { inTimeZone } from '@/test/timeZone';
 import { APIError } from '@/lib/utils/errors';
 
-import { accessDenied, AdminRequired, ago, number, timeTitle } from './shared';
+import {
+  accessDenied,
+  AdminRequired,
+  ago,
+  countOf,
+  formatAge,
+  number,
+  repoName,
+  timeTitle,
+} from './shared';
 
 afterEach(cleanup);
 
@@ -24,6 +33,21 @@ describe('list row helpers', () => {
     // 02:00 UTC on the 15th is still the 14th in New York.
     expect(ago('2026-09-15T02:00:00Z', now)).toBe('Sep 14');
     expect(ago(null, now)).toBe('Unavailable');
+  });
+
+  it('reports poll age in the largest unit that stays readable', () => {
+    expect(formatAge(12)).toBe('12s ago');
+    expect(formatAge(59.6)).toBe('1m ago');
+    expect(formatAge(120)).toBe('2m ago');
+    expect(formatAge(7200)).toBe('2h ago');
+    expect(formatAge(172800)).toBe('2d ago');
+  });
+
+  it('says one and many, and a repository without its owner', () => {
+    expect(countOf(1, 'sandbox', 'sandboxes')).toBe('1 sandbox');
+    expect(countOf(0, 'sandbox', 'sandboxes')).toBe('0 sandboxes');
+    expect(repoName('lab/scratchpad')).toBe('scratchpad');
+    expect(repoName(null)).toBe('Scratch');
   });
 
   it('says a count in English, as the words around it are, in a German browser', () => {
