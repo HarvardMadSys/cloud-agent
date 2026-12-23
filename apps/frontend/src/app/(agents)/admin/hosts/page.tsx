@@ -175,6 +175,8 @@ function HostsView() {
   const pollSeq = useRef(0);
   /** Bumped whenever a pool is applied, so an action beats an earlier poll. */
   const appliedSeq = useRef(0);
+  /** Whether a pool is on screen: only then does a read run behind it, unseen. */
+  const poolHeld = useRef(false);
   const historyRequest = useRef<AbortController | null>(null);
   const historyTargetRef = useRef<HistoryTarget | null>(null);
 
@@ -198,6 +200,8 @@ function HostsView() {
   const applyPool = useCallback((next: AgentRunnerHostPool) => {
     const hosts = next.hosts;
     const nextEpochs = new Map(hosts.map((host) => [host.host, host.capacity_epoch] as const));
+    poolHeld.current = true;
+    setError(null);
     setPool({
       hosts,
       executionProfile: next.execution_profile,
@@ -221,6 +225,7 @@ function HostsView() {
     pollSeq.current += 1;
     historyTargetRef.current = null;
     setDenied(true);
+    poolHeld.current = false;
     setPool(null);
     setHistory(null);
     setHistoryError(null);
@@ -233,42 +238,41 @@ function HostsView() {
     setExpanded(null);
   }, []);
 
-  const load = useCallback(
-    async (background = false) => {
-      if (!background) setLoading(true);
+  const load = useCallback(async () => {
+    const background = poolHeld.current;
+    if (!background) {
+      setLoading(true);
       setError(null);
-      poolRequest.current?.abort();
-      const controller = new AbortController();
-      poolRequest.current = controller;
-      const seq = (pollSeq.current += 1);
-      // A poll issued before an action must not land on top of its answer: the
-      // action is a fresh read of the same pool and is always the newer fact.
-      const applied = appliedSeq.current;
-      try {
-        const next = await getAgentRunnerHosts(controller.signal);
-        if (!mounted.current || controller.signal.aborted) return;
-        if (seq !== pollSeq.current || applied !== appliedSeq.current) return;
-        applyPool(next);
-        appliedSeq.current += 1;
-        setRefreshFailed(false);
-      } catch (e) {
-        if (!mounted.current || controller.signal.aborted) return;
-        if (accessDenied(e)) {
-          clearAll();
-          return;
-        }
-        // A failed background poll leaves the last good pool on screen rather
-        // than replacing it with an error: the numbers going stale is a
-        // smaller lie than the page claiming there is nothing there. The
-        // indication matters, though — unlabelled stale numbers are the lie.
-        if (background) setRefreshFailed(true);
-        else setError(getErrorMessage(e));
-      } finally {
-        if (mounted.current && seq === pollSeq.current && !background) setLoading(false);
+    }
+    poolRequest.current?.abort();
+    const controller = new AbortController();
+    poolRequest.current = controller;
+    const seq = (pollSeq.current += 1);
+    // A poll issued before an action must not land on top of its answer: the
+    // action is a fresh read of the same pool and is always the newer fact.
+    const applied = appliedSeq.current;
+    try {
+      const next = await getAgentRunnerHosts(controller.signal);
+      if (!mounted.current || controller.signal.aborted) return;
+      if (seq !== pollSeq.current || applied !== appliedSeq.current) return;
+      applyPool(next);
+      appliedSeq.current += 1;
+      setRefreshFailed(false);
+    } catch (e) {
+      if (!mounted.current || controller.signal.aborted) return;
+      if (accessDenied(e)) {
+        clearAll();
+        return;
       }
-    },
-    [applyPool, clearAll],
-  );
+      // A failed background poll leaves the last good pool on screen rather than replacing it
+      // with an error: the numbers going stale is a smaller lie than the page claiming there is
+      // nothing there. The indication matters, though — unlabelled stale numbers are the lie.
+      if (background) setRefreshFailed(true);
+      else setError(getErrorMessage(e));
+    } finally {
+      if (mounted.current && seq === pollSeq.current) setLoading(false);
+    }
+  }, [applyPool, clearAll]);
 
   const loadHistory = useCallback(
     async (background = false) => {
@@ -316,7 +320,7 @@ function HostsView() {
     void load();
     const timer = setInterval(() => {
       if (document.hidden) return;
-      void load(true);
+      void load();
     }, REFRESH_MS);
     return () => clearInterval(timer);
   }, [load]);
@@ -328,7 +332,7 @@ function HostsView() {
   useEffect(() => {
     const onVisibility = () => {
       if (document.hidden) return;
-      void load(true);
+      void load();
       void loadHistory(true);
     };
     document.addEventListener('visibilitychange', onVisibility);
@@ -774,7 +778,7 @@ function HostsView() {
               elapsedMs,
             )
           }
-          onHostsChanged={() => void load(true)}
+          onHostsChanged={() => void load()}
           onInventory={setComputeInventory}
           activeHost={activeHost}
           serverGroups={pool === null ? undefined : servers}
