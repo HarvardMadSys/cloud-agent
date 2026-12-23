@@ -147,8 +147,8 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                     )
                 # Close the retained-sandbox turn boundary in the job outcome's transaction.
                 # Finishing before settlement is either an admitted, ambiguous turn (LOST) or
-                # a pre-admission failure (STOPPING). Also the crash backstop: the reaper no
-                # longer visits a terminal job's ``active_attempt_id``.
+                # a pre-admission failure, which leaves the chat its context. Also the crash
+                # backstop: the reaper no longer visits a terminal job's ``active_attempt_id``.
                 member = await conn.fetchrow(
                     TRANSITION_MEMBERS_SQL, job_id, attempt_id, thread_id, detail
                 )
