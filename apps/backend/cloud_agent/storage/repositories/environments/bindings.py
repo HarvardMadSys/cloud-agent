@@ -218,7 +218,7 @@ class BindingsMixin(EnvironmentRepositoryBase, EnvironmentBindingRepository):
     ) -> None:
         async with self._pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
-                "SELECT j.state,j.thread_id FROM agent_jobs j JOIN agent_threads t ON t.id=j.thread_id WHERE j.id=$1 AND t.user_id=$2 AND t.environment_binding_id=$3 FOR UPDATE OF t",
+                "SELECT j.state,j.thread_id FROM agent_jobs j JOIN agent_threads t ON t.id=j.thread_id WHERE j.id=$1 AND t.user_id=$2 AND t.environment_binding_id=$3 FOR NO KEY UPDATE OF t",
                 job_id,
                 user_id,
                 binding_id,

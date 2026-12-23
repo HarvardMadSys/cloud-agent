@@ -234,7 +234,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
             await lock_conversation_by_job(conn, job_id=job_id)
             row = await conn.fetchrow(
                 "SELECT state, thread_id FROM agent_jobs WHERE id = $1 "
-                "AND ($2::text IS NULL OR user_id = $2) FOR UPDATE",
+                "AND ($2::text IS NULL OR user_id = $2) FOR NO KEY UPDATE",
                 job_id,
                 user_id,
             )

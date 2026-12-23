@@ -198,7 +198,7 @@ _LOCK_CONVERSATION_BY_JOB = """
 SELECT t.id FROM agent_threads t
 JOIN agent_jobs j ON j.thread_id = t.id
 WHERE j.id = $1
-FOR UPDATE OF t
+FOR NO KEY UPDATE OF t
 """
 
 
