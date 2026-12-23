@@ -7,6 +7,7 @@ import hashlib
 import io
 import json
 import tarfile
+import threading
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -16,8 +17,9 @@ from dotenv import dotenv_values
 from pydantic import ValidationError
 
 from cloud_agent import settings
+from cloud_agent.application import compute_setup
 from cloud_agent.application.compute_resources import ComputeCommands
-from cloud_agent.application.compute_setup import AutomaticComputeSetup
+from cloud_agent.application.compute_setup import AutomaticComputeSetup, validate_host_bundle
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, SshConnection
@@ -441,6 +443,41 @@ def test_release_integrity_and_revision_fail_before_provisioning(
     )
     assert harness.tunnels.calls == []
     assert harness.repository.profiles == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("commit", "code"),
+    [(None, "automatic_release_unavailable"), ("b" * 40, "automatic_release_mismatch")],
+)
+async def test_create_refuses_an_unusable_release_with_its_own_code(
+    harness: Harness, commit: str | None, code: str
+) -> None:
+    manifest_path = harness.release_directory / "release.json"
+    if commit is None:
+        manifest_path.unlink()
+    else:
+        manifest = json.loads(manifest_path.read_text())
+        manifest_path.write_text(json.dumps({**manifest, "source_commit": commit}))
+    with pytest.raises(ComputeRefusal) as refused:
+        await harness.restart().create(request())
+    assert (refused.value.code, refused.value.status) == (code, 503)
+    assert harness.tunnels.calls == []
+
+
+@pytest.mark.asyncio
+async def test_create_reads_the_release_bundle_once_and_off_the_event_loop(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    on_loop: list[bool] = []
+
+    def observed(bundle: bytes) -> None:
+        on_loop.append(threading.current_thread() is threading.main_thread())
+        validate_host_bundle(bundle)
+
+    monkeypatch.setattr(compute_setup, "validate_host_bundle", observed)
+    await harness.restart().create(request())
+    assert on_loop == [False]
 
 
 @pytest.mark.asyncio

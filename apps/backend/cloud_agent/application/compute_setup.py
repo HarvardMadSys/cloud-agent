@@ -7,6 +7,7 @@ allocation until every tunnel is provisioned. Retries reuse those exact inputs.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
@@ -219,6 +220,12 @@ class AutomaticComputeSetup:
             sha = self._release().sha
         except ComputeRefusal as exc:
             blocked.append({"code": exc.code, "message": str(exc)})
+        blocked.extend(self._missing_credentials())
+        return {"available": not blocked, "deployment_sha": sha, "blocked_reasons": blocked}
+
+    def _missing_credentials(self) -> list[dict[str, str]]:
+        """The deployment credentials setup needs and does not have, as blocked reasons."""
+        blocked = []
         if not self.secrets.configured:
             blocked.append(
                 {
@@ -233,11 +240,11 @@ class AutomaticComputeSetup:
                     "message": "Configure the existing sandbox manager credential in Admin Settings.",
                 }
             )
-        return {"available": not blocked, "deployment_sha": sha, "blocked_reasons": blocked}
+        return blocked
 
     async def read_status(self) -> dict[str, Any]:
         """Restore non-secret infrastructure inputs and interrupted request identity."""
-        status = self.status()
+        status = await asyncio.to_thread(self.status)
         saved = await self.repository.provider_defaults("automatic_setup")
         request = saved.get("request")
         if not isinstance(request, dict):
@@ -528,10 +535,9 @@ class AutomaticComputeSetup:
 
     async def create(self, request: AutomaticDeploymentSetup) -> dict[str, Any]:
         """Checkpoint exact inputs, provision scoped access, and activate all slots."""
-        release = self._release()
-        status = self.status()
-        if not status["available"]:
-            blocked = status["blocked_reasons"][0]
+        # Up to 64 MiB to hash and decompress: once, and not on the event loop.
+        release = await asyncio.to_thread(self._release)
+        for blocked in self._missing_credentials():
             raise ComputeRefusal(blocked["code"], blocked["message"], status=503)
         request = await self._with_one_key(request)
         request_fingerprint = fingerprint(
