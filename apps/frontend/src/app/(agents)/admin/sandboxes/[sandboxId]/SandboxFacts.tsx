@@ -1,7 +1,8 @@
 import type { AdminSandbox, AdminSandboxTrajectory } from '@/lib/api/adminSandboxes';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 import { AccountName } from '../../accountNames';
-import { EMPTY_VALUE, Fact, Facts } from '../../console';
+import { EMPTY_VALUE } from '../../console';
 import { HostName, type useServerNames } from '../../serverNames';
 import { TimeWithUtc } from '../../shared';
 import { formatBytes } from '../present';
@@ -19,7 +20,7 @@ export function SandboxFacts({
   servers: ReturnType<typeof useServerNames>;
 }) {
   return (
-    <Facts label="Sandbox facts" columns>
+    <Facts label="Sandbox facts" look="columns">
       <Fact label="Owner">
         <AccountName id={sandbox.user_id} />
       </Fact>

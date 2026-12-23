@@ -1,8 +1,10 @@
 import type { BlockedReason, CloudLabAutoscalingSnapshot } from '@/lib/api/compute';
+import { SECTION_HEADING } from '@/components/ui/Section';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 import { Time } from '../shared';
 import { formatDecision, memberSlots } from './autoscalingPolicy';
-import { Fact, Facts, FINE_PRINT, SECTION_HEADING, Stat, StatStrip, Status } from '../console';
+import { FINE_PRINT, Stat, StatStrip, Status } from '../console';
 import { Reasons } from './compute-ui';
 
 const MEMBER_TONES = {

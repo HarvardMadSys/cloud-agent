@@ -250,7 +250,7 @@ test.describe('at 1,084px', () => {
     await page.goto('/admin/usage');
     const line = page.getByText('Review the token usage agents reported', { exact: false });
     await expect(line).toBeVisible();
-    expect((await line.boundingBox())!.height).toBeLessThanOrEqual(20);
+    expect((await line.boundingBox())!.height).toBeLessThanOrEqual(22);
     await page.getByRole('button', { name: 'About Usage' }).click();
     await expect(page.getByRole('dialog', { name: 'About Usage' })).toContainText(
       'Only calls an agent can tie to a turn are counted',

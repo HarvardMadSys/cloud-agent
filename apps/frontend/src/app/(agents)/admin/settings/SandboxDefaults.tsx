@@ -8,14 +8,15 @@ import { useRef, useState } from 'react';
 import { Select } from '@/components/ui/Select';
 import type { HostSettingDefinition, HostSettingValues } from '@/lib/api/admin';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { FINE_PRINT, SECTION_HEADING } from '../console';
+import { FINE_PRINT } from '../console';
 import {
   AdvancedSettings,
   usePendingEditors,
   useReportPending,
   type ReportPending,
-} from '../SettingsSection';
+} from '../AdvancedSettings';
 import { organizeSettings, type NamedHost, type SettingsSectionOf } from '../hosts/HostSettings';
 import {
   amountIn,

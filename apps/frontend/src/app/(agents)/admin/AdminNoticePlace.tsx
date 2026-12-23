@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
-import { useCut } from './AdminPageHeader';
+import { useCut } from '@/lib/useCut';
 
 /** Undefined where no page of the console is drawn, null until the place is. */
 const Place = createContext<HTMLElement | null | undefined>(undefined);

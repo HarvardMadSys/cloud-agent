@@ -8,6 +8,7 @@ import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { preloadLandingPage } from '@/components/features/landing/preloadLandingPage';
 import { getWaitlist, submitApplication, type WaitlistEntry } from '@/lib/api/accounts';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { AccountField, AccountNotice } from './AccountFrame';
 
 export function WaitlistPanel() {
@@ -76,13 +77,12 @@ export function WaitlistPanel() {
   }
   return (
     <div className="mx-auto w-full max-w-lg space-y-5 p-6">
-      <div>
+      <div className="space-y-2">
         {/* Its email, else the name it signs in with: a login name or a phone. */}
         <p className="break-all text-sm text-secondary">
           {state.user?.email || state.user?.identity?.label}
         </p>
-        <h1 className="mt-2 text-2xl font-semibold">{t('waitlist.title', named)}</h1>
-        <p className="mt-2 text-sm leading-6 text-secondary">{t('waitlist.description')}</p>
+        <PageHeader title={t('waitlist.title', named)} description={t('waitlist.description')} />
       </div>
       {error && <AccountNotice error>{error}</AccountNotice>}
       {entry ? (

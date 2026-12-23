@@ -10,10 +10,12 @@ import {
   type ComputeConnection,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Section } from '@/components/ui/Section';
 
 import ComputeConnectionForm from './ComputeConnectionForm';
 import { credentialLabel } from './ComputeCredentials';
-import { buttonClass, PanelSection, Reasons } from './compute-ui';
+import { buttonClass, Reasons } from './compute-ui';
 import SshKeyName from './SshKeyName';
 import { Notice } from '../console';
 
@@ -61,7 +63,7 @@ export default function ServerAccess({
   ).length;
 
   return (
-    <PanelSection title="Accounts & SSH keys" label="Server access">
+    <Section level={3} title="Accounts & SSH keys" label="Server access">
       {editor ? (
         <>
           <p className="py-2 text-sm leading-6 text-secondary">
@@ -172,9 +174,9 @@ export default function ServerAccess({
             </p>
           )}
           {ids.length === 0 && (
-            <p className="py-3.5 text-sm text-secondary">
+            <EmptyState className="py-3.5 text-sm">
               No saved access settings for this server.
-            </p>
+            </EmptyState>
           )}
         </div>
       )}
@@ -186,6 +188,6 @@ export default function ServerAccess({
       <Notice error className="my-3">
         {error}
       </Notice>
-    </PanelSection>
+    </Section>
   );
 }

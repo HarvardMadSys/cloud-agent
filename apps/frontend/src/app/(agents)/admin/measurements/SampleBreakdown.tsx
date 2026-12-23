@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCallback } from 'react';
 
 import { getMeasurement, type MeasurementDetail } from '@/lib/api/adminMeasurements';
+import { Callout } from '@/components/ui/Callout';
 
 import { coverageLine, measuredBetween, partialReasons } from './present';
 import { RowsSkeleton } from './RowsSkeleton';
@@ -108,16 +109,13 @@ function BreakdownBody({
       </div>
 
       {reasons.length > 0 && (
-        <div
-          role="alert"
-          className="rounded-lg bg-status-warning/10 px-3 py-2 text-xs text-foreground"
-        >
+        <Callout role="alert" className="text-xs">
           <ul className="list-disc space-y-0.5 pl-4">
             {reasons.map((reason) => (
               <li key={reason}>{reason}</li>
             ))}
           </ul>
-        </div>
+        </Callout>
       )}
 
       <div>

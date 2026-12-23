@@ -6,6 +6,7 @@ import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
 import type { Translator } from '@/lib/i18n/translate';
 import { shortId } from '@/lib/shortId';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { Callout } from '@/components/ui/Callout';
 import { adminUserHref } from './adminLinks';
 
 export interface SameName {
@@ -131,7 +132,7 @@ export function AccountCard({
         <span className="mt-1 block text-secondary">{t('adminAccounts.identity.none')}</span>
       )}
       {same && (
-        <span className="mt-2 block rounded-md border border-status-warning/25 bg-status-warning/5 p-2">
+        <Callout as="span" className="mt-2 block">
           <span className="flex items-center gap-1.5 font-medium">
             <WarningIcon className="h-3.5 w-3.5 shrink-0 text-status-warning" />
             {t('adminAccounts.identity.sameNameAs')}
@@ -150,7 +151,7 @@ export function AccountCard({
               {t('adminAccounts.identity.sameNameMore', { count: more })}
             </span>
           )}
-        </span>
+        </Callout>
       )}
       <span className="mt-2 block text-[12px] font-medium uppercase tracking-wide text-secondary">
         {t('adminAccounts.fact.accountId')}

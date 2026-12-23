@@ -5,9 +5,20 @@ import { memo, useCallback } from 'react';
 
 import { getAdminRuns, type AdminRunFilters, type AdminRunsPage } from '@/lib/api/adminRuns';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Bone } from '@/components/ui/Bone';
+import {
+  DATA_ROW,
+  DATA_TABLE,
+  DATA_TD,
+  DATA_TH,
+  NUMERIC,
+  PINNED,
+  PINNED_GROUND,
+} from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { RunStatus } from './RunStatus';
-import { RunsTableScroll } from './RunsTableScroll';
 import { UserCell } from './UserCell';
 import {
   runResourceCells,
@@ -16,7 +27,7 @@ import {
 } from './presentTurnResources';
 import { useAccounts } from '../accountNames';
 import { serverTitle } from '../serverName';
-import { DATA_TABLE, DATA_TD, DATA_TH, NUMERIC, Status, type StatusTone } from '../console';
+import { Status, type StatusTone } from '../console';
 import { RowRoom, useRowSteps } from '../rowSteps';
 import { ago, LoadMore, number, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
@@ -124,12 +135,9 @@ function repoName(repo: string | null): string {
 const UNTITLED =
   'Admin pages show a title only when the agent generated it or the owner set it, never one taken from the prompt.';
 
-//: The row's tint under the pointer. The sticky first cell needs an opaque
-//: copy of the admin canvas and of the tint, or scrolled cells would show
-//: through.
-const ROW_HOVER = 'transition-colors hover:bg-surface-hover [&:last-child>*]:border-b-0';
-const STICKY_CELL =
-  'bg-surface-muted group-hover:bg-surface-hover lg:sticky lg:left-0 lg:z-10 lg:shadow-[inset_-1px_0_0_rgb(var(--ui-border))]';
+//: The turn stays in view beside the columns scrolled to, but on a phone, where it would leave
+//: them no room.
+const TURN_CELL = `${PINNED} max-lg:static max-lg:shadow-none`;
 
 function RunsTable({
   runs,
@@ -145,7 +153,7 @@ function RunsTable({
   useAccounts(runs.map((run) => run.user_id));
   const now = Date.now();
   return (
-    <RunsTableScroll>
+    <TableScroll label="Turns table" scrollbar="Scroll turns horizontally">
       <table className={`${DATA_TABLE} table-fixed`} style={{ minWidth: TABLE_WIDTH }}>
         <colgroup>
           {COLUMNS.map(({ label, width }) => (
@@ -158,7 +166,7 @@ function RunsTable({
               <th
                 key={label}
                 className={`${DATA_TH} ${NUMERIC_COLUMNS.has(label) ? 'text-right' : ''} ${
-                  label === 'Turn' ? STICKY_CELL : ''
+                  label === 'Turn' ? `${TURN_CELL} bg-surface` : ''
                 }`}
                 scope="col"
               >
@@ -180,7 +188,7 @@ function RunsTable({
           ))}
         </tbody>
       </table>
-    </RunsTableScroll>
+    </TableScroll>
   );
 }
 
@@ -200,7 +208,7 @@ function TurnRowView({
 }) {
   if (!drawn) {
     return (
-      <tr className={`group ${ROW_HOVER}`}>
+      <tr className={`group ${DATA_ROW}`}>
         <RowRoom />
       </tr>
     );
@@ -209,8 +217,8 @@ function TurnRowView({
   // filter or page change.
   const cells = runResourceCells(run.resource_summary);
   return (
-    <tr className={`group ${ROW_HOVER}`}>
-      <th scope="row" className={`${DATA_TD} font-normal ${STICKY_CELL}`}>
+    <tr className={`group ${DATA_ROW}`}>
+      <th scope="row" className={`${DATA_TD} font-normal ${TURN_CELL} ${PINNED_GROUND}`}>
         <Link
           href={`/admin/runs/${encodeURIComponent(run.id)}`}
           title={run.id}
@@ -303,11 +311,11 @@ function LoadingTable() {
       <div className="divide-y divide-border">
         {Array.from({ length: SKELETON_ROWS }, (_, row) => (
           <div key={row} className="flex items-center gap-5 px-3 py-3">
-            <div className="h-3.5 w-1/4 animate-pulse rounded bg-surface-muted" />
-            <div className="h-3.5 w-1/6 animate-pulse rounded bg-surface-muted" />
-            <div className="h-3.5 w-16 animate-pulse rounded bg-surface-muted" />
-            <div className="h-3.5 flex-1 animate-pulse rounded bg-surface-muted" />
-            <div className="h-3.5 w-20 animate-pulse rounded bg-surface-muted" />
+            <Bone className="h-3.5 w-1/4" />
+            <Bone className="h-3.5 w-1/6" />
+            <Bone className="h-3.5 w-16" />
+            <Bone className="h-3.5 flex-1" />
+            <Bone className="h-3.5 w-20" />
           </div>
         ))}
       </div>
@@ -317,9 +325,9 @@ function LoadingTable() {
 
 function EmptyRuns() {
   return (
-    <p className="text-sm text-secondary">
+    <EmptyState>
       No turns match these filters. Widen the time window or adjust the filters.
-    </p>
+    </EmptyState>
   );
 }
 

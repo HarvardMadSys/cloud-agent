@@ -36,7 +36,7 @@ export function ContinueInNewTask({ job }: { job: AgentJob }) {
     });
   }
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-xl border border-gray-200 bg-white p-4 dark:border-white/10 dark:bg-gray-900">
+    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 ui-card p-4">
       <p className="min-w-0 flex-1 basis-64 text-xs leading-relaxed text-secondary">
         {t(scratch ? 'composer.continueScratch' : 'composer.continueRepository')}
       </p>

@@ -5,6 +5,7 @@ import { useRef, type ReactNode, type RefObject } from 'react';
 import { useLocale } from '@/components/providers';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 import { SwapFade } from '@/components/ui/SwapFade';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SKILL_BUTTON, SKILL_PRIMARY } from './SkillDialog';
 
 /**
@@ -62,9 +63,7 @@ export function SkillSelectionFrame({
         {/* Wider than its text by the room a switch's focus outline takes. */}
         <div ref={list} className="-mx-2 h-[min(15rem,40dvh)] overflow-y-auto px-2">
           {phase === 'loading' ? (
-            <p role="status" className="py-5 text-sm text-gray-500 dark:text-gray-400">
-              {t('skills.loading')}
-            </p>
+            <LoadingLine className="py-5 text-sm">{t('skills.loading')}</LoadingLine>
           ) : (
             children
           )}

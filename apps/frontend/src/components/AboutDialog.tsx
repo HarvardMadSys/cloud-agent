@@ -19,6 +19,7 @@ import { FooterCredit } from '@/components/ProjectCredit';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { DialogFrame } from '@/components/ui/DialogFrame';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 const LINK = 'ui-focus-ring rounded-sm ui-link';
 
@@ -40,37 +41,27 @@ function AboutPanel({
       onClose={onClose}
       returnFocus={returnFocus}
     >
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm">
+      <Facts look="plain">
         {/* Who runs this deployment, as Admin names it (`site.org_name`): the
             credit above is for the code, whoever runs it. */}
         {branding.orgName ? (
-          <>
-            <dt className="text-secondary">{t('about.operatedBy')}</dt>
-            <dd className="min-w-0 break-words text-foreground">
-              {branding.orgUrl ? (
-                <a
-                  href={branding.orgUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={LINK}
-                >
-                  {branding.orgName}
-                </a>
-              ) : (
-                branding.orgName
-              )}
-            </dd>
-          </>
+          <Fact label={t('about.operatedBy')}>
+            {branding.orgUrl ? (
+              <a href={branding.orgUrl} target="_blank" rel="noopener noreferrer" className={LINK}>
+                {branding.orgName}
+              </a>
+            ) : (
+              branding.orgName
+            )}
+          </Fact>
         ) : null}
-        <dt className="text-secondary">{t('deployment.version')}</dt>
-        <dd className="text-foreground">
+        <Fact label={t('deployment.version')}>
           <DeploymentVersion />
-        </dd>
-        <dt className="text-secondary">{t('deployment.date')}</dt>
-        <dd className="text-foreground">
+        </Fact>
+        <Fact label={t('deployment.date')}>
           <DeploymentDate />
-        </dd>
-      </dl>
+        </Fact>
+      </Facts>
       <p className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
         <SiteLinks linkClassName={LINK} onNavigate={onClose} />
       </p>

@@ -1,13 +1,14 @@
 'use client';
 
-import { useId } from 'react';
 import { Disclosing } from '@/components/ui/Disclosing';
+import { Section } from '@/components/ui/Section';
 
 /**
  * The parts every settings page is laid out with: sections of a label and one group of rows. The
  * group is the only bordered surface; nothing bordered goes inside it.
  */
 
+/** The shared `Section`, with the room every settings page leaves above one. */
 export function SettingsSection({
   id,
   title,
@@ -25,29 +26,17 @@ export function SettingsSection({
   children: React.ReactNode;
   className?: string;
 }) {
-  const ownId = useId();
-  const headingId = id ?? ownId;
   return (
-    <section aria-labelledby={title ? headingId : undefined} className={`mt-10 ${className}`}>
-      {title || action ? (
-        <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          {title ? (
-            <h2 id={headingId} className="text-[13px] font-medium leading-5 text-secondary">
-              {title}
-            </h2>
-          ) : (
-            <span />
-          )}
-          {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
-        </div>
-      ) : null}
-      {description ? (
-        <p className="mt-0.5 max-w-xl text-pretty text-[13px] leading-5 text-secondary">
-          {description}
-        </p>
-      ) : null}
+    <Section
+      id={id}
+      title={title}
+      description={description}
+      actions={action}
+      ruled={false}
+      className={`mt-10 ${className}`}
+    >
       {children}
-    </section>
+    </Section>
   );
 }
 

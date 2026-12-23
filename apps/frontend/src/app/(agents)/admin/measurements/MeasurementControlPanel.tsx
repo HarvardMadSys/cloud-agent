@@ -500,7 +500,7 @@ export function MeasurementControlPanel({
 }
 
 /** The separator is glued to the fact before it, so a narrow page wraps between facts. */
-function Facts({ items }: { items: ReactNode[] }) {
+function DottedLine({ items }: { items: ReactNode[] }) {
   return (
     <>
       {items.map((item, index) => (
@@ -566,7 +566,7 @@ function RunFacts({
       </span>,
     );
   }
-  return <Facts items={items} />;
+  return <DottedLine items={items} />;
 }
 
 function StoppedRun({ run }: { run: ProfilingControlRun }) {
