@@ -194,7 +194,7 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
   const nowMs = page ? Date.parse(page.generated_at) : 0;
   const controls = (
     <Select
-      id="settings-context-sort"
+      id="usage-context-sort"
       value={sort}
       onValueChange={setSort}
       aria-label={t('contextInsights.sort')}
@@ -204,7 +204,8 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
   );
   return (
     <SettingsSection
-      id="settings-context-insights"
+      id="usage-context-insights"
+      formerId="settings-context-insights"
       title={t('contextInsights.title')}
       description={t('contextInsights.description')}
     >
