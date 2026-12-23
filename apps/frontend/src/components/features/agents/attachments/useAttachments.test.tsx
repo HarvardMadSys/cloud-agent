@@ -147,6 +147,24 @@ describe('useAttachments reservation ownership', () => {
     expect(result.current.ids).toEqual([3]);
   });
 
+  it('refuses a second file at a path until the first is gone', async () => {
+    vi.mocked(uploadAttachment).mockResolvedValueOnce(saved(1)).mockResolvedValueOnce(saved(2));
+    const { result } = renderHook(() => useAttachments(t, { ...limits, max_files: 10 }), {
+      wrapper,
+    });
+
+    await act(async () => result.current.add([file('report.csv'), file('report.csv')]));
+    expect(uploadAttachment).toHaveBeenCalledOnce();
+    expect(result.current.entries).toMatchObject([
+      { path: 'report.csv', status: 'ready' },
+      { path: 'report.csv', status: 'rejected', error: 'attach.errorDuplicate' },
+    ]);
+
+    act(() => result.current.entries.forEach(({ key }) => result.current.remove(key)));
+    await act(async () => result.current.add([file('report.csv')]));
+    expect(result.current.ids).toEqual([2]);
+  });
+
   it('asks for a shorter name without sending a file the sandbox cannot write', () => {
     const { result } = renderHook(() => useAttachments(t, limits), { wrapper });
 
