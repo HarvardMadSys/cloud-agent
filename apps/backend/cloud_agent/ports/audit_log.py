@@ -70,7 +70,9 @@ class AuditLogQueries(Protocol):
             final result of a ``requested`` row as ``result`` and
             ``result_at`` (``None`` while it is still running), and
             ``progress_at``: when a server operation still running last
-            changed (``None`` for any other row).
+            changed (``None`` for any other row). A server request whose
+            operation is gone and left no result has the ``result``
+            ``unrecorded``, with no ``result_at``.
         """
         ...
 

@@ -1,0 +1,13 @@
+# A job is root in its VM, so it can keep the VM from powering off. This replaces
+# every VM whose job is over or has run too long, and one that never came up.
+[Unit]
+Description=Replace CI virtual machines whose job is over
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/ci-vm/ci-vm reap
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run/ci-vm-tickets
+PrivateTmp=yes
+NoNewPrivileges=yes

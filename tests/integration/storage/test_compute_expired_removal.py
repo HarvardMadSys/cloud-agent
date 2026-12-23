@@ -6,10 +6,17 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from tests.support.compute_resources import resource
+from tests.support.compute_resources import (
+    audit_results,
+    fence,
+    record_request,
+    resource,
+)
+from tests.support.compute_workflow import rig, run_next
 
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_resources import ComputeCommands
+from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
@@ -126,3 +133,85 @@ async def test_a_server_released_before_its_lease_end_goes_an_hour_after_it_was_
 
     assert await repo.get_allocation(allocation_id) is None
     assert await hosts.get_host(host="released") is None
+
+
+async def _request(store, kind: str, allocation_id: str) -> tuple[dict, int]:
+    """Queue an operation as an administrator does; also return its audit row's id."""
+    operation = await store.compute_resources.create_operation(
+        request_id=f"{kind}-{allocation_id}",
+        fingerprint=kind,
+        kind=kind,
+        allocation_id=allocation_id,
+        parameters={},
+        requested_by="admin",
+    )
+    return operation, await record_request(store, f"allocation.{kind}", operation["id"])
+
+
+async def _lease_ran_out(repo, allocation_id: str) -> None:
+    await repo.observe_allocation(
+        allocation_id=allocation_id,
+        observation={
+            "observed_state": "terminated",
+            "expires_at": datetime.now(UTC) - timedelta(minutes=5),
+            "expiration_known": True,
+            "scope_complete": True,
+        },
+    )
+
+
+async def test_a_release_its_provider_rejected_reads_as_done_once_the_server_is_gone(
+    host_pool_store, hosts, monkeypatch
+):
+    """The committed release stays blocked: nothing runs it again once the lease ran out."""
+    monkeypatch.setattr(
+        "cloud_agent.application.compute_reconcile.load_control_plane_host_release",
+        lambda: None,
+    )
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    assert (await run_next(r))["state"] == "succeeded"
+    allocation_id = r.op["allocation_id"]
+    retire, released = await _request(host_pool_store, "retire", allocation_id)
+    r.provider.release.side_effect = ProviderError("access_denied", "The provider refused.")
+    rejected = await run_next(r)
+    assert (rejected["id"], rejected["state"]) == (retire["id"], "blocked")
+    assert rejected["result"]["external_pending"] is False
+
+    await _lease_ran_out(r.repo, allocation_id)
+    assert (await r.repo.get_operation(retire["id"]))["state"] == "blocked"
+    await _reconciler(host_pool_store, hosts).schedule()
+
+    assert await r.repo.get_allocation(allocation_id) is None
+    result, result_at = (await audit_results(host_pool_store))[released]
+    assert result == "applied" and result_at is not None
+
+
+@pytest.mark.parametrize("state", ["pending", "waiting"])
+async def test_a_release_not_run_before_the_server_was_removed_reads_as_done(
+    host_pool_store, hosts, state
+):
+    """The pass that removes an expired server can come before the release's own next run."""
+    allocation_id, _, _ = await resource(host_pool_store, hosts, name="expired")
+    repo = host_pool_store.compute_resources
+    retire, released = await _request(host_pool_store, "retire", allocation_id)
+    if state == "waiting":
+        claimed = await repo.claim_operation(worker_id="worker")
+        assert claimed["id"] == retire["id"]
+        await repo.begin_retirement(allocation_id=allocation_id, **fence(claimed))
+        assert await repo.finish_operation(
+            **fence(claimed),
+            state="waiting",
+            step="waiting_for_retention",
+            result={"external_pending": False},
+        )
+    _, extended = await _request(host_pool_store, "extend", allocation_id)
+
+    await _lease_ran_out(repo, allocation_id)
+    assert (await repo.get_operation(retire["id"]))["state"] == state
+    await _reconciler(host_pool_store, hosts).schedule()
+
+    assert await repo.get_allocation(allocation_id) is None
+    results = await audit_results(host_pool_store)
+    assert results[released][0] == "applied"
+    # The end of the server is what a release asked for, and nothing else is.
+    assert results[extended][0] == "cancelled"

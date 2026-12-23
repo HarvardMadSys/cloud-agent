@@ -1,7 +1,8 @@
 """Postgres implementation of the admin audit trail's read port.
 
 A ``requested`` row's final result comes from ``agent_admin_audit_outcomes`` (sandbox
-deletions) or from the compute operation the row names, whose own state is the result.
+deletions, and the operations of a removed server) or from the compute operation the row
+names, whose own state is the result. With neither, a server request's result was lost.
 """
 
 from __future__ import annotations
@@ -9,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, override
 
 from cloud_agent.ports.audit_log import AuditLogQueries
+from cloud_agent.storage._sql.admin_audit import COMPUTE_REQUEST_SQL, OPERATION_RESULT_SQL
 from cloud_agent.storage._sql.rows import load_json
 
 if TYPE_CHECKING:
@@ -18,15 +20,12 @@ if TYPE_CHECKING:
 
     import asyncpg
 
-_SELECT = """
+_SELECT = f"""
 SELECT l.id, l.action, l.actor_id, l.actor_type, l.actor_label, l.admin_ip,
        l.target_user_id, l.subject_label, l.target_type, l.target_id, l.target_label,
        l.details, l.success, l.outcome, l.reason, l.correlation_id, l.created_at,
-       COALESCE(r.outcome, CASE o.state
-           WHEN 'succeeded' THEN 'applied'
-           WHEN 'failed' THEN 'failed'
-           WHEN 'cancelled' THEN 'cancelled'
-       END) AS result,
+       COALESCE(r.outcome, {OPERATION_RESULT_SQL},
+           CASE WHEN {COMPUTE_REQUEST_SQL} AND o.id IS NULL THEN 'unrecorded' END) AS result,
        COALESCE(r.created_at, CASE WHEN o.state IN ('succeeded', 'failed', 'cancelled')
            THEN o.completed_at END) AS result_at,
        CASE WHEN r.outcome IS NULL AND o.state NOT IN ('succeeded', 'failed', 'cancelled')
@@ -39,8 +38,7 @@ SELECT l.id, l.action, l.actor_id, l.actor_type, l.actor_label, l.admin_ip,
 FROM agent_admin_audit_log l
 LEFT JOIN agent_admin_audit_outcomes r ON r.event_id = l.id
 LEFT JOIN agent_compute_operations o
-       ON l.outcome = 'requested' AND starts_with(l.action, 'agent.compute.')
-      AND o.id = l.correlation_id
+       ON {COMPUTE_REQUEST_SQL} AND o.id = l.correlation_id
 LEFT JOIN agent_admin_tokens tok
        ON starts_with(l.actor_id, 'token:') AND tok.id = substr(l.actor_id, 7)
 LEFT JOIN agent_local_accounts actor ON actor.id = CASE

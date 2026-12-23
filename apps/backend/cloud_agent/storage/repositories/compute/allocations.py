@@ -8,6 +8,7 @@ from uuid import uuid4
 from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE, provider_resource_absent
 from cloud_agent.ports.compute_resources import ComputeResourceRepository, ComputeSchedulingSnapshot
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.storage._sql.admin_audit import keep_operation_results
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.compute_inventory import (
     load_allocations,
@@ -440,6 +441,11 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 "UPDATE agent_compute_allocations SET predecessor_id=NULL,updated_at=NOW() "
                 "WHERE predecessor_id=$1",
                 allocation_id,
+            )
+            await keep_operation_results(
+                conn,
+                allocation_id=allocation_id,
+                gone=allocation["observed_state"] in TERMINAL_STATES,
             )
             await conn.execute(
                 "DELETE FROM agent_compute_operations WHERE allocation_id=$1", allocation_id
