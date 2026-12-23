@@ -10,6 +10,7 @@ import {
   useContext,
   useMemo,
   useRef,
+  useState,
   type ComponentProps,
   type ReactElement,
   type ReactNode,
@@ -35,7 +36,7 @@ import type { TranscriptPresentation } from '../conversation/transcriptPresentat
 import { filesSentWith } from '../conversation/SentAttachments';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
-import { TurnSection } from '../conversation/TurnSection';
+import { TurnSection, type TurnParts } from '../conversation/TurnSection';
 import { EventsRead, useArrivals } from '../conversation/useArrivals';
 import { hasEndedTranscript, isLiveTranscript } from '../conversation/transcriptStatus';
 import type { RunState } from '../runState';
@@ -43,6 +44,7 @@ import type { AgentEvent, AgentJob } from '../types';
 import { OutgoingArrival, outgoingTurnParts, type OutgoingMessageView } from './OutgoingMessage';
 import { QueueWaitNotice } from './QueueWaitNotice';
 import { OutcomeCard, type OutcomeSignIn } from './RunOutcome';
+import { laterTurns, useDrawnLater } from './laterTurns';
 import type { RunRecovery } from './runRecovery';
 import type { JobDetailPanels } from './useJobDetailPanels';
 
@@ -61,6 +63,8 @@ const STORED_TURN_CLASS =
  * to remember, and a guess would shrink the page under a reader following the end.
  */
 const SKIPPABLE_TURN_CLASS = `[content-visibility:auto] ${STORED_TURN_CLASS}`;
+/** One not drawn yet is as tall as the browser takes it to be while it skips it. */
+const LATER_TURN_CLASS = `h-[1000px] ${SKIPPABLE_TURN_CLASS}`;
 
 /** What a settled turn left: its files, and the images saved while it ran. */
 function TurnResults({
@@ -93,8 +97,15 @@ type StoredTurnProps = Omit<Parameters<typeof historyTurnParts>[0], 'results' | 
   skippable: boolean;
 };
 
-function storedTurnParts({ outputs, onOpenFile, threadId, skippable, ...props }: StoredTurnProps) {
+function storedTurnParts(
+  { outputs, onOpenFile, threadId, skippable, ...props }: StoredTurnProps,
+  drawn: boolean,
+): TurnParts {
   const { turn } = props;
+  if (!drawn) {
+    const { displayNo, key: turnKey } = turn;
+    return { displayNo, turnKey, className: LATER_TURN_CLASS, opening: null, end: null };
+  }
   return historyTurnParts({
     ...props,
     className: skippable ? SKIPPABLE_TURN_CLASS : STORED_TURN_CLASS,
@@ -120,8 +131,16 @@ function storedTurnParts({ outputs, onOpenFile, threadId, skippable, ...props }:
  * it is stored. A stored turn is drawn again only when its own description or actions change, not
  * while the newest one streams.
  */
-function TranscriptTurnView(props: StoredTurnProps | { section: ReactElement }) {
-  return 'section' in props ? props.section : <TurnSection {...storedTurnParts(props)} />;
+function TranscriptTurnView({
+  laterMs,
+  ...props
+}: (StoredTurnProps | { section: ReactElement }) & {
+  /** How long after the turns in view it is drawn (`laterTurns`). */
+  laterMs?: number;
+}) {
+  const { drawn, section } = useDrawnLater(laterMs);
+  if ('section' in props) return props.section;
+  return <TurnSection sectionRef={section} {...storedTurnParts(props, drawn)} />;
 }
 
 const TranscriptTurn = memo(TranscriptTurnView);
@@ -267,6 +286,7 @@ export function JobTranscript({
   recovery,
   outgoing = null,
   run,
+  atEnd,
 }: {
   panels: JobDetailPanels;
   job: AgentJob;
@@ -296,6 +316,8 @@ export function JobTranscript({
   /** A sent message whose turn the page does not show yet. */
   outgoing?: OutgoingMessageView | null;
   run: RunState;
+  /** The reader is at the end, so the view shows its last turns. */
+  atEnd: boolean;
 }) {
   const t = useT();
   const { inspectTranscriptEvent, openRecordedFile, openRun, openWorkspace } = panels;
@@ -368,6 +390,7 @@ export function JobTranscript({
     lastVisibleMessageIndex >= 0 || currentReplyId !== undefined,
   );
   const storedTurns = useStoredTurns(job, historyTurns, currentTurn, outgoing !== null);
+  const [later] = useState(() => laterTurns(atEnd ? storedTurns : []));
   const newestTurn = (
     <TurnSection
       displayNo={currentTurn.displayNo}
@@ -577,6 +600,7 @@ export function JobTranscript({
               key={turn.displayNo}
               turn={turn}
               skippable={index < storedTurns.length - 1}
+              laterMs={later.get(turn.displayNo)}
               presentation={presentation}
               onInspectEvent={hasStoredEvents ? inspectStoredEvent : undefined}
               outputs={recordedOutputs.get(turn.jobId)}

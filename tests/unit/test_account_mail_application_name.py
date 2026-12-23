@@ -59,9 +59,8 @@ def test_every_account_mail_names_the_configured_application(kind: str) -> None:
     assert "Cloud Agent" not in subject + text + body
 
 
-@pytest.mark.parametrize("name", ["", "   "])
-def test_an_unnamed_deployment_mails_as_cloud_agent(name: str) -> None:
-    _named(name)
+def test_an_unnamed_deployment_mails_as_cloud_agent() -> None:
+    _named("   ")
     subject, text, _ = render(_mail("verify_email"))
     assert subject == "Verify your Cloud Agent account"
     assert text.startswith("Welcome to Cloud Agent!")

@@ -997,7 +997,6 @@ describe('measurement collection control', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(50);
       });
-      const before = vi.mocked(getProfilingControl).mock.calls.length;
       vi.mocked(getProfilingControl).mockReturnValueOnce(
         deferred<ProfilingControlSnapshot>().promise,
       );
@@ -1005,7 +1004,6 @@ describe('measurement collection control', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5_000 + STALLED_READ_MS);
       });
-      expect(vi.mocked(getProfilingControl).mock.calls[before][0]?.aborted).toBe(true);
       expect(within(card()).getByRole('button', { name: 'Turn on' })).toBeEnabled();
     } finally {
       vi.useRealTimers();

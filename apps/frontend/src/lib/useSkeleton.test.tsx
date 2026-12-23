@@ -1,11 +1,16 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SKELETON_DELAY_MS, SKELETON_HOLD_MS, useSkeleton } from './useSkeleton';
+import {
+  SKELETON_DELAY_MS,
+  SKELETON_HOLD_MS,
+  TASK_SKELETON_DELAY_MS,
+  useSkeleton,
+} from './useSkeleton';
 import { UI_DURATION_EXIT_MS } from './motion';
 
-function Probe({ loading, id }: { loading: boolean; id: string }) {
-  const { phase, carried } = useSkeleton(loading, id);
+function Probe({ loading, id, delay }: { loading: boolean; id: string; delay?: number }) {
+  const { phase, carried } = useSkeleton(loading, id, delay);
   return <output>{carried ? `${phase} carried` : phase}</output>;
 }
 const said = () => screen.getByRole('status').textContent;
@@ -32,6 +37,14 @@ describe('useSkeleton', () => {
     expect(said()).toBe('gone');
     await pass(1000);
     expect(said()).toBe('gone');
+  });
+
+  it('waits as long as it is told to', async () => {
+    render(<Probe loading id="a" delay={TASK_SKELETON_DELAY_MS} />);
+    await pass(TASK_SKELETON_DELAY_MS - 1);
+    expect(said()).toBe('waiting');
+    await pass(1);
+    expect(said()).toBe('shown');
   });
 
   it('holds an outline that is shown, then fades it out', async () => {

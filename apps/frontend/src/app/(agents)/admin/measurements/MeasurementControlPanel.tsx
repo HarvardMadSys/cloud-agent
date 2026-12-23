@@ -16,10 +16,9 @@ import {
 } from 'react';
 
 import { FIELD_LABEL, FormField } from '@/components/ui/FormField';
-import { getAgentRunnerHosts, type AgentRunnerHost } from '@/lib/api/admin';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 import {
-  getProfilingControl,
   measurementOperationsFor,
   startProfilingRun,
   stopProfilingRun,
@@ -29,9 +28,13 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { useAdminView, useAgainAfterChange } from '../adminKept';
+import { profilingControl, type ProfilingControlRead } from '../reads/measurements';
+import { runnerPool } from '../reads/servers';
 import { FINE_PRINT, Notice } from '../console';
 import { awaitsRead, startRead } from '../pollRead';
 import { accessDenied, BUTTON, dateTime, INPUT, number, timeTitle } from '../shared';
+import { useAdminRead } from './useAdminRead';
 
 const LIVE_POLL_MS = 5000;
 const IDLE_POLL_MS = 30000;
@@ -124,10 +127,19 @@ function newRequestId(): string {
   );
 }
 
-interface PanelSnapshot {
-  control: ProfilingControlSnapshot;
-  /** On `performance.now()`, so a clock adjustment cannot make the countdown move backwards. */
-  expiresAtMs: number | null;
+/** When the run ends, on `performance.now()`. */
+function expiresAtMs({ control: { run }, readAtMs }: ProfilingControlRead): number | null {
+  if (run?.expires_at == null) return null;
+  return readAtMs + Math.max(0, run.seconds_remaining) * 1000;
+}
+
+/** The servers a run can be limited to: read when the form is opened, not with every poll. */
+function useHostChoices(formOpen: boolean, onDenied: () => void) {
+  const { data, error } = useAdminRead(useAdminView(runnerPool), 0, onDenied, formOpen);
+  const hosts = (data?.pool.hosts ?? []).filter(
+    (item) => item.enrolled && ['online', 'draining'].includes(item.status),
+  );
+  return { hosts, hostsError: error };
 }
 
 export function MeasurementControlPanel({
@@ -137,8 +149,9 @@ export function MeasurementControlPanel({
   onDenied: () => void;
   refreshKey: number;
 }) {
-  const [snapshot, setSnapshot] = useState<PanelSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const account = useSignedInAccount();
+  const [snapshot, setSnapshot] = useState(() => profilingControl.last(account));
+  const [loading, setLoading] = useState(snapshot === null);
   const [readError, setReadError] = useState<string | null>(null);
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [write, setWrite] = useState<'enable' | 'disable' | null>(null);
@@ -149,15 +162,14 @@ export function MeasurementControlPanel({
   const [groups, setGroups] = useState<MeasurementOperationGroup[]>(ALL_GROUP_NAMES);
   const [host, setHost] = useState('');
 
-  const [hosts, setHosts] = useState<AgentRunnerHost[] | null>(null);
-  const [hostsError, setHostsError] = useState<string | null>(null);
+  const { hosts, hostsError } = useHostChoices(formOpen, onDenied);
 
   const [nowMs, setNowMs] = useState(() => performance.now());
 
   /** The read in flight. */
   const readRequest = useRef<AbortController | null>(null);
   const writeRequest = useRef<AbortController | null>(null);
-  const hasData = useRef(false);
+  const hasData = useRef(snapshot !== null);
   /** The command a retry would repeat, and the id that makes it one command. */
   const attempt = useRef<{ command: string; id: string } | null>(null);
 
@@ -174,19 +186,12 @@ export function MeasurementControlPanel({
     return () => clearInterval(timer);
   }, []);
 
-  const applyControl = useCallback((next: ProfilingControlSnapshot) => {
+  const applyControl = useCallback((next: ProfilingControlRead) => {
     hasData.current = true;
+    setSnapshot(next);
     // The clock is moved with the countdown: a poll landing just after a tick would otherwise
     // render 601 seconds for a 600-second deadline.
-    const applied = performance.now();
-    setSnapshot({
-      control: next,
-      expiresAtMs:
-        next.run?.expires_at == null
-          ? null
-          : applied + Math.max(0, next.run.seconds_remaining) * 1000,
-    });
-    setNowMs(applied);
+    setNowMs(performance.now());
     setRefreshFailed(false);
   }, []);
 
@@ -198,7 +203,7 @@ export function MeasurementControlPanel({
       if (!background) setLoading(true);
       setReadError(null);
       try {
-        const next = await getProfilingControl(controller.signal);
+        const next = await profilingControl.read(account);
         if (!controller.signal.aborted) applyControl(next);
       } catch (e) {
         if (controller.signal.aborted) return;
@@ -210,7 +215,7 @@ export function MeasurementControlPanel({
         if (!controller.signal.aborted) setLoading(false);
       }
     },
-    [applyControl, onDenied],
+    [account, applyControl, onDenied],
   );
 
   const live = snapshot !== null && snapshot.control.status === 'on';
@@ -235,28 +240,7 @@ export function MeasurementControlPanel({
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [load]);
-
-  // Read when the form is opened, not with every poll.
-  useEffect(() => {
-    if (!formOpen) return;
-    const controller = new AbortController();
-    setHostsError(null);
-    getAgentRunnerHosts(controller.signal)
-      .then((pool) => {
-        if (controller.signal.aborted) return;
-        setHosts(
-          pool.hosts.filter(
-            (item) => item.enrolled && ['online', 'draining'].includes(item.status),
-          ),
-        );
-      })
-      .catch((e: unknown) => {
-        if (controller.signal.aborted) return;
-        if (accessDenied(e)) onDenied();
-        else setHostsError(getErrorMessage(e));
-      });
-    return () => controller.abort();
-  }, [formOpen, onDenied]);
+  useAgainAfterChange(() => void load(true));
 
   const control = snapshot?.control ?? null;
   const busy = write !== null;
@@ -265,10 +249,8 @@ export function MeasurementControlPanel({
     control?.configured && control.status === 'on' && control.run_active ? control.run : null;
   const collecting = activeRun !== null;
   const stoppedRun = control?.status === 'off' ? control.last_stopped_run : null;
-  const secondsLeft =
-    snapshot?.expiresAtMs == null
-      ? null
-      : Math.max(0, Math.ceil((snapshot.expiresAtMs - nowMs) / 1000));
+  const endsAtMs = snapshot && expiresAtMs(snapshot);
+  const secondsLeft = endsAtMs === null ? null : Math.max(0, Math.ceil((endsAtMs - nowMs) / 1000));
 
   const toggleGroup = (group: MeasurementOperationGroup) => {
     setGroups((current) =>
@@ -285,7 +267,6 @@ export function MeasurementControlPanel({
 
   const closeForm = () => {
     setActionError(null);
-    setHostsError(null);
     setFormOpen(false);
   };
 
@@ -311,7 +292,9 @@ export function MeasurementControlPanel({
       if (controller.signal.aborted) return;
       // A read that started before this answer would bring the old state back.
       readRequest.current?.abort();
-      applyControl(response.control);
+      const answer = { control: response.control, readAtMs: performance.now() };
+      profilingControl.keep(account, answer);
+      applyControl(answer);
       setChanged(true);
       attempt.current = null;
       closeForm();
@@ -476,7 +459,7 @@ export function MeasurementControlPanel({
                 options={[
                   { value: '', label: 'Choose a host…' },
                   { value: ALL_HOSTS, label: 'All hosts' },
-                  ...(hosts ?? []).map((option) => ({ value: option.host, label: option.host })),
+                  ...hosts.map((option) => ({ value: option.host, label: option.host })),
                 ]}
               />
             </FormField>

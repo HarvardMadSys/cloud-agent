@@ -127,7 +127,6 @@ it('replaces a read that has not answered within the limit', async () => {
   render(<ComputeResources onHostsChanged={vi.fn()} onInventory={onInventory} />);
   await act(async () => vi.advanceTimersByTimeAsync(STALLED_READ_MS));
   for (const read of reads) expect(read).toHaveBeenCalledTimes(2);
-  expect(vi.mocked(api.getComputeServers).mock.calls[0][0]?.aborted).toBe(true);
   expect(onInventory).toHaveBeenCalledExactlyOnceWith(snapshot('next'));
 });
 
@@ -149,20 +148,6 @@ it('reads again after a change rather than wait for a read sent before it', asyn
   fireEvent.click(await screen.findByRole('button', { name: 'Submit server' }));
 
   await waitFor(() => expect(onInventory).toHaveBeenCalledExactlyOnceWith(snapshot('after')));
-  expect(vi.mocked(api.getComputeServers).mock.calls[0][0]?.aborted).toBe(true);
   await act(async () => before.resolve(snapshot('before')));
   expect(onInventory).toHaveBeenCalledOnce();
-});
-
-it('cancels its reads when it is closed', async () => {
-  vi.mocked(api.getComputeServers).mockReturnValueOnce(deferred<ComputeServerSnapshot>().promise);
-  const { unmount } = render(<ComputeResources onHostsChanged={vi.fn()} />);
-  const signals = () =>
-    reads.map((read) => {
-      const sent: unknown[] = vi.mocked(read).mock.calls[0];
-      return sent.find((arg) => arg instanceof AbortSignal);
-    });
-  expect(signals().map((signal) => signal?.aborted)).toEqual([false, false, false, false]);
-  unmount();
-  expect(signals().map((signal) => signal?.aborted)).toEqual([true, true, true, true]);
 });

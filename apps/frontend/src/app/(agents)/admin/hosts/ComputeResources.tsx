@@ -3,13 +3,10 @@
 import { StatusText } from '@/components/ui/StatusText';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { FormField } from '@/components/ui/FormField';
 import {
   actOnComputeOperation,
-  getComputeConnections,
-  getComputeOperations,
-  getComputeProviders,
-  getComputeServers,
   resolveComputeOperation,
   type ComputeAllocation,
   type ComputeCatalog,
@@ -31,6 +28,13 @@ import ComputeServerList, { LiveState, type ComputeServerGroup } from './Compute
 import { addServerBlocked, NO_SECRET_STORE } from './InventoryActions';
 import { buttonClass, inputClass, OperationDetails, Panel } from './compute-ui';
 import { allocationHosts, serverStatus } from './serverStatus';
+import {
+  computeConnections,
+  computeOperations,
+  computeProviders,
+  computeServers,
+} from '../reads/servers';
+import { useAgainAfterChange } from '../adminKept';
 import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
 import { useDrawn } from '../outlines';
 import { awaitsRead, startRead } from '../pollRead';
@@ -65,6 +69,23 @@ function useListDrawn(hostsPending = false, ...read: boolean[]) {
 function SecretStoreNotice({ catalog, drawn }: { catalog: ComputeCatalog | null; drawn: boolean }) {
   if (!drawn || !catalog || catalog.secret_store_configured) return null;
   return <p className="text-sm text-status-warning">{NO_SECRET_STORE}</p>;
+}
+
+/** What the last visit read of the inventory, shown until it is read again. */
+function useKeptInventory() {
+  const account = useSignedInAccount();
+  const [kept] = useState(() => {
+    const distribution = computeServers.last(account);
+    return {
+      catalog: computeProviders.last(account),
+      connections: computeConnections.last(account)?.connections ?? [],
+      distribution,
+      allocations: distribution?.allocations ?? [],
+      operations: computeOperations.last(account)?.operations ?? [],
+      readAt: distribution && new Date(Date.now() - computeServers.age(account)).toISOString(),
+    };
+  });
+  return { account, kept };
 }
 
 export default function ComputeResources({
@@ -106,20 +127,21 @@ export default function ComputeResources({
   hostsPending?: boolean;
   loadOf?: (hosts: string[]) => ServerLoad | null;
 }) {
-  const [catalog, setCatalog] = useState<ComputeCatalog | null>(null);
+  const { account, kept } = useKeptInventory();
+  const [catalog, setCatalog] = useState<ComputeCatalog | null>(kept.catalog);
   // Whether the latest read of the providers failed, which leaves the catalog out of date.
   const [providersFailed, setProvidersFailed] = useState(false);
   const [serversFailed, setServersFailed] = useState(false);
-  const [connections, setConnections] = useState<ComputeConnection[]>([]);
-  const [distribution, setDistribution] = useState<ComputeServerSnapshot | null>(null);
-  const [allocations, setAllocations] = useState<ComputeAllocation[]>([]);
-  const [operations, setOperations] = useState<ComputeOperation[]>([]);
+  const [connections, setConnections] = useState<ComputeConnection[]>(kept.connections);
+  const [distribution, setDistribution] = useState<ComputeServerSnapshot | null>(kept.distribution);
+  const [allocations, setAllocations] = useState<ComputeAllocation[]>(kept.allocations);
+  const [operations, setOperations] = useState<ComputeOperation[]>(kept.operations);
   const [panel, setPanel] = useState<OpenPanel>(null);
   const [serverTab, setServerTab] = useState<ServerTab>('overview');
   const [operationOrigin, setOperationOrigin] = useState<OpenPanel>({ kind: 'operations' });
   const [error, setError] = useState<string | null>(null);
   const [removalNotice, setRemovalNotice] = useState<string | null>(null);
-  const [readAt, setReadAt] = useState<string | null>(null);
+  const [readAt, setReadAt] = useState<string | null>(kept.readAt);
   const [denied, setDenied] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [resolveExternalId, setResolveExternalId] = useState('');
@@ -128,7 +150,7 @@ export default function ComputeResources({
   /** The refresh in flight. */
   const reading = useRef<AbortController | null>(null);
   const mounted = useRef(true);
-  const previousOperations = useRef<ComputeOperation[]>([]);
+  const previousOperations = useRef(operations);
   const hostsChanged = useRef(onHostsChanged);
   hostsChanged.current = onHostsChanged;
   const inventoryChanged = useRef(onInventory);
@@ -137,7 +159,6 @@ export default function ComputeResources({
   const deny = useCallback(() => {
     // Drops the answers still on their way.
     generation.current += 1;
-    reading.current?.abort();
     setDenied(true);
     setPanel(null);
     setCatalog(null);
@@ -167,10 +188,7 @@ export default function ComputeResources({
   /** Reads everything again, in place of a refresh in flight: its answers may predate a change. */
   const refresh = useCallback(async () => {
     const current = ++generation.current;
-    reading.current?.abort();
-    const controller = startRead();
-    reading.current = controller;
-    const { signal } = controller;
+    reading.current = startRead();
     const superseded = () => !mounted.current || current !== generation.current;
     // Each read shows its answer as soon as it has one: the operations take far longer than the
     // servers, and a failed catalog must not conceal a continuing operation or the Host controls.
@@ -193,17 +211,17 @@ export default function ComputeResources({
       }
     };
     const failures = await Promise.all([
-      show(getComputeProviders(signal), setCatalog, setProvidersFailed),
-      show(getComputeConnections(signal), (answer) => setConnections(answer.connections)),
-      show(getComputeServers(signal), showInventory, setServersFailed),
-      show(getComputeOperations(undefined, signal), (answer) => showOperations(answer.operations)),
+      show(computeProviders.read(account), setCatalog, setProvidersFailed),
+      show(computeConnections.read(account), (answer) => setConnections(answer.connections)),
+      show(computeServers.read(account), showInventory, setServersFailed),
+      show(computeOperations.read(account), (answer) => showOperations(answer.operations)),
     ]);
-    if (reading.current === controller) reading.current = null;
     if (superseded()) return;
+    reading.current = null;
     const failed = failures.find((cause) => cause !== null);
     setError(failed === undefined ? null : getErrorMessage(failed));
     if (failed === undefined) setReadAt(new Date().toISOString());
-  }, [deny, showInventory, showOperations]);
+  }, [account, deny, showInventory, showOperations]);
 
   useEffect(() => {
     mounted.current = true;
@@ -214,10 +232,10 @@ export default function ComputeResources({
     return () => {
       mounted.current = false;
       generation.current += 1;
-      reading.current?.abort();
       clearInterval(timer);
     };
   }, [refresh]);
+  useAgainAfterChange(() => void refresh());
 
   const receiveOperation = (operation: ComputeOperation, submitted = true) => {
     generation.current += 1;
@@ -242,10 +260,12 @@ export default function ComputeResources({
   const linkedServer = useRef(false);
   useEffect(() => {
     if (linkedServer.current || allocations.length === 0) return;
-    linkedServer.current = true;
     const wanted = new URLSearchParams(window.location.search).get('server');
-    if (wanted && allocations.some((item) => item.id === wanted)) openResource(wanted);
-    // Opened once, when the first inventory arrives; later refreshes leave the panel alone.
+    const found = wanted !== null && allocations.some((item) => item.id === wanted);
+    if (found) openResource(wanted);
+    // Opened once, with the first inventory that has it or else the first one read, which one kept
+    // from before is not; later refreshes leave the panel alone.
+    linkedServer.current = found || distribution !== kept.distribution;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allocations]);
   function openResource(id: string) {

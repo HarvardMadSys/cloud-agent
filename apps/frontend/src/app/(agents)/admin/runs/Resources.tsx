@@ -2,12 +2,10 @@
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
 import type { AgentAttemptTelemetryApi, AttemptResourcesApi } from '@/lib/api/agents';
-import { getAdminAttemptResources } from '@/lib/api/adminRuns';
-import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING, Section } from '@/components/ui/Section';
@@ -15,10 +13,12 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
+import { useAdminView } from '../adminKept';
+import { attemptResources } from '../reads/activity';
 import { countOf } from '../hosts/format';
 import { turnSummaryRows } from './presentTurnResources';
 import { EMPTY_VALUE, FINE_PRINT } from '../console';
-import { accessDenied } from '../shared';
+import { useAdminRead } from '../measurements/useAdminRead';
 import { CAVEAT, SECTION_TEXT } from './detail';
 
 const UNAVAILABLE = 'Unavailable';
@@ -36,48 +36,38 @@ const TIMING: Record<string, string> = {
 export function Resources({
   jobId,
   attemptId,
+  refreshKey,
   onAccessDenied,
 }: {
   jobId: string;
   attemptId: number;
+  /** What a Refresh of the turn changes. */
+  refreshKey: number;
   onAccessDenied: () => void;
 }) {
-  const [telemetry, setTelemetry] = useState<AgentAttemptTelemetryApi | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [revision, setRevision] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    setTelemetry(null);
-    setLoading(true);
-    setError(null);
-    getAdminAttemptResources(jobId, attemptId, controller.signal)
-      .then((next) => {
-        if (!controller.signal.aborted) setTelemetry(next);
-      })
-      .catch((e: unknown) => {
-        if (!controller.signal.aborted) {
-          if (accessDenied(e)) onAccessDenied();
-          else setError(getErrorMessage(e));
-        }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setLoading(false);
-      });
-    return () => controller.abort();
-  }, [jobId, attemptId, revision, onAccessDenied]);
+  const [retries, setRetries] = useState(0);
+  const {
+    data: telemetry,
+    error,
+    loading,
+    stale,
+  } = useAdminRead(
+    useAdminView(attemptResources, jobId, attemptId),
+    refreshKey + retries,
+    onAccessDenied,
+  );
 
   return (
     <Section id="resources-heading" title="Tools and resources">
       {error && (
         <RetryNotice
           className="mb-4 text-sm"
-          message={error}
+          message={stale ? `${error} The figures below are from the previous read.` : error}
           label="Retry"
-          onRetry={() => setRevision((value) => value + 1)}
+          onRetry={() => setRetries((value) => value + 1)}
         />
       )}
-      {loading ? (
+      {loading && !telemetry ? (
         <LoadingLine>Loading resources…</LoadingLine>
       ) : (
         telemetry &&

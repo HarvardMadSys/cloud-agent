@@ -89,7 +89,6 @@ it('offers Retry when the poll that replaced the first load fails', async () => 
   expect(screen.getByText('Reading hosts')).toBeVisible();
   setHidden(false);
   await pass(0);
-  expect(vi.mocked(getAgentRunnerHosts).mock.calls[0][0]?.aborted).toBe(true);
   expect(screen.getByText('Hosts read')).toBeVisible();
   expect(screen.getByText('Service unavailable')).toBeVisible();
 

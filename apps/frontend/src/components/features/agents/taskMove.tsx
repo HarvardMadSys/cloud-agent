@@ -6,7 +6,7 @@ import { useCallback, type ComponentProps, type MouseEvent } from 'react';
 import { useAgentReads } from './AgentReadProvider';
 import { onTaskPage, showTask, showTurnOnPage, taskPath } from './conversation/turnAddress';
 import { returnToPage } from './sectionOpening';
-import { openTask } from './taskOpening';
+import { openTask, restLeft } from './taskOpening';
 
 /** A task to go to, with what is known of it before its page has read it. */
 export interface TaskTarget {
@@ -46,8 +46,9 @@ export function useTaskMove(): (to: TaskTarget) => boolean {
       if (window.location.pathname !== taskPath(jobId)) {
         if (threadId !== undefined) reads.shownTasks.addTurn(threadId, jobId);
         const shown = reads.shownTasks.get(jobId) !== undefined;
-        reads.prefetch(jobId, { opening: true });
         openTask({ jobId, title, repo, shown });
+        // The page of one it has a copy of waits before it reads the task again.
+        if (!shown || restLeft() === 0) reads.prefetch(jobId, { opening: true });
       }
       if (!onTaskPage()) return false;
       showTask(jobId);

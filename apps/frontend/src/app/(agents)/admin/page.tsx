@@ -2,20 +2,16 @@
 
 // Each area reads on its own, so one that fails says so and offers Retry while the rest still show.
 
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
-import { getAgentRunnerHosts } from '@/lib/api/admin';
-import {
-  getAdminOverview,
-  getAdminOverviewTopUsers,
-  getSecurityChecks,
-} from '@/lib/api/adminOverview';
-import { getComputeServers } from '@/lib/api/compute';
 import { PageHeader } from '@/components/ui/PageHeader';
 
+import { useAdminView, useBothViews, type AdminView } from './adminKept';
 import { AdminNavigation } from './AdminNavigation';
 import { ADMIN_PAGE } from './adminPage';
+import { overviewSummary, overviewTopUsers, securityChecks } from './reads/overview';
+import { computeServers, runnerPool } from './reads/servers';
 import { DETAIL_COLUMN } from './console';
 import { serverInventory } from './hosts/format';
 import { currentServers } from './hosts/serverStatus';
@@ -35,20 +31,9 @@ import { SecurityChecklist } from './overview/SecurityChecklist';
 import { Below, Outlined, useDrawn } from './outlines';
 import { AdminRequired } from './shared';
 
-async function readServers(signal: AbortSignal) {
-  const [inventory, pool] = await Promise.all([
-    getComputeServers(signal),
-    getAgentRunnerHosts(signal),
-  ]);
-  return {
-    servers: currentServers(inventory, serverInventory(pool.hosts, pool.execution_profile)),
-    definitions: pool.host_setting_definitions,
-  };
-}
-
-function useAreaRead<T>(read: (signal: AbortSignal) => Promise<T>, onDenied: () => void) {
+function useAreaRead<T>(view: AdminView<T>, onDenied: () => void) {
   const [nonce, setNonce] = useState(0);
-  const state = useAdminRead(read, nonce, onDenied);
+  const state = useAdminRead(view, nonce, onDenied);
   const retry = useCallback(() => setNonce((value) => value + 1), []);
   return [state, retry] as const;
 }
@@ -57,15 +42,24 @@ export default function AdminOverviewPage() {
   const userId = useAuth().state.user?.id ?? null;
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-  const [overview, retryOverview] = useAreaRead(getAdminOverview, onDenied);
-  const [servers, retryServers] = useAreaRead(readServers, onDenied);
-  const [topUsers, retryTopUsers] = useAreaRead(getAdminOverviewTopUsers, onDenied);
-  const [security, retrySecurity] = useAreaRead(getSecurityChecks, onDenied);
+  const [overview, retryOverview] = useAreaRead(useAdminView(overviewSummary), onDenied);
+  const [servers, retryServers] = useAreaRead(
+    useBothViews(useAdminView(computeServers), useAdminView(runnerPool)),
+    onDenied,
+  );
+  const [topUsers, retryTopUsers] = useAreaRead(useAdminView(overviewTopUsers), onDenied);
+  const [security, retrySecurity] = useAreaRead(useAdminView(securityChecks), onDenied);
   // The first block sums up these three, so the page is drawn once it has all its lines.
   const drawn = useDrawn(settled(overview) && settled(servers) && settled(security));
 
+  const listed = useMemo(() => {
+    if (!servers.data) return null;
+    const [inventory, { pool }] = servers.data;
+    return currentServers(inventory, serverInventory(pool.hosts, pool.execution_profile));
+  }, [servers.data]);
+
   if (denied) return <AdminRequired message="The overview is visible to admins only." />;
-  const serverList = { ...servers, data: servers.data?.servers ?? null };
+  const serverList = { ...servers, data: listed };
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
@@ -106,7 +100,7 @@ export default function AdminOverviewPage() {
                 read={overview}
                 onRetry={retryOverview}
                 userId={userId}
-                definitions={servers.data?.definitions ?? []}
+                definitions={servers.data?.[1].pool.host_setting_definitions ?? []}
               />
             </Below>
           </Outlined>

@@ -22,8 +22,6 @@ from cloud_agent_host.manager_api.routing import route
 from cloud_agent_host.workspace_git import COMMIT_SHA
 
 if TYPE_CHECKING:
-    from starlette.datastructures import State
-
     from cloud_agent_host.manager_api.context import ManagerContext
 
 
@@ -42,9 +40,8 @@ def _sandbox_archive_identity(
 class ArchiveRoutes:
     """The initial archive a fresh activation stores, and the admin deletion's archive."""
 
-    def __init__(self, context: ManagerContext, state: State) -> None:
+    def __init__(self, context: ManagerContext) -> None:
         self._context = context
-        self._state = state
 
     @route("POST", "/shared-sandboxes/{thread_id}/archive-initial/status")
     async def shared_initial_archive_status(
@@ -110,7 +107,7 @@ class ArchiveRoutes:
         with supervised(SandboxError, ValueError):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
-                self._state.sandbox_deletion_archive_service.prepare,
+                self._context.deletion_backup.prepare,
                 _sandbox_archive_identity(thread_id, body),
             )
 
@@ -123,7 +120,7 @@ class ArchiveRoutes:
         with supervised(SandboxError, ValueError):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
-                self._state.sandbox_deletion_archive_service.upload,
+                self._context.deletion_backup.upload,
                 _sandbox_archive_identity(thread_id, body),
                 sha256=body.sha256,
                 size_bytes=body.size_bytes,
@@ -140,7 +137,7 @@ class ArchiveRoutes:
         with supervised(SandboxError, ValueError):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
-                self._state.sandbox_deletion_archive_service.commit,
+                self._context.deletion_backup.commit,
                 _sandbox_archive_identity(thread_id, body),
                 sha256=body.sha256,
                 size_bytes=body.size_bytes,
@@ -155,7 +152,7 @@ class ArchiveRoutes:
         with supervised(SandboxError, ValueError):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
-                self._state.sandbox_deletion_archive_service.discard,
+                self._context.deletion_backup.discard,
                 ArchiveIdentity(
                     thread_id=thread_id,
                     request_id=body.request_id,
@@ -175,6 +172,6 @@ class ArchiveRoutes:
         with supervised(SandboxError, ValueError):
             return await self._context.endpoint_calls.run_on(
                 self._context.archive_pool,
-                self._state.sandbox_deletion_archive_service.abort,
+                self._context.deletion_backup.abort,
                 _sandbox_archive_identity(thread_id, body),
             )

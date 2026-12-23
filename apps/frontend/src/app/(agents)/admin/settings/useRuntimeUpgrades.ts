@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { RuntimeUpgradeItem, RuntimeUpgrades } from '@/lib/api/adminRuntimeUpgrades';
-import { getRuntimeUpgrades, requestRuntimeUpgrade } from '@/lib/api/adminRuntimeUpgrades';
+import { requestRuntimeUpgrade } from '@/lib/api/adminRuntimeUpgrades';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { useAgainAfterChange } from '../adminKept';
 import { awaitsRead, startRead } from '../pollRead';
+import { runtimeUpgrades } from '../reads/settings';
 import { accessDenied } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
 
@@ -26,12 +29,17 @@ export function useRuntimeUpgrades({
   onAccessDenied: (cause: unknown) => void;
   onUpdated: () => void;
 }) {
-  const [items, setItems] = useState<RuntimeUpgradeItem[] | null>(null);
-  const [waitingOn, setWaitingOn] = useState<string[]>([]);
+  const account = useSignedInAccount();
+  // What the last visit read, until it is read again.
+  const [kept] = useState(() => runtimeUpgrades.last(account));
+  const [items, setItems] = useState<RuntimeUpgradeItem[] | null>(kept?.runtimes ?? null);
+  const [waitingOn, setWaitingOn] = useState<string[]>(kept?.registry_waiting_on ?? []);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The last read or request sent. An earlier read's answer is not taken. */
+  const latest = useRef(0);
   /** The read in flight. */
-  const request = useRef<AbortController | null>(null);
+  const reading = useRef<AbortController | null>(null);
   const mounted = useMountedRef();
   const states = useRef(new Map<string, string>());
   const callbacks = useRef({ onAccessDenied, onUpdated });
@@ -62,45 +70,45 @@ export function useRuntimeUpgrades({
   }, []);
 
   const load = useCallback(async () => {
-    request.current?.abort();
-    const controller = startRead();
-    request.current = controller;
+    const sent = (latest.current += 1);
+    const current = () => mounted.current && sent === latest.current;
+    const started = startRead();
+    reading.current = started;
     try {
-      const next = await getRuntimeUpgrades(controller.signal);
-      if (!controller.signal.aborted) adopt(next);
+      const next = await runtimeUpgrades.read(account);
+      if (current()) adopt(next);
     } catch (cause) {
-      if (!controller.signal.aborted) fail(cause);
+      if (current()) fail(cause);
     } finally {
-      if (request.current === controller) request.current = null;
+      if (reading.current === started) reading.current = null;
     }
-  }, [adopt, fail]);
+  }, [account, adopt, fail, mounted]);
 
   const downloading = items?.some((item) => item.upgrade?.state === 'downloading') ?? false;
 
   useEffect(() => {
     if (enabled) void load();
   }, [enabled, load]);
+  useAgainAfterChange(() => void load(), enabled);
 
   // Its own effect, so a change of pace does not read the list again at once.
   useEffect(() => {
     if (!enabled) return undefined;
     const timer = setInterval(
       () => {
-        if (!document.hidden && !awaitsRead(request.current)) void load();
+        if (!document.hidden && !awaitsRead(reading.current)) void load();
       },
       downloading ? DOWNLOADING_POLL_MS : IDLE_POLL_MS,
     );
     return () => clearInterval(timer);
   }, [enabled, downloading, load]);
 
-  useEffect(() => () => request.current?.abort(), []);
-
   const update = useCallback(
     async (runtime: string, version: string): Promise<ReviewOutcome> => {
       setBusy(true);
       setError(null);
       // A poll started before the request must not paint the old state after it.
-      request.current?.abort();
+      latest.current += 1;
       try {
         const next = await requestRuntimeUpgrade(runtime, version);
         if (mounted.current) adopt(next);

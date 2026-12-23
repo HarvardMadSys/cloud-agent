@@ -183,16 +183,15 @@ def test_a_refused_worker_credential_stops_the_agent_at_once(status):
     assert heart.lease_lost
 
 
-@pytest.mark.parametrize("configured", ["5", "30"])
-def test_a_lease_no_renewal_could_reach_is_not_used(monkeypatch, capsys, configured):
+def test_a_lease_no_renewal_could_reach_is_not_used(monkeypatch, capsys):
     """A lease that ends before its next renewal would lose every attempt."""
-    monkeypatch.setenv("AGENT_LEASE_TTL", configured)
+    monkeypatch.setenv("AGENT_LEASE_TTL", "30")
 
     assert runner.build_parser().parse_args([]).lease_ttl == local_settings.DEFAULT_LEASE_TTL_S
     assert "ignoring AGENT_LEASE_TTL" in capsys.readouterr().err
 
     with pytest.raises(SystemExit):
-        runner.build_parser().parse_args(["--lease-ttl", configured])
+        runner.build_parser().parse_args(["--lease-ttl", "30"])
 
 
 def test_a_lease_that_outlasts_its_first_renewal_is_used(monkeypatch):

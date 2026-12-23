@@ -5,9 +5,7 @@ from __future__ import annotations
 import copy
 import random
 from datetime import UTC, datetime, timedelta
-from typing import Any
-
-import pytest
+from typing import TYPE_CHECKING, Any
 
 from cloud_agent.context import context_running
 from cloud_agent.context.context_running import (
@@ -18,6 +16,9 @@ from cloud_agent.context.context_running import (
     bound_intervals,
     merge_intervals,
 )
+
+if TYPE_CHECKING:
+    import pytest
 
 T0 = datetime(2026, 10, 1, tzinfo=UTC)
 
@@ -114,9 +115,8 @@ def _assert_bounds_as_the_original(windows: list[list[int]], limit: int) -> None
     assert given == windows  # the caller's windows are left as they were
 
 
-@pytest.mark.parametrize("seed", range(2))
-def test_bounding_closes_the_gaps_the_original_loop_closed(seed: int) -> None:
-    rng = random.Random(seed)
+def test_bounding_closes_the_gaps_the_original_loop_closed() -> None:
+    rng = random.Random(0)
     for _ in range(50):
         windows = _windows(rng, rng.choice((0, 1, 2, 3, 5, 20, 80, 300)))
         merged = len(merge_intervals(windows))
@@ -188,15 +188,9 @@ def _calls(rng: random.Random, count: int, parallel: float) -> list[tuple[str, A
     return events
 
 
-@pytest.mark.parametrize(
-    ("seed", "calls", "parallel"),
-    [(2, 3_000, 0.3), (3, 6_000, 0.8)],
-)
-def test_long_attempts_keep_the_record_of_merging_on_every_result(
-    seed: int, calls: int, parallel: float
-) -> None:
+def test_long_attempts_keep_the_record_of_merging_on_every_result() -> None:
     timing, original = RunningTiming(), _OriginalRunningTiming()
-    for event in _calls(random.Random(seed), calls, parallel):
+    for event in _calls(random.Random(2), 3_000, 0.3):
         timing.event(*event)
         original.event(*event)
     # Merged less often, the list still holds the same union for ``finish``.

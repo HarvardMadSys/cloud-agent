@@ -35,6 +35,8 @@ import PeoplePage from './users/page';
 import TeamPage from './users/teams/[teamId]/page';
 import AdminTeamsPage from './users/teams/page';
 
+// Tested in `adminPreload.test.tsx`; here it would read once the test is over.
+vi.mock('./usePreloadedAdminPages', () => ({ usePreloadedAdminPages: vi.fn() }));
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
 vi.mock('@/lib/api/accounts', () => ({ listAccounts: vi.fn(), updateAccount: vi.fn() }));
 vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));

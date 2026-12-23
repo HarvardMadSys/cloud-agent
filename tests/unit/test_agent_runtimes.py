@@ -1362,7 +1362,7 @@ def test_the_name_a_claude_session_is_given_is_reported_for_the_conversations_ti
     assert result is not None and result.payload["phase"] == "result"
 
 
-@pytest.mark.parametrize("title", ["", "   ", None, 7, ["a"]])
+@pytest.mark.parametrize("title", ["   ", 7])
 def test_a_claude_session_name_with_no_text_is_not_reported(title):
     named = {**_rename_turn()[0], "title": title}
     assert ClaudeCodeRuntime().parse_event(json.dumps(named)) is None

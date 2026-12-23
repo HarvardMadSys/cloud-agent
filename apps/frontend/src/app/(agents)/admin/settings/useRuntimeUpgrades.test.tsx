@@ -64,7 +64,6 @@ it('replaces a read that has not answered within the limit', async () => {
   await pass(0);
   await pass(3_000 + STALLED_READ_MS);
   expect(getRuntimeUpgrades).toHaveBeenCalledTimes(3);
-  expect(vi.mocked(getRuntimeUpgrades).mock.calls[1][0]?.aborted).toBe(true);
   expect(result.current.items?.[0].upgrade?.state).toBe('updated');
 });
 

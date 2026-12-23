@@ -27,6 +27,7 @@ env files, Dockerfile ``ARG`` lines and the web app.
 from __future__ import annotations
 
 import ast
+import functools
 import re
 import textwrap
 from dataclasses import dataclass, replace
@@ -122,11 +123,23 @@ class _Index:
     """A parsed module's nodes, walked once, and each node's parent."""
 
     def __init__(self, tree: ast.Module) -> None:
-        self.nodes = list(ast.walk(tree))
+        # In ast.walk's order; the list grows as it is read.
+        self.nodes: list[ast.AST] = [tree]
         self.parents: dict[ast.AST, ast.AST] = {}
         for node in self.nodes:
             for child in ast.iter_child_nodes(node):
                 self.parents[child] = node
+                self.nodes.append(child)
+        # What the passes of a scan look at: each takes few of a module's nodes,
+        # and a module is scanned again until nothing new is handed on.
+        self.imports = self._of(ast.Import, ast.ImportFrom)
+        self.bindings = self._of(ast.Assign, ast.AnnAssign, ast.NamedExpr)
+        self.functions = self._of(ast.FunctionDef, ast.AsyncFunctionDef)
+        self.calls = self._of(ast.Call)
+        self.uses = self._of(ast.Name, ast.Attribute, ast.Call, ast.Subscript, ast.Compare)
+
+    def _of(self, *types: type[ast.AST]) -> list[ast.AST]:
+        return [node for node in self.nodes if isinstance(node, types)]
 
 
 def _qualified(node: ast.AST, parents: dict[ast.AST, ast.AST], dotted: str) -> str:
@@ -161,6 +174,7 @@ class _Module:
         self.dotted = dotted
         self.embedded = embedded
         index = index or _Index(tree)
+        self.index = index
         self.nodes = index.nodes
         self.parents = index.parents
         self.constants = string_constants(tree, own)
@@ -183,7 +197,7 @@ class _Module:
     # -- names ------------------------------------------------------------
 
     def _bind_imports(self, imported: ConstantTable) -> None:
-        for node in self.nodes:
+        for node in self.index.imports:
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.asname:
@@ -239,7 +253,7 @@ class _Module:
         changed = True
         while changed:
             changed = False
-            for node in self.nodes:
+            for node in self.index.bindings:
                 if isinstance(node, ast.Assign):
                     targets, value = node.targets, node.value
                 elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
@@ -322,7 +336,7 @@ class _Module:
         changed = True
         while changed:
             changed = False
-            for node in self.nodes:
+            for node in self.index.bindings:
                 if isinstance(node, ast.Assign):
                     targets, value = node.targets, node.value
                 elif isinstance(node, ast.AnnAssign) and node.value is not None:
@@ -376,7 +390,7 @@ class _Module:
 
     def _bind_parameters(self, handoffs: Handoffs) -> None:
         """Parameters that a caller somewhere hands an environment mapping."""
-        for node in self.nodes:
+        for node in self.index.functions:
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
             received = handoffs.get(self.qualified(node))
@@ -400,7 +414,7 @@ class _Module:
     def handoffs(self) -> Handoffs:
         """Calls here that hand an environment mapping to a named function."""
         found: Handoffs = {}
-        for node in self.nodes:
+        for node in self.index.calls:
             if not isinstance(node, ast.Call):
                 continue
             callee = self.callee(node)
@@ -511,7 +525,7 @@ class _Module:
         self.reads.append((line, column, read))
 
     def scan(self) -> None:
-        for node in self.nodes:
+        for node in self.index.uses:
             self._scan_known_call(node)
             self._scan_mapping_use(node)
             self._scan_os(node)
@@ -817,20 +831,34 @@ def find_env_reads(
     return reads
 
 
-def _defined_functions(index: _Index, dotted: str) -> set[str]:
-    """``module:Class.function`` of every function a module defines."""
-    return {
-        _qualified(node, index.parents, dotted)
-        for node in index.nodes
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-    }
+def _defined_functions(tree: ast.Module, dotted: str) -> set[str]:
+    """``module:Class.function`` of every function a module defines.
+
+    Only a block of statements holds a definition, so no expression is looked at.
+    """
+    found: set[str] = set()
+    pending: list[tuple[ast.AST, str]] = [(tree, "")]
+    while pending:
+        holder, within = pending.pop()
+        for block in ("body", "orelse", "finalbody", "handlers", "cases"):
+            inner = getattr(holder, block, None)
+            if not isinstance(inner, list):
+                continue  # an expression's, such as a lambda's body
+            for node in inner:
+                name = within
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    name = f"{within}.{node.name}" if within else node.name
+                    if not isinstance(node, ast.ClassDef):
+                        found.add(f"{dotted}:{name}")
+                pending.append((node, name))
+    return found
 
 
 def _local_handoffs(
     tree: ast.Module, dotted: str, index: _Index
 ) -> tuple[Handoffs, frozenset[str]]:
     """Handoffs within one module, followed until nothing new is handed on."""
-    defined = frozenset(_defined_functions(index, dotted))
+    defined = frozenset(_defined_functions(tree, dotted))
     handoffs: Handoffs = {}
     while True:
         scan = _Module(
@@ -863,7 +891,11 @@ def scan_paths(paths: list[Path], *, root: Path, package_root: Path) -> list[Env
     """
     sources = {path: path.read_text(encoding="utf-8") for path in paths}
     trees = {path: ast.parse(source) for path, source in sources.items()}
-    indexes = {path: _Index(tree) for path, tree in trees.items()}
+
+    @functools.cache
+    def indexed(path: Path) -> _Index:
+        return _Index(trees[path])
+
     names = {
         path: _dotted(path, package_root) if path.is_relative_to(package_root) else ""
         for path in paths
@@ -898,7 +930,7 @@ def scan_paths(paths: list[Path], *, root: Path, package_root: Path) -> list[Env
                     own[local] = value
                     changed = True
     defined = frozenset(
-        name for path in paths for name in _defined_functions(indexes[path], names[path])
+        name for path in paths for name in _defined_functions(trees[path], names[path])
     )
     # Only a module that touches the environment, or receives it, can hand it on.
     relevant = {path: trees[path] for path in paths if "environ" in sources[path]}
@@ -915,7 +947,7 @@ def scan_paths(paths: list[Path], *, root: Path, package_root: Path) -> list[Env
                 handoffs=handoffs,
                 defined=defined,
                 dotted=names[path],
-                index=indexes[path],
+                index=indexed(path),
             )
             for callee, slots in scan.handoffs().items():
                 found.setdefault(callee, {}).update(slots)
@@ -937,7 +969,7 @@ def scan_paths(paths: list[Path], *, root: Path, package_root: Path) -> list[Env
                 handoffs=handoffs,
                 defined=defined,
                 tree=trees[path],
-                index=indexes[path],
+                index=indexed(path),
             )
         )
     return reads
