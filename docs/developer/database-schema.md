@@ -206,7 +206,7 @@ passwords as Argon2id hashes.
 | `agent_local_sessions` | One signed-in session of one account. A session is never extended; signing out, changing the password, suspension and deletion revoke it. | `baseline/accounts.py` |
 | `agent_local_browser_sessions` | One browser cookie: the browser that holds up to five signed-in accounts, and which of them is active. | `baseline/accounts.py` |
 | `agent_local_browser_accounts` | One account signed in on one browser, through one session. | `baseline/accounts.py` |
-| `agent_local_login_events` | One sign-in attempt, successful or not, for the administrator's sign-in history. It keeps the identifier, address and user agent until an administrator purges it. | `baseline/accounts.py` |
+| `agent_local_login_events` | One sign-in attempt, successful or not, for the administrator's sign-in history; of those a rate limit refused, the first per address in 15 minutes. It keeps the identifier, address and user agent until an administrator purges it. | `baseline/accounts.py` |
 | `agent_local_auth_rate_limits` | One fixed-window abuse counter for a bucket and a hashed key. Ended windows are deleted as new ones open. | `baseline/accounts.py` |
 | `agent_local_access_terminations` | One revocation, suspension or deletion whose running work must be stopped, at the account version it produced. Kept after it completes. | `baseline/accounts.py` |
 | `agent_local_setup` | First-run setup: the pending one-time setup code, or the time setup closed. | `baseline/accounts.py` |
