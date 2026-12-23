@@ -151,7 +151,11 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const { data, error } = useAdminRead(useAdminView(accountMail, offset), reload + tick, onDenied);
+  const { data, error, stale } = useAdminRead(
+    useAdminView(accountMail, offset),
+    reload + tick,
+    onDenied,
+  );
   // Another page takes the place of the one on screen once it is read.
   const [latest, setLatest] = useState(data);
   if (data && data !== latest) setLatest(data);
@@ -168,7 +172,11 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
         </button>
       }
     >
-      {error && <Notice error>{error}</Notice>}
+      {error && (
+        <Notice error>
+          {error} {stale && t('adminAccounts.previousRead')}
+        </Notice>
+      )}
       {cancelError && <Notice error>{cancelError}</Notice>}
       {entries?.length === 0 && <EmptyState>{t('adminAccounts.mail.none')}</EmptyState>}
       <ul>

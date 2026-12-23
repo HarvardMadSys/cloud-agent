@@ -221,6 +221,7 @@ export function DatabaseExplorer({
     <Explorer
       loading={read.loading && !read.data}
       error={read.error}
+      stale={read.stale}
       none={tables.length === 0}
       onRetry={() => setReload((n) => n + 1)}
       below={children}
@@ -398,6 +399,7 @@ export function DatabaseExplorer({
 function Explorer({
   loading,
   error,
+  stale,
   none,
   onRetry,
   below,
@@ -405,6 +407,8 @@ function Explorer({
 }: {
   loading: boolean;
   error: string | null;
+  /** Whether the tables are ones from before the read that failed. */
+  stale: boolean;
   none: boolean;
   onRetry: () => void;
   below: ReactNode;
@@ -423,7 +427,7 @@ function Explorer({
         {error && (
           <RetryNotice
             className="text-sm"
-            message={error}
+            message={stale ? `${error} The tables below are from the previous read.` : error}
             label="Retry loading tables"
             onRetry={onRetry}
           />

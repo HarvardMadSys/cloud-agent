@@ -28,7 +28,7 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { useAdminView } from '../adminKept';
+import { useAdminView, useAgainAfterChange } from '../adminKept';
 import { profilingControl, type ProfilingControlRead } from '../reads/measurements';
 import { runnerPool } from '../reads/servers';
 import { FINE_PRINT, Notice } from '../console';
@@ -237,6 +237,7 @@ export function MeasurementControlPanel({
     document.addEventListener('visibilitychange', onVisibility);
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [load]);
+  useAgainAfterChange(() => void load(true));
 
   const control = snapshot?.control ?? null;
   const busy = write !== null;

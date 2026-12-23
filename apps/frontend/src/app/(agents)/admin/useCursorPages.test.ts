@@ -8,6 +8,7 @@ import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 
 import type { AdminView } from './adminKept';
+import { changeUnderWay } from './changeUnderWay';
 import { useCursorPages } from './useCursorPages';
 
 interface Page {
@@ -313,5 +314,56 @@ describe('useCursorPages', () => {
     expect(first).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
     expect(onReading.mock.calls).toEqual([[false]]);
+  });
+
+  it('reads every page on screen again once a change under way when it opened has ended', async () => {
+    const end = changeUnderWay();
+    const first = vi.fn<First>().mockResolvedValueOnce(page(['a'], 'c1'));
+    const { result, next } = mount(first);
+    await waitFor(() => expect(result.current.page).not.toBeNull());
+    next.mockResolvedValueOnce(page(['b'], 'c2'));
+    await act(() => result.current.loadMore());
+    expect(result.current.page).toEqual(page(['a', 'b'], 'c2'));
+
+    first.mockResolvedValueOnce(page(['A'], 'C1'));
+    const more = deferred<Page>();
+    next.mockReturnValueOnce(more.promise);
+    await act(async () => end());
+    await waitFor(() => expect(next).toHaveBeenCalledTimes(2));
+    expect(next).toHaveBeenLastCalledWith('C1', page(['A'], 'C1'), expect.anything());
+    // Neither page goes while they are read.
+    expect(result.current.page).toEqual(page(['a', 'b'], 'c2'));
+    await act(async () => more.resolve(page(['B'], 'C2')));
+    expect(result.current.page).toEqual(page(['A', 'B'], 'C2'));
+  });
+
+  it('lets a later page arrive before it reads again after a change', async () => {
+    const end = changeUnderWay();
+    const first = vi.fn<First>().mockResolvedValueOnce(page(['a'], 'c1'));
+    const { result, next } = mount(first);
+    await waitFor(() => expect(result.current.page).not.toBeNull());
+    const more = deferred<Page>();
+    next.mockReturnValueOnce(more.promise);
+    act(() => void result.current.loadMore());
+    await waitFor(() => expect(next).toHaveBeenCalledTimes(1));
+
+    await act(async () => end());
+    expect(first).toHaveBeenCalledTimes(1);
+    first.mockResolvedValueOnce(page(['A'], 'C1'));
+    next.mockResolvedValueOnce(page(['B']));
+    await act(async () => more.resolve(page(['b'])));
+    await waitFor(() => expect(result.current.page).toEqual(page(['A', 'B'])));
+  });
+
+  it('still says that the rows are old when a later page cannot be read either', async () => {
+    const { result, next } = mount(
+      () => Promise.reject(new Error('Try again')),
+      undefined,
+      page(['kept'], 'c1'),
+    );
+    await waitFor(() => expect(result.current.reading).toBe(false));
+    next.mockRejectedValueOnce(new Error('Still out of reach'));
+    await act(() => result.current.loadMore());
+    expect(result.current).toMatchObject({ error: 'Still out of reach', stale: true });
   });
 });

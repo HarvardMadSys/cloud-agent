@@ -4,10 +4,11 @@ import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { getAdminSandboxTrajectory, type AdminSandboxTrajectory } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { useAgainAfterChange } from '../../adminKept';
 import { SANDBOX_EVENTS, sandboxTrajectory } from '../../reads/sandboxes';
 import { accessDenied } from '../../shared';
 
-import { mergeEvents, orderedEvents } from './trajectoryEvents';
+import { mergeEvents, mergeRefresh, orderedEvents } from './trajectoryEvents';
 
 /**
  * The detail page's state for one sandbox. It opens with the first page of the
@@ -26,6 +27,8 @@ export function useSandboxTrajectory(sandboxId: string) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  /** Whether the events shown are ones kept from before, whose read failed. */
+  const [outdated, setOutdated] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -43,6 +46,7 @@ export function useSandboxTrajectory(sandboxId: string) {
     if (again) setTrajectory(null);
     setLoading(true);
     setLoadError(null);
+    setOutdated(false);
     const read = again
       ? sandboxTrajectory.reread(account, sandboxId)
       : sandboxTrajectory.read(account, sandboxId);
@@ -59,6 +63,7 @@ export function useSandboxTrajectory(sandboxId: string) {
           setDenied(true);
         } else {
           setLoadError(getErrorMessage(cause));
+          setOutdated(true);
         }
         return null;
       })
@@ -71,6 +76,26 @@ export function useSandboxTrajectory(sandboxId: string) {
       left = true;
     };
   }, [account, revision, sandboxId]);
+
+  // Beside the read above, whose failure is the one to show.
+  const [changes, setChanges] = useState(0);
+  useAgainAfterChange(() => setChanges((value) => value + 1));
+  useEffect(() => {
+    if (!changes) return undefined;
+    let left = false;
+    sandboxTrajectory.read(account, sandboxId).then(
+      (next) => {
+        if (left) return;
+        setTrajectory((current) => mergeRefresh(current, next));
+        setLoadError(null);
+        setOutdated(false);
+      },
+      () => undefined,
+    );
+    return () => {
+      left = true;
+    };
+  }, [account, changes, sandboxId]);
 
   useEffect(
     () => () => {
@@ -85,7 +110,7 @@ export function useSandboxTrajectory(sandboxId: string) {
     const controller = new AbortController();
     moreRequest.current = controller;
     setLoadingMore(true);
-    setLoadError(null);
+    if (!outdated) setLoadError(null);
     try {
       // What follows a kept first page would be lost with it once that is read again.
       const first = firstRead.current ? await firstRead.current : null;
@@ -128,7 +153,10 @@ export function useSandboxTrajectory(sandboxId: string) {
     setLoadingMore,
     deleting,
     setDeleting,
-    loadError,
+    loadError:
+      loadError && outdated && trajectory
+        ? `${loadError} What follows is from the previous read.`
+        : loadError,
     setLoadError,
     actionError,
     setActionError,

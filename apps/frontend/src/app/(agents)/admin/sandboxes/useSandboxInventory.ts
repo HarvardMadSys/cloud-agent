@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import type { AdminSandboxState } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { adminChangesSeen } from '../adminKept';
+import { adminChangesSeen, useAgainAfterChange } from '../adminKept';
 import { inventoryFilters, sandboxInventory } from '../reads/sandboxes';
 import { accessDenied } from '../shared';
 import { readInventory, type SandboxInventorySnapshot } from './inventorySync';
@@ -46,13 +46,17 @@ export function useSandboxInventory(options: Options) {
     scope: '',
     snapshot: null,
   });
+  const [changes, setChanges] = useState(0);
+  useAgainAfterChange(() => setChanges((value) => value + 1));
   useEffect(() => {
     if (denied) return;
     const scope = `${stateFilter}:${includeArchived}`;
     if (cached.current.scope !== scope) {
       const snapshot = sandboxInventory.last(account, stateFilter, includeArchived);
       cached.current = { scope, snapshot };
-      setSnapshot(snapshot);
+      // Without one the rows on screen stay until this list is read: after a stop, the row that was
+      // open says what came of it.
+      if (snapshot) setSnapshot(snapshot);
     }
     let disposed = false;
     let accessRevoked = false;
@@ -114,6 +118,7 @@ export function useSandboxInventory(options: Options) {
   }, [
     account,
     revision,
+    changes,
     stateFilter,
     includeArchived,
     denied,

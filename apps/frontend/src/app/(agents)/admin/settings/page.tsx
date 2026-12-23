@@ -57,6 +57,7 @@ import {
   SETTINGS_CONTENT,
 } from './settingRows';
 import { AdminNavigation } from '../AdminNavigation';
+import { useAgainAfterChange } from '../adminKept';
 import { ADMIN_PAGE } from '../adminPage';
 import { runnerPool } from '../reads/servers';
 import { archiveSettings as archiveSettingsRead } from '../reads/settings';
@@ -349,6 +350,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     }, 30_000);
     return () => clearInterval(timer);
   }, [load]);
+  useAgainAfterChange(() => void load());
 
   /** Once `subject` is saved again or its draft is discarded. */
   const forgetRefusal = (subject: string) =>

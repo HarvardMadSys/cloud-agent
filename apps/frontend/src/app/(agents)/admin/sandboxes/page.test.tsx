@@ -374,6 +374,36 @@ describe('running sandbox inventory', () => {
     );
   });
 
+  it('keeps the row and what came of the stop while the list of all states is read', async () => {
+    const idle = sandbox({
+      generation: 4,
+      active_attempt_count: 0,
+      active_operation_count: 0,
+      terminal_count: 0,
+      terminal_count_observed_at: observedAt,
+    });
+    const stopping = { ...idle, state: 'stopping' as const, stop_requested_at: observedAt };
+    const all = deferred<InventoryPage>();
+    vi.mocked(getAdminSandboxes)
+      .mockResolvedValueOnce(page([idle]))
+      .mockReturnValueOnce(all.promise);
+    vi.mocked(getAdminSandbox).mockResolvedValue(detail(idle));
+    vi.mocked(stopAdminSandbox).mockResolvedValue(detail(stopping));
+    answerConfirmations();
+    render(<AdminSandboxesPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Show details for Fix login' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Stop idle sandbox' })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Stop idle sandbox' }));
+    await waitFor(() => expect(getAdminSandboxes).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByText(/Stop requested\. Waiting for the host/)).toBeInTheDocument();
+    await act(async () => all.resolve(page([stopping])));
+    expect(screen.getByText(/Stop requested\. Waiting for the host/)).toBeInTheDocument();
+  });
+
   it('aborts a fleet read begun before a stop and ignores its late running state', async () => {
     const idle = sandbox({
       generation: 4,

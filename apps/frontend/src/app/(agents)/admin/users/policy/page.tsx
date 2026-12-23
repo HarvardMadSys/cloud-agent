@@ -32,6 +32,7 @@ function DomainList({ onDenied }: { onDenied: () => void }) {
   const {
     data: domains,
     error: readError,
+    stale,
     replace,
   } = useAdminRead(useAdminView(signupDomains), 0, onDenied);
   const [entry, setEntry] = useState('');
@@ -69,7 +70,9 @@ function DomainList({ onDenied }: { onDenied: () => void }) {
     >
       {error && (
         <div className="pb-3">
-          <Notice error>{error}</Notice>
+          <Notice error>
+            {error} {stale && !changeError && t('adminAccounts.previousRead')}
+          </Notice>
         </div>
       )}
       <form className="flex flex-wrap gap-2 pt-1" onSubmit={add}>

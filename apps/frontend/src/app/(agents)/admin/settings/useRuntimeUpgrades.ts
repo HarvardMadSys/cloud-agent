@@ -8,6 +8,7 @@ import { requestRuntimeUpgrade } from '@/lib/api/adminRuntimeUpgrades';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { useAgainAfterChange } from '../adminKept';
 import { runtimeUpgrades } from '../reads/settings';
 import { accessDenied } from '../shared';
 import type { ReviewOutcome } from './ReviewChangesDialog';
@@ -81,6 +82,7 @@ export function useRuntimeUpgrades({
   useEffect(() => {
     if (enabled) void load();
   }, [enabled, load]);
+  useAgainAfterChange(() => void load(), enabled);
 
   // Its own effect, so a change of pace does not read the list again at once.
   useEffect(() => {

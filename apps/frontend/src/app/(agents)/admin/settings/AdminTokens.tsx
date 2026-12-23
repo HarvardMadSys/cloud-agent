@@ -22,6 +22,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { Fact, Facts } from '@/components/ui/Facts';
 
+import { useAgainAfterChange } from '../adminKept';
 import { adminUserHref } from '../adminLinks';
 import { adminTokens } from '../reads/settings';
 import { FINE_PRINT } from '../console';
@@ -63,19 +64,25 @@ function useAdminTokens(onAccessDenied?: (cause: unknown) => void) {
   useEffect(() => {
     void load();
   }, [load]);
-  const put = useCallback((token: AdminToken) => {
-    changes.current += 1;
-    setList((current) => {
-      if (!current) return current;
-      const listed = current.tokens.some((item) => item.id === token.id);
-      return {
-        ...current,
-        tokens: listed
-          ? current.tokens.map((item) => (item.id === token.id ? token : item))
-          : [token, ...current.tokens],
-      };
-    });
-  }, []);
+  useAgainAfterChange(() => void load());
+  const put = useCallback(
+    (token: AdminToken) => {
+      changes.current += 1;
+      setList((current) => {
+        if (!current) return current;
+        const listed = current.tokens.some((item) => item.id === token.id);
+        return {
+          ...current,
+          tokens: listed
+            ? current.tokens.map((item) => (item.id === token.id ? token : item))
+            : [token, ...current.tokens],
+        };
+      });
+      // The list on screen may be one kept from before, and the read behind it no longer counts.
+      void load();
+    },
+    [load],
+  );
   return { list, error, load, put };
 }
 
@@ -224,9 +231,9 @@ export default function AdminTokensSettings({
       {error && (
         <RetryNotice
           className="mt-4 text-sm"
-          message={error}
+          message={list ? `${error} The tokens below are from the previous read.` : error}
           label="Retry"
-          onRetry={list ? undefined : () => void load()}
+          onRetry={() => void load()}
         />
       )}
       {!list && !error && <LoadingLine className="mt-4 text-sm">Loading…</LoadingLine>}

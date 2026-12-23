@@ -34,6 +34,7 @@ import {
   computeProviders,
   computeServers,
 } from '../reads/servers';
+import { useAgainAfterChange } from '../adminKept';
 import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
 import { useDrawn } from '../outlines';
 import { accessDenied, Time } from '../shared';
@@ -80,6 +81,7 @@ function useKeptInventory() {
       distribution,
       allocations: distribution?.allocations ?? [],
       operations: computeOperations.last(account)?.operations ?? [],
+      readAt: distribution && new Date(Date.now() - computeServers.age(account)).toISOString(),
     };
   });
   return { account, kept };
@@ -138,7 +140,7 @@ export default function ComputeResources({
   const [operationOrigin, setOperationOrigin] = useState<OpenPanel>({ kind: 'operations' });
   const [error, setError] = useState<string | null>(null);
   const [removalNotice, setRemovalNotice] = useState<string | null>(null);
-  const [readAt, setReadAt] = useState<string | null>(null);
+  const [readAt, setReadAt] = useState<string | null>(kept.readAt);
   const [denied, setDenied] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [resolveExternalId, setResolveExternalId] = useState('');
@@ -225,6 +227,7 @@ export default function ComputeResources({
       clearInterval(timer);
     };
   }, [refresh]);
+  useAgainAfterChange(() => void refresh());
 
   const receiveOperation = (operation: ComputeOperation, submitted = true) => {
     generation.current += 1;

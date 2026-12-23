@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { ADMIN_REQUEST_EVENT, type AdminRequest } from '@/lib/api/client';
@@ -23,22 +23,27 @@ const reads = new Set<{ forgetAll: () => void; empty: () => void }>();
 const listeners = new Set<() => void>();
 /** The changes sent and not answered yet. */
 const changes = new Set<Promise<void>>();
+/** The changes whose answer was lost, for as long as the server may still be making them. */
+let lost = 0;
+/** Whether what is read now may be from before a change. */
+const unsettled = () => changes.size > 0 || lost > 0;
 let refusals = 0;
 /** How often a request has been refused. */
 export const adminRefusals = () => refusals;
 
+/** How often the kept answers have been made outdated or emptied. */
+let forgotten = 0;
+
 /** Once the account may no longer administer the deployment. */
 export function emptyAdminAnswers() {
   refusals += 1;
+  forgotten += 1;
   reads.forEach((read) => read.empty());
 }
 
-/** How often the kept answers have been made outdated. */
-let forgotten = 0;
-
 /**
- * Differs from an earlier call's answer once a change has made kept answers outdated: what was
- * asked for before may be from before that change, and is not to be kept.
+ * Differs from an earlier call's answer once a change has made kept answers outdated, or a refusal
+ * has emptied them: what was asked for before that is not to be kept.
  */
 export const adminChangesSeen = () => forgotten;
 
@@ -69,9 +74,13 @@ function follow({ answer, changes: isChange }: AdminRequest) {
     forgetAnswers();
   };
   const change = answer.then(over, () => {
-    over();
     // Aborted or lost, it may still be at work on the server.
-    setTimeout(forgetAnswers, ADMIN_UNANSWERED_CHANGE_MS);
+    lost += 1;
+    over();
+    setTimeout(() => {
+      lost -= 1;
+      forgetAnswers();
+    }, ADMIN_UNANSWERED_CHANGE_MS);
   });
   changes.add(change);
 }
@@ -79,6 +88,26 @@ if (typeof window !== 'undefined') {
   window.addEventListener(ADMIN_REQUEST_EVENT, (event) =>
     follow((event as CustomEvent<AdminRequest>).detail),
   );
+}
+
+/**
+ * Calls `again` as each change ends that was under way, or lost, when the view opened. A read waits
+ * for one only so long, so the view may show the state from before it. A change that the view sends
+ * itself is the view's to follow.
+ */
+export function useAgainAfterChange(again: () => void, enabled = true): void {
+  const latest = useRef(again);
+  useEffect(() => {
+    latest.current = again;
+  });
+  useEffect(() => {
+    if (!enabled || !unsettled()) return undefined;
+    const stop = onAdminChanged(() => {
+      if (!unsettled()) stop();
+      latest.current();
+    });
+    return stop;
+  }, [enabled]);
 }
 
 /** `keptRead` for what only administrators may read. */

@@ -137,9 +137,10 @@ function Rows({
     return (
       <>
         <div className="py-2">
-          <Notice error>{error}</Notice>
+          <Notice error>
+            {error} {accounts.length > 0 && t('adminAccounts.previousRead')}
+          </Notice>
         </div>
-        {/* From before the read that failed. */}
         {accounts.length > 0 && table}
       </>
     );

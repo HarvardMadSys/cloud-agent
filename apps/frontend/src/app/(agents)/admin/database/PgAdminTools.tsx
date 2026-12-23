@@ -8,6 +8,7 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
+import { useAgainAfterChange } from '../adminKept';
 import { databaseTools } from '../reads/database';
 import { settingsChanged, settingsChangeFailed } from '../adminReads';
 import { FINE_PRINT } from '../console';
@@ -49,6 +50,7 @@ export function usePgAdmin(onDenied: () => void) {
       clearTimeout(timer);
     };
   }, [account, onDenied, reload]);
+  useAgainAfterChange(() => setReload((value) => value + 1));
 
   const checkAgain = () => {
     setLoading(true);
@@ -57,7 +59,7 @@ export function usePgAdmin(onDenied: () => void) {
 
   return {
     tools,
-    error,
+    error: error && tools ? `${error} What follows is from the previous check.` : error,
     loading,
     starting,
     checkAgain,

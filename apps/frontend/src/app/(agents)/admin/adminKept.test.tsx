@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { fetchWithAuth } from '@/lib/api/client';
@@ -12,6 +12,7 @@ import {
   emptyAdminAnswers,
   onAdminChanged,
   useAdminView,
+  useAgainAfterChange,
   useBothViews,
 } from './adminKept';
 import { ADMIN_UNANSWERED_CHANGE_MS } from './adminReads';
@@ -113,6 +114,12 @@ describe('the answers kept of the admin pages', () => {
     }
   });
 
+  it('count as changed once a refusal has emptied them', () => {
+    const seen = adminChangesSeen();
+    emptyAdminAnswers();
+    expect(adminChangesSeen()).not.toBe(seen);
+  });
+
   it('stay when a request only asks', async () => {
     await readAs('a', 'kept');
     const seen = adminChangesSeen();
@@ -190,5 +197,70 @@ describe('a view of one selection', () => {
     expect(result.current.last()).toBeNull();
     await act(() => readAs('b', 'two'));
     expect(result.current.last()).toEqual(['one', 'two']);
+  });
+});
+
+describe('a view opened while a change is under way', () => {
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('reads again once a change that took longer than a read waits has ended', async () => {
+    const changed = change();
+    const again = vi.fn();
+    renderHook(() => useAgainAfterChange(again));
+    const read = rows.read('admin', 'a');
+    await vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS);
+    await vi.waitFor(() => expect(sent).toHaveLength(2));
+    sent[1].answer('from before');
+    expect(await read).toBe('from before');
+    expect(again).not.toHaveBeenCalled();
+
+    sent[0].answer({});
+    await changed;
+    await vi.waitFor(() => expect(again).toHaveBeenCalledTimes(1));
+    await readAs('a', 'after');
+  });
+
+  it('reads again at once and once more after a change that was given up on', async () => {
+    const changed = change().catch(() => undefined);
+    const again = vi.fn();
+    renderHook(() => useAgainAfterChange(again));
+    sent[0].fail();
+    await changed;
+    await vi.waitFor(() => expect(again).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS);
+    expect(again).toHaveBeenCalledTimes(2);
+  });
+
+  it('also when the change was given up on just before', async () => {
+    const changed = change().catch(() => undefined);
+    sent[0].fail();
+    await changed;
+    await vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS / 2);
+    const again = vi.fn();
+    renderHook(() => useAgainAfterChange(again));
+    await vi.advanceTimersByTimeAsync(ADMIN_UNANSWERED_CHANGE_MS / 2);
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the changes that it sends itself, and those after it closed, alone', async () => {
+    const again = vi.fn();
+    const own = renderHook(() => useAgainAfterChange(again));
+    const first = change();
+    sent[0].answer({});
+    await first;
+    await vi.advanceTimersByTimeAsync(0);
+    own.unmount();
+
+    const second = change();
+    const closed = renderHook(() => useAgainAfterChange(again));
+    closed.unmount();
+    sent[1].answer({});
+    await second;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(again).not.toHaveBeenCalled();
   });
 });

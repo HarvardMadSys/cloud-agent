@@ -126,7 +126,11 @@ export function ConnectedCredentials({
 }) {
   const { t } = useLocale();
   const headingId = useId();
-  const { data, error } = useAdminRead(useAdminView(accountCredentials, accountId), 0, onDenied);
+  const { data, error, stale } = useAdminRead(
+    useAdminView(accountCredentials, accountId),
+    0,
+    onDenied,
+  );
   const credentials = data?.credentials;
   const groups = KINDS.map(({ kind, label }) => ({
     kind,
@@ -144,7 +148,9 @@ export function ConnectedCredentials({
       </p>
       {error && (
         <div className="mt-3">
-          <Notice error>{error}</Notice>
+          <Notice error>
+            {error} {stale && t('adminAccounts.previousRead')}
+          </Notice>
         </div>
       )}
       {!credentials && !error && (

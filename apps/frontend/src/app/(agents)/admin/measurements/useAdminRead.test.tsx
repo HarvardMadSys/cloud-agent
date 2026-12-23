@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
 import type { AdminView } from '../adminKept';
+import { changeUnderWay } from '../changeUnderWay';
 import { useAdminRead } from './useAdminRead';
 
 const onDenied = () => {};
@@ -99,4 +100,17 @@ it('takes an answer that came with a change, and keeps it for the next visit', a
   act(() => result.current.replace('after'));
   expect(result.current).toMatchObject({ data: 'after', loading: false });
   expect(view.keep).toHaveBeenCalledExactlyOnceWith('after');
+});
+
+it('reads again behind its answer once a change under way when it opened has ended', async () => {
+  const end = changeUnderWay();
+  const { asked, view } = answeredByHand();
+  const { result } = renderHook(() => useAdminRead(view, 0, onDenied));
+  await act(async () => asked[0].resolve('from before the change'));
+  expect(asked).toHaveLength(1);
+  await act(async () => end());
+  expect(asked).toHaveLength(2);
+  expect(result.current).toMatchObject({ data: 'from before the change', loading: false });
+  await act(async () => asked[1].resolve('after'));
+  expect(result.current.data).toBe('after');
 });

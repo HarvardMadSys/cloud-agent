@@ -76,6 +76,7 @@ import { countOf, curveSource, curveSourceHosts, formatAge, serverInventory } fr
 import { serverLoad } from './serverLoad';
 import { AdminNavigation } from '../AdminNavigation';
 import { accessDenied, ADMIN_CONFIRM, AdminRequired } from '../shared';
+import { useAgainAfterChange } from '../adminKept';
 import { ADMIN_PAGE } from '../adminPage';
 import { computeServers, runnerPool, type RunnerPoolRead } from '../reads/servers';
 import { snapshotOf, type PoolSnapshot } from './poolSnapshot';
@@ -301,6 +302,7 @@ function HostsView() {
     }, REFRESH_MS);
     return () => clearInterval(timer);
   }, [load]);
+  useAgainAfterChange(() => void load(true));
 
   // Everything here is time-relative — heartbeat ages, and the warning that fires
   // when the pinned host goes quiet. Fetched once, the ages freeze at whatever

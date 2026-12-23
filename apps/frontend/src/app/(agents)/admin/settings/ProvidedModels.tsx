@@ -18,6 +18,7 @@ import { Callout } from '@/components/ui/Callout';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
+import { useAgainAfterChange } from '../adminKept';
 import { providedConnections } from '../reads/settings';
 import { FINE_PRINT } from '../console';
 import { ProvidedConnectionCard } from './ProvidedConnectionCard';
@@ -97,6 +98,7 @@ function useProvidedConnections(onAccessDenied?: (cause: unknown) => void) {
   useEffect(() => {
     void load();
   }, [load]);
+  useAgainAfterChange(() => void load());
 
   const changed = useCallback((connection: OperatorModelConnection) => {
     setList((current) => (current ? withConnection(current, connection) : current));
@@ -154,8 +156,8 @@ export default function ProvidedModelsSettings({
       {error ? (
         <RetryNotice
           className="mt-4 text-sm"
-          message={say(t, error)}
-          onRetry={list ? undefined : () => void load()}
+          message={list ? `${say(t, error)} ${t('adminModels.previousRead')}` : say(t, error)}
+          onRetry={() => void load()}
         />
       ) : null}
       {loading && !list ? (

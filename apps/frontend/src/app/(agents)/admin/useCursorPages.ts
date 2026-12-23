@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import type { AdminView } from './adminKept';
+import { useAgainAfterChange, type AdminView } from './adminKept';
 import { accessDenied } from './shared';
 
 interface CursorPage {
@@ -63,6 +63,18 @@ export function useCursorPages<Page extends CursorPage>({
   const sent = useRef<{ first: AdminView<Page>; nonce: number } | null>(null);
   /** The read of the first page under way. */
   const firstRead = useRef<Promise<Page | null> | null>(null);
+  /** The read of a later page under way. */
+  const moreRead = useRef<Promise<void> | null>(null);
+  /** How many later pages are on screen. */
+  const laterPages = useRef(0);
+  const following = useRef({ next, merge });
+  useEffect(() => {
+    following.current = { next, merge };
+  });
+  const [changes, setChanges] = useState(0);
+  useAgainAfterChange(() => {
+    void Promise.resolve(moreRead.current).then(() => setChanges((value) => value + 1));
+  }, !unreadable);
   // From the render that brings another view, no row of the one before is shown.
   if (view !== first && !unreadable) {
     setView(first);
@@ -80,20 +92,34 @@ export function useCursorPages<Page extends CursorPage>({
   useEffect(() => {
     if (unreadable) return undefined;
     let left = false;
-    const again = sent.current?.first === first && sent.current.nonce !== nonce;
+    const same = sent.current?.first === first;
+    const again = same && sent.current?.nonce !== nonce;
+    // After a change made elsewhere, the rows on screen are read again, whichever page has them.
+    const later = same && !again ? laterPages.current : 0;
     sent.current = { first, nonce };
     moreRequest.current?.abort();
+    const controller = new AbortController();
+    async function withLater(firstPage: Page): Promise<Page> {
+      let all = firstPage;
+      for (let read = 0; read < later && !left && all.next_cursor != null; read += 1) {
+        const more = await following.current.next(all.next_cursor, all, controller.signal);
+        all = following.current.merge(all, more);
+      }
+      return all;
+    }
     setMoreLoading(false);
     setReading(true);
     onReading?.(true);
     setError(null);
     setOutdated(false);
     const read = (again ? first.reread() : first.read())
+      .then(withLater)
       .then(
-        (firstPage) => {
+        (pages) => {
           if (left) return null;
-          setPage(firstPage);
-          return firstPage;
+          laterPages.current = later;
+          setPage(pages);
+          return pages;
         },
         (e: unknown) => {
           if (left) return null;
@@ -116,11 +142,18 @@ export function useCursorPages<Page extends CursorPage>({
     firstRead.current = read;
     return () => {
       left = true;
+      controller.abort();
       moreRequest.current?.abort();
     };
-  }, [first, unreadable, nonce, onDenied, onReading]);
+  }, [first, unreadable, nonce, changes, onDenied, onReading]);
 
-  async function loadMore() {
+  function loadMore() {
+    const read = readMore();
+    moreRead.current = read;
+    return read;
+  }
+
+  async function readMore() {
     if (page?.next_cursor == null || moreLoading) return;
     moreRequest.current?.abort();
     const controller = new AbortController();
@@ -131,15 +164,13 @@ export function useCursorPages<Page extends CursorPage>({
       const last = firstRead.current ? ((await firstRead.current) ?? page) : page;
       if (controller.signal.aborted || last.next_cursor == null) return;
       const nextPage = await next(last.next_cursor, last, controller.signal);
-      if (!controller.signal.aborted)
-        setPage((previous) => (previous ? merge(previous, nextPage) : nextPage));
+      if (controller.signal.aborted) return;
+      laterPages.current += 1;
+      setPage((previous) => (previous ? merge(previous, nextPage) : nextPage));
     } catch (e) {
       if (!controller.signal.aborted) {
         if (accessDenied(e)) onDenied();
-        else {
-          setError(getErrorMessage(e));
-          setOutdated(false);
-        }
+        else setError(getErrorMessage(e));
       }
     } finally {
       if (!controller.signal.aborted) setMoreLoading(false);

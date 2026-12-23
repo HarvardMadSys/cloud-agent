@@ -49,7 +49,11 @@ function AccountView() {
   const onDenied = useCallback(() => setDenied(true), []);
   const [reload, setReload] = useState(0);
   const refresh = useCallback(() => setReload((value) => value + 1), []);
-  const { data, error } = useAdminRead(useAdminView(accountRead, accountId), reload, onDenied);
+  const { data, error, stale } = useAdminRead(
+    useAdminView(accountRead, accountId),
+    reload,
+    onDenied,
+  );
   const account = data?.account ?? null;
   const missing = data !== null && account === null;
   // Kept at the page: the account is read again after an erasure, and the
@@ -76,7 +80,11 @@ function AccountView() {
             </button>
           </div>
         )}
-        {error && <Notice error>{error}</Notice>}
+        {error && (
+          <Notice error>
+            {error} {stale && t('adminAccounts.previousRead')}
+          </Notice>
+        )}
         {missing && <EmptyState>{t('adminAccounts.missing')}</EmptyState>}
         {!account && !missing && !error && (
           <LoadingLine>{t('adminAccounts.loadingAccount')}</LoadingLine>

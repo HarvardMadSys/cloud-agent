@@ -148,9 +148,10 @@ Admin's pages work the same way. Their reads are in
 each section so that a page does not download the code of the others, and
 [`adminKept`](../../apps/frontend/src/app/(agents)/admin/adminKept.ts) keeps
 them. One change can show on several pages, so each one sent from Admin makes
-every kept answer outdated, and a page opened while a change is being sent
-reads once it has been answered. A request refused with 401 or 403 empties the
-kept answers, and so does losing administrator access. The other pages' first
+every kept answer outdated. A page opened while a change is being sent reads
+once it has been answered, or after five seconds; in that case it reads again
+when the change ends. A request refused with 401 or 403 empties the kept
+answers, and so does losing administrator access. The other pages' first
 reads are sent ahead too
 ([`adminPreload.ts`](../../apps/frontend/src/app/(agents)/admin/adminPreload.ts)),
 except those that add up many records or ask another service: the Overview's

@@ -10,7 +10,7 @@ import { CloseIcon } from '@/components/ui/icons';
 import type { AdminUsage, AdminUsageAggregate, AdminUsageFilters } from '@/lib/api/adminUsage';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { useAdminView } from '../adminKept';
+import { useAdminView, type AdminView } from '../adminKept';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE } from '../adminPage';
 import { usage } from '../reads/usage';
@@ -71,17 +71,38 @@ interface UsageSelection {
   enabled: boolean;
 }
 
+type UsageRead = Awaited<ReturnType<typeof usage.read>>;
+
+function adjoin(before: UsageRead, after: UsageRead): boolean {
+  return Date.parse(before.filters.until ?? '') === Date.parse(after.filters.since ?? '');
+}
+
+/**
+ * A window's numbers with those of the window right before it: a change is only between these two.
+ * Where one is shown, both are replaced together, once both are read.
+ */
+function useWindowPair(
+  view: AdminView<UsageRead>,
+  data: UsageRead | null,
+  before: UsageRead | null,
+  reading: boolean,
+) {
+  const next = { view, data, before: data && before && adjoin(before, data) ? before : null };
+  const [last, setLast] = useState(next);
+  const waiting = reading && data !== null && last.view === view && last.before !== null;
+  if (!waiting && (last.view !== view || last.data !== next.data || last.before !== next.before)) {
+    setLast(next);
+  }
+  return { shown: waiting ? last : next, waiting };
+}
+
 function useUsage({ days, filters, refreshKey, enabled }: UsageSelection, onDenied: () => void) {
-  const { data, error, loading } = useAdminRead(
-    useAdminView(usage, days, filters, 'shown'),
-    refreshKey,
-    onDenied,
-    enabled,
-  );
+  const view = useAdminView(usage, days, filters, 'shown');
+  const { data, error, loading } = useAdminRead(view, refreshKey, onDenied, enabled);
   // The window before, for the change beside each number. Without it the numbers are shown without
   // one.
   const earlier = previousWindow(filters);
-  const { data: before } = useAdminRead(
+  const { data: before, loading: beforeLoading } = useAdminRead(
     useAdminView(usage, days, earlier ?? filters, 'before'),
     refreshKey,
     onDenied,
@@ -92,13 +113,14 @@ function useUsage({ days, filters, refreshKey, enabled }: UsageSelection, onDeni
   useEffect(() => {
     if (days !== null && data && !loading) usage.keep(account, data, null, filters, 'shown');
   }, [account, data, days, filters, loading]);
+  const { shown, waiting } = useWindowPair(view, data, before, loading || beforeLoading);
   return {
-    current: data?.usage ?? null,
-    previous: before?.usage ?? null,
+    current: shown.data?.usage ?? null,
+    previous: shown.before?.usage ?? null,
     // Kept numbers are of the window they were read for, and so are the links beside them.
-    shownFilters: data?.filters ?? filters,
+    shownFilters: shown.data?.filters ?? filters,
     error,
-    loading,
+    loading: loading || waiting,
   };
 }
 

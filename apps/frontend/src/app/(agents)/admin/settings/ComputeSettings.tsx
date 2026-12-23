@@ -10,6 +10,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { Section } from '@/components/ui/Section';
 
+import { useAgainAfterChange } from '../adminKept';
 import { computeConnections, computeProviders, computeServers } from '../reads/servers';
 import CloudLabAutoscaling from '../hosts/CloudLabAutoscaling';
 import ComputeSetup from '../hosts/ComputeSetup';
@@ -66,6 +67,7 @@ function useServerSetupData(visited: boolean, onAccessDenied: (cause: unknown) =
   useEffect(() => {
     if (visited) void reload();
   }, [visited, reload]);
+  useAgainAfterChange(() => void reload(), visited);
   return { ...data, error, reload };
 }
 

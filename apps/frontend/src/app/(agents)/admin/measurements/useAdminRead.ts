@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import type { AdminView } from '../adminKept';
+import { useAgainAfterChange, type AdminView } from '../adminKept';
 import { accessDenied } from '../shared';
 
 /** What a read answered, and which view and `nonce` it answers. */
@@ -48,6 +48,8 @@ export function useAdminRead<T>(
   const [asked, setAsked] = useState({ view, enabled });
   /** The last read sent: another `nonce` of the same view is a Refresh. */
   const sent = useRef<{ view: AdminView<T>; nonce: number } | null>(null);
+  const [changes, setChanges] = useState(0);
+  useAgainAfterChange(() => setChanges((value) => value + 1), enabled);
   if (asked.view !== view || asked.enabled !== enabled) {
     setAsked({ view, enabled });
     if (asked.view !== view) setAnswer(keptAnswer(view));
@@ -77,7 +79,7 @@ export function useAdminRead<T>(
     return () => {
       left = true;
     };
-  }, [view, nonce, onDenied, enabled]);
+  }, [view, nonce, changes, onDenied, enabled]);
 
   const replace = useCallback(
     (data: T) => {
