@@ -24,6 +24,7 @@ from cloud_agent.domain.teams import (
     TeamRole,
     TeamState,
 )
+from cloud_agent_shared.storable_fields import DbBigint
 
 TeamAuditAction = Literal[
     "team_created",
@@ -83,14 +84,14 @@ class CreateTeamRequest(_NamedTeam):
 class RenameTeamRequest(_NamedTeam):
     """Rename at the revision the owner or admin read."""
 
-    expected_revision: int = Field(ge=1)
+    expected_revision: DbBigint = Field(ge=1)
 
 
 class TransferOwnershipRequest(_Request):
     """Hand the team to an active member at the revision the owner read."""
 
     user_id: str = Field(min_length=1, max_length=_USER_ID_MAX_CHARS)
-    expected_revision: int = Field(ge=1)
+    expected_revision: DbBigint = Field(ge=1)
 
 
 class CreateInvitationRequest(_Request):
@@ -109,7 +110,7 @@ class SetTeamMemberRoleRequest(_Request):
     """An owner may grant or revoke admin at the team's read revision."""
 
     role: MemberRole
-    expected_revision: int = Field(ge=1)
+    expected_revision: DbBigint = Field(ge=1)
 
 
 class DecideJoinRequest(_Request):
