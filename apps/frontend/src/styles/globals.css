@@ -1111,7 +1111,7 @@
 
 /*
  * `useHeaderRows.ts` puts the title beside the controls (`data-rows`) where every control that can
- * show fits beside a title of 11rem.
+ * show fits beside a title of 12rem.
  */
 .agent-conversation-header[data-rows='one'] .agent-conversation-toolbar {
   flex-direction: row;
@@ -1182,11 +1182,21 @@
 }
 
 /*
- * One width, that of the longest state and time (`RunStatusPill.tsx`), so the title does not move
- * as the run changes state. "Waiting for sign-in" alone is wider, and comes only as a run ends.
+ * The room of "Running tool", in English and Chinese the longer of the two states a working run goes
+ * between every few seconds (`RunStatusPill.tsx`). A longer state comes once a run, and widens the
+ * pill. The room closes as the run ends.
  */
-.agent-conversation-status {
-  min-width: 12rem;
+.agent-conversation-state {
+  min-width: 0;
+  transition: min-width var(--ui-duration-gentle) var(--ui-ease);
+}
+
+.agent-conversation-status[data-live='true'] .agent-conversation-state {
+  min-width: 4.5rem;
+}
+
+.agent-conversation-clock {
+  margin-inline-start: 0.25rem;
 }
 
 .agent-conversation-meter-mark {
@@ -1249,8 +1259,13 @@
     display: block;
   }
 
-  .agent-conversation-status {
-    min-width: 5.25rem;
+  /* Only one of the two shows. */
+  .agent-conversation-status[data-live='true'] .agent-conversation-state {
+    min-width: 0;
+  }
+
+  .agent-conversation-clock {
+    margin-inline-start: 0;
   }
 }
 

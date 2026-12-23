@@ -60,7 +60,7 @@ test.describe('in a 1084px window', () => {
   }) => {
     await run(request, [event(1, 'lifecycle', { phase: 'started' }, 5)], 5);
     await page.goto('/source');
-    await expect(pill(page)).toHaveText(/^Setting up·\d+s$/);
+    await expect(pill(page)).toHaveText(/^Setting up \d+s$/);
     // Seen once, in the setup's row; the region that reads it out draws nothing beside it.
     const row = transcript(page).locator('[data-block-key="source:e1"]');
     await expect(row).toHaveText(/^Setting up sandbox…/);
@@ -92,7 +92,7 @@ test.describe('in a 1084px window', () => {
     const seconds = async () => Number.parseInt((await elapsed.textContent()) ?? '', 10);
     await expect(transcript(page).getByText('Sandbox ready')).toBeVisible();
     await expect(status).toHaveText('Starting Claude Code…');
-    await expect(pill(page)).toHaveText(/^Starting agent·\d+s$/);
+    await expect(pill(page)).toHaveText(/^Starting agent \d+s$/);
     await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);
     expect(await seconds()).toBeGreaterThanOrEqual(8);
 
@@ -102,13 +102,13 @@ test.describe('in a 1084px window', () => {
 
     await emit(request, [event(4, 'lifecycle', { phase: 'init' })]);
     await expect(status).toHaveText('Waiting for the first response…');
-    await expect(pill(page)).toHaveText(/^Awaiting reply·\d+s$/);
+    await expect(pill(page)).toHaveText(/^Awaiting reply \d+s$/);
     expect(await seconds()).toBeLessThan(8);
 
     await emit(request, [event(5, 'message', { text: 'I will list the files.' })]);
     await expect(transcript(page).getByText('I will list the files.')).toBeVisible();
     await expect(status).toHaveText('Thinking…');
-    await expect(pill(page)).toHaveText(/^Thinking·/);
+    await expect(pill(page)).toHaveText(/^Thinking /);
   });
 
   test('the run is finishing everywhere until its stream says it ended, then done everywhere', async ({
@@ -122,7 +122,7 @@ test.describe('in a 1084px window', () => {
       event(4, 'message', { text: 'I will list the files.' }, 40),
     ]);
     await page.goto('/source');
-    await expect(pill(page)).toHaveText(/^Thinking·1m \d+s$/);
+    await expect(pill(page)).toHaveText(/^Thinking 1m \d+s$/);
     await expect(sidebarIcon(page)).toHaveAccessibleName(/^Running/);
 
     await emit(request, [
@@ -130,7 +130,7 @@ test.describe('in a 1084px window', () => {
       event(6, 'lifecycle', { phase: 'result' }),
     ]);
     await expect(transcript(page).getByText('The workspace has two files.')).toBeVisible();
-    await expect(pill(page)).toHaveText(/^Finishing·/);
+    await expect(pill(page)).toHaveText(/^Finishing /);
     await expect(page.getByRole('status', { name: 'Agent status' })).toHaveText('Finishing…');
     await expect(page.getByText('Agent finished', { exact: true })).toHaveCount(0);
     await expect(page.getByText('In progress', { exact: true })).toHaveCount(0);
@@ -149,7 +149,7 @@ test.describe('in a 1084px window', () => {
     await emit(request, [
       { id: 7, event_type: 'job_finished', state: 'succeeded', published_pr_url: null },
     ]);
-    await expect(pill(page)).toHaveText(/^Done·1m \d+s$/);
+    await expect(pill(page)).toHaveText(/^Done 1m \d+s$/);
     await expect(page.getByText('Agent finished', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('status', { name: 'Agent status' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
@@ -164,13 +164,13 @@ test('the pill keeps its width while a run starts in an 884px window', async ({
   await page.setViewportSize({ width: 884, height: 685 });
   await run(request, [event(1, 'lifecycle', { phase: 'started' }, 75)], 75);
   await page.goto('/source');
-  await expect(pill(page)).toHaveText(/^Setting up·1m \d+s$/);
+  await expect(pill(page)).toHaveText(/^Setting up 1m \d+s$/);
   const { width } = await box(pill(page));
   await emit(request, [event(2, 'lifecycle', { phase: 'workspace_ready' })]);
-  await expect(pill(page)).toHaveText(/^Starting agent·1m \d+s$/);
+  await expect(pill(page)).toHaveText(/^Starting agent 1m \d+s$/);
   expect((await box(pill(page))).width).toBe(width);
   await emit(request, [event(3, 'lifecycle', { phase: 'turn_started' })]);
-  await expect(pill(page)).toHaveText(/^Awaiting reply·1m \d+s$/);
+  await expect(pill(page)).toHaveText(/^Awaiting reply 1m \d+s$/);
   expect((await box(pill(page))).width).toBe(width);
 });
 
@@ -194,7 +194,7 @@ for (const width of [1440, 1084, 884, 404, 320]) {
       event(3, 'tool_use', { id: 'call_1', name: 'commandExecution', input: 'npm test' }, 12),
     ]);
     await page.goto('/source');
-    await expect(pill(page)).toHaveText(/^Running tool·1m \d+s$/);
+    await expect(pill(page)).toHaveText(/^Running tool 1m \d+s$/);
     const shown = await box(pill(page));
     const bounds = await box(header);
     expect(shown.x).toBeGreaterThanOrEqual(bounds.x);
@@ -222,8 +222,7 @@ const SIGN_IN_DETAIL =
   'Sign in to ChatGPT, finish signing in there, and send your message again. ' +
   '(subscription_sign_in_required)';
 
-// With a time of hours the English state is wider than the pill's fixed width, and the pill grows
-// for it.
+// With a time of hours the English state is the widest the pill gets, and the pill grows for it.
 for (const { width, seconds, clock } of [
   { width: 1084, seconds: 5, clock: '5s' },
   { width: 404, seconds: 5, clock: '5s' },
@@ -263,15 +262,13 @@ for (const { width, seconds, clock } of [
     await page.goto('/source');
 
     await expect(page.getByRole('button', { name: 'Sign in to ChatGPT' })).toBeVisible();
-    await expect(pill(page)).toHaveText(`Waiting for sign-in·${clock}`);
+    await expect(pill(page)).toHaveText(`Waiting for sign-in ${clock}`);
     await expect(pill(page)).toHaveAttribute('title', `Waiting for sign-in · ${clock}`);
-    const { inside, drawn, fixed } = await pill(page).evaluate((element) => ({
-      inside: element.scrollWidth,
-      drawn: element.clientWidth,
-      fixed: parseFloat(getComputedStyle(element).minWidth),
-    }));
-    expect(inside).toBeLessThanOrEqual(drawn);
-    if (seconds > 3600) expect(drawn).toBeGreaterThan(fixed);
+    const words = pill(page).locator('.agent-conversation-state > :last-child');
+    for (const part of [pill(page), words]) {
+      const cut = await part.evaluate((element) => element.scrollWidth - element.clientWidth);
+      expect(cut).toBeLessThanOrEqual(0);
+    }
     await expect(page.getByRole('button', { name: /^Stop/ })).toHaveCount(0);
     if (width >= 1084) {
       await expect(sidebarIcon(page)).toHaveAccessibleName(/^Waiting for sign-in/);
