@@ -4,9 +4,11 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'r
 import { formatBytes, type AttachmentLimits } from '@/lib/attachmentLimits';
 import { isSafeUploadPath, isUploadNameTooLong, uploadPathFor } from '@/lib/attachmentPath';
 import { imagesFromClipboard } from '@/lib/clipboardImages';
+import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
 import { deleteAttachment, uploadAttachment } from '@/lib/api/attachments';
 import { getErrorMessage } from '@/lib/utils/errors';
 import type { Translator } from '@/lib/i18n/translate';
+import { droppedFiles } from './droppedFiles';
 
 /** One picked file. A rejected one stays in the list with its reason and is never sent. */
 export interface AttachmentEntry {
@@ -41,6 +43,8 @@ function revokePreview(url: string | undefined): void {
  */
 export function useAttachments(t: Translator, limits: AttachmentLimits | undefined) {
   const [entries, setEntries] = useState<AttachmentEntry[]>([]);
+  /** Drops whose folders are still being walked. */
+  const [reading, setReading] = useState(0);
   const nextKey = useRef(0);
   // A running tally rather than `entries`: a multi-file pick is admitted before any of it is in
   // state.
@@ -195,6 +199,22 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
     [add],
   );
 
+  /** `notify` is told what the drop left out, and why. */
+  const addDropped = useCallback(
+    async (transfer: DataTransfer, notify: (notice: string) => void) => {
+      setReading((count) => count + 1);
+      try {
+        add(droppedFiles(await filesFromDataTransfer(transfer), notify, t));
+      } catch {
+        // The browser's own words for this are not in the reader's language.
+        notify(t('attach.dropFailed'));
+      } finally {
+        setReading((count) => count - 1);
+      }
+    },
+    [add, t],
+  );
+
   const remove = useCallback(
     (key: string) => {
       const going = release(key);
@@ -216,6 +236,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
   return {
     entries,
     add,
+    addDropped,
     onPaste,
     remove,
     reset,
@@ -226,6 +247,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
     ),
     /** What the create request sends. Empty until every upload has landed. */
     ids: live.flatMap((entry) => (entry.id === undefined ? [] : [entry.id])),
-    uploading: live.some((entry) => entry.status === 'uploading'),
+    /** Something chosen has no id yet: a send now would leave it out. */
+    uploading: reading > 0 || live.some((entry) => entry.status === 'uploading'),
   };
 }

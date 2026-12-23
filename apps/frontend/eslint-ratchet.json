@@ -80,10 +80,7 @@
       "rules": { "complexity": ["error", 24] }
     },
     {
-      "files": [
-        "src/app/(agents)/admin/hosts/CapacityPanel.tsx",
-        "src/lib/api/agentChanges.ts"
-      ],
+      "files": ["src/app/(agents)/admin/hosts/CapacityPanel.tsx", "src/lib/api/agentChanges.ts"],
       "rules": { "complexity": ["error", 25] }
     },
     {
@@ -112,14 +109,14 @@
       "rules": { "complexity": ["error", 31] }
     },
     {
-      "files": ["src/components/features/agents/conversation/toolActivity.ts"],
+      "files": [
+        "src/components/features/agents/conversation/toolActivity.ts",
+        "src/components/features/agents/job-detail/JobComposer.tsx"
+      ],
       "rules": { "complexity": ["error", 32] }
     },
     {
-      "files": [
-        "src/components/features/agents/job-detail/JobComposer.tsx",
-        "src/components/features/agents/mcp/McpConnectionsSection.tsx"
-      ],
+      "files": ["src/components/features/agents/mcp/McpConnectionsSection.tsx"],
       "rules": { "complexity": ["error", 33] }
     },
     {
@@ -155,7 +152,7 @@
     },
     {
       "files": ["src/components/features/agents/composer/TaskComposer.tsx"],
-      "rules": { "complexity": ["error", 47] }
+      "rules": { "complexity": ["error", 46] }
     }
   ]
 }

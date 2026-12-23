@@ -5,7 +5,6 @@ import { useApplePlatform } from '@/components/features/settings/keyboardShortcu
 import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import type { SelectedSkillApi } from '@/lib/api/skills';
 import { chordLabel } from '@/lib/keyboardShortcuts';
-import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
 import {
   Suspense,
   useId,
@@ -27,7 +26,7 @@ import { PendingMessageQueue } from '../composer/PendingMessageQueue';
 import { Picker } from '../composer/Picker';
 import { ownerFailureMessage } from '../adapt/jobState';
 import { AttachmentStrip } from '../attachments/AttachmentStrip';
-import { droppedFiles } from '../attachments/droppedFiles';
+import { useFileDrop } from '../attachments/useFileDrop';
 import type { useAttachments } from '../attachments/useAttachments';
 import { isSteerChord } from '../composer/composerKeys';
 import { escapeStopsRunMark } from './escapeStopsRun';
@@ -127,8 +126,6 @@ export function JobComposer({
   setChosenSkills,
   mcpBlockedReason,
   submitting: submission,
-  readingFiles,
-  setReadingFiles,
   actionError,
   setActionError,
   submitFollowUp,
@@ -161,8 +158,6 @@ export function JobComposer({
   mcpBlockedReason?: string;
   /** What is being sent: the draft, or Watch PR's own message, which leaves the draft in place. */
   submitting: FollowUpSubmission | null;
-  readingFiles: boolean;
-  setReadingFiles: (reading: boolean) => void;
   actionError: string | null;
   setActionError: (error: string | null) => void;
   /** Each runs the `/goal` command it is given first: a draft that is one is not sent. */
@@ -243,7 +238,10 @@ export function JobComposer({
   // The dialogs the + menu opens give focus back to the message box, since the + button may be
   // hidden by the time they close.
   const permissions = useMcpPermissionsDialog(job, followUpBox);
-  const [dropping, setDropping] = useState(false);
+  const drop = useFileDrop({
+    disabled: submitting,
+    onDrop: (files) => void attachments.addDropped(files, setActionError),
+  });
   const options = useComposerOptions(rewriting);
   const rest = useComposerRest({
     view,
@@ -288,7 +286,9 @@ export function JobComposer({
         <div
           ref={composerFrame}
           className={
-            closed ? undefined : `ui-composer rounded-2xl ${dropping ? 'ui-composer-dropping' : ''}`
+            closed
+              ? undefined
+              : `ui-composer rounded-2xl ${drop.dropping ? 'ui-composer-dropping' : ''}`
           }
           onFocus={rest.onFocus}
           onBlur={rest.onBlur}
@@ -344,29 +344,7 @@ export function JobComposer({
             ) : (
               <form
                 onSubmit={(event) => void submitFollowUp(event, goalCommand.submit)}
-                onDragOver={(event) => {
-                  if (submitting || !event.dataTransfer.types.includes('Files')) return;
-                  event.preventDefault();
-                  setDropping(true);
-                }}
-                onDragLeave={(event) => {
-                  if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-                  setDropping(false);
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  setDropping(false);
-                  if (submitting) return;
-                  setReadingFiles(true);
-                  void filesFromDataTransfer(event.dataTransfer)
-                    .then((dropped) => droppedFiles(dropped, setActionError, t))
-                    .then(attachments.add)
-                    .catch(() => {
-                      // The browser's own words for this are not in the reader's language.
-                      setActionError(t('attach.dropFailed'));
-                    })
-                    .finally(() => setReadingFiles(false));
-                }}
+                {...drop.handlers}
               >
                 <ComposerCommandMenu
                   id={goalCommand.menuId}
@@ -507,7 +485,6 @@ export function JobComposer({
                         !followUp.trim() ||
                         submitting ||
                         attachments.uploading ||
-                        readingFiles ||
                         mcp.saving ||
                         Boolean(ssh?.saving) ||
                         goalCommand.busy

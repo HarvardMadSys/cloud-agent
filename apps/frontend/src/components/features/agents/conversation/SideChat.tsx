@@ -327,13 +327,13 @@ function SideChatContent({
           <SideChatComposer
             send={send}
             attachments={attachments}
+            setActionError={setActionError}
             draft={draft}
             setDraft={setDraft}
             userId={userId}
             ready={ready}
             unavailable={unavailable}
             submitting={submitting}
-            submission={submission}
             picker={picker}
             pickedModel={pickedModel}
             pickedEffort={pickedEffort}
