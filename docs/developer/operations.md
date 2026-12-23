@@ -127,7 +127,7 @@ The other settings cards work the same way: each section of **Sandbox
 defaults**, **Sandbox archives**, **CloudLab defaults**, **Chameleon defaults**
 and **Auto-scaling**. A row that holds one choice has no **Edit**: choose an
 agent's version under **Agent versions**, or the **SSH key** every server signs
-in with, then **Review change**. **Update**, **Install**, **Try again** and
+in with, then **Review change**. **Update**, **Install**, **Retry** and
 **Roll back** open the same review. When the server refuses a save, the review
 stays open and says why; **Back to editing** keeps the drafts. Accounts and SSH
 keys, **Server setup**, provided models and the GitHub App are saved when you
@@ -797,7 +797,7 @@ review reads each sandbox's current details and lists blockers. The button below
 the list names the action, the number of eligible sandboxes and their owner,
 such as _Archive and delete 2 sandboxes owned by ada@example.edu_, and is red for
 the two deletions. **Delete without archive** also asks you to type
-`delete N sandboxes` first. One browser confirmation then applies the action to
+`delete N sandboxes` first. One confirmation then applies the action to
 the eligible entries, with the same checks as the individual controls, up to
 four at a time. A stop or deletion result means the request was accepted
 (a cold sandbox's deletion is done at once). Skipped and failed entries say why
