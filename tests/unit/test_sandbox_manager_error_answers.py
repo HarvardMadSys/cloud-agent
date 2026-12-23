@@ -334,7 +334,7 @@ async def _answer(monkeypatch: pytest.MonkeyPatch, route: Route, error: Exceptio
         shared_session_supervisor=supervisor,  # type: ignore[arg-type]
         sandbox_archive_controller=archive,  # type: ignore[arg-type]
     )
-    failing = app.state.sandbox_deletion_archive_service if route.deletion_service else supervisor
+    failing = app.state.context.deletion_backup if route.deletion_service else supervisor
     path = route.path.format(thread_id="athr_source", workspace_id="athr_source")
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False),
