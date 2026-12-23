@@ -254,7 +254,7 @@ async def _take_message_sent_into_turn(
     thread_id = await conn.fetchval("SELECT thread_id FROM agent_jobs WHERE id = $1", job_id)
     if thread_id is None:
         return
-    await conn.execute("SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id)
+    await conn.execute("SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id)
     message_id = (payload or {}).get("pending_message_id")
     waiting = None
     if isinstance(message_id, str) and message_id:

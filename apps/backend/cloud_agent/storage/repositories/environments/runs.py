@@ -309,7 +309,7 @@ class RunsMixin(BindingsMixin, EnvironmentRunRepository, EnvironmentWorkspaceRep
         steps = redacted_steps(redactor, receipt.get("steps", []))
         async with self._pool.acquire() as conn, conn.transaction():
             sandbox_id = await conn.fetchval(
-                "SELECT m.sandbox_id FROM agent_jobs j JOIN agent_attempts a ON a.job_id=j.id JOIN agent_thread_sandbox_memberships m ON m.thread_id=j.thread_id WHERE j.id=$1 AND a.id=$2 AND a.lease_generation=$3 AND j.current_attempt_id=a.id AND j.state='running' AND a.lease_expires_at>clock_timestamp() FOR UPDATE OF j,a",
+                "SELECT m.sandbox_id FROM agent_jobs j JOIN agent_attempts a ON a.job_id=j.id JOIN agent_thread_sandbox_memberships m ON m.thread_id=j.thread_id WHERE j.id=$1 AND a.id=$2 AND a.lease_generation=$3 AND j.current_attempt_id=a.id AND j.state='running' AND a.lease_expires_at>clock_timestamp() FOR UPDATE OF a FOR NO KEY UPDATE OF j",
                 job_id,
                 attempt_id,
                 generation,

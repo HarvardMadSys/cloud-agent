@@ -61,8 +61,15 @@ from cloud_agent.storage.repositories.attempt_commands import (
     reports as attempt_reports,
 )
 from cloud_agent.storage.repositories.github_relay import PostgresGitHubRelayRepository
+from cloud_agent.storage.repositories.sandbox import (
+    members as sandbox_members,
+    observation_chunks,
+)
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+    from types import ModuleType
+
     from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -180,10 +187,8 @@ async def test_cancelling_a_turn_does_not_deadlock_with_its_streaming_reply(
         await _settle(append)
 
 
-async def test_cancelling_a_first_turn_does_not_deadlock_with_its_reservation(
-    job_pool, job_store: Storage, monkeypatch
-):
-    """A chat's first reservation takes the conversation before the turn, as a cancel does."""
+async def _first_turn(job_store: Storage) -> tuple[dict, Callable[[], Awaitable[dict | None]]]:
+    """A new chat's claimed first turn, and the reservation of its sandbox."""
     job = await _create_job(job_store, base_sha="a" * 40)
     claim = await _claim(
         job_store,
@@ -193,45 +198,217 @@ async def test_cancelling_a_first_turn_does_not_deadlock_with_its_reservation(
         host_credential_hash=_HOST_CREDENTIAL,
     )
     assert claim is not None and claim["id"] == job["id"]
+
+    def reserve() -> Awaitable[dict | None]:
+        return job_store.sandbox.reserve_thread_sandbox(
+            thread_id=job["thread_id"],
+            attempt_id=claim["attempt_id"],
+            lease_generation=claim["lease_generation"],
+            host=_HOST,
+            sandbox_id="asbx_lock_order",
+            container_name="freeinference-lock-order",
+            runtime_id="claude-code",
+            runtime_version=claim.get("runtime_version"),
+            sandbox_image_digest=claim.get("sandbox_image_digest"),
+            execution_profile=job["execution_profile"],
+        )
+
+    return job, reserve
+
+
+async def test_cancelling_a_first_turn_does_not_deadlock_with_its_reservation(
+    job_pool, job_store: Storage, monkeypatch
+):
+    """A cancel holds the conversation a chat's first reservation names, and waits for its turn."""
+    job, first_reservation = await _first_turn(job_store)
     held, release = asyncio.Event(), asyncio.Event()
-    cancel_pid: list[int] = []
-    original = attempt_lifecycle.lock_conversation_by_job
+    turn_held, reserve_on = asyncio.Event(), asyncio.Event()
+    reserve_pid: list[int] = []
+    lock_conversation = attempt_lifecycle.lock_conversation_by_job
+    lease_is_live = sandbox_members.attempt_lease_is_live
 
     async def hold_the_conversation(conn, *, job_id):
-        thread_id = await original(conn, job_id=job_id)
-        cancel_pid.append(await conn.fetchval("SELECT pg_backend_pid()"))
+        thread_id = await lock_conversation(conn, job_id=job_id)
         held.set()
         await release.wait()
         return thread_id
 
+    async def hold_the_turn(conn, attempt_id):
+        reserve_pid.append(await conn.fetchval("SELECT pg_backend_pid()"))
+        turn_held.set()
+        await reserve_on.wait()
+        return await lease_is_live(conn, attempt_id)
+
     monkeypatch.setattr(attempt_lifecycle, "lock_conversation_by_job", hold_the_conversation)
+    monkeypatch.setattr(sandbox_members, "attempt_lease_is_live", hold_the_turn)
     cancel = reserve = None
     try:
         cancel = asyncio.create_task(job_store.attempt_commands.request_cancel(job_id=job["id"]))
         await asyncio.wait_for(held.wait(), timeout=10)
-        reserve = asyncio.create_task(
-            job_store.sandbox.reserve_thread_sandbox(
-                thread_id=job["thread_id"],
-                attempt_id=claim["attempt_id"],
-                lease_generation=claim["lease_generation"],
-                host=_HOST,
-                sandbox_id="asbx_lock_order",
-                container_name="freeinference-lock-order",
-                runtime_id="claude-code",
-                runtime_version=claim.get("runtime_version"),
-                sandbox_image_digest=claim.get("sandbox_image_digest"),
-                execution_profile=job["execution_profile"],
-            )
-        )
-        await _blocked_by(job_pool, cancel_pid[0])
+        reserve = asyncio.create_task(first_reservation())
+        await asyncio.wait_for(turn_held.wait(), timeout=10)
         release.set()
+        await _blocked_by(job_pool, reserve_pid[0])
+        reserve_on.set()
         assert await asyncio.wait_for(cancel, timeout=10) == "running"
         reserved = await asyncio.wait_for(reserve, timeout=10)
     finally:
         release.set()
+        reserve_on.set()
         await _settle(cancel)
         await _settle(reserve)
     assert reserved is not None and reserved["sandbox_id"] == "asbx_lock_order"
+
+
+async def test_a_first_reservation_takes_its_conversation_before_its_turn(
+    job_pool, job_store: Storage
+):
+    """A reservation waiting for a conversation that is being deleted does not hold its turn."""
+    job, first_reservation = await _first_turn(job_store)
+    reserve = None
+    async with job_pool.acquire() as erasure:
+        try:
+            async with erasure.transaction():
+                await erasure.execute(_LOCK_CONVERSATION, job["thread_id"])
+                reserve = asyncio.create_task(first_reservation())
+                await _blocked_by(job_pool, await erasure.fetchval("SELECT pg_backend_pid()"))
+                await erasure.execute(
+                    "SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE NOWAIT", job["id"]
+                )
+            reserved = await asyncio.wait_for(reserve, timeout=10)
+        finally:
+            await _settle(reserve)
+    assert reserved is not None
+
+
+# A membership or a group written twice in one transaction has its foreign keys checked again after
+# it is locked: its conversation, its last turn and its Fork operation. A person's message holds the
+# conversation, and the newest turn, while it waits for the membership.
+
+
+async def _met_by_a_message(
+    job_pool,
+    job_store: Storage,
+    monkeypatch,
+    *,
+    job: dict,
+    write: Callable[[], Awaitable[object]],
+    pause: tuple[ModuleType, str],
+    sends: str,
+) -> tuple[object, dict | None]:
+    """Run ``write``, and send a message while it holds the membership; both answers.
+
+    ``pause`` names a function that ``write`` calls, and after which it holds the membership and
+    has not written it. The message either waits in the chat's queue or becomes its next turn,
+    which also locks the newest turn.
+    """
+    module, name = pause
+    original = getattr(module, name)
+    held, write_on = asyncio.Event(), asyncio.Event()
+    write_pid: list[int] = []
+
+    async def hold_the_membership(conn, *args):
+        await original(conn, *args)
+        write_pid.append(await conn.fetchval("SELECT pg_backend_pid()"))
+        held.set()
+        await write_on.wait()
+
+    def send() -> Awaitable[dict | None]:
+        if sends == "turn":
+            return append_follow_up(
+                job_pool,
+                parent_job_id=job["id"],
+                user_id=job["user_id"],
+                prompt="and update the docs",
+            )
+        return job_store.pending_messages.submit_message(
+            thread_id=job["thread_id"],
+            user_id=job["user_id"],
+            prompt="and update the docs",
+            skill_ids=None,
+            attachment_ids=None,
+            model=None,
+            reasoning_effort=None,
+        )
+
+    monkeypatch.setattr(module, name, hold_the_membership)
+    writing = message = None
+    try:
+        writing = asyncio.create_task(write())
+        await asyncio.wait_for(held.wait(), timeout=10)
+        message = asyncio.create_task(send())
+        await _blocked_by(job_pool, write_pid[0])
+        write_on.set()
+        written = await asyncio.wait_for(writing, timeout=10)
+        return written, await asyncio.wait_for(message, timeout=10)
+    finally:
+        write_on.set()
+        await _settle(writing)
+        await _settle(message)
+
+
+@pytest.mark.parametrize("sends", ["queued message", "turn"])
+async def test_a_message_does_not_deadlock_with_a_fork_that_freezes_its_chat(
+    job_pool, job_store: Storage, monkeypatch, sends: str
+):
+    """Freezing the source for a Fork writes its membership twice."""
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    await _run_turn(job_store, job, claim, sandbox)
+    operation = await job_store.session_fork.prepare_session_fork(
+        source_job_id=job["id"], user_id=job["user_id"], idempotency_key="lock-order-fork"
+    )
+    assert operation is not None
+    assert await job_store.session_fork.claim_session_fork_materialization(
+        operation_id=operation["id"], coordinator_token="coordinator", lease_seconds=990
+    )
+
+    residencies, sent = await _met_by_a_message(
+        job_pool,
+        job_store,
+        monkeypatch,
+        job=job,
+        write=lambda: job_store.session_fork.establish_session_fork_residencies(
+            operation_id=operation["id"], coordinator_token="coordinator", ttl_seconds=120
+        ),
+        pause=(session_fork_module, "lock_memberships"),
+        sends=sends,
+    )
+
+    assert residencies is not None and sent is not None
+
+
+@pytest.mark.parametrize("sends", ["queued message", "turn"])
+async def test_a_message_does_not_deadlock_with_a_heartbeat_that_records_a_stop(
+    job_pool, job_store: Storage, monkeypatch, sends: str
+):
+    """A heartbeat clears the terminal census and stops the group, two writes of its row."""
+    job, claim, sandbox = await _reserve_shared_chat(job_store)
+    await _run_turn(job_store, job, claim, sandbox)
+    async with job_pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_sandboxes SET idle_deadline = NOW() - interval '1 second', "
+            "terminal_count = 0, terminal_count_observed_at = NOW() WHERE id = $1",
+            sandbox["sandbox_id"],
+        )
+
+    state, sent = await _met_by_a_message(
+        job_pool,
+        job_store,
+        monkeypatch,
+        job=job,
+        write=lambda: job_store.sandbox.reconcile_thread_sandbox_observation(
+            host=_HOST,
+            sandbox_id=sandbox["sandbox_id"],
+            thread_id=job["thread_id"],
+            sandbox_generation=sandbox["generation"],
+            container_id="container-lock-order",
+            running=False,
+        ),
+        pause=(observation_chunks, "_adopt_containers"),
+        sends=sends,
+    )
+
+    assert state == "stopped" and sent is not None
 
 
 async def test_abandoning_an_activation_takes_its_attempt_before_its_membership(
