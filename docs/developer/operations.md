@@ -2044,6 +2044,11 @@ server's **Activity** tab shows:
 - an operation whose outcome is `unknown`, such as an acquisition whose create
   request timed out: retry it or, for an acquisition, adopt the experiment it
   created;
+- on a server that was never created, a `discard` that has not succeeded: it
+  frees what the acquisition had set aside, such as a public IP. It normally
+  ends within seconds. Retry one that stopped. If it keeps waiting or stops
+  again, for example because the provider no longer answers, use **Force
+  removal**;
 - on a server that never recorded its provider resource, an operation suggesting
   the provider has one: release the server, after checking the provider for a
   resource the request created.
@@ -2078,6 +2083,13 @@ cancelled, a stopped sandbox its checkpoint covers continues on another server,
 and the sandboxes only the machine held are marked `lost`, failing their chats'
 queued messages with a reason. The records are then removed with the checks
 above, and the Audit log shows the statement as an entry of its own.
+
+For a server that was never created, **Force removal** is offered while its
+`discard` holds the records, whether that is waiting or has stopped. It cancels
+the `discard` and removes the records. A public IP or a lease may then stay
+allocated at the provider, and Cloud Agent keeps no record of it: check there
+and delete it yourself. On Chameleon such an IP carries the description
+`cloud-agent allocation <server ID>`.
 
 Force removal changes nothing while one of the server's hosts reported in the
 last 10 minutes, an operation is running, the server is moving to a replacement

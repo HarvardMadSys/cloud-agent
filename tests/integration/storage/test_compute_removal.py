@@ -778,6 +778,13 @@ async def test_an_acquisition_confirmed_to_have_created_nothing_lets_its_server_
     # Cancelled, it can never be retried into a fresh provider request.
     with pytest.raises(ValueError, match=r"^operation_not_retryable$"):
         await repo.retry_operation(operation["id"])
+    # The records stay until the queued release freed what the acquisition had set aside.
+    with pytest.raises(ValueError, match=r"^external_operation_unresolved$"):
+        await remove_current(host_pool_store, allocation_id)
+    discard = await repo.claim_operation(worker_id="worker")
+    assert discard is not None
+    assert (discard["kind"], discard["allocation_id"]) == ("discard", allocation_id)
+    assert await repo.finish_operation(**fence(discard), state="succeeded", step="released")
     await remove_current(host_pool_store, allocation_id)
     assert await repo.get_allocation(allocation_id) is None
 
