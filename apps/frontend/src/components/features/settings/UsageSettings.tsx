@@ -23,7 +23,7 @@ import {
   usageContainers,
   usageResources,
   usageTokens,
-} from './settingsReads';
+} from './usageReads';
 import { Badge } from '@/components/ui/Badge';
 import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import {

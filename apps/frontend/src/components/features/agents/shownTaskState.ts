@@ -8,6 +8,7 @@ import type {
 import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { ShownTask } from '@/lib/api/shownTasks';
 import { overlayPushed } from './agentPush';
+import { isActiveJobState } from './conversationJob';
 import type { HeldThreadLog } from './conversation/threadHistory';
 import { isForbidden, isMissing } from './readFailures';
 import type { LoadedTurn } from './useAgentJob';
@@ -70,7 +71,12 @@ function startFrom(shown: ShownTask | undefined, jobId: string, reads: AgentRead
     // The log is whole, so every turn is drawn from its events and none from its stored previews.
     loaded: { jobId: job.id, reads, cursor: own.at(-1)?.id ?? 0, ended },
     prompts: new Map(prompts),
-    git: gitMetadata && { jobId: job.id, threadId: job.thread_id, value: gitMetadata },
+    git: gitMetadata && {
+      jobId: job.id,
+      threadId: job.thread_id,
+      value: gitMetadata,
+      live: isActiveJobState(job.state),
+    },
     standing: 'kept',
   };
 }

@@ -93,7 +93,7 @@ function ReasoningLineView({ row }: { row: ReasoningChatRow }) {
               ? t('transcript.reasoningLabel')
               : t('reasoning.open', { line: preview })
           }
-          className="group/summary ui-focus-ring ui-press-wide flex min-h-[38px] w-fit max-w-full cursor-pointer list-none items-center gap-2.5 rounded-md text-[14px] leading-5 text-reasoning hover:text-reasoning-strong [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11"
+          className="group/summary ui-focus-ring ui-press-wide flex min-h-8 w-fit max-w-full cursor-pointer list-none items-center gap-2.5 rounded-md text-[14px] leading-5 text-reasoning hover:text-reasoning-strong [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11"
         >
           <ReasoningMark />
           {/* Open, the text below starts with this line, so it is not said twice. */}

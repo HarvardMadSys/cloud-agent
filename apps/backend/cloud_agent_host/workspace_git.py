@@ -21,6 +21,7 @@ from cloud_agent_host.manager_api.workspace_commands import (
     DEFAULT_COMMAND_TIMEOUT_S,
     MAX_COMMAND_OUTPUT_BYTES,
     _run_sandbox,
+    log_command_failure,
 )
 from cloud_agent_shared.git.temporary_workspace import (
     TEMPORARY_WORKSPACE_BASE_SHA,
@@ -264,7 +265,7 @@ def _inspect(
         + separator
         + "printf '%s\n' \"$overall_status\""
     )
-    _exit_code, stdout, stderr = _run_sandbox(
+    exit_code, stdout, stderr = _run_sandbox(
         backend,
         workdir=workdir,
         script=script,
@@ -274,7 +275,8 @@ def _inspect(
     )
     revision, *shown, git_status = stdout.split(f"\n{tag}\n")
     if len(shown) != sections or git_status.strip() != "0" or not _REVISION.fullmatch(revision):
-        raise HTTPException(status_code=502, detail=stderr or "git workspace inspection failed")
+        log_command_failure(exit_code, stderr)
+        raise HTTPException(status_code=502, detail="git workspace inspection failed")
     return revision, shown
 
 

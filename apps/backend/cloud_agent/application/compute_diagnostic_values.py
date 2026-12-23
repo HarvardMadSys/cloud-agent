@@ -111,6 +111,7 @@ _SAFE_PROVIDER_REASONS = {
     "provider_server_error",
     "rate_limited",
     "rate_limited_or_capacity",
+    "registration_expired",
     "request_accepted",
     "request_failed",
     "request_outcome_unknown",

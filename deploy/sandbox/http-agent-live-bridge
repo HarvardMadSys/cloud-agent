@@ -974,7 +974,7 @@ class Bridge:
         with self._turn_lock:
             if self._turn_id != turn_id:
                 return
-            self.emit({"bridge": "diagnostic", "detail": detail})
+            self.emit({"bridge": "diagnostic", "turn_id": turn_id, "detail": detail})
 
             try:
                 # Keep ownership throughout, so this session-wide abort cannot

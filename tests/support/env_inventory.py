@@ -573,6 +573,7 @@ FAMILIES: tuple[Family, ...] = (
             "PI_GATEWAY_REASONING",
             "OPENAI_API_KEY",
             "OPENAI_BASE_URL",
+            "XDG_CONFIG_HOME",
         ),
     ),
     Family(

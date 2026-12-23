@@ -666,7 +666,7 @@ export function useConversationScroll({
         modeRef.current === 'jumping'
           ? null
           : holdDisclosure(event.target, container, generationRef.current);
-      if (heldRef.current !== null) glideDisclosure(heldRef.current.element);
+      if (heldRef.current !== null) glideDisclosure(heldRef.current.toggle);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       // The composer's arrow keys, Home/End and input-method keys belong to the field.

@@ -23,21 +23,28 @@ MAX_BASELINE_BYTES = 1_000_000
 
 
 def _identity(pid: int, expected_uid: int) -> tuple[int, int] | None:
-    """Return (pid, starttime), or None after a race/non-member process."""
+    """Return (pid, starttime), or None for another UID's process or one that is gone.
+
+    Raises for one that cannot be read, which would otherwise be left out unnoticed.
+    """
     try:
         if os.stat(f"/proc/{pid}").st_uid != expected_uid:
             return None
-        with open(f"/proc/{pid}/stat", encoding="ascii") as handle:
+        with open(f"/proc/{pid}/stat", "rb") as handle:
             raw = handle.read()
-        # comm is parenthesized and may itself contain spaces or ')'. Splitting
-        # from the rightmost delimiter leaves field 3 first; starttime (22) is
-        # therefore index 19.
-        fields = raw.rsplit(") ", 1)[1].split()
-        started = int(fields[19])
-    except (FileNotFoundError, IndexError, OSError, UnicodeError, ValueError):
+    except (FileNotFoundError, ProcessLookupError):
         return None
-    if pid <= 1 or started <= 0:
-        return None
+    except OSError as exc:
+        raise RuntimeError(f"cannot read member process {pid}: {exc}") from exc
+    # comm is parenthesized and may hold any byte but NUL, spaces and ')'
+    # included, so it stays bytes. Splitting from the rightmost delimiter
+    # leaves field 3 first; starttime (22) is therefore index 19.
+    try:
+        started = int(raw.rsplit(b") ", 1)[1].split()[19])
+    except (IndexError, ValueError) as exc:
+        raise RuntimeError(f"cannot parse the state of member process {pid}") from exc
+    if started <= 0:
+        raise RuntimeError(f"member process {pid} has no start time")
     return pid, started
 
 
@@ -52,7 +59,7 @@ def _scan(expected_uid: int) -> set[tuple[int, int]]:
         if not name.isascii() or not name.isdigit():
             continue
         pid = int(name)
-        if pid == self_pid:
+        if pid in (1, self_pid):  # The sandbox's init is no member's.
             continue
         identity = _identity(pid, expected_uid)
         if identity is not None:

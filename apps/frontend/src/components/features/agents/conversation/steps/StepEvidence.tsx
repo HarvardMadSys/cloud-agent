@@ -23,6 +23,8 @@ import {
 import { InlineDiff } from '../ToolCallReadingView';
 import { shellCommand } from '../toolSummary';
 import { callOutput, statedExitCode, storedOutputNote } from './outputReading';
+import { QuestionEvidence } from './QuestionEvidence';
+import { askedQuestions } from './questionReading';
 import { useRowDisclosure } from './rowDisclosure';
 import {
   DIFF_LINES,
@@ -41,7 +43,7 @@ const TEXT_BUTTON =
  * touch screen always draws it: beside the last fold's toggle, or else on a line of its own.
  */
 const TRAJECTORY_PLACE =
-  'absolute bottom-0.5 right-2 bg-surface-muted px-1.5 opacity-0 transition-opacity focus-visible:opacity-100 group-hover/call:opacity-100 dark:bg-surface-raised [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:static [@media(pointer:coarse)]:-mt-2 [@media(pointer:coarse)]:ml-2 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:group-has-[[data-fold]:last-child]/call:absolute [@media(pointer:coarse)]:group-has-[[data-fold]:last-child]/call:bottom-0.5 [@media(pointer:coarse)]:group-has-[[data-fold]:last-child]/call:m-0';
+  'absolute bottom-0.5 right-2 bg-surface px-1.5 opacity-0 transition-opacity focus-visible:opacity-100 group-hover/call:opacity-100 [@media(hover:none)]:opacity-100 [@media(pointer:coarse)]:static [@media(pointer:coarse)]:-mt-2 [@media(pointer:coarse)]:ml-2 [@media(pointer:coarse)]:opacity-100 [@media(pointer:coarse)]:group-has-[[data-fold]:last-child]/call:absolute [@media(pointer:coarse)]:group-has-[[data-fold]:last-child]/call:bottom-0.5 [@media(pointer:coarse)]:group-has-[[data-fold]:last-child]/call:m-0';
 
 /** Opens the call in Trajectory, from the corner of its evidence. */
 export function TrajectoryLink({ name, onOpen }: { name?: string; onOpen: () => void }) {
@@ -351,6 +353,16 @@ function CallBody({ event, foldKey }: CallProps) {
   if (reading?.kind === 'command') return <CommandEvidence {...{ event, foldKey, reading }} />;
   if (reading?.kind === 'change') return <ChangeEvidence {...{ event, foldKey, reading }} />;
   if (reading?.kind === 'read') return <ReadEvidence {...{ event, foldKey, reading }} />;
+  const questions = askedQuestions(event);
+  if (questions) {
+    const answered = questions.some(({ answer }) => answer);
+    return (
+      <>
+        <QuestionEvidence questions={questions} />
+        {answered ? null : <StepResult event={event} foldKey={foldKey} />}
+      </>
+    );
+  }
   const activity = parseToolActivity(event.tool, event.input, event.mcpServer);
   if (activity?.kind === 'delegation')
     return <DelegationEvidence {...{ event, foldKey, activity }} />;

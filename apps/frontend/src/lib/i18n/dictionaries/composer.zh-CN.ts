@@ -57,6 +57,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'jobPage.changes': '更改',
   'jobPage.countingChanges': '正在统计改动文件数…',
   'jobPage.changesUncounted': '无法统计改动文件数',
+  'jobPage.changesNotCounted': '尚未统计改动文件数',
   'jobPage.stop': '停止',
   'jobPage.stopping': '正在停止…',
   'jobPage.stopTitle': '停止运行（Esc）',

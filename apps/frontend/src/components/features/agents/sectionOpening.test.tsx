@@ -40,7 +40,7 @@ const navigate = vi.fn();
 let stop = () => undefined as void;
 
 beforeEach(() => {
-  window.history.replaceState(null, '', '/settings/usage');
+  window.history.replaceState(null, '', '/settings/account');
   stop = provideSectionNavigation(navigate);
 });
 afterEach(() => {
@@ -55,14 +55,14 @@ afterEach(() => {
 describe('opening a section', () => {
   it('marks its address from the click until the router has settled', () => {
     const path = renderHook(() => useSectionPath());
-    expect(path.result.current).toBe('/settings/usage');
+    expect(path.result.current).toBe('/settings/account');
     act(() => void openSection('/settings/memory'));
     expect(path.result.current).toBe('/settings/memory');
     expect(navigate).toHaveBeenCalledWith('/settings/memory');
     act(() => void openSection('/settings/teams'));
     expect(path.result.current).toBe('/settings/teams');
     act(settleSectionOpening);
-    expect(path.result.current).toBe('/settings/usage');
+    expect(path.result.current).toBe('/settings/account');
   });
 
   it('goes back to the page still shown when that one is clicked', () => {
@@ -71,12 +71,12 @@ describe('opening a section', () => {
     navigate.mockClear();
     let taken: boolean | undefined;
     act(() => {
-      taken = openSection('/settings/usage');
+      taken = openSection('/settings/account');
     });
     // The link navigates by itself, which ends the move to the other page.
     expect(taken).toBe(false);
     expect(navigate).not.toHaveBeenCalled();
-    expect(path.result.current).toBe('/settings/usage');
+    expect(path.result.current).toBe('/settings/account');
   });
 
   it('takes the reader back when another link leads to the page still shown', () => {
@@ -84,8 +84,8 @@ describe('opening a section', () => {
     act(() => void openSection('/settings/memory'));
     act(() => returnToPage('/'));
     expect(path.result.current).toBe('/settings/memory');
-    act(() => returnToPage('/settings/usage'));
-    expect(path.result.current).toBe('/settings/usage');
+    act(() => returnToPage('/settings/account'));
+    expect(path.result.current).toBe('/settings/account');
   });
 
   it('leaves the link to the browser where nothing would draw the section', () => {

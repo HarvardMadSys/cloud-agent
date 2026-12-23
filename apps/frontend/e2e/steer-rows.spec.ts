@@ -1,5 +1,5 @@
 import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { chooseLevel, stepRows, workLines } from './chatLevels';
+import { chooseLevel, foldLine, stepRows, workLines } from './chatLevels';
 import { configure, noUnknownCalls } from './fixture';
 import { expect, test } from './network-change';
 
@@ -112,7 +112,8 @@ test('a message sent while the turn ran stays in view when Compact folds the wor
   request,
 }) => {
   await open(page, request, LONG);
-  await expect(stepRows(page)).toHaveCount(11);
+  await expect(stepRows(page)).toHaveCount(5);
+  await expect(foldLine(page)).toHaveText('6 more steps');
   await chooseLevel(page, 'Compact');
   await expect(workLines(page)).toHaveText(['11 steps']);
   await expect(page.locator('[data-steer-badge]')).toHaveText(CHAT_MARK);

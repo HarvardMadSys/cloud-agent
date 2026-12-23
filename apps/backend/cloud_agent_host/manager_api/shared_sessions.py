@@ -12,10 +12,13 @@ from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.manager_api.context import (
+    fork_error_detail,
     shared_manifest,
     shared_spec,
     supervised,
     supervisor_error,
+    terminal_error_detail,
+    workspace_error_detail,
 )
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     SharedAbandonRequest,
@@ -44,6 +47,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_shared.kept_logins import encode_login
 from cloud_agent_shared.sandbox_manager_wire import member_manifest
+from cloud_agent_shared.secret_redaction import merged_secrets
 
 if TYPE_CHECKING:
     from starlette.datastructures import State
@@ -116,7 +120,8 @@ class SharedSessionRoutes:
         owner = self._context.require_shared_supervisor()
         if thread_id != body.origin_thread_id:
             raise HTTPException(status_code=422, detail="shared registration must name the origin")
-        with supervised(SandboxError, ValueError):
+        # The control plane registers before an owner's workspace request, and passes this on.
+        with supervised(SandboxError, ValueError, safe_detail=workspace_error_detail):
             descriptors = await self._context.endpoint_calls.run(
                 owner.register_manifest,
                 shared_spec(body),
@@ -279,7 +284,7 @@ class SharedSessionRoutes:
         The answer carries the owner's credential, for the control plane alone.
         """
         owner = self._context.require_shared_supervisor()
-        with supervised(SandboxError, ValueError):
+        with supervised(SandboxError, ValueError, safe_detail=terminal_error_detail):
             copy = await self._context.endpoint_calls.run(
                 owner.new_sign_in,
                 thread_id,
@@ -350,7 +355,12 @@ class SharedSessionRoutes:
         """Fork one member's native session into a new member of the same group."""
         owner = self._context.require_shared_supervisor()
         calls = self._context.endpoint_calls
-        with supervised(DriverError, SandboxError, ValueError):
+
+        def hidden_detail(exc: Exception) -> str | None:
+            secrets = merged_secrets(body.source_launch.secrets(), body.target_launch.secrets())
+            return fork_error_detail(exc, secrets_by_name=secrets)
+
+        with supervised(DriverError, SandboxError, ValueError, safe_detail=hidden_detail):
             # Fork itself installs the target's native identity: registering its placeholder
             # first would occupy it with None, or overwrite a child recovered after a lost
             # receipt.

@@ -18,7 +18,7 @@ export interface CommandQuery {
 }
 
 const COMMANDS_REFRESH_MS = 5_000;
-/** The rows Show more adds, and the most one request may ask for: the server's default and limit. */
+/** The rows Show more adds and the most one request may ask for: the server's own numbers. */
 const PAGE_ROWS = 50;
 const MAX_ROWS = 200;
 

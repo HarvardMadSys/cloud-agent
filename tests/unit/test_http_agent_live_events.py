@@ -322,6 +322,11 @@ def test_bridge_disconnect_during_prompt_admission_aborts_after_acceptance():
         "diagnostic",
         "settled",
     ]
+    assert emitted[1] == {
+        "bridge": "diagnostic",
+        "turn_id": "turn-a",
+        "detail": "event stream lost: test disconnect",
+    }
     assert [item[1] for item in requested] == [
         "/session/session-a/prompt_async",
         "/session/session-a/abort",
@@ -1007,7 +1012,66 @@ def test_a_stops_internal_request_error_is_not_the_agents_error(tmp_path, stoppe
         assert sum(timed_out in (event.raw_line or "") for event in events) == 2
         assert turn.wait().status == "cancelled"
     else:
-        assert errors == [f"event stream lost: timed out; native abort failed: {timed_out}"]
+        # Not the agent's words: the runner and the web app say what this prefix means (#1910).
+        lost = f"event stream lost: timed out; native abort failed: {timed_out}"
+        assert errors == [f"agent server failed: {lost}"]
+
+
+def _opencode_turn(tmp_path):
+    """A started OpenCode turn, its process and its bridge id."""
+    process = _LiveProcess()
+    context, _ = _protocol_context(process, tmp_path)
+    process.feed = _turn_lines({"bridge": "ready", "session_id": "session-a"})
+    session = driver_for(OpencodeRuntime()).launch_live(context)
+    session.ensure_started(model="deepseek-v4-flash", reasoning_effort=None)
+    turn = session.start_turn(TurnInput(prompt="look", model="deepseek-v4-flash"))
+    return turn, process, json.loads(process.sent[-1])["id"]
+
+
+def _errors(events):
+    return [event.payload["text"] for event in events if event.event_type == "error"]
+
+
+def test_a_refused_prompt_is_the_agent_servers_failure(tmp_path):
+    turn, process, turn_id = _opencode_turn(tmp_path)
+    refused = "POST /session/ses_a/prompt_async failed: timed out"
+    process.feed = _turn_lines({"bridge": "command_error", "id": turn_id, "detail": refused})
+
+    assert _errors(turn.iter_events()) == [f"agent server failed: {refused}"]
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_turn_the_bridge_aborts_says_the_agents_server_failed(tmp_path, stopped):
+    """The abort worked, so the turn settles: its reason must not be the end of the raw output."""
+    turn, process, turn_id = _opencode_turn(tmp_path)
+    if stopped:
+        turn.interrupt()
+    lost = "event stream lost: timed out"
+    process.feed = _turn_lines(
+        {"bridge": "diagnostic", "turn_id": turn_id, "detail": lost},
+        {"bridge": "settled", "turn_id": turn_id, "status": "failed"},
+    )
+
+    events = list(turn.iter_events())
+    assert _errors(events) == ([] if stopped else [f"agent server failed: {lost}"])
+    if stopped:
+        assert sum('"settled"' in (event.raw_line or "") for event in events) == 1
+
+
+def test_a_diagnostic_of_no_turn_does_not_explain_a_failed_one(tmp_path):
+    turn, process, turn_id = _opencode_turn(tmp_path)
+    error = {"name": "APIError", "data": {"message": "429 rate limited"}}
+    process.feed = _turn_lines(
+        {"bridge": "diagnostic", "detail": "invalid SSE JSON"},
+        {
+            "bridge": "event",
+            "turn_id": turn_id,
+            "event": {"type": "session.error", "properties": {"error": error}},
+        },
+        {"bridge": "settled", "turn_id": turn_id, "status": "failed"},
+    )
+
+    assert _errors(turn.iter_events()) == ["429 rate limited"]
 
 
 def _part(**part):
@@ -1387,10 +1451,10 @@ def _live_descendants(root: int, *, everyone: bool = False) -> set[int]:
         if not name.isdigit():
             continue
         try:
-            fields = Path(f"/proc/{name}/stat").read_text().rsplit(") ", 1)[1].split()
+            fields = Path(f"/proc/{name}/stat").read_bytes().rsplit(b") ", 1)[1].split()
         except (OSError, IndexError):
             continue
-        if fields[0] not in {"Z", "X"}:
+        if fields[0] not in {b"Z", b"X"}:
             parents[int(name)] = int(fields[1])
     if everyone:
         return set(parents)

@@ -1,4 +1,4 @@
-// What the control plane answers for Settings > Usage, for browser fixtures: a
+// What the control plane answers for the Usage page, for browser fixtures: a
 // week of model usage and container time, and three tasks in the context
 // insights, one of them archived with a long title.
 

@@ -90,6 +90,9 @@ export function ownerFailureMessage(detail: string): string {
   if (/^sandbox failed: /.test(detail)) {
     return 'The sandbox failed while running this response.';
   }
+  if (/^agent server failed: /.test(detail)) {
+    return 'The agent stopped responding, so this response could not finish.';
+  }
   // Written for the owner already, and naming what only an admin can fix.
   if (SITE_MISCONFIGURED.test(detail)) return detail;
   const tooLarge = REPOSITORY_TOO_LARGE.exec(detail);

@@ -105,8 +105,8 @@ def live():
  for name in os.listdir('/proc'):
   if not name.isdigit() or int(name)==os.getpid(): continue
   try:
-   if os.stat('/proc/'+name).st_uid==uid and open('/proc/'+name+'/stat').read().rsplit(')',1)[1].split()[0] not in ('Z','X'): found.append(int(name))
-  except (OSError,IndexError): pass
+   if os.stat('/proc/'+name).st_uid==uid and open('/proc/'+name+'/stat','rb').read().rsplit(b')',1)[1].split()[0] not in (b'Z',b'X'): found.append(int(name))
+  except (FileNotFoundError,ProcessLookupError): pass
  return found
 for sig in (signal.SIGTERM,signal.SIGKILL):
  for pid in live():

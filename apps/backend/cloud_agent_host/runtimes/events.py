@@ -25,6 +25,10 @@ ERROR = "error"
 LIFECYCLE = "lifecycle"
 RAW = "raw"
 
+#: Starts an error's text when the CLI's own server hung or broke and the agent reported
+#: nothing. Kept in step with ``turn_failures`` in the control plane and ``jobState.ts``.
+SERVER_FAILED_PREFIX = "agent server failed: "
+
 #: Under this key a payload names each text field the runner still has to cut, with how
 #: many characters of it to keep. No stored event carries it.
 TEXT_LIMITS = "text_limits"

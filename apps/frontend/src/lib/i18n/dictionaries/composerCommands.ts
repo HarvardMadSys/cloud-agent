@@ -23,7 +23,7 @@ export const composerCommandsEn = {
   'context.command.title': 'Context',
   'context.command.noConversation':
     'There is no context yet: it is recorded from this task’s first model request on.',
-  'context.command.insights': 'Context insights in Settings compare your earlier tasks.',
+  'context.command.insights': 'Context insights on the Usage page compare your earlier tasks.',
   'context.command.openInsights': 'Open Context insights',
   'context.command.close': 'Close',
 
