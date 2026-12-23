@@ -52,6 +52,8 @@ HOST_COLUMN_NAMES = (
     "settings_local",
     "sandbox_archive_settings_applied_revision",
     "config_reports",
+    # The account whose personal machine this is; ``None`` for the managed pool.
+    "owner_user_id",
 )
 
 
@@ -279,15 +281,24 @@ async def lock_hosts_for_revocation(conn: Any, hosts: list[str]) -> None:
     )
 
 
+#: Whether group ``g`` is held by a personal machine (a host an account owns). Its chats may run
+#: on that machine only, so it never moves: it stays bound to the machine's name, as a group a
+#: checkpoint does not cover does, and its owner continues it there.
+PERSONAL_GROUP_SQL = """EXISTS (
+    SELECT 1 FROM agent_runner_hosts owned
+    WHERE owned.host = g.host AND owned.owner_user_id IS NOT NULL
+)"""
+
 #: Whether stopped group ``g`` moves through its checkpoint: the restore point
 #: of exactly this container, generation and start, taken from an image another
 #: host can pull, recording every member's last settled turn, with no fork or
-#: turn in flight. Every hand-over, and every count of what a hand-over would
-#: leave behind, uses this one condition.
+#: turn in flight, on a host of the managed pool. Every hand-over, and every
+#: count of what a hand-over would leave behind, uses this one condition.
 COVERED_GROUP_SQL = f"""(
     g.state = {GroupState.STOPPED.sql}
     AND {UNDELETED_GROUP_SQL}
     AND g.stop_requested_at IS NULL
+    AND NOT {PERSONAL_GROUP_SQL}
     AND EXISTS (
         SELECT 1 FROM agent_sandbox_checkpoints c
         WHERE c.id = g.restore_checkpoint_id

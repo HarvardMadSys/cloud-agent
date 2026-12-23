@@ -144,6 +144,7 @@ class _ClaimConnection:
                 "slots_desired": None,
                 "sandbox_archive_settings_applied_revision": _POLICY.revision,
                 "credential_matches": True,
+                "owner_user_id": None,
             }
         raise AssertionError(f"unexpected query: {sql}")
 

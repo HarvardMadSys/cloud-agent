@@ -279,6 +279,11 @@ const SETTING_GROUPS: SettingGroup[] = [
     keys: ['max_attempts', 'residency_ttl_s'],
   },
   {
+    title: 'Personal machines',
+    advanced: true,
+    keys: ['hosts.personal_machines'],
+  },
+  {
     title: 'Goal scheduling',
     advanced: true,
     keys: [

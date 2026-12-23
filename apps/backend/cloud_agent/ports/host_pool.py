@@ -95,9 +95,19 @@ class HostPoolRepository(Protocol):
         ...
 
     async def issue_enroll_token(
-        self, *, token_hash: str, host: str, ttl_seconds: float, issued_by: str | None = None
+        self,
+        *,
+        token_hash: str,
+        host: str,
+        ttl_seconds: float,
+        issued_by: str | None = None,
+        owner_user_id: str | None = None,
     ) -> dict[str, Any]:
         """Record a one-time enrollment token by hash and return its expiry.
+
+        ``owner_user_id`` makes the machine it enrolls that account's personal
+        machine; ``None`` enrolls a host of the managed pool. See
+        :meth:`register_host`.
 
         Only the hash is stored. An operator who loses the token issues another
         one; nobody — including anyone who can read this table — can recover
@@ -176,6 +186,14 @@ class HostPoolRepository(Protocol):
         Its groups stay bound to the name: the machine that holds it now may
         be the same one, rebuilt in place, and a group it no longer has is
         found missing when it is next used, as after any restart.
+
+        **A host's owner never changes.** A new row takes the owner of the
+        token that enrolled it (``owner_user_id``, ``None`` for the managed
+        pool and for a registration without a token). Enrolling an existing
+        name under another owner, or a personal machine's name without its
+        owner's token, raises ``StorageConflict(HOST_IDENTITY_CONFLICT)``
+        and changes nothing, so one account cannot enroll over another's
+        machine, or move a managed host's chats onto its own.
         """
         ...
 

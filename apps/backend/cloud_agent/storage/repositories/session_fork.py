@@ -369,12 +369,13 @@ class PostgresSessionForkRepository(SessionForkRepository):
             # owner-facing list until finalization copies the history in.
             source_thread = await conn.fetchrow(
                 "SELECT repo, title, setup_script, execution_profile, plugins, environment_binding_id, "
-                "goal_objective, goal_max_rounds, side_chat_of "
+                "goal_objective, goal_max_rounds, side_chat_of, personal_host "
                 "FROM agent_threads WHERE id = $1",
                 source["thread_id"],
             )
             # A fork inherits the objective, not the right to keep spending on it: its goal
-            # starts paused, with its counters at zero.
+            # starts paused, with its counters at zero. It joins its source's group, so it runs
+            # on its source's machine.
             await conn.execute(
                 """
                 INSERT INTO agent_threads
@@ -383,7 +384,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                      goal_id, goal_objective, goal_state, goal_pause_reason,
                      goal_pause_detail, goal_max_rounds, goal_revision,
                      goal_created_at, goal_updated_at, plugins, environment_binding_id,
-                     side_chat_of)
+                     side_chat_of, personal_host)
                 VALUES ($1, $2, $3, $4, 'inherited', $5, $6,
                         CASE WHEN $7::text IS NULL THEN NULL ELSE $9 END,
                         $7, CASE WHEN $7::text IS NULL THEN NULL ELSE 'paused' END,
@@ -393,7 +394,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                         $8, CASE WHEN $7::text IS NULL THEN 0 ELSE 1 END,
                         CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END,
                         CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END, $10::jsonb, $11,
-                        $12)
+                        $12, $13)
                 """,
                 target_thread_id,
                 user_id,
@@ -407,6 +408,7 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 json.dumps(load_json(source_thread["plugins"]) or []),
                 source_thread["environment_binding_id"],
                 (source_thread["side_chat_of"] or source["thread_id"]) if side_chat else None,
+                source_thread["personal_host"],
             )
             await conn.execute(
                 """

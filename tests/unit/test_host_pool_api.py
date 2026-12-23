@@ -1256,13 +1256,13 @@ async def test_a_host_credential_names_the_claiming_machine(claim_client):
             "expected_deployment_sha": "deployment-under-test",
             "max_running_turns_per_user": 4,
             "running_turn_exceptions": True,
+            "personal_machines": False,
             "claim_attestation": {
                 "sandbox_runtime": "io.containerd.kata.v2",
                 "sandbox_image_digest": None,
                 "runtime_versions": {},
-                # Present even when the request omitted it: the claim checks a
-                # stored selection against this, and an absent key would be
-                # indistinguishable from "this host offers nothing".
+                # Present even when the request omitted it: the claim checks a stored
+                # selection against this, and absent would read as "this host offers nothing".
                 "runtime_versions_available": {},
                 # Non-CLI helpers (the Agent SDK fork helper), apart from runtime binaries.
                 "helper_versions": {},

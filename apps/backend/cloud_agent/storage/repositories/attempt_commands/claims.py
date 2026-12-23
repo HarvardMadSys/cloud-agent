@@ -393,9 +393,18 @@ class _Gate(NamedTuple):
 
 
 async def _claim_gate(
-    conn: Any, *, host: str, credential_hash: str, attestation: _ClaimAttestation
+    conn: Any,
+    *,
+    host: str,
+    credential_hash: str,
+    attestation: _ClaimAttestation,
+    personal_machines: bool,
 ) -> _Gate | None:
-    """Take the policy lock, shared, and decide what this host may claim; ``None`` for nothing."""
+    """Take the policy lock, shared, and decide what this host may claim; ``None`` for nothing.
+
+    A host an account owns claims nothing while ``personal_machines`` is off, and the pin on
+    one host for new groups (``active_host``) is the managed pool's: it does not hold one back.
+    """
     await lock_runner_policy(conn)
     policy = await conn.fetchrow(
         """
@@ -410,10 +419,9 @@ async def _claim_gate(
         return None
     active_host = None if policy is None else policy["active_host"]
     selected_versions = {} if policy is None else load_json(policy["runtime_versions"]) or {}
-    pin_allows_new_sandbox = resource_new and (active_host is None or host == active_host)
     host_row = await conn.fetchrow(
         "SELECT status, capabilities, slots_total, slots_used, slots_desired, "
-        "sandbox_archive_settings_applied_revision, "
+        "sandbox_archive_settings_applied_revision, owner_user_id, "
         "(credential_hash IS NOT NULL AND credential_hash = $2) "
         "AS credential_matches "
         "FROM agent_runner_hosts WHERE host = $1",
@@ -425,6 +433,12 @@ async def _claim_gate(
         return None
     if host_slots_exhausted(host_row):
         return None
+    personal = host_row["owner_user_id"] is not None
+    if personal and not personal_machines:
+        return None
+    pin_allows_new_sandbox = resource_new and (
+        personal or active_host is None or host == active_host
+    )
     capabilities = load_json(host_row["capabilities"]) or []
     try:
         archive_policy = stored_archive_policy(policy)
@@ -465,6 +479,34 @@ async def _claim_gate(
     )
 
 
+#: Whose turns the claiming host (``$1``) may take. A host of the managed pool (no owner) takes
+#: only chats that name no machine; a machine an account owns, only that account's chats that
+#: name it. Applied to every kind of turn below: a new chat, a retained group, a ``cold`` group's
+#: restore and a silent Host's stopped group alike.
+#:
+#: And a group a personal machine holds moves to no other host, whatever its chat says: a
+#: restore or a silent Host's handover is the only way a group changes host.
+_MACHINE_OWNER_SQL = """
+      AND EXISTS (
+            SELECT 1 FROM agent_runner_hosts claimant
+            WHERE claimant.host = $1
+              AND (
+                    (claimant.owner_user_id IS NULL AND t.personal_host IS NULL)
+                    OR (
+                        claimant.owner_user_id = t.user_id
+                        AND claimant.owner_user_id = j.user_id
+                        AND t.personal_host = claimant.host
+                    )
+              )
+      )
+      AND NOT EXISTS (
+            SELECT 1 FROM agent_runner_hosts holder
+            WHERE holder.host = s.host
+              AND holder.host <> $1
+              AND holder.owner_user_id IS NOT NULL
+      )"""
+
+
 def _select_turn_sql(*, owner_column: str = "", owner_condition: str = "") -> str:
     """SQL: the oldest queued turn this host may take, locked ``SKIP LOCKED``.
 
@@ -484,7 +526,7 @@ def _select_turn_sql(*, owner_column: str = "", owner_condition: str = "") -> st
     JOIN agent_threads t ON t.id = j.thread_id
     LEFT JOIN {THREAD_SANDBOX_CLAIM_SOURCE} ON s.thread_id = j.thread_id
     WHERE {runnable_queued_turn("j")}
-      AND j.thread_id <> ALL($7::text[]){owner_condition}
+      AND j.thread_id <> ALL($7::text[]){owner_condition}{_MACHINE_OWNER_SQL}
       AND (
             t.execution_profile = '{ExecutionProfile.TRUSTED_V1.value}'
             OR (
@@ -757,6 +799,8 @@ class _ClaimRequest(NamedTuple):
     max_running_turns_per_user: int
     #: Whether an account may have a cap of its own.
     running_turn_exceptions: bool
+    #: Whether a host an account owns may claim.
+    personal_machines: bool
 
 
 async def _try_claim(
@@ -780,7 +824,11 @@ async def _try_claim(
             busy_owners.append(after_owner)
             return None
         gate = await _claim_gate(
-            conn, host=host, credential_hash=request.credential_hash, attestation=attestation
+            conn,
+            host=host,
+            credential_hash=request.credential_hash,
+            attestation=attestation,
+            personal_machines=request.personal_machines,
         )
         if gate is None:
             return None
@@ -837,6 +885,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
+        personal_machines: bool = False,
     ) -> ClaimRow | None:
         attestation = _parse_attestation(
             claim_attestation or {}, expected_deployment_sha=expected_deployment_sha
@@ -851,6 +900,7 @@ class ClaimsMixin(AttemptCommandsBase, AttemptCommands):
             attestation=attestation,
             max_running_turns_per_user=max_running_turns_per_user,
             running_turn_exceptions=running_turn_exceptions,
+            personal_machines=personal_machines,
         )
         busy_owners: list[str] = []
         until = time.monotonic() + CLAIM_OWNER_WAIT_MS / 1000

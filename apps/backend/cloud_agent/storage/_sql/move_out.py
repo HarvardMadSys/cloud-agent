@@ -14,7 +14,11 @@ from cloud_agent.domain.execution_profiles import KATA_RUNTIME, ExecutionProfile
 from cloud_agent.domain.sandbox_group import GroupState, sql_list
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
-from cloud_agent.storage._sql.hosts import COVERED_GROUP_SQL, UNDELETED_GROUP_SQL
+from cloud_agent.storage._sql.hosts import (
+    COVERED_GROUP_SQL,
+    PERSONAL_GROUP_SQL,
+    UNDELETED_GROUP_SQL,
+)
 from cloud_agent.storage._sql.sandbox import member_turn_running
 from cloud_agent_shared.sandbox_restore import PULLABLE_IMAGE_PATTERN
 from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
@@ -78,9 +82,11 @@ async def move_out_blocker(conn: Any, leaving: list[str], *, need_target: bool) 
         leaving,
         ExecutionProfile.UNTRUSTED_KATA_V1.value,
     )
+    # A personal machine restores only its owner's chats that name it, never a managed group.
     candidates = await conn.fetch(
         """SELECT host FROM agent_runner_hosts
            WHERE status = 'online' AND credential_hash IS NOT NULL
+             AND owner_user_id IS NULL
              AND capabilities @> $2::jsonb
              AND sandbox_archive_settings_applied_revision = $3
              AND NOT host = ANY($1::text[])
@@ -109,8 +115,8 @@ UNMOVED_GROUP_SQL = (
 #: now, or it has not stopped yet and its stop will record a checkpoint of an
 #: image another Host can pull. No checkpoint is ever taken of a group already
 #: stopped, nor of one whose container was never created, which has nothing to
-#: stop until a turn of its own creates it.
-MOVABLE_GROUP_SQL = f"""({UNMOVED_GROUP_SQL} AND (
+#: stop until a turn of its own creates it. A personal machine's group never moves.
+MOVABLE_GROUP_SQL = f"""({UNMOVED_GROUP_SQL} AND NOT {PERSONAL_GROUP_SQL} AND (
     {COVERED_GROUP_SQL}
     OR (
         g.state IN (

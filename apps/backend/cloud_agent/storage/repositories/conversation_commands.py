@@ -9,6 +9,7 @@ import asyncpg
 
 from cloud_agent.domain.conversation_refusals import (
     ClientRequestConflict,
+    PersonalMachineUnavailable,
     SandboxContextLost,
     SelectedSessionForking,
     SelectedSessionsNotFound,
@@ -17,6 +18,7 @@ from cloud_agent.domain.conversation_refusals import (
 )
 from cloud_agent.domain.execution import QUEUED, SUCCEEDED
 from cloud_agent.domain.execution_profiles import default_execution_profile
+from cloud_agent.domain.host_pool import HOST_DISABLED
 from cloud_agent.domain.ids import new_job_id, new_thread_id
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_ARCHIVED
 from cloud_agent.domain.queued_turns import QueuedTurnLimitReached
@@ -173,6 +175,7 @@ class PostgresConversationCommands(ConversationCommands):
         client_request_fingerprint: str | None = None,
         ssh_server_ids: list[str] | None = None,
         max_queued_turns_per_user: int = 0,
+        personal_host: str | None = None,
     ) -> JobRow:
         check_client_request(client_request_id, client_request_fingerprint)
         if execution_profile is None:
@@ -192,6 +195,13 @@ class PostgresConversationCommands(ConversationCommands):
         user_input_seq = 1 if goal is not None else 0
         try:
             async with self._pool.acquire() as conn, conn.transaction():
+                if personal_host is not None and not await conn.fetchval(
+                    f"SELECT EXISTS (SELECT 1 FROM agent_runner_hosts WHERE host = $1 "
+                    f"AND owner_user_id = $2 AND status <> '{HOST_DISABLED}')",
+                    personal_host,
+                    user_id,
+                ):
+                    raise PersonalMachineUnavailable
                 binding_id, setup_script = await bind_environment(
                     conn, user_id, repo, environment_selection
                 )
@@ -202,7 +212,7 @@ class PostgresConversationCommands(ConversationCommands):
                          setup_script, execution_profile,
                          goal_id, goal_objective, goal_state, goal_max_rounds,
                          goal_revision, goal_created_at, goal_updated_at,
-                         user_input_seq, plugins, environment_binding_id)
+                         user_input_seq, plugins, environment_binding_id, personal_host)
                     VALUES ($1, $2, $3, $4, 'fallback', $5, $6,
                             CASE WHEN $7::text IS NULL THEN NULL ELSE $9 END,
                             $7, CASE WHEN $7::text IS NULL THEN NULL ELSE 'active' END,
@@ -211,7 +221,7 @@ class PostgresConversationCommands(ConversationCommands):
                             CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END,
                             CASE WHEN $7::text IS NULL THEN NULL ELSE NOW() END,
                             -- As the first turn below stamps itself.
-                            $10, $11::jsonb, $12)
+                            $10, $11::jsonb, $12, $13)
                     """,
                     thread_id,
                     user_id,
@@ -225,6 +235,7 @@ class PostgresConversationCommands(ConversationCommands):
                     user_input_seq,
                     json.dumps(plugins or []),
                     binding_id,
+                    personal_host,
                 )
                 await write_mcp_bindings(conn, thread_id=thread_id, bindings=mcp_bindings)
                 if ssh_server_ids:

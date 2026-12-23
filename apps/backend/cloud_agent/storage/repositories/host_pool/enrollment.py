@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, override
 from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_ENROLLING, normalize_capabilities
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.host_pool import HostPoolRepository
+from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.hosts import (
     HOST_COLUMNS,
@@ -20,24 +21,36 @@ if TYPE_CHECKING:
     from typing import Any
 
 
+#: The transaction lock one registration of a host name holds, by name.
+_REGISTRATION_LOCK_KEY = "cloud-agent:host-registration:"
+
+
 class EnrollmentMixin(HostPoolBase, HostPoolRepository):
     """Enroll, register and authenticate hosts."""
 
     @override
     async def issue_enroll_token(
-        self, *, token_hash: str, host: str, ttl_seconds: float, issued_by: str | None = None
+        self,
+        *,
+        token_hash: str,
+        host: str,
+        ttl_seconds: float,
+        issued_by: str | None = None,
+        owner_user_id: str | None = None,
     ) -> dict[str, Any]:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
-                INSERT INTO agent_host_enroll_tokens (token_hash, host, issued_by, expires_at)
-                VALUES ($1, $2, $3, clock_timestamp() + make_interval(secs => $4))
+                INSERT INTO agent_host_enroll_tokens
+                    (token_hash, host, issued_by, expires_at, owner_user_id)
+                VALUES ($1, $2, $3, clock_timestamp() + make_interval(secs => $4), $5)
                 RETURNING expires_at, created_at
                 """,
                 token_hash,
                 host,
                 issued_by,
                 ttl_seconds,
+                owner_user_id,
             )
         return {"expires_at": row["expires_at"], "created_at": row["created_at"]}
 
@@ -88,20 +101,33 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
     ) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn)
-            if enrollment_token_hash is not None and not await conn.fetchval(
-                "SELECT 1 FROM agent_host_enroll_tokens "
-                "WHERE token_hash=$1 AND host=$2 AND consumed_host=$2 AND consumed_at IS NOT NULL",
-                enrollment_token_hash,
-                host,
-            ):
-                # A removal may have invalidated the consumed token since.
-                raise StorageConflict(ConflictCode.ENROLLMENT_TOKEN_REMOVED)
+            owner_user_id = None
+            if enrollment_token_hash is not None:
+                token = await conn.fetchrow(
+                    "SELECT owner_user_id FROM agent_host_enroll_tokens WHERE token_hash=$1 "
+                    "AND host=$2 AND consumed_host=$2 AND consumed_at IS NOT NULL",
+                    enrollment_token_hash,
+                    host,
+                )
+                if token is None:
+                    # A removal may have invalidated the consumed token since.
+                    raise StorageConflict(ConflictCode.ENROLLMENT_TOKEN_REMOVED)
+                owner_user_id = token["owner_user_id"]
+            # One registration of a name at a time, also before its row exists, so two owners'
+            # tokens for a new name cannot both find it free.
+            await conn.execute(
+                f"SELECT pg_advisory_xact_lock({LOCK_KEY_SQL})", _REGISTRATION_LOCK_KEY + host
+            )
             # In the order every writer that ends an attempt takes them, the host row last.
             await lock_hosts_for_revocation(conn, [host])
             existing = await conn.fetchrow(
-                "SELECT drain_fence_active FROM agent_runner_hosts WHERE host = $1 FOR UPDATE",
+                "SELECT drain_fence_active, owner_user_id FROM agent_runner_hosts "
+                "WHERE host = $1 FOR UPDATE",
                 host,
             )
+            # Before anything is ended: the name stays its owner's, with its credential.
+            if existing is not None and existing["owner_user_id"] != owner_user_id:
+                raise StorageConflict(ConflictCode.HOST_IDENTITY_CONFLICT)
             if existing is not None and existing["drain_fence_active"]:
                 raise StorageConflict(ConflictCode.HOST_DRAIN_FENCED)
             retiring = await conn.fetchval(
@@ -118,8 +144,8 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                 f"""
                 INSERT INTO agent_runner_hosts
                     (host, status, capabilities, slots_total, broker_url, runner_version,
-                     labels, credential_hash)
-                VALUES ($1, '{HOST_ENROLLING}', $2::jsonb, $3, $4, $5, $6::jsonb, $7)
+                     labels, credential_hash, owner_user_id)
+                VALUES ($1, '{HOST_ENROLLING}', $2::jsonb, $3, $4, $5, $6::jsonb, $7, $8)
                 ON CONFLICT (host) DO UPDATE
                 SET status = '{HOST_ENROLLING}',
                     drain_fence_token = NULL,
@@ -153,6 +179,8 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                         SELECT count(*) FROM agent_attempts
                         WHERE host_id = EXCLUDED.host AND status = 'running'
                     )
+                -- Also here, for a row another writer made since: the owner never changes.
+                WHERE agent_runner_hosts.owner_user_id IS NOT DISTINCT FROM EXCLUDED.owner_user_id
                 RETURNING {HOST_COLUMNS}
                 """,
                 host,
@@ -162,7 +190,10 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                 runner_version,
                 json.dumps(labels or {}),
                 credential_hash,
+                owner_user_id,
             )
+            if row is None:
+                raise StorageConflict(ConflictCode.HOST_IDENTITY_CONFLICT)
             if existing is not None:
                 await end_host_leases(conn, [host])
         return self._host_row_to_dict(row)

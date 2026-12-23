@@ -1702,6 +1702,7 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         expected_deployment_sha: str | None = None,
         max_running_turns_per_user: int = 0,
         running_turn_exceptions: bool = False,
+        personal_machines: bool = False,
     ) -> dict[str, Any] | None:
         queued = [
             job

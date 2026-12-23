@@ -168,6 +168,17 @@ class SendNowHasAttachments(Refused):
         )
 
 
+class PersonalMachineUnavailable(Refused):
+    """A chat named a machine that is not its owner's enrolled machine, answered as missing."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "not_found",
+            "machine_not_found",
+            "This machine is not one of yours, or its access was revoked.",
+        )
+
+
 class SelectedSessionsNotFound(Refused):
     """A selection naming a conversation that is not the owner's, or is deleted."""
 
