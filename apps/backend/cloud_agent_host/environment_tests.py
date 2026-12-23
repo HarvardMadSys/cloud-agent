@@ -374,12 +374,14 @@ def _save_snapshot(
     # index, so the removal runs as the installer too: it deletes only what that script
     # could have. As the sandbox user it could reach files every later workspace keeps.
     # And its Git runs no command the configuration names (SANDBOX_GIT_ENV).
+    # A submodule is tracked as a directory. ``-d`` removes the empty one of a submodule
+    # nothing initialised, and refuses one with content, which setup may have put there.
     removed = manager.exec_capture(
         spec,
         [
             "/bin/sh",
             "-c",
-            "set -eu; git ls-files -z | xargs -0 -r rm -f --; rm -rf .git",
+            "set -eu; git ls-files -z | LC_ALL=C xargs -0 -r rm -df --; rm -rf .git",
         ],
         env=dict(SANDBOX_GIT_ENV),
         workdir="/workspace",
@@ -389,7 +391,13 @@ def _save_snapshot(
         expected_container_id=container_id,
     )
     if removed.returncode != 0:
-        raise RuntimeError("the repository could not be removed from the snapshot")
+        message = "the repository could not be removed from the snapshot"
+        if b"Directory not empty" in removed.stderr:
+            message += (
+                ": a tracked path is a directory with content, such as a submodule the install "
+                "script initialised, which a snapshot cannot keep"
+            )
+        raise RuntimeError(message)
     manager.stop(spec, expected_container_id=container_id)
     receipt = sandbox_manager_from_env().capture_environment_snapshot(
         run_id=str(run["id"]),

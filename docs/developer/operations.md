@@ -2434,7 +2434,9 @@ stored like a checkpoint.
   is queued when a new task had none, its lockfiles changed, the owner asked
   (**Prebuild again**, which first deletes the current snapshots), or an
   environment test passed, and only one per installation is queued or running
-  at a time. Prebuilds use environment-run slots. After a failed build, tasks
+  at a time. Prebuilds use environment-run slots. A build whose install script
+  initialises a submodule fails, since a snapshot keeps none of the repository
+  and so not that submodule. After a failed build, tasks
   queue none for that installation for 6 hours, and a prebuild no host started
   within a day is failed.
 - **Use.** A new group uses a snapshot only on a host whose sandbox image is the
