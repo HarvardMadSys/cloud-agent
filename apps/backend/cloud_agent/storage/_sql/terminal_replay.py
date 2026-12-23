@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from cloud_agent.domain.execution import TERMINAL_STATES
-from cloud_agent.storage._sql.rows import load_json, sandbox_row_to_dict
+from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 
 if TYPE_CHECKING:
@@ -49,7 +49,7 @@ async def page(
     result = []
     for row in rows:
         job = dict(row)
-        sandbox = load_json(job["thread_sandbox"])
-        job["thread_sandbox"] = sandbox_row_to_dict(sandbox) if sandbox is not None else None
+        # ``to_jsonb`` already holds the peers and the checkpoint as JSON, as a job's does.
+        job["thread_sandbox"] = load_json(job["thread_sandbox"])
         result.append(job)
     return result
