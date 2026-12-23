@@ -139,7 +139,10 @@ class RetainedChatLost(SandboxError):
 
 
 class ArchiveExportTooLarge(SandboxError):
-    """A container path holds more than the archive export was allowed to carry."""
+    """An archive would hold more than it may, or takes longer to build than it may.
+
+    A stopped container does not change, so building the archive again ends the same way.
+    """
 
 
 class MemberProcessReceiptMissing(SandboxError):

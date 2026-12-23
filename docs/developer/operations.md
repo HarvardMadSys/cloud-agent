@@ -2212,6 +2212,24 @@ Sandbox Manager that exited, a `docker stop` behind its back) has no final
 archive. It records a `skipped` final marker (`sandbox_final_archive_skipped`)
 and the chat continues through the ordinary native-resume checks.
 
+**Workspaces too large to archive.** The maximum archive size counts compressed
+bytes. Docker hands the workspace over uncompressed, so a host also limits those
+bytes, to four times the maximum archive size (8 GiB at the default of 2 GiB) and
+to half of what is free on the disk that holds its containers. Building an
+archive may take 8 of the 12 minutes an archive operation has. A workspace over
+one of these limits is not archived, and its chat continues:
+
+- A new chat's first prompt runs without an initial archive
+  (`sandbox_initial_archive_skipped`).
+- A clean stop records a `skipped` final marker (`sandbox_final_archive_skipped`
+  with `reason: too_large`). It stores no checkpoint either, so the chat cannot
+  move to another server until a later stop stores one.
+
+Both events carry the maximum archive size and, in `detail`, what was over its
+limit. Raising the maximum archive size raises the limit on uncompressed bytes
+with it. One build then holds up to five times that size on the host's disk; the
+builds of a host together hold at most 20 GiB.
+
 **The bucket is set once.** It decides where new archives go, and where
 checkpoints and environment snapshots are read back and deleted: by the exact
 object version their record names, in the bucket the policy names now, since

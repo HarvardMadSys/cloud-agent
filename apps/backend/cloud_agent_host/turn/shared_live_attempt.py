@@ -701,19 +701,21 @@ class _SharedLiveAttempt:
         )
         archive_enabled = initial_archive.get("enabled")
         archive_stored = initial_archive.get("stored")
-        pending = archive_stored is False and initial_archive.get("upload") == "pending"
+        upload = initial_archive.get("upload")
+        # Not stored: its upload follows, or the workspace is too large to archive.
+        unstored = archive_stored is False and upload in ("pending", "skipped")
         if not (
-            (archive_enabled is False and archive_stored is False and not pending)
-            or (archive_enabled is True and (archive_stored is True or pending))
+            (archive_enabled is False and archive_stored is False and not unstored)
+            or (archive_enabled is True and (archive_stored is True or unstored))
         ):
             raise SandboxError("sandbox manager returned an invalid initial archive receipt")
         # A stored initial archive is what recovers this tree; else the marker does.
-        self.workspace_prepared = archive_enabled is False
+        self.workspace_prepared = archive_enabled is False or upload == "skipped"
         self._lifecycle(
             "initial_archive",
             enabled=archive_enabled,
             stored=archive_stored,
-            **({"upload": "pending"} if pending else {}),
+            **({"upload": upload} if unstored else {}),
         )
 
     def _preflight_runtime(self) -> int | None:
