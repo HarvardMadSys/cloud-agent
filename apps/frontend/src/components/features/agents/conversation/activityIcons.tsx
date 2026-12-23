@@ -1,7 +1,4 @@
-import type { ReactNode } from 'react';
-
 import type { ToolKind } from './toolSummary';
-import { useChanged } from './useArrivals';
 
 export function Chevron({ className = '' }: { className?: string }) {
   return (
@@ -50,108 +47,27 @@ export function ToolIcon({ kind, className = '' }: { kind: ToolKind; className?:
   );
 }
 
-/** How a call ended, as its record says; never derived from its name or output. */
-export type CallOutcome =
-  | 'received'
-  | 'failed'
-  | 'skipped'
-  | 'waiting'
-  | 'stopped'
-  | 'cancelled'
-  | 'not_recorded'
-  | 'unknown';
-
-// Each ink reads at AA on a chip's ground in both themes, its tint included. A stopped, cancelled
-// or skipped call is grey: none of them is a fault.
-const OUTCOME_TONES: Record<CallOutcome, string> = {
-  received: 'text-muted',
-  failed: 'text-status-error',
-  skipped: 'text-muted',
-  waiting: 'text-status-info',
-  stopped: 'text-muted',
-  cancelled: 'text-muted',
-  not_recorded: 'text-muted',
-  unknown: 'text-muted',
-};
-
-/** A received result has no mark, since receiving one says nothing of success. */
-const OUTCOME_GLYPHS: Record<Exclude<CallOutcome, 'received'>, ReactNode> = {
-  failed: (
-    <>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="m9.25 9.25 5.5 5.5m0-5.5-5.5 5.5" />
-    </>
-  ),
-  skipped: (
-    <>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="m9.5 9 3 3-3 3M14.5 9v6" />
-    </>
-  ),
-  waiting: (
-    <g className="origin-center animate-spin motion-reduce:animate-none">
-      <circle cx="12" cy="12" r="8" className="opacity-25" />
-      <path d="M12 4a8 8 0 0 1 8 8" />
-    </g>
-  ),
-  stopped: (
-    <>
-      <circle cx="12" cy="12" r="8.5" />
-      <rect x="9.5" y="9.5" width="5" height="5" rx="0.75" />
-    </>
-  ),
-  cancelled: (
-    <>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M8.5 12h7" />
-    </>
-  ),
-  unknown: (
-    <>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M9.75 9.75a2.25 2.25 0 1 1 3.1 2.08c-.5.2-.85.68-.85 1.22v.45M12 16.5h.01" />
-    </>
-  ),
-  not_recorded: <circle cx="12" cy="12" r="8" strokeDasharray="2.5 3" />,
-};
-
-/**
- * The words are shown beside the mark, or read only by assistive technology where the mark says
- * enough.
- */
-export function OutcomeMark({
-  outcome,
-  label,
-  showLabel = false,
-}: {
-  outcome: CallOutcome;
-  label: string;
-  showLabel?: boolean;
-}) {
-  // The mark a call ends with takes the running one's place; one the page
-  // opens on is simply there.
-  const ended = useChanged(outcome);
+/** A failed call's mark, which says enough: its words are only for assistive technology. */
+export function FailedMark({ label }: { label: string }) {
   return (
     <span
-      data-outcome={outcome}
-      className={`inline-flex shrink-0 items-center gap-1 ${OUTCOME_TONES[outcome]}`}
+      data-outcome="failed"
+      className="inline-flex shrink-0 items-center gap-1 text-status-error"
     >
-      {outcome === 'received' ? null : (
-        <svg
-          key={outcome}
-          aria-hidden="true"
-          className={`h-3.5 w-3.5 shrink-0 ${ended ? 'ui-icon-in' : ''}`}
-          fill="none"
-          viewBox="0 0 24 24"
-          stroke="currentColor"
-          strokeWidth={2.25}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          {OUTCOME_GLYPHS[outcome]}
-        </svg>
-      )}
-      <span className={showLabel ? undefined : 'sr-only'}>{label}</span>
+      <svg
+        aria-hidden="true"
+        className="h-3.5 w-3.5 shrink-0"
+        fill="none"
+        viewBox="0 0 24 24"
+        stroke="currentColor"
+        strokeWidth={2.25}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="m9.25 9.25 5.5 5.5m0-5.5-5.5 5.5" />
+      </svg>
+      <span className="sr-only">{label}</span>
     </span>
   );
 }

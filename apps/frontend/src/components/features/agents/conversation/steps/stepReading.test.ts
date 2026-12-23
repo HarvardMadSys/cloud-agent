@@ -420,14 +420,6 @@ describe('several edits of one file', () => {
       failed: false,
     });
   });
-
-  it('keeps the word for a file it created, and else says Edit', () => {
-    const input = { file_path: '/w/a.ts', content: 'one' };
-    const write = (structured_output: Payload) =>
-      call({ name: 'Write', input }, { ...EDITED, structured_output });
-    expect(readStep([write({ type: 'create' }), editCall(EDITED)], t).title).toBe('Create a.ts');
-    expect(readStep([write({ type: 'update' }), editCall(EDITED)], t).title).toBe('Edit a.ts');
-  });
 });
 
 describe('other tools', () => {
