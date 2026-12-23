@@ -2444,6 +2444,11 @@ returns to `cold` and the turn to the queue without spending an attempt, and is
 not claimed again for 30 seconds, 5 minutes and 30 minutes after its first three
 failures; the fourth marks it lost and fails its queued turns.
 
+The Sandbox Manager gives the load 12 minutes, including its wait for a capture
+slot. The runner waits 15 minutes for the whole request, and counts a restore
+without an answer by then as failed. A Stop during a restore ends the turn when
+the Sandbox Manager answers.
+
 A turn that was running when its host disappeared is not covered and ends as
 LOST. A group created from a locally built image cannot move, so autoscaled hosts
 should pull the published image (`AGENT_SANDBOX_IMAGE_PULL=true`, see
@@ -2484,6 +2489,9 @@ stored like a checkpoint.
 - **Failed loads.** A snapshot whose object does not match its record (size,
   SHA-256 or archive checks) is deleted. Any other failure to fetch or load one
   logs `environment_snapshot_unavailable` and leaves it on offer.
+  The runner waits 15 minutes for a load, as for a restore. Without an answer
+  the turn goes back to the queue. From its third attempt on it fails instead,
+  whatever ended the attempts before.
 - **Retention.** A newer snapshot, or a change to the install script or a
   setup-time variable or Secret, supersedes older ones, which are deleted after
   24 hours. A snapshot is not offered after 25 days, and is deleted after 7 days

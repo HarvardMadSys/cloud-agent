@@ -3,19 +3,26 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
+import httpx
 import pytest
+from tests.unit.test_environment_snapshots import _ref
 from tests.unit.test_runner_host_settings import _JOB, _stamp
-from tests.unit.test_runner_source_prefetch import Source
+from tests.unit.test_runner_source_prefetch import Source, _run_turn
 
 from cloud_agent_host import control_plane_client
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.runtimes import get_runtime
-from cloud_agent_host.sandbox_manager_client import SandboxManagerError
+from cloud_agent_host.sandbox_manager_client import SandboxManagerError, sandbox_manager_from_env
+from cloud_agent_host.session_lifecycle import ARCHIVE_OPERATION_TIMEOUT_S
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, source_preparation
+from cloud_agent_host.turn.startup_requests import LAST_UNANSWERED_ATTEMPT
 from cloud_agent_shared.secret_redaction import SecretRedactor
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _RESTORE = {
     "checkpoint_id": "c" * 32,
@@ -29,7 +36,10 @@ _RESTORE = {
 
 
 def _restoring_turn(
-    monkeypatch, *, acquire_error: Exception, group_after_abandon: dict[str, Any]
+    monkeypatch,
+    *,
+    acquire_error: Exception | Callable[..., Any],
+    group_after_abandon: dict[str, Any],
 ) -> SimpleNamespace:
     source = Source()
     monkeypatch.setattr(source_preparation, "prepare_worktree", source.prepare_worktree)
@@ -53,7 +63,6 @@ def _restoring_turn(
         "native_session_id": "native-1",
     }
     control.abandon_chat_sandbox.return_value = group_after_abandon
-    control.release_turn.return_value = True
     supervisor = Mock()
     supervisor.acquire_shared.side_effect = acquire_error
     monkeypatch.setattr(shared_live_attempt, "sandbox_manager_from_env", lambda: supervisor)
@@ -118,3 +127,93 @@ def test_other_failures_of_a_restoring_turn_are_not_hand_backs(monkeypatch, stat
 
     turn.control.release_turn.assert_not_called()
     assert turn.result == 2
+
+
+# ── an acquire that takes the host minutes ─────────────────────────────────
+
+
+def _acquire_answered_after(monkeypatch, seconds: float) -> Callable[..., Any]:
+    """The runner's own client, whose sandbox manager reports a failed load after ``seconds``."""
+    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_URL", "http://manager")
+    monkeypatch.setenv("AGENT_SANDBOX_MANAGER_TOKEN", "t" * 40)
+    client = sandbox_manager_from_env()
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.extensions["timeout"]["read"] < seconds:
+            raise httpx.ReadTimeout("timed out", request=request)
+        return httpx.Response(424, json={"detail": "the checkpoint could not be loaded"})
+
+    monkeypatch.setattr(
+        client,
+        "_client",
+        httpx.Client(transport=httpx.MockTransport(answer), timeout=client._client.timeout),
+    )
+    return client.acquire_shared
+
+
+@pytest.mark.parametrize(
+    ("answered_after", "reported"),
+    [
+        (ARCHIVE_OPERATION_TIMEOUT_S, "the checkpoint could not be loaded"),
+        (float("inf"), "shared Session Supervisor did not answer in time"),
+    ],
+)
+def test_a_slow_restore_never_fails_the_message(monkeypatch, answered_after, reported):
+    """The runner hears how a restore ended up to the host's deadline, and then gives up."""
+    turn = _restoring_turn(
+        monkeypatch,
+        acquire_error=_acquire_answered_after(monkeypatch, answered_after),
+        group_after_abandon={"state": "cold"},
+    )
+
+    abandon = turn.control.abandon_chat_sandbox.call_args.kwargs
+    assert (abandon["lost"], abandon["detail"]) == (False, f"sandbox restore failed: {reported}")
+    turn.control.release_turn.assert_called_once_with("sandbox_restore_failed")
+    turn.finish.assert_not_called()
+    assert turn.result == 0
+
+
+def _turn_loading_a_snapshot(monkeypatch, acquire: Callable[..., Any], **job_changes: Any) -> Any:
+    monkeypatch.setattr(
+        shared_live_attempt,
+        "_choose_environment_snapshot",
+        lambda *_args, **_kwargs: (_ref(), None),
+    )
+
+    def configure(_manager: Any, supervisor: Any) -> None:
+        supervisor.acquire_shared.side_effect = acquire
+
+    return _run_turn(monkeypatch, Source(), configure=configure, job_changes=job_changes)
+
+
+def test_a_snapshot_load_that_is_never_answered_returns_the_turn_to_the_queue(monkeypatch):
+    acquire = _acquire_answered_after(monkeypatch, float("inf"))
+
+    turn = _turn_loading_a_snapshot(monkeypatch, acquire)
+
+    assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+    turn.control.release_turn.assert_called_once_with("sandbox_manager_timeout")
+    turn.finish.assert_not_called()
+
+
+def test_a_snapshot_load_unanswered_in_every_attempt_fails_the_turn_in_the_end(monkeypatch):
+    """A hand-back spends no attempt, so the turn would otherwise go round for ever."""
+    acquire = _acquire_answered_after(monkeypatch, float("inf"))
+
+    turn = _turn_loading_a_snapshot(monkeypatch, acquire, attempt_no=LAST_UNANSWERED_ATTEMPT)
+
+    turn.control.release_turn.assert_not_called()
+    assert turn.finish.call_args.args[:2] == (
+        "failed",
+        "shared Session Supervisor did not answer in time",
+    )
+
+
+def test_a_snapshot_load_that_fails_for_another_reason_is_not_a_hand_back(monkeypatch):
+    def refuse(*_args: Any, **_kwargs: Any) -> Any:
+        raise SandboxManagerError(503, "shared Session Supervisor is unavailable")
+
+    turn = _turn_loading_a_snapshot(monkeypatch, refuse)
+
+    turn.control.release_turn.assert_not_called()
+    assert turn.finish.call_args.args[0] == "failed"
