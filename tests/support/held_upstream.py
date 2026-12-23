@@ -20,6 +20,9 @@ import httpx
 if TYPE_CHECKING:
     from types import TracebackType
 
+#: A request whose URL ends with this is answered whole at once, whatever is held.
+AT_ONCE = "?at-once"
+
 #: Each call's deadlines. The wait for a pooled connection is cut short, so a
 #: pool too small fails the test at once rather than after the relays' fifteen
 #: seconds; everything else has time to spare on a busy machine.
@@ -85,6 +88,27 @@ class HeldUpstream:
             for answer in answers
         )
 
+    async def dialled_while_holding(
+        self, client: httpx.AsyncClient, url: str, *, held: int, calls: int
+    ) -> int:
+        """How many connections ``calls`` requests, one after another, open beside ``held`` others."""
+        self._release = asyncio.Event()
+
+        async def hold() -> httpx.Response:
+            return await client.send(
+                client.build_request("GET", url, timeout=_DEADLINES), stream=True
+            )
+
+        answers = await asyncio.gather(*(hold() for _ in range(held)))
+        before = self.connections
+        for _ in range(calls):
+            (await client.get(url + AT_ONCE, timeout=_DEADLINES)).raise_for_status()
+        dialled = self.connections - before
+        self._release.set()
+        for answer in answers:
+            await answer.aread()
+        return dialled
+
     async def open_connections(self, *, at_most: int, within: float = 10.0) -> int:
         """How many connections the client still holds open, once its closes have arrived.
 
@@ -106,10 +130,11 @@ class HeldUpstream:
         try:
             # One request after another, as a connection kept between calls carries them.
             while True:
-                await reader.readuntil(b"\r\n\r\n")
+                head = await reader.readuntil(b"\r\n\r\n")
                 writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n")
                 await writer.drain()
-                await self._release.wait()
+                if AT_ONCE.encode() not in head.split(b"\r\n", 1)[0]:
+                    await self._release.wait()
                 writer.write(b"ok")
                 await writer.drain()
         except (asyncio.IncompleteReadError, ConnectionError):

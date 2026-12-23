@@ -217,6 +217,13 @@ class PostgresModelConnectionRepository(ModelConnectionRepository):
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                 f"agent-model-connection-check:{user_id}",
             )
+            # Only the window is ever counted, so the rows before it go.
+            await conn.execute(
+                "DELETE FROM agent_model_connection_checks "
+                "WHERE user_id = $1 AND created_at <= NOW() - make_interval(secs => $2)",
+                user_id,
+                seconds,
+            )
             used = await conn.fetchval(
                 """
                 SELECT count(*) FROM agent_model_connection_checks

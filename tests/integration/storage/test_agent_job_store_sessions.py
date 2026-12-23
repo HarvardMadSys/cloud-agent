@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from tests.support.agent_jobs import (
@@ -13,8 +13,10 @@ from tests.support.agent_jobs import (
 )
 from tests.support.db import heartbeat_one
 from tests.support.follow_ups import append_follow_up
+from tests.support.held_claims import recorded
 
 from cloud_agent.domain.conversation_refusals import SelectedSessionsNotFound, SessionArchived
+from cloud_agent.storage._sql.plans import CUSTOM_PLANS_SQL
 
 if TYPE_CHECKING:
     from cloud_agent.storage.assembly import Storage
@@ -102,6 +104,62 @@ async def test_session_pages_count_threads_and_keep_long_conversation_titles(
     assert long_session["job"]["turn_no"] == 7
     assert long_session["job"]["task_prompt"] == "Follow-up 5"
     assert long_session["job"]["archived_at"] == long_session["archived_at"]
+
+
+async def test_archived_sessions_page_by_archive_time_through_its_index(
+    job_pool, job_store: Storage
+):
+    """Every page follows the last, ties included, and reads no conversation behind it."""
+    for index in range(9):
+        await _create_job(job_store, task_prompt=f"History task {index}")
+    left_active = await _create_job(job_store, task_prompt="still here")
+    # Three conversations share each archive time, against the order they were made in.
+    await job_pool.execute(
+        "WITH numbered AS (SELECT id, row_number() OVER (ORDER BY created_at, id) AS n "
+        "FROM agent_threads WHERE id <> $1) "
+        "UPDATE agent_threads t SET archived_at = "
+        "TIMESTAMPTZ '2026-01-10 00:00+00' - make_interval(days => ((n - 1) / 3)::int) "
+        "FROM numbered WHERE numbered.id = t.id",
+        left_active["thread_id"],
+    )
+    expected = [
+        row["id"]
+        for row in await job_pool.fetch(
+            "SELECT t.id FROM agent_threads t JOIN agent_jobs j ON j.thread_id = t.id "
+            "WHERE t.archived_at IS NOT NULL "
+            "ORDER BY COALESCE(t.archived_at, j.created_at) DESC, t.id DESC"
+        )
+    ]
+
+    captured: list[Any] = []
+    async with recorded(captured) as store:
+        seen: list[str] = []
+        cursor = None
+        for size in (2, 2, 2, 2, 1):
+            page = await store.conversation_queries.list_sessions(
+                user_id="user-1", archived=True, limit=2, cursor=cursor, include_summary=False
+            )
+            assert len(page["sessions"]) == size
+            seen += [session["thread_id"] for session in page["sessions"]]
+            cursor = page["next_cursor"]
+    assert cursor is None
+    assert len(set(expected)) == 9 and seen == expected
+
+    active = await job_store.conversation_queries.list_sessions(user_id="user-1", archived=False)
+    assert [row["thread_id"] for row in active["sessions"]] == [left_active["thread_id"]]
+
+    pages = [entry for entry in captured if "ORDER BY t.sort_at DESC" in entry.query]
+    async with job_pool.acquire() as conn, conn.transaction():
+        await conn.execute(CUSTOM_PLANS_SQL)
+        # Tables this small are read whole; what matters is that the index can give the order.
+        await conn.execute("SET LOCAL enable_seqscan = off")
+        await conn.execute("SET LOCAL enable_bitmapscan = off")
+        for entry in (pages[0], pages[1]):
+            plan = "\n".join(
+                row[0] for row in await conn.fetch(f"EXPLAIN {entry.query}", *entry.args)
+            )
+            assert "idx_agent_threads_archive_history" in plan
+            assert "Sort Key: t.archived_at" not in plan
 
 
 async def test_session_search_state_and_project_facets_apply_before_pagination(

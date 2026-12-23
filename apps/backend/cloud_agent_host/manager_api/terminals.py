@@ -94,7 +94,8 @@ class TerminalRoutes:
                     detail="a sign-in terminal runs no environment and no action",
                 )
             if body.environment is not None and body.environment.required:
-                await endpoint_calls.run(
+                await endpoint_calls.run_on(
+                    context.preparation_pool,
                     owner.prepare_environment,
                     workspace_id,
                     body.environment,

@@ -176,7 +176,13 @@ class OwnerChangeSignal:
             subscription.add(kind, row_id, self.sequence)
 
     def reset(self, *, listening: bool) -> None:
-        """The connection opened or was lost: every stream resynchronises."""
+        """The connection opened or was lost: every stream resynchronises.
+
+        A reconnect that failed changes nothing: the loss already told every stream, and
+        while nothing listens each tab reads on its own clock.
+        """
+        if not listening and not self.listening:
+            return
         self.listening = listening
         for waiting in self._waiting.values():
             for subscription in waiting:

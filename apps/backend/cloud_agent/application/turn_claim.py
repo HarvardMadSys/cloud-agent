@@ -439,7 +439,8 @@ async def mcp_bindings(
     if claim["runtime"] not in runtimes_supporting_mcp():
         return [], []
     mcp_aliases, sandbox_mcp_servers = split_bindings(
-        await resolve_for_thread(store.mcp, thread_id=str(claim["thread_id"]))
+        # The claim names servers, not their tools.
+        await resolve_for_thread(store.mcp, thread_id=str(claim["thread_id"]), load_snapshot=False)
     )
     if web_search.configured():
         mcp_aliases.append(web_search.RUNTIME_SERVER_ID)

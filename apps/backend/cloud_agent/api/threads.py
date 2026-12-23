@@ -26,7 +26,6 @@ from cloud_agent.api._job_views import (
 )
 from cloud_agent.api._owner_auth import (
     OWNER_STREAM_MAX_S,
-    _owned_job,
     _require_owned_job,
     owner_stream_closes_at,
     owner_stream_guard,
@@ -362,7 +361,7 @@ async def stream_agent_job_events(
     streams.
     """
     job_store = require_store(store)
-    await _owned_job(job_store.conversation_queries, job_id, user)
+    await _require_owned_job(job_store.conversation_queries, job_id, user)
     slot = STREAM_SLOTS.acquire(str(user["user_id"]))
 
     cursor = after
@@ -382,47 +381,44 @@ async def stream_agent_job_events(
         # a delay, never an event. Subscribed before the first read: one that arrives while a
         # read is under way stays set.
         subscription = signal.subscribe(job_id) if signal is not None else contextlib.nullcontext()
-        try:
-            with subscription as woken:
-                while True:
-                    if await request.is_disconnected() or clock() >= closes_at:
-                        return
-                    if not await still_admitted():
-                        return
-                    page = await job_store.execution_queries.job_stream_page(
-                        job_id=job_id,
-                        user_id=user["user_id"],
-                        after_id=cursor,
-                        limit=_EVENT_PAGE_SIZE,
-                    )
-                    if page is None:
-                        return
-                    events, stream_state = page
-                    if events:
-                        pace = _Pace()
-                        for event in events:
-                            cursor = event["id"]
-                            frame = _sse_frame(event)
-                            yield frame
-                            await pace.sent(frame)
-                        last_frame = clock()
-                        if len(events) >= _EVENT_PAGE_SIZE:
-                            # A full page: more may already be stored.
-                            continue
-                    elif clock() - last_frame >= _KEEPALIVE_S:
-                        yield ": keepalive\n\n"
-                        last_frame = clock()
+        with subscription as woken:
+            while True:
+                if await request.is_disconnected() or clock() >= closes_at:
+                    return
+                if not await still_admitted():
+                    return
+                page = await job_store.execution_queries.job_stream_page(
+                    job_id=job_id,
+                    user_id=user["user_id"],
+                    after_id=cursor,
+                    limit=_EVENT_PAGE_SIZE,
+                )
+                if page is None:
+                    return
+                events, stream_state = page
+                if events:
+                    pace = _Pace()
+                    for event in events:
+                        cursor = event["id"]
+                        frame = _sse_frame(event)
+                        yield frame
+                        await pace.sent(frame)
+                    last_frame = clock()
+                    if len(events) >= _EVENT_PAGE_SIZE:
+                        # A full page: more may already be stored.
+                        continue
+                elif clock() - last_frame >= _KEEPALIVE_S:
+                    yield ": keepalive\n\n"
+                    last_frame = clock()
 
-                    if stream_state.state in TERMINAL_STATES:
-                        async for frame in _finished_job_frames(
-                            job_store, job_id, user["user_id"], cursor, stream_state
-                        ):
-                            yield frame
-                        return
+                if stream_state.state in TERMINAL_STATES:
+                    async for frame in _finished_job_frames(
+                        job_store, job_id, user["user_id"], cursor, stream_state
+                    ):
+                        yield frame
+                    return
 
-                    await _await_next_read(signal, woken, closes_at - clock())
-        except asyncio.CancelledError:
-            raise
+                await _await_next_read(signal, woken, closes_at - clock())
 
     return StreamingResponse(
         slot.hold(event_source()),

@@ -51,6 +51,7 @@ from cloud_agent.domain.model_sign_in import (
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.mcp.http_body import IDENTITY_ENCODING_HEADERS, iter_response_bytes
+from cloud_agent.mcp.tls import shared_tls_context
 from cloud_agent.mcp.transports import pinned_transport
 from cloud_agent.settings import setting_env, text_setting
 from cloud_agent.source_control.source_control import (
@@ -390,7 +391,7 @@ async def bounded_request(
             await guard_base_url(url, resolve=resolve)
             async with (
                 httpx.AsyncClient(
-                    transport=transport or pinned_transport(),
+                    transport=transport or pinned_transport(verify=shared_tls_context()),
                     follow_redirects=False,
                     trust_env=False,
                     timeout=_EXCHANGE_TIMEOUT,

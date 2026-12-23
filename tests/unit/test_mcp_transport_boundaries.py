@@ -298,7 +298,6 @@ async def test_a_malformed_reply_to_a_call_is_a_protocol_error(monkeypatch, cont
             request_id="request",
             identity={"attempt_id": 1, "lease_generation": 1},
             store=store,
-            authorization=None,
             stateless=True,
         )
     assert "error" in reply

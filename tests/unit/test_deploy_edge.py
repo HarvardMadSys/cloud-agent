@@ -353,8 +353,8 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
 
     owner = {"user_id": "edge-buffering-owner"}
 
-    async def get_job(job_id: str) -> dict:
-        return {"id": job_id, "user_id": owner["user_id"]}
+    async def owns_job(**_scope: str) -> bool:
+        return True
 
     job_stream = await threads.stream_agent_job_events(
         job_id="j1",
@@ -362,7 +362,7 @@ async def test_event_streams_also_tell_nginx_not_to_buffer_them() -> None:
         last_event_id=None,
         after=0,
         user=owner,
-        store=SimpleNamespace(conversation_queries=SimpleNamespace(get_job=get_job)),
+        store=SimpleNamespace(conversation_queries=SimpleNamespace(owns_job=owns_job)),
         signal=None,
     )
     change_stream = await changes.stream_owner_changes(

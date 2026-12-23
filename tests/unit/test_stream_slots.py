@@ -147,8 +147,8 @@ async def test_the_change_stream_route_counts_its_owner_s_streams():
 
 
 class _Jobs:
-    async def get_job(self, job_id: str) -> dict[str, Any]:
-        return {"id": job_id, "user_id": "stream-slots-job-owner", "deleted_at": None}
+    async def owns_job(self, *, job_id: str, user_id: str) -> bool:
+        return user_id == "stream-slots-job-owner"
 
     async def job_stream_page(
         self, *, job_id: str, user_id: str, after_id: int, limit: int

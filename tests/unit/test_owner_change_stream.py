@@ -539,6 +539,22 @@ async def test_a_reset_listener_tells_the_tab_to_resynchronise(listening):
     await stream.aclose()
 
 
+async def test_an_outage_resynchronises_once_when_lost_and_once_when_recovered():
+    """The listener resets on every failed reconnect; tabs hear of the loss, not of each retry."""
+    signal = _listening()
+    with signal.subscribe(OWNER) as subscription:
+        signal.reset(listening=False)
+        assert subscription.take().resync and not signal.listening
+        subscription.woken.clear()
+
+        for _ in range(3):
+            signal.reset(listening=False)
+        assert not subscription.woken.is_set() and not subscription.take().resync
+
+        signal.reset(listening=True)
+        assert subscription.woken.is_set() and subscription.take().resync and signal.listening
+
+
 async def test_an_idle_stream_sends_keepalives(monkeypatch):
     monkeypatch.setattr(changes, "_KEEPALIVE_S", 0.05)
     queries = Queries()
