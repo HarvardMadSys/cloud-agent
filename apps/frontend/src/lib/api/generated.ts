@@ -3827,6 +3827,7 @@ export interface ApiSchemas {
   RepoBranchesResponse: {
     branches?: string[];
     default?: string | null;
+    truncated?: boolean;
   };
   /** Everything known about what one model request carried. */
   RequestComposition: {

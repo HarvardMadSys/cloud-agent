@@ -1259,7 +1259,7 @@ async def test_branches_are_only_listed_for_an_entitled_repo(store: FakeStorage,
 
     class BranchApp(_FakeGitHubApp):
         async def branches_for_repo(self, repo: str) -> dict[str, Any]:
-            return {"default": "main", "branches": ["main", "dev"]}
+            return {"default": "main", "branches": ["main", "dev"], "truncated": True}
 
     app = _build_app(_store_with_grants(store))
     app.dependency_overrides[get_agent_app_credentials] = lambda: BranchApp(
@@ -1271,7 +1271,7 @@ async def test_branches_are_only_listed_for_an_entitled_repo(store: FakeStorage,
         theirs = await client.get("/v1/agent/branches", params={"repo": "someone/private"})
 
     assert mine.status_code == 200
-    assert mine.json()["default"] == "main"
+    assert mine.json() == {"default": "main", "branches": ["main", "dev"], "truncated": True}
     assert theirs.status_code == 403
 
 
@@ -1287,7 +1287,7 @@ async def test_branches_are_not_listed_for_a_name_with_a_trailing_newline(
     class BranchApp(_FakeGitHubApp):
         async def branches_for_repo(self, repo: str) -> dict[str, Any]:
             asked.append(repo)
-            return {"default": "main", "branches": ["main"]}
+            return {"default": "main", "branches": ["main"], "truncated": False}
 
     app = _build_app(_store_with_grants(store))
     app.dependency_overrides[get_agent_app_credentials] = lambda: BranchApp(
