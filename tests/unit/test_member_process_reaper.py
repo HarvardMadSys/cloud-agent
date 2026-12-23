@@ -115,6 +115,19 @@ def test_the_cleanup_ends_a_process_whatever_it_calls_itself(
 
 
 @needs_proc
+def test_the_cleanup_ends_a_process_whose_main_thread_has_exited(
+    named_processes: NamedProcesses, monkeypatch
+):
+    helper = _load_helper()
+    child = named_processes.start(b"threads", threaded=True)
+    named_processes.fence(monkeypatch)
+
+    helper._reap(os.getuid(), set())
+
+    assert child.poll() == -signal.SIGTERM
+
+
+@needs_proc
 @pytest.mark.parametrize("last_call", ["stat", "open"])
 def test_a_process_that_ends_while_it_is_read_is_no_failure(
     named_processes: NamedProcesses, monkeypatch, last_call: str

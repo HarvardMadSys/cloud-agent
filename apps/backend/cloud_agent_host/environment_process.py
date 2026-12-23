@@ -98,6 +98,8 @@ _ABANDON_WAIT_S = 2.0
 _RECEIPT = re.compile(rb"(-?[0-9]{1,10}) ([0-9]{1,19})")
 
 # Reaps every process of the identity but its own, detached ones included.
+# The state in stat is the main thread's, which other threads can outlive: the process has
+# ended only when the thread count, field 20, is at most one as well.
 _REAP = """import os,signal,sys,time
 uid=int(sys.argv[1])
 def live():
@@ -105,8 +107,10 @@ def live():
  for name in os.listdir('/proc'):
   if not name.isdigit() or int(name)==os.getpid(): continue
   try:
-   if os.stat('/proc/'+name).st_uid==uid and open('/proc/'+name+'/stat','rb').read().rsplit(b')',1)[1].split()[0] not in (b'Z',b'X'): found.append(int(name))
-  except (FileNotFoundError,ProcessLookupError): pass
+   if os.stat('/proc/'+name).st_uid!=uid: continue
+   fields=open('/proc/'+name+'/stat','rb').read().rsplit(b')',1)[1].split()
+  except (FileNotFoundError,ProcessLookupError): continue
+  if fields[0] not in (b'Z',b'X') or int(fields[17])>1: found.append(int(name))
  return found
 for sig in (signal.SIGTERM,signal.SIGKILL):
  for pid in live():
