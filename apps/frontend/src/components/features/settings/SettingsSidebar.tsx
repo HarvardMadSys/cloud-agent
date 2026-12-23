@@ -21,7 +21,6 @@ const GROUPS = [
       { href: SETTINGS_PATHS.models, label: 'settings.models.title' },
       { href: SETTINGS_PATHS.memory, label: 'settings.memory.title' },
       { href: SETTINGS_PATHS.shortcuts, label: 'settings.shortcuts.title' },
-      { href: SETTINGS_PATHS.usage, label: 'settings.usage.title' },
     ],
   },
   {

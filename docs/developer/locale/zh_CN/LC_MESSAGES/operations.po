@@ -1840,13 +1840,11 @@ msgstr "所有者的 Usage 页面"
 
 #: ../developer/operations.md:825
 msgid ""
-"**Settings → Usage** (`/settings/usage`) shows each owner their own "
+"**Usage** in the account menu (`/usage`) shows each owner their own "
 "containers, what the running ones use now, and what their work used over "
 "the last 7 or 30 UTC days. It reads three owner-scoped routes, none of "
 "which names a host, container ID, image or generation:"
-msgstr ""
-"**Settings → Usage**（`/settings/usage`）向每个所有者显示他自己的容器、正在运行的容器当前的用量，以及过去 7"
-" 或 30 个 UTC 日的用量。它读取三条只限所有者本人的路由，这些路由都不会给出主机、容器 ID、镜像或代次："
+msgstr "账号菜单中的 **Usage**（`/usage`）向每个所有者显示他自己的容器、正在运行的容器当前的用量，以及过去 7 或 30 个 UTC 日的用量。它读取三条只限所有者本人的路由，这些路由都不会给出主机、容器 ID、镜像或代次："
 
 #: ../developer/operations.md
 msgid "Route"
@@ -9559,4 +9557,3 @@ msgid ""
 "that names it; conversations already bound keep their fixed "
 "configuration."
 msgstr "**移除**。移除团队环境会清除每个成员指向它的默认设置；已经绑定的对话保留其固定的配置。"
-

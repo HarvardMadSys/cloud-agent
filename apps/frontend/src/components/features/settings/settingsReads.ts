@@ -7,13 +7,6 @@ import { getMemories, getMemoryProjects } from '@/lib/api/agentMemory';
 import { getAuthOptions } from '@/lib/api/accounts';
 import { getOwnAccount } from '@/lib/api/accountSelf';
 import { listEnvironments } from '@/lib/api/environments';
-import {
-  getContextInsights,
-  getOwnerContainers,
-  getOwnerResources,
-  getOwnerTokens,
-  type UsageRangePreset,
-} from '@/lib/api/ownerUsage';
 import { listSshServers } from '@/lib/api/sshServers';
 import { listKeptSignIns } from '@/lib/api/subscriptionLogins';
 import {
@@ -24,7 +17,6 @@ import {
   listTeams,
 } from '@/lib/api/teams';
 import { keptRead } from '@/lib/query/keptRead';
-import { NO_FILTERS } from './contextInsightsPresent';
 
 export const ownAccount = keptRead('own-account', () => getOwnAccount());
 export const authOptions = keptRead('auth-options', (signal) => getAuthOptions(signal));
@@ -57,23 +49,4 @@ export const teamDetails = keptRead(
     ]);
     return { members, requests, invitations };
   },
-);
-
-/** How many rows a list of the Usage page starts with. */
-export const CONTAINERS_PAGE = 50;
-export const INSIGHTS_PAGE = 25;
-/** The range the Usage page opens with. */
-export const FIRST_USAGE_RANGE: UsageRangePreset = '7d';
-export const usageContainers = keptRead('usage-containers', () =>
-  getOwnerContainers({ limit: CONTAINERS_PAGE }),
-);
-export const usageTokens = keptRead('usage-tokens', (signal, range: UsageRangePreset) =>
-  getOwnerTokens(range, signal),
-);
-export const usageResources = keptRead('usage-resources', (signal, range: UsageRangePreset) =>
-  getOwnerResources(range, signal),
-);
-/** The first page of a range as the section opens: the newest first, nothing filtered. */
-export const usageInsights = keptRead('usage-insights', (signal, range: UsageRangePreset) =>
-  getContextInsights({ range, sort: 'recent', filters: NO_FILTERS, limit: INSIGHTS_PAGE, signal }),
 );

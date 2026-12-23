@@ -7,6 +7,7 @@ export const AGENTS_GROUP_PAGES: ReadonlySet<string> = new Set([
   'archived',
   'connected',
   'settings',
+  'usage',
 ]);
 
 /** Whether the router's `segments` below the group are the task route's. */

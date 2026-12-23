@@ -4,7 +4,6 @@ export const SETTINGS_PATHS = {
   models: '/settings/models',
   memory: '/settings/memory',
   shortcuts: '/settings/keyboard-shortcuts',
-  usage: '/settings/usage',
   plugins: '/settings/plugins',
   integrations: '/settings/integrations',
   ssh: '/settings/ssh-connections',
@@ -12,6 +11,9 @@ export const SETTINGS_PATHS = {
   teams: '/settings/teams',
   help: '/settings/getting-started',
 } as const;
+
+/** The account's own usage: figures to read, so a page beside My settings and not one of its. */
+export const USAGE_PATH = '/usage';
 
 export const MODEL_CONNECTIONS_ANCHOR = '#settings-connections';
 
@@ -43,6 +45,8 @@ export function isSettingsPath(pathname: string): boolean {
 export function isChatPath(pathname: string): boolean {
   return (
     pathname === '/' ||
-    /^\/(?!settings$|connected$|archived$|admin$|login$|setup$)[a-zA-Z0-9_-]+$/.test(pathname)
+    /^\/(?!settings$|connected$|archived$|usage$|admin$|login$|setup$)[a-zA-Z0-9_-]+$/.test(
+      pathname,
+    )
   );
 }

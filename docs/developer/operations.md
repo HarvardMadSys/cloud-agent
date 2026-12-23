@@ -822,7 +822,7 @@ resource history.
 
 ### The owner's Usage page
 
-**Settings → Usage** (`/settings/usage`) shows each owner their own containers,
+**Usage** in the account menu (`/usage`) shows each owner their own containers,
 what the running ones use now, and what their work used over the last 7 or 30
 UTC days. It reads three owner-scoped routes, none of which names a host,
 container ID, image or generation:
