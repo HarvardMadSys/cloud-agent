@@ -402,7 +402,7 @@ const READY_POLICY = policy({
   },
 });
 
-const SSH_MISSING = 'Choose the SSH key every server signs in with, under SSH key above.';
+const SSH_MISSING = 'Choose the SSH key new servers sign in with, under SSH key above.';
 
 function view(over: Partial<Parameters<typeof autoscalingView>[0]> = {}) {
   const draft = over.draft ?? asDraft(READY_POLICY, DEFAULTS);

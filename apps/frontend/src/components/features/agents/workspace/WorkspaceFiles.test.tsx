@@ -303,6 +303,13 @@ describe('workspace navigation and copying', () => {
     expect(screen.getByRole('button', { name: 'src' })).toBeVisible();
   });
 
+  it('writes a size just under a megabyte in megabytes', async () => {
+    respondWith(textFile('x', { size: 1024 * 1024 - 1 }));
+    render(<WorkspaceFiles job={JOB} active />);
+    openPath('notes.txt');
+    expect(await screen.findByText('1.0 MB')).toBeInTheDocument();
+  });
+
   it('keeps a refused path editable and retries just that file', async () => {
     let fileReads = 0;
     vi.mocked(getAgentJobFiles).mockImplementation(async (_jobId, path = '') => {

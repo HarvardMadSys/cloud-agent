@@ -17,6 +17,7 @@ from cloud_agent_host.container.chat_sandbox import (
 )
 from cloud_agent_host.container.chat_sandbox_models import ENVIRONMENT_TEST_LABEL
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
+from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.control_plane_client import keepalive_client
 from cloud_agent_host.environment_preparation import (
     RUNNING_PROGRESS_INTERVAL_S,
@@ -24,6 +25,12 @@ from cloud_agent_host.environment_preparation import (
     run_step,
     write_setup_marker,
 )
+from cloud_agent_host.environment_process import PHASE_UIDS
+from cloud_agent_host.sandbox_manager_client import (
+    SandboxManagerError,
+    sandbox_manager_from_env,
+)
+from cloud_agent_host.service.host_capabilities import claim_attestation
 from cloud_agent_host.turn.source_preparation import (
     SANDBOX_GIT_ENV,
     GitSourcePrefetch,
@@ -74,8 +81,6 @@ def claim_and_execute(
 
     ``attestation`` is the proof the claim loop just built; without one, this builds it.
     """
-    from cloud_agent_host.service.host_capabilities import claim_attestation
-
     if cleanup_orphans:
         _remove_orphans(client, ChatSandboxManager(backend))
     if cleanup_snapshots:
@@ -357,9 +362,6 @@ def _save_snapshot(
     lockfiles: dict[str, str] | None,
 ) -> dict[str, Any]:
     """Turn this run's container into an installation snapshot and return its receipt."""
-    from cloud_agent_host.environment_process import PHASE_UIDS
-    from cloud_agent_host.sandbox_manager_client import sandbox_manager_from_env
-
     if lockfiles is None:
         raise RuntimeError("the checkout's dependency manifests are unknown")
     write_setup_marker(
@@ -412,12 +414,6 @@ def _save_snapshot(
 
 def _delete_retired_snapshots(client: httpx.Client) -> None:
     """Delete retired snapshots' stored objects, and drop retired images held here."""
-    from cloud_agent_host.container.sandbox import SandboxError
-    from cloud_agent_host.sandbox_manager_client import (
-        SandboxManagerError,
-        sandbox_manager_from_env,
-    )
-
     try:
         supervisor = sandbox_manager_from_env()
     except SandboxError:

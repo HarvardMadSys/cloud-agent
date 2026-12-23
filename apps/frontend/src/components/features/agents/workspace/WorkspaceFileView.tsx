@@ -24,7 +24,9 @@ export function statusClass(status?: AgentJobFileStatus | null): string {
 function formatFileSize(size?: number | null): string {
   if (size === undefined || size === null) return '';
   if (size < 1024) return `${size} B`;
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  const kilobytes = (size / 1024).toFixed(1);
+  // By the rounded value, or a size just under a megabyte reads "1024.0 KB".
+  if (Number(kilobytes) < 1024) return `${kilobytes} KB`;
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 

@@ -1354,6 +1354,8 @@ class ComputeRotation:
             result={
                 "blocked_reasons": [{"code": code, "message": message}],
                 "attempt_floor": len(result.get("attempts") or []),
+                # A retry has all its tries again.
+                "interruptions": None,
                 # A retry may alert again. Cleared only with this write: if it fails, the
                 # next one must not send the same alert twice.
                 "alerts": [],
