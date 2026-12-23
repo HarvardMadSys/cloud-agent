@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -112,11 +113,44 @@ class FakeStore:
         self.row["access_token_ciphertext"] = kwargs.get("access_token_ciphertext")
         if kwargs.get("refresh_token_ciphertext"):
             self.row["refresh_token_ciphertext"] = kwargs["refresh_token_ciphertext"]
+        self.row["expires_at"] = kwargs.get("expires_at")
         self.row["credential_version"] = int(self.row["credential_version"]) + 1
         return True
 
     async def get_mcp_connection(self, *, connection_id: int) -> dict[str, Any] | None:
         return dict(self.row)
+
+
+class RotatingIssuer:
+    """A token endpoint that spends each refresh token once and says when it did.
+
+    It holds its answer until ``answer`` is set, as a network does.
+    """
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.valid = "old-refresh"
+        self.presented: list[str] = []
+        self.spent = asyncio.Event()
+        self.answer = asyncio.Event()
+        monkeypatch.setattr(refresh, "_post", self._post)
+
+    async def _post(self, request: Any, *, policy: Any) -> dict[str, Any]:
+        presented = request.data["refresh_token"]
+        self.presented.append(presented)
+        if presented != self.valid:
+            raise refresh.RefreshRefused("the token endpoint answered 400 (invalid_grant)")
+        self.valid = f"new-refresh-{len(self.presented)}"
+        self.spent.set()
+        await self.answer.wait()
+        return {
+            "access_token": f"new-access-{len(self.presented)}",
+            "refresh_token": self.valid,
+            "expires_in": 3600,
+        }
+
+
+def _stored(store: FakeStore, column: str) -> str:
+    return mcp_cipher(_KEY).decrypt(store.row[column])
 
 
 def _patch_token_response(monkeypatch: pytest.MonkeyPatch, payload: dict[str, Any]) -> list[Any]:
@@ -652,3 +686,108 @@ class TestEnsureFresh:
         assert store.leased == {0}
         assert store.released == []
         assert store.claims == 1
+
+
+class TestARefreshIsNotItsCallers:
+    """It runs in a task of its own: the issuer replaces the refresh token before it answers."""
+
+    @pytest.mark.asyncio
+    async def test_a_caller_that_leaves_does_not_lose_the_replaced_refresh_token(
+        self, monkeypatch
+    ) -> None:
+        """A tool call is cancelled when its CLI disconnects."""
+        issuer = RotatingIssuer(monkeypatch)
+        store = FakeStore(_row())
+        call = asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row)))
+        await asyncio.wait_for(issuer.spent.wait(), 1)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+
+        issuer.answer.set()
+        await asyncio.wait_for(refresh.drain_refreshes(), 1)
+
+        assert _stored(store, "refresh_token_ciphertext") == issuer.valid == "new-refresh-1"
+        # So the connection still refreshes, once the new token is due in turn.
+        store.row["expires_at"] = datetime.now(UTC)
+        row = await refresh.ensure_fresh(store, row=dict(store.row))
+        assert mcp_cipher(_KEY).decrypt(row["access_token_ciphertext"]) == "new-access-2"
+
+    @pytest.mark.asyncio
+    async def test_calls_at_the_same_time_share_one_refresh(self, monkeypatch) -> None:
+        """None is handed the old token, which an issuer may retire with the refresh."""
+        issuer = RotatingIssuer(monkeypatch)
+        store = FakeStore(_row())
+        calls = [
+            asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row))) for _ in range(3)
+        ]
+        await asyncio.wait_for(issuer.spent.wait(), 1)
+        done, _ = await asyncio.wait(calls, timeout=0.05)
+        assert not done
+        issuer.answer.set()
+
+        rows = await asyncio.wait_for(asyncio.gather(*calls), 1)
+
+        cipher = mcp_cipher(_KEY)
+        assert [cipher.decrypt(row["access_token_ciphertext"]) for row in rows] == [
+            "new-access-1"
+        ] * 3
+        assert issuer.presented == ["old-refresh"]
+
+    @pytest.mark.asyncio
+    async def test_a_failed_refresh_leaves_the_stored_token_in_use_until_its_end(
+        self, monkeypatch
+    ) -> None:
+        """A refresh starts two minutes early, so its failure alone fails no call."""
+        import httpx
+
+        store = FakeStore(_row(token_endpoint=_LOOPBACK_TOKEN_ENDPOINT))
+        _client_that_fails(monkeypatch, httpx.ConnectError("connection refused"))
+        calls = [
+            refresh.ensure_fresh(store, row=dict(store.row), policy=_ALLOW_LOOPBACK)
+            for _ in range(2)
+        ]
+        for row in await asyncio.gather(*calls):
+            assert mcp_cipher(_KEY).decrypt(row["access_token_ciphertext"]) == "old-access"
+
+        store.row["expires_at"] = datetime.now(UTC)
+        with pytest.raises(refresh.RefreshRefused) as raised:
+            await refresh.ensure_fresh(store, row=dict(store.row), policy=_ALLOW_LOOPBACK)
+        assert raised.value.kind == "unreachable"
+
+    @pytest.mark.asyncio
+    async def test_a_disconnect_during_a_refresh_refuses_every_caller(self, monkeypatch) -> None:
+        """The old token's remaining time is not a reason to use it."""
+        issuer = RotatingIssuer(monkeypatch)
+        store = FakeStore(_row())
+        calls = [
+            asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row))) for _ in range(2)
+        ]
+        await asyncio.wait_for(issuer.spent.wait(), 1)
+        store.row.update(
+            status="disabled",
+            deleted_at=datetime.now(UTC),
+            authorization_epoch=int(store.row["authorization_epoch"]) + 1,
+        )
+        issuer.answer.set()
+        outcomes = await asyncio.gather(*calls, return_exceptions=True)
+        assert [type(outcome) for outcome in outcomes] == [refresh.RefreshRefused] * 2
+
+    @pytest.mark.asyncio
+    async def test_shutdown_waits_a_request_timeout_and_no_longer(self, monkeypatch) -> None:
+        """A refresh the issuer never answers is left as it is, for its lease to end."""
+        issuer = RotatingIssuer(monkeypatch)
+        monkeypatch.setattr(refresh, "REFRESH_REQUEST_SECONDS", 0.05)
+        store = FakeStore(_row(expires_at=datetime.now(UTC)))
+        call = asyncio.create_task(refresh.ensure_fresh(store, row=dict(store.row)))
+        await asyncio.wait_for(issuer.spent.wait(), 1)
+
+        await asyncio.wait_for(refresh.drain_refreshes(), 1)
+
+        assert not call.done()
+        # The loop's end cancels it. Its caller sees a refusal, not a cancellation of its own.
+        refresh._refreshes.tasks["7"].cancel()
+        with pytest.raises(refresh.RefreshRefused) as raised:
+            await call
+        assert raised.value.uncertain
+        assert store.leased == {1}

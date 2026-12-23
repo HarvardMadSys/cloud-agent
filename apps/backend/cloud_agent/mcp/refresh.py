@@ -4,12 +4,18 @@ One refresher runs at a time, holding a fenced lease that expires if it dies.
 The lease is given back early only when the refresh token was certainly not
 spent: a rotating issuer reads a replayed one as a stolen grant. The write is
 conditional on the authorization epoch, so a disconnect wins.
+
+A refresh runs in a task of its own, shared by this process's callers: one that
+goes away must not cancel an exchange whose replacement token only the write
+that follows it can save.
 """
 
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -29,6 +35,7 @@ from cloud_agent.mcp.net_policy import (
 from cloud_agent.mcp.network_failure import network_failure
 from cloud_agent.mcp.registry import can_refresh, expiry_is_near, mcp_cipher, oauth_cipher
 from cloud_agent.mcp.transports import TransportError, exchange
+from cloud_agent.source_control.token_renewal import SharedRotations
 
 if TYPE_CHECKING:
     from cloud_agent.mcp.net_policy import EgressPolicy
@@ -45,6 +52,9 @@ REFRESH_LEASE_SECONDS = 60.0
 
 #: The token exchange as a whole; ``httpx``'s timeout bounds each operation.
 REFRESH_EXCHANGE_SECONDS = REFRESH_LEASE_SECONDS - 10.0
+
+#: Each operation of the token request, and how long shutdown waits for the refreshes in flight.
+REFRESH_REQUEST_SECONDS = 20.0
 
 
 class RefreshRefused(RuntimeError):
@@ -67,6 +77,39 @@ class RefreshOutcome:
     refreshed: bool
     #: True when another worker held the claim.
     contended: bool = False
+
+
+#: This process's refreshes in flight, one per connection.
+_refreshes: SharedRotations[RefreshOutcome] = SharedRotations(
+    "mcp_token_refresh",
+    unavailable=functools.partial(
+        RefreshRefused, kind=ConnectionErrorKind.UNREACHABLE.value, uncertain=True
+    ),
+    interrupted="this connection's refresh was interrupted; try again",
+    settled=(RefreshRefused,),
+)
+
+
+async def drain_refreshes() -> None:
+    """Wait, for at most a request timeout, for the refreshes in flight here.
+
+    Shutdown calls this before it closes the database pool: an issuer may already
+    have replaced a refresh token, and only the refresh's write keeps the new one.
+    """
+    started = time.monotonic()
+    drained, abandoned = await _refreshes.drain(timeout_s=REFRESH_REQUEST_SECONDS)
+    if not (drained or abandoned):
+        return
+    log = logger.warning if abandoned else logger.info
+    log(
+        "agent_mcp_refreshes_drained",
+        extra={
+            "event": "agent_mcp_refreshes_drained",
+            "drained": drained,
+            "abandoned": abandoned,
+            "waited_s": round(time.monotonic() - started, 3),
+        },
+    )
 
 
 def should_refresh(row: Mapping[str, Any]) -> bool:
@@ -195,16 +238,42 @@ async def ensure_fresh(
     row: Mapping[str, Any],
     policy: EgressPolicy | None = None,
 ) -> Mapping[str, Any]:
-    """Return the row to use, refreshing its credential first if it is due."""
+    """Return the row to use, refreshing its credential first if it is due.
+
+    ``store`` must be the pool-backed repository: the refresh may outlive this call.
+    """
     if not should_refresh(row):
         return row
-    outcome = await refresh_credential(store, row=row, policy=policy)
+    connection_id = int(row["id"])
+    try:
+        outcome = await _refreshes.token(
+            str(connection_id), lambda: refresh_credential(store, row=row, policy=policy)
+        )
+    except RefreshRefused as exc:
+        # A refresh starts ahead of the stored token's end, and until then the token still serves.
+        current = await store.get_mcp_connection(connection_id=connection_id)
+        if current is None or _unusable(current) or expiry_is_near(current.get("expires_at")):
+            raise
+        logger.warning(
+            "agent_mcp_refresh_put_off",
+            extra={
+                "event": "agent_mcp_refresh_put_off",
+                "connection_id": connection_id,
+                "kind": exc.kind,
+            },
+        )
+        return current
     if outcome.contended:
-        return await _after_contended_refresh(store, connection_id=int(row["id"]))
+        return await _after_contended_refresh(store, connection_id=connection_id)
     if not outcome.refreshed:
         return row
-    refreshed = await store.get_mcp_connection(connection_id=int(row["id"]))
+    refreshed = await store.get_mcp_connection(connection_id=connection_id)
     return refreshed or row
+
+
+def _unusable(row: Mapping[str, Any]) -> bool:
+    """Whether its owner disconnected or disabled this connection."""
+    return row.get("deleted_at") is not None or row.get("status") == "disabled"
 
 
 async def _after_contended_refresh(
@@ -215,11 +284,7 @@ async def _after_contended_refresh(
     deadline = loop.time() + REFRESH_LEASE_SECONDS
     while True:
         current = await store.get_mcp_connection(connection_id=connection_id)
-        if (
-            current is None
-            or current.get("deleted_at") is not None
-            or current.get("status") == "disabled"
-        ):
+        if current is None or _unusable(current):
             raise RefreshRefused("this connection was disconnected or disabled")
         if not expiry_is_near(current.get("expires_at")):
             return current
@@ -351,7 +416,7 @@ async def _post(
             reply = await exchange(
                 endpoint,
                 "POST",
-                timeout=httpx.Timeout(20.0),
+                timeout=httpx.Timeout(REFRESH_REQUEST_SECONDS),
                 headers=request.headers(),
                 form=request.form(),
             )

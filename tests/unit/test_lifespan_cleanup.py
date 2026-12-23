@@ -17,6 +17,7 @@ from fastapi import FastAPI
 
 from cloud_agent.app import lifespan
 from cloud_agent.bootstrap import lifespan as lifespan_module
+from cloud_agent.mcp import refresh as mcp_refresh
 from cloud_agent.measurement.measurement_writer import MeasurementWriter, reset_writer
 from cloud_agent.settings import number_setting, reset_settings
 from cloud_agent.source_control import (
@@ -587,6 +588,56 @@ async def test_shutdown_waits_for_token_rotations_before_closing_their_client_an
         assert summary.levelname == "WARNING"
         assert (summary.gitlab_abandoned, summary.github_abandoned) == (1, 1)
     assert events.index("source") < events.index("http") < events.index("pool")
+    assert prepared.pool.closes == 1
+
+
+@pytest.mark.parametrize("background", [False, True], ids=["relay", "main"])
+@pytest.mark.parametrize("issuer_answers", [True, False], ids=["answered", "hung"])
+async def test_shutdown_waits_for_mcp_token_refreshes_before_closing_the_pool(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    background: bool,
+    issuer_answers: bool,
+) -> None:
+    """Every listener refreshes MCP tokens: the relay for a tool call, the main API for a Test."""
+    caplog.set_level("INFO", logger="cloud_agent.mcp.refresh")
+    prepared = _prepare(monkeypatch)
+    events = prepared.events
+    monkeypatch.setattr(mcp_refresh, "REFRESH_REQUEST_SECONDS", 5.0 if issuer_answers else 0.05)
+    answered = asyncio.Event()
+
+    async def refresh() -> None:
+        await answered.wait()
+        await asyncio.sleep(0)  # its fenced write: a round trip after the issuer answers
+        events.append("mcp_refresh")
+
+    real_drain = mcp_refresh._refreshes.drain
+
+    async def drain(*, timeout_s: float) -> tuple[int, int]:
+        if issuer_answers:
+            answered.set()  # only once shutdown waits for it
+        return await real_drain(timeout_s=timeout_s)
+
+    monkeypatch.setattr(mcp_refresh._refreshes, "drain", drain)
+
+    async with lifespan(prepared.app, background=background):
+        in_flight = asyncio.create_task(refresh())
+        monkeypatch.setitem(mcp_refresh._refreshes.tasks, "7", in_flight)
+
+    [summary] = [
+        record
+        for record in caplog.records
+        if getattr(record, "event", None) == "agent_mcp_refreshes_drained"
+    ]
+    if issuer_answers:
+        assert events.index("mcp_refresh") < events.index("http")
+        assert (summary.levelname, summary.drained, summary.abandoned) == ("INFO", 1, 0)
+    else:
+        assert not in_flight.done()
+        in_flight.cancel()
+        await asyncio.gather(in_flight, return_exceptions=True)
+        assert (summary.levelname, summary.drained, summary.abandoned) == ("WARNING", 0, 1)
+    assert events.index("http") < events.index("pool")
     assert prepared.pool.closes == 1
 
 

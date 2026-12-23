@@ -10,6 +10,9 @@ which would stop working under it.
 A rotation outlives the call that started it and keeps that caller's store, so
 the store must be the pool-backed repository, never an account session bound to
 one connection.
+
+An MCP connection's refresh shares its rotations here too (``mcp/refresh.py``),
+with a lease of its own in place of the account lock.
 """
 
 from __future__ import annotations
@@ -72,7 +75,7 @@ async def when_unlocked[S, T](
 
 
 class SharedRotations[T]:
-    """This process's rotations in flight, one per user."""
+    """This process's rotations in flight, one per key: a user, or an MCP connection."""
 
     def __init__(
         self,
@@ -89,13 +92,13 @@ class SharedRotations[T]:
         self._interrupted = interrupted
         self._settled = settled
 
-    async def token(self, user_id: str, rotate: Callable[[], Coroutine[Any, Any, T]]) -> T:
-        """The outcome of the rotation in flight for this user, or of one started now.
+    async def token(self, key: str, rotate: Callable[[], Coroutine[Any, Any, T]]) -> T:
+        """The outcome of the rotation in flight for this key, or of one started now.
 
         Only the caller that started a failed rotation sees its failure. A
         sharer takes part in the next one, whose outcome is its answer.
         """
-        rotation, started = self._join(user_id, rotate)
+        rotation, started = self._join(key, rotate)
         try:
             return await self._outcome(rotation)
         except self._settled:
@@ -107,7 +110,7 @@ class SharedRotations[T]:
             logger.debug(
                 event, exc_info=exc, extra={"event": event, "error_type": type(exc).__name__}
             )
-        rotation, _ = self._join(user_id, rotate)
+        rotation, _ = self._join(key, rotate)
         return await self._outcome(rotation)
 
     async def drain(self, *, timeout_s: float) -> tuple[int, int]:
@@ -126,20 +129,20 @@ class SharedRotations[T]:
         return len(finished), len(running)
 
     def _join(
-        self, user_id: str, rotate: Callable[[], Coroutine[Any, Any, T]]
+        self, key: str, rotate: Callable[[], Coroutine[Any, Any, T]]
     ) -> tuple[asyncio.Task[T], bool]:
         loop = asyncio.get_running_loop()
-        rotation = self.tasks.get(user_id)
+        rotation = self.tasks.get(key)
         if rotation is not None and not rotation.done() and rotation.get_loop() is loop:
             return rotation, False
         rotation = loop.create_task(rotate(), name=self._name)
-        self.tasks[user_id] = rotation
-        rotation.add_done_callback(functools.partial(self._forget, user_id))
+        self.tasks[key] = rotation
+        rotation.add_done_callback(functools.partial(self._forget, key))
         return rotation, True
 
-    def _forget(self, user_id: str, rotation: asyncio.Task[T]) -> None:
-        if self.tasks.get(user_id) is rotation:
-            del self.tasks[user_id]
+    def _forget(self, key: str, rotation: asyncio.Task[T]) -> None:
+        if self.tasks.get(key) is rotation:
+            del self.tasks[key]
         if not rotation.cancelled():
             # Retrieved here too: every caller may have gone before it ended.
             rotation.exception()
