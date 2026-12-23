@@ -133,7 +133,7 @@ def test_each_environment_poll_is_given_the_claim_loops_last_wait_answer(service
 
     monkeypatch.setattr(host_service, "claim_payload", claim)
     monkeypatch.setattr(host_service, "wait_for_work", lambda **_kw: answers.pop(0))
-    monkeypatch.setattr("cloud_agent_host.environment_tests.EnvironmentTestWorker", _Worker)
+    monkeypatch.setattr("cloud_agent_host.service.host_service.EnvironmentTestWorker", _Worker)
 
     served = host_service.run_forever(
         base_url="http://control",

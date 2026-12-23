@@ -126,6 +126,131 @@ async def test_a_pending_experiment_without_its_complete_scope_is_not_released(m
     h.provider.release.assert_not_awaited()
 
 
+@pytest.fixture
+def alerts(monkeypatch) -> list[tuple[str, str]]:
+    sent: list[tuple[str, str]] = []
+
+    async def deliver(event, details):
+        sent.append((event, details["reason"]))
+
+    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    return sent
+
+
+_UNLISTED = observed(state="pending").model_copy(update={"nodes": (), "scope_complete": False})
+_WAITS = ("compute_operation_failing", "retire waits: resource_scope_incomplete")
+
+
+async def _run(h, observation, times: int = 1) -> list[str]:
+    """Run the operation while the provider answers so; return the messages it waits with."""
+    h.provider.inspect.return_value = observation
+    messages = []
+    for _ in range(times):
+        await h.reconciler.execute(h.operation)
+        assert h.operation["state"] == "waiting", h.operation
+        messages.append(h.repository.finish_operation.await_args.kwargs["message"])
+    return messages
+
+
+@pytest.mark.asyncio
+async def test_a_release_whose_node_list_stays_incomplete_alerts_once_and_goes_on(
+    monkeypatch, alerts
+):
+    """A maintenance at the provider ends; a deleted instance needs an administrator."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    _marks_absent(h)
+    whole = h.provider.inspect.return_value
+    h.bootstrap.inventory.return_value = HostInventory(complete=True)
+
+    early = await _run(h, _UNLISTED, 8)
+    assert alerts == []
+    assert not any("cancel" in message for message in early)
+    late = await _run(h, _UNLISTED, 4)
+    assert alerts == [_WAITS]
+    assert all("Check the server at the provider" in message for message in late)
+    assert all("cancel the release" in message for message in late)
+    assert h.operation["result"]["blocked_reasons"] == [
+        {"code": "resource_scope_incomplete", "message": late[-1]}
+    ]
+    waits = [
+        call.kwargs["retry_after_seconds"] for call in h.repository.finish_operation.await_args_list
+    ]
+    assert waits == [30, 60, 120, 240, 480, *[600] * 7]
+    h.provider.release.assert_not_awaited()
+
+    h.provider.inspect.return_value = whole
+    await h.reconciler.execute(h.operation)
+    assert h.operation["state"] == "succeeded"
+    h.provider.release.assert_awaited_once()
+    assert alerts == [_WAITS]
+
+
+@pytest.mark.asyncio
+async def test_a_whole_node_list_ends_the_count_of_incomplete_ones(monkeypatch, alerts):
+    """A release that waits for retained chats reads the server again and again."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    _marks_absent(h)
+    whole = h.provider.inspect.return_value
+    h.repository.retirement_impact.return_value = {"blocked_reasons": ["retained_groups"]}
+
+    for _ in range(10):
+        await _run(h, _UNLISTED)
+        assert h.repository.finish_operation.await_args.kwargs["retry_after_seconds"] == 30
+        await _run(h, whole, 3)
+    assert alerts == []
+
+    # Nine in a row alert, and nine more after a whole list alert again.
+    await _run(h, _UNLISTED, 10)
+    await _run(h, whole)
+    await _run(h, _UNLISTED, 8)
+    assert alerts == [_WAITS]
+    await _run(h, _UNLISTED, 2)
+    assert alerts == [_WAITS, _WAITS]
+
+
+@pytest.mark.asyncio
+async def test_a_read_that_fails_is_no_whole_node_list(monkeypatch, alerts):
+    h = harness(monkeypatch, kind="retire", identified=True)
+    _marks_absent(h)
+    await _run(h, _UNLISTED, 8)
+    h.provider.inspect.side_effect = ProviderError("provider_unavailable", "down", retryable=True)
+    await _run(h, _UNLISTED, 2)
+    assert alerts == []
+    h.provider.inspect.side_effect = None
+    await _run(h, _UNLISTED, 2)
+    assert alerts == [_WAITS]
+
+
+@pytest.mark.asyncio
+async def test_a_committed_release_is_not_said_to_be_cancellable(monkeypatch, alerts):
+    h = harness(monkeypatch, kind="retire", identified=True)
+    h.allocation.update(release_committed_at=NOW, desired_state="absent")
+    h.operation["result"].update(release_requested=True, external_pending=True)
+    unread = observed().model_copy(update={"nodes": (), "scope_complete": False})
+
+    message = (await _run(h, unread, 9))[-1]
+
+    assert alerts == [_WAITS]
+    assert "cancel" not in message
+    assert "remove the server by force" in message
+    assert public_operation(h.operation, release_committed=True)["allowed_actions"] == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["inspect", "extend"])
+async def test_other_operations_of_a_server_being_released_only_wait_for_the_node_list(
+    monkeypatch, alerts, kind
+):
+    h = harness(monkeypatch, kind=kind, identified=True)
+    h.allocation["desired_state"] = "absent"
+
+    messages = await _run(h, _UNLISTED, 12)
+
+    assert alerts == []
+    assert len(set(messages)) == 1
+    h.provider.extend.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_a_failed_server_without_its_complete_scope_stops_for_attention(monkeypatch):
     """A failed experiment never lists its nodes, so waiting for them would hide the refusal."""

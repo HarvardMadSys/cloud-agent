@@ -45,7 +45,7 @@ def _waits(h) -> list[float | None]:
         ({"kind": "retire", "step": "releasing"}, True),
         ({"kind": "discard", "step": "releasing"}, True),
         ({"kind": "upgrade", "step": "deploying"}, True),
-        ({"kind": "rotate", "step": "stopping_source"}, False),
+        ({"kind": "rotate", "step": "stopping_source"}, True),
         ({"kind": "something_new", "step": "pending"}, False),
         # An acquisition: before its create, while that is unresolved, and once it is known.
         ({"kind": "acquire", "step": "pending"}, True),
@@ -55,7 +55,7 @@ def _waits(h) -> list[float | None]:
         ({"kind": "acquire", "step": "waiting_for_heartbeat"}, True),
     ],
 )
-def test_only_an_unresolved_create_and_a_move_do_not_repeat(operation, repeats):
+def test_only_an_unresolved_create_does_not_repeat(operation, repeats):
     assert repeats_safely(operation) is repeats
 
 
@@ -239,6 +239,32 @@ async def test_an_internal_error_keeps_a_reason_that_stops_new_sandboxes(
 
     assert h.repository.record_observation_error.await_count == int(recorded)
     assert h.operation["state"] == "waiting"
+
+
+@pytest.mark.asyncio
+async def test_a_move_that_cannot_be_stopped_yet_waits_and_is_stopped_at_its_next_error(
+    monkeypatch, alerts
+):
+    """The database may still refuse the writes that stop it."""
+    h = harness(monkeypatch, kind="rotate", identified=True)
+    error = RuntimeError("the move cannot be read")
+    h.reconciler.execute = AsyncMock(side_effect=error)
+    stop = AsyncMock(side_effect=[RuntimeError("still failing")] * 4 + [None])
+    h.reconciler.rotation.stop_for_attention = stop
+    worker = ComputeResourceWorker(h.reconciler, autoscaler=AsyncMock())
+
+    for number in range(1, 7):
+        await worker.execute_claimed(h.operation)
+        assert h.operation["state"] == "waiting"
+        assert stop.await_count == max(0, number - 2)
+
+    assert _waits(h) == [30, 60, 120, 240, 480, 600]
+    assert [details["reason"] for _, details in alerts] == ["rotate failed 6 times"]
+    await worker.execute_claimed(h.operation)
+    assert stop.await_count == 5
+    assert stop.await_args.args == (h.operation, error)
+    # The move finished itself; nothing overwrote that.
+    assert h.repository.finish_operation.await_count == 6
 
 
 @pytest.mark.asyncio
