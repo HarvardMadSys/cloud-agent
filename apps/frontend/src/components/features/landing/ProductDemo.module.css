@@ -58,29 +58,6 @@
 
 /* ---------- chrome ---------- */
 
-.button {
-  display: inline-flex;
-  height: 26px;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px;
-  border: 1px solid rgb(var(--ui-border-control));
-  border-radius: 7px;
-  background: rgb(var(--ui-surface));
-  color: rgb(var(--ui-foreground));
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  box-shadow: var(--ui-shadow-xs);
-}
-
-.buttonDark {
-  border-color: rgb(var(--ui-foreground));
-  background: rgb(var(--ui-foreground));
-  color: rgb(var(--ui-surface));
-}
-
 .avatar {
   display: inline-flex;
   width: 22px;
@@ -169,31 +146,66 @@
   color: rgb(var(--ui-muted));
 }
 
-/* How the run stands, in the pill the app keeps at the end of the first bar. */
+/* How the run stands, in the pill the app keeps at the end of the first bar. It is as wide as its
+   words. */
 .state {
   display: inline-flex;
-  min-width: 92px;
   height: 20px;
   align-items: center;
   gap: 6px;
   padding: 0 8px;
   border: 1px solid rgb(var(--ui-border));
   border-radius: 999px;
+  background: rgb(var(--ui-surface-muted));
   color: rgb(var(--ui-foreground));
   font-size: 11px;
   font-weight: 500;
 }
 
-.state i {
+.statusDot {
   width: 6px;
   height: 6px;
+  flex: none;
   border-radius: 999px;
   background: rgb(var(--ui-status-info));
   transition: background-color 0.3s ease;
 }
 
-.state[data-state='done'] i {
+.statusDot[data-done='true'] {
   background: rgb(var(--ui-status-success));
+}
+
+.stop {
+  display: inline-flex;
+  height: 24px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 9px;
+  border: 1px solid rgb(var(--ui-border-control));
+  border-radius: 7px;
+  background: rgb(var(--ui-surface-raised));
+  color: rgb(var(--ui-foreground));
+  font-size: 11.5px;
+  font-weight: 500;
+  box-shadow: var(--ui-shadow-xs);
+}
+
+.stop i {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.stop kbd {
+  padding: 1px 4px;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 4px;
+  background: rgb(var(--ui-surface-muted));
+  color: rgb(var(--ui-muted));
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  line-height: 1.3;
 }
 
 /* The task's views, as underlined words: Chat is the one shown. */
@@ -206,30 +218,35 @@
 }
 
 .views > span {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  border-bottom: 2px solid transparent;
 }
 
 .views > span[data-on='true'] {
-  border-bottom-color: rgb(var(--ui-foreground));
   color: rgb(var(--ui-foreground));
   font-weight: 500;
 }
 
+/* The accent line stops short of the bar's own edge. */
+.views > span[data-on='true']::after {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  left: 0;
+  height: 1.5px;
+  background: rgb(var(--ui-accent));
+  content: '';
+}
+
+.headTodos,
 .headChanges {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: rgb(var(--ui-foreground));
+  color: rgb(var(--ui-ink-secondary));
   font-size: 12px;
   font-weight: 500;
-  opacity: 0;
-  transition: opacity 0.3s ease;
-}
-
-.headChanges[data-on='true'] {
-  opacity: 1;
 }
 
 .headChanges i,
@@ -242,10 +259,15 @@
   padding: 0 4px;
   border-radius: 5px;
   background: rgb(var(--ui-surface-hover));
-  color: rgb(var(--ui-muted));
+  color: rgb(var(--ui-ink-secondary));
   font-size: 11px;
   font-style: normal;
   font-weight: 500;
+}
+
+.headChanges i {
+  min-width: 22px;
+  border-radius: 999px;
 }
 
 /* The workspace's button, held down while the workspace is open. */
@@ -403,15 +425,10 @@
   color: rgb(var(--ui-status-success));
 }
 
-.taskSpin {
-  width: 10px;
-  height: 10px;
+/* At work, in the app's ring with a dot. */
+.taskRunning {
   flex: none;
-  margin: 0 1px;
-  border: 1.5px solid rgb(var(--ui-border-strong) / 0.6);
-  border-top-color: rgb(var(--ui-accent));
-  border-radius: 999px;
-  animation: spin 0.8s linear infinite;
+  color: rgb(var(--ui-status-info));
 }
 
 .dot {
@@ -511,16 +528,16 @@
   transform: translateY(-12px);
 }
 
-/* The room under the new-task page's box, where its suggestion sits and its
+/* The room under the new-task page's box, where its suggestions sit and its
    lists open. It closes when the task is sent, so the box comes to rest at
    the foot of the chat. */
 .after {
   display: flex;
-  flex: 0 0 172px;
+  flex: 0 0 186px;
   align-items: flex-start;
   justify-content: center;
   overflow: hidden;
-  padding: 0 16px;
+  padding: 4px 16px 0;
   transition:
     flex-basis 0.55s var(--ease-out),
     opacity 0.25s ease;
@@ -618,59 +635,60 @@
   color: rgb(var(--ui-accent));
 }
 
-.tip {
+/* The suggestions, as chips, and the line that says where they come from. */
+.tips {
   display: flex;
-  width: min(100%, 300px);
+  width: 100%;
+  max-width: 560px;
   flex-direction: column;
-  gap: 2px;
-  margin-top: 2px;
-  padding: 8px 11px 9px;
-  border: 1px solid rgb(var(--ui-border));
-  border-radius: 10px;
-  background: rgb(var(--ui-surface-raised));
-  text-align: left;
-  transition:
-    border-color 0.35s ease,
-    box-shadow 0.35s ease,
-    opacity 0.3s ease;
+  align-items: center;
+  gap: 8px;
+  color: rgb(var(--ui-ink-secondary));
+  font-size: 11.5px;
+  line-height: 1.45;
+  text-align: center;
+  transition: opacity 0.3s ease;
 }
 
-/* Under an open list the suggestion steps back. */
-.after[data-covered='true'] .tip {
+/* Under an open list the suggestions step back. */
+.after[data-covered='true'] .tips {
   opacity: 0.25;
 }
 
-.tip[data-lit='true'] {
-  border-color: rgb(var(--ui-accent) / 0.55);
-  box-shadow: 0 0 0 4px rgb(var(--ui-accent) / 0.08);
+.chips {
+  display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 7px;
 }
 
-.tipHead {
-  display: flex;
+.chip {
+  display: inline-flex;
+  height: 26px;
   align-items: center;
   gap: 5px;
-  color: rgb(var(--ui-muted));
-  font-size: 10.5px;
+  padding: 0 11px 0 9px;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 999px;
+  background: rgb(var(--ui-surface));
+  font-size: 12px;
+  white-space: nowrap;
+  transition:
+    border-color 0.35s ease,
+    box-shadow 0.35s ease,
+    color 0.35s ease;
 }
 
-.tipHead svg {
-  width: 11px;
-  height: 11px;
-  flex-shrink: 0;
+.chip svg {
+  flex: none;
   color: rgb(var(--ui-accent));
 }
 
-.tipTitle {
-  margin-top: 2px;
+.tips[data-lit='true'] .chip:first-child {
+  border-color: rgb(var(--ui-accent) / 0.55);
   color: rgb(var(--ui-foreground));
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.tipReason {
-  color: rgb(var(--ui-muted));
-  font-size: 11px;
-  line-height: 1.45;
+  box-shadow: 0 0 0 3px rgb(var(--ui-accent) / 0.08);
 }
 
 /* ---------- the conversation ---------- */
@@ -690,8 +708,9 @@
 .message {
   align-self: flex-end;
   max-width: 82%;
-  padding: 8px 12px;
-  border-radius: 12px;
+  padding: 7px 12px;
+  border-radius: 14px 5px 14px 14px;
+  box-shadow: inset 0 0 0 1px rgb(var(--ui-foreground) / 0.04);
   background: rgb(var(--ui-surface-hover));
   font-size: 13.5px;
   line-height: 1.5;
@@ -709,156 +728,113 @@
   transform: none;
 }
 
-.worked {
-  display: inline-flex;
-  height: 20px;
-  align-items: center;
-  gap: 8px;
-  overflow: hidden;
-  color: rgb(var(--ui-muted));
-  font-size: 12.5px;
-  white-space: nowrap;
-  opacity: 0;
-  transition:
-    opacity 0.3s ease,
-    height 0.35s var(--ease-out),
-    margin 0.35s var(--ease-out);
-}
-
-.worked[data-state='running'] {
-  opacity: 1;
-}
-
-.worked[data-state='done'] {
-  height: 0;
-  margin-top: -10px;
-}
-
-.spin {
-  width: 11px;
-  height: 11px;
-  flex: none;
-  border: 1.5px solid rgb(var(--ui-border-strong) / 0.6);
-  border-top-color: rgb(var(--ui-accent));
-  border-radius: 999px;
-  animation: spin 0.8s linear infinite;
-}
-
-.steps {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 5px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 12px;
-}
-
 .message b,
 .typed b {
   font-weight: 600;
 }
 
+/* A row for each call: its icon, what it does with what came of it, and how long it took. */
+.steps {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
 /* A call takes its place only when it starts, so the newest is always the last line. */
 .step {
   display: none;
-  max-width: 100%;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+  align-items: baseline;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  column-gap: 10px;
+  line-height: 27px;
+  white-space: nowrap;
 }
 
 .step[data-started='true'] {
-  display: flex;
-  animation: rise 0.35s var(--ease-out) both;
+  display: grid;
 }
 
-.stepChip {
+.stepIcon {
   display: inline-flex;
-  max-width: 100%;
-  height: 24px;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  background: rgb(var(--ui-surface-hover));
-  white-space: nowrap;
-  transition:
-    border-color 0.3s ease,
-    background-color 0.3s ease;
-}
-
-.stepChip > svg {
+  width: 14px;
+  height: 14px;
   flex: none;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
   color: rgb(var(--ui-muted));
 }
 
-.stepChip b,
-.stepTool {
-  font-weight: 600;
+.liveDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #3b82f6;
+  animation: live 2s ease-in-out infinite;
 }
 
-.stepPath {
+.stepLine {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.stepLine b {
   min-width: 0;
   overflow: hidden;
-  color: rgb(var(--ui-muted));
+  font-weight: 500;
   text-overflow: ellipsis;
 }
 
-.step[data-failed='true'][data-done='true'] .stepChip {
-  border-color: rgb(var(--ui-status-error) / 0.35);
-  background: rgb(var(--ui-status-error) / 0.06);
-}
-
 .stepResult {
-  display: inline-flex;
   flex: none;
-  align-items: center;
   color: rgb(var(--ui-muted));
-  font-size: 11.5px;
   font-variant-numeric: tabular-nums;
 }
 
-.stepSpin {
-  width: 10px;
-  height: 10px;
-  border: 1.5px solid rgb(var(--ui-border-strong) / 0.6);
-  border-top-color: rgb(var(--ui-muted));
-  border-radius: 999px;
-  animation: spin 0.8s linear infinite;
+.stepTook {
+  color: rgb(var(--ui-muted));
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
-.step[data-done='true'] .stepSpin {
-  display: none;
+.step[data-failed='true'] .stepIcon,
+.step[data-failed='true'] .stepResult {
+  color: rgb(var(--ui-status-error));
 }
 
-.stepValue {
-  display: none;
-}
-
-.step[data-done='true'] .stepValue {
-  display: inline;
-  animation: rise 0.25s ease both;
-}
-
+/* What a call was given, as its open row shows it. */
 .stepNote {
-  margin-left: 8px;
-  padding: 3px 9px;
-  border-left: 2px solid rgb(var(--ui-status-success) / 0.6);
-  border-radius: 0 6px 6px 0;
-  background: rgb(var(--ui-status-success) / 0.08);
-  color: rgb(var(--ui-foreground));
-  line-height: 1.45;
+  grid-column: 2 / -1;
+  justify-self: start;
+  max-width: 100%;
+  margin: 1px 0 4px;
+  overflow: hidden;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: rgb(var(--ui-surface-muted));
+  color: rgb(var(--ui-ink-secondary));
+  font-size: 12px;
+  line-height: 1.55;
+  text-overflow: ellipsis;
+}
+
+.thinking {
+  display: flex;
+  height: 27px;
+  align-items: center;
+  gap: 10px;
+  color: rgb(var(--ui-muted));
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .ok {
   color: rgb(var(--ui-status-success));
-}
-
-.bad {
-  color: rgb(var(--ui-status-error));
 }
 
 .removedText {
@@ -886,6 +862,7 @@
   background: rgb(var(--ui-surface-hover));
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 12px;
+  white-space: nowrap;
 }
 
 /* What the run left: the way to its changes and to what it ran. */
@@ -898,14 +875,6 @@
     transform 0.45s var(--ease-out);
 }
 
-.row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  color: rgb(var(--ui-muted));
-  font-size: 12px;
-}
-
 .row:not([data-state='hidden']),
 .opened[data-state='busy'],
 .opened[data-state='opened'] {
@@ -913,17 +882,26 @@
   transform: none;
 }
 
-.rowActions {
+/* The row a turn ends with, in the muted ink: what it can be asked for next. */
+.quiet {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 6px 14px;
+  color: rgb(var(--ui-muted));
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
 }
 
-.rowLink {
-  margin-left: 8px;
-  color: rgb(var(--ui-foreground));
-  font-weight: 500;
+.quiet > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.quiet svg {
+  flex: none;
 }
 
 .opened {
@@ -936,18 +914,10 @@
   transition: opacity 0.3s ease;
 }
 
-.openedBusy {
-  display: inline-flex;
-  height: 20px;
-  align-items: center;
-  gap: 8px;
-  color: rgb(var(--ui-muted));
-}
-
 .openedDone {
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
   opacity: 0;
 }
 
@@ -1020,6 +990,33 @@
   max-width: 560px;
   flex: none;
   margin: 6px auto 14px;
+}
+
+/* How much the agent has done, on the top edge of a task's box. It opens with the first call. */
+.calls {
+  display: flex;
+  height: 0;
+  align-items: center;
+  gap: 7px;
+  overflow: hidden;
+  margin: 0 12px;
+  padding: 0 11px;
+  border: 0 solid rgb(var(--ui-border));
+  border-radius: 9px 9px 0 0;
+  background: rgb(var(--ui-surface-muted));
+  color: rgb(var(--ui-ink-secondary));
+  font-size: 11.5px;
+  white-space: nowrap;
+  opacity: 0;
+  transition:
+    height 0.35s var(--ease-out),
+    opacity 0.3s ease;
+}
+
+.dock[data-task='true'] .calls[data-on='true'] {
+  height: 25px;
+  border-width: 1px 1px 0;
+  opacity: 1;
 }
 
 .composer {
@@ -1126,6 +1123,14 @@
   color: rgb(var(--ui-foreground));
 }
 
+.pill > svg:last-child {
+  transition: transform 0.2s ease;
+}
+
+.pill[data-on='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+
 .pillLabel,
 .pillModel {
   color: rgb(var(--ui-muted));
@@ -1146,7 +1151,8 @@
 }
 
 @container (max-width: 290px) {
-  .barNew .pillModel {
+  .barNew .pillModel,
+  .barEffort {
     display: none;
   }
 }
@@ -1179,24 +1185,34 @@
   transform: scale(0.93);
 }
 
+/* The round Send, which is Queue while the agent works. */
 .send {
   display: inline-flex;
-  flex: none;
-  width: 28px;
+  min-width: 28px;
   height: 28px;
+  flex: none;
   align-items: center;
   justify-content: center;
   margin-left: auto;
   border-radius: 999px;
-  background: rgb(var(--ui-border-strong) / 0.7);
-  color: rgb(var(--ui-surface));
+  background: rgb(var(--ui-surface-hover));
+  color: rgb(var(--ui-muted));
+  font-size: 11.5px;
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px rgb(var(--ui-border));
   transition:
     background-color 0.2s ease,
     transform 0.14s ease;
 }
 
+.send[data-queue='true'] {
+  padding: 0 11px;
+}
+
 .send[data-ready='true'] {
-  background: rgb(var(--ui-foreground));
+  background: rgb(var(--ui-accent));
+  color: rgb(var(--ui-accent-foreground));
+  box-shadow: none;
 }
 
 .send[data-pressed='true'] {
@@ -1478,14 +1494,65 @@ button.tab:hover {
   opacity: 0.75;
 }
 
-.terminal {
+/* The terminal, in a card of its own with its bar, in the app's light and dark colours. */
+.terminalCard {
+  --term-ink: #202124;
+  --term-bad: #b42318;
+  --term-ok: #34766f;
+  --term-dim: #6e7781;
+  display: flex;
+  min-height: 0;
   flex: 1;
+  flex-direction: column;
   overflow: hidden;
   margin: 10px;
-  padding: 12px 13px;
-  border-radius: 9px;
-  background: #0a0a0a;
-  color: #d4d4d4;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: var(--ui-shadow-xs);
+}
+
+:global(.dark) .terminalCard {
+  --term-ink: #e5e7eb;
+  --term-bad: #ff7b72;
+  --term-ok: #3fb950;
+  --term-dim: #8b949e;
+  background: #111827;
+}
+
+.terminalBar {
+  display: flex;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border-bottom: 1px solid rgb(var(--ui-border));
+  color: rgb(var(--ui-muted));
+  white-space: nowrap;
+}
+
+.terminalTab {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgb(var(--ui-surface-hover));
+  color: rgb(var(--ui-foreground));
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.terminalTools {
+  display: flex;
+  gap: 11px;
+  margin-left: auto;
+}
+
+.terminal {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  padding: 9px 12px;
+  color: var(--term-ink);
   font-size: 11px;
   line-height: 1.85;
 }
@@ -1498,19 +1565,19 @@ button.tab:hover {
 }
 
 .termCommand {
-  color: #fff;
+  color: var(--term-ink);
 }
 
 .termOk {
-  color: #86efac;
+  color: var(--term-ok);
 }
 
 .termBad {
-  color: #fca5a5;
+  color: var(--term-bad);
 }
 
 .termDim {
-  color: #8a8a8a;
+  color: var(--term-dim);
 }
 
 .gitHead {
@@ -1552,22 +1619,31 @@ button.tab:hover {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 2px;
-  margin: 0 14px 0 10px;
-  color: rgb(var(--ui-muted));
-  font-size: 12px;
-  font-weight: 500;
+  margin: 0 14px;
   white-space: nowrap;
 }
 
-.gitViews > span {
-  padding: 3px 9px;
-  border-radius: 7px;
+/* The app's segmented control: a bar, and the chosen view raised on it. */
+.gitSegments {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgb(var(--ui-surface-hover));
+  color: rgb(var(--ui-ink-secondary));
+  font-size: 11.5px;
+  font-weight: 500;
 }
 
-.gitViews > span[data-on='true'] {
-  background: rgb(var(--ui-surface-hover));
+.gitSegments > span {
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.gitSegments > span[data-on='true'] {
+  background: rgb(var(--ui-surface-raised));
   color: rgb(var(--ui-foreground));
+  box-shadow: var(--ui-shadow-xs);
 }
 
 .gitViews > .gitStat {
@@ -1711,7 +1787,7 @@ button.tab:hover {
 .pickerHighlight {
   position: absolute;
   inset: 6px 6px auto;
-  height: 30px;
+  height: 26px;
   border-radius: 7px;
   background: rgb(var(--ui-accent) / 0.08);
   transition: transform 0.36s var(--ease-out);
@@ -1730,13 +1806,13 @@ button.tab:hover {
 
 .pickerModel {
   display: flex;
-  height: 30px;
+  height: 26px;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding: 0 10px;
   border-radius: 7px;
-  background: rgb(var(--ui-accent) / 0.08);
+  background: rgb(var(--ui-surface-hover));
   color: rgb(var(--ui-accent));
   font-size: 12.5px;
   font-weight: 500;
@@ -1746,13 +1822,13 @@ button.tab:hover {
   position: relative;
   display: flex;
   width: 100%;
-  height: 30px;
+  height: 26px;
   align-items: center;
   gap: 9px;
   padding: 0 10px;
   border-radius: 7px;
-  color: rgb(var(--ui-muted));
-  font-size: 13px;
+  color: rgb(var(--ui-ink-secondary));
+  font-size: 12.5px;
   text-align: left;
   white-space: nowrap;
   transition: color 0.2s ease;
@@ -1773,6 +1849,30 @@ button.tab:hover {
   opacity: 1;
 }
 
+/* Under both lists, how hard the model thinks: Auto, held down. */
+.pickerReasoning {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 6px 16px;
+  border-top: 1px solid rgb(var(--ui-border));
+  color: rgb(var(--ui-ink-secondary));
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.pickerReasoning span {
+  flex: 1;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 7px;
+  color: rgb(var(--ui-foreground));
+  font-weight: 500;
+  line-height: 22px;
+  text-align: center;
+  box-shadow: var(--ui-shadow-xs);
+}
+
 /* ---------- jumps, example changes ---------- */
 
 .scene[data-instant='true'] *,
@@ -1781,7 +1881,6 @@ button.tab:hover {
   transition: none !important;
 }
 
-.scene[data-instant='true'] .step,
 .scene[data-instant='true'] .terminal > div {
   animation: none;
 }
@@ -1795,6 +1894,12 @@ button.tab:hover {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes live {
+  50% {
+    opacity: var(--ui-pulse-dim);
   }
 }
 
@@ -1839,6 +1944,7 @@ button.tab:hover {
   }
 
   .workspace,
+  .headTodos,
   .headChanges,
   .panelButton {
     display: none;
@@ -1858,21 +1964,30 @@ button.tab:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .sidebar {
+  .sidebar,
+  .calls,
+  .stop kbd {
+    display: none;
+  }
+
+  .stop {
+    padding-right: 9px;
+  }
+}
+
+/* Beside Stop the narrowest phones have no room for the activity control. */
+@media (max-width: 350px) {
+  .headRow + .headRow .headEnd > svg {
     display: none;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spin,
-  .taskSpin,
-  .stepSpin,
+  .liveDot,
   .caret,
   .checksSpin,
   .rewriteSpin,
   .rewrite[data-state='done'] .rewriteApplied,
-  .step[data-started='true'],
-  .step[data-done='true'] .stepValue,
   .terminal > div {
     animation: none;
   }
