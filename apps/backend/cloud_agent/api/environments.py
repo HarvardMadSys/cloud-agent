@@ -41,6 +41,7 @@ from cloud_agent_shared.environment import (
     environment_payload,
     parse_env,
 )
+from cloud_agent_shared.storable_fields import DbBigint
 from cloud_agent_shared.storable_text import storable_json
 
 if TYPE_CHECKING:
@@ -60,7 +61,7 @@ class RevisionInput(BaseModel):
     """The immutable revision reviewed before a write."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    revision: int = Field(ge=0)
+    revision: DbBigint = Field(ge=0)
 
 
 class SaveEnvironment(EnvironmentScripts):
@@ -68,7 +69,7 @@ class SaveEnvironment(EnvironmentScripts):
 
     name: str = Field(min_length=1, max_length=80)
     repo: str | None = Field(None, pattern=REPO_PATTERN, max_length=140)
-    revision: int = Field(ge=0)
+    revision: DbBigint = Field(ge=0)
     variables: list[VariableEdit] = Field(default_factory=list, max_length=200, repr=False)
     #: Creates the environment for this team; ignored when saving an existing one.
     team_id: str | None = Field(None, min_length=1, max_length=80)
@@ -106,7 +107,7 @@ class CopyInput(RevisionInput):
 class RestoreInput(RevisionInput):
     """Restore one historical version as a new current revision."""
 
-    source_revision: int = Field(gt=0)
+    source_revision: DbBigint = Field(gt=0)
 
 
 class DefaultInput(RevisionInput):
@@ -119,7 +120,7 @@ class ImportInput(RevisionInput):
     """An owner-reviewed dotenv batch, reparsed on commit."""
 
     environment_id: str | None = Field(None, max_length=80)
-    global_revision: int | None = Field(None, ge=0)
+    global_revision: DbBigint | None = Field(None, ge=0)
     text: str = Field(max_length=MAX_IMPORT_BYTES, repr=False)
     ordinary_names: list[str] = Field(default_factory=list, max_length=100)
 
@@ -129,8 +130,8 @@ class TestInput(BaseModel):
 
     model_config = ConfigDict(extra="forbid", strict=True)
     environment_id: str = Field(max_length=80)
-    environment_revision: int = Field(ge=1)
-    global_revision: int = Field(ge=0)
+    environment_revision: DbBigint = Field(ge=1)
+    global_revision: DbBigint = Field(ge=0)
     ref: str | None = Field(None, max_length=255)
 
 
@@ -153,7 +154,7 @@ class TestUpdate(BaseModel):
     """Bounded execution results under a matching host lease."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    generation: int = Field(ge=1)
+    generation: DbBigint = Field(ge=1)
     state: Literal["running", "succeeded", "failed", "cancelled"] = "running"
     steps: list[dict[str, Any]] = Field(default_factory=list, max_length=3, repr=False)
     detail: str = Field(default="", max_length=1000, repr=False)
@@ -280,7 +281,7 @@ async def save_environment(
 @router.delete("/environments/{environment_id}", status_code=204)
 async def delete_environment(
     environment_id: str,
-    revision: int = Query(ge=1),
+    revision: Annotated[DbBigint, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
 ) -> Response:
@@ -422,7 +423,7 @@ async def copy_environment(
 @router.get("/environments/{environment_id}/versions")
 async def environment_versions(
     environment_id: str,
-    before: int | None = Query(None, ge=1),
+    before: DbBigint | None = Query(None, ge=1),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
 ) -> dict[str, Any]:
@@ -452,7 +453,7 @@ async def restore_environment(
 
 @router.get("/environment-globals/versions")
 async def global_versions(
-    before: int | None = Query(None, ge=1),
+    before: DbBigint | None = Query(None, ge=1),
     user: dict[str, Any] = Depends(require_agent_owner),
     store: Any = Depends(get_storage),
 ) -> dict[str, Any]:
@@ -1018,7 +1019,7 @@ class RuntimeRefreshInput(BaseModel):
     """Compare-and-swap the current runtime selection."""
 
     model_config = ConfigDict(extra="forbid")
-    runtime_revision: int = Field(ge=0)
+    runtime_revision: DbBigint = Field(ge=0)
 
 
 @router.post("/jobs/{job_id}/thread/environment/runtime")

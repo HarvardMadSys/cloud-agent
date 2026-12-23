@@ -26,6 +26,7 @@ from cloud_agent.schemas.audit import (
     AuditActorToken,
     AuditWriteFailures,
 )
+from cloud_agent_shared.storable_fields import DbBigint
 
 MAX_PAGE = 100
 
@@ -157,7 +158,7 @@ async def list_admin_audit_log(
     until: UtcDatetime | None = Query(
         None, description="Only rows recorded before this instant (UTC when no zone is given)."
     ),
-    before: int | None = Query(None, ge=1, description="Return entries older than this id."),
+    before: DbBigint | None = Query(None, ge=1, description="Return entries older than this id."),
     limit: int = Query(50, ge=1, le=MAX_PAGE),
     queries: AuditLogQueries = Depends(get_audit_log_queries),
 ) -> AdminAuditLogResponse:

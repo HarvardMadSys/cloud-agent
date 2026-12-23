@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Literal, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -26,6 +26,7 @@ from cloud_agent.skills.models import (
 )
 from cloud_agent.source_control.entitlement import RepoNotAllowed, require_entitled_repo
 from cloud_agent.source_control.github_app import GitHubAppError
+from cloud_agent_shared.storable_fields import DbInteger
 
 if TYPE_CHECKING:
     from cloud_agent.ports.skills import SkillRepository
@@ -69,7 +70,7 @@ class UpdateSkill(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    revision: int = Field(ge=1)
+    revision: DbInteger = Field(ge=1)
     name: str | None = Field(None, min_length=1, max_length=80)
     description: str | None = Field(None, min_length=1, max_length=1024)
     instructions: str | None = Field(None, min_length=1, max_length=MAX_SKILL_BYTES)
@@ -273,7 +274,7 @@ async def update_skill(
 @router.delete("/{skill_id}", status_code=204)
 async def delete_skill(
     skill_id: int,
-    revision: int = Query(ge=1),
+    revision: Annotated[DbInteger, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _SkillsStorage | None = Depends(get_storage),
 ) -> Response:

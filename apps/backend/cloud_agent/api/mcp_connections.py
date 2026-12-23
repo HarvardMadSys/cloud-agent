@@ -58,6 +58,7 @@ from cloud_agent.mcp.refresh import (
     token_refused,
 )
 from cloud_agent.mcp.registry import McpRegistryError, connection_from_row, resolve_connection
+from cloud_agent_shared.storable_fields import DbBigint
 
 logger = get_logger(__name__)
 
@@ -250,7 +251,7 @@ class UpdateConnectionRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    expected_config_revision: int = Field(ge=1)
+    expected_config_revision: DbBigint = Field(ge=1)
     label: str | None = Field(default=None, max_length=MAX_LABEL_CHARS)
     url: str | None = None
     launch: dict[str, Any] | None = None
@@ -274,7 +275,7 @@ class SecretRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    expected_authorization_epoch: int = Field(ge=1)
+    expected_authorization_epoch: DbBigint = Field(ge=1)
     secret: str = Field(min_length=1)
     header_name: str | None = None
     header_scheme: str | None = None

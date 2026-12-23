@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from cloud_agent_shared.storable_fields import DbBigint
+
 
 class McpBindingInput(BaseModel):
     """One connection's use by a session: a map of capability to policy.
@@ -12,7 +14,7 @@ class McpBindingInput(BaseModel):
     tools are known, and every tool it lists then asks first.
     """
 
-    connection_id: int
+    connection_id: DbBigint = Field(ge=1)
     alias: str | None = Field(
         default=None,
         max_length=40,

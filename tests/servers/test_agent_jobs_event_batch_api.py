@@ -214,3 +214,26 @@ async def test_worker_batch_names_the_conversation_after_its_agents_name_for_it(
         (job_id, ("word " * 15).strip() + "…"),
     ]
     assert len(store.events) == 5
+
+
+@pytest.mark.parametrize("sent", [str(2**63), "9" * 40, "-1", "not-a-number"])
+async def test_a_last_event_id_this_server_never_sent_is_ignored(
+    client: AsyncClient, store: FakeStorage, sent: str
+):
+    """It reaches the event query, where a wider number than an id can be is an error."""
+    job_id, auth = await _worker_auth(client)
+    await client.post(
+        f"/v1/agent/worker/jobs/{job_id}/events:batch",
+        json={"events": [{"event_seq": 1, "event_type": "message", "payload": {"text": "one"}}]},
+        headers=auth,
+    )
+    await client.post(
+        f"/v1/agent/worker/jobs/{job_id}/finish", json={"state": "succeeded"}, headers=auth
+    )
+
+    async with client.stream(
+        "GET", f"/v1/agent/jobs/{job_id}/stream", headers={"Last-Event-ID": sent}
+    ) as response:
+        body = "".join([chunk async for chunk in response.aiter_text()])
+
+    assert '"text": "one"' in body

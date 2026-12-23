@@ -79,6 +79,20 @@ def test_a_malformed_incident_is_dropped_and_the_beat_is_read() -> None:
     assert parse_incidents("not a list") == []
 
 
+def test_an_incident_postgres_could_not_store_is_dropped_or_cleaned() -> None:
+    """One would fail the write of every incident the beat carries, on each later beat too."""
+    kept = parse_incidents(
+        [
+            _incident("mcp_server_failed", alias="a\x00b\ud800", phase="start"),
+            {**_incident("out_of_memory"), "observed_at": 1e300},
+            _incident("out_of_memory", scope="member", thread_id="th\x00"),
+        ]
+    )
+    assert [incident.details for incident in kept] == [
+        {"alias": "a\ufffdb\ufffd", "phase": "start"}
+    ]
+
+
 async def test_new_rows_that_broke_a_turn_are_shown_in_the_turns_they_concern() -> None:
     store = Store()
     group = _group(

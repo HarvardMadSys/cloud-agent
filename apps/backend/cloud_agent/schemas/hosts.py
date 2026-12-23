@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime  # noqa: TC003 — Pydantic resolves annotations at runtime.
 from typing import Annotated, Any, Literal
 
@@ -9,11 +10,13 @@ from pydantic import BaseModel, Field, StrictInt, ValidationError, model_validat
 
 from cloud_agent.schemas._host_reports import (
     HOST_LABELS_MAX_ITEMS,
+    ReportedText,
     _HostCapability,
     _HostLabelValue,
     _HostReportKey,
     _HostReportVersion,
     _HostVersionMenu,
+    _PhysicalHost,
 )
 from cloud_agent.schemas.archive_settings import (
     HostSandboxArchiveSettings,  # noqa: TC001 — Pydantic resolves annotations at runtime.
@@ -26,7 +29,7 @@ from cloud_agent_shared.runtime_catalog import downloadable_runtimes
 from cloud_agent_shared.runtime_downloads import read_reports
 from cloud_agent_shared.sandbox_incidents import SandboxIncident, parse_incidents
 from cloud_agent_shared.sandbox_manager_wire import (
-    HeartbeatMember,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+    HeartbeatMember,
 )
 from cloud_agent_shared.sandbox_resources import (
     SandboxResourceSample,
@@ -40,6 +43,9 @@ from cloud_agent_shared.shared_protocol import (
     HEARTBEAT_RETAINED_MAX_ITEMS,
     HOST_LAUNCH_ERROR_MAX_CHARS,
 )
+from cloud_agent_shared.storable_fields import BIGINT_MAX, DbBigint, StorableName
+
+logger = logging.getLogger(__name__)
 
 #: Restricted so a machine cannot write arbitrary bytes into the admin's pool list.
 HOST_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
@@ -85,7 +91,7 @@ class HostRegisterRequest(BaseModel):
         max_length=2048,
         description="Where this host's sandbox manager listens, as the control plane reaches it.",
     )
-    runner_version: str | None = Field(None, max_length=128)
+    runner_version: ReportedText | None = Field(None, max_length=128)
     labels: dict[_HostReportKey, _HostLabelValue] = Field(
         default_factory=dict, max_length=HOST_LABELS_MAX_ITEMS
     )
@@ -116,14 +122,43 @@ class SandboxCheckpointBeat(SandboxCheckpointReceipt):
     """The latest restorable checkpoint a host stored for one retained group."""
 
 
+def _usable_rows[T: BaseModel](model: type[T], rows: Any) -> Any:
+    """The ``rows`` of a beat that ``model`` takes; the others are logged and left out.
+
+    An omitted row changes nothing stored, while a refused beat costs every chat on the
+    host its lease.
+    """
+    if not isinstance(rows, list):
+        return rows
+    kept: list[T] = []
+    refusal: ValidationError | None = None
+    for row in rows:
+        try:
+            kept.append(model.model_validate(row))
+        except ValidationError as exc:
+            refusal = refusal or exc
+    if refusal is not None:
+        first = refusal.errors(include_input=False, include_url=False)[0]
+        logger.warning(
+            "agent_host_beat_rows_dropped",
+            extra={
+                "event": "agent_host_beat_rows_dropped",
+                "row": model.__name__,
+                "dropped": len(rows) - len(kept),
+                "first_refusal": f"{'.'.join(map(str, first['loc']))}:{first['type']}",
+            },
+        )
+    return kept
+
+
 class RetainedSandboxBeat(BaseModel):
     """Docker-observed lifecycle of one retained chat sandbox on this host."""
 
-    thread_id: str = Field(..., min_length=1, max_length=128)
-    sandbox_id: str = Field(..., min_length=1, max_length=128)
-    container_id: str = Field(..., min_length=12, max_length=128)
-    generation: int = Field(..., ge=1)
-    activation_generation: int = Field(..., ge=0)
+    thread_id: StorableName = Field(..., min_length=1, max_length=128)
+    sandbox_id: StorableName = Field(..., min_length=1, max_length=128)
+    container_id: StorableName = Field(..., min_length=12, max_length=128)
+    generation: DbBigint = Field(..., ge=1)
+    activation_generation: DbBigint = Field(..., ge=0)
     running: bool
     activity_active: bool | None = Field(
         None,
@@ -151,6 +186,8 @@ class RetainedSandboxBeat(BaseModel):
         if not isinstance(data, dict):
             return data
         result = dict(data)
+        if "members" in result:
+            result["members"] = _usable_rows(HeartbeatMember, result["members"])
         if "incidents" in result:
             result["incidents"] = parse_incidents(result["incidents"])
         if result.get("resource_usage") is not None:
@@ -198,28 +235,24 @@ class HostHeartbeatRequest(BaseModel):
     A field left out keeps the stored value, unless its description says otherwise.
     """
 
-    physical_host: str | None = Field(
-        None,
-        min_length=1,
-        max_length=255,
-        pattern=r"^\S(?:[^\r\n]*\S)?$",
-        description="Physical server name for admin grouping only, never an identity.",
+    physical_host: _PhysicalHost | None = Field(
+        None, description="Physical server name for admin grouping only, never an identity."
     )
     slots_total: int | None = Field(None, gt=0, le=1024)
-    launch_error: str | None = Field(
+    launch_error: ReportedText | None = Field(
         None,
         max_length=HOST_LAUNCH_ERROR_MAX_CHARS,
         description="Why this host claims nothing despite having room; an empty string clears it.",
     )
-    runner_version: str | None = Field(None, max_length=128)
+    runner_version: ReportedText | None = Field(None, max_length=128)
     sandbox_manager_url: str | None = Field(None, max_length=2048)
     capabilities: list[_HostCapability] | None = Field(None, max_length=64)
-    sandbox_runtime: str | None = Field(
+    sandbox_runtime: ReportedText | None = Field(
         None,
         max_length=128,
         description="The container runtime jobs actually run under; empty is shared-kernel runc.",
     )
-    sandbox_image_digest: str | None = Field(
+    sandbox_image_digest: ReportedText | None = Field(
         None, max_length=512, description="Content digest of the sandbox image this host launches."
     )
     runtime_versions: dict[_HostReportKey, _HostReportVersion] | None = Field(
@@ -237,7 +270,7 @@ class HostHeartbeatRequest(BaseModel):
     retained_sandboxes: list[RetainedSandboxBeat] | None = Field(
         None,
         max_length=HEARTBEAT_RETAINED_MAX_ITEMS,
-        description="Observed retained containers. An omitted row is never a deletion.",
+        description="Observed retained containers. An omitted row is never a deletion; an unusable one is dropped.",
     )
     settings_applied: dict[str, int | float] | None = Field(
         None,
@@ -250,6 +283,7 @@ class HostHeartbeatRequest(BaseModel):
     sandbox_archive_settings_applied_revision: StrictInt | None = Field(
         None,
         ge=0,
+        le=BIGINT_MAX,
         description="The archive policy revision its sandbox manager confirmed; null clears the stored one.",
     )
     config_reports: dict[str, str] | None = Field(
@@ -288,6 +322,14 @@ class HostHeartbeatRequest(BaseModel):
             if report.runtime in downloadable_runtimes()
         ]
         return {**data, "runtime_downloads": kept}
+
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_unusable_sandboxes(cls, data: Any) -> Any:
+        if not isinstance(data, dict) or "retained_sandboxes" not in data:
+            return data
+        rows = _usable_rows(RetainedSandboxBeat, data["retained_sandboxes"])
+        return {**data, "retained_sandboxes": rows}
 
     @model_validator(mode="before")
     @classmethod
