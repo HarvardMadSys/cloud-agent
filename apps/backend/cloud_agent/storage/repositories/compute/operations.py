@@ -177,7 +177,9 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 WHERE ((o.state IN ('pending','waiting') AND o.next_attempt_at<=clock_timestamp())
                        OR (o.state='running' AND o.lease_expires_at<=clock_timestamp()))
                   AND ($1::text[] IS NULL OR o.kind=ANY($1::text[]))
-                  AND (a.release_committed_at IS NULL OR o.kind IN ('retire','inspect','discard'))
+                  AND (a.release_committed_at IS NULL OR o.kind IN ('retire','inspect','discard')
+                       -- Its Host runs on the replacement: only the cleanup is left.
+                       OR (o.kind='rotate' AND o.result->>'verified'='true'))
                   AND NOT EXISTS (SELECT 1 FROM agent_compute_operations busy
                     WHERE busy.allocation_id=o.allocation_id AND busy.id<>o.id
                       AND (busy.state='running' OR busy.state='unknown' OR (busy.state='waiting' AND busy.result->>'external_pending'='true'))

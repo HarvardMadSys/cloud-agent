@@ -484,6 +484,10 @@ class ComputeResourceRepository(Protocol):
         the old resource's deadline, and no local provider call is still running.
         Other mutations, especially retirement, still wait for confirmation.
 
+        Once an allocation's release is committed, only that release, its reads,
+        a discard and the cleanup of a move whose Host already runs on the
+        replacement are claimed.
+
         ``kinds`` limits what this worker claims, not what holds an operation
         back: an allocation's unsettled operation of any kind still does. Such a
         worker may take an operation before an older queued one of its allocation.

@@ -326,7 +326,7 @@ class HostBootstrap(Protocol):
     async def revoke_transfer(
         self, source: NodeObservation | None, target: NodeObservation
     ) -> None:
-        """Remove the one-off transfer key from both machines; ``source`` is None once ended."""
+        """Remove the one-off transfer key from both machines; ``source`` is None once released."""
         ...
 
     async def wipe(

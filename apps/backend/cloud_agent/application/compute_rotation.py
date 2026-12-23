@@ -1015,17 +1015,18 @@ class ComputeRotation:
         )
         source, profile, intent = self._source(operation, allocation, slot)
         target, _, _ = self._target(operation, candidate)
-        # The key and the copy on a server that has ended went with it, and nothing is left
-        # to release.
+        # Nothing is done on a server that has ended or whose release is committed: the key and
+        # the copy go with it, and its address may soon be another machine's.
         ended = allocation.get("observed_state") in ENDED
+        left = ended or bool(allocation.get("release_committed_at"))
         if not result.get("transfer_revoked"):
             try:
-                await self.bootstrap.revoke_transfer(None if ended else source, target)
+                await self.bootstrap.revoke_transfer(None if left else source, target)
             except ProviderError as exc:
                 await self._defer_cleanup(operation, slot["host"], exc.code)
                 return
             await self.steps.checkpoint(operation, "cleaning_up", {"transfer_revoked": True})
-        if not result.get("retire_requested") and not ended:
+        if not result.get("retire_requested") and not left:
             try:
                 if not result.get("source_wiped"):
                     await self.bootstrap.wipe(source, profile, intent)

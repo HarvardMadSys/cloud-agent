@@ -157,10 +157,11 @@ def rotation_kept_last_copy(result: dict[str, Any]) -> bool:
 
 
 def rotation_outlived_source(operation: dict[str, Any], source: dict[str, Any] | None) -> bool:
-    """Whether a move's old server is released and proven gone, so it can only be cancelled.
+    """Whether a move's old server is released and proven gone, so that it may be cancelled.
 
-    No worker claims it after that release, and a retry is refused. While the release is still
-    being carried out, the move waits like every other operation of that server.
+    After that release no worker takes the move further, unless only its cleanup was left, and a
+    retry is refused. While the release is still being carried out, the move waits like every other
+    operation of that server.
     """
     return bool(
         source

@@ -1066,10 +1066,10 @@ Host has been silent for 90 seconds (`source_silent_copy_kept`): the provider ma
 not have reported the end yet. **Retry** once the Host answers, or **Cancel** to
 release the replacement.
 
-A move that is still open when its old server has been released cannot go on.
-Once that release is finished, **Cancel** ends the move and keeps the
-replacement as a server of its own, with the Host if it had already moved.
-Release it like any other server when you no longer need it.
+A move that is still open when its old server has been released cannot go on,
+unless only its cleanup is left. Once that release is finished, **Cancel** ends
+the move and keeps the replacement as a server of its own, with the Host if it
+had already moved. Release it like any other server when you no longer need it.
 
 ### Acceptance before enabling production traffic
 

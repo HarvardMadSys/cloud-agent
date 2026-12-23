@@ -324,7 +324,7 @@ async def test_a_replacement_with_the_final_copy_is_started_again_not_rolled_bac
     assert rotation["state"] == "succeeded", rotation
     assert ("deploy-reenroll" if handed_back else "deploy", "t1-node") in nodes.calls
     assert ("wipe", "first-node") not in nodes.calls
-    assert ("revoke", "ended->t1-node") in nodes.calls
+    assert ("revoke", "gone->t1-node") in nodes.calls
     assert await move.serving_server() == candidate["id"]
 
 
@@ -348,6 +348,59 @@ async def test_cleanup_ends_when_the_old_server_ended_first(move, monkeypatch):
     rotation = await move.settle()
     assert rotation["state"] == "succeeded", rotation
     assert move.alerts == [("compute_rotation_cleanup_failed", "ssh_connection_failed")]
+
+
+async def test_cleanup_does_nothing_on_a_server_whose_release_is_committed(move, monkeypatch):
+    """An administrator released the old server while the cleanup waited to reach it."""
+    monkeypatch.setattr(compute_rotation, "_VERIFY_TIMEOUT", timedelta(minutes=10))
+    r = move.r
+    revoke = r.nodes.revoke_transfer
+    deferred = False
+
+    async def refused_once(source, target):
+        nonlocal deferred
+        if not deferred:
+            deferred = True
+            raise ProviderError("ssh_connection_failed", "SSH verification failed")
+        await revoke(source, target)
+
+    monkeypatch.setattr(r.nodes, "revoke_transfer", refused_once)
+    # The provider has not confirmed the release, so the server is not known to have ended.
+    monkeypatch.setattr(r.worker.reconciler.release, "committed", _still_releasing(r))
+
+    async def cleanup_deferred() -> bool:
+        return deferred
+
+    await move.until(cleanup_deferred)
+    source = await r.repo.get_allocation(r.allocation_id)
+    await r.commands.retire(
+        source["id"],
+        RetireComputeRequest(request_id="by-hand", expected_revision=source["revision"]),
+        actor="admin",
+    )
+
+    async def moved() -> bool:
+        return (await rotation_of(r, r.allocation_id))["state"] != "waiting"
+
+    await move.until(moved)
+
+    assert (await rotation_of(r, r.allocation_id))["state"] == "succeeded"
+    source = await r.repo.get_allocation(r.allocation_id)
+    assert source["release_committed_at"] and source["observed_state"] == "ready"
+    # Only the replacement is reached: the old node's address may be another machine's now.
+    candidate = await move.candidate()
+    assert [call for call in r.nodes.calls if call[0] in {"revoke", "wipe"}] == [
+        ("revoke", "gone->t1-node")
+    ]
+    assert await move.serving_server() == candidate["id"]
+    assert len(await r.repo.list_operations(kinds=["retire"])) == 1
+
+
+def _still_releasing(r):
+    async def committed(operation, allocation):
+        await r.worker.reconciler.steps.wait(operation, "releasing", "Waiting for the provider.")
+
+    return committed
 
 
 @pytest.mark.parametrize("handed_over", [False, True])
@@ -410,8 +463,11 @@ async def test_a_move_whose_old_server_was_released_leaves_its_replacement_a_ser
         with pytest.raises(StorageConflict) as running:
             await r.repo.cancel_operation(rotation["id"])
         assert running.value.code is ConflictCode.OPERATION_IN_FLIGHT
+        # An older version ended a move as `unknown` after an unexpected error.
         await conn.execute(
-            "UPDATE agent_compute_operations SET state='blocked' WHERE id=$1", rotation["id"]
+            "UPDATE agent_compute_operations SET state=$2 WHERE id=$1",
+            rotation["id"],
+            "unknown" if handed_over else "blocked",
         )
 
     assert (await r.repo.cancel_operation(rotation["id"]))["state"] == "cancelled"
