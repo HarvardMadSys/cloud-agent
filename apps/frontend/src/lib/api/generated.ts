@@ -2207,7 +2207,7 @@ export interface ApiSchemas {
     job_id: string;
     model?: string | null;
     output_tokens?: number | null;
-    prompt_tokens: number;
+    prompt_tokens?: number | null;
     seq: number;
     step_ms?: number | null;
     turn_no: number;

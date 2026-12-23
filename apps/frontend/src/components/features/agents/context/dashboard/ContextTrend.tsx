@@ -402,15 +402,17 @@ function TrendPlot({
   }
   let dots: React.ReactNode = null;
   if (visible.length <= 80) {
-    dots = visible.map((column, i) => (
-      <circle
-        key={column.index}
-        cx={x(i)}
-        cy={y(column.observed)}
-        r={1.8}
-        className="fill-foreground"
-      />
-    ));
+    dots = visible.map((column, i) =>
+      column.observed === null ? null : (
+        <circle
+          key={column.index}
+          cx={x(i)}
+          cy={y(column.observed)}
+          r={1.8}
+          className="fill-foreground"
+        />
+      ),
+    );
   }
   let durations: React.ReactNode = null;
   if (overlay === 'duration') {
@@ -504,7 +506,9 @@ function TrendTip({
           ? t('dashboard.trend.tipTurn', { turn: column.turnNo, requests: column.requests })
           : t('dashboard.trend.tipStep', { index: column.index + 1, turn: column.turnNo })}
         {' · '}
-        {t('dashboard.trend.observed')} {sign(column.observed)}
+        {column.observed === null
+          ? t('context.sizeNotReported')
+          : `${t('dashboard.trend.observed')} ${sign(column.observed)}`}
       </p>
       {column.cats ? (
         <p className="tabular-nums text-foreground">
@@ -549,6 +553,8 @@ function Legend({
 }) {
   const { t } = useLocale();
   const missing = visible.filter((column) => !column.cats).length;
+  // In Delta a gap is also the change to or from such a request.
+  const unsized = delta ? 0 : visible.filter((column) => column.observed === null).length;
   const folded = dna !== null && [...dna.bands.values()].some((v) => v[0]?.[0] === FOLDED_KEY);
   // The window and the gap are drawn in Total only, the gap only over areas.
   const windows = delta ? [] : [...new Set(windowRuns(visible).map((run) => run.window))];
@@ -591,6 +597,7 @@ function Legend({
         </span>
       ) : null}
       {missing > 0 ? <span>{t('dashboard.trend.missing', { count: missing })}</span> : null}
+      {unsized > 0 ? <span>{t('dashboard.trend.unsized', { count: unsized })}</span> : null}
       {dna?.loading ? <span>{t('dashboard.trend.dnaLoading')}</span> : null}
     </div>
   );

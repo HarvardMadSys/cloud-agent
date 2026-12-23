@@ -9,6 +9,7 @@ from typing import Any
 from cloud_agent.context.context_profile import (
     CONTEXT_PROFILE_VERSION,
     MAX_ATTEMPT_POINTS,
+    POINT_FIELDS,
     ContextProfileAccumulator,
 )
 from cloud_agent.context.context_view import assemble_thread_context
@@ -84,6 +85,103 @@ def test_claude_blocks_of_one_response_are_one_request():
     }
     assert profile["content"]["basis"] == "chars_cjk_v1"
     assert profile["content"]["truncated"] is True
+
+
+def _sizes(profile: dict[str, Any]) -> list[int | None]:
+    prompt = POINT_FIELDS.index("prompt_tokens")
+    return [point[prompt] for point in profile["requests"]]
+
+
+def test_a_claude_request_that_began_without_its_size_takes_the_one_its_end_reports():
+    """Our chat-completions translator knows a call's input only as its answer ends."""
+    first = [
+        ("thinking", {**_claude_usage("msg_1", 0, 0, 0, 0), "chars": 40}),
+        ("tool_use", {**_claude_usage("msg_1", 0, 0, 0, 0), "chars": 80}),
+        ("usage", _claude_usage("msg_1", 100, 48_000, 0, 30)),
+        ("tool_result", {"chars": 4000}),
+    ]
+    # Answered wholly from the cache: it has a size all the same.
+    second = [
+        ("message", {**_claude_usage("msg_2", 0, 0, 0, 0), "chars": 400}),
+        ("usage", _claude_usage("msg_2", 0, 48_900, 0, 9)),
+    ]
+    profile = _profile(_events(*first, *second))
+    assert _sizes(profile) == [48_100, 48_900]
+    assert profile["requests"][0][4:7] == [48_000, 0, 100]
+    assert profile["summary"]["peak_prompt_tokens"] == 48_900
+    assert profile["summary"]["latest_prompt_tokens"] == 48_900
+    assert profile["totals"]["main"]["prompt_tokens"] == 97_000
+
+
+def test_a_claude_requests_reported_size_is_not_replaced():
+    profile = _profile(
+        _events(
+            ("message", _claude_usage("msg_1", 10, 1000, 200, 1)),
+            ("usage", _claude_usage("msg_1", 9, 9, 9, 30)),
+        )
+    )
+    assert _sizes(profile) == [1210]
+
+
+def test_a_request_whose_size_no_one_reported_is_unknown_and_never_zero():
+    codex_step = _codex("thread/tokenUsage/updated", _codex_usage(0, 0, 0, 7, None))
+    opencode_step = _step("prt_1", 0, 0, 0, 7, 0)
+    pi_step = {"input_tokens": 0, "cache_read_tokens": 0, "cache_write_tokens": 0}
+    claude = [
+        ("message", _claude_usage("msg_1", 0, 0, 0, 0)),
+        ("usage", {"usage": {"output_tokens": 7}, "usage_id": "msg_1"}),
+    ]
+    for rows in (claude, [("raw", codex_step)], [("raw", opencode_step)], [("usage", pi_step)]):
+        profile = _profile(_events(*rows))
+        assert profile["requests"][0][3:7] == [None, None, None, None]
+        assert profile["summary"]["main_requests"] == 1
+        assert profile["summary"]["peak_prompt_tokens"] is None
+        assert profile["summary"]["latest_prompt_tokens"] is None
+        assert profile["summary"]["latest_observed_at"] is not None
+        assert profile["totals"]["main"]["prompt_tokens"] == 0
+
+
+def test_the_latest_size_is_unknown_when_only_earlier_requests_reported_theirs():
+    profile = _profile(
+        _events(
+            ("message", _claude_usage("msg_1", 10, 1000, 200, 1)),
+            ("message", _claude_usage("msg_2", 0, 0, 0, 0)),
+            ("lifecycle", {"phase": "result"}),
+        )
+    )
+    assert _sizes(profile) == [1210, None]
+    assert profile["summary"]["peak_prompt_tokens"] == 1210
+    assert profile["summary"]["latest_prompt_tokens"] is None
+
+
+def test_an_unsized_request_is_listed_once_its_answer_has_ended():
+    """Its size may come with the end, so until then the one before it is the latest."""
+    rows = [
+        ("message", _claude_usage("msg_1", 10, 1000, 200, 1)),
+        ("tool_result", {"chars": 4000}),
+        ("thinking", _claude_usage("msg_2", 0, 0, 0, 0)),
+        ("raw", {"preview_id": "msg_2:1", "delta": "I am"}),
+        ("thinking", {**_claude_usage("msg_9", 5, 5, 5, 1), "parent_tool_use_id": "toolu_1"}),
+        ("message", _claude_usage("msg_2", 0, 0, 0, 0)),
+    ]
+    assert _sizes(_profile(_events(*rows))) == [1210]
+    ends = [
+        ("usage", {"usage": {"output_tokens": 7}, "usage_id": "msg_2"}),
+        ("tool_result", {"chars": 1}),
+        ("message", _claude_usage("msg_3", 0, 0, 0, 0)),
+        ("lifecycle", {"phase": "result"}),
+    ]
+    for end in ends:
+        assert _sizes(_profile(_events(*rows, end))) == [1210, None]
+
+
+def test_a_subagent_without_a_reported_size_is_counted_with_no_peak():
+    unsized = {**_claude_usage("msg_1", 0, 0, 0, 0), "parent_tool_use_id": "toolu_1"}
+    sized = {**_claude_usage("msg_2", 10, 0, 0, 0), "parent_tool_use_id": "toolu_1"}
+    profile = _profile(_events(("message", unsized)))
+    assert (profile["subagent_requests"], profile["subagent_peak"]) == (1, None)
+    profile = _profile(_events(("message", unsized), ("message", sized)))
+    assert (profile["subagent_requests"], profile["subagent_peak"]) == (2, 10)
 
 
 def test_claude_subagent_requests_are_counted_apart_from_the_main_context():
@@ -189,6 +287,19 @@ def test_codex_token_usage_is_the_last_request_with_its_window():
     assert profile["requests"][0][6] == 200
     assert profile["summary"]["context_window"] == 272_000
     assert profile["subagent_requests"] == 1
+
+
+def test_codexs_estimate_after_compacting_leaves_the_last_requests_size():
+    request = _codex_usage(1500, 1200, 1000, 300, 272_000)
+    estimate = _codex_usage(1500, 0, 0, 0, 272_000)
+    estimate["tokenUsage"]["last"]["totalTokens"] = 9_000
+    rows = [("raw", _codex("thread/tokenUsage/updated", usage)) for usage in (request, estimate)]
+    # A subagent's compaction is no request of the subagent either.
+    rows.append(("raw", _codex("thread/tokenUsage/updated", estimate, agent_thread_id="sub-1")))
+    profile = _profile(_events(*rows))
+    assert _sizes(profile) == [1200]
+    assert profile["summary"]["latest_prompt_tokens"] == 1200
+    assert profile["subagent_requests"] == 0
 
 
 def test_codex_input_already_holds_its_cache_writes():
@@ -360,6 +471,41 @@ def test_view_orders_turns_and_marks_compaction():
     assert view.latest is not None
     assert view.latest.turn_active is True
     assert view.latest.compacted_after is False
+
+
+def test_view_compares_and_ranks_only_the_requests_whose_size_was_reported():
+    rows = [
+        ("message", _claude_usage("m1", 0, 0, 0, 1)),
+        ("message", _claude_usage("m2", 100, 900, 0, 1)),
+        ("lifecycle", {"phase": "compact_boundary", "compaction": {}}),
+        ("message", _claude_usage("m3", 0, 0, 0, 1)),
+        ("lifecycle", {"phase": "result"}),
+    ]
+    view = assemble_thread_context(
+        thread_id="t",
+        generated_at=T0,
+        jobs=[_job("j1", 1)],
+        attempts=[{"attempt_id": 1, "job_id": "j1", "profile": _profile(_events(*rows))}],
+    )
+    assert [point.prompt_tokens for point in view.requests] == [None, 1000, None]
+    assert [point.delta_tokens for point in view.requests] == [None, None, None]
+    assert view.coverage.main_requests == 3
+    assert view.peak is not None and view.peak.index == 1
+    assert view.latest is not None and view.latest.point.prompt_tokens is None
+    [compaction] = view.compactions
+    assert (compaction.observed_before, compaction.observed_after) == (1000, None)
+
+
+def test_view_without_any_reported_size_has_no_peak():
+    rows = [("message", _claude_usage("m1", 0, 0, 0, 1)), ("lifecycle", {"phase": "result"})]
+    view = assemble_thread_context(
+        thread_id="t",
+        generated_at=T0,
+        jobs=[_job("j1", 1)],
+        attempts=[{"attempt_id": 1, "job_id": "j1", "profile": _profile(_events(*rows))}],
+    )
+    assert view.peak is None
+    assert view.latest is not None and view.latest.point.index == 0
 
 
 def test_view_flags_a_compaction_after_the_latest_request():

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from cloud_agent_shared.event_payloads import codex_usage_is_estimate
+
 
 def codex_error_text(message: str) -> str:
     """Codex's error message without the address and request ids it appends to HTTP errors."""
@@ -39,7 +41,8 @@ def _turn_usage(
     Codex repeats a notification without a new call (a rate-limit refresh); a repeat
     names the same total, so the identity made of the thread and its total counts a call
     once. ``reasoningOutputTokens`` is part of ``outputTokens``, and ``inputTokens``
-    already includes cached input.
+    already includes cached input. Codex's own estimate is no call: it stays raw, with the
+    total that tells it from a call without counts.
     """
     thread_id = params.get("threadId")
     usage = params.get("tokenUsage")
@@ -49,6 +52,8 @@ def _turn_usage(
         return None
     last, total = usage.get("last"), usage.get("total")
     if not isinstance(last, dict) or not isinstance(total, dict):
+        return None
+    if codex_usage_is_estimate(usage):
         return None
     counters = {
         "input_tokens": last.get("inputTokens"),
