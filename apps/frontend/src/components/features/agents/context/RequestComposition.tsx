@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SearchField } from '@/components/ui/SearchField';
+import { ShowMore } from '@/components/ui/ShowMore';
 import {
   getEventContent,
   type CompositionEntryApi,
@@ -431,15 +432,11 @@ function EntryContent({
         </p>
       ) : null}
       {gap ? <Note>{t('contextRequest.entry.gap')}</Note> : null}
-      {loading ? <Note>{t('contextRequest.entry.loading')}</Note> : null}
-      {!loading && last && next !== null ? (
-        <button
-          type="button"
-          onClick={() => load(next)}
-          className="ui-focus-ring mt-1 rounded ui-link"
-        >
-          {t('contextRequest.entry.more')}
-        </button>
+      {loading && !last ? <Note>{t('contextRequest.entry.loading')}</Note> : null}
+      {last && next !== null ? (
+        <ShowMore busy={loading} onClick={() => load(next)}>
+          {t(loading ? 'contextRequest.entry.loading' : 'contextRequest.entry.more')}
+        </ShowMore>
       ) : null}
     </div>
   );

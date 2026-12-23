@@ -6,6 +6,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { Markdown } from '@/components/ui/Markdown';
+import { ShowMore } from '@/components/ui/ShowMore';
 import { scrollerOf } from '@/lib/geometry';
 import { fadeInPlace } from '@/lib/glide';
 
@@ -107,19 +108,18 @@ export function OutcomeMessage({ text, onFold }: { text: string; onFold?: () => 
         </div>
       </div>
       {cut ? (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={id}
+        <ShowMore
+          open={expanded}
+          controls={id}
           onClick={() => {
             onFold?.();
             shown.current = box.current?.getBoundingClientRect().height ?? null;
             setExpanded(!expanded);
           }}
-          className="ui-focus-ring mt-1 rounded px-1 py-0.5 text-secondary ui-press hover:text-foreground"
+          className="mt-1"
         >
           {t(expanded ? 'trajectory.outcomeCard.showLess' : 'trajectory.outcomeCard.showMore')}
-        </button>
+        </ShowMore>
       ) : null}
     </>
   );

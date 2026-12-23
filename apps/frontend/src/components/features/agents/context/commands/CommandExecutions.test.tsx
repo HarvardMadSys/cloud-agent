@@ -8,6 +8,7 @@ import type { CommandExecutionApi, ThreadCommandsApi } from '@/lib/api/agents';
 import { getEventContent, getThreadContextCommands } from '@/lib/api/agents';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { deferred } from '@/test/deferred';
+import { expectWaiting, press } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { CommandExecutions } from './CommandExecutions';
 
@@ -503,6 +504,17 @@ describe('a refresh after Show more', () => {
     expect(mocked).toHaveBeenCalledTimes(4);
   });
 
+  it('keeps the focus on Show more while it reads, then on the first command it added', async () => {
+    const answer = deferred<ThreadCommandsApi>();
+    mocked.mockResolvedValueOnce(rows(1, 'next')).mockReturnValueOnce(answer.promise);
+    renderSection();
+    const button = await more();
+    press(button);
+    expectWaiting(button, mocked, 2);
+    await act(async () => answer.resolve(rows(2, null)));
+    expect(screen.getByText('run 2').closest('li')).toHaveFocus();
+  });
+
   it('leaves Show more in use, which goes first', async () => {
     mocked.mockResolvedValueOnce(rows(1, 'next')).mockReturnValueOnce(new Promise(() => {}));
     const answer = deferred<ThreadCommandsApi>();
@@ -516,7 +528,7 @@ describe('a refresh after Show more', () => {
     fireEvent.click(await more());
     expect(mocked.mock.calls[1][2]?.aborted).toBe(true);
     expect(query(2)).toMatchObject({ cursor: 'next' });
-    expect(await more()).toBeDisabled();
+    expect(await more()).toHaveAttribute('aria-disabled', 'true');
     // The refresh it stopped runs once the page is in, for both pages.
     await act(async () => answer.resolve(rows(2, null)));
     expect(query(3)).toMatchObject({ cursor: null, limit: 100 });

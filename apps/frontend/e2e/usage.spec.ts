@@ -17,7 +17,9 @@ test.afterEach(async ({ request }) => {
 
 const history = (page: Page) => page.getByRole('region', { name: 'History' });
 const chart = (page: Page) => page.getByRole('region', { name: /by day$/ }).first();
-const row = (page: Page, id: string) => page.locator(`[data-row="${id}"]`);
+/** A task's row in Context insights, by the link to its Context view. */
+const row = (page: Page, id: string) =>
+  page.getByRole('listitem').filter({ has: page.locator(`a[href^="/${id}-latest"]`) });
 
 async function open(page: Page, width: number) {
   await page.setViewportSize({ width, height: 800 });

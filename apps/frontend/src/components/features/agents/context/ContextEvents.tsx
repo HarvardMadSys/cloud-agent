@@ -6,7 +6,8 @@
 // the trend.
 
 import { Disclosure } from '@/components/ui/Disclosure';
-import { useState } from 'react';
+import { ShowMore } from '@/components/ui/ShowMore';
+import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import {
   CONTEXT_EVENT_KINDS,
@@ -81,6 +82,7 @@ export function ContextEvents({
   const { t, locale } = useLocale();
   const [kind, setKind] = useState<ContextEventKind | null>(null);
   const [all, setAll] = useState(false);
+  const rows = useRef<HTMLOListElement>(null);
   const merged = mergeCompactions(view.events, view.compactions);
   const counts = {
     ...view.event_counts,
@@ -109,20 +111,17 @@ export function ContextEvents({
         </p>
       ) : (
         <ol
+          ref={rows}
           aria-label={t('context.events')}
           className="mt-2 divide-y divide-border rounded-lg border border-border text-xs"
         >
           {drawn.length < shown.length ? (
-            <li className="px-3 py-1.5 text-secondary">
-              <button
-                type="button"
-                onClick={() => setAll(true)}
-                className="ui-focus-ring rounded ui-link"
-              >
+            <li className="px-3 py-1">
+              <ShowMore list={rows} onClick={() => setAll(true)}>
                 {t('context.events.showEarlier', {
                   count: (shown.length - drawn.length).toLocaleString(locale),
                 })}
-              </button>
+              </ShowMore>
             </li>
           ) : null}
           {drawn.map(({ event, compaction }) => (

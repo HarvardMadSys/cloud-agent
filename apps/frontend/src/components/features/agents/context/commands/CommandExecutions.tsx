@@ -3,7 +3,7 @@
 // One conversation's commands: a summary, its programs, what stands out, and a searchable list. One
 // read per (filter, sort, search, program) keeps the chips, counts and rows in agreement.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SearchField } from '@/components/ui/SearchField';
@@ -17,6 +17,7 @@ import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { useSearchText } from '@/lib/useSearchText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
+import { ShowMore } from '@/components/ui/ShowMore';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { DashCard } from '../dashboard/DashCard';
 import { FilterChip } from '../FilterChip';
@@ -217,6 +218,7 @@ function CommandList({
   onOpenTurn: OpenTurn;
 }) {
   const { t } = useLocale();
+  const rows = useRef<HTMLUListElement>(null);
   if (!page && error) {
     const heading = t('executions.loadError');
     // A failure with no words of its own says the heading's sentence: say it once.
@@ -248,7 +250,11 @@ function CommandList({
     );
   }
   return (
-    <ul aria-label={t('executions.title')} className={`mt-1.5 min-h-[120px] flex-1 ${SCROLL_AREA}`}>
+    <ul
+      ref={rows}
+      aria-label={t('executions.title')}
+      className={`mt-1.5 min-h-[120px] flex-1 ${SCROLL_AREA}`}
+    >
       {executions.map((execution) => (
         <CommandRow
           key={execution.id}
@@ -259,18 +265,19 @@ function CommandList({
         />
       ))}
       {more ? (
-        <li className="flex items-center gap-2 px-1 py-1">
+        <li className="flex items-center justify-center gap-2 px-1 py-1">
           {moreError ? (
             <span className="text-[12px] text-secondary">{t('files.moreError')}</span>
           ) : null}
-          <button
-            type="button"
+          <ShowMore
+            look="button"
+            busy={loading}
+            list={rows}
             onClick={onShowMore}
-            disabled={loading}
-            className="ui-button ui-button-secondary ui-button-compact flex-1"
+            className="ui-button-compact"
           >
             {t(moreError ? 'common.retry' : 'executions.page.showMore')}
-          </button>
+          </ShowMore>
         </li>
       ) : null}
     </ul>

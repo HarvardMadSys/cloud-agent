@@ -7,6 +7,7 @@ import { useT } from '@/components/providers';
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Markdown } from '@/components/ui/Markdown';
 import { CheckIcon } from '@/components/ui/icons';
+import { ShowMore } from '@/components/ui/ShowMore';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import {
   recordedAgentStates,
@@ -354,15 +355,9 @@ export function DelegationReplyDetails({
         </p>
       ) : null}
       {long ? (
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-controls={bodyId}
-          onClick={() => setExpanded((value) => !value)}
-          className="rounded text-[12px] font-medium text-secondary hover:text-foreground focus-visible:outline-focus"
-        >
+        <ShowMore open={expanded} controls={bodyId} onClick={() => setExpanded((value) => !value)}>
           {t(expanded ? 'toolActivity.showLess' : 'toolActivity.showFull')}
-        </button>
+        </ShowMore>
       ) : null}
     </section>
   );

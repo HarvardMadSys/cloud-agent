@@ -5,6 +5,7 @@
 import { useT } from '@/components/providers/LocaleProvider';
 import { say } from '@/lib/i18n/translate';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { ShowMore } from '@/components/ui/ShowMore';
 import type { ThreadHistoryControl } from './useThreadHistory';
 
 export function ThreadHistoryButton({ history }: { history?: ThreadHistoryControl }) {
@@ -12,14 +13,9 @@ export function ThreadHistoryButton({ history }: { history?: ThreadHistoryContro
   if (!history?.hasOlder) return null;
   return (
     <div className="px-4 py-2 text-center text-xs text-secondary">
-      <button
-        type="button"
-        className="ui-focus-ring rounded px-2 py-1 underline"
-        disabled={history.loading}
-        onClick={history.loadOlder}
-      >
+      <ShowMore busy={history.loading} onClick={history.loadOlder}>
         {history.loading ? t('transcript.loadingOlder') : t('transcript.loadOlder')}
-      </button>
+      </ShowMore>
       {history.error && <ErrorText role="alert">{say(t, history.error)}</ErrorText>}
     </div>
   );

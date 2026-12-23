@@ -6,6 +6,7 @@
 import { memo, useId, useMemo, type ReactNode } from 'react';
 
 import { useT } from '@/components/providers';
+import { ShowMore } from '@/components/ui/ShowMore';
 import type { ToolUseEvent } from '../../types';
 import { latestOutputLines } from '../latestOutputLines';
 import { isStopNotice } from '../stopNotice';
@@ -36,8 +37,6 @@ import {
 
 type Reading<K extends ToolCallReading['kind']> = Extract<ToolCallReading, { kind: K }>;
 
-const TEXT_BUTTON =
-  'ui-focus-ring inline-flex min-h-7 items-center rounded font-sans text-[12px] font-medium text-muted transition-colors hover:text-foreground [@media(pointer:coarse)]:min-h-11';
 /**
  * Over the block's last line, so it is drawn while the pointer or the focus is on the block. A
  * touch screen always draws it: beside the last fold's toggle, or else on a line of its own.
@@ -53,7 +52,7 @@ export function TrajectoryLink({ name, onOpen }: { name?: string; onOpen: () => 
       type="button"
       onClick={onOpen}
       aria-label={name && t('step.inTrajectoryOf', { title: name })}
-      className={`${TEXT_BUTTON} ${TRAJECTORY_PLACE}`}
+      className={`ui-focus-ring inline-flex min-h-7 items-center rounded font-sans text-[12px] font-medium text-secondary hover:text-foreground [@media(pointer:coarse)]:min-h-11 ${TRAJECTORY_PLACE}`}
     >
       {t('step.inTrajectory')}
     </button>
@@ -82,15 +81,9 @@ function FoldToggle({
   const t = useT();
   return (
     <div data-fold="" className="border-border px-3.5 last:border-t last:py-0.5">
-      <button
-        type="button"
-        aria-expanded={open}
-        aria-controls={controls}
-        onClick={() => onToggle(!open)}
-        className={TEXT_BUTTON}
-      >
+      <ShowMore open={open} controls={controls} onClick={() => onToggle(!open)}>
         {open ? t('step.showLess') : children}
-      </button>
+      </ShowMore>
     </div>
   );
 }
