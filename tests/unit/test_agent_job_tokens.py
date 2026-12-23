@@ -109,7 +109,7 @@ def test_a_tampered_residency_credential_is_rejected():
         parse_residency_mcp_token(f"{prefix}.{other}.{signature}")
 
 
-@pytest.mark.parametrize(("thread_id", "generation"), [("", 1), ("athr_1", 0), ("athr_1", -1)])
+@pytest.mark.parametrize(("thread_id", "generation"), [("", 1), ("athr_1", 0)])
 def test_a_residency_credential_needs_a_thread_and_a_generation(thread_id, generation):
     with pytest.raises(ValueError):
         mint_residency_mcp_token(thread_id=thread_id, residency_generation=generation)

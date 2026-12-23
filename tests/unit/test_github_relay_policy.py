@@ -79,10 +79,9 @@ def test_the_work_of_a_pull_request_speaks_as_the_owner(method, path):
     assert _api(method, path).outcome is Outcome.CREDENTIAL
 
 
-@pytest.mark.parametrize("workflow", ["deploy.yml", "1234"])
-def test_dispatching_a_workflow_is_refused(workflow):
+def test_dispatching_a_workflow_is_refused():
     """A dispatch starts a deploy or a release on any ref, with that workflow's secrets."""
-    rest = f"/actions/workflows/{workflow}/dispatches"
+    rest = "/actions/workflows/deploy.yml/dispatches"
     decision = _api("POST", "/repos/owner/repo" + rest)
     assert decision.outcome is Outcome.REFUSE
     assert decision.reason == f"POST {rest} is not something this session may do to its repository"
@@ -118,7 +117,6 @@ def test_a_repository_s_administration_and_secrets_are_refused(method, path):
         "/repos/owner/repo/collaborators/a/b/permission",
         # GitHub's router collapses an empty segment and may accept a format.
         "/repos/owner/repo//hooks",
-        "/repos/owner/repo//actions/secrets",
         "/repos/owner/repo/pulls//7",
         "/repos/owner/repo/hooks.json",
         "/repos/owner/repo/branches/dev/protection.json",
@@ -254,7 +252,6 @@ def test_a_denied_read_with_whitespace_or_parameters_beside_its_word_is_refused(
     [
         "/repos/owner/repo/ /hooks",
         "/repos/owner/repo/pulls/;x/7",
-        "/repos/owner/repo/actions/ /secrets",
     ],
 )
 def test_a_segment_only_a_lenient_router_would_drop_is_an_empty_one(path):

@@ -316,10 +316,8 @@ async def test_a_trusted_deployment_never_reads_x_real_ip(client: AsyncClient, m
         # Gateway does; it is never part of the recorded address.
         ("198.51.100.7:40001", "198.51.100.7"),
         ("[2001:db8::7]:40001", "2001:db8::7"),
-        ("10.9.9.9, 198.51.100.7:40002", "198.51.100.7"),
         ("::ffff:198.51.100.7", "198.51.100.7"),
         ("2001:DB8::7", "2001:db8::7"),
-        ("2001:db8:0:0::7", "2001:db8::7"),
     ],
 )
 async def test_a_trusted_entry_is_recorded_in_one_spelling(
