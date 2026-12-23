@@ -218,6 +218,41 @@ it('offers each lockfile suggestion to choose instead of reporting them as an er
   expect(screen.getByLabelText('environment.installScript')).toHaveValue('uv sync --frozen');
 });
 
+it.each([
+  ['environment.installScript', 'setup_script'],
+  ['environment.updateScript', 'update_script'],
+  ['environment.startScript', 'start_script'],
+  ['environment.verifyScript', 'verify_script'],
+])('keeps all of a script too long to save, and says so: %s', async (label, field) => {
+  vi.mocked(saveEnvironment).mockResolvedValue({ ...config, revision: 2 });
+  open();
+  fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.scripts' }));
+  const box = screen.getByLabelText(label);
+  // The browser would cut what is pasted to it, without a word.
+  expect(box).not.toHaveAttribute('maxLength');
+  fireEvent.change(box, { target: { value: 'x'.repeat(8001) } });
+  expect(box).toHaveValue('x'.repeat(8001));
+  expect(box).toBeInvalid();
+  expect(box).toHaveAccessibleDescription(/environment\.scriptTooLong/);
+
+  fireEvent.click(screen.getByRole('tab', { name: 'environment.tab.variables' }));
+  fireEvent.click(screen.getByRole('button', { name: 'environment.save' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('environment.scriptTooLong');
+  expect(saveEnvironment).not.toHaveBeenCalled();
+  expect(screen.getByRole('tab', { name: 'environment.tab.scripts' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+
+  // The service counts characters: an emoji is one.
+  const longest = `${'x'.repeat(7999)}🚀`;
+  fireEvent.change(screen.getByLabelText(label), { target: { value: longest } });
+  expect(screen.getByLabelText(label)).toBeValid();
+  fireEvent.click(screen.getByRole('button', { name: 'environment.save' }));
+  await waitFor(() => expect(saveEnvironment).toHaveBeenCalledOnce());
+  expect(vi.mocked(saveEnvironment).mock.calls[0][0]).toMatchObject({ [field]: longest });
+});
+
 it('edits global variables without repository sections', async () => {
   vi.mocked(saveGlobalVariables).mockResolvedValue({ ...globals, id: 'global', revision: 1 });
   open(globals);

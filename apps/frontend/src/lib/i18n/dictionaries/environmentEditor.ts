@@ -96,6 +96,7 @@ export const environmentEditorEn = english({
   'environment.verifyScript': 'Verification command',
   'environment.verifyHelp':
     'Runs only when you test the environment, to check that it works, for example npm test. Up to 5 minutes.',
+  'environment.scriptTooLong': '{script}: {count} characters. The limit is {max}.',
   'environment.suggestScript': 'Suggest from lockfiles',
   'environment.useSuggestion': 'Use',
   'environment.noSuggestion':
