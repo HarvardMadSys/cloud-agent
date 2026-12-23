@@ -134,9 +134,10 @@ describe('independent account forms', () => {
       .mockResolvedValueOnce({ ok: true });
     window.history.replaceState(null, '', '/verify-email');
     render(<MailTokenForm purpose="verify" />);
+    // Mail to a listed address carries no code, and the page cannot tell (#2188).
     expect(
       await screen.findByText(
-        'This link is incomplete. Enter the code from the email instead, or request a new email.',
+        'This link is incomplete. If the email shows a code, enter it instead, or request a new email.',
       ),
     ).toBeInTheDocument();
     expect(screen.queryByLabelText('Password')).not.toBeInTheDocument();
@@ -255,11 +256,13 @@ describe('independent account forms', () => {
     fill('Email or username', ' user@example.test ');
     fill('Password', 'Goodpass123');
     fireEvent.submit(screen.getByRole('button', { name: 'Sign in' }).closest('form')!);
+    // Mail to a listed address carries no code, and the page cannot tell (#2188).
     expect(
       await screen.findByText(
-        'Enter the 6-digit code from the verification email here, or open its link.',
+        'Open the link in the verification email, or, if the email shows a code, enter it here.',
       ),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/6-digit code/)).toBeNull();
     fill('Code from the email', '123456');
     fireEvent.click(screen.getByRole('button', { name: 'Verify email' }));
     await screen.findByText('Email verified. Sign in to apply for Cloud Agent access.');

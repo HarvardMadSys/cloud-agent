@@ -184,9 +184,11 @@ describe('sign-up', () => {
     fill('Password', 'Goodpass123');
     fill('Confirm password', 'Goodpass123');
     fireEvent.submit(screen.getByRole('button', { name: 'Create account' }).closest('form')!);
+    // Mail to a listed address carries no code, and the page cannot tell (#2188).
     expect(
-      await screen.findByText(/a verification email with a link and a 6-digit code/),
+      await screen.findByText(/Open the link, or, if the email shows a code, enter it below\./),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/6-digit code/)).toBeNull();
     expect(screen.getByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
     expect(currentStep()).toBe('Verify email');
     expect(screen.queryByLabelText('Email')).not.toBeInTheDocument();

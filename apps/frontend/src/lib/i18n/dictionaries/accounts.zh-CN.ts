@@ -43,7 +43,7 @@ export const accountsZhCN: Record<keyof typeof accountsEn, string> = {
   'account.signupSent':
     '如果该邮箱可以注册，你将收到验证链接。验证后登录即可提交申请。若已有账号，请登录或重置密码。',
   'account.signupSentCode':
-    '如果该邮箱可以注册，你将收到一封含验证链接和 6 位验证码的邮件。请在下方输入验证码，或打开邮件中的链接。验证后登录即可提交申请。若已有账号，请登录或重置密码。',
+    '如果该邮箱可以注册，你将收到一封含验证链接的邮件。请打开邮件中的链接；如果邮件中附有验证码，也可以在下方输入。验证后登录即可提交申请。若已有账号，请登录或重置密码。',
   'account.mailSent': '如果该账号符合条件，我们将发送邮件。请检查收件箱和垃圾邮件。',
   'account.mailUnavailable': '此部署无法发送邮件，因此无法发送该链接。请联系服务管理员。',
   'account.resetPassword': '重置密码',
@@ -54,9 +54,10 @@ export const accountsZhCN: Record<keyof typeof accountsEn, string> = {
     '请输入你为此账号设置的密码，或在你注册或登录时使用的浏览器中打开邮件里的链接。忘记密码？可通过邮件重置：重置链接在任何浏览器中都能使用，并会同时验证此邮箱。',
   'account.resetDone': '密码已更新，之前的登录会话已失效。请使用新密码登录。',
   'account.missingToken': '此链接不完整。请重新获取邮件并打开其中的链接。',
-  'account.missingTokenCode': '此链接不完整。请改为输入邮件中的验证码，或重新获取邮件。',
+  'account.missingTokenCode':
+    '此链接不完整。如果邮件中附有验证码，请改为输入验证码，或重新获取邮件。',
   'account.emailCode': '邮件中的验证码',
-  'account.emailCodeHint': '请在此输入验证邮件中的 6 位验证码，或打开邮件中的链接。',
+  'account.emailCodeHint': '请打开验证邮件中的链接；如果邮件中附有验证码，也可以在此输入。',
   'account.emailCodeNeedsPassword':
     '请连同验证码输入你为此账号设置的密码，或在你注册或登录时使用的浏览器中输入验证码。忘记密码？可通过邮件重置：重置链接在任何浏览器中都能使用，并会同时验证此邮箱。',
   'account.emailCodeInvalid':

@@ -43,8 +43,10 @@ export const accountsEn = {
   'account.checkEmail': 'Check your email',
   'account.signupSent':
     'If this email can be registered, a verification link is on its way. After verifying, sign in to submit your application. If you already have an account, sign in or reset your password.',
+  // Mail to a listed administrator address or `domains` domain shows no code, and an
+  // answer to sign-up must not tell which addresses those are, so no text promises one.
   'account.signupSentCode':
-    'If this email can be registered, a verification email with a link and a 6-digit code is on its way. Enter the code below, or open the link. After verifying, sign in to submit your application. If you already have an account, sign in or reset your password.',
+    'If this email can be registered, a verification email with a link is on its way. Open the link, or, if the email shows a code, enter it below. After verifying, sign in to submit your application. If you already have an account, sign in or reset your password.',
   'account.mailSent':
     'If this account is eligible, an email is on its way. Check your inbox and spam folder.',
   'account.mailUnavailable':
@@ -59,10 +61,10 @@ export const accountsEn = {
     'Password updated. Previous sessions have been signed out. Sign in with your new password.',
   'account.missingToken': 'This link is incomplete. Request a new email and open its link.',
   'account.missingTokenCode':
-    'This link is incomplete. Enter the code from the email instead, or request a new email.',
+    'This link is incomplete. If the email shows a code, enter it instead, or request a new email.',
   'account.emailCode': 'Code from the email',
   'account.emailCodeHint':
-    'Enter the 6-digit code from the verification email here, or open its link.',
+    'Open the link in the verification email, or, if the email shows a code, enter it here.',
   'account.emailCodeNeedsPassword':
     'Enter the password you chose for this account with the code, or enter the code in the browser you signed up or signed in with. Forgot the password? Reset it by email: the reset link works in any browser and verifies this address too.',
   'account.emailCodeInvalid':

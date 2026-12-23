@@ -574,7 +574,9 @@ checked again in that transaction (`actor_not_admin`).
   approves the account, and whoever signs up many addresses on such a domain would
   get guesses at each one's code. Verification mail to such an address shows
   no code, and the code route answers 403 `email_link_required`; its link,
-  256 random bits, still works.
+  256 random bits, still works. The pages cannot tell such an address, since
+  a sign-up's answer must not say which addresses are listed, so they ask to
+  open the link or, if the mail shows a code, to enter it.
 - Mail shows the code where it can: SMTP always, and Tencent SES once
   `accounts.tencent_ses_template_verification_code` names a template approved
   with `{{code}}` beside `{{link}}` and `{{site_name}}`. Otherwise verification
