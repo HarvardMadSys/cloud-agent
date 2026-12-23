@@ -7,7 +7,18 @@ import type { AgentGitWorkspaceMetadataApi } from '@/lib/api/agents';
 interface WorkspaceGitNews {
   threadId: string;
   /** What a full read found; absent when the files may have changed and nothing has read them. */
-  found?: { jobId: string; status: AgentGitWorkspaceMetadataApi };
+  found?: { jobId: string; status: AgentGitWorkspaceMetadataApi; read: number };
+}
+
+let reads = 0;
+
+/**
+ * The number of a read of a workspace, taken as its request is sent. The answer to a later request
+ * is the newer one, whichever of the two comes last.
+ */
+export function nextWorkspaceRead(): number {
+  reads += 1;
+  return reads;
 }
 
 const listeners = new Set<(news: WorkspaceGitNews) => void>();

@@ -8,7 +8,7 @@ import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { AgentDiffFile, AgentJob } from '../types';
 import { ChangedFilePreview } from '../workspace/ChangedFilePreview';
 import { DiffFileFacts } from '../workspace/DiffFileFacts';
-import { useChangeCount } from '../workspace/changeCount';
+import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
 import { diffDisplay } from '../workspace/diffDisplay';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { knownTooLarge, loadWorkspaceGit } from '../workspace/workspaceGitCache';
@@ -151,13 +151,17 @@ function GitHeading({
 /** The number of files the panel lists or, while it has read none, what the page's badge says. */
 function useFileCount(
   files: AgentDiffFile[],
-  { live, loading, changeCount }: Pick<GitRead, 'live' | 'loading'> & { changeCount?: number },
+  {
+    live,
+    loading,
+    changeCount = 'jobPage.changesUncounted',
+  }: Pick<GitRead, 'live' | 'loading'> & { changeCount?: ShownChangeCount },
 ): string {
   const t = useT();
   const count = live?.available || files.length ? files.length : changeCount;
-  const { title } = useChangeCount(count ?? 0);
-  if (count !== undefined) return title;
-  return t(loading ? 'jobPage.countingChanges' : 'jobPage.changesUncounted');
+  const { title } = useChangeCount(typeof count === 'number' ? count : 0);
+  if (typeof count === 'number') return title;
+  return t(loading ? 'jobPage.countingChanges' : count);
 }
 
 export function GitPanel({
@@ -186,8 +190,8 @@ export function GitPanel({
     | 'workspaceGitAvailable'
     | 'workspaceGitTooLarge'
   >;
-  /** The changed files as the page counts them, where it has read them. */
-  changeCount?: number;
+  /** The changed files as the page counts them. */
+  changeCount?: ShownChangeCount;
   active: boolean;
   onReview?: () => void;
   onWatchPr?: () => void;

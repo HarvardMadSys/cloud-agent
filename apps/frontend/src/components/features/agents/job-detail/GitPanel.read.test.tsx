@@ -171,6 +171,14 @@ describe('the number of changed files under Review', () => {
     expect(screen.getByText('Changed files could not be counted')).toBeInTheDocument();
     expect(screen.queryByText('0 changed files')).not.toBeInTheDocument();
   });
+
+  it('says that a workspace that is not ready has not been counted', () => {
+    const unready = { ...job(), workspaceGitAvailable: false };
+    render(<GitPanel job={unready} changeCount="jobPage.changesNotCounted" active />);
+    review();
+    expect(screen.getByText('Changed files have not been counted yet')).toBeInTheDocument();
+    expect(screen.getByText('Workspace not ready')).toBeInTheDocument();
+  });
 });
 
 describe('Git panel for changes the status read found too large', () => {

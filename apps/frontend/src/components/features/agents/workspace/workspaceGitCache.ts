@@ -9,7 +9,7 @@ import {
 import { isTooLarge } from '../readFailures';
 import type { AgentJob } from '../types';
 import { fullViewStatus } from './workspaceGitMetadata';
-import { announceWorkspaceGit } from './workspaceGitNews';
+import { announceWorkspaceGit, nextWorkspaceRead } from './workspaceGitNews';
 
 /** At the host's 2 MiB response cap, eight retained full views cost at most 16 MiB. */
 const MAX_WORKSPACE_GIT_CACHE_ENTRIES = 8;
@@ -17,7 +17,14 @@ const MAX_WORKSPACE_GIT_CACHE_ENTRIES = 8;
 type GitTarget = Pick<AgentJob, 'id' | 'sandboxId' | 'threadId' | 'workspaceGitRevision'>;
 type Reads<T> = Map<string, Promise<T>>;
 
-const fullViews: Reads<AgentGitWorkspaceApi> = new Map();
+interface FullRead {
+  view: AgentGitWorkspaceApi;
+  revision?: string | null;
+  /** Its number, which a view taken from the cache keeps (`nextWorkspaceRead`). */
+  read: number;
+}
+
+const fullViews: Reads<FullRead> = new Map();
 /** The lists of changed files that a status read left out. */
 const changeLists: Reads<AgentGitWorkspaceMetadataApi> = new Map();
 /** The revisions of status reads that a refresh has answered for since. */
@@ -84,43 +91,48 @@ function readOnce<T extends { revision?: string | null }>(
   return pending;
 }
 
-function unavailable(metadata: AgentGitWorkspaceMetadataApi): AgentGitWorkspaceApi {
-  return { ...metadata, patch: '', commits: [] };
+async function readFull(jobId: string): Promise<FullRead> {
+  const read = nextWorkspaceRead();
+  const view = await getAgentJobGit(jobId);
+  return { view, revision: view.revision, read };
 }
 
 async function targetForRefresh(job: GitTarget): Promise<{
   target: GitTarget;
-  unavailable?: AgentGitWorkspaceApi;
+  unavailable?: FullRead;
 }> {
+  const read = nextWorkspaceRead();
   const metadata = await getAgentJobGitMetadata(job.id);
-  if (!metadata.available) return { target: job, unavailable: unavailable(metadata) };
+  if (!metadata.available) {
+    return { target: job, unavailable: { view: { ...metadata, patch: '', commits: [] }, read } };
+  }
   return {
     target: { ...job, workspaceGitRevision: metadata.revision ?? undefined },
   };
 }
 
-async function refreshedView(job: GitTarget): Promise<AgentGitWorkspaceApi> {
+async function refreshedView(job: GitTarget): Promise<FullRead> {
   const refreshed = await targetForRefresh(job);
-  const view =
+  const full =
     refreshed.unavailable ??
-    (await readOnce(fullViews, refreshed.target, getAgentJobGit, { fresh: true }));
+    (await readOnce(fullViews, refreshed.target, readFull, { fresh: true }));
   const key = cacheKey(job);
   if (key) refreshedSince.add(key);
-  return view;
+  return full;
 }
 
 /**
- * Load the full view, which becomes the conversation's Git status too. A refresh reads the
- * workspace again, whatever the last read answered.
+ * Load the full view, which becomes the conversation's Git status too, unless a later read has
+ * answered. A refresh reads the workspace again, whatever the last read answered.
  */
 export async function loadWorkspaceGit(
   job: GitTarget,
   { refresh = false }: { refresh?: boolean } = {},
 ): Promise<AgentGitWorkspaceApi> {
-  const view = await (refresh ? refreshedView(job) : readOnce(fullViews, job, getAgentJobGit));
+  const { view, read } = await (refresh ? refreshedView(job) : readOnce(fullViews, job, readFull));
   announceWorkspaceGit({
     threadId: job.threadId,
-    found: { jobId: job.id, status: fullViewStatus(view) },
+    found: { jobId: job.id, status: fullViewStatus(view), read },
   });
   return view;
 }

@@ -21,7 +21,8 @@ import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs'
 import type { AgentJob } from '../types';
 import { useInspectorSteps, type ForkLineage } from '../fork/useForkLineage';
 import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
-import { changedFileCount, knownChangeCount } from '../workspace/workspaceGitMetadata';
+import { shownChangeCount } from '../workspace/changeCount';
+import { changedFileCount } from '../workspace/workspaceGitMetadata';
 import { workspaceMayHaveChanged } from '../workspace/workspaceGitNews';
 import { WorkspaceTabBar } from '../workspace/WorkspaceTabBar';
 import { GitPanel } from './GitPanel';
@@ -234,7 +235,7 @@ function WorkspacePanelsView({
         ) : (
           <GitPanel
             job={job}
-            changeCount={knownChangeCount(job)}
+            changeCount={shownChangeCount(job)}
             active={open && tab === 'git'}
             onReview={onReview}
             onWatchPr={onWatchPr}

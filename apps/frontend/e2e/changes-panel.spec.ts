@@ -189,10 +189,10 @@ test.describe('a count that could not be read', () => {
     await expect(changes).toHaveAccessibleDescription('Changed files could not be counted');
     await expect(changes).toHaveText('Changes');
     const dash = await changes.locator('span').evaluate((count) => {
-      const { width, height, backgroundColor } = getComputedStyle(count, '::before');
-      return { width, height, drawn: backgroundColor !== 'rgba(0, 0, 0, 0)' };
+      const { width, borderTopWidth, borderTopStyle } = getComputedStyle(count, '::before');
+      return { width, borderTopWidth, borderTopStyle };
     });
-    expect(dash).toEqual({ width: '8px', height: '1px', drawn: true });
+    expect(dash).toEqual({ width: '8px', borderTopWidth: '1px', borderTopStyle: 'solid' });
     const uncounted = await box(changes);
 
     await changes.click();

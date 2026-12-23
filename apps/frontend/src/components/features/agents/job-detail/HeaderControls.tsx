@@ -21,7 +21,7 @@ import { shortcutAriaLabel, shortcutKeys } from '@/lib/keyboardShortcuts';
 import { UI_DURATION_ENTER_MS } from '@/lib/motion';
 import { ActivityIcon } from '../conversation/ActivityWindow';
 import { BoxesIcon } from '../conversation/SubagentPane';
-import { useChangeCount } from '../workspace/changeCount';
+import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
 import type { ActivityKind } from './JobActivityPane';
 import type { JobDetailPanels } from './useJobDetailPanels';
 import { usePrepareView } from './viewPreparation';
@@ -193,33 +193,25 @@ const CHANGES_BUTTON = `ui-focus-ring ui-press inline-flex min-h-9 items-center 
 const CHANGES_COUNT =
   'box-content inline-flex h-[1.125rem] min-w-[2ch] items-center justify-center rounded-full bg-foreground/[0.07] px-[0.3125rem] text-xs tabular-nums';
 /** A short dash holds the capsule while there is no count: blank, it would read as a gap. */
-const CHANGES_UNCOUNTED = `${CHANGES_COUNT} before:h-px before:w-2 before:rounded-full before:bg-current before:content-['']`;
+const CHANGES_UNCOUNTED = `${CHANGES_COUNT} before:w-2 before:border-t before:border-current before:content-['']`;
 
 /**
  * Changes opens the workspace's Git tab. It shows from the start, with a dash in the capsule until
  * `count` is known. Its place is as wide as the button: room kept for a longer count would show as
  * a gap beside it. Below 34rem it comes with the first changed file.
  */
-export function ChangesSlot({
-  count,
-  failed = false,
-  onOpen,
-}: {
-  count: number | undefined;
-  /** The read that would have counted the files failed. */
-  failed?: boolean;
-  onOpen: () => void;
-}) {
+export function ChangesSlot({ count, onOpen }: { count: ShownChangeCount; onOpen: () => void }) {
   const t = useT();
-  const changes = useChangeCount(count ?? 0);
-  const known = count !== undefined;
+  const known = typeof count === 'number';
+  const files = known ? count : 0;
+  const changes = useChangeCount(files);
   return (
-    <HeaderSlot shown empty={!count} className="agent-conversation-changes-slot hidden sm:grid">
-      <Tooltip
-        content={
-          known ? changes.title : t(failed ? 'jobPage.changesUncounted' : 'jobPage.countingChanges')
-        }
-      >
+    <HeaderSlot
+      shown
+      empty={files === 0}
+      className="agent-conversation-changes-slot hidden sm:grid"
+    >
+      <Tooltip content={known ? changes.title : t(count)}>
         <button type="button" onClick={onOpen} className={CHANGES_BUTTON}>
           {t('jobPage.changes')}
           <span

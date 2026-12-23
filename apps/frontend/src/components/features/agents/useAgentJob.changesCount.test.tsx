@@ -15,9 +15,9 @@ import { deferred } from '@/test/deferred';
 import { setPageHidden } from '@/test/pageVisibility';
 import { GitPanel } from './job-detail/GitPanel';
 import { useAgentJob } from './useAgentJob';
+import { shownChangeCount } from './workspace/changeCount';
 import { workspaceMayHaveChanged } from './workspace/workspaceGitNews';
 import { clearWorkspaceGitCache } from './workspace/workspaceGitCache';
-import { knownChangeCount } from './workspace/workspaceGitMetadata';
 
 // The Changes count in the task header and the Git panel beside it are of one workspace.
 
@@ -49,10 +49,11 @@ function view(revision: string, ...paths: string[]): AgentGitWorkspaceApi {
 function Page({ panel }: { panel: boolean }) {
   const { job } = useAgentJob(JOB);
   if (!job) return null;
+  const count = shownChangeCount(job);
   return (
     <>
-      <output aria-label="Badge">{String(knownChangeCount(job))}</output>
-      <GitPanel job={job} active={panel} changeCount={knownChangeCount(job)} />
+      <output aria-label="Badge">{count}</output>
+      <GitPanel job={job} active={panel} changeCount={count} />
     </>
   );
 }
@@ -92,7 +93,7 @@ describe('what the Git panel reads', () => {
     vi.mocked(getAgentJobGitMetadata).mockRejectedValue(DEPLOYING);
     vi.mocked(getAgentJobGit).mockResolvedValue(view('r1', 'bg.txt', 'bg2.txt', 'extra.txt'));
     const page = await open();
-    expect(badge()).toHaveTextContent('undefined');
+    expect(badge()).toHaveTextContent('jobPage.changesUncounted');
 
     await page.show(true);
 
@@ -176,10 +177,127 @@ describe('what the Git panel reads', () => {
   });
 });
 
+describe('an answer that comes late', () => {
+  const NONE: AgentGitWorkspaceMetadataApi = { available: false, branch: '', changes: [] };
+  const mayHaveChanged = async () => {
+    act(() => workspaceMayHaveChanged(ENDED.thread_id!));
+    await settle();
+  };
+  const refresh = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await settle();
+  };
+
+  it('of the panel, gives way to the status read that began after it', async () => {
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(status('r1', 'bg.txt'));
+    const slow = deferred<AgentGitWorkspaceApi>();
+    vi.mocked(getAgentJobGit).mockReturnValue(slow.promise);
+    const page = await open(true);
+    await page.show(false);
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(status('r2', 'bg.txt', 'extra.txt'));
+    await mayHaveChanged();
+    expect(badge()).toHaveTextContent('2');
+
+    slow.resolve(view('r1', 'bg.txt'));
+    await settle();
+    expect(badge()).toHaveTextContent('2');
+
+    vi.mocked(getAgentJobGit).mockResolvedValue(view('r2', 'bg.txt', 'extra.txt'));
+    await page.show(true);
+    expect(files()).toEqual(['bg.txt', 'extra.txt']);
+    expect(badge()).toHaveTextContent('2');
+  });
+
+  it('of the status, gives way to the Refresh that began after it', async () => {
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(status('r1', 'bg.txt'));
+    vi.mocked(getAgentJobGit).mockResolvedValue(view('r1', 'bg.txt'));
+    await open(true);
+    const slow = deferred<AgentGitWorkspaceMetadataApi>();
+    vi.mocked(getAgentJobGitMetadata).mockReturnValue(slow.promise);
+    await mayHaveChanged();
+
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(status('r2', 'bg.txt', 'extra.txt'));
+    vi.mocked(getAgentJobGit).mockResolvedValue(view('r2', 'bg.txt', 'extra.txt'));
+    await refresh();
+    expect(badge()).toHaveTextContent('2');
+
+    slow.resolve(status('r1', 'bg.txt'));
+    await settle();
+    expect(files()).toEqual(['bg.txt', 'extra.txt']);
+    expect(badge()).toHaveTextContent('2');
+  });
+
+  it('gives way to a status that only confirmed what the panel had read', async () => {
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(status('r1', 'bg.txt'));
+    vi.mocked(getAgentJobGit).mockResolvedValue(view('r1', 'bg.txt'));
+    const page = await open(true);
+    const slow = deferred<AgentGitWorkspaceApi>();
+    vi.mocked(getAgentJobGit).mockReturnValue(slow.promise);
+    await refresh();
+    await page.show(false);
+    await mayHaveChanged();
+    expect(getAgentJobGitMetadata).toHaveBeenCalledTimes(3);
+
+    slow.resolve(view('r0', 'old.txt', 'older.txt'));
+    await settle();
+    expect(badge()).toHaveTextContent('1');
+  });
+
+  it('of a Refresh that found no workspace, gives way to a status read that began after it', async () => {
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(status('r1', 'bg.txt'));
+    vi.mocked(getAgentJobGit).mockResolvedValue(view('r1', 'bg.txt'));
+    const page = await open(true);
+    const slow = deferred<AgentGitWorkspaceMetadataApi>();
+    vi.mocked(getAgentJobGitMetadata).mockReturnValueOnce(slow.promise);
+    await refresh();
+    await page.show(false);
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(status('r2', 'bg.txt', 'extra.txt'));
+    await mayHaveChanged();
+
+    slow.resolve(NONE);
+    await settle();
+    expect(badge()).toHaveTextContent('2');
+  });
+
+  it('of the revision on screen, still counts a rename as the panel does', async () => {
+    const moved =
+      'diff --git a/a.txt b/b.txt\nsimilarity index 100%\nrename from a.txt\nrename to b.txt';
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(status('r1', 'a.txt', 'b.txt'));
+    const slow = deferred<AgentGitWorkspaceApi>();
+    vi.mocked(getAgentJobGit).mockReturnValue(slow.promise);
+    await open(true);
+    await mayHaveChanged();
+    expect(badge()).toHaveTextContent('2');
+
+    slow.resolve({ ...view('r1'), patch: moved });
+    await settle();
+    expect(files()).toEqual(['b.txt']);
+    expect(badge()).toHaveTextContent('1');
+  });
+
+  it('does not count as current when the panel shows it again after a terminal is left', async () => {
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValue(status('r1', 'bg.txt'));
+    vi.mocked(getAgentJobGit).mockResolvedValue(view('r1', 'bg.txt'));
+    const page = await open(true);
+    await page.show(false);
+    const slow = deferred<AgentGitWorkspaceMetadataApi>();
+    vi.mocked(getAgentJobGitMetadata).mockReturnValue(slow.promise);
+    await mayHaveChanged();
+    await page.show(true);
+    expect(files()).toEqual(['bg.txt']);
+    expect(getAgentJobGit).toHaveBeenCalledTimes(1);
+    await page.show(false);
+
+    slow.reject(DEPLOYING);
+    await settle();
+    expect(badge()).toHaveTextContent('jobPage.changesUncounted');
+  });
+});
+
 describe('a status read that failed', () => {
   const read = () => renderHook(() => useAgentJob(JOB)).result;
   const count = (result: ReturnType<typeof read>) =>
-    result.current.job && knownChangeCount(result.current.job);
+    result.current.job && shownChangeCount(result.current.job);
 
   it('is made again after a pause, and the count is unknown until it answers', async () => {
     vi.mocked(getAgentJobGitMetadata)
@@ -188,8 +306,7 @@ describe('a status read that failed', () => {
       .mockResolvedValue(status('r1', 'bg.txt', 'bg2.txt'));
     const result = read();
     await settle();
-    expect(count(result)).toBeUndefined();
-    expect(result.current.job?.workspaceGitMetadataFailed).toBe(true);
+    expect(count(result)).toBe('jobPage.changesUncounted');
 
     await settle(10_000);
 
@@ -218,6 +335,35 @@ describe('a status read that failed', () => {
     expect(getAgentJobGitMetadata).toHaveBeenCalledTimes(tried + 1);
   });
 
+  it('has one set of retries for the task, however often it reloads, until one is answered', async () => {
+    vi.mocked(getAgentJobGitMetadata).mockRejectedValue(DEPLOYING);
+    const result = read();
+    const calls = () => vi.mocked(getAgentJobGitMetadata).mock.calls.length;
+    const reload = async () => {
+      act(() => result.current.reload());
+      await settle();
+      await settle(3_600_000);
+    };
+    await settle();
+    await settle(3_600_000);
+    const tried = calls();
+
+    // Each reload reads once and leaves the next try to the window's focus.
+    for (let reloads = 1; reloads <= 5; reloads += 1) {
+      await reload();
+      expect(calls()).toBe(tried + reloads);
+    }
+    window.dispatchEvent(new Event('focus'));
+    await settle(3_600_000);
+    expect(calls()).toBe(tried + 6);
+
+    vi.mocked(getAgentJobGitMetadata).mockResolvedValueOnce(status('r1', 'bg.txt'));
+    await reload();
+    expect(count(result)).toBe(1);
+    await reload();
+    expect(calls()).toBe(2 * tried + 7);
+  });
+
   it('is not made again when the answer would be the same', async () => {
     vi.mocked(getAgentJobGitMetadata).mockRejectedValue(
       new APIError('agent_job_not_found', 'No such task.', 404),
@@ -228,7 +374,7 @@ describe('a status read that failed', () => {
     await settle();
 
     expect(getAgentJobGitMetadata).toHaveBeenCalledTimes(1);
-    expect(count(result)).toBeUndefined();
+    expect(count(result)).toBe('jobPage.changesUncounted');
   });
 
   it('is left alone once the page is closed', async () => {

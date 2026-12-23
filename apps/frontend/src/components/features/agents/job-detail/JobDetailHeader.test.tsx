@@ -264,6 +264,22 @@ it('keeps the places of Activity, the to-dos toggle and Stop where none of them 
   }
 });
 
+it('shows a dash while a live turn was read before it had a workspace, and 0 once it has ended', () => {
+  const unread = { ...job, diffFiles: [], workspaceGitAvailable: false };
+  const { rerender } = render(
+    header('Fix the issue', { ...unread, state: 'running' }, 'settingUp'),
+  );
+
+  const changes = screen.getByRole('button', { name: 'Changes' });
+  expect(changes.textContent).toBe('Changes');
+  expect(changes.lastElementChild).toHaveClass("before:content-['']");
+  expect(changes).toHaveAccessibleDescription('Changed files have not been counted yet');
+
+  rerender(header('Fix the issue', { ...unread, state: 'done' }));
+  expect(changes.textContent).toBe('Changes0');
+  expect(changes).toHaveAccessibleDescription('0 changed files');
+});
+
 it('shows Changes and the to-dos toggle with a count of zero', () => {
   const none = { activity: { hasTodos: false, todosDone: 0, todosTotal: 0 } };
   const { rerender } = render(
