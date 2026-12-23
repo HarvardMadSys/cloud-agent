@@ -1,6 +1,6 @@
 'use client';
 
-import { Disclosing } from '@/components/ui/Disclosing';
+import { Disclosing, DisclosingSlot } from '@/components/ui/Disclosing';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useId, useState, type ReactNode } from 'react';
 
@@ -276,15 +276,17 @@ export function ProvidedConnectionCard({
           </p>
         ) : null}
       </div>
-      {confirm ? (
-        <ConfirmPanel
-          kind={confirm}
-          name={connection.name}
-          busy={busy}
-          onConfirm={() => void confirmed()}
-          onCancel={() => setConfirm(null)}
-        />
-      ) : null}
+      <DisclosingSlot>
+        {confirm ? (
+          <ConfirmPanel
+            kind={confirm}
+            name={connection.name}
+            busy={busy}
+            onConfirm={() => void confirmed()}
+            onCancel={() => setConfirm(null)}
+          />
+        ) : null}
+      </DisclosingSlot>
       {error ? (
         <ErrorText role="alert" className="mt-3 text-sm">
           {error}

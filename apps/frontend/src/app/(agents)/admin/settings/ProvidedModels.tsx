@@ -15,6 +15,8 @@ import { useMountedRef } from '@/lib/useMountedRef';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Callout } from '@/components/ui/Callout';
+import { DisclosingSlot } from '@/components/ui/Disclosing';
+import { MovingRows } from '@/components/ui/MovingRows';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
@@ -174,19 +176,24 @@ export default function ProvidedModelsSettings({
           {t('adminModels.add')}
         </button>
       ) : null}
-      {formOpen ? (
-        <ProvidedConnectionForm
-          key={editing ?? 'new'}
-          connection={edited}
-          onSaved={saved}
-          onCancel={() => setEditing(null)}
-          onAccessDenied={onAccessDenied}
-        />
-      ) : null}
+      <DisclosingSlot>
+        {formOpen ? (
+          <ProvidedConnectionForm
+            key={editing ?? 'new'}
+            connection={edited}
+            onSaved={saved}
+            onCancel={() => setEditing(null)}
+            onAccessDenied={onAccessDenied}
+          />
+        ) : null}
+      </DisclosingSlot>
       {idle && connections.length === 0 ? (
         <EmptyState className="mt-4 text-sm">{t('adminModels.empty')}</EmptyState>
       ) : null}
-      <div className="mt-4 divide-y divide-border/60 border-t border-border empty:hidden">
+      <MovingRows
+        rows={list && connections.map((connection) => connection.id)}
+        className="mt-4 divide-y divide-border/60 border-t border-border empty:hidden"
+      >
         {connections.map((connection) => (
           <ProvidedConnectionCard
             key={connection.id}
@@ -199,7 +206,7 @@ export default function ProvidedModelsSettings({
             onAccessDenied={onAccessDenied}
           />
         ))}
-      </div>
+      </MovingRows>
     </section>
   );
 }

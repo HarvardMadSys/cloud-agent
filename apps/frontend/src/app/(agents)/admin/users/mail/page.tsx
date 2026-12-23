@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { DisclosingSlot } from '@/components/ui/Disclosing';
 import {
   MAIL_PAGE,
   RECIPIENT_PAGE,
@@ -223,27 +224,31 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
                 </button>
               )}
             </div>
-            {cancelling === entry.id && (
-              <ConfirmInline
-                className="mt-3"
-                title={t(
-                  entry.recipient_count === 1
-                    ? 'adminAccounts.mail.cancelConfirmOne'
-                    : 'adminAccounts.mail.cancelConfirm',
-                  { count: entry.recipient_count },
-                )}
-                confirmLabel={t('adminAccounts.mail.cancelMessage')}
-                cancelLabel={t('adminAccounts.mail.keep')}
-                onConfirm={() =>
-                  void cancelMail(entry.id)
-                    .then(readAgain)
-                    .catch((cause) => setCancelError(getErrorMessage(cause)))
-                    .finally(() => setCancelling(null))
-                }
-                onCancel={() => setCancelling(null)}
-              />
-            )}
-            {open === entry.id && <Recipients id={entry.id} reload={reload + tick} />}
+            <DisclosingSlot>
+              {cancelling === entry.id && (
+                <ConfirmInline
+                  className="mt-3"
+                  title={t(
+                    entry.recipient_count === 1
+                      ? 'adminAccounts.mail.cancelConfirmOne'
+                      : 'adminAccounts.mail.cancelConfirm',
+                    { count: entry.recipient_count },
+                  )}
+                  confirmLabel={t('adminAccounts.mail.cancelMessage')}
+                  cancelLabel={t('adminAccounts.mail.keep')}
+                  onConfirm={() =>
+                    void cancelMail(entry.id)
+                      .then(readAgain)
+                      .catch((cause) => setCancelError(getErrorMessage(cause)))
+                      .finally(() => setCancelling(null))
+                  }
+                  onCancel={() => setCancelling(null)}
+                />
+              )}
+            </DisclosingSlot>
+            <DisclosingSlot>
+              {open === entry.id && <Recipients id={entry.id} reload={reload + tick} />}
+            </DisclosingSlot>
           </li>
         ))}
       </ul>

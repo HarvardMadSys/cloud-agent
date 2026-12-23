@@ -1,5 +1,6 @@
 'use client';
 
+import { Disclosing } from '@/components/ui/Disclosing';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -157,9 +158,11 @@ export function GitHubStep({
   // second press start another.
   const trip = useState(false);
   return (
-    <>
+    <Disclosing open={open}>
       <button
         type="button"
+        // At the foot of the sidebar what opens under it moves it up.
+        data-glide-row=""
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={onToggle}
@@ -169,7 +172,7 @@ export function GitHubStep({
         <DisclosureChevron open={open} className="text-muted" />
       </button>
       {open ? (
-        <div id={panelId} className={panelClassName}>
+        <div id={panelId} data-disclosure-body="" className={panelClassName}>
           <p id={aboutId} className="text-[12px] leading-5 text-secondary">
             {t(GITHUB_STEPS[step], { app_name: branding.appName })}
           </p>
@@ -183,7 +186,7 @@ export function GitHubStep({
           </StepAction>
         </div>
       ) : null}
-    </>
+    </Disclosing>
   );
 }
 

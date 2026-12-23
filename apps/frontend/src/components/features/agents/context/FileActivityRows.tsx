@@ -1,7 +1,10 @@
 'use client';
 
+import { useRef } from 'react';
 import { useLocale } from '@/components/providers';
+import { Disclosing } from '@/components/ui/Disclosing';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
+import { GlideOnChange } from '@/lib/glide';
 import type { Translator } from '@/lib/i18n/translate';
 import {
   getAgentFileOperations,
@@ -71,7 +74,9 @@ export function FileRow({
   const { t } = useLocale();
   const parts = splitPath(row.path);
   return (
-    <li
+    <Disclosing
+      as="li"
+      open={open}
       // `shrink-0` is what makes the bounded list scroll: a flex column would squeeze its rows to
       // fit.
       className={`min-w-0 shrink-0 rounded-md [&:nth-child(even)]:bg-surface-muted/60 ${
@@ -118,7 +123,7 @@ export function FileRow({
           revision={revision}
         />
       ) : null}
-    </li>
+    </Disclosing>
   );
 }
 
@@ -198,7 +203,7 @@ function Operations({
   revision: string;
 }) {
   const { t, locale } = useLocale();
-  const { pages, loading, error, retry, loadMore, loadingMore, moreError } =
+  const { pages, error, retry, loadMore, loadingMore, moreError } =
     usePagedRead<FileOperationsPageApi>(
       `${conversationKey}\u0000${path}`,
       `${jobId}:${revision}`,
@@ -206,54 +211,63 @@ function Operations({
         getAgentFileOperations(jobId, path, { limit: OPERATIONS_PAGE, cursor }, signal),
     );
 
+  const body = useRef<HTMLDivElement>(null);
   const failed = error ? <FileReadError onRetry={retry} /> : null;
-  if (failed && pages.length === 0) return failed;
-  if (loading) {
-    return <p className="border-t border-border px-3 py-2 text-muted">{t('common.loading')}</p>;
-  }
   const operations = pages.flatMap((page) => page.operations);
   const last = pages.at(-1);
   return (
-    <div className="mb-1 ml-4 mr-1 border-l-2 border-border py-1 pl-2">
-      {failed}
-      {operations.length === 0 ? (
-        <p className="text-[12px] text-secondary">{t('files.ops.none')}</p>
+    <div ref={body} data-disclosure-body="">
+      {/* The files under this one move on as its operations come in. */}
+      <GlideOnChange on={pages.length} target={body} within={() => body.current!.closest('ul')} />
+      {last ? (
+        <div className="mb-1 ml-4 mr-1 border-l-2 border-border py-1 pl-2">
+          {failed}
+          {operations.length === 0 ? (
+            <p className="text-[12px] text-secondary">{t('files.ops.none')}</p>
+          ) : (
+            <ol aria-label={t('files.ops.label', { name: path })} className="grid gap-px">
+              {operations.map((operation) => (
+                <OperationRow
+                  key={operationKey(operation)}
+                  operation={operation}
+                  nowMs={nowMs}
+                  onOpenPoint={onOpenPoint}
+                  onOpenTurn={onOpenTurn}
+                />
+              ))}
+            </ol>
+          )}
+          <p className="flex flex-wrap items-center gap-2 text-[12px] text-secondary">
+            <span>
+              {t('files.ops.recorded', {
+                shown: operations.length.toLocaleString(locale),
+                total: pages[0].total.toLocaleString(locale),
+              })}
+            </span>
+            {moreError ? <span>{t('files.moreError')}</span> : null}
+            {last.next_cursor ? (
+              <button
+                type="button"
+                onClick={() => void loadMore()}
+                disabled={loadingMore}
+                className="ui-button ui-button-ghost min-h-6 px-1.5 text-[12px] [@media(pointer:coarse)]:min-h-11"
+              >
+                {t(
+                  loadingMore
+                    ? 'files.loadingMore'
+                    : moreError
+                      ? 'common.retry'
+                      : 'files.ops.earlier',
+                )}
+              </button>
+            ) : null}
+          </p>
+        </div>
       ) : (
-        <ol aria-label={t('files.ops.label', { name: path })} className="grid gap-px">
-          {operations.map((operation) => (
-            <OperationRow
-              key={operationKey(operation)}
-              operation={operation}
-              nowMs={nowMs}
-              onOpenPoint={onOpenPoint}
-              onOpenTurn={onOpenTurn}
-            />
-          ))}
-        </ol>
+        (failed ?? (
+          <p className="border-t border-border px-3 py-2 text-muted">{t('common.loading')}</p>
+        ))
       )}
-      <p className="flex flex-wrap items-center gap-2 text-[12px] text-secondary">
-        {last ? (
-          <span>
-            {t('files.ops.recorded', {
-              shown: operations.length.toLocaleString(locale),
-              total: pages[0].total.toLocaleString(locale),
-            })}
-          </span>
-        ) : null}
-        {moreError ? <span>{t('files.moreError')}</span> : null}
-        {last?.next_cursor ? (
-          <button
-            type="button"
-            onClick={() => void loadMore()}
-            disabled={loadingMore}
-            className="ui-button ui-button-ghost min-h-6 px-1.5 text-[12px] [@media(pointer:coarse)]:min-h-11"
-          >
-            {t(
-              loadingMore ? 'files.loadingMore' : moreError ? 'common.retry' : 'files.ops.earlier',
-            )}
-          </button>
-        ) : null}
-      </p>
     </div>
   );
 }
