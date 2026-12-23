@@ -6,6 +6,7 @@ from typing import Any, override
 
 import asyncpg
 
+from cloud_agent.domain.admin_tokens import is_administrator
 from cloud_agent.domain.compute import (
     acquisition_absence_confirmable,
     autoscaling_acquire_can_cancel,
@@ -16,7 +17,10 @@ from cloud_agent.domain.compute import (
     last_copy_reason,
     retirement_cancellable,
     rotation_kept_last_copy,
+    rotation_needs_source,
     rotation_outlived_source,
+    rotation_stuck,
+    rotation_switching,
 )
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -96,6 +100,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     existing = await self._existing_request(conn, request_id, fingerprint)
                     if existing is not None:
                         return existing
+                    await self._require_no_move(conn, allocation, requested_by)
                     if await conn.fetchval(
                         """SELECT 1 FROM agent_compute_operations
                            WHERE allocation_id=$1 AND kind='retire'
@@ -131,6 +136,31 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 allocation["id"],
             )
         )
+
+    @staticmethod
+    async def _require_no_move(conn: Any, allocation: Any, requested_by: str | None) -> None:
+        """Refuse to release a server that an open move still needs.
+
+        Only an administrator may release one whose move is stuck: it would otherwise stay rented
+        for as long as every retry of the move fails.
+        """
+        found = await conn.fetchrow(
+            """SELECT state,result FROM agent_compute_operations
+               WHERE allocation_id=$1 AND kind='rotate'
+                 AND state NOT IN ('succeeded','failed','cancelled')""",
+            allocation["id"],
+        )
+        if found is None:
+            return
+        move = _row(found)
+        if rotation_needs_source(move, allocation) and not (
+            rotation_stuck(move) and is_administrator(requested_by)
+        ):
+            raise StorageConflict(
+                ConflictCode.ROTATION_SWITCHING
+                if rotation_switching(move["result"])
+                else ConflictCode.ROTATION_IN_PROGRESS
+            )
 
     @override
     async def get_operation(self, operation_id: str) -> dict[str, Any] | None:
@@ -668,24 +698,33 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 )
             )
 
+    async def _require_retryable_beside_others(self, conn: Any, operation: dict[str, Any]) -> None:
+        """Refuse a retry after the server's release, or of a release and a move together."""
+        allocation = await conn.fetchrow(
+            "SELECT * FROM agent_compute_allocations WHERE id=$1 FOR UPDATE",
+            operation["allocation_id"],
+        )
+        if allocation is None:
+            return
+        kind = operation["kind"]
+        if kind not in {"retire", "inspect", "discard"} and allocation["release_committed_at"]:
+            raise StorageConflict(ConflictCode.OPERATION_NOT_RETRYABLE)
+        if kind == "retire":
+            await self._require_no_move(conn, allocation, operation["requested_by"])
+        elif (
+            kind == "rotate"
+            and rotation_needs_source({**operation, "state": "pending"}, allocation)
+            and await self._release_requested(conn, allocation)
+        ):
+            raise StorageConflict(ConflictCode.RESOURCE_RETIRING)
+
     @override
     async def retry_operation(self, operation_id: str) -> dict[str, Any]:
         async with self._pool.acquire() as conn, conn.transaction():
             row = await _lock_operation(conn, operation_id)
             if row["state"] not in ("failed", "blocked", "unknown"):
                 raise StorageConflict(ConflictCode.OPERATION_NOT_RETRYABLE)
-            if row["allocation_id"] is not None and row["kind"] not in {
-                "retire",
-                "inspect",
-                "discard",
-            }:
-                release_committed = await conn.fetchval(
-                    """SELECT release_committed_at
-                       FROM agent_compute_allocations WHERE id=$1 FOR UPDATE""",
-                    row["allocation_id"],
-                )
-                if release_committed is not None:
-                    raise StorageConflict(ConflictCode.OPERATION_NOT_RETRYABLE)
+            await self._require_retryable_beside_others(conn, _row(row))
             if row["kind"] in {"acquire", "retire", "discard"} and row["allocation_id"] is not None:
                 allocation = await conn.fetchrow(
                     """SELECT a.observed_state,a.release_committed_at,

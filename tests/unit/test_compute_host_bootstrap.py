@@ -785,7 +785,7 @@ def test_remote_inventory_only_exempts_exact_current_host_enrollment_files(
     assert ("orphan_state_present" in result["blocked_reasons"]) is (extra is not None)
 
 
-def _run_inventory(tmp_path, monkeypatch, capsys, recorded=None) -> dict:
+def _run_inventory(tmp_path, monkeypatch, capsys, recorded=None, docker=None) -> dict:
     import pathlib
 
     filesystem = tmp_path / "machine"
@@ -808,7 +808,7 @@ def _run_inventory(tmp_path, monkeypatch, capsys, recorded=None) -> dict:
         "sys.stdin", io.StringIO(json.dumps(recorded or {"checkpoints": {}, "removals": {}}))
     )
     monkeypatch.setattr("shutil.which", lambda command: "/usr/bin/docker")
-    monkeypatch.setattr("subprocess.check_output", lambda args, **kwargs: "")
+    monkeypatch.setattr("subprocess.check_output", (docker or Docker()).check_output)
     with monkeypatch.context() as local:
         local.setattr("pathlib.Path", isolated_path)
         exec(_INVENTORY, {})
@@ -1240,6 +1240,29 @@ def test_quiesce_that_cannot_remove_its_work_fails(tmp_path, monkeypatch, capsys
     assert "mine" in docker.containers
 
 
+def test_a_node_whose_docker_a_move_stopped_is_not_taken_for_an_empty_one(
+    tmp_path, monkeypatch, capsys
+):
+    """The old node of a move keeps its stopped sandboxes, which only a running Docker lists."""
+    left = [
+        {**service("runner-1", _PROJECT, "runner"), "running": False},
+        {**sandbox("chat", _PROJECT), "running": False},
+    ]
+    stopped = Docker(*left, fails=("docker ps",))
+
+    assert _quiesce(tmp_path, monkeypatch, capsys, stopped) == {
+        "quiesced": False,
+        "reason": "host_quiesce_failed",
+    }
+    # Somebody started Docker; the runner stays stopped.
+    started = Docker(*left)
+    assert _quiesce(tmp_path, monkeypatch, capsys, started)["quiesced"] is True
+    result = _run_inventory(tmp_path, monkeypatch, capsys, docker=started)
+    assert result["retained_containers"] == 1
+    assert result["blocked_reasons"] == ["retained_containers_present"]
+    assert set(started.containers) == {"runner-1", "chat"}
+
+
 def test_quiesce_never_touches_another_deployment(tmp_path, monkeypatch, capsys):
     root = tmp_path / "deployed"
     root.mkdir()
@@ -1330,6 +1353,8 @@ async def test_quiesce_failures_keep_the_inventory_from_running(tmp_path, answer
         await bootstrap.quiesce(NODE, profile, INTENT)
     assert refused.value.code == code
     assert refused.value.retryable is retryable
+    # Only what is tried again can be helped by starting Docker.
+    assert ("start it there" in str(refused.value)) is retryable
 
 
 @pytest.mark.asyncio

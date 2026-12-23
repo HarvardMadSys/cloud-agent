@@ -684,14 +684,6 @@ async def test_a_finished_move_and_the_release_of_its_old_server_never_run_toget
     r = await rig(host_pool_store, hosts, monkeypatch)
     source, _ = await ready_slot(r, host_pool_db)
     move = await queue_move(r, source)
-    release = await r.repo.create_operation(
-        request_id="release",
-        fingerprint="release",
-        kind="retire",
-        allocation_id=r.allocation_id,
-        parameters={},
-        requested_by="admin",
-    )
 
     async def claimed() -> str | None:
         operation = await r.repo.claim_operation(worker_id="worker")
@@ -706,6 +698,14 @@ async def test_a_finished_move_and_the_release_of_its_old_server_never_run_toget
     due = "state='waiting',next_attempt_at=NOW()-INTERVAL '1 minute'"
     expired = "lease_expires_at=NOW()-INTERVAL '1 minute'"
     await update(move, due + ",result='{\"verified\": true}'")
+    release = await r.repo.create_operation(
+        request_id="release",
+        fingerprint="release",
+        kind="retire",
+        allocation_id=r.allocation_id,
+        parameters={},
+        requested_by="admin",
+    )
 
     # The older one goes first, and holds the other back even when its worker is lost.
     assert await claimed() == move["id"]

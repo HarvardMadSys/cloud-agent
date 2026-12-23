@@ -21,6 +21,7 @@ import RemoveComputeServer from './RemoveComputeServer';
 import ServerAccess from './ServerAccess';
 import { ServerActivity, SetupNeedsAttention } from './ServerOperations';
 import { buttonClass, dangerClass } from './compute-ui';
+import { isTerminalAllocation } from './serverStatus';
 
 export type ServerTab = 'overview' | 'lease' | 'activity' | 'access' | 'retire' | 'remove';
 
@@ -79,7 +80,19 @@ function BackToOverview({ onBack }: { onBack: () => void }) {
   );
 }
 
+/** Whether a blocked move that can be cancelled is why the release is not offered. */
+function moveHoldsRelease(allocation: ComputeAllocation): boolean {
+  return (
+    allocation.rotation?.last?.state === 'blocked' &&
+    allocation.desired_state !== 'absent' &&
+    !isTerminalAllocation(allocation)
+  );
+}
+
 function removalHint(allocation: ComputeAllocation, release: ServerRelease | undefined): string {
+  if (!release && moveHoldsRelease(allocation)) {
+    return 'This server cannot be released while the move of its Host to a replacement node is blocked. Retry or cancel the move in Activity first. If the creation of the replacement is not confirmed, resolve that acquisition before you cancel the move.';
+  }
   if (!release) return 'Delete this server and its records from the inventory.';
   return allocation.provider_id === 'existing_ssh'
     ? 'Disconnect the server first, then remove its records. The machine and its files stay intact.'

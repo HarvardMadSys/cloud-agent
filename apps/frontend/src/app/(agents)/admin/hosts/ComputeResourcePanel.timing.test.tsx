@@ -46,6 +46,42 @@ function renderPanel(resource: ComputeAllocation) {
   return screen.getByRole('group', { name: TIMING });
 }
 
+describe('releasing a server whose Host was moving', () => {
+  it.each([
+    ['blocked', 1],
+    ['succeeded', 0],
+  ])('says what becomes of a %s move', (state, notes) => {
+    const last = {
+      id: 'move-a',
+      state,
+      step: 'rolling_back',
+      message: 'The Host could not be restarted on its original node.',
+      updated_at: '2026-10-04T08:00:00Z',
+      completed_at: null,
+    };
+    const resource = {
+      ...allocation(),
+      allowed_actions: ['retire'],
+      rotation: { enabled: true, decide_at: null, replace_after: null, last },
+    };
+    render(
+      <ComputeResourcePanel
+        section="retire"
+        allocation={resource}
+        onSaved={vi.fn()}
+        onOperation={vi.fn()}
+      />,
+    );
+    const told = screen.queryAllByText(/replacement then stays as a server of its own/);
+    expect(told).toHaveLength(notes);
+    // A rollback that failed may have started Docker there again.
+    for (const note of told) {
+      expect(note).toHaveTextContent('Once the release has started on this node, it cannot be');
+      expect(note).toHaveTextContent('The move may have stopped Docker on this node.');
+    }
+  });
+});
+
 describe('renewal timing fields', () => {
   it('shows every timing field directly under a descriptive heading with its saved value, and blocks saving while a required one is empty', () => {
     const group = renderPanel(allocation({ move_out_before_seconds: 5400 }));

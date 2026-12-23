@@ -557,6 +557,39 @@ async def test_a_runner_that_could_not_be_stopped_is_never_inventoried(monkeypat
 
 
 @pytest.mark.asyncio
+async def test_a_release_that_never_stops_the_runner_alerts_once_and_goes_on(monkeypatch, alerts):
+    h = harness(monkeypatch, kind="retire", identified=True)
+    h.bootstrap.inventory.return_value = HostInventory(complete=True)
+    failed = ProviderError("host_quiesce_failed", "Start Docker there", retryable=True)
+    unreachable = ProviderError("ssh_connection_failed", "No answer", retryable=True)
+    told = ("compute_operation_failing", "retire waits: host_quiesce_failed")
+
+    async def runs(error: ProviderError, times: int) -> None:
+        h.bootstrap.quiesce.side_effect = error
+        for _ in range(times):
+            await h.reconciler.execute(h.operation)
+            assert h.operation["state"] == "waiting"
+            assert h.operation["result"]["blocked_reasons"][0]["message"] == str(error)
+
+    await runs(failed, 5)
+    assert alerts == []
+    await runs(failed, 4)
+    assert alerts == [told]
+    # Another reason in between starts the count again.
+    await runs(unreachable, 1)
+    await runs(failed, 5)
+    assert alerts == [told]
+    await runs(failed, 2)
+    assert alerts == [told, told]
+
+    h.bootstrap.quiesce.side_effect = None
+    h.bootstrap.quiesce.return_value = 0
+    await h.reconciler.execute(h.operation)
+    assert h.operation["state"] == "succeeded"
+    assert alerts == [told, told]
+
+
+@pytest.mark.asyncio
 async def test_release_records_that_it_stops_runners_before_the_first_stop(monkeypatch):
     """A stop whose answer is lost still ends cancellation: the record comes first."""
     h = harness(monkeypatch, kind="retire", identified=True)
