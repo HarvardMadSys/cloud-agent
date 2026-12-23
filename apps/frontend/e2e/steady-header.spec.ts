@@ -11,7 +11,6 @@ import {
   ago,
   box,
   configure,
-  emit,
   emitEvents,
   event,
   noUnknownCalls,
@@ -64,7 +63,7 @@ async function finish(page: Page, request: APIRequestContext, ended = 'succeeded
   };
   await configure(request, config);
   const frame = { id: 5, event_type: 'job_finished', state: ended, published_pr_url: null };
-  await emit(request, { job: 'source', events: [frame] });
+  await emitEvents(request, [frame]);
 }
 
 const views = (page: Page) => page.getByRole('navigation', { name: 'Run views' });
