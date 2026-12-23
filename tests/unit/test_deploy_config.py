@@ -17,7 +17,9 @@ import re
 import shutil
 import subprocess
 import sys
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 import yaml
@@ -1244,17 +1246,105 @@ def test_opencode_skips_the_audit_in_the_users_own_config_directory_too(tmp_path
     assert (own / ".npmrc").read_text() == "audit=false\n"
 
 
-def test_opencode_starts_where_it_cannot_set_the_audit(tmp_path):
-    config_dir = tmp_path / "state" / "opencode" / "config" / "opencode"
-    config_dir.mkdir(parents=True)
-    (config_dir / ".npmrc").write_text("registry=https://npm.example.com/\n")
-    # `~/.opencode` need not be a directory.
-    (tmp_path / "home-OPENCODE").mkdir()
-    (tmp_path / "home-OPENCODE" / ".opencode").write_text("")
+_NPMRC_TOKEN_LINES = b"registry=https://npm.example.com/\n//npm.example.com/:_authToken=npm_secret"
+
+
+@pytest.mark.parametrize(
+    "before,after",
+    [
+        (_NPMRC_TOKEN_LINES + b"\n", _NPMRC_TOKEN_LINES + b"\naudit=false\n"),
+        # Joined to the last line, the setting would become part of the token.
+        (_NPMRC_TOKEN_LINES, _NPMRC_TOKEN_LINES + b"\naudit=false\n"),
+        # What a launch leaves that created the file and then could not write to it.
+        (b"", b"audit=false\n"),
+        # None of these sets `audit`, and the last one is not UTF-8.
+        (b"; audit=true\naudit-level=high\n", b"; audit=true\naudit-level=high\naudit=false\n"),
+        (b"note=caf\xe9\r\n", b"note=caf\xe9\r\naudit=false\n"),
+    ],
+    ids=["lines", "no-final-newline", "empty", "similar-lines", "not-utf8"],
+)
+def test_opencode_adds_the_audit_setting_to_an_npmrc_without_one(tmp_path, before, after):
+    own = tmp_path / "home-OPENCODE" / ".opencode"
+    own.mkdir(parents=True)
+    (own / ".npmrc").write_bytes(before)
+
+    _run_opencode_wrapper(tmp_path)
+    assert (own / ".npmrc").read_bytes() == after
+
+    # A second launch finds the setting and adds nothing.
+    config_dir, _ = _run_opencode_wrapper(tmp_path)
+    assert (own / ".npmrc").read_bytes() == after
+    assert (config_dir / ".npmrc").read_bytes() == b"audit=false\n"
+
+
+@pytest.mark.parametrize(
+    "line", [b"audit=true\n", b"  audit = true", b'"audit"=true\r\n', b"audit\n"]
+)
+def test_opencode_leaves_an_npmrc_that_sets_the_audit_alone(tmp_path, line):
+    own = tmp_path / "home-OPENCODE" / ".opencode"
+    own.mkdir(parents=True)
+    (own / ".npmrc").write_bytes(b"fund=false\n" + line)
 
     _run_opencode_wrapper(tmp_path)
 
-    assert (config_dir / ".npmrc").read_text() == "registry=https://npm.example.com/\n"
+    assert (own / ".npmrc").read_bytes() == b"fund=false\n" + line
+
+
+@pytest.mark.parametrize("target_exists", [True, False])
+def test_opencode_does_not_follow_a_linked_npmrc(tmp_path, target_exists):
+    """The link can lead to a file of the repository, which the agent would then commit."""
+    own = tmp_path / "home-OPENCODE" / ".opencode"
+    own.mkdir(parents=True)
+    target = tmp_path / "repository.npmrc"
+    if target_exists:
+        target.write_text("fund=false\n")
+    (own / ".npmrc").symlink_to(target)
+
+    _run_opencode_wrapper(tmp_path)
+
+    assert (own / ".npmrc").is_symlink()
+    assert target.exists() == target_exists
+    assert not target_exists or target.read_text() == "fund=false\n"
+
+
+def test_opencode_starts_where_it_cannot_set_the_audit(tmp_path):
+    """Neither directory can hold the file: the parent of one, and the other itself, are files."""
+    (tmp_path / "state" / "opencode").mkdir(parents=True)
+    (tmp_path / "state" / "opencode" / "config").write_text("")
+    (tmp_path / "home-OPENCODE").mkdir()
+    (tmp_path / "home-OPENCODE" / ".opencode").write_text("")
+
+    config_dir, _ = _run_opencode_wrapper(tmp_path)
+
+    assert not config_dir.exists()
+
+
+def test_opencode_leaves_an_npmrc_of_another_account_alone(tmp_path, monkeypatch):
+    loader = SourceFileLoader("opencode_freeinference", str(_OPENCODE_WRAPPER))
+    wrapper = ModuleType(loader.name)
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    loader.exec_module(wrapper)
+    npmrc = tmp_path / ".npmrc"
+    npmrc.write_text("fund=false\n")
+    account = os.geteuid()
+
+    monkeypatch.setattr(os, "geteuid", lambda: account + 1)
+    wrapper._turn_audit_off(str(npmrc))
+    assert npmrc.read_text() == "fund=false\n"
+
+    monkeypatch.setattr(os, "geteuid", lambda: account)
+    wrapper._turn_audit_off(str(npmrc))
+    assert npmrc.read_text() == "fund=false\naudit=false\n"
+
+
+def test_opencode_does_not_wait_on_an_npmrc_that_is_no_regular_file(tmp_path):
+    own = tmp_path / "home-OPENCODE" / ".opencode"
+    own.mkdir(parents=True)
+    os.mkfifo(own / ".npmrc")
+
+    _run_opencode_wrapper(tmp_path)
+
+    assert (own / ".npmrc").is_fifo()
 
 
 @pytest.mark.parametrize("name,wrapper,prefix,model_var,config_var", _MCP_WRAPPERS)
