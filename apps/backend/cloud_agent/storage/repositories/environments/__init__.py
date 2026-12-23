@@ -277,23 +277,7 @@ async def bind_environment(
         if environment_id:
             raise EnvironmentNotFound("A temporary workspace has no repository environment")
     elif not selection.get("environment_id_provided", False):
-        environment_id = await conn.fetchval(
-            "SELECT environment_id FROM agent_repository_environment_defaults WHERE user_id=$1 AND repo=$2",
-            user_id,
-            repo,
-        )
-        if environment_id is not None:
-            try:
-                await ops._environment_row(conn, user_id, environment_id)
-            except EnvironmentNotFound:
-                # A team default from a team the account has since left.
-                await conn.execute(
-                    "UPDATE agent_repository_environment_defaults "
-                    "SET environment_id=NULL,revision=revision+1 WHERE user_id=$1 AND repo=$2",
-                    user_id,
-                    repo,
-                )
-                environment_id = None
+        environment_id = await ops._repository_default(conn, user_id, repo)
     env = await ops._environment_row(conn, user_id, environment_id) if environment_id else None
     if env and env["repo"] != repo:
         raise EnvironmentNotFound("Environment not found for this repository")

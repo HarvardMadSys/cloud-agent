@@ -4498,6 +4498,7 @@ recorded in the team's audit log. See
   member can still close a terminal they had open, and its shell keeps what it
   already read until then. Rejoining does not revive old conversations, and a repository default
   naming a team environment the member can no longer use is cleared at their
-  next task.
+  next task, or when they create an environment of their own there, which then
+  becomes the default.
 - **Removal.** Removing a team environment clears every member's default that
   names it; conversations already bound keep their fixed configuration.
