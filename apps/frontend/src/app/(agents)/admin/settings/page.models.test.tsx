@@ -12,6 +12,7 @@ import { LanguageMenu } from '@/test/locale';
 
 import AdminSettingsPage from './page';
 import { providedList, refusal } from './providedModelsTestFixtures';
+import { settingsRead } from './settingsRead';
 import { applicationSnapshot } from './settingsTestFixtures';
 import { followAddressBar } from '../searchParamsTestFixtures';
 
@@ -74,7 +75,7 @@ function tabNames(): (string | null)[] {
 describe('the Models tab of admin Settings', () => {
   it('sits after the account sections and before the servers, and reads nothing until opened', async () => {
     render(<AdminSettingsPage />);
-    await waitFor(() => expect(getAgentAdminSettings).toHaveBeenCalled());
+    await settingsRead();
     const names = tabNames();
     expect(names.slice(names.indexOf('Models') - 1, names.indexOf('Models') + 2)).toEqual([
       'Accounts',
@@ -96,7 +97,8 @@ describe('the Models tab of admin Settings', () => {
       })),
     });
     render(<AdminSettingsPage />);
-    const operations = await screen.findByRole('tab', { name: 'Operations' });
+    await settingsRead();
+    const operations = screen.getByRole('tab', { name: 'Operations' });
     expect(tabNames()[0]).toBe('Models');
     expect(operations).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'false');

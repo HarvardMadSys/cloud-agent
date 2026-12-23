@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentAdminSettings } from '@/lib/api/adminSettings';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
 import AdminSettingsPage from './page';
+import { settingsRead } from './settingsRead';
 import { followAddressBar } from '../searchParamsTestFixtures';
 
 vi.mock('next/navigation', async () =>
@@ -119,7 +120,7 @@ describe('settings categories', () => {
   it('lists every section in one list, in the order a deployment is set up', async () => {
     open();
     const sections = screen.getByRole('navigation', { name: 'Settings sections' });
-    await screen.findByRole('tab', { name: 'General' });
+    await settingsRead();
     expect(
       within(sections)
         .getAllByRole('tab')
@@ -151,7 +152,7 @@ describe('settings categories', () => {
 
   it('puts source control, MCP and web search in Integrations, and security in Operations with its keys under Advanced', async () => {
     open();
-    await screen.findByRole('tab', { name: 'General' });
+    await settingsRead();
     for (const name of ['Source control', 'MCP', 'Web search', 'Security']) {
       expect(screen.queryByRole('tab', { name })).not.toBeInTheDocument();
     }
@@ -170,7 +171,7 @@ describe('settings categories', () => {
 
   it('heads the shown section once, says what it sets, and points to Servers from it', async () => {
     open();
-    await screen.findByRole('tab', { name: 'General' });
+    await settingsRead();
     expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual([
       'General',
     ]);
@@ -215,7 +216,8 @@ describe('important settings first, tuning under Advanced', () => {
     ['Operations', 'Control-plane log level', 'Queue alert age (seconds)'],
   ])('on %s, shows %s first and keeps %s collapsed', async (tab, important, advanced) => {
     open();
-    fireEvent.click(await screen.findByRole('tab', { name: tab }));
+    await settingsRead();
+    fireEvent.click(screen.getByRole('tab', { name: tab }));
     const shown = within(panel(tab)).getByLabelText(important);
     const tuning = within(panel(tab)).getByLabelText(advanced);
     expect(shown).toBeVisible();
@@ -233,7 +235,7 @@ describe('important settings first, tuning under Advanced', () => {
 describe('reaching a collapsed setting', () => {
   it('opens Advanced for a search result, then focuses and scrolls to the setting', async () => {
     open();
-    await screen.findByRole('tab', { name: 'General' });
+    await settingsRead();
     const input = screen.getByLabelText('Trust forwarded client addresses');
     const scroll = vi.fn();
     input.scrollIntoView = scroll;

@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -49,6 +48,7 @@ import { getCloudLabDefaults, saveCloudLabDefaults } from '@/lib/api/compute';
 
 import { categoryTabKey } from './settingsOrganization';
 import AdminSettingsPage from './page';
+import { settingsRead } from './settingsRead';
 import { applicationSnapshot, sandboxArchiveSettings, upgrades } from './settingsTestFixtures';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
 import { applyChanges } from '@/test/reviewedSettings';
@@ -440,7 +440,7 @@ describe('application category tabs', () => {
 
   it('groups every API category with the other settings tabs, with one visible panel', async () => {
     renderSettings();
-    await screen.findByRole('tab', { name: 'General' });
+    await settingsRead();
     const tablist = screen.getByRole('navigation', { name: 'Settings sections' });
     const fixed = ['Compute', 'Sandbox', 'Agent versions', 'Admin tokens'];
     const names = ['General', 'Accounts', ...fixed, 'Future / category ✓'];
@@ -490,8 +490,8 @@ describe('application category tabs', () => {
 
   it('navigates across the dynamic categories and fixed tabs with Arrow, Home, and End keys', async () => {
     renderSettings();
-    const first = await screen.findByRole('tab', { name: 'General' });
-    first.focus();
+    await settingsRead();
+    screen.getByRole('tab', { name: 'General' }).focus();
     const move = (key: string, name: string) => {
       fireEvent.keyDown(document.activeElement!, { key });
       const tab = screen.getByRole('tab', { name });
@@ -619,7 +619,7 @@ describe('application category tabs', () => {
     const pending = deferred<AgentAdminSettings>();
     vi.mocked(setAgentAdminSettings).mockReturnValueOnce(pending.promise);
     renderSettings();
-    await screen.findByRole('tab', { name: 'General' });
+    await settingsRead();
     selectSettingsTab('Accounts');
     chooseOption(editField('Registration enabled'), 'Disabled');
     selectSettingsTab('General');
@@ -1062,7 +1062,7 @@ describe('settings search', () => {
       })),
     });
     renderSettings();
-    await screen.findByRole('tab', { name: 'General' });
+    await settingsRead();
     fireEvent.click(
       within(searchFor('future limit')).getByRole('button', {
         name: 'Open Future limit in Future / category ✓',
