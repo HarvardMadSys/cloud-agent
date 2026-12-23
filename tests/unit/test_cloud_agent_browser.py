@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -835,7 +836,9 @@ def test_a_stalled_client_never_holds_up_another(fake_paths):
     asyncio.run(scenario())
 
 
-def test_a_client_too_far_behind_is_disconnected(fake_paths, monkeypatch):
+@pytest.mark.parametrize("log_full", [False, True], ids=["", "log-full"])
+def test_a_client_too_far_behind_is_disconnected(fake_paths, monkeypatch, log_full):
+    """Alone: with no room in the log to say so, every client was."""
     monkeypatch.setattr(browser, "MAX_CLIENT_BACKLOG", 8 * 1024 * 1024)
 
     async def scenario():
@@ -844,14 +847,16 @@ def test_a_client_too_far_behind_is_disconnected(fake_paths, monkeypatch):
             await fast.call("Browser.getVersion")
             big = {"id": 1, "method": "Test.big", "params": {"size": 6 * 1024 * 1024}}
             _reader, stalled = await _stalled_client(url, big)
-            for request_id in (2, 3, 4):
-                frame = json.dumps({**big, "id": request_id}).encode()
-                stalled.write(browser.encode_frame(browser.OP_TEXT, frame, mask=True))
-            await stalled.drain()
-            for _ in range(100):
-                if len(daemon.peers) == 1:
-                    break
-                await asyncio.sleep(0.05)
+            full = _disk_full(fake_paths.state, log_full=True)
+            with full if log_full else contextlib.nullcontext():
+                for request_id in (2, 3, 4):
+                    frame = json.dumps({**big, "id": request_id}).encode()
+                    stalled.write(browser.encode_frame(browser.OP_TEXT, frame, mask=True))
+                await stalled.drain()
+                for _ in range(100):
+                    if len(daemon.peers) == 1:
+                        break
+                    await asyncio.sleep(0.05)
             assert len(daemon.peers) == 1, "a client 24 MiB behind an 8 MiB limit stayed"
             assert (await fast.call("Browser.getVersion"))["product"] == "FakeChrome/1"
             stalled.close()
@@ -1081,22 +1086,28 @@ class _FullLog:
 
 
 @contextlib.contextmanager
-def _disk_full(directory, *, log_full):
+def _disk_full(directory, *, log_full, room=0):
     """While it lasts, writing to a file in ``directory`` fails, and with ``log_full`` the log.
 
-    Creating the file still works, as it does on a full disk.
+    Creating the file still works, as it does on a full disk. The first ``room``
+    bytes are still taken, with a short count and no error.
     """
     full = os.path.realpath(directory) + os.sep
     write = os.write
 
     def refused(fd, data):
+        nonlocal room
         try:
             target = os.readlink(f"/proc/self/fd/{fd}")
         except OSError:
             target = ""
-        if target.startswith(full):
+        if not target.startswith(full):
+            return write(fd, data)
+        if not room:
             raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
-        return write(fd, data)
+        taken = write(fd, data[:room])
+        room -= taken
+        return taken
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(os, "write", refused)
@@ -1114,6 +1125,48 @@ def test_a_write_that_failed_leaves_nothing_in_the_next_ones_way(tmp_path):
     assert os.listdir(tmp_path) == []
     browser.write_shared(str(record), '{"running": true}')
     assert json.loads(record.read_text()) == {"running": True}
+
+
+def test_a_killed_services_temporary_file_does_not_stop_the_next_ones_writes(tmp_path):
+    """The next one can have the same pid: its every write failed with FileExistsError."""
+    record = tmp_path / "daemon.json"
+    (tmp_path / f"daemon.json.{os.getpid()}.tmp").write_text('{"pid": 1, "runn')
+    browser.write_shared(str(record), '{"running": true}')
+    assert json.loads(record.read_text()) == {"running": True}
+    assert os.listdir(tmp_path) == ["daemon.json"]
+
+
+def test_a_record_the_disk_took_a_part_of_does_not_replace_the_last_one(tmp_path):
+    """The cut-off record did, and the service that still ran looked stopped."""
+    record = tmp_path / "daemon.json"
+    browser.write_shared(str(record), '{"pid": 1}')
+    disk = _disk_full(tmp_path, log_full=False, room=8)
+    with disk, pytest.raises(OSError) as full:
+        browser.write_shared(str(record), '{"pid": 1, "running": true}')
+    assert full.value.errno == errno.ENOSPC
+    assert record.read_text() == '{"pid": 1}'
+    assert os.listdir(tmp_path) == ["daemon.json"]
+
+
+def test_an_incident_the_disk_took_a_part_of_keeps_the_earlier_ones(tmp_path):
+    """The cut-off journal replaced the whole one."""
+    journal = tmp_path / "events.jsonl"
+    for _ in range(2):
+        browser.append_incident(str(journal), "browser_crashed")
+    before = journal.read_text()
+    with _disk_full(tmp_path, log_full=False, room=len(before) // 2):
+        browser.append_incident(str(journal), "browser_crashed")
+    assert journal.read_text() == before
+    assert os.listdir(tmp_path) == ["events.jsonl"]
+
+
+def test_a_file_written_in_several_parts_is_whole(tmp_path, monkeypatch):
+    write = os.write
+    monkeypatch.setattr(os, "write", lambda fd, data: write(fd, data[:7]))
+    browser.write_shared(str(tmp_path / "daemon.json"), '{"browser": "Chromium für Tests"}')
+    monkeypatch.undo()
+    written = (tmp_path / "daemon.json").read_text(encoding="utf-8")
+    assert written == '{"browser": "Chromium für Tests"}'
 
 
 @pytest.mark.parametrize(
@@ -1204,6 +1257,89 @@ def test_a_full_disk_does_not_keep_a_failed_start_from_saying_why(fake_paths, mo
             assert starts == [sandboxed, False]
 
     asyncio.run(scenario())
+
+
+async def _connected(url):
+    client = await browser.CdpClient.connect(url)
+    assert (await client.call("Browser.getVersion"))["product"] == "FakeChrome/1"
+    return client
+
+
+async def _disconnected(client):
+    """Returns once the service ends ``client``'s connection."""
+    assert await asyncio.wait_for(client.socket.receive(), 10) is None
+
+
+def test_a_full_disk_does_not_keep_a_chromium_that_died_from_its_clients(fake_paths):
+    """The log line came first, and raised: they stayed connected to nothing."""
+
+    async def scenario():
+        async with _running(fake_paths) as (daemon, url):
+            client = await _connected(url)
+            with _disk_full(fake_paths.state, log_full=True):
+                daemon.chromium.kill()
+                await _disconnected(client)
+                # And the next client gets a Chromium.
+                await (await _connected(url)).socket.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_full_disk_does_not_keep_the_service_from_stopping(fake_paths):
+    """The log line came first, and raised: the signal went unheeded."""
+
+    async def scenario():
+        async with _running(fake_paths) as (daemon, url):
+            client = await _connected(url)
+            chromium = daemon.chromium
+            with _disk_full(fake_paths.state, log_full=True):
+                os.kill(os.getpid(), signal.SIGTERM)
+                await _disconnected(client)
+            assert chromium.poll() is not None
+            assert not os.path.exists(fake_paths.endpoint)
+
+    asyncio.run(scenario())
+
+
+def test_a_full_disk_does_not_keep_a_member_from_stopping_chromium(fake_paths):
+    """The log line, and then the record, raised: Chromium ran on, and the member got no answer."""
+
+    async def scenario():
+        async with _running(fake_paths) as (daemon, url):
+            client = await _connected(url)
+            chromium = daemon.chromium
+            with _disk_full(fake_paths.state, log_full=True):
+                assert await asyncio.to_thread(browser.stop, fake_paths) is True
+                await _disconnected(client)
+            assert chromium.poll() is not None
+
+    asyncio.run(scenario())
+
+
+def test_a_full_disk_does_not_end_the_idle_stop(fake_paths):
+    """The log line, and then the record, raised: no Chromium was stopped for idleness again."""
+
+    async def scenario():
+        async with _running(fake_paths) as (daemon, url):
+            with _disk_full(fake_paths.state, log_full=True):
+                for _ in range(2):
+                    await (await _connected(url)).socket.close()
+                    async with asyncio.timeout(10):
+                        while daemon.peers:
+                            await asyncio.sleep(0.01)
+                    daemon.last_active -= 2 * daemon.idle_s
+                    _spend(daemon.idle_s)  # past the next look
+                    async with asyncio.timeout(10):
+                        while daemon.chromium is not None:
+                            await asyncio.sleep(0.01)
+
+    asyncio.run(scenario())
+
+
+def test_an_incident_the_disk_has_no_room_for_does_not_raise(tmp_path):
+    with _disk_full(tmp_path, log_full=True):
+        browser.append_incident(str(tmp_path / "incidents"), "browser_crashed")
+    assert os.listdir(tmp_path) == []
 
 
 def test_a_sandbox_fallback_with_no_time_left_waits_for_the_next_start(
@@ -1374,7 +1510,10 @@ def test_a_download_reaches_a_directory_chromium_cannot_write(fake_paths, monkey
     asyncio.run(scenario())
 
 
-def test_a_download_with_no_courier_is_reported_canceled(fake_paths, monkeypatch, tmp_path, capfd):
+@pytest.mark.parametrize("log_full", [False, True], ids=["", "log-full"])
+def test_a_download_with_no_courier_is_reported_canceled(
+    fake_paths, monkeypatch, tmp_path, capfd, log_full
+):
     monkeypatch.setattr(browser, "browser_can_write", lambda path: False)
     monkeypatch.setattr(browser, "COURIER_WAIT_S", 0.2)
     target = tmp_path / "member-downloads"
@@ -1383,7 +1522,9 @@ def test_a_download_with_no_courier_is_reported_canceled(fake_paths, monkeypatch
     async def scenario():
         async with _running(fake_paths) as (daemon, url):
             client = await browser.CdpClient.connect(url)
-            guid, [progress] = await _download(client, target)
+            full = _disk_full(fake_paths.state, log_full=True)
+            with full if log_full else contextlib.nullcontext():
+                guid, [progress] = await _download(client, target)
             assert progress["state"] == "canceled"
             assert not (target / guid).exists()
             [route] = daemon.peers[next(iter(daemon.peers))].routes
@@ -1391,7 +1532,31 @@ def test_a_download_with_no_courier_is_reported_canceled(fake_paths, monkeypatch
             await client.socket.close()
 
     asyncio.run(scenario())
-    assert "no courier for uid" in capfd.readouterr().err
+    assert ("no courier for uid" in capfd.readouterr().err) is not log_full
+
+
+def test_a_client_stays_when_its_downloads_cannot_be_staged(fake_paths, monkeypatch, tmp_path):
+    """The error ended its connection, without a reply."""
+    monkeypatch.setattr(browser, "browser_can_write", lambda path: False)
+    makedirs = os.makedirs
+
+    def full(path, *args, **kwargs):
+        if str(path).startswith(fake_paths.downloads + os.sep):
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        makedirs(path, *args, **kwargs)
+
+    async def scenario():
+        async with _running(fake_paths) as (_daemon, url):
+            client = await _connected(url)
+            monkeypatch.setattr(os, "makedirs", full)
+            await client.call(
+                "Browser.setDownloadBehavior",
+                {"behavior": "allow", "downloadPath": str(tmp_path / "theirs")},
+            )
+            assert (await client.call("Browser.getVersion"))["product"] == "FakeChrome/1"
+            await client.socket.close()
+
+    asyncio.run(scenario())
 
 
 def test_a_download_chromium_can_write_is_left_alone(fake_paths, tmp_path):

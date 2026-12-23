@@ -53,6 +53,9 @@ async def test_a_native_fork_the_host_fails_is_answered_like_any_sandbox_manager
     """The host's own failure of the fork request keeps its bounded status and type."""
 
     class SandboxManager:
+        async def register_shared_sandbox(self, _sandbox: dict[str, Any]) -> dict[str, Any]:
+            return {"ok": True}
+
         async def fork_shared_session(self, source_thread_id: str, **kwargs: Any):
             raise SandboxManagerError(host_status, message)
 
@@ -65,12 +68,14 @@ async def test_a_native_fork_the_host_fails_is_answered_like_any_sandbox_manager
         source["thread_sandbox"] = {
             "thread_id": source["thread_id"],
             "sandbox_id": "asbx_shared",
+            "host": "runner-a",
             "generation": 1,
             "activation_generation": 1,
             "container_id": "container-shared",
             "runtime_id": "claude-code",
             "runtime_version": "2.1.220",
             "native_session_id": "native-session-source",
+            "state": "running",
             "resident_slot_id": 0,
             "resident_slot_capacity": 8,
         }

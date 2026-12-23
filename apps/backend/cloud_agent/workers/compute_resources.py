@@ -82,7 +82,7 @@ class ComputeResourceWorker:
                 "compute_operation_failed",
                 extra={"operation_id": operation["id"], "error_type": type(exc).__name__},
             )
-            await self.reconciler.interrupted(operation)
+            await self.reconciler.interrupted(operation, exc)
         finally:
             execution.cancel()
             heartbeat.cancel()

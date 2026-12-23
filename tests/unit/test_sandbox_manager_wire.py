@@ -113,6 +113,7 @@ def test_the_runners_identity_is_one_the_sandbox_manager_accepts():
 _THREAD_SANDBOX = {
     **_ROW,
     "thread_id": "athr_origin",
+    "host": "runner-a",
     "generation": 7,
     "container_id": "container-current",
     "resident_slot_id": 0,
@@ -154,12 +155,14 @@ _FORK_OPERATION = {
 
 @pytest.fixture
 def fork_bodies(monkeypatch) -> list[dict[str, Any]]:
-    """Every body a Fork sends the Sandbox Manager, through the real client."""
+    """Every body a Fork sends the Sandbox Manager to fork, through the real client."""
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", "fork-wire-encryption-key")
     bodies: list[dict[str, Any]] = []
     sandbox_manager = SandboxManagerClient("http://sandbox_manager", "secret")
 
     async def request(method, thread_id, action, *, json=None, timeout=None):
+        if action == "register":
+            return {"ok": True}
         bodies.append(json)
         return {"operation_id": json["operation_id"]}
 
@@ -172,6 +175,11 @@ def fork_bodies(monkeypatch) -> list[dict[str, Any]]:
 
 async def _materialize(operation: dict[str, Any]) -> None:
     """Take ``operation`` through every store step to the host's receipt."""
+
+    async def fence_workspace_start(*, thread_id: str, host: str, generation: int):
+        recorded = (thread_id, host, generation) == ("athr_origin", "runner-a", 5)
+        return ("running", 9) if recorded else ("moved", None)
+
     residencies = {
         role: {
             "thread_id": thread_id,
@@ -189,6 +197,7 @@ async def _materialize(operation: dict[str, Any]) -> None:
             ),
             bind_residency=AsyncMock(return_value=True),
         ),
+        sandbox=SimpleNamespace(fence_workspace_start=fence_workspace_start),
         session_fork=SimpleNamespace(
             claim_session_fork_materialization=AsyncMock(return_value=True),
             establish_session_fork_residencies=AsyncMock(return_value=residencies),
@@ -206,6 +215,7 @@ async def test_the_fork_sends_the_group_generation_and_container_it_recorded(for
     request = SharedForkRequest.model_validate(body)
     assert request.generation == 5
     assert request.expected_container_id == "container-recorded"
+    assert request.start_seq == 9, "the count this Fork took, not the one its row was read with"
 
 
 #: The same Fork with no container on record.
