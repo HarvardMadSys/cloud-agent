@@ -196,8 +196,10 @@ async def guard_base_url(
     policy = protected_policy()
     try:
         endpoint = validate_endpoint(base_url, policy)
-    except EndpointRejected:
-        raise CheckStop("blocked_address") from None
+    except EndpointRejected as exc:
+        # A host that is no valid name is a mistyped address, not a refused one.
+        category = "unreachable" if exc.kind == "unreachable" else "blocked_address"
+        raise CheckStop(category) from None
     try:
         addresses = list(await (resolve or _system_resolve)(endpoint.host, endpoint.port))
     except (OSError, TimeoutError):

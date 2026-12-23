@@ -87,6 +87,20 @@ class TestNetPolicy:
             net_policy.normalize_url("https://user:pw@example.com/mcp")
 
     @pytest.mark.parametrize(
+        "host", ["api..example.com", ".example.com", "example.com..", f"{'a' * 64}.com"]
+    )
+    def test_a_host_no_resolver_can_be_asked_for_is_refused(self, host: str) -> None:
+        """``getaddrinfo`` raises ``UnicodeError`` for it, which no caller expects."""
+        with pytest.raises(net_policy.EndpointRejected) as refused:
+            net_policy.validate_endpoint(f"https://{host}/mcp", net_policy.EgressPolicy())
+        assert refused.value.kind == "unreachable"
+
+    @pytest.mark.parametrize("host", ["example.com.", "bücher.example", "8.8.8.8", "[2606::1]"])
+    def test_an_ordinary_host_is_accepted(self, host: str) -> None:
+        """A fully qualified name, a unicode one and both kinds of address."""
+        net_policy.validate_endpoint(f"https://{host}/mcp", net_policy.EgressPolicy())
+
+    @pytest.mark.parametrize(
         "address",
         [
             "127.0.0.1",
