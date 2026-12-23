@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
@@ -27,6 +28,7 @@ from cloud_agent.api._mcp_relay_callers import (
     require_relay_store,
     residency_fence,
     resolve_live_binding,
+    with_renewed_token,
 )
 from cloud_agent.api._model_relay_limits import (
     BODY_DEADLINE_S,
@@ -68,7 +70,7 @@ from cloud_agent.providers import web_search
 from cloud_agent_shared.storable_text import encodable_json
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Awaitable, Callable
 
     from cloud_agent.api._mcp_relay_callers import Authorized
     from cloud_agent.api._model_relay_limits import RelaySlot
@@ -203,6 +205,33 @@ async def _host_session(authorized: Authorized) -> Any:
         owner_lease_generation=authorized.lease_generation,
     )
     return await _host().open(authorized.connection, secret=authorized.secret, key=key)
+
+
+async def _send_upstream[T](
+    authorized: Authorized,
+    send: Callable[[Any], Awaitable[T]],
+    *,
+    identity: dict[str, Any],
+    store: McpRelayStorage,
+) -> T:
+    """Send one authorized request to its server, and once more if it refused an aged token.
+
+    A second try is safe for a tool call: with a 401 the server refused the request before running
+    it. Every other failure may follow a call that ran, so it is reported.
+    """
+
+    async def sent(caller: Authorized) -> T:
+        session = await _host_session(caller)
+        await recheck_authorized(caller, store)
+        return await send(session)
+
+    try:
+        return await sent(authorized)
+    except HostError as exc:
+        renewed = await with_renewed_token(authorized, exc, identity, store)
+        if renewed is None:
+            raise
+    return await sent(renewed)
 
 
 async def _host_post(
@@ -557,18 +586,18 @@ async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
     if held is not None:
         return held
 
+    prompt_arguments = settings.get("arguments")
+    fetch: Callable[[Any], Awaitable[dict[str, Any]]] = (
+        partial(_host().read_resource, uri=original_uri)
+        if reading
+        else partial(
+            _host().get_prompt,
+            name=capability.name,
+            arguments=prompt_arguments if isinstance(prompt_arguments, dict) else None,
+        )
+    )
     try:
-        session = await _host_session(authorized)
-        await recheck_authorized(authorized, store)
-        if reading:
-            result = await _host().read_resource(session, uri=original_uri)
-        else:
-            arguments = settings.get("arguments")
-            result = await _host().get_prompt(
-                session,
-                name=capability.name,
-                arguments=arguments if isinstance(arguments, dict) else None,
-            )
+        result = await _send_upstream(authorized, fetch, identity=identity, store=store)
     except HTTPException as exc:
         await finish_dispatches(authorized, store, status="failed")
         return _binding_error(request_id, exc)
@@ -815,16 +844,15 @@ async def _host_call(
     if held is not None:
         return held
 
+    schema = getattr(capability, "input_schema", None)
+    call = partial(
+        _host().call_tool,
+        name=capability.name,
+        arguments=arguments if isinstance(arguments, dict) else {},
+        input_schema=schema if isinstance(schema, dict) else None,
+    )
     try:
-        session = await _host_session(authorized)
-        await recheck_authorized(authorized, store)
-        schema = getattr(capability, "input_schema", None)
-        outcome = await _host().call_tool(
-            session,
-            name=capability.name,
-            arguments=arguments if isinstance(arguments, dict) else {},
-            input_schema=schema if isinstance(schema, dict) else None,
-        )
+        outcome = await _send_upstream(authorized, call, identity=identity, store=store)
     except HTTPException as exc:
         await finish_dispatches(authorized, store, status="failed")
         return _binding_error(request_id, exc)

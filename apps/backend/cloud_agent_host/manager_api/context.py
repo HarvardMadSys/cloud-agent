@@ -15,6 +15,7 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedCha
 from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.driver_errors import DriverError
+from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
 from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
@@ -36,7 +37,6 @@ if TYPE_CHECKING:
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
-    from cloud_agent_host.environment_preparation import EnvironmentPreparation
     from cloud_agent_host.manager_api.calls import _CommandSlots, _EndpointLifecycleCalls
     from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
     from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
@@ -90,7 +90,7 @@ def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPE
         if exc.container_action is not None:
             headers[CONTAINER_ACTION_HEADER] = exc.container_action
         return HTTPException(status_code=409, detail=detail, headers=headers)
-    if isinstance(exc, ValueError):
+    if isinstance(exc, (ValueError, EnvironmentScriptFailed)):
         return HTTPException(status_code=422, detail=detail)
     listed = exc.listed_models if isinstance(exc, DriverError) else ()
     return HTTPException(

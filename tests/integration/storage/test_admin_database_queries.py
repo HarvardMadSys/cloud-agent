@@ -185,3 +185,15 @@ async def test_sorting_uses_original_text_and_primary_key_after_projection_trunc
         DatabaseQuery(table="agent_jobs", order_by="model", limit=1, offset=1)
     )
     assert result.rows[0][result.columns.index("id")] == later["id"]
+
+
+@pytest.mark.parametrize("time", ["0001-01-01T00:00:00+05:00", "9999-12-31T23:00:00-05:00"])
+async def test_a_time_utc_cannot_hold_is_a_bad_filter_value(ledger_store, time):
+    query = DatabaseQuery.model_validate(
+        {
+            "table": "agent_jobs",
+            "filters": [{"column": "created_at", "operator": "gte", "value": time}],
+        }
+    )
+    with pytest.raises(DatabaseQueryInvalid, match="does not match the column type"):
+        await ledger_store.admin_database.query(query)

@@ -127,12 +127,12 @@ export function LifecycleRow({
     return (
       <div
         data-block-key={blockKey}
-        className="flex items-center gap-2.5 py-1 text-xs text-secondary"
+        className="flex items-start gap-2.5 py-1 text-xs text-secondary"
       >
-        <span className="flex w-4 shrink-0 justify-center">
+        <span className="flex h-4 w-4 shrink-0 items-center justify-center">
           <span className="h-1 w-1 rounded-full bg-gray-300 dark:bg-gray-600" />
         </span>
-        <span className="font-mono [overflow-wrap:anywhere]">{label}</span>
+        <span className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{label}</span>
       </div>
     );
   }

@@ -21,7 +21,6 @@ from cloud_agent.accounts.directory import (
     LocalOwnerDirectory,
 )
 from cloud_agent.accounts.tokens import rate_limit_key
-from cloud_agent.api.deps import ENV_TRUST_PROXY_HEADERS
 from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -34,7 +33,7 @@ _WRONG = "Wrong1Horse"
 @pytest_asyncio.fixture
 async def http(pool, monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, LOCAL_SECRET)
-    monkeypatch.setenv(ENV_TRUST_PROXY_HEADERS, "1")
+    monkeypatch.setenv("AGENT_TRUST_PROXY_HEADERS", "1")
     # The account's window holds two addresses' allowance of five, not the
     # default ten's, so filling it takes a dozen sign-ins rather than seventy.
     monkeypatch.setenv("AGENT_LOCAL_LOGIN_ACCOUNT_RATE_LIMIT_PER_15MIN", "10")
