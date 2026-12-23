@@ -21,6 +21,8 @@ export function endedWithoutReply(
     if (event.kind === 'lifecycle' && event.text === 'cancelled_by_owner') return false;
   }
   return ![...turn.messages, ...turn.fallbackResponses].some(
-    (message) => message.role === 'assistant' && message.content.trim() !== '',
+    (message) =>
+      message.role === 'assistant' &&
+      (message.content.trim() !== '' || message.unreadReport !== undefined),
   );
 }

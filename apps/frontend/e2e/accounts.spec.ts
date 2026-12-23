@@ -61,6 +61,12 @@ test('independent login reaches the waiting list without mounting protected Agen
     .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
     .toBe(true);
   await page.screenshot({ path: info.outputPath('waiting-list-mobile.png'), fullPage: true });
+
+  // The workspace's own address says the same, in place of the workspace.
+  await page.goto('/');
+  await expect(page.getByText('Waiting for review', { exact: true })).toBeVisible();
+  // The account menu there reads the account's own name, and nothing reads Agent work.
+  expect(protectedCalls.filter((url) => !url.endsWith('/api/v1/agent/profile'))).toEqual([]);
 });
 
 test('signup asks for the Terms, validates the reused password policy and explains the email step', async ({

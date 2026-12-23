@@ -2,6 +2,7 @@
 
 import type { ReactNode, Ref } from 'react';
 
+import { LoadedReportRoom } from '../goal/loadedReport';
 import { ReplyActionsRoom } from './replyActions';
 
 export interface TurnParts {
@@ -54,15 +55,17 @@ export function TurnSection({
       data-outgoing-message={outgoing ? '' : undefined}
       className={className}
     >
-      <ReplyActionsRoom>
-        {opening}
-        <div ref={activityRef} aria-label={activityLabel} className="mt-2">
-          {rows}
-          {underRows}
-        </div>
-        {results}
-        {end}
-      </ReplyActionsRoom>
+      <LoadedReportRoom turnKey={turnKey}>
+        <ReplyActionsRoom>
+          {opening}
+          <div ref={activityRef} aria-label={activityLabel} className="mt-2">
+            {rows}
+            {underRows}
+          </div>
+          {results}
+          {end}
+        </ReplyActionsRoom>
+      </LoadedReportRoom>
     </section>
   );
 }

@@ -11,6 +11,7 @@ import type {
   GoalTurn,
 } from '../types';
 import { isActiveJobState } from '../conversationJob';
+import { goalRows } from '../goal/goalReport';
 
 /**
  * Preview budgets, sized to the rail card's clamps: one prompt line and up to three response
@@ -52,6 +53,8 @@ export interface ConversationTurnNavigationEntry {
   key: string;
   jobId: string;
   displayNo: number;
+  /** The round of an automatic goal turn, whose prompt is the platform's. */
+  goalRound?: number;
   promptPreview: string;
   responsePreview: string;
   state?: AgentJobState;
@@ -208,15 +211,21 @@ function fallbackRows(
 }
 
 function historyTurnDescription(turn: AgentHistoryTurn): ConversationTurnDescription {
-  const fallbackResponses = fallbackRows(turn.messages, turn.events);
+  const { events, messages, goalTurn } = goalRows({
+    events: chatEvents(turn.events, turn.turnNo),
+    messages: turn.messages,
+    goalTurn: turn.goalTurn,
+    state: turn.state,
+  });
+  const fallbackResponses = fallbackRows(messages, events);
   return {
     key: turn.jobId,
     jobId: turn.jobId,
     displayNo: turn.turnNo,
     state: turn.state,
-    ...(turn.goalTurn ? { goalTurn: turn.goalTurn } : {}),
-    messages: turn.messages,
-    events: chatEvents(turn.events, turn.turnNo),
+    ...(goalTurn ? { goalTurn } : {}),
+    messages,
+    events,
     fallbackResponses,
     promptCard: null,
     ...(turn.attachments ? { attachments: turn.attachments } : {}),
@@ -227,7 +236,7 @@ function historyTurnDescription(turn: AgentHistoryTurn): ConversationTurnDescrip
     // is not its reply.
     lastResponse: isActiveJobState(turn.state)
       ? ''
-      : lastEventMessage(turn.events) || lastAssistantMessage(fallbackResponses),
+      : lastEventMessage(events) || lastAssistantMessage(fallbackResponses),
     isCurrent: false,
     startedAt: turn.startedAt,
     finishedAt: turn.finishedAt,
@@ -252,7 +261,7 @@ export function describeCurrentTurn(
   options: ConversationTurnOptions = {},
 ): ConversationTurnDescription {
   const attemptNo = options.attemptNo ?? 0;
-  const events = chatEvents(
+  const recorded = chatEvents(
     job.events.filter((event) => visibleForAttempt(event, attemptNo)),
     job.turnNo,
   );
@@ -260,11 +269,16 @@ export function describeCurrentTurn(
   // A standalone job carries one flat message list with no turn split, drawn as a single turn.
   const standalone = job.historyTurns === undefined;
   const stored = job.threadMessages ?? [];
-  const messages = storedRowsOf(
-    standalone ? stored : stored.filter((message) => message.jobId === job.id),
-    events,
-    job.id,
-  );
+  const { events, messages, goalTurn } = goalRows({
+    events: recorded,
+    messages: storedRowsOf(
+      standalone ? stored : stored.filter((message) => message.jobId === job.id),
+      recorded,
+      job.id,
+    ),
+    goalTurn: job.goalTurn,
+    state: job.state,
+  });
   // A forked turn has no event log: its durable copy is the transcript, prompt included.
   const promptCard =
     !standalone && job.historyIncludesPrompt === true ? null : job.prompt || job.title;
@@ -285,7 +299,7 @@ export function describeCurrentTurn(
     promptCard,
     ...(job.attachments ? { attachments: job.attachments } : {}),
     forkable: false,
-    ...(job.goalTurn ? { goalTurn: job.goalTurn } : {}),
+    ...(goalTurn ? { goalTurn } : {}),
     prompt: promptCard ?? firstUserMessage(messages),
     lastResponse,
     state: job.state,
@@ -314,6 +328,7 @@ export function toNavigationEntry(
     key: turn.key,
     jobId: turn.jobId,
     displayNo: turn.displayNo,
+    ...(turn.goalTurn ? { goalRound: turn.goalTurn.round ?? 1 } : {}),
     promptPreview: previewText(turn.prompt, PROMPT_PREVIEW_LIMIT),
     responsePreview: previewText(turn.lastResponse, RESPONSE_PREVIEW_LIMIT),
     ...(turn.state === undefined ? {} : { state: turn.state }),
@@ -337,6 +352,7 @@ export function sameNavigationEntries(
         return (
           one.key === other.key &&
           one.displayNo === other.displayNo &&
+          one.goalRound === other.goalRound &&
           one.promptPreview === other.promptPreview &&
           one.responsePreview === other.responsePreview &&
           one.state === other.state &&

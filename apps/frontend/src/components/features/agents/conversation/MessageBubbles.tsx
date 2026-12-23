@@ -79,6 +79,7 @@ function ReplyText({ text, streaming }: { text: string; streaming: boolean }) {
 
 export function AssistantMessage({
   text,
+  report,
   streaming = false,
   extraActions,
   footer,
@@ -86,6 +87,8 @@ export function AssistantMessage({
   blockKey,
 }: {
   text: string;
+  /** What the agent said about the goal at the end (`GoalReportNote`); the text leaves it out. */
+  report?: ReactNode;
   /** The text is still being written, and what it has so far is a preview. */
   streaming?: boolean;
   extraActions?: ReactNode;
@@ -130,6 +133,7 @@ export function AssistantMessage({
       }`}
     >
       <ReplyText text={text} streaming={streaming} />
+      {report}
       {footer ? <div className="mt-2">{footer}</div> : null}
       {actions}
     </div>

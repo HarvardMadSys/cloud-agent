@@ -17,7 +17,6 @@ import {
 } from 'react';
 import { useUsageNote } from '../conversation/LedgerUsage';
 import { EventList, EventRow, historyTurnParts } from '../conversation/ChatMessages';
-import { UserMessage } from '../conversation/MessageBubbles';
 import { NoReplyNotice } from '../conversation/NoReplyNotice';
 import { ThreadTurn } from '../conversation/ThreadTurn';
 import { endedWithoutReply } from '../conversation/turnReply';
@@ -36,6 +35,7 @@ import type { TranscriptPresentation } from '../conversation/transcriptPresentat
 import { filesSentWith } from '../conversation/SentAttachments';
 import { TurnDeliverables } from '../conversation/TurnDeliverables';
 import { TurnScreenshots } from '../conversation/TurnScreenshots';
+import { TurnPrompt } from '../conversation/TurnPrompt';
 import { TurnSection, type TurnParts } from '../conversation/TurnSection';
 import { EventsRead, useArrivals } from '../conversation/useArrivals';
 import { hasEndedTranscript, isLiveTranscript } from '../conversation/transcriptStatus';
@@ -435,8 +435,9 @@ export function JobTranscript({
           })}
 
           {job.historyIncludesPrompt ? null : (
-            <UserMessage
+            <TurnPrompt
               key="prompt"
+              goalTurn={currentTurn.goalTurn}
               text={job.prompt || job.title}
               blockKey={`${job.id}:prompt`}
               attachments={job.attachments}
