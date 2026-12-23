@@ -56,7 +56,12 @@ def control_plane() -> Iterator[tuple[str, list[int], list[tuple[str, str]]]]:
 def _idle_cycle(url: str, client: httpx.Client) -> None:
     """One empty claim and the wait after it."""
     claimed = host_control.claim_payload(
-        base_url=url, host_credential="aht.host", worker_id="w", lease_ttl=120.0, client=client
+        base_url=url,
+        host_credential="aht.host",
+        worker_id="w",
+        lease_ttl=120.0,
+        attestation={},
+        client=client,
     )
     assert claimed is None
     answer = host_control.wait_for_work(

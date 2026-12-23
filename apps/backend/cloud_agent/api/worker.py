@@ -309,7 +309,7 @@ async def worker_claim(
         lease_ttl_seconds=body.lease_ttl_seconds,
         host=claiming_host["host"],
         host_credential_hash=claiming_host["credential_hash"],
-        claim_attestation=(body.attestation.model_dump() if body.attestation is not None else None),
+        claim_attestation=body.attestation.model_dump(),
         expected_deployment_sha=(os.environ.get("AGENT_DEPLOYMENT_SHA") or "").strip() or None,
         max_running_turns_per_user=integer_setting("turns.max_running_per_user"),
         running_turn_exceptions=running_turn_exceptions_may_exist(),
