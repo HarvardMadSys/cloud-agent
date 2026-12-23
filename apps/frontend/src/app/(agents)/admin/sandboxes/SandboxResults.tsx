@@ -10,7 +10,7 @@ import { sandboxInventory } from '../reads/sandboxes';
 import { countOf } from '../hosts/format';
 import { FINE_PRINT, PAGE_STACK } from '../console';
 import { Outlined } from '../outlines';
-import { BUTTON, Time, TOOLBAR_SELECT } from '../shared';
+import { Time, TOOLBAR_SELECT } from '../shared';
 import type { FilterChange } from '../users/filters';
 import { DEFAULT_SANDBOX_FILTERS, STATE_OPTIONS, type SandboxFilters } from './filters';
 import type { SandboxInventorySnapshot } from './inventorySync';
@@ -23,6 +23,7 @@ import { defaultSortDirection, selectSandboxes, type SandboxSortKey } from './in
 import { useShownNames } from '../accountNames';
 import type { ServerName } from '@/lib/api/serverNames';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { useServerNames } from '../serverNames';
 
 type FilterSetter = (change: FilterChange<SandboxFilters>) => void;
@@ -197,9 +198,7 @@ export function SandboxResults({
         }}
         options={STATE_OPTIONS}
       />
-      <button type="button" className={BUTTON} disabled={loading || batchBusy} onClick={refresh}>
-        Refresh
-      </button>
+      <RefreshButton busy={loading || batchBusy} onClick={refresh} />
     </>
   );
   const reading = stateFilter === 'running' ? 'running sandboxes…' : 'sandboxes…';

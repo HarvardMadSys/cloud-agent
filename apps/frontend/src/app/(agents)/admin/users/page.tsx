@@ -9,6 +9,7 @@ import type { AccountEntry } from '@/lib/api/accounts';
 import type { ErasureResult } from '@/lib/api/accountAdmin';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { OffsetPager } from './OffsetPager';
 import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
@@ -19,7 +20,7 @@ import { AccountTools } from './AccountTools';
 import { useDensity } from './density';
 import { accountLabel } from './naming';
 import { queryFromFilters, useUserFilters } from './filters';
-import { SMALL_BUTTON, Toolbar } from './Toolbar';
+import { Toolbar } from './Toolbar';
 import { useAdminRead } from '../measurements/useAdminRead';
 import { Outlined } from '../outlines';
 import { AdminRequired } from '../shared';
@@ -75,51 +76,6 @@ function teamName(accounts: AccountEntry[], teamId: string): string {
     if (team) return team.name;
   }
   return teamId;
-}
-
-/** Previous and Next, once the view runs past one page. */
-function Pages({
-  offset,
-  total,
-  loading,
-  onMove,
-}: {
-  offset: number;
-  total: number;
-  loading: boolean;
-  onMove: (offset: number) => void;
-}) {
-  const t = useT();
-  if (offset === 0 && total <= PAGE_SIZE) return null;
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-      <span className="text-xs tabular-nums text-muted">
-        {t('adminAccounts.page', {
-          from: Math.min(offset + 1, total),
-          to: Math.min(offset + PAGE_SIZE, total),
-          total,
-        })}
-      </span>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          className={SMALL_BUTTON}
-          disabled={loading || offset === 0}
-          onClick={() => onMove(Math.max(0, offset - PAGE_SIZE))}
-        >
-          {t('adminAccounts.previous')}
-        </button>
-        <button
-          type="button"
-          className={SMALL_BUTTON}
-          disabled={loading || offset + PAGE_SIZE >= total}
-          onClick={() => onMove(offset + PAGE_SIZE)}
-        >
-          {t('adminAccounts.next')}
-        </button>
-      </div>
-    </div>
-  );
 }
 
 /** What the list holds now: the rows, or why there are none. */
@@ -262,7 +218,14 @@ function PeopleView() {
             }
           />
         </Outlined>
-        <Pages offset={offset} total={total ?? 0} loading={loading} onMove={setOffset} />
+        <OffsetPager
+          offset={offset}
+          size={PAGE_SIZE}
+          total={total ?? 0}
+          busy={loading}
+          label="adminAccounts.page"
+          onMove={setOffset}
+        />
       </div>
     </AdminPage>
   );

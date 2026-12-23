@@ -4,8 +4,8 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { MemoryScopePanel } from './MemoryScopePanel';
-import { RefreshIcon } from './icons';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
 import { memoryProjects } from './settingsReads';
 
@@ -96,16 +96,11 @@ function ProjectMemorySelector({ account }: { account: string }) {
               ...projects.map((project) => ({ value: project, label: project })),
             ]}
           />
-          <button
-            type="button"
+          <RefreshButton
+            label={t('settings.projectMemory.refreshProjects')}
+            busy={loading}
             onClick={() => void loadProjects()}
-            disabled={loading}
-            aria-label={t('settings.projectMemory.refreshProjects')}
-            title={t('settings.projectMemory.refreshProjects')}
-            className="ui-icon-button ui-button-ghost min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
-          >
-            <RefreshIcon />
-          </button>
+          />
           <span ref={setSlot} className="contents" />
         </>
       }

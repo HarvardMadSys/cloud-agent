@@ -5,13 +5,14 @@ import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 
 import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
 import { profilingRuns } from '../reads/measurements';
 import { FINE_PRINT, Notice } from '../console';
-import { AdminRequired, BUTTON } from '../shared';
+import { AdminRequired } from '../shared';
 import { MeasurementControlPanel } from './MeasurementControlPanel';
 import { SamplesPanel } from './SamplesPanel';
 import { TimingsOutline, TimingsPanel } from './TimingsPanel';
@@ -98,13 +99,7 @@ export default function AdminMeasurementsPage() {
           />
         </div>
         {!linkError && <MeasurementControlPanel onDenied={onDenied} refreshKey={refreshKey} />}
-        <button
-          className={BUTTON}
-          type="button"
-          onClick={() => setRefreshKey((value) => value + 1)}
-        >
-          Refresh
-        </button>
+        <RefreshButton onClick={() => setRefreshKey((value) => value + 1)} />
       </div>
 
       <div className="flex flex-col gap-1">

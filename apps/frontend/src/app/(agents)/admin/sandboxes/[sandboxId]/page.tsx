@@ -11,12 +11,13 @@ import { useConfirm } from '@/components/ui/useConfirm';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 
 import { ReadNotice } from '../../ReadNotice';
 import { AdminPage } from '../../AdminPage';
 import { DETAIL_COLUMN, Notice, DetailLines } from '../../console';
 import { useServerNames } from '../../serverNames';
-import { ADMIN_CONFIRM, AdminRequired, BUTTON } from '../../shared';
+import { ADMIN_CONFIRM, AdminRequired } from '../../shared';
 import { isDeletionPending, observedAt } from '../sandboxActions';
 
 import { DeleteSandboxSection } from './DeleteSandboxSection';
@@ -106,17 +107,14 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
             >
               Audit history
             </Link>
-            <button
-              type="button"
-              className={BUTTON}
-              disabled={loading || deleting}
+            <RefreshButton
+              label="Refresh trajectory"
+              busy={loading || deleting}
               onClick={() => {
                 setActionError(null);
                 setRevision((value) => value + 1);
               }}
-            >
-              Refresh trajectory
-            </button>
+            />
           </>
         }
       >

@@ -19,6 +19,7 @@ import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 
 import { LoadMore } from '../../CursorList';
 import { ReadNotice } from '../../ReadNotice';
@@ -28,7 +29,7 @@ import { session } from '../../reads/activity';
 import { DETAIL_COLUMN, DETAIL_LINK, EMPTY_VALUE, FINE_PRINT, DetailLines } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
-import { AdminRequired, BUTTON, Time, TimeWithUtc } from '../../shared';
+import { AdminRequired, Time, TimeWithUtc } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 import { AccountName } from '../../accountNames';
@@ -98,14 +99,11 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
         back={<BackLink href={`/admin/activity${context}`}>All sessions</BackLink>}
         conversation={page?.conversation}
         actions={
-          <button
-            type="button"
-            className={BUTTON}
-            disabled={reading || Boolean(linked.error)}
+          <RefreshButton
+            label="Refresh session"
+            busy={reading || Boolean(linked.error)}
             onClick={reload}
-          >
-            Refresh session
-          </button>
+          />
         }
       />
       <ReadNotice error={error} stale={stale} onRetry={retry} />

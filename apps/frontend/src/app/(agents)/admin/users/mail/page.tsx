@@ -20,6 +20,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
+import { OffsetPager } from '../OffsetPager';
 import { ReadNotice } from '../../ReadNotice';
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
@@ -46,46 +48,6 @@ const RECIPIENT_STATUSES = [
   { value: 'failed', label: 'adminAccounts.mail.recipient.failed' },
   { value: 'skipped', label: 'adminAccounts.mail.recipient.skipped' },
 ] as const satisfies readonly { value: MailRecipient['status']; label: TranslationKey }[];
-
-function Pager({
-  offset,
-  size,
-  total,
-  onOffset,
-}: {
-  offset: number;
-  size: number;
-  total: number;
-  onOffset: (offset: number) => void;
-}) {
-  const t = useT();
-  if (total <= size) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-2 pt-3 text-xs">
-      <button
-        className="ui-button ui-button-ghost"
-        disabled={offset === 0}
-        onClick={() => onOffset(Math.max(0, offset - size))}
-      >
-        {t('adminAccounts.previous')}
-      </button>
-      <span className="tabular-nums text-muted">
-        {t('adminAccounts.mail.page', {
-          from: offset + 1,
-          to: Math.min(offset + size, total),
-          total,
-        })}
-      </span>
-      <button
-        className="ui-button ui-button-ghost"
-        disabled={offset + size >= total}
-        onClick={() => onOffset(offset + size)}
-      >
-        {t('adminAccounts.next')}
-      </button>
-    </div>
-  );
-}
 
 /** The recipients of one message, read again whenever `reload` changes. */
 function Recipients({ id, reload }: { id: string; reload: number }) {
@@ -125,7 +87,13 @@ function Recipients({ id, reload }: { id: string; reload: number }) {
           </li>
         ))}
       </ul>
-      <Pager offset={offset} size={RECIPIENT_PAGE} total={total} onOffset={setOffset} />
+      <OffsetPager
+        offset={offset}
+        size={RECIPIENT_PAGE}
+        total={total}
+        label="adminAccounts.mail.page"
+        onMove={setOffset}
+      />
     </div>
   );
 }
@@ -178,11 +146,7 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
     <Section
       id="mail-messages"
       title={t('adminAccounts.mail.messages')}
-      actions={
-        <button className="ui-button ui-button-secondary" onClick={readAgain}>
-          {t('adminAccounts.refresh')}
-        </button>
-      }
+      actions={<RefreshButton label={t('adminAccounts.refresh')} onClick={readAgain} />}
     >
       <ReadNotice translated error={error} stale={page !== null} onRetry={retry} />
       {cancelError && <Notice error>{cancelError}</Notice>}
@@ -257,7 +221,13 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
           </li>
         ))}
       </ul>
-      <Pager offset={offset} size={MAIL_PAGE} total={page?.total ?? 0} onOffset={setOffset} />
+      <OffsetPager
+        offset={offset}
+        size={MAIL_PAGE}
+        total={page?.total ?? 0}
+        label="adminAccounts.mail.page"
+        onMove={setOffset}
+      />
     </Section>
   );
 }

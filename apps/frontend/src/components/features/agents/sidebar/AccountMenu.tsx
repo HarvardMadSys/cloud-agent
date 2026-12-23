@@ -27,7 +27,6 @@ import {
   InfoIcon,
   LogOutIcon,
   MailIcon,
-  RefreshIcon,
   MonitorIcon,
   MoonIcon,
   PulseIcon,
@@ -46,10 +45,10 @@ import {
   MENU_ROW,
   MENU_ROW_SELECTED,
 } from '@/components/ui/menuStyles';
-import { CheckIcon, ForwardIcon, MoreIcon } from '@/components/ui/icons';
 import { moveFocusAmong } from '@/components/ui/listKeys';
 import { menuRows, usePopupMenu } from '@/components/ui/usePopupMenu';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
+import { CheckIcon, ForwardIcon, MoreIcon, RefreshIcon } from '@/components/ui/icons';
 import { accountSignInUrl } from '@/lib/auth/signin';
 import { LOCALES, LOCALE_LABELS } from '@/lib/i18n/locales';
 import { THEME_PREFERENCES, type ThemePreference } from '@/lib/theme';

@@ -14,6 +14,7 @@ import { conversationLink } from '../../conversations/filters';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
@@ -27,7 +28,7 @@ import { TurnFailure } from '../TurnFailure';
 import { duration, sampleResult } from '../../measurements/present';
 import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
 import { useAdminRead } from '../../measurements/useAdminRead';
-import { AdminRequired, BUTTON, dateTime } from '../../shared';
+import { AdminRequired, dateTime } from '../../shared';
 import { DETAIL_COLUMN, DETAIL_LINK, WARNING_TEXT, DetailLines } from '../../console';
 import { RunStatus } from '../RunStatus';
 import { UsageSnapshot } from '../UsageSnapshot';
@@ -158,14 +159,11 @@ function RunDetails({ jobId }: { jobId: string }) {
         run={detail?.run}
         sessionHref={sessionHref}
         actions={
-          <button
-            className={BUTTON}
-            disabled={loading}
-            type="button"
+          <RefreshButton
+            label="Refresh turn"
+            busy={loading}
             onClick={() => setRevision((value) => value + 1)}
-          >
-            Refresh turn
-          </button>
+          />
         }
       />
       <ReadNotice error={error} stale={stale} onRetry={retry} />

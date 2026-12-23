@@ -15,8 +15,9 @@ import { AdminPage } from '../AdminPage';
 import { usage } from '../reads/usage';
 import { FILTER_ROW, FINE_PRINT, Notice } from '../console';
 import { useAdminRead } from '../measurements/useAdminRead';
-import { AdminRequired, ICON_BUTTON, TOOLBAR_SELECT } from '../shared';
+import { AdminRequired, TOOLBAR_SELECT } from '../shared';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { RefreshButton } from '@/components/ui/RefreshButton';
 import { DailyChart } from './DailyChart';
 import { IDENTITY_LABELS, notFinal, previousWindow, shortDay } from './dashboard';
 import { costHint, Headline, showsCost } from './Headline';
@@ -269,29 +270,7 @@ function HeadActions({
           ...(windowKey === 'custom' ? [{ value: 'custom', label: 'Custom' }] : []),
         ]}
       />
-      <button
-        className={ICON_BUTTON}
-        type="button"
-        aria-label="Refresh"
-        title="Refresh"
-        disabled={loading || broken}
-        onClick={onRefresh}
-      >
-        <svg
-          aria-hidden
-          viewBox="0 0 20 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.6}
-          className="h-4 w-4"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M16.3 10a6.3 6.3 0 1 1-1.85-4.45M16.3 3.8v3.4h-3.4"
-          />
-        </svg>
-      </button>
+      <RefreshButton busy={loading || broken} onClick={onRefresh} />
     </>
   );
 }
