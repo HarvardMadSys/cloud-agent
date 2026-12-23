@@ -76,6 +76,7 @@ import type { AgentJob } from './types';
 import { listSkills } from '@/lib/api/skills';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { deferred } from '@/test/deferred';
+import { stubMedia } from '@/lib/mediaTestSupport';
 
 /** Keeps Standard, which draws each step of a finished run; Compact folds them. */
 const READER = 'reader';
@@ -2084,19 +2085,7 @@ describe('JobDetail', () => {
 
   describe('the transcript tool inspector', () => {
     function viewport(narrow = false) {
-      vi.stubGlobal(
-        'matchMedia',
-        vi.fn((query: string) => ({
-          matches: narrow && query === 'not all and (min-width: 1024px)',
-          media: query,
-          onchange: null,
-          addListener: vi.fn(),
-          removeListener: vi.fn(),
-          addEventListener: vi.fn(),
-          removeEventListener: vi.fn(),
-          dispatchEvent: vi.fn(),
-        })),
-      );
+      stubMedia((query) => narrow && query === 'not all and (min-width: 1024px)');
     }
 
     afterEach(() => vi.unstubAllGlobals());
@@ -3756,6 +3745,10 @@ describe('sending a follow-up', () => {
 });
 
 describe('conversation turn navigation', () => {
+  // The rail is for a mouse.
+  beforeEach(() => stubMedia((query) => query === '(pointer: fine)'));
+  afterEach(() => vi.unstubAllGlobals());
+
   const EARLIER_TURN = {
     jobId: 'ajob_0',
     turnNo: 1,

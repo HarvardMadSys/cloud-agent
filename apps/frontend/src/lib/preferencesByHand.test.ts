@@ -38,7 +38,6 @@ const FOLLOWED_QUERIES = [
   // Repaints the page as the system's theme changes.
   'components/providers/ThemeProvider.tsx',
   // Still by hand, though `useMediaQuery` fits it.
-  'components/features/agents/conversation/useConversationScroll.ts',
   'lib/useMediaQuery.ts',
 ];
 

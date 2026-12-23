@@ -30,6 +30,7 @@ import {
 import { pressedControl } from './pressedControl';
 import { holdPresses } from '@/lib/heldPress';
 import { rootRem } from '@/lib/rootRem';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 import {
   END_SLACK_PX,
   isAtEnd,
@@ -130,7 +131,7 @@ export function useConversationScroll({
   const landAtEndRef = useRef(false);
   const heldRef = useRef<HeldDisclosure | null>(null);
   const viewportRef = useRef<ViewportMetrics>(EMPTY_VIEWPORT);
-  const [finePointer, setFinePointer] = useState(true);
+  const finePointer = useMediaQuery('(pointer: fine)');
 
   useEffect(() => {
     turnKeysRef.current = turnKeys;
@@ -147,15 +148,6 @@ export function useConversationScroll({
   const composerRef = useCallback((element: HTMLElement | null) => {
     composerElement.current = element;
     setComposer(element);
-  }, []);
-
-  useEffect(() => {
-    if (typeof matchMedia !== 'function') return undefined;
-    const query = matchMedia('(pointer: fine)');
-    const sync = () => setFinePointer(query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
   }, []);
 
   /**

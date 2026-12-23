@@ -12,6 +12,7 @@ import { storedOnClock } from '@/test/storedEvents';
 import { displayEvents } from './adapt/transcriptFold';
 import { transcriptPresentationDefaultKey } from './conversation/transcriptPresentation';
 import { JobDetail } from './JobDetail';
+import { stubMedia } from '@/lib/mediaTestSupport';
 
 answerQueue('job-a', 'succeeded', { mid_turn_input_supported: true });
 
@@ -88,21 +89,8 @@ let wide = true;
 
 beforeEach(() => {
   wide = true;
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn((query: string) => ({
-      matches:
-        query === '(min-width: 1024px)'
-          ? wide
-          : query === 'not all and (min-width: 1024px)' && !wide,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
+  stubMedia((query) =>
+    query === '(min-width: 1024px)' ? wide : query === 'not all and (min-width: 1024px)' && !wide,
   );
 });
 

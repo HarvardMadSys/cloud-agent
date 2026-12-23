@@ -208,11 +208,11 @@ function TurnRailRail({
   }, [activeIndex, interacting, syncScrollState]);
 
   // Escape closes a preview wherever focus is, since a hovered mark never takes focus, and claims
-  // the key so that it does not also stop the running task.
+  // the key so that it does not also stop the running task. A panel that has taken it closes alone.
   useEffect(() => {
     if (previewKey === null) return undefined;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.preventDefault();
       setPreviewKey(null);
     };

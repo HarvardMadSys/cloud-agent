@@ -146,6 +146,20 @@ describe('TurnRail', () => {
     }
   });
 
+  it('leaves the preview open when an open panel has taken Escape', () => {
+    const take = (event: KeyboardEvent) => event.preventDefault();
+    document.body.addEventListener('keydown', take);
+    try {
+      render(<TurnRail entries={ENTRIES} activeKey="t1" onNavigate={vi.fn()} />);
+      fireEvent.pointerOver(screen.getByRole('button', { name: 'Go to run 2' }));
+
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(screen.getByRole('tooltip')).toBeInTheDocument();
+    } finally {
+      document.body.removeEventListener('keydown', take);
+    }
+  });
+
   it('does not claim Escape once the preview has gone', () => {
     vi.useFakeTimers();
     const onStop = vi.fn();

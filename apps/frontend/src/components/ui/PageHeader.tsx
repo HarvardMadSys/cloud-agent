@@ -8,6 +8,13 @@ import { InfoPopover } from './InfoPopover';
 
 const DESCRIPTION = 'mt-2 text-[15px] leading-[1.375rem] text-secondary';
 
+/** Actions that are one icon stay beside the title. Others go under it on a phone. */
+const ONE_ICON = {
+  row: 'flex-wrap has-[>div>button:only-child>svg:only-child]:flex-nowrap',
+  actions:
+    'max-[480px]:w-full has-[>button:only-child>svg:only-child]:w-auto has-[>button:only-child>svg:only-child]:shrink-0',
+};
+
 /**
  * The top of a page: the way back, then the `h1` with what the page is for, and the page's actions
  * at the far end, or under them where there is no room.
@@ -48,7 +55,7 @@ export function PageHeader({
   return (
     <header className="flex min-w-0 flex-col gap-2">
       {back}
-      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+      <div className={`flex items-start justify-between gap-x-6 gap-y-3 ${ONE_ICON.row}`}>
         <div className="min-w-0 flex-[1_1_20rem]">
           <h1
             ref={titleRef}
@@ -74,7 +81,7 @@ export function PageHeader({
           )}
         </div>
         {actions ? (
-          <div className="flex flex-wrap items-center gap-2 max-[480px]:w-full">{actions}</div>
+          <div className={`flex flex-wrap items-center gap-2 ${ONE_ICON.actions}`}>{actions}</div>
         ) : null}
       </div>
     </header>
