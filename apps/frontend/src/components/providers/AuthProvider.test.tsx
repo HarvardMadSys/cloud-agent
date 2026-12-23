@@ -39,20 +39,29 @@ beforeEach(() => vi.clearAllMocks());
 afterEach(cleanup);
 
 describe('Agent permission validation', () => {
-  it.each([
-    undefined,
-    null,
-    {},
-    { allowed: true },
-    { allowed: 'true', permissions: ['agent.use'] },
-    { allowed: false, permissions: ['agent.use', 'agent.admin'] },
-    { allowed: true, permissions: ['agent.admin'] },
-    { allowed: true, permissions: ['agent.use', 'agent.use'] },
-    { allowed: true, permissions: ['agent.use', 'future.permission'] },
-    { allowed: true, permissions: 'agent.use' },
-  ])('denies malformed or missing decisions: %j', (decision) => {
-    expect(hasAgentPermission(decision as AgentAccessApi, 'agent.use')).toBe(false);
-    expect(hasAgentPermission(decision as AgentAccessApi, 'agent.admin')).toBe(false);
+  it('denies malformed or missing decisions', () => {
+    for (const decision of [
+      undefined,
+      null,
+      {},
+      { allowed: true },
+      { allowed: 'true', permissions: ['agent.use'] },
+      { allowed: false, permissions: ['agent.use', 'agent.admin'] },
+      { allowed: true, permissions: ['agent.admin'] },
+      { allowed: true, permissions: ['agent.use', 'agent.use'] },
+      { allowed: true, permissions: ['agent.use', 'future.permission'] },
+      { allowed: true, permissions: 'agent.use' },
+    ]) {
+      expect
+        .soft(hasAgentPermission(decision as AgentAccessApi, 'agent.use'), JSON.stringify(decision))
+        .toBe(false);
+      expect
+        .soft(
+          hasAgentPermission(decision as AgentAccessApi, 'agent.admin'),
+          JSON.stringify(decision),
+        )
+        .toBe(false);
+    }
   });
 
   it('keeps use and administration separate', () => {

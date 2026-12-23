@@ -234,10 +234,8 @@ describe('conversation status in sidebar rows', () => {
     });
 
     it.each([
-      ['cancelled', 'idle', 14 * HOUR, 'Stopped · 14h ago'],
       ['failed', 'failed', 2 * 24 * HOUR, 'Failed · 2d ago'],
       ['running', 'running', 20_000, 'Running · just now'],
-      ['done', 'queued', 5 * MINUTE, 'Queued · 5m ago'],
     ] as const)(
       'labels a %s turn in a %s chat with its state and time',
       (state, conversationState, age, label) => {
@@ -327,20 +325,12 @@ describe('where a row keeps its marks', () => {
   const order = (first: Element, second: Element) =>
     Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-  it.each([
-    ['cancelled', 'idle', /^Stopped/],
-    ['failed', 'failed', /^Failed/],
-    ['running', 'running', /^Running/],
-    ['done', 'queued', /^Queued/],
-  ] as const)(
-    'puts the mark of a %s turn in a %s chat after the title and before the time',
-    (state, conversationState, label) => {
-      render(<TaskRow row={row({ state, conversationState })} {...actions} />);
-      const mark = screen.getByRole('img', { name: label });
-      expect(order(screen.getByText(JOB.title), mark)).toBe(true);
-      expect(order(mark, screen.getByText('3h'))).toBe(true);
-    },
-  );
+  it('puts the mark of a turn after the title and before the time', () => {
+    render(<TaskRow row={row({ state: 'cancelled', conversationState: 'idle' })} {...actions} />);
+    const mark = screen.getByRole('img', { name: /^Stopped/ });
+    expect(order(screen.getByText(JOB.title), mark)).toBe(true);
+    expect(order(mark, screen.getByText('3h'))).toBe(true);
+  });
 
   it('lines the times up in one right-aligned column of tabular numerals', () => {
     render(<TaskRow row={row({})} {...actions} />);

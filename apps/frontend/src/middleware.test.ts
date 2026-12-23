@@ -22,31 +22,35 @@ function runsOn(path: string, basePath: string): boolean {
 }
 
 describe.each(['', '/agents'])('the middleware under the base path %j', (basePath) => {
-  it.each([
-    '/',
-    '/login',
-    '/settings/models',
-    '/settings/models?connected=1',
-    // Paths beside the build's assets. The app ships no `/favicon.ico` (its
-    // icons are `icon.svg`, `icon1.png` and `apple-icon.png`), so these render
-    // a conversation's page or the not-found page, documents like any other.
-    '/favicon.ico',
-    '/favicon.icon',
-    '/faviconXico',
-    '/_next/static',
-    '/_next/static-x',
-    '/_next/imagex',
-    '/_next/image-x/y',
-  ])('runs on %s', (path) => {
-    expect(runsOn(path, basePath)).toBe(true);
+  it('runs on every page', () => {
+    for (const path of [
+      '/',
+      '/login',
+      '/settings/models',
+      '/settings/models?connected=1',
+      // Paths beside the build's assets. The app ships no `/favicon.ico` (its
+      // icons are `icon.svg`, `icon1.png` and `apple-icon.png`), so these render
+      // a conversation's page or the not-found page, documents like any other.
+      '/favicon.ico',
+      '/favicon.icon',
+      '/faviconXico',
+      '/_next/static',
+      '/_next/static-x',
+      '/_next/imagex',
+      '/_next/image-x/y',
+    ]) {
+      expect.soft(runsOn(path, basePath), path).toBe(true);
+    }
   });
 
-  it.each([
-    '/_next/static/chunks/a.js',
-    '/_next/static/css/a.css',
-    '/_next/image',
-    '/_next/image?url=%2Fa.png&w=64&q=75',
-  ])('skips the build asset %s', (path) => {
-    expect(runsOn(path, basePath)).toBe(false);
+  it('skips the build’s assets', () => {
+    for (const path of [
+      '/_next/static/chunks/a.js',
+      '/_next/static/css/a.css',
+      '/_next/image',
+      '/_next/image?url=%2Fa.png&w=64&q=75',
+    ]) {
+      expect.soft(runsOn(path, basePath), path).toBe(false);
+    }
   });
 });

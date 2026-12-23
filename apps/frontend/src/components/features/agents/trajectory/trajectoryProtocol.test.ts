@@ -149,22 +149,24 @@ describe('Codex task and subagent evidence', () => {
     ).toEqual(records);
   });
 
-  it.each([
-    ['spawnAgent', 'spawn_agent'],
-    ['sendInput', 'send_input'],
-    ['resumeAgent', 'resume_agent'],
-    ['wait', 'wait'],
-    ['closeAgent', 'close_agent'],
-    ['sendMessage', 'send_message'],
-    ['followupTask', 'followup_task'],
-    ['interruptAgent', 'interrupt_agent'],
-    ['listAgents', 'list_agents'],
-  ])('projects native %s with its recorded arguments', (tool, name) => {
-    const [projected] = projectProtocolEvents([
-      notification(1, 'item/started', { item: collabItem({ tool }) }),
-    ]);
-    expect(projected.event_type).toBe('tool_use');
-    expect(projected.payload).toMatchObject({ name, input: { tool, model: 'gpt-6' } });
+  it('projects each native collaboration tool with its recorded arguments', () => {
+    for (const [tool, name] of [
+      ['spawnAgent', 'spawn_agent'],
+      ['sendInput', 'send_input'],
+      ['resumeAgent', 'resume_agent'],
+      ['wait', 'wait'],
+      ['closeAgent', 'close_agent'],
+      ['sendMessage', 'send_message'],
+      ['followupTask', 'followup_task'],
+      ['interruptAgent', 'interrupt_agent'],
+      ['listAgents', 'list_agents'],
+    ]) {
+      const [projected] = projectProtocolEvents([
+        notification(1, 'item/started', { item: collabItem({ tool }) }),
+      ]);
+      expect.soft(projected.event_type, tool).toBe('tool_use');
+      expect.soft(projected.payload, tool).toMatchObject({ name, input: { tool, model: 'gpt-6' } });
+    }
   });
 
   it.each([

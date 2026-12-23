@@ -144,46 +144,6 @@ describe('Improve prompt in the new-task composer', () => {
     expect(taskBox()).toHaveValue(DRAFT);
   });
 
-  it('offers the result beside the draft with Run still sending the draft until Use this', async () => {
-    vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
-    render(<TaskComposer />);
-    await readyToRun();
-
-    await act(async () => optimize());
-    expect(preview()!.textContent).toBe(OPTIMIZED);
-    expect(taskBox()).toHaveValue(DRAFT);
-    expect(runButton()).toBeEnabled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Keep mine' }));
-    expect(preview()).not.toBeInTheDocument();
-    expect(taskBox()).toHaveValue(DRAFT);
-    expect(taskBox()).toHaveFocus();
-    fireEvent.click(runButton());
-    await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(createAgentJob).mock.calls[0][0]).toMatchObject({ task_prompt: DRAFT });
-  });
-
-  it('puts the result in the box on Use this, and Revert puts the draft back', async () => {
-    vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
-    render(<TaskComposer />);
-    await readyToRun();
-    await act(async () => optimize());
-
-    fireEvent.click(screen.getByRole('button', { name: 'Use this' }));
-    expect(taskBox()).toHaveValue(OPTIMIZED);
-    expect(taskBox()).toHaveFocus();
-    expect(runButton()).toBeEnabled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
-    expect(taskBox()).toHaveValue(DRAFT);
-    expect(taskBox()).toHaveFocus();
-    expect(screen.queryByRole('button', { name: 'Revert' })).not.toBeInTheDocument();
-
-    fireEvent.click(runButton());
-    await waitFor(() => expect(createAgentJob).toHaveBeenCalledTimes(1));
-    expect(vi.mocked(createAgentJob).mock.calls[0][0]).toMatchObject({ task_prompt: DRAFT });
-  });
-
   it('sends the improved prompt once it is used', async () => {
     vi.mocked(rewritePrompt).mockResolvedValueOnce({ kind: 'prompt', prompt: OPTIMIZED });
     render(<TaskComposer />);

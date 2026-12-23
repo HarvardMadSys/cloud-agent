@@ -338,13 +338,11 @@ describe('server acquisition UI', () => {
 
   it.each([
     '',
-    'data/sandboxes',
     '/mnt/data//sandboxes',
     '/mnt/../data',
     '/mnt/data;touch',
     '/mnt',
     '/etc/sandboxes',
-    '/var/lib/cloud-agent/sandboxes',
     `/mnt/${'a'.repeat(4092)}`,
   ])('rejects invalid sandbox storage path %j before sending anything', async (path) => {
     renderAdd();

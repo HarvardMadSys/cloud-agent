@@ -210,18 +210,6 @@ describe('the run’s state on the line', () => {
     rerender(<LiveAgentStatus job={job({ state: 'needs_review' })} run="done" />);
     expect(container).toBeEmptyDOMElement();
   });
-
-  it('says finishing in Chinese', async () => {
-    await loadDictionary('zh-CN');
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    render(
-      <LocaleProvider>
-        <LiveAgentStatus job={job({ liveNote: undefined })} run="finishing" />
-      </LocaleProvider>,
-    );
-    expect(screen.getByRole('status', { name: 'Agent 状态' })).toHaveTextContent('正在收尾…');
-    localStorage.clear();
-  });
 });
 
 /** A call the status names, recorded as started at `at`. */

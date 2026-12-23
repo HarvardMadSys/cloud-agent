@@ -41,20 +41,22 @@ const SHOWN_TURN_SUCCESSFUL: Record<AgentJobState, boolean> = {
   cancelled: false,
 };
 
-describe('isActiveJobState', () => {
-  it.each(Object.entries(SHOWN_TURN_ACTIVE))(
-    'reads a shown turn that is %s as %s',
-    (state, active) => {
-      expect(isActiveJobState(state)).toBe(active);
-    },
-  );
+function readEach<State extends string>(
+  states: Record<State, boolean>,
+  read: (state: State) => boolean,
+) {
+  const names = Object.keys(states) as State[];
+  return Object.fromEntries(names.map((state) => [state, read(state)]));
+}
 
-  it.each(Object.entries(API_TURN_ACTIVE))(
-    'reads an API turn that is %s as %s',
-    (state, active) => {
-      expect(isActiveJobState(state)).toBe(active);
-    },
-  );
+describe('isActiveJobState', () => {
+  it('reads each state of a shown turn', () => {
+    expect(readEach(SHOWN_TURN_ACTIVE, isActiveJobState)).toEqual(SHOWN_TURN_ACTIVE);
+  });
+
+  it('reads each state of an API turn', () => {
+    expect(readEach(API_TURN_ACTIVE, isActiveJobState)).toEqual(API_TURN_ACTIVE);
+  });
 
   it('reads a missing state as settled', () => {
     expect(isActiveJobState(undefined)).toBe(false);
@@ -63,12 +65,9 @@ describe('isActiveJobState', () => {
 });
 
 describe('isActiveConversationState', () => {
-  it.each(Object.entries(CONVERSATION_ACTIVE) as [ConversationState, boolean][])(
-    'reads a conversation that is %s as %s',
-    (state, active) => {
-      expect(isActiveConversationState(state)).toBe(active);
-    },
-  );
+  it('reads each state of a conversation', () => {
+    expect(readEach(CONVERSATION_ACTIVE, isActiveConversationState)).toEqual(CONVERSATION_ACTIVE);
+  });
 
   it('reads a missing state as settled', () => {
     expect(isActiveConversationState(undefined)).toBe(false);
@@ -77,12 +76,9 @@ describe('isActiveConversationState', () => {
 });
 
 describe('isSuccessfulState', () => {
-  it.each(Object.entries(SHOWN_TURN_SUCCESSFUL) as [AgentJobState, boolean][])(
-    'reads a turn that is %s as %s',
-    (state, successful) => {
-      expect(isSuccessfulState(state)).toBe(successful);
-    },
-  );
+  it('reads each state of a turn', () => {
+    expect(readEach(SHOWN_TURN_SUCCESSFUL, isSuccessfulState)).toEqual(SHOWN_TURN_SUCCESSFUL);
+  });
 
   it('reads a missing state as not successful', () => {
     expect(isSuccessfulState(undefined)).toBe(false);

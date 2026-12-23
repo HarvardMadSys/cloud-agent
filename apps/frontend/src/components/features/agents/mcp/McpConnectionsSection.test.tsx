@@ -33,7 +33,7 @@ import {
   saveMcpImport,
 } from '@/lib/api/mcp';
 import { expectWaiting, held, press } from '@/test/heldRequest';
-import { answerConfirmations, REFUSALS } from '@/test/dialogs';
+import { answerConfirmations, sayNo } from '@/test/dialogs';
 
 const mockedList = listMcpConnections as unknown as ReturnType<typeof vi.fn>;
 const mockedTest = testMcpConnection as unknown as ReturnType<typeof vi.fn>;
@@ -283,13 +283,13 @@ describe('McpConnectionsSection', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Team wiki disconnected.');
   });
 
-  it.each(REFUSALS)('leaves the connection alone after %s', async (_name, refuse) => {
+  it('leaves the connection alone after a no', async () => {
     confirm.stop();
     render(<McpConnectionsSection />);
     fireEvent.click(await screen.findByRole('button', { name: 'Server details: Team wiki' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
     await screen.findByRole('dialog', { name: 'Disconnect MCP server' });
-    refuse();
+    sayNo();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(mockedDisconnect).not.toHaveBeenCalled();
   });

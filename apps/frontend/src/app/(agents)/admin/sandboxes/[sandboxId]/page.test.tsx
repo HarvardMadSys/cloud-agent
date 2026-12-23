@@ -27,7 +27,7 @@ import type { AgentAccessApi } from '@/lib/api/session';
 import { APIError } from '@/lib/utils/errors';
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { inTimeZone } from '@/test/timeZone';
-import { answerConfirmations, REFUSALS, sayYesTwice } from '@/test/dialogs';
+import { answerConfirmations, sayNo, sayYesTwice } from '@/test/dialogs';
 
 const auth = vi.hoisted(() => ({
   id: 'admin-one',
@@ -563,13 +563,13 @@ describe('admin sandbox trajectory', () => {
     expect(deleteAdminSandbox).not.toHaveBeenCalled();
   });
 
-  it.each(REFUSALS)('sends nothing after %s', async (_name, refuse) => {
+  it('sends nothing after a no', async () => {
     confirm.stop();
     render(<AdminSandboxTrajectoryPage />);
     fireEvent.click(await screen.findByRole('button', { name: 'Archive to S3 and delete' }));
     await screen.findByRole('dialog', { name: 'Archive and delete 1 sandbox' });
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    refuse();
+    sayNo();
     await act(async () => {});
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(deleteAdminSandbox).not.toHaveBeenCalled();

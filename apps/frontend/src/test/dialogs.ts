@@ -11,10 +11,15 @@ export function pressOutsideDialog(): void {
 
 /** The ways to say no to the confirmation on screen. */
 export const REFUSALS: [name: string, refuse: () => void][] = [
-  ['Cancel', () => fireEvent.click(document.querySelector('button[data-cancel]')!)],
+  ['Cancel', sayNo],
   ['Escape', () => fireEvent.keyDown(document.activeElement!, { key: 'Escape' })],
   ['a press outside', pressOutsideDialog],
 ];
+
+/** Says no to the confirmation on screen; useConfirm.test.tsx tries every way. */
+export function sayNo(): void {
+  fireEvent.click(document.querySelector('button[data-cancel]')!);
+}
 
 /** Says yes to the confirmation on screen, twice as fast as anyone can. */
 export function sayYesTwice(): void {

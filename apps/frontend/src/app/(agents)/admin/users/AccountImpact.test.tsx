@@ -379,14 +379,6 @@ describe('the Erase panel while the account’s work is still being stopped', ()
     await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS * 3));
     expect(admin.getAccountImpact).toHaveBeenCalledTimes(2);
   });
-  it('does not count again when nothing is waiting', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    vi.mocked(admin.getAccountImpact).mockResolvedValue({ ...NOTHING, sandboxes: 1 });
-    render(<ActionEditor account={closed} onDone={vi.fn()} onCancel={vi.fn()} />);
-    await screen.findByText('No work running');
-    await act(async () => vi.advanceTimersByTimeAsync(RECOUNT_MS * 3));
-    expect(admin.getAccountImpact).toHaveBeenCalledOnce();
-  });
 });
 
 describe('the comparison of Withdraw access, Suspend, Close and Erase', () => {

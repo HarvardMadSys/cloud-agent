@@ -23,24 +23,30 @@ describe('parseRuntimeSiteConfig', () => {
     ).toEqual(NEUTRAL_SITE_CONFIG);
   });
 
-  it.each([
-    ['AGENT_WEB_ORG_URL', 'not a url'],
-    ['AGENT_WEB_STATUS_URL', 'status.example.test'],
-    ['AGENT_WEB_DOCS_URL', 'docs.example.test'],
-    ['AGENT_WEB_CONTACT_URL', 'support@example.test'],
-    ['AGENT_WEB_CONTACT_URL', 'mailto:support@example.test?subject=Hi'],
-  ])('refuses an unparseable %s instead of hiding the link', (name, value) => {
-    expect(() => parseRuntimeSiteConfig({ [name]: value })).toThrow(SiteConfigError);
-    expect(() => parseRuntimeSiteConfig({ [name]: value })).toThrow(name);
+  it('refuses an unparseable address instead of hiding the link', () => {
+    for (const [name, value] of [
+      ['AGENT_WEB_ORG_URL', 'not a url'],
+      ['AGENT_WEB_STATUS_URL', 'status.example.test'],
+      ['AGENT_WEB_DOCS_URL', 'docs.example.test'],
+      ['AGENT_WEB_CONTACT_URL', 'support@example.test'],
+      ['AGENT_WEB_CONTACT_URL', 'mailto:support@example.test?subject=Hi'],
+    ]) {
+      expect.soft(() => parseRuntimeSiteConfig({ [name]: value }), value).toThrow(SiteConfigError);
+      expect.soft(() => parseRuntimeSiteConfig({ [name]: value }), value).toThrow(name);
+    }
   });
 
-  it.each([
-    ['AGENT_WEB_ORG_URL', 'javascript:alert(1)'],
-    ['AGENT_WEB_STATUS_URL', 'ftp://status.example.test/'],
-    ['AGENT_WEB_DOCS_URL', 'javascript:alert(1)'],
-    ['AGENT_WEB_CONTACT_URL', 'javascript:alert(1)'],
-  ])('refuses a non-http(s) %s', (name, value) => {
-    expect(() => parseRuntimeSiteConfig({ [name]: value })).toThrow(/must be an http\(s\) URL/);
+  it('refuses an address that is not http(s)', () => {
+    for (const [name, value] of [
+      ['AGENT_WEB_ORG_URL', 'javascript:alert(1)'],
+      ['AGENT_WEB_STATUS_URL', 'ftp://status.example.test/'],
+      ['AGENT_WEB_DOCS_URL', 'javascript:alert(1)'],
+      ['AGENT_WEB_CONTACT_URL', 'javascript:alert(1)'],
+    ]) {
+      expect
+        .soft(() => parseRuntimeSiteConfig({ [name]: value }), name)
+        .toThrow(/must be an http\(s\) URL/);
+    }
   });
 
   it('exposes exactly the declared fields, whatever else is in the environment', () => {
@@ -83,12 +89,11 @@ describe('parseRuntimeSiteConfig', () => {
     ).toEqual({ version: 'abc1234', deployedAt: '2026-08-08T03:30:00.000Z' });
   });
 
-  it.each(['not a date', '2026-08-07', '2026-08-07T12:00:00'])(
-    'rejects an invalid or ambiguous deployment date %s',
-    (date) => {
-      expect(() => parseRuntimeSiteConfig({ AGENT_WEB_DEPLOYED_AT: date })).toThrow(
-        'AGENT_WEB_DEPLOYED_AT',
-      );
-    },
-  );
+  it('rejects an invalid or ambiguous deployment date', () => {
+    for (const date of ['not a date', '2026-08-07', '2026-08-07T12:00:00']) {
+      expect
+        .soft(() => parseRuntimeSiteConfig({ AGENT_WEB_DEPLOYED_AT: date }), date)
+        .toThrow('AGENT_WEB_DEPLOYED_AT');
+    }
+  });
 });

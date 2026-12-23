@@ -8,26 +8,28 @@ import { FileGlyph, glyphFor } from './FileGlyph';
 afterEach(cleanup);
 
 describe('glyphFor', () => {
-  it.each([
-    ['README.md', 'info'],
-    ['README.zh.md', 'info'],
-    ['readme', 'info'],
-    ['CHANGELOG.md', 'clock'],
-    ['HISTORY', 'clock'],
-    ['LICENSE', 'key'],
-    ['licence.txt', 'key'],
-    ['COPYING', 'key'],
-    ['NOTICE', 'key'],
-    ['.env', 'sliders'],
-    ['.env.local', 'sliders'],
-    ['.gitignore', 'diamond'],
-    ['.gitattributes', 'diamond'],
-    ['.dockerignore', 'diamond'],
-    ['.editorconfig', 'sliders'],
-    ['Dockerfile', 'terminal'],
-    ['Makefile', 'terminal'],
-  ])('names %s by its whole name', (name, glyph) => {
-    expect(glyphFor(name)).toBe(glyph);
+  it('names well-known files by their whole name', () => {
+    for (const [name, glyph] of [
+      ['README.md', 'info'],
+      ['README.zh.md', 'info'],
+      ['readme', 'info'],
+      ['CHANGELOG.md', 'clock'],
+      ['HISTORY', 'clock'],
+      ['LICENSE', 'key'],
+      ['licence.txt', 'key'],
+      ['COPYING', 'key'],
+      ['NOTICE', 'key'],
+      ['.env', 'sliders'],
+      ['.env.local', 'sliders'],
+      ['.gitignore', 'diamond'],
+      ['.gitattributes', 'diamond'],
+      ['.dockerignore', 'diamond'],
+      ['.editorconfig', 'sliders'],
+      ['Dockerfile', 'terminal'],
+      ['Makefile', 'terminal'],
+    ]) {
+      expect.soft(glyphFor(name), name).toBe(glyph);
+    }
   });
 
   it('checks the whole name before the extension', () => {
@@ -35,23 +37,25 @@ describe('glyphFor', () => {
     expect(glyphFor('changelog.json')).toBe('clock');
   });
 
-  it.each([
-    ['index.tsx', 'code'],
-    ['main.py', 'code'],
-    ['package.json', 'braces'],
-    ['config.yml', 'braces'],
-    ['pyproject.toml', 'gear'],
-    ['package-lock.lock', 'lock'],
-    ['server.pem', 'lock'],
-    ['notes.md', 'doc'],
-    ['build.log', 'doc'],
-    ['setup.sh', 'terminal'],
-    ['rows.csv', 'table'],
-    ['schema.sql', 'table'],
-    ['logo.png', 'image'],
-    ['paper.pdf', 'image'],
-  ])('names %s by its extension', (name, glyph) => {
-    expect(glyphFor(name)).toBe(glyph);
+  it('names the others by their extension', () => {
+    for (const [name, glyph] of [
+      ['index.tsx', 'code'],
+      ['main.py', 'code'],
+      ['package.json', 'braces'],
+      ['config.yml', 'braces'],
+      ['pyproject.toml', 'gear'],
+      ['package-lock.lock', 'lock'],
+      ['server.pem', 'lock'],
+      ['notes.md', 'doc'],
+      ['build.log', 'doc'],
+      ['setup.sh', 'terminal'],
+      ['rows.csv', 'table'],
+      ['schema.sql', 'table'],
+      ['logo.png', 'image'],
+      ['paper.pdf', 'image'],
+    ]) {
+      expect.soft(glyphFor(name), name).toBe(glyph);
+    }
   });
 
   it('ignores the case of the name and the extension', () => {
@@ -64,19 +68,17 @@ describe('glyphFor', () => {
     expect(glyphFor('types.d.ts')).toBe('code');
   });
 
-  it.each(['bin', '.ts', '.bashrc', 'notes.', 'data.unknown'])(
-    'falls back to the plain page for %s',
-    (name) => {
-      expect(glyphFor(name)).toBe('plain');
-    },
-  );
+  it('falls back to the plain page', () => {
+    for (const name of ['bin', '.ts', '.bashrc', 'notes.', 'data.unknown']) {
+      expect.soft(glyphFor(name), name).toBe('plain');
+    }
+  });
 
-  it.each(['x.constructor', 'x.__proto__', 'X.Constructor'])(
-    'does not read %s from Object.prototype',
-    (name) => {
-      expect(glyphFor(name)).toBe('plain');
-    },
-  );
+  it('reads no name from Object.prototype', () => {
+    for (const name of ['x.constructor', 'x.__proto__', 'X.Constructor']) {
+      expect.soft(glyphFor(name), name).toBe('plain');
+    }
+  });
 });
 
 describe('FileGlyph', () => {

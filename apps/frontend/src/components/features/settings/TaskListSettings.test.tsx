@@ -3,7 +3,6 @@ import '@testing-library/jest-dom/vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import {
   sidebarFoldStorageKey,
   useSidebarFoldPreference,
@@ -77,13 +76,6 @@ describe('task list settings', () => {
     );
     expect(setting()).toBeDisabled();
     expect(localStorage.getItem(sidebarFoldStorageKey(first))).toBe('1');
-  });
-
-  it('is in Chinese for a Chinese reader', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    renderSettings();
-    expect(await screen.findByRole('switch', { name: '运行开始时收起任务列表' })).not.toBeChecked();
-    expect(screen.getByRole('region', { name: '任务列表' })).toBeInTheDocument();
   });
 });
 

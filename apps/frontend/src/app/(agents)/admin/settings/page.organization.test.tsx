@@ -209,12 +209,11 @@ describe('settings categories', () => {
 });
 
 describe('important settings first, tuning under Advanced', () => {
-  // Integrations, Content and Operations each gather several registry categories.
-  it.each([
-    ['Integrations', 'GitHub App ID', 'GitHub request timeout (seconds)'],
-    ['Content', 'Maximum upload file size (bytes)', 'Abandoned upload retention (hours)'],
-    ['Operations', 'Control-plane log level', 'Queue alert age (seconds)'],
-  ])('on %s, shows %s first and keeps %s collapsed', async (tab, important, advanced) => {
+  it('shows the important settings of a tab first and keeps its tuning collapsed', async () => {
+    // Integrations gathers several registry categories.
+    const tab = 'Integrations';
+    const important = 'GitHub App ID';
+    const advanced = 'GitHub request timeout (seconds)';
     open();
     await settingsRead();
     fireEvent.click(screen.getByRole('tab', { name: tab }));

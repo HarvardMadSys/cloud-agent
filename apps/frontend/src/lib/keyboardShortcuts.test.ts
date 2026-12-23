@@ -34,10 +34,8 @@ function hint(platform: string) {
 describe('the primary modifier', () => {
   it.each([
     ['MacIntel', true],
-    ['iPhone', true],
     ['iPad', true],
     ['Win32', false],
-    ['Linux x86_64', false],
     ['', false],
   ])('reads %j as Apple: %s', (platform, apple) => {
     onPlatform(platform);

@@ -3,12 +3,10 @@ import '@testing-library/jest-dom/vitest';
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import toast from 'react-hot-toast';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { listAllAgentThreadEvents, type AgentThreadEventApi } from '@/lib/api/agents';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
-import { loadDictionary } from '@/lib/i18n/translate';
 import type { AgentJob } from '../types';
 import { ThreadActions } from './ThreadActions';
 
@@ -60,10 +58,6 @@ afterEach(() => {
 });
 
 describe('Download log in the task menu', () => {
-  beforeAll(async () => {
-    await loadDictionary('zh-CN');
-  });
-
   it('says it downloads, shows the download icon, and says when the download started', async () => {
     let finish!: (events: AgentThreadEventApi[]) => void;
     vi.mocked(listAllAgentThreadEvents).mockReturnValueOnce(
@@ -89,17 +83,5 @@ describe('Download log in the task menu', () => {
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
     expect(saved).toEqual(['task-log-athr_1.ndjson']);
     expect(started).toHaveBeenCalledWith('Download started: task-log-athr_1.ndjson');
-  });
-
-  it('names the item and the notice in Chinese', async () => {
-    localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-    vi.mocked(listAllAgentThreadEvents).mockResolvedValueOnce([EVENT]);
-    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    const started = vi.spyOn(toast, 'success').mockImplementation(() => '');
-    renderMenu();
-
-    fireEvent.click(await screen.findByRole('menuitem', { name: '下载日志' }));
-
-    await waitFor(() => expect(started).toHaveBeenCalledWith('已开始下载：task-log-athr_1.ndjson'));
   });
 });

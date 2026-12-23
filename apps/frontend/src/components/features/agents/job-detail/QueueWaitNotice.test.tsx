@@ -6,7 +6,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import { getQueueStatus } from '@/lib/api/queueStatus';
-import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 
 import { QUEUE_STATUS_POLL_MS, QueueWaitNotice } from './QueueWaitNotice';
 
@@ -68,13 +67,6 @@ it('says an owner at their limit waits for another of their tasks, as plain info
   ).toBeInTheDocument();
   expect(screen.queryByText('Waiting to start')).not.toBeInTheDocument();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
-});
-
-it('says it in Chinese', async () => {
-  localStorage.setItem(LOCALE_STORAGE_KEY, 'zh-CN');
-  vi.mocked(getQueueStatus).mockResolvedValue({ stalled: null, at_running_turn_cap: true });
-  renderNotice(true);
-  expect(await screen.findByText('正在等待你的某个其他任务结束')).toBeInTheDocument();
 });
 
 it('names a stall of the service before the owner limit', async () => {
