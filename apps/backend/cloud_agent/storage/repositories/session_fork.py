@@ -998,6 +998,73 @@ class PostgresSessionForkRepository(SessionForkRepository):
         return True
 
     @override
+    async def fail_ended_session_fork(
+        self, *, operation_id: str, coordinator_token: str, error: str
+    ) -> bool:
+        async with self._pool.acquire() as conn, conn.transaction():
+            failed = await conn.fetchrow(
+                """
+                UPDATE agent_session_forks
+                SET state = 'failed', last_error = $3,
+                    coordinator_token = NULL, coordinator_lease_expires_at = NULL,
+                    updated_at = NOW(), completed_at = NOW()
+                WHERE id = $1 AND state = 'preparing' AND coordinator_token = $2
+                RETURNING *
+                """,
+                operation_id,
+                coordinator_token,
+                error,
+            )
+            if failed is None:
+                return False
+            # The reaper's locks, in its order: the child, then both members in thread order.
+            source, target = failed["source_thread_id"], failed["target_thread_id"]
+            await conn.execute(
+                "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", target
+            )
+            await lock_memberships(conn, [source, target])
+            await self._undo_failed_fork(conn, failed)
+        return True
+
+    @staticmethod
+    async def _undo_failed_fork(conn: Any, operation: Any) -> list[dict[str, Any]]:
+        """Free the source chat of a Fork just failed, and delete the hidden child.
+
+        Returns the residencies this took back: a process may still hold one.
+        """
+        operation_id, error = operation["id"], operation["last_error"]
+        await conn.execute(
+            REAP_STALLED_SESSION_FORKS_SOURCE_SQL,
+            operation["source_thread_id"],
+            operation_id,
+            error,
+        )
+        await conn.execute(REAP_STALLED_SESSION_FORKS_GROUP_SQL, operation["sandbox_id"])
+        host = await conn.fetchval(
+            "SELECT host FROM agent_sandboxes WHERE id = $1", operation["sandbox_id"]
+        )
+        taken_back: list[dict[str, Any]] = []
+        for role in ("source", "target"):
+            generation = operation[f"{role}_residency_generation"]
+            if generation is None:
+                continue
+            residency = await conn.fetchrow(
+                RELEASE_RESIDENCY_MEMBERS_SQL, operation[f"{role}_thread_id"], generation, host
+            )
+            if residency is not None:
+                taken_back.append({**dict(residency), "role": role})
+        # The target is only preparation's placeholder: tombstoned as an owner's delete does,
+        # which gives its resident slot back.
+        await conn.execute(
+            REAP_STALLED_SESSION_FORKS_TARGET_SQL,
+            operation["target_thread_id"],
+            operation_id,
+            error,
+        )
+        await conn.execute(_DELETE_CHILD_SQL, operation["target_thread_id"])
+        return taken_back
+
+    @override
     async def reap_stalled_session_forks(
         self, *, stall_seconds: float = 900.0
     ) -> list[dict[str, Any]]:
@@ -1072,58 +1139,9 @@ class PostgresSessionForkRepository(SessionForkRepository):
                 )
                 if changed is None:
                     continue
-                await conn.execute(
-                    REAP_STALLED_SESSION_FORKS_SOURCE_SQL,
-                    operation["source_thread_id"],
-                    operation["id"],
-                    changed["last_error"],
-                )
-                await conn.execute(
-                    REAP_STALLED_SESSION_FORKS_GROUP_SQL,
-                    operation["sandbox_id"],
-                )
-                cleanup: list[dict[str, Any]] = []
-                sandbox_host = await conn.fetchval(
-                    "SELECT host FROM agent_sandboxes WHERE id = $1",
-                    operation["sandbox_id"],
-                )
-                for role, thread_column, generation_column in (
-                    (
-                        "source",
-                        "source_thread_id",
-                        "source_residency_generation",
-                    ),
-                    (
-                        "target",
-                        "target_thread_id",
-                        "target_residency_generation",
-                    ),
-                ):
-                    generation = operation[generation_column]
-                    if generation is None:
-                        continue
-                    residency = await conn.fetchrow(
-                        RELEASE_RESIDENCY_MEMBERS_SQL,
-                        operation[thread_column],
-                        generation,
-                        sandbox_host,
-                    )
-                    if residency is not None:
-                        member = dict(residency)
-                        member["role"] = role
-                        cleanup.append(member)
-                # The target is only preparation's placeholder: tombstoned as an owner's delete does,
-                # which gives its resident slot back.
-                await conn.execute(
-                    REAP_STALLED_SESSION_FORKS_TARGET_SQL,
-                    operation["target_thread_id"],
-                    operation["id"],
-                    changed["last_error"],
-                )
-                await conn.execute(_DELETE_CHILD_SQL, operation["target_thread_id"])
                 item = dict(changed)
                 item["recovery_action"] = "cleanup"
-                item["cleanup_residencies"] = cleanup
+                item["cleanup_residencies"] = await self._undo_failed_fork(conn, changed)
                 actions.append(item)
         return actions
 

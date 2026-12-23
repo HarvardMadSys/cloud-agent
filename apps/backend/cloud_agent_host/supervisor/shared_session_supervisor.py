@@ -150,6 +150,7 @@ class SharedChatSessionSupervisor:
         self.close_lost_turns = self._sessions.close_lost_turns
 
         self.fork_native = self._forks.fork_native
+        self.end_fork = self._forks.end
         self.prepare_environment = self._environment.prepare_environment
         self.cancel_environment = self._environment.cancel_environment
         self.capture_initial_archive = self._initial_archive.capture_initial_archive

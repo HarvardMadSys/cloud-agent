@@ -244,6 +244,40 @@ async def _ready_host(
     return {**operation, "start_seq": start_seq}
 
 
+async def _end_on_host(
+    job_store: _ForkMaterializationStorage,
+    sandbox_manager: SandboxManagerClient,
+    operation: dict[str, Any],
+    coordinator_token: str,
+    failure: Exception,
+) -> None:
+    """Fail the Fork for good with ``failure``, if its host ends it.
+
+    The status of a host's answer does not say that the Fork is over: an earlier request of it,
+    whose answer was lost, may still run there. Only the host can say so, and then keeps every
+    later request of it from running. Without that answer the Fork stays in progress.
+
+    Raises:
+        Refused: the recorded failure, once the host has ended the Fork.
+    """
+    operation_id = str(operation["id"])
+    try:
+        # Another request that has taken the Fork over meanwhile is refused by the host, and
+        # ends the Fork itself.
+        ended = await sandbox_manager.end_shared_fork(
+            str(operation["source_thread_id"]),
+            operation_id=operation_id,
+            target_thread_id=str(operation["target_thread_id"]),
+        )
+    except SandboxManagerError:
+        return
+    reason = storable_text(str(failure))
+    if ended and await job_store.session_fork.fail_ended_session_fork(
+        operation_id=operation_id, coordinator_token=coordinator_token, error=reason
+    ):
+        raise _recorded_failure(reason) from failure
+
+
 async def materialize_session_fork(
     operation: dict[str, Any],
     *,
@@ -332,12 +366,14 @@ async def materialize_session_fork(
     try:
         source_fields, target_fields = await _fork_credentials(job_store, source_job, residencies)
     except (ModelConnectionUnusable, CredentialCipherError) as exc:
+        refusal = _credential_refused(exc)
+        await _end_on_host(job_store, sandbox_manager, operation, coordinator_token, refusal)
         await release_failed_fork_residencies(residencies)
         await job_store.session_fork.release_session_fork_materialization(
             operation_id=operation_id,
             coordinator_token=coordinator_token,
         )
-        raise _credential_refused(exc) from None
+        raise refusal from None
 
     source_member["residency_generation"] = int(residencies["source"]["generation"])
     source_member["resident_state"] = "restarting"
@@ -366,8 +402,12 @@ async def materialize_session_fork(
             },
         )
     except SandboxManagerError as exc:
-        # PREPARING is kept: a retry with the same key recovers the in-container journal.
-        raise ForkHostFailed(exc) from exc
+        failure = ForkHostFailed(exc)
+        if exc.answered:
+            await _end_on_host(job_store, sandbox_manager, operation, coordinator_token, failure)
+        # PREPARING is kept: the host may still fork, and a retry with the same key finds the
+        # child it made.
+        raise failure from exc
     materialized = await job_store.session_fork.record_session_fork_materialized(
         operation_id=operation_id,
         coordinator_token=coordinator_token,

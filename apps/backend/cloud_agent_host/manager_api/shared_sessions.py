@@ -19,6 +19,7 @@ from cloud_agent_host.manager_api.context import (
 )
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
     SharedAbandonRequest,
+    SharedForkEndRequest,
     SharedForkRequest,
     SharedIdleStopRequest,
     SharedInputRequest,
@@ -376,6 +377,17 @@ class SharedSessionRoutes:
                 target_launch=resident_launch(body.target_thread_id, body.target_launch),
             )
         return asdict(result)
+
+    @route("POST", "/shared-sandboxes/{thread_id}/fork/end")
+    async def end_shared_chat_fork(
+        self, thread_id: str, body: SharedForkEndRequest
+    ) -> dict[str, Any]:
+        """End one failed Fork of this member, unless a request of it still runs."""
+        owner = self._context.require_shared_supervisor()
+        ended = await self._context.endpoint_calls.run(
+            owner.end_fork, body.operation_id, target_thread_id=body.target_thread_id
+        )
+        return {"ended": ended}
 
     @route("GET", "/sandboxes")
     async def list_chat_sandboxes(
