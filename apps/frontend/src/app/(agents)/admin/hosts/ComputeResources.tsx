@@ -27,7 +27,7 @@ import RemoveComputeServer from './RemoveComputeServer';
 import ServerDetail, { HostFeedback, RemovalSection, type ServerTab } from './ServerDetail';
 import ServersHead from './ServersHead';
 import { OperationList } from './ServerOperations';
-import ComputeServerList, { State, type ComputeServerGroup } from './ComputeServerList';
+import ComputeServerList, { LiveState, type ComputeServerGroup } from './ComputeServerList';
 import { addServerBlocked, NO_SECRET_STORE } from './InventoryActions';
 import { buttonClass, inputClass, OperationDetails, Panel } from './compute-ui';
 import { allocationHosts, serverStatus } from './serverStatus';
@@ -448,11 +448,10 @@ export default function ComputeResources({
         <Panel
           title={currentAllocation.name}
           status={
-            <State
-              label={serverStatus(
-                currentAllocation,
-                allocationHosts(currentAllocation, distribution),
-              )}
+            <LiveState
+              read={() =>
+                serverStatus(currentAllocation, allocationHosts(currentAllocation, distribution))
+              }
             />
           }
           onClose={closeServer}

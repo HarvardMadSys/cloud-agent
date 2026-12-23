@@ -48,3 +48,8 @@ export function useLiveClock(select: (now: number) => unknown = identity) {
     () => select(0),
   );
 }
+
+/** Text that says how long, kept right by itself: `read` is asked again on every tick. */
+export function LiveText({ read }: { read: () => string }) {
+  return useLiveClock(read);
+}

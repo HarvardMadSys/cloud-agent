@@ -1,6 +1,7 @@
 import type { ComputeConnection } from '@/lib/api/compute';
 
 import { AuditActor } from '../audit/AuditActor';
+import { LiveText } from '../liveClock';
 import { ago, Time } from '../shared';
 
 const muted = 'text-muted';
@@ -16,7 +17,9 @@ function Added({ sshKey }: { sshKey: ComputeConnection }) {
       {when && (
         <>
           {' '}
-          <Time value={when}>{ago(when)}</Time>
+          <Time value={when}>
+            <LiveText read={() => ago(when)} />
+          </Time>
         </>
       )}
       {who && (
