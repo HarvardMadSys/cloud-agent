@@ -2067,6 +2067,18 @@ signalling, escalates TERM to KILL, and fails closed if anything survives. The
 baseline never lives in a member-writable file, so repository code cannot edit it
 to keep a process alive.
 
+A turn of Claude Code that leaves commands in the background is cleaned up by
+`left_commands_reaper.py`, which the host sends with the request. It also keeps
+each command that the CLI itself started and that still runs under it, with the
+processes below it. The kernel's process table decides that, so a process that
+detached from its command is still ended. When the host closes a Claude Code
+process, or finds one that has died, the same program ends every process of the
+member except those under a command that the host itself runs as the member, such
+as a sign-in in the Terminal. If that fails, the host logs
+`shared_member_left_commands_cleanup_failed`, and the member's next launch ends
+them. See
+[Commands left in the background](web-app.md#commands-left-in-the-background).
+
 #### Fork compatibility and turn ordering
 
 The claiming process must advertise `shared-sandbox-v1`. Forking from an earlier

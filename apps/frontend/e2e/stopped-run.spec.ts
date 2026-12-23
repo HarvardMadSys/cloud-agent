@@ -144,7 +144,7 @@ for (const width of [1046, 390]) {
     );
     const left = transcript.getByRole('region', { name: 'Commands started in the background' });
     await expect(left).toContainText('sleep 90 && echo warmup-done');
-    await expect(left).toContainText('The sandbox stopped it when the turn ended.');
+    await expect(left).toContainText('It ended when the run was stopped.');
     await expect(transcript.getByRole('button', { name: 'View changes' })).toHaveCount(1);
 
     // The card's actions fit beside each other or wrap; none runs past its edge.

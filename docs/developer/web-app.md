@@ -1752,11 +1752,41 @@ and [`Term.tsx`](../../apps/frontend/src/components/ui/Term.tsx).
 When the turn being read has settled and started commands in the background
 with no end recorded, a note under it lists them: each command, the file its
 output goes to when the runtime named one, and **Open terminal**, which opens
-the chat's Terminal tab. The note says that the sandbox stopped them when the
-turn ended: the host reaps every process a member's turn leaves behind
-([Member process cleanup](operations.md#member-process-cleanup)).
+the chat's Terminal tab. The note says a command started and may still be
+running, never that it runs, because the platform does not watch the process.
+When the commands are known to have ended it says that instead: Stop ended the
+run, or the sandbox has stopped. On an archived task it says that archiving
+stops them. A lost session or a restarting agent process does not prove an end,
+because a command can outlive the process that started it.
 For a run that stopped or failed, the list is a part of its card, and **Open
 terminal** is one of the card's actions.
+
+A command that Claude Code runs in the background keeps running after its turn,
+and through later turns, until it exits or one of these ends it:
+
+- **Stop** ends the commands that the stopped run started. Commands from
+  earlier runs keep running.
+- Archiving or deleting the task ends them all. Deleting it does so at once.
+  An archived task's agent process is closed at the host's next heartbeat,
+  within about 30 seconds, and only once no turn or Fork is using it, so a turn
+  that is running finishes first. A task unarchived before then keeps its
+  commands. A goal that is reached ends none, because the conversation goes on.
+- Claude Code ends a command at its own time limit: 30 minutes, or up to
+  2 hours when the agent asked for it.
+- Claude Code itself closes. That happens when the sandbox stops, including
+  after `AGENT_CHAT_IDLE_TIMEOUT_S` without activity, which a running command
+  does not extend. It also happens when the chat is forked, when its model or
+  connection changes, and after a turn in which Claude Code had to retry a model
+  request or opened a turn of its own that did not end in time. The host then
+  ends the commands it left, which the end of its process alone does not. After a
+  crash of the sandbox manager they can go on, also in an archived task, until
+  the chat's next message or until the sandbox stops.
+
+A process that a command detached (`&`, `nohup` or `setsid` in a call that has
+returned) ends with the turn, and so does a `Monitor`. When a command ends
+between turns, Claude Code starts a turn of its own to answer it. No run would
+show that turn, so the host stops it at once, and the agent reads that the
+command ended with the next message.
 
 Only Claude Code records enough to tell. A `Bash` call that runs in the
 background, because the agent asked (`run_in_background`) or because its
@@ -1767,17 +1797,20 @@ stores Claude Code's `task_notification` that a task ended as a
 status, and the transcript marks the call that started the task. A `TaskStop`
 call, or a `TaskOutput` read that reports the task ended, ends it too. A
 command that ends between turns is recorded in the next turn, so earlier turns
-show no note. Codex, OpenCode, Kilo, pi and Grok Build record nothing that
-tells a command in the background from a call whose result was lost, and show
-none.
+show no note. A command that a subagent started keeps running in the same way,
+but the note does not list it, because its result names no task. Codex,
+OpenCode, Kilo, pi and Grok Build record nothing that tells a command in the
+background from a call whose result was lost, and show none.
 
 The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
 readable by its member only. The Terminal runs as another user, so the note
 says that only the agent can read the file.
 
 Sources: [`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnBackgroundCommands.tsx),
-[`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts)
-and [`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.py).
+[`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts),
+[`adapter.py`](../../apps/backend/cloud_agent_host/runtimes/claude/adapter.py),
+[`session.py`](../../apps/backend/cloud_agent_host/runtimes/claude/session.py)
+and [`left_commands_reaper.py`](../../apps/backend/cloud_agent_host/container/left_commands_reaper.py).
 
 ### A run's plan in the Trajectory
 

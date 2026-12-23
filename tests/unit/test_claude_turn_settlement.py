@@ -845,6 +845,8 @@ def test_a_notice_read_between_turns_is_not_taken_for_the_next_prompt(resident):
     process.emit(_INIT, _running(("bash-1", "local_bash")), _say("server up"), _RESULT)
     assert _settled(_turn(resident, "serve")).final_output == "server up"
 
+    # The server exits as the prompt is sent, so Claude's own turn comes first.
+    turn = _turn(resident, "status")
     process.emit(
         _running(),
         _finished("bash-1"),
@@ -857,7 +859,7 @@ def test_a_notice_read_between_turns_is_not_taken_for_the_next_prompt(resident):
         _say("it is down"),
         _RESULT,
     )
-    result = _settled(_turn(resident, "status"))
+    result = _settled(turn)
 
     assert result.final_output == "the server exited\n\nit is down"
 
@@ -1002,10 +1004,11 @@ def test_a_notice_read_in_one_turn_and_reported_in_the_next_is_not_owed_again(re
     )
     assert _settled(_turn(resident, "run the tests")).final_output == "All 214 tests pass."
 
+    turn = _turn(resident, "now lint it")
     process.emit(
         _INIT, _read("now lint it"), _finished("bash-1"), _running(), _say("lint is clean"), _RESULT
     )
-    follow_up = _settled(_turn(resident, "now lint it"))
+    follow_up = _settled(turn)
 
     assert follow_up.status == "completed"
     assert follow_up.final_output == "lint is clean"
@@ -1163,6 +1166,8 @@ def test_a_background_commands_end_is_stored_in_the_turn_that_reads_it(resident)
     ]
     assert _settled(first).final_output == "The tests pass; the loop is still running."
 
+    # The loop ends as the prompt is sent, so Claude's own turn comes first.
+    second = _turn(resident, "is it done?")
     process.emit(
         _running(),
         _task_ended("bash-2", "toolu_loop"),
@@ -1175,7 +1180,6 @@ def test_a_background_commands_end_is_stored_in_the_turn_that_reads_it(resident)
         _say("Yes."),
         _RESULT,
     )
-    second = _turn(resident, "is it done?")
     events = _Background(lambda: list(second.iter_events())).result()
 
     assert [end["task_id"] for end in _ends(events)] == ["bash-2"]

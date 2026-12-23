@@ -67,6 +67,9 @@ class ResidencyRepository(Protocol):
         final: a hot row waiting for the reaper cannot use a late beat to
         regain authority.
 
+        An archived conversation's residency ends here instead, once no turn
+        or Fork uses it.
+
         The rows are locked in thread order, and the beat runs again if
         Postgres picks it as a deadlock's victim. Any other failure is raised,
         never answered as "not extended": a host tears a sandbox down on that

@@ -313,11 +313,12 @@ class ForkService:
         child.resident_state = "live"
 
         with self._state.lock:
+            # A child refused here has run no turn, so it leaves no commands to end.
             if group.life.stop is not None or group.life.generation != fork_lifecycle_generation:
-                child.transport.close()
+                child.transport.close_cli()
                 raise SessionLeaseLost("shared sandbox lifecycle changed during native fork")
             if target_thread_id in self._state.members:
-                child.transport.close()
+                child.transport.close_cli()
                 raise SandboxError("fork target raced with another membership")
             group.members[target_thread_id] = child
             self._state.members[target_thread_id] = group

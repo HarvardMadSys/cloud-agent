@@ -755,6 +755,9 @@ def test_a_group_left_running_does_not_wait_for_the_finals_a_killed_manager_left
 class _Process:
     """A resident CLI. Two that kill it at once make each other fail, as in its container."""
 
+    leaves_commands = False
+    closed = False
+
     def __init__(self, stopping: Callable[[], bool]) -> None:
         self.runtime = SimpleNamespace(session_id="native-source")
         self.turn = _WorkingTurn()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import math
 import queue
 import re
 import sys
@@ -17,6 +18,7 @@ from cloud_agent_host.bounded_output import HeldOutput, OutputPump
 from cloud_agent_host.container.sandbox import STATE_MOUNT_TARGET
 from cloud_agent_host.driver_errors import UnreadableLine
 from cloud_agent_host.drivers import (
+    CommandsLeft,
     DriverError,
     HarnessSession,
     HarnessTurn,
@@ -43,6 +45,7 @@ from cloud_agent_host.runtimes.claude.background import (
     BackgroundWork,
     SessionTasks,
     is_task_notification,
+    is_task_record,
     json_object,
     require_readable,
 )
@@ -62,6 +65,12 @@ if TYPE_CHECKING:
 #: How long to wait for that turn to start, and to end once interrupted.
 CLAUDE_UNANSWERED_START_S = 5.0
 CLAUDE_UNANSWERED_END_S = 60.0
+#: How long the next prompt waits for a turn that Claude opened by itself between turns.
+CLAUDE_HANDOVER_S = 5.0
+#: How long a turn's end waits for Claude to stop the tasks that must end with it.
+CLAUDE_STOP_TASKS_S = 5.0
+#: How soon the reader of an idle process notices that the next turn is starting.
+CLAUDE_IDLE_POLL_S = 0.1
 #: How long a process on its owner's Claude sign-in waits for the list of its models.
 CLAUDE_MODELS_S = 5.0
 #: Claude Code's alias for whichever model it would choose, listed beside that model.
@@ -136,6 +145,20 @@ def _refusal(request: dict[str, Any]) -> str:
     return "This interaction is unavailable. Ask the user in chat instead."
 
 
+#: What the id of a ``stop_task`` request starts with.
+_STOP_REQUEST = "stop-"
+
+
+def _answers_stop_task(record: dict[str, Any]) -> bool:
+    """Whether this record is Claude's reply to a ``stop_task`` request."""
+    response = record.get("response")
+    return (
+        record.get("type") == "control_response"
+        and isinstance(response, dict)
+        and str(response.get("request_id")).startswith(_STOP_REQUEST)
+    )
+
+
 def _echoed_messages(written: list[PendingInput], echo: str) -> list[PendingInput]:
     """The messages of ``written`` that one echo carries, in their order.
 
@@ -171,6 +194,10 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
         self._prompt_read = False
         self._answered = False
         self._background = BackgroundWork(session._claude_tasks)
+        #: Whether the turn's end had Claude stop tasks, whose events it may still answer.
+        self._stopped_tasks = False
+        #: The background tasks that earlier turns started.
+        self._earlier_tasks = frozenset(session._claude_tasks.known)
         #: Tool calls with no result yet. Claude folds a message written while one is running
         #: into this turn's next model request; at any other moment it opens another turn.
         self._open_tool_uses: set[str] = set()
@@ -257,6 +284,8 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
             self._prompt_read = self._prompt_read or self._prompt in text
         if kind == "system" and not record.get("parent_tool_use_id"):
             self._background.observe_system(record)
+        elif kind == "assistant":
+            self._session._claude_tasks.observe_calls(record)
         if kind == "control_response" and self._cancelled and self._answered:
             # An interrupt stops the background agents and opens no turn.
             if self._background.running_agents or self._background.unlisted:
@@ -294,9 +323,57 @@ class ClaudeCodeLiveTurn(HarnessTurn[ClaudeCodeRuntime]):
                     # The CLI is about to answer them as a turn of its own, but they are
                     # the next turn's.
                     self._session.discard_unanswered_turn(unread)
+                yield from self._stop_tasks()
                 # A process that died right after its result must not linger as a zombie.
                 self._process.poll()
                 return
+
+    def _stop_tasks(self) -> Iterator[str]:
+        """Have Claude stop the tasks that end with this turn; the lines it writes meanwhile.
+
+        What a stopped turn started ends with it, and a Monitor with any turn, since its events
+        are for a turn that is running. Claude then records each end in this turn, where the
+        reaper's kill would make it open a turn of its own to answer a failed command. It may
+        still open one, for an event from before the stop: that one is nobody's, and is stopped.
+        """
+        tasks = self._session._claude_tasks
+        left = tasks.running - tasks.monitors
+        if self._cancelled:
+            left &= self._earlier_tasks
+        tasks.left_commands = tasks.left_commands or bool(left)
+        if self._saw_api_retry or self._session.retire_after_turn:
+            return  # The process closes with this turn, and its tasks with it.
+        try:
+            asked = {self._session.stop_task(task) for task in sorted(tasks.running - left)}
+        except (OSError, DriverError):
+            return
+        self._stopped_tasks = bool(asked)
+        deadline = time.monotonic() + CLAUDE_STOP_TASKS_S
+        while asked:
+            try:
+                line = self._session.next_line(max(0.0, deadline - time.monotonic()))
+            except queue.Empty:
+                return
+            if line is None:
+                return
+            record = self._background.read(line)[0] or {}
+            response = record.get("response")
+            if record.get("type") == "system" and not record.get("parent_tool_use_id"):
+                self._background.observe_system(record)
+                if record.get("subtype") == "init":
+                    if self._session.stop_own_turn(line):
+                        continue
+                    self._session.retire_after_turn = True
+                    return
+            elif record.get("type") == "control_response" and isinstance(response, dict):
+                asked.discard(str(response.get("request_id")))
+            yield line
+
+    def commands_left(self) -> CommandsLeft:
+        """The commands in the background, unless the turn was stopped or never settled."""
+        if not self._saw_result or not self._session._claude_tasks.left_commands:
+            return CommandsLeft.NONE
+        return CommandsLeft.EARLIER if self._cancelled else CommandsLeft.ALL
 
     def events_for_line(self, line: str) -> list[HarnessEvent]:
         """The line's event, or the owner's messages the CLI just took.
@@ -602,6 +679,14 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self._live_turn: ClaudeCodeLiveTurn | None = None
         # Claude's background tasks across turns.
         self._claude_tasks = SessionTasks()
+        # Reads stdout between turns, while a command left in the background can end.
+        self._idle_reader: threading.Thread | None = None
+        self._idle_over = threading.Event()
+        # Whether that reader has given the process up, and whether it may no longer do so.
+        self._given_up = self._reserved = False
+        # When a prompt that waits for the process stops waiting for that reader.
+        self._handover_by = math.inf
+        self._idle_choice = threading.Lock()
 
     def _write_line(
         self,
@@ -673,10 +758,29 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         if not self._read_unanswered_turn(unread):
             self.retire_after_turn = True
 
+    def stop_own_turn(self, opening: str) -> bool:
+        """Stop the turn Claude opened by itself with the line ``opening``; whether it ended."""
+        self._pushed_back.appendleft(opening)
+        return self._read_unanswered_turn([])
+
+    def _next_unasked(self, deadline: float) -> str | None:
+        """The next line of a turn nobody asked for; ``queue.Empty`` when its time is up.
+
+        That is at ``deadline``, or sooner once a prompt waits for the process.
+        """
+        while True:
+            left = min(deadline, self._handover_by) - time.monotonic()
+            try:
+                return self.next_line(max(0.0, min(left, CLAUDE_IDLE_POLL_S)))
+            except queue.Empty:
+                if left <= 0:
+                    raise
+
     def _read_unanswered_turn(self, unread: list[PendingInput]) -> bool:
         """Interrupt and read the turn Claude opens for ``unread``; whether it was the last.
 
-        It starts at once with a ``system``/``init`` line.
+        It starts at once with a ``system``/``init`` line. What it says of background tasks is
+        left to whoever reads next: another command may end meanwhile.
         """
         try:
             line = self.next_line(CLAUDE_UNANSWERED_START_S)
@@ -686,6 +790,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         background = BackgroundWork(self._claude_tasks)
         interrupted = acknowledged = noticed = False
         waiting = unread
+        kept: list[str] = []
         while line is not None:
             read, echoed, notice = background.read(line)
             record = read or {}
@@ -699,6 +804,8 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                 with contextlib.suppress(DriverError, OSError):
                     self.interrupt_turn(None)
                 interrupted = True
+            elif is_task_record(record) or _answers_stop_task(record):
+                kept.append(line)
             elif kind == "control_response":
                 acknowledged = True
             elif kind == "result":
@@ -709,16 +816,92 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
                     waiting = waiting[1:]
                 break
             try:
-                line = self.next_line(max(0.0, deadline - time.monotonic()))
+                line = self._next_unasked(deadline)
             except queue.Empty:
+                self._pushed_back.extend(kept)
                 return False
         if interrupted and not acknowledged:
             # The interrupt's acknowledgement may follow the result.
             with contextlib.suppress(queue.Empty):
                 line = self.next_line(1.0)
-                if line is not None and (json_object(line) or {}).get("type") != "control_response":
+                record = json_object(line or "") or {}
+                if line is not None and (
+                    record.get("type") != "control_response" or _answers_stop_task(record)
+                ):
                     self._pushed_back.append(line)
+        self._pushed_back.extendleft(reversed(kept))
         return not waiting
+
+    def _read_idle(self, over: threading.Event) -> None:
+        """Stop each turn Claude opens by itself between two of the platform's.
+
+        It opens one to answer a command that ended, at whatever time that is. Nobody would
+        see that turn or could stop it, and a model connection's relay refuses its requests,
+        which would leave Claude retrying them as the next prompt arrives. Claude keeps the
+        notice in its conversation, so it answers with the next prompt. Every other line
+        waits for the next turn, which records the command's end.
+        """
+        unread: list[str] = []
+        held = HeldOutput("output before its turn")
+        try:
+            while not over.is_set():
+                try:
+                    line = self.next_line(CLAUDE_IDLE_POLL_S)
+                except queue.Empty:
+                    continue
+                if line is None:
+                    return
+                record = json_object(line) or {}
+                if record.get("type") == "system" and record.get("subtype") == "init":
+                    # The supervisor reuses any process that is alive, so a stuck one ends here.
+                    # One that a prompt is to go to stays: that turn's stream knows the late end
+                    # of a turn about a task from its own.
+                    if not self.stop_own_turn(line) and self._give_up():
+                        raise DriverError("a turn that Claude opened by itself did not end")
+                else:
+                    held.hold(line)
+                    unread.append(line)
+        except Exception as exc:
+            print(f"resident Claude process given up between turns: {exc}", file=sys.stderr)
+            self._given_up = True
+            if self._process is not None:
+                self._process.abandon()
+        finally:
+            self._pushed_back.extendleft(reversed(unread))
+
+    def _give_up(self) -> bool:
+        """Whether the idle process is given up, which one reserved for a turn is not."""
+        with self._idle_choice:
+            self._given_up = self._given_up or not self._reserved
+            return self._given_up
+
+    def reserve(self) -> bool:
+        """Keep the process for a turn about to start; whether there is one."""
+        with self._idle_choice:
+            self._reserved = True
+            return self.process_alive()
+
+    def process_alive(self) -> bool:
+        """Whether the process still runs and takes another turn."""
+        return not self._given_up and super().process_alive()
+
+    @property
+    def leaves_commands(self) -> bool:
+        """Whether Claude has run a background task, whose processes can outlive it."""
+        return bool(self._claude_tasks.known)
+
+    def _end_idle(self) -> None:
+        """Take stdout back from the idle reader, once it has ended a turn it is stopping.
+
+        One that does not end soon is left to the next turn's stream.
+        """
+        self.reserve()
+        self._handover_by = time.monotonic() + CLAUDE_HANDOVER_S
+        self._idle_over.set()
+        if self._idle_reader is not None:
+            self._idle_reader.join()
+            self._idle_reader = None
+        self._handover_by = math.inf
 
     def start_turn(self, turn_input: TurnInput) -> HarnessTurn[ClaudeCodeRuntime]:
         """Feed one user turn to the resident process, spawning it lazily."""
@@ -726,6 +909,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
             raise DriverError("session is closed")
         if self._live_turn is not None and self._live_turn._result is None:
             raise DriverError("a turn is already running on this session")
+        self._end_idle()
         if self.retire_after_turn:
             raise DriverError("the next turn requires a native session restart")
         self.ensure_started(model=turn_input.model, reasoning_effort=turn_input.reasoning_effort)
@@ -842,15 +1026,44 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         self._pushed_back.extend(unread)
 
     def turn_finished(self) -> None:
-        """Retire the process after a turn whose requests were retried.
+        """Retire the process after a turn whose requests were retried; else mind its tasks.
 
         Claude 2.1.220 can append delayed api_error records after its successful answer, and
         parent the next user message to that error; a resume then loses the answer. EOF
         before the next turn prevents it, and the supervisor resumes the session.
         """
         turn = self._live_turn
-        if turn is not None and turn._saw_result and turn._saw_api_retry:
+        if turn is None or not turn._saw_result:
+            return
+        if turn._saw_api_retry:
             self.retire_after_turn = True
+        if self.retire_after_turn:
+            return
+        if self._claude_tasks.running or turn._background.unanswered or turn._stopped_tasks:
+            self._idle_over = threading.Event()
+            self._reserved = False
+            reader = threading.Thread(
+                target=self._read_idle, args=(self._idle_over,), name="claude-idle", daemon=True
+            )
+            # Without a thread to spare, a turn Claude opens is left to the next turn's stream.
+            with contextlib.suppress(RuntimeError):
+                reader.start()
+                self._idle_reader = reader
+
+    def stop_task(self, task_id: str) -> str:
+        """Ask Claude to stop one background task; the id its answer names."""
+        request_id = f"{_STOP_REQUEST}{task_id}"
+        self._write_line(
+            json.dumps(
+                {
+                    "type": "control_request",
+                    "request_id": request_id,
+                    "request": {"subtype": "stop_task", "task_id": task_id},
+                },
+                separators=(",", ":"),
+            )
+        )
+        return request_id
 
     def interrupt_turn(self, turn: ClaudeCodeLiveTurn | None) -> None:
         """Interrupt only the active query over the pinned control protocol."""
@@ -879,6 +1092,7 @@ class ClaudeCodeLiveSession(HarnessSession[ClaudeCodeRuntime]):
         if self._closed:
             return
         self._closed = True
+        self._idle_over.set()
         if self._stdout is not None:
             # Output flushed after EOF is discarded, so a full pipe forces no kill.
             self._stdout.close(drain=True)

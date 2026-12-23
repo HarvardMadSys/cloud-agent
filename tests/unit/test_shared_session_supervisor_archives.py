@@ -30,6 +30,7 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host.archive.archive_failure_diagnostics import archive_failure_http_detail
 from cloud_agent_host.container.sandbox import KATA_RUNTIME
+from cloud_agent_host.drivers import CommandsLeft
 from cloud_agent_host.observe.guest_observer import GUEST_OBSERVER_SOURCE, GuestObservation
 from cloud_agent_host.resident_transport import ResidentTransport
 
@@ -1154,6 +1155,49 @@ def test_turn_boundary_preserves_reviewed_resident_tree_and_reaps_new_processes(
     assert descriptor.last_settled_job_id == "ajob_source"
     assert descriptor.context_status == "restored"
     assert descriptor.native_session_id == "native-source"
+
+
+def test_the_commands_a_turn_leaves_in_the_background_outlive_the_turns_after_it():
+    """What the CLI ran on before its first prompt tells its commands from its own processes."""
+    manager = _Manager()
+    factory = _TransportFactory()
+    supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
+    lease = supervisor.acquire(
+        _spec(),
+        thread_id="athr_source",
+        owner="attempt:1",
+        activation_generation=1,
+        has_settled_context=True,
+        manifest=_members(),
+    )
+    supervisor.ensure_resident(
+        "athr_source",
+        lease.token,
+        _launch("athr_source", native_session_id="native-source", slot=0),
+    )
+
+    def run(left: CommandsLeft) -> object:
+        turn = supervisor.start_turn(
+            "athr_source",
+            lease.token,
+            prompt="work",
+            model="glm-5.1",
+            reasoning_effort=None,
+        )
+        factory.transports[0].turns[-1].left = left
+        supervisor.complete_turn("athr_source", lease.token, turn)
+        assert manager.events[-1] == ("normalize", 0)
+        return manager.events[-2]
+
+    resident = ((41, 400),)
+    assert run(CommandsLeft.ALL) == ("reap-leaving-commands", 0, resident, resident, True)
+
+    # The server that the first turn left is in the census of the next ones.
+    manager.process_baseline = with_server = (*resident, (50, 500))
+    assert run(CommandsLeft.ALL) == ("reap-leaving-commands", 0, resident, with_server, True)
+    assert run(CommandsLeft.EARLIER) == ("reap-leaving-commands", 0, resident, with_server, False)
+    assert run(CommandsLeft.NONE) == ("reap-except", 0, with_server)
+    assert supervisor.status("athr_source").resident_state == "live"
 
 
 def test_kata_observer_failure_keeps_the_source_and_reports_a_gap():

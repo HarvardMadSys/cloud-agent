@@ -19,6 +19,7 @@ import uuid
 from collections import deque
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
 from cloud_agent_host.bounded_output import HeldOutput
@@ -321,6 +322,17 @@ class LaunchContext:
     secrets: dict[str, str] = field(default_factory=dict, repr=False)
 
 
+class CommandsLeft(Enum):
+    """Which commands in the background keep running once a turn has ended."""
+
+    #: None: the end of the turn ends every process that started during it.
+    NONE = "none"
+    #: Those earlier turns left; the turn's own end with it.
+    EARLIER = "earlier"
+    #: Those earlier turns left, and those this turn started.
+    ALL = "all"
+
+
 class HarnessTurn(Generic[_RuntimeT]):
     """One executing turn: its event stream, cancellation, and result."""
 
@@ -564,6 +576,10 @@ class HarnessTurn(Generic[_RuntimeT]):
         """Wait for exit and return the contract-checked result."""
         raise NotImplementedError
 
+    def commands_left(self) -> CommandsLeft:
+        """What the end of this turn leaves running, asked once its stream has ended."""
+        return CommandsLeft.NONE
+
     def finish_event(self) -> HarnessEvent:
         """The floor event describing how this turn ended."""
         result = self.wait()
@@ -634,6 +650,18 @@ class HarnessSession(Generic[_RuntimeT]):
     def closed(self) -> bool:
         """Whether :meth:`close` has ended this session."""
         return self._closed
+
+    @property
+    def leaves_commands(self) -> bool:
+        """Whether commands of the agent's can still run once the CLI's process has ended."""
+        return False
+
+    def reserve(self) -> bool:
+        """Whether the process can take the next turn, which is about to start.
+
+        A session that may end an idle process by itself no longer does so after this.
+        """
+        return self.process_alive()
 
     def turn_finished(self) -> None:
         """A settled turn leaves the live session ready for another turn."""
