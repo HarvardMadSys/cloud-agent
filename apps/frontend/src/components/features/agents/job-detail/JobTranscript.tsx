@@ -145,6 +145,10 @@ function lastPlace(
 const completedTranscript = (job: AgentJob, selectedAttemptIsCurrent: boolean) =>
   selectedAttemptIsCurrent && isSuccessfulState(job.state);
 
+/** The way straight to a run's figures. Below Detailed it is View execution. */
+const inDetailed = <T,>(presentation: TranscriptPresentation, open: T): T | undefined =>
+  presentation === 'detailed' ? open : undefined;
+
 /** How the newest turn ends: its card and footer, with what the shown attempt left. */
 function CurrentTurnEnd({
   job,
@@ -295,6 +299,7 @@ export function JobTranscript({
 }) {
   const t = useT();
   const { inspectTranscriptEvent, openRecordedFile, openRun, openWorkspace } = panels;
+  const openMeasurements = inDetailed(presentation, panels.openMeasurements);
   // Stored turns are memoized, so their actions keep one identity and read the latest state through
   // this ref.
   const storedTurnActions = useRef({
@@ -554,6 +559,7 @@ export function JobTranscript({
             laterTurn={laterTurn}
             recovery={recovery}
             onOpenRun={() => openRun(job.id, job.turnNo)}
+            onOpenMeasurements={openMeasurements}
           />
           {usage.belowTurn ? <div className="mt-2">{usage.belowTurn}</div> : null}
         </>
@@ -581,6 +587,7 @@ export function JobTranscript({
               onFork={forkWorkspace && offersFork(turn) ? forkStoredTurn : undefined}
               onRewind={rewindAnchorJobId && forkWorkspace ? rewindStoredTurn : undefined}
               onOpenRun={openRun}
+              onOpenMeasurements={openMeasurements}
             />
           );
         }),

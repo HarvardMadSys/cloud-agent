@@ -383,7 +383,10 @@ class ComputeAcquisition:
             return None
         await self.steps.checkpoint(operation, "deploying")
         enrollment: SecretStr | None = None
-        if host is None or not host.get("enrolled"):
+        # A Host that never sent a heartbeat may not have its credential: the answer to
+        # its registration can be lost after the control plane stored it. A node that
+        # does have the credential uses that one and leaves the token unspent.
+        if host is None or not host.get("enrolled") or host.get("last_heartbeat_at") is None:
             token, _ = await HostCommands(self.host_pool).enroll_token(
                 host=intent.host,
                 ttl_seconds=max(900, profile.timeout_seconds + 300),

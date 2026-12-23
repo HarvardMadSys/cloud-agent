@@ -117,6 +117,17 @@ async def test_matching_turn_filters_preserve_full_history_and_latest_model(
     assert "PRIVATE" not in detail.model_dump_json()
 
 
+async def test_a_chat_without_a_repository_does_not_match_a_repository(ledger_db, ledger_store):
+    job = await seed(ledger_db, ledger_store)
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_threads SET repo = NULL WHERE id = $1",
+            job["thread_id"],
+        )
+    detail = await details(ledger_store, job["thread_id"], RunFilters(repo="example/repo"))
+    assert [(x.id, x.matches_filters) for x in detail.turns] == [(job["id"], False)]
+
+
 async def test_equal_timestamp_pages_do_not_split_or_repeat_conversations(ledger_db, ledger_store):
     jobs = [await seed(ledger_db, ledger_store, user_id=f"owner-{i}") for i in range(4)]
     for job in jobs:
@@ -156,6 +167,41 @@ async def test_turn_pages_include_inherited_history_and_ignore_newer_appends(
     assert second.turns[0].fork_source_job_id == parent["id"]
     assert second.next_cursor is None
     assert second.conversation.turn_count == 4
+
+
+async def test_a_fork_is_not_listed_by_how_its_copied_turns_ended(ledger_db, ledger_store):
+    source = await seed(ledger_db, ledger_store, user_id="owner")
+    fork = await seed(ledger_db, ledger_store, user_id="owner", model="model-a")
+    async with ledger_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_jobs SET state = 'failed', created_at = $2 WHERE id = $1",
+            source["id"],
+            START - timedelta(days=30),
+        )
+        await conn.execute(
+            "UPDATE agent_jobs SET state = 'failed', fork_source_job_id = $2 WHERE id = $1",
+            fork["id"],
+            source["id"],
+        )
+    failed = RunFilters(state="failed")
+
+    async def listed(filters):
+        return [x.thread_id for x in (await listing(ledger_store, filters)).conversations]
+
+    # A Fork that has not been used yet can still be found.
+    assert await listed(RunFilters()) == [fork["thread_id"]]
+    assert await listed(RunFilters(model="model-a")) == [fork["thread_id"]]
+    assert await listed(failed) == []
+    detail = await details(ledger_store, fork["thread_id"], failed)
+    assert [(x.id, x.matches_filters) for x in detail.turns] == [(fork["id"], False)]
+
+    own = await turn(ledger_db, fork, 2, model="model-b", state="failed")
+    page = await listing(ledger_store, failed)
+    assert [x.thread_id for x in page.conversations] == [fork["thread_id"]]
+    assert page.conversations[0].turn_count == 2
+    assert await listed(RunFilters(model="model-a")) == []
+    detail = await details(ledger_store, fork["thread_id"], failed)
+    assert [(x.id, x.matches_filters) for x in detail.turns] == [(own, True), (fork["id"], False)]
 
 
 async def test_missing_empty_and_title_provenance(ledger_db, ledger_store):

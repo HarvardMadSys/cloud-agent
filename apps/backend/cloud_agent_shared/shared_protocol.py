@@ -81,6 +81,9 @@ HOST_CONCURRENCY_MAX_SLOTS = 128
 HOST_LAUNCH_ERROR_MAX_CHARS = 500
 #: The largest body any host request may carry; a heartbeat is fitted into it.
 HOST_REQUEST_BODY_MAX_BYTES = 8 * 1024 * 1024
+#: How long a host waits for the answer to a claim. It drops a later one, so the control
+#: plane returns a claim to the queue that it cannot hand over well within this.
+CLAIM_REQUEST_TIMEOUT_S = 30.0
 #: The most retained groups one heartbeat may list; the rest go on later beats.
 HEARTBEAT_RETAINED_MAX_ITEMS = 4096
 #: The longest reason a released activation may carry; the host trims to it.

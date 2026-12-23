@@ -6,13 +6,16 @@ reference those through foreign keys, and the rows of
 caller's transaction, walking the foreign keys from the catalog so a table
 added later is covered too:
 
-- A referencing row is deleted before the row it references. A nullable
-  reference that would close a cycle (a job pointing at its current
-  attempt) is set to NULL first.
+- A referencing row is deleted before the row it references. A reference that
+  would close a cycle (a job pointing at its current attempt) is cleared
+  first: the columns of its key that may be NULL are set to NULL.
 - **Another owner's row is never touched.** If a row to delete is in a table
   with a ``user_id`` and belongs to someone else (a fork in another owner's
   sandbox, a team other members still use), the erasure stops with
   :class:`ErasureBlocked` naming the table, and the transaction rolls back.
+- A sandbox's history is append-only. Its trigger lets a row be deleted only
+  while the transaction has set :data:`ERASING_SETTING` to the owner of the
+  sandbox (``0169_erase_sandbox_events``).
 
 What runs outside the database is the caller's precondition: the account is
 deleted, its termination acknowledged, none of its turns queued, running or
@@ -51,6 +54,9 @@ _SKIP_PREFIX = "agent_local_"
 THREAD_KEYED_TABLES = ("agent_goal_wakeups", "agent_operation_measurements")
 #: Walks over the owner tables before the erasure gives up on a moving target.
 _PASSES = 4
+#: The setting, local to the transaction, that names the account whose sandbox
+#: history ``agent_reject_sandbox_event_mutation`` lets this transaction delete.
+ERASING_SETTING = "agent.erasing_account"
 
 
 class ErasureBlocked(Exception):
@@ -70,7 +76,9 @@ class _Reference:
     child: str
     child_cols: tuple[str, ...]
     parent_cols: tuple[str, ...]
-    nullable: bool
+    #: The ``child_cols`` that may be NULL. PostgreSQL does not check a key with
+    #: a NULL in it, so clearing them releases the row the key names.
+    nullable_cols: tuple[str, ...]
 
 
 @dataclass
@@ -95,7 +103,9 @@ async def _references(conn: Any) -> dict[str, list[_Reference]]:
         SELECT parent.relname AS parent, child.relname AS child,
                array_agg(ca.attname ORDER BY k.ord) AS child_cols,
                array_agg(pa.attname ORDER BY k.ord) AS parent_cols,
-               bool_and(NOT ca.attnotnull) AS nullable
+               coalesce(
+                   array_agg(ca.attname ORDER BY k.ord) FILTER (WHERE NOT ca.attnotnull), '{}'
+               ) AS nullable_cols
         FROM pg_constraint c
         JOIN pg_class parent ON parent.oid = c.confrelid
         JOIN pg_class child ON child.oid = c.conrelid
@@ -114,7 +124,7 @@ async def _references(conn: Any) -> dict[str, list[_Reference]]:
                 child=row["child"],
                 child_cols=tuple(row["child_cols"]),
                 parent_cols=tuple(row["parent_cols"]),
-                nullable=bool(row["nullable"]),
+                nullable_cols=tuple(row["nullable_cols"]),
             )
         )
     return graph
@@ -145,10 +155,14 @@ async def _delete(
             f"({_cols(ref.child_cols)}) IN (SELECT {_cols(ref.parent_cols)} "
             f"FROM {_quote(table)} WHERE {where})"
         )
+        if ref.child == table and ref.nullable_cols != ref.child_cols:
+            # The key also carries the conversation or the owner (a turn's parent,
+            # a side chat's conversation): one statement below deletes both rows.
+            continue
         if ref.child in path or ref.child == table:
-            if not ref.nullable:
+            if not ref.nullable_cols:
                 continue
-            assignments = ", ".join(f"{_quote(col)} = NULL" for col in ref.child_cols)
+            assignments = ", ".join(f"{_quote(col)} = NULL" for col in ref.nullable_cols)
             await conn.execute(
                 f"UPDATE {_quote(ref.child)} SET {assignments} WHERE {selected}", *args
             )
@@ -341,6 +355,7 @@ async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
             "agent_sandboxes",
         )
     walk = _Walk(references=await _references(conn), owned=await owner_tables(conn))
+    await conn.execute(f"SELECT set_config('{ERASING_SETTING}', $1, true)", account_id)
     # Deleting a turn writes its conversation's activity time, and the walk
     # reaches the turns before the conversations: take the conversations
     # first, in id order, as every writer of a turn does.
@@ -366,6 +381,7 @@ async def erase_owner_rows(conn: Any, account_id: str) -> dict[str, int]:
             break
     else:
         raise ErasureBlocked("The account's data kept changing while it was being erased.")
+    await conn.execute(f"SELECT set_config('{ERASING_SETTING}', '', true)")
     # The admin audit trail is kept whole, names included: who approved,
     # promoted or suspended an account is still answerable after it is gone.
     return walk.deleted

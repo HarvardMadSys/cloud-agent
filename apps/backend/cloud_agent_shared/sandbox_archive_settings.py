@@ -24,8 +24,9 @@ SANDBOX_ARCHIVE_PREFIX: Final = "cloud-agent/sandbox"
 MIB: Final = 1024 * 1024
 GIB: Final = 1024 * MIB
 DEFAULT_MAX_ARCHIVE_BYTES: Final = 2 * GIB
-# Archive construction holds the raw tar streams and the compressed object at
-# once, so one hostile workspace must not take unbounded scratch space.
+# Building an archive holds its uncompressed tar streams, which may take several
+# times this, and the compressed object at once, so one hostile workspace must
+# not take unbounded scratch space.
 MAX_ARCHIVE_BYTES: Final = 4 * GIB
 DEFAULT_MULTIPART_THRESHOLD_BYTES: Final = 8 * MIB
 DEFAULT_MULTIPART_PART_BYTES: Final = 8 * MIB

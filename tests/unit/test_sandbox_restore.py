@@ -7,6 +7,9 @@ import io
 import json
 import subprocess
 import tarfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -14,7 +17,13 @@ from typing import Any
 import pytest
 from tests.support.archive_policy import hooked_supervisor
 from tests.unit.test_sandbox_checkpoints import BASE, NEW, _digest, _Image
-from tests.unit.test_shared_session_supervisor import _Manager, _members, _spec
+from tests.unit.test_shared_session_supervisor import (
+    _launch,
+    _Manager,
+    _members,
+    _spec,
+    _TransportFactory,
+)
 
 from cloud_agent_host.archive.sandbox_archive_s3 import (
     SandboxArchiveDownloadError,
@@ -42,6 +51,8 @@ from cloud_agent_host.container.chat_sandbox import (
 from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_host.network.chat_sandbox_network import ChatSandboxNetwork
+from cloud_agent_host.session_lifecycle import SessionBusy, SessionLeaseLost
+from cloud_agent_host.supervisor.group_lifecycle_state import ExclusiveHolder
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
@@ -593,6 +604,8 @@ def test_a_container_that_fails_its_checks_once_created_is_removed_with_its_volu
 
 
 class _RestoringManager(_Manager):
+    """Docker under one container name: every generation is a container of its own."""
+
     def __init__(self, *, create_fails: bool = False) -> None:
         super().__init__()
         self.created: list[dict[str, Any]] = []
@@ -601,16 +614,44 @@ class _RestoringManager(_Manager):
         self.removed_images: list[str] = []
         self.create_fails = create_fails
 
+    @staticmethod
+    def _inspection(spec: ChatSandboxSpec, *, running: bool = False) -> ChatSandboxInspection:
+        """A container of ``spec``'s generation, stopped as Docker creates it."""
+        return replace(
+            _Manager._inspection(spec, running=running),
+            container_id=f"container-{spec.generation}",
+        )
+
+    def _require_generation(self, spec: ChatSandboxSpec) -> None:
+        """Refuse a missing container or another generation's, as the real identity gate does."""
+        current = self.items.get(spec.container_name)
+        if current is None:
+            raise SandboxError("chat sandbox is missing")
+        if current.labels[CHAT_GENERATION_LABEL] != str(spec.generation):
+            raise SandboxError(
+                "Docker name is occupied by a container outside this chat/generation"
+            )
+
     def create(self, spec, *, image=None, checkpoint_id=None, facts=None, observer=None):
         self.created.append({"image": image, "checkpoint_id": checkpoint_id})
         if self.create_fails:
             raise SandboxError("retained chat sandbox has forbidden volume mount at /data")
-        return super().create(spec, facts=facts, observer=observer)
+        inspection = super().create(spec, facts=facts, observer=observer)
+        self._require_generation(spec)
+        return inspection
+
+    def start(self, spec, **kwargs):
+        self._require_generation(spec)
+        return super().start(spec, **kwargs)
 
     def remove_superseded(self, spec, *, keep_checkpoint=None):
         self.superseded.append(spec.container_name)
         self.kept.append(keep_checkpoint)
-        return False
+        current = self.items.get(spec.container_name)
+        if current is None or int(current.labels[CHAT_GENERATION_LABEL]) >= spec.generation:
+            return False
+        del self.items[spec.container_name]
+        return True
 
     def remove_checkpoint_image(self, spec, checkpoint_id):
         self.removed_images.append(checkpoint_id)
@@ -703,6 +744,196 @@ def test_a_restore_refused_once_created_leaves_neither_container_nor_image(monke
         ["docker", "rm", "--force", "--volumes", "container-restored"],
         ["docker", "image", "rm", _REFERENCE],
     ]
+
+
+def _restoring_supervisor(manager: _RestoringManager, **options: Any):
+    options.setdefault("restore_checkpoint", lambda _sandbox_id, _checkpoint: _REFERENCE)
+    return hooked_supervisor(manager, transport_factory=_TransportFactory(), **options)
+
+
+def _acquire_restored(
+    supervisor, generation: int, *, thread_id: str = "athr_source", wait_until: float | None = None
+):
+    """The acquire of the claim that restores the group as ``generation``."""
+    return supervisor.acquire(
+        replace(_moved_spec(), generation=generation),
+        thread_id=thread_id,
+        owner=f"attempt:{generation}",
+        activation_generation=generation,
+        has_settled_context=True,
+        manifest=_members(),
+        restore=_restore(),
+        wait_until=wait_until,
+    )
+
+
+def _assert_restored_as(supervisor, manager: _RestoringManager, lease, generation: int) -> None:
+    """``lease`` holds the group's one registration and its one, running container."""
+    group = supervisor.state.groups["asbx_shared"]
+    assert group.spec.generation == generation
+    assert lease.container_id == f"container-{generation}"
+    assert [(item.container_id, item.running) for item in manager.list()] == [
+        (lease.container_id, True)
+    ]
+    assert supervisor.state.leased_member(lease.thread_id, lease.token)[0] is group
+
+
+def test_a_restore_nobody_waited_for_does_not_block_the_next_one():
+    """Its caller has gone without the lease it was granted, so nothing else releases it."""
+    manager = _RestoringManager()
+    supervisor = _restoring_supervisor(manager)
+    unanswered = _acquire_restored(supervisor, 2)
+
+    lease = _acquire_restored(supervisor, 3)
+
+    _assert_restored_as(supervisor, manager, lease, 3)
+    # Should the first caller still come back, its lease reaches nothing of the new group.
+    with pytest.raises(SessionLeaseLost):
+        supervisor.abandon("athr_source", unanswered.token, lost=True)
+    _assert_restored_as(supervisor, manager, lease, 3)
+
+
+def _start_turn(supervisor, lease) -> None:
+    _open_process(supervisor, lease)
+    supervisor.start_turn(
+        "athr_source", lease.token, prompt="continue", model="glm-5.1", reasoning_effort=None
+    )
+
+
+def _open_process(supervisor, lease) -> None:
+    supervisor.ensure_resident(
+        "athr_source",
+        lease.token,
+        _launch("athr_source", native_session_id="native-source", slot=0),
+    )
+
+
+def _open_terminal(supervisor, lease) -> None:
+    supervisor.terminal_opened("athr_peer", start_seq=1)
+    supervisor.abandon("athr_source", lease.token, lost=False)
+
+
+def _open_operation(supervisor, lease) -> None:
+    supervisor.operation_opened("athr_peer", start_seq=1)
+    supervisor.abandon("athr_source", lease.token, lost=False)
+
+
+@pytest.mark.parametrize("use", [_open_process, _start_turn, _open_terminal, _open_operation])
+def test_a_restore_never_removes_an_older_generation_something_can_write_to(use):
+    """The control plane moves no such group, so its container is kept, whatever it asks."""
+    manager = _RestoringManager()
+    supervisor = _restoring_supervisor(manager)
+    use(supervisor, _acquire_restored(supervisor, 2))
+    held = supervisor.state.groups["asbx_shared"]
+
+    with pytest.raises(SessionBusy, match="older generation"):
+        _acquire_restored(supervisor, 3)
+
+    assert supervisor.state.groups["asbx_shared"] is held
+    assert [item.container_id for item in manager.list()] == ["container-2"]
+
+
+def test_a_restore_waits_for_an_older_generations_environment_preparation(monkeypatch):
+    """Its container is kept until the preparation has let go of the workspace."""
+    manager = _RestoringManager()
+    supervisor = _restoring_supervisor(manager)
+    _acquire_restored(supervisor, 2)
+    life = supervisor.state.groups["asbx_shared"].life
+    with supervisor.state.lock:
+        hold = life.begin_exclusive_locked(ExclusiveHolder.ENVIRONMENT)
+
+    with pytest.raises(SessionBusy, match="older generation"):
+        _acquire_restored(supervisor, 3, wait_until=time.monotonic())
+    assert [item.container_id for item in manager.list()] == ["container-2"]
+
+    # The next claim is already waiting when the preparation ends.
+    monkeypatch.setattr(
+        supervisor.state.condition, "wait", lambda timeout=None: life.end_exclusive_locked(hold)
+    )
+    lease = _acquire_restored(supervisor, 3)
+    _assert_restored_as(supervisor, manager, lease, 3)
+
+
+def test_a_restore_waits_for_an_older_one_still_loading_and_replaces_it(monkeypatch):
+    """The older request has ended, but the manager still loads the image it asked for."""
+    manager = _RestoringManager()
+    loading, waiting = threading.Event(), threading.Event()
+
+    def load(_sandbox_id: str, _checkpoint: CheckpointRestore) -> str:
+        if not loading.is_set():
+            loading.set()
+            assert waiting.wait(timeout=10)
+        return _REFERENCE
+
+    supervisor = _restoring_supervisor(manager, restore_checkpoint=load)
+    condition = supervisor.state.condition
+    wait = condition.wait
+
+    def waited(timeout: float | None = None) -> bool:
+        waiting.set()
+        return wait(timeout)
+
+    monkeypatch.setattr(condition, "wait", waited)
+    with ThreadPoolExecutor() as pool:
+        older = pool.submit(_acquire_restored, supervisor, 2)
+        assert loading.wait(timeout=10)
+        lease = pool.submit(_acquire_restored, supervisor, 3).result(timeout=20)
+        # Granted just before it was replaced, or refused: nobody waits for it either way.
+        error = older.exception(timeout=20)
+
+    assert error is None or isinstance(error, SandboxError)
+    _assert_restored_as(supervisor, manager, lease, 3)
+
+
+def test_an_older_acquire_still_starting_leaves_the_restore_that_replaced_it_alone():
+    class _SlowStart(_RestoringManager):
+        def __init__(self) -> None:
+            super().__init__()
+            self.starting, self.replaced = threading.Event(), threading.Event()
+
+        def start(self, spec, **kwargs):
+            if spec.generation == 2:
+                self.starting.set()
+                assert self.replaced.wait(timeout=10)
+            return super().start(spec, **kwargs)
+
+    manager = _SlowStart()
+    supervisor = _restoring_supervisor(manager)
+    with ThreadPoolExecutor() as pool:
+        older = pool.submit(_acquire_restored, supervisor, 2)
+        assert manager.starting.wait(timeout=10)
+        lease = _acquire_restored(supervisor, 3)
+        manager.replaced.set()
+        with pytest.raises(SandboxError, match="outside this chat/generation"):
+            older.result(timeout=20)
+
+    _assert_restored_as(supervisor, manager, lease, 3)
+
+
+def test_an_older_acquire_takes_no_lease_on_the_generation_that_replaced_it(monkeypatch):
+    """A sibling's claim replaces the group before the older acquire goes on.
+
+    The newer manifest still names the older acquire's activation of its own chat.
+    """
+    manager = _RestoringManager()
+    supervisor = _restoring_supervisor(manager)
+    registration = supervisor._registration
+    register = registration.register_manifest
+    leases = []
+
+    def replaced_once_registered(spec, *args, **kwargs):
+        registered = register(spec, *args, **kwargs)
+        if spec.generation == 2:
+            leases.append(_acquire_restored(supervisor, 3, thread_id="athr_peer"))
+        return registered
+
+    monkeypatch.setattr(registration, "register_manifest", replaced_once_registered)
+
+    with pytest.raises(SessionLeaseLost, match="newer generation"):
+        _acquire_restored(supervisor, 2)
+
+    _assert_restored_as(supervisor, manager, leases[0], 3)
+    assert supervisor.state.member("athr_source")[1].lease_token is None
 
 
 def test_a_checkpoint_names_the_start_that_actually_ran():

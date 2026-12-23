@@ -34,6 +34,7 @@ from cloud_agent.storage._sql.sandbox_observations import (
     RECORD_TERMINAL_COUNTS_SQL,
     RECORD_USAGE_DAYS_SQL,
     REPORTED_CHUNK_MEMBERS_SQL,
+    SUPERSEDE_CHECKPOINTS_SQL,
     members_move,
     only_lost_members,
     record_stopped_container,
@@ -143,6 +144,7 @@ async def reconcile_chunk(
         await _record_terminal_counts(conn, fenced)
         await _record_resource_samples(conn, fenced)
         await _write_reported_members(conn, fenced)
+        await _supersede_checkpoints(conn, fenced)
         await _record_lifecycles(conn, fenced, answers)
     return answers
 
@@ -347,6 +349,27 @@ async def _write_reported_members(conn: asyncpg.Connection, fenced: Sequence[_Fe
         )
 
 
+async def _supersede_checkpoints(conn: asyncpg.Connection, fenced: Sequence[_Fenced]) -> None:
+    """Retire a checkpoint of the group's current start fence whose container runs again.
+
+    A start normally advances the fence, and the older checkpoint then no longer
+    matches it. This one began without a new fence, so only the beat shows it.
+    The receipt a beat brings for the first time is recorded after this, and
+    stays: the host may have taken it after it sampled the container.
+    """
+    superseded = [
+        (item.sandbox_id, str(item.observation["checkpoint_id"]))
+        for item in fenced
+        if item.running
+        and item.observation.get("checkpoint_start_seq") is not None
+        and item.observation["checkpoint_start_seq"] == item.group["start_seq"]
+    ]
+    if superseded:
+        await conn.execute(
+            SUPERSEDE_CHECKPOINTS_SQL, *(list(column) for column in zip(*superseded, strict=True))
+        )
+
+
 async def _record_lifecycles(
     conn: asyncpg.Connection, fenced: Sequence[_Fenced], answers: list[str | None]
 ) -> None:
@@ -371,7 +394,11 @@ async def _record_lifecycles(
             continue
         if not item.running:
             if not turn_running:
-                answers[item.index] = await record_stopped_container(conn, group)
+                answers[item.index] = await record_stopped_container(
+                    conn,
+                    group,
+                    checkpoint_start_seq=item.observation.get("checkpoint_start_seq"),
+                )
             continue
         if not durable_activity and only_lost_members(members):
             # A stale sandbox-manager lease keeps nothing running.

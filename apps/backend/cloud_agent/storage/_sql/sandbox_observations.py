@@ -306,8 +306,16 @@ WHERE id = $1
 """
 
 
-async def record_stopped_container(conn: Any, group: Mapping[str, Any]) -> str | None:
+async def record_stopped_container(
+    conn: Any, group: Mapping[str, Any], *, checkpoint_start_seq: int | None = None
+) -> str | None:
     """Record that the group's container stopped, and every member with it.
+
+    ``checkpoint_start_seq`` is the start fence of the run that the checkpoint
+    the host reports for this container ended. While it is still the group's
+    fence, that run is over and no request has asked for another, so a group
+    recorded as running stops whatever is left of its idle deadline. An open
+    operation keeps it running, and the caller has seen that no turn runs.
 
     A repeated stopped observation may still repair stale member state. The
     answer is the state a stop that this observation completed reached, else
@@ -338,10 +346,13 @@ async def record_stopped_container(conn: Any, group: Mapping[str, Any]) -> str |
             )
             OR (state = {GroupState.RUNNING.sql} AND idle_deadline IS NOT NULL
                 AND idle_deadline <= clock_timestamp())
+            OR (state = {GroupState.RUNNING.sql} AND start_seq = $2::bigint
+                AND active_operation_count = 0)
         )
         RETURNING state
         """,
         group["id"],
+        checkpoint_start_seq,
     )
     if row is None:
         if (
@@ -412,6 +423,17 @@ ON CONFLICT (sandbox_id, day) DO UPDATE SET
     cpu_core_seconds = d.cpu_core_seconds + EXCLUDED.cpu_core_seconds,
     memory_byte_seconds = d.memory_byte_seconds + EXCLUDED.memory_byte_seconds,
     updated_at = NOW()
+"""
+
+#: Retires the recorded checkpoint ``$2`` of each group ``$1`` that a beat carried
+#: for a container it reports running. The host had taken it before it sampled
+#: the container, so the container started again after it.
+SUPERSEDE_CHECKPOINTS_SQL = """
+UPDATE agent_sandbox_checkpoints AS c
+SET state = 'superseded'
+FROM unnest($1::text[], $2::text[]) AS carried(sandbox_id, id)
+WHERE c.id = carried.id AND c.sandbox_id = carried.sandbox_id
+  AND c.state IN ('reported', 'verified')
 """
 
 #: ``deadline`` is :func:`running_deadline`'s mode and ``remaining`` an idle beat's

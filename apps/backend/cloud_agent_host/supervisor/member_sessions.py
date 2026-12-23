@@ -208,6 +208,8 @@ class MemberSessions:
         )
         with self._state.lock:
             group, member = self._state.member(thread_id)
+            if group.spec != spec:
+                raise SessionLeaseLost("a newer generation replaced this shared sandbox")
             self._state.wait_while_locked(
                 lambda: group.lifecycle.busy_reason(Operation.ACTIVATION_WAIT),
                 deadline=conflict_deadline(wait_until),

@@ -37,6 +37,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
@@ -83,6 +84,7 @@ class _Docker(_FinalMarkerManager):
         self.releases = 0
         self.removals = 0
         self.exports: list[str] = []
+        self.workspace = b"/workspace as stopped"
 
     def start(self, spec: ChatSandboxSpec, **kwargs: Any):
         started = super().start(spec, **kwargs)
@@ -123,8 +125,9 @@ class _Docker(_FinalMarkerManager):
         if path == "/home/agent/.freeinference-platform":
             raise FileNotFoundError(path)
         self.exports.append(path)
-        payload = f"{path} as stopped".encode()
-        assert len(payload) <= max_bytes
+        payload = self.workspace if path == "/workspace" else f"{path} as stopped".encode()
+        if len(payload) > max_bytes:
+            raise ArchiveExportTooLarge(f"chat sandbox archive for {path!r} exceeds its byte limit")
         return destination.write(payload)
 
     def require_stopped_archive(self, spec: ChatSandboxSpec, *, container_id: str):

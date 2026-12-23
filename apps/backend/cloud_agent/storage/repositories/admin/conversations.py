@@ -28,9 +28,8 @@ if TYPE_CHECKING:
     from cloud_agent.schemas.admin_observability import RunFilters
 
 
-# The same turns as Usage counts; EXISTS keeps several attempts on one host from
-# duplicating a turn.
-_MATCH = """
+# EXISTS keeps several attempts on one host from duplicating a turn.
+_FILTERS = """
     ($1::timestamptz IS NULL OR j.created_at >= $1)
     AND ($2::timestamptz IS NULL OR j.created_at < $2)
     AND ($3::text IS NULL OR j.user_id = $3)
@@ -41,6 +40,20 @@ _MATCH = """
     AND ($8::text IS NULL OR EXISTS (
         SELECT 1 FROM agent_attempts a WHERE a.job_id = j.id AND a.host_id = $8
     ))
+"""
+
+# The same turns as Usage counts and the runs list shows: a Fork's copies of its source's turns
+# match nothing.
+_MATCH = f"j.fork_source_job_id IS NULL AND {_FILTERS}"
+
+# The turns that list a conversation. A Fork without a turn of its own is listed by its copies, so
+# that an administrator can find it, but not by a state: they ended in the source.
+_LISTS = f"""
+    {_FILTERS}
+    AND (j.fork_source_job_id IS NULL OR ($5::text IS NULL AND NOT EXISTS (
+        SELECT 1 FROM agent_jobs own
+        WHERE own.thread_id = j.thread_id AND own.fork_source_job_id IS NULL
+    )))
 """
 
 _COLUMNS = f"""
@@ -89,7 +102,7 @@ class PostgresAdminConversationQueries(AdminConversationQueries):
                 WITH matching AS (
                     SELECT j.thread_id, MAX(j.created_at) AS last_matching_turn_at
                     FROM agent_jobs j JOIN agent_threads t ON t.id = j.thread_id
-                    WHERE {_MATCH}
+                    WHERE {_LISTS}
                     GROUP BY j.thread_id
                 ), page AS (
                     SELECT thread_id, last_matching_turn_at
@@ -150,7 +163,9 @@ class PostgresAdminConversationQueries(AdminConversationQueries):
                 return None
             rows = await conn.fetch(
                 f"""
-                SELECT {_RUN_COLUMNS}, j.fork_source_job_id, ({_MATCH}) AS matches_filters
+                SELECT {_RUN_COLUMNS}, j.fork_source_job_id,
+                       -- Null for a chat without a repository when one is asked for.
+                       COALESCE(({_MATCH}), FALSE) AS matches_filters
                 FROM agent_jobs j JOIN agent_threads t ON t.id = j.thread_id
                 WHERE j.thread_id = $9
                   AND ($10::integer IS NULL OR j.turn_no < $10)

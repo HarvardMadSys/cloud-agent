@@ -53,7 +53,7 @@ import type { SelectedSkillApi } from '@/lib/api/skills';
 import { readNewTaskDraft } from './newTaskDraft';
 import { newTaskRequest } from './newTaskRequest';
 import { pluginGate } from './pluginGate';
-import { useBranchChoice, useBranchList } from './useBranchChoice';
+import { branchListNote, useBranchChoice, useBranchList } from './useBranchChoice';
 import { useRepositoryChoice } from './useRepositoryChoice';
 import { useRepositoryRequest } from './useRepositoryRequest';
 import { FirstVisitSteps } from './FirstVisitSteps';
@@ -629,6 +629,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
                       value={branch}
                       options={branches}
                       onChange={(next) => branchChoice.pickBranch(repo, next)}
+                      note={branchListNote(branchChoice.truncated, t)}
                     />
                   )}
                   <TaskRunSettings

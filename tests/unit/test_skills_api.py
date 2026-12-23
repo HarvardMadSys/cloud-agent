@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from cloud_agent.api import skills
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
+from cloud_agent.skills import models
 from cloud_agent.skills.imports import SkillImportNotFound
 from cloud_agent.skills.models import SkillConflict
 
@@ -122,6 +123,23 @@ def test_stale_edits_and_removals_are_conflicts(api):
     assert client.delete("/v1/agent/skills/1?revision=1").status_code == 409
     repository.delete_skill.assert_awaited_once_with(user_id="owner", skill_id=1, revision=1)
     assert client.delete("/v1/agent/skills/1").status_code == 422
+
+
+def test_a_default_can_be_switched_after_the_size_limit_was_lowered(api, monkeypatch):
+    client, repository, _ = api
+    monkeypatch.setattr(models, "skill_max_bytes", lambda: 4)
+
+    for enabled in (False, True):
+        response = client.patch(
+            "/v1/agent/skills/1", json={"revision": 1, "default_enabled": enabled}
+        )
+        assert response.status_code == 200, response.text
+        assert repository.update_skill.await_args.kwargs["values"] == {"default_enabled": enabled}
+
+    repository.update_skill.reset_mock()
+    edited = client.patch("/v1/agent/skills/1", json={"revision": 1, "instructions": "Read it."})
+    assert edited.status_code == 400
+    repository.update_skill.assert_not_awaited()
 
 
 def test_uploaded_preview_writes_nothing(api):

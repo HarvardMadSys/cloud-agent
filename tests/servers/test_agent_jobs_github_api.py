@@ -154,6 +154,22 @@ class _FakeGitHubApp:
         return branch or "main"
 
 
+def _watch_turns(monkeypatch) -> list[str]:
+    """The names of the tasks that came to change a connection, as each starts to wait."""
+    from cloud_agent.api import source_control
+
+    came: list[str] = []
+    in_turn = source_control._in_turn
+
+    async def watched(*args: Any, **kwargs: Any) -> Any:
+        task = asyncio.current_task()
+        came.append(task.get_name() if task is not None else "unknown")
+        return await in_turn(*args, **kwargs)
+
+    monkeypatch.setattr(source_control, "_in_turn", watched)
+    return came
+
+
 def _store_with_grants(store: FakeStorage) -> FakeStorage:
     """Give the fake store the grant surface the router uses."""
     store.grants = {}
@@ -186,19 +202,17 @@ def _store_with_grants(store: FakeStorage) -> FakeStorage:
 
     store.github_accounts = {}
     store.github_account_locks = {}
-    store.github_account_lock_attempts = []
 
     @asynccontextmanager
-    async def serialize_github_account(*, user_id):
+    async def try_serialize_github_account(*, user_id):
         lock = store.github_account_locks.setdefault(user_id, asyncio.Lock())
-        task = asyncio.current_task()
-        store.github_account_lock_attempts.append(
-            task.get_name() if task is not None else "unknown"
-        )
+        if lock.locked():
+            yield None
+            return
         async with lock:
             yield store
 
-    store.serialize_github_account = serialize_github_account
+    store.try_serialize_github_account = try_serialize_github_account
 
     async def connect_github_account(
         *,
@@ -596,6 +610,7 @@ async def test_github_connect_first_is_revoked_by_later_disconnect(store: FakeSt
         repos_by_installation={77: ["acme/service"]},
     )
     grants_store = _store_with_grants(store)
+    came = _watch_turns(monkeypatch)
     original_exchange = app_creds.exchange_user_code
     exchange_started = asyncio.Event()
     release_exchange = asyncio.Event()
@@ -624,10 +639,10 @@ async def test_github_connect_first_is_revoked_by_later_disconnect(store: FakeSt
                 name="github-disconnect-second",
             )
             for _ in range(100):
-                if "github-disconnect-second" in grants_store.github_account_lock_attempts:
+                if "github-disconnect-second" in came:
                     break
                 await asyncio.sleep(0.01)
-            assert "github-disconnect-second" in grants_store.github_account_lock_attempts
+            assert "github-disconnect-second" in came
             assert not disconnect.done(), "disconnect bypassed the in-flight OAuth exchange"
 
             release_exchange.set()
@@ -659,6 +674,7 @@ async def test_github_disconnect_first_blocks_exchange_then_reconnect_wins(
         repos_by_installation={77: ["acme/service"]},
     )
     grants_store = _store_with_grants(store)
+    came = _watch_turns(monkeypatch)
     app = _connectable_app(grants_store, app_creds)
     revoke_started = asyncio.Event()
     release_revoke = asyncio.Event()
@@ -699,10 +715,10 @@ async def test_github_disconnect_first_blocks_exchange_then_reconnect_wins(
                 name="github-connect-second",
             )
             for _ in range(100):
-                if "github-connect-second" in grants_store.github_account_lock_attempts:
+                if "github-connect-second" in came:
                     break
                 await asyncio.sleep(0.01)
-            assert "github-connect-second" in grants_store.github_account_lock_attempts
+            assert "github-connect-second" in came
             assert not exchange_started.is_set(), "reconnect exchanged before revoke completed"
 
             release_revoke.set()
@@ -1259,7 +1275,7 @@ async def test_branches_are_only_listed_for_an_entitled_repo(store: FakeStorage,
 
     class BranchApp(_FakeGitHubApp):
         async def branches_for_repo(self, repo: str) -> dict[str, Any]:
-            return {"default": "main", "branches": ["main", "dev"]}
+            return {"default": "main", "branches": ["main", "dev"], "truncated": True}
 
     app = _build_app(_store_with_grants(store))
     app.dependency_overrides[get_agent_app_credentials] = lambda: BranchApp(
@@ -1271,7 +1287,7 @@ async def test_branches_are_only_listed_for_an_entitled_repo(store: FakeStorage,
         theirs = await client.get("/v1/agent/branches", params={"repo": "someone/private"})
 
     assert mine.status_code == 200
-    assert mine.json()["default"] == "main"
+    assert mine.json() == {"default": "main", "branches": ["main", "dev"], "truncated": True}
     assert theirs.status_code == 403
 
 
@@ -1287,7 +1303,7 @@ async def test_branches_are_not_listed_for_a_name_with_a_trailing_newline(
     class BranchApp(_FakeGitHubApp):
         async def branches_for_repo(self, repo: str) -> dict[str, Any]:
             asked.append(repo)
-            return {"default": "main", "branches": ["main"]}
+            return {"default": "main", "branches": ["main"], "truncated": False}
 
     app = _build_app(_store_with_grants(store))
     app.dependency_overrides[get_agent_app_credentials] = lambda: BranchApp(

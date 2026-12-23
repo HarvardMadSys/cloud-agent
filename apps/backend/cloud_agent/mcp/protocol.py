@@ -12,7 +12,7 @@ import json
 import math
 import re
 from collections.abc import Callable, Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from cloud_agent.mcp.jsonrpc import MAX_MESSAGE_BYTES, JsonRpcError
@@ -22,6 +22,12 @@ from cloud_agent.mcp.models import (
     Capability,
     CapabilityKind,
     CapabilitySnapshot,
+)
+from cloud_agent_shared.storable_text import (
+    finite_json,
+    is_storable_json,
+    storable_json,
+    storable_text,
 )
 
 INITIALIZE = "initialize"
@@ -177,7 +183,7 @@ def request_headers(
     if isinstance(params, Mapping):
         name = params.get("name") or params.get("uri")
         if isinstance(name, str) and name:
-            headers["mcp-name"] = name
+            headers["mcp-name"] = _encode_header_value(name)
         arguments = params.get("arguments")
         if (
             method == TOOLS_CALL
@@ -255,8 +261,8 @@ def _agreed(version: str, server_info: Any, capabilities: Any) -> Handshake:
     info = server_info if isinstance(server_info, Mapping) else {}
     return Handshake(
         protocol_version=version,
-        server_name=str(info.get("name") or ""),
-        server_version=str(info.get("version") or ""),
+        server_name=storable_text(str(info.get("name") or "")),
+        server_version=storable_text(str(info.get("version") or "")),
         capabilities=capabilities if isinstance(capabilities, Mapping) else {},
     )
 
@@ -322,8 +328,9 @@ def _page_items(result: Any, key: str) -> tuple[list[Mapping[str, Any]], str | N
 
 
 def _encoded_size(value: Any) -> int:
-    """The UTF-8 length of ``value`` as compact JSON."""
-    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str).encode())
+    """The UTF-8 length of ``value`` as compact JSON; half a surrogate pair counts as three bytes."""
+    text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
+    return len(text.encode(errors="surrogatepass"))
 
 
 @dataclass
@@ -385,6 +392,7 @@ async def _collect(
             capability = build(item)
             if capability is None:
                 continue
+            capability = _storable(capability)
             if len(kept) == MAX_SURFACE_ITEMS:
                 raise ProtocolError(
                     f"the server lists more than {MAX_SURFACE_ITEMS:,} entries on {method}; "
@@ -402,9 +410,20 @@ async def _collect(
     raise ProtocolError(f"the server paginated {method} beyond {MAX_PAGES} pages")
 
 
+def _storable(capability: Capability) -> Capability:
+    """``capability`` with what Postgres cannot store replaced in all but its name."""
+    return replace(
+        capability,
+        description=storable_text(capability.description),
+        input_schema=finite_json(storable_json(capability.input_schema)),
+        annotations=finite_json(storable_json(capability.annotations)),
+    )
+
+
 def _named(item: Mapping[str, Any], key: str) -> str | None:
+    """The entry's name, or ``None`` for one that cannot be kept: repaired, it would name another."""
     name = item.get(key)
-    return name if isinstance(name, str) and name else None
+    return name if isinstance(name, str) and name and is_storable_json(name) else None
 
 
 def _tool(item: Mapping[str, Any]) -> Capability | None:

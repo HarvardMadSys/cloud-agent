@@ -18,6 +18,7 @@ from cloud_agent.schemas.resources import (
     ProcessObservation,
     ToolCallResources,
 )
+from cloud_agent_shared.event_payloads import flattened_event_payload
 from cloud_agent_shared.git.branches import branch_name_for
 from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.subscriptions import is_subscription_source
@@ -153,7 +154,8 @@ def _job_response(
     attempt_telemetry: list[dict[str, Any]] | None = None,
 ) -> AgentJobResponse:
     """Shape a store job row for the owner-facing API."""
-    metadata = dict(job.get("metadata") or {})
+    # A row stored before ``MAX_JOB_METADATA_DEPTH`` may nest deeper than a response can.
+    metadata = dict(flattened_event_payload(job.get("metadata") or {}))
     base_ref = metadata.pop(BASE_REF_METADATA_KEY, None)
     if not isinstance(base_ref, str):
         base_ref = None

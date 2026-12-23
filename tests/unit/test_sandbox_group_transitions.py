@@ -84,7 +84,7 @@ STATE_SITES = (
         _m({S, R, STOPPING, STOPPED, LOST}, {R}),
     ),
     # ``WHERE state IN (stopped, stopping, lost) OR (running, past its idle
-    # deadline)``.
+    # deadline or in a run the reported checkpoint ended)``.
     _site(
         "_sql/sandbox_observations.py",
         "record_stopped_container",
