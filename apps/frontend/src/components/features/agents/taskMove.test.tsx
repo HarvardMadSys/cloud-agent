@@ -9,13 +9,15 @@ import {
   screen,
 } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ShownTask } from '@/lib/api/shownTasks';
 import {
   conversationAt,
   useConversationOnPage,
   useTaskPageAddress,
 } from './conversation/turnAddress';
+import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
 import { TaskLink, useGoToTask, type TaskTarget } from './taskMove';
-import { resetTaskOpenings, useTaskOpening } from './taskOpening';
+import { QUICK_MOVE_MS, resetTaskOpenings, useTaskOpening } from './taskOpening';
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
@@ -78,6 +80,34 @@ describe('a move to a task', () => {
     expect(window.history.length).toBe(length);
     expect(opening.result.current).toBeNull();
     expect(push).not.toHaveBeenCalled();
+  });
+});
+
+describe('the reads a move starts', () => {
+  it('are left to the page of a task it has a copy of, in a reader’s quick clicks', () => {
+    showTaskPage();
+    const { result } = renderHook(() => ({ goTo: useGoToTask(), reads: useAgentReads() }), {
+      wrapper: ({ children }) => <AgentReadProvider userId="alice">{children}</AgentReadProvider>,
+    });
+    const { reads } = result.current;
+    const prefetch = vi.spyOn(reads, 'prefetch').mockReturnValue();
+    vi.spyOn(reads.shownTasks, 'get').mockImplementation((jobId) =>
+      jobId === 'kept' ? ({} as ShownTask) : undefined,
+    );
+    const read = (jobId: string) => {
+      prefetch.mockClear();
+      act(() => result.current.goTo({ jobId, threadId: `thread-${jobId}` }));
+      return prefetch.mock.calls.length;
+    };
+    vi.useFakeTimers();
+    expect(read('kept')).toBe(1);
+    expect(read('new')).toBe(1);
+    expect(read('kept')).toBe(0);
+    vi.advanceTimersByTime(QUICK_MOVE_MS);
+    expect(read('new')).toBe(1);
+    vi.advanceTimersByTime(QUICK_MOVE_MS);
+    expect(read('kept')).toBe(1);
+    vi.useRealTimers();
   });
 });
 

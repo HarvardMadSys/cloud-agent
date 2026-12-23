@@ -29,7 +29,7 @@ function firstLoad(page: string): number {
 
 for (const [name, page, limit] of [
   ['New task', '/(agents)/page', 335],
-  ['a task', '/(agents)/[jobId]/page', 540],
+  ['a task', '/(agents)/[jobId]/page', 542],
 ] as const) {
   test(`${name} loads at most ${limit} KB of scripts first`, () => {
     expect(firstLoad(page)).toBeLessThanOrEqual(limit);

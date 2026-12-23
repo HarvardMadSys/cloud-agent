@@ -15,8 +15,10 @@ import {
 } from '@/lib/api/agents';
 import { announceAgentSessionsChanged } from '@/lib/api/agentSessionEvents';
 import { APIError } from '@/lib/utils/errors';
-import { AgentReadProvider } from './AgentReadProvider';
+import type { AgentReadScope } from '@/lib/api/agentReadScope';
+import { AgentReadProvider, useAgentReads } from './AgentReadProvider';
 import { PUSH_BATCH_MS, receiveThreadChange, resetAgentPush } from './agentPush';
+import { openTask, QUICK_MOVE_REST_MS, resetTaskOpenings } from './taskOpening';
 import { useAgentJob } from './useAgentJob';
 import { shownChangeCount, type ShownChangeCount } from './workspace/changeCount';
 
@@ -53,6 +55,7 @@ function refuseWith(status: number) {
 }
 
 let page: ReturnType<typeof useAgentJob>;
+let reads: AgentReadScope;
 /** What every render of the page has shown. */
 let drawn: string[][];
 /** The changed files that every render of the task has counted. */
@@ -61,6 +64,7 @@ let counts: ShownChangeCount[];
 function Page({ keepShown }: { keepShown: boolean }) {
   page = useAgentJob(running.id, { keepShown });
   if (page.job) counts.push(shownChangeCount(page.job));
+  reads = useAgentReads();
   drawn.push(page.job ? page.events.map(({ payload }) => String(payload?.text)) : ['nothing']);
   return null;
 }
@@ -99,6 +103,7 @@ afterEach(() => {
   cleanup();
   vi.mocked(getAgentJobGitMetadata).mockReset();
   resetAgentPush();
+  resetTaskOpenings();
   vi.useRealTimers();
 });
 
@@ -130,6 +135,42 @@ describe('a task opened again', () => {
     vi.mocked(getAgentJobGitMetadata).mockImplementationOnce(unanswered);
     await shell.open();
     expect(page.job?.diffFiles).toEqual(['src/app.ts']);
+  });
+
+  it('keeps a newer copy read while its page had only the older one', async () => {
+    const shell = await visited(ended);
+    answerNothing();
+    await shell.open();
+    const older = reads.shownTasks.get(ended.id)!;
+    reads.shownTasks.keepAhead({ ...older, events: [...older.events, said(3, 'Third')], after: 3 });
+    await shell.leave();
+    await shell.open();
+    expect(drawn[0]).toEqual(['First', 'Second', 'Third']);
+  });
+
+  it('is read again only once the reader stays, when clicking quickly through the list', async () => {
+    const shell = await visited(ended);
+    vi.useFakeTimers();
+    const counted = [getAgentJob, getAgentJobThread, getAgentJobGitMetadata];
+    const passBy = async () => {
+      openTask({ jobId: 'another', title: 'Another' });
+      openTask({ jobId: ended.id, title: 'Task', shown: true });
+      for (const read of counted) vi.mocked(read).mockClear();
+      await shell.open();
+      expect(drawn[0]).toEqual(['First', 'Second']);
+      await act(async () => vi.advanceTimersByTime(QUICK_MOVE_REST_MS - 1));
+      for (const read of counted) expect(read).not.toHaveBeenCalled();
+    };
+    await passBy();
+    await shell.leave();
+    await act(async () => vi.advanceTimersByTime(QUICK_MOVE_REST_MS));
+    for (const read of counted) expect(read).not.toHaveBeenCalled();
+
+    await passBy();
+    server.events = [...server.events, said(3, 'Third')];
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    for (const read of counted) expect(read).toHaveBeenCalled();
+    expect(drawn.at(-1)).toEqual(['First', 'Second', 'Third']);
   });
 
   it('reads only what came after what it holds', async () => {

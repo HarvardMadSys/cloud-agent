@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getMcpThreadBindings, updateMcpThreadBinding, type McpBindingApi } from '@/lib/api/mcp';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { onceRested } from '../taskOpening';
 import type { McpChoice } from './useComposerMcp';
 
 /** An existing conversation's effective bindings, including account defaults. */
@@ -33,8 +34,9 @@ export function useThreadComposerMcp(threadId?: string) {
     setBindings([]);
     setSaving(false);
     operation.current = false;
-    void reload();
+    const cancel = onceRested(() => void reload());
     return () => {
+      cancel();
       generation.current += 1;
     };
   }, [reload]);

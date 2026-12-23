@@ -19,6 +19,7 @@ import { useMountedRef } from '@/lib/useMountedRef';
 
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 import { isActiveJobState } from '../conversationJob';
+import { onceRested } from '../taskOpening';
 
 /**
  * How often a page with messages waiting reads the queue again, to learn that one became a turn.
@@ -224,7 +225,7 @@ export function usePendingMessages({
     setLatestTurnNo(null);
     setLatestJobState(null);
     setBusyIds(new Set<string>());
-    if (threadId) void refresh();
+    return threadId ? onceRested(() => void refresh()) : undefined;
   }, [refresh, threadId]);
 
   const [inFlight, setInFlight] = useState(0);

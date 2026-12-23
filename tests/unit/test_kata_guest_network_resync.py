@@ -975,7 +975,7 @@ async def test_a_push_with_an_interval_it_cannot_apply_changes_nothing(monkeypat
     """The interval is checked before the push changes anything else."""
     supervisor = SharedSupervisor()
     app, resync = _sandbox_manager(monkeypatch, supervisor)
-    terminals = app.state.terminal_manager
+    terminals = app.state.context.terminals
     before = (supervisor.idle_timeout_s, terminals.max_sessions_per_workspace, resync.max_age_s)
     resolve = settings_routes.resolve
     monkeypatch.setattr(

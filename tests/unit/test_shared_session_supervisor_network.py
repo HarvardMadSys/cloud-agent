@@ -182,7 +182,7 @@ async def test_terminal_keystrokes_reach_the_shell_without_inspecting_the_contai
         now=time.monotonic(),
     )
     session.start()
-    app.state.terminal_manager._sessions["athr_source"] = {session.id: session}
+    app.state.context.terminals._sessions["athr_source"] = {session.id: session}
     headers = {"X-Agent-Workspace-Token": "sandbox-manager-secret"}
     # A Fork member's alias: the terminal lives in its group's origin namespace.
     terminal = "/workspaces/athr_peer/terminals/term_shell"

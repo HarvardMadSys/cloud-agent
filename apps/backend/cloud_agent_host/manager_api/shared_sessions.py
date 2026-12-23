@@ -51,9 +51,6 @@ from cloud_agent_shared.sandbox_manager_wire import member_manifest
 from cloud_agent_shared.secret_redaction import merged_secrets
 
 if TYPE_CHECKING:
-    from starlette.datastructures import State
-
-    from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointStore
     from cloud_agent_host.manager_api.context import ManagerContext
 
 logger = get_logger("cloud_agent_host.sandbox_manager")
@@ -62,9 +59,8 @@ logger = get_logger("cloud_agent_host.sandbox_manager")
 class SharedSessionRoutes:
     """One member's lease and resident process, and the group's observation."""
 
-    def __init__(self, context: ManagerContext, state: State) -> None:
+    def __init__(self, context: ManagerContext) -> None:
         self._context = context
-        self._state = state
 
     @route("POST", "/shared-sandboxes/{thread_id}/acquire")
     async def acquire_shared_chat_sandbox(
@@ -430,12 +426,12 @@ class SharedSessionRoutes:
             origin["terminal_count"] = sum(row["terminal_count"] for row in members)
             origin["members"] = member_manifest(members)
             rows.append(origin)
-        resource_collector = self._state.sandbox_resource_collector
+        resource_collector = self._context.resource_collector
         if resource_collector is not None and thread_id is None:
             # Performs no Docker stats I/O; a partial listing must not evict other targets.
             resource_collector.sync_targets(rows)
         self._context.incidents.annotate(rows, shared_groups, complete=thread_id is None)
-        checkpoints: SandboxCheckpointStore | None = self._state.sandbox_checkpoint_store
+        checkpoints = self._context.checkpoint_store
         for row in rows:
             row["resource_usage"] = (
                 None

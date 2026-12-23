@@ -10,6 +10,7 @@ export interface TurnParts {
   /** What the rail and the reading position find it by. A message being sent has none. */
   turnKey?: string;
   className?: string;
+  sectionRef?: Ref<HTMLElement>;
   /** It is a message being sent, whose turn is not on the page yet. */
   outgoing?: boolean;
   /** The message it opens with. */
@@ -35,6 +36,7 @@ export function TurnSection({
   displayNo,
   turnKey,
   className,
+  sectionRef,
   outgoing,
   opening,
   activityLabel,
@@ -46,6 +48,7 @@ export function TurnSection({
 }: TurnParts) {
   return (
     <section
+      ref={sectionRef}
       aria-label={`Run ${displayNo}`}
       data-turn-key={turnKey}
       data-outgoing-message={outgoing ? '' : undefined}
