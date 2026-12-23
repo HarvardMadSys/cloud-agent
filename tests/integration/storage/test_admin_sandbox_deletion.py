@@ -1356,6 +1356,8 @@ async def test_a_discard_takes_over_a_request_whose_archive_is_not_stored(
     assert await request_delete(ledger_store, "asbx_takeover", discard=True) == "accepted"
     # Asked again, it changes nothing more.
     assert await request_delete(ledger_store, "asbx_takeover", discard=True) == "accepted"
+    # A page that still shows the archive must not hear that one will be made.
+    assert await request_delete(ledger_store, "asbx_takeover") == "discarding"
     if old is not None:
         # The worker that had the request can neither store an archive nor release the sandbox.
         assert not await checkpoint_archive(ledger_store, old)

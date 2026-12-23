@@ -343,6 +343,8 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         state = str(group["deletion_state"])
         request_id = str(group["deletion_request_id"])
         exhausted = group["deletion_retry_exhausted_at"] is not None
+        if group["deletion_discard"] and not discard and not exhausted:
+            return "discarding"
         gives_up_archive = discard and state == "pending" and not group["deletion_discard"]
         if not gives_up_archive and not exhausted:
             return "accepted"

@@ -104,7 +104,8 @@ class SandboxRepository(Protocol):
         deletion without one answers ``no_container``.
 
         ``discard`` also takes over a pending request whose archive is not stored yet, and
-        answers ``archiving`` while a worker has that request. Other results:
+        answers ``archiving`` while a worker has that request. A request for an archive answers
+        ``discarding`` while a discard is under way. Other results:
         ``accepted``, ``not_found``, ``stale``, ``busy`` and ``not_stopped``.
         """
         ...

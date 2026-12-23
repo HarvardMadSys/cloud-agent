@@ -747,20 +747,37 @@ async def test_failure_diagnostics_do_not_change_retry_or_cleanup_policy(monkeyp
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [502, 503, 504])
-async def test_the_last_attempt_asks_no_absent_host_to_drop_its_archive(monkeypatch, status):
+@pytest.mark.parametrize(("status", "answered"), [(503, False), (502, True), (504, True)])
+async def test_the_last_attempt_asks_no_absent_host_to_drop_its_archive(
+    monkeypatch, status, answered
+):
     """An abort it never got would still be the first thing a resumed request asks for."""
     store, sandbox_manager, archives, _events = setup(
         monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS
     )
     sandbox_manager.upload_sandbox_deletion_archive.side_effect = SandboxManagerError(
-        status, "away"
+        status, "away", answered=answered
     )
     assert await run(store, archives)
     sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
     store.sandbox.renew_admin_sandbox_deletion_claim.assert_not_awaited()
     result = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert (result["retain_pending"], result["cleanup_outcome"]) == (True, "not_required")
+
+
+@pytest.mark.asyncio
+async def test_a_host_that_keeps_failing_releases_the_sandbox_after_the_last_attempt(monkeypatch):
+    """Its chats would otherwise stay blocked, with no way out but to delete the container."""
+    store, sandbox_manager, archives, _events = setup(
+        monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS
+    )
+    sandbox_manager.prepare_sandbox_deletion.side_effect = SandboxManagerError(
+        503, "sandbox archive filesystem export failed"
+    )
+    assert await run(store, archives)
+    sandbox_manager.abort_sandbox_deletion.assert_awaited_once()
+    result = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
+    assert (result["retain_pending"], result["cleanup_outcome"]) == (False, "acknowledged")
 
 
 @pytest.mark.asyncio

@@ -720,7 +720,10 @@ async def _released(
     if not (attempt.prepare_started or attempt.retried or attempt.cleaning):
         # Release a permanent precondition for operator review.
         return final
-    unanswered = isinstance(cause, SandboxManagerError) and cause.status_code in {502, 503, 504}
+    # Not every 503: the host also answers one, such as for an export that keeps failing.
+    unanswered = isinstance(cause, SandboxManagerError) and (
+        not cause.answered or cause.status_code in {502, 504}
+    )
     gives_up = attempt.prepare_started and attempt.last and not unanswered
     ends = final or attempt.cleaning or gives_up
     if (
