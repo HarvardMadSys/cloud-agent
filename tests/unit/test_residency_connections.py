@@ -181,6 +181,7 @@ def _fork_store() -> SimpleNamespace:
         }
 
     store = _store(establish=None)
+    store.sandbox.fence_workspace_start = AsyncMock(return_value=("running", 2))
     store.session_fork = SimpleNamespace(
         # Model takeover after the coordinator's lease expired.
         claim_session_fork_materialization=AsyncMock(return_value=True),
@@ -200,13 +201,18 @@ async def test_a_fork_retried_after_a_lost_host_answer_binds_both_members_again(
             tuple(kwargs[f"{role}_launch"]["credential"] for role in ("source", "target"))
         )
         if len(launches) == 1:
-            raise SandboxManagerError(503, "host response was lost")
+            raise SandboxManagerError(503, "host response was lost", answered=False)
         return {"operation_id": kwargs["operation_id"]}
 
     monkeypatch.setattr(
         session_fork,
         "sandbox_manager_for_job",
-        AsyncMock(return_value=SimpleNamespace(fork_shared_session=fork)),
+        AsyncMock(
+            return_value=SimpleNamespace(
+                register_shared_sandbox=AsyncMock(return_value={"ok": True}),
+                fork_shared_session=fork,
+            )
+        ),
     )
 
     with pytest.raises(session_fork.ForkHostFailed):

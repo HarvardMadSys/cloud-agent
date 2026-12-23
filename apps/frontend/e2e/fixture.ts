@@ -61,6 +61,16 @@ export function hold(page: Page, matches: (url: URL) => boolean) {
   return { release, held };
 }
 
+/**
+ * The task list reads nothing ahead, as for a reader who asked their browser to use little data, so
+ * that a task opened first is one the page has yet to read. Call it before the page opens.
+ */
+export async function readNothingAhead(page: Page) {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, 'connection', { value: { saveData: true } }),
+  );
+}
+
 /** The API requests the page makes from here on. */
 export function recordApi(page: Page) {
   const seen: string[] = [];

@@ -24,6 +24,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from datetime import datetime
 
+    from cloud_agent.domain.sandbox_group import ThreadSandboxRow
+
 
 @dataclass(frozen=True, slots=True)
 class DeletionFailureDecision:
@@ -43,9 +45,10 @@ class DeletionFailureDecision:
 class TerminalControlRoute:
     """What an attached terminal's input, resize or kill needs, read at once.
 
-    The answers of the three reads the general workspace path makes for the
-    job's owner: the job itself, :meth:`SandboxRepository.thread_workspace_ready`,
-    and the host ``host_for_job`` names.
+    The answers of three reads for the job's owner: the job itself,
+    :meth:`SandboxRepository.thread_workspace_ready`, and the host
+    ``host_for_job`` names. Every other workspace request takes its group's
+    state and host from here too, before it reaches the host.
     """
 
     thread_id: str | None
@@ -385,7 +388,7 @@ class SandboxRepository(Protocol):
         disk_limit_mib: int = DEFAULT_SANDBOX_DISK_MIB,
         stop_timeout_seconds: int = DEFAULT_SANDBOX_STOP_TIMEOUT_S,
         fork_helper_version: str | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Reserve/start one thread's durable sandbox under its attempt fence.
 
         Unlike HOT residency this mapping is never taken over by another host:
@@ -413,7 +416,7 @@ class SandboxRepository(Protocol):
         activation_generation: int,
         container_id: str,
         context_status: str,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Confirm Docker start under both attempt and sandbox generations."""
         ...
 
@@ -484,7 +487,7 @@ class SandboxRepository(Protocol):
         native_session_id: str | None,
         idle_timeout_seconds: float,
         base_sha: str | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Close one turn boundary and arm deactivation without deleting state."""
         ...
 
@@ -567,16 +570,25 @@ class SandboxRepository(Protocol):
         """
         ...
 
-    async def fence_workspace_start(self, *, thread_id: str) -> tuple[str, int | None] | None:
+    async def fence_workspace_start(
+        self, *, thread_id: str, host: str, generation: int
+    ) -> tuple[str, int | None] | None:
         """Count a start a workspace request may cause; return state and fence.
 
         Opening a file, a terminal or a Git view of a stopped group starts its
         container through the sandbox manager, which records nothing here. The
         fence is taken before the request is forwarded, so the checkpoint of
         the last stop stops covering the group from that moment on, and the
-        request carries the new ``start_seq`` so the next one does. ``None``
-        when the chat has no group, and ``host_revoked`` with no fence when
-        its host has left the pool: nothing may start it there.
+        request carries the new ``start_seq`` so the next one does. A request
+        that cannot start the container must not take it: the manager would
+        never hear of the count, and no later checkpoint would name it.
+
+        ``host`` is the host the request goes to, and ``generation`` the group's
+        when the caller read it. If another host has taken the group since,
+        nothing is counted: the state is ``moved``, or the group's own while a
+        checkpoint still holds it. ``None`` when the chat has no group, and
+        ``host_revoked`` with no fence when its host has left the pool: nothing
+        may start it there.
         """
         ...
 
@@ -605,10 +617,10 @@ class SandboxRepository(Protocol):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Release a failed shared-member activation without replaying it."""
         ...
 
-    async def thread_sandbox(self, *, thread_id: str) -> dict[str, Any] | None:
+    async def thread_sandbox(self, *, thread_id: str) -> ThreadSandboxRow | None:
         """Return the durable local sandbox mapping, including STOPPED/LOST."""
         ...

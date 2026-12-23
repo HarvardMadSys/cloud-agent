@@ -136,7 +136,9 @@ async def test_values_are_bound_and_order_is_stable_and_transaction_is_readonly(
     assert "task_prompt" not in sql and "metadata" not in sql and "SELECT *" not in sql
     assert 'LEFT("id",' in sql and "|| '…'" in sql
     assert conn.transactions == [{"isolation": "repeatable_read", "readonly": True}]
-    assert conn.calls[0][0] == "SET LOCAL statement_timeout = '5s'"
+    assert conn.calls[0][0] == (
+        "SET LOCAL statement_timeout = '5s'; SET LOCAL plan_cache_mode = 'force_custom_plan'"
+    )
     assert result.rows == [] and result.columns == ["id", "turn_no", "created_at"]
     assert result.limit == 1 and result.offset == 17 and not result.has_more
 
@@ -234,6 +236,9 @@ async def test_database_failures_are_sanitized(error, expected):
         ("numeric", "NaN"),
         ("double precision", "Infinity"),
         ("boolean", "secret"),
+        # Before the year 1 and after the year 9999, once converted to UTC.
+        ("timestamp with time zone", "0001-01-01T00:00:00+05:00"),
+        ("timestamp with time zone", "9999-12-31T23:00:00-05:00"),
     ],
 )
 def test_invalid_scalar_types_do_not_echo_values(kind, value):

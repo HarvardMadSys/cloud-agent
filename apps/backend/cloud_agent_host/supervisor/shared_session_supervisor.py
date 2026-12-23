@@ -15,6 +15,7 @@ import time
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.archive.archive_failure_diagnostics import _safe_error_type
+from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 from cloud_agent_host.observe.member_resources import (
     MEMBER_WINDOW_SAMPLE_INTERVAL_MS,
     RUNNING_CHECKPOINT_INTERVAL_S,
@@ -149,6 +150,7 @@ class SharedChatSessionSupervisor:
         self.close_lost_turns = self._sessions.close_lost_turns
 
         self.fork_native = self._forks.fork_native
+        self.end_fork = self._forks.end
         self.prepare_environment = self._environment.prepare_environment
         self.cancel_environment = self._environment.cancel_environment
         self.capture_initial_archive = self._initial_archive.capture_initial_archive
@@ -366,8 +368,11 @@ class SharedChatSessionSupervisor:
 def _log_idle_stop_failure(thread_id: str, generation: int, exc: Exception) -> None:
     """Log a failed idle stop, or the final it handed on, by its error type only.
 
-    An archive provider's message can carry what a log must not.
+    An archive provider's message can carry what a log must not. A full disk was logged by the
+    archive that found it.
     """
+    if isinstance(exc, ArchiveNoSpace):
+        return
     logger.error(
         "idle shared sandbox could not be stopped",
         extra={

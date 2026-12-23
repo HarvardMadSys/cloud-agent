@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import asyncpg
 import pytest
-from tests.support.db import live_session_account
+from tests.support.db import db_config, live_session_account
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
@@ -29,9 +30,7 @@ from cloud_agent.domain.accounts import (
 )
 from cloud_agent.ports.accounts import BrowserFull
 from cloud_agent.storage._sql.accounts import local_access_ended
-
-if TYPE_CHECKING:
-    from cloud_agent.storage.assembly import Storage
+from cloud_agent.storage.assembly import Storage
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -482,6 +481,53 @@ async def test_a_browser_holds_five_accounts_and_rotates_its_cookie_on_each(stor
         new_token_hash=tokens.browser_hash(token),
         ttl_s=600,
     )
+
+
+def _plan_nodes(node: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every node of one ``EXPLAIN (FORMAT JSON)`` plan, subplans included."""
+    return [node, *(item for child in node.get("Plans", []) for item in _plan_nodes(child))]
+
+
+async def test_reading_a_browser_reads_its_own_accounts_only(storage, pool):
+    """Every request of a browser reads it, so the cost must not grow with the accounts."""
+    token, members = await _browser_with(storage, 2)
+    async with pool.acquire() as conn:
+        await conn.execute(
+            """
+            WITH added AS (
+                INSERT INTO agent_local_accounts (id)
+                SELECT lpad(g::text, 26, '0') FROM generate_series(1, 2000) g RETURNING id
+            )
+            INSERT INTO agent_local_admissions (account_id) SELECT id FROM added
+            """
+        )
+        await conn.execute("ANALYZE agent_local_accounts, agent_local_admissions")
+    captured: list[Any] = []
+
+    async def capture_queries(conn: asyncpg.Connection) -> None:
+        conn.add_query_logger(captured.append)
+
+    browser_pool = await asyncpg.create_pool(
+        **db_config(), min_size=1, max_size=1, init=capture_queries
+    )
+    try:
+        accounts = Storage(browser_pool).local_accounts
+        browser = await accounts.browser_state(tokens.browser_hash(token))
+    finally:
+        await browser_pool.close()
+    assert browser is not None and [m.account.id for m in browser.accounts] == members
+    (statement,) = [item for item in captured if "session_started_at" in item.query]
+    async with pool.acquire() as conn:
+        plan = await conn.fetchval(
+            f"EXPLAIN (ANALYZE, FORMAT JSON) {statement.query}", *statement.args
+        )
+    read = sum(
+        (node["Actual Rows"] + node.get("Rows Removed by Filter", 0)) * node["Actual Loops"]
+        for node in _plan_nodes(json.loads(plan)[0]["Plan"])
+        if node.get("Relation Name") == "agent_local_accounts"
+    )
+    # Once for its own row, and once for the access view over it.
+    assert read <= 2 * len(members), f"read {read} accounts for a browser of {len(members)}"
 
 
 async def test_switching_and_signing_out_keep_the_browser_consistent(storage):

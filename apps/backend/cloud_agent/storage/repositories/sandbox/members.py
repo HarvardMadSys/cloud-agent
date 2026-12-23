@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
 from cloud_agent.domain.host_pool import CLAIMABLE_STATUSES
 from cloud_agent.domain.reservation_refusals import HostNotOnline, ReservationForkInProgress
@@ -18,7 +18,7 @@ from cloud_agent.storage._sql.fences import (
 )
 from cloud_agent.storage._sql.hosts import UNDELETED_GROUP_SQL
 from cloud_agent.storage._sql.jobs import fail_unrunnable_follow_ups
-from cloud_agent.storage._sql.rows import load_json, sandbox_row_to_dict
+from cloud_agent.storage._sql.rows import sandbox_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 from cloud_agent.storage._sql.sandbox_transitions import (
     ABANDON_THREAD_SANDBOX_GROUP_SQL,
@@ -46,6 +46,9 @@ from cloud_agent_shared.host_settings import (
     MAX_SANDBOX_DISK_MIB,
     MIN_RESIDENT_SLOTS,
 )
+
+if TYPE_CHECKING:
+    from cloud_agent.domain.sandbox_group import ThreadSandboxRow
 
 
 async def _require_host_takes_new_chats(conn: Any, host: str) -> None:
@@ -86,11 +89,12 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         disk_limit_mib: int = DEFAULT_SANDBOX_DISK_MIB,
         stop_timeout_seconds: int = DEFAULT_SANDBOX_STOP_TIMEOUT_S,
         fork_helper_version: str | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
             await lock_compute_entry(conn)
             # The attempt, then the conversation, then the turn: a first reservation's foreign
-            # keys share-lock the conversation, and a cancel holds it while waiting for the turn.
+            # keys share-lock the conversation, and an account's erasure holds it while it
+            # deletes the turn.
             await conn.execute("SELECT id FROM agent_attempts WHERE id = $1 FOR SHARE", attempt_id)
             await conn.execute(
                 "SELECT id FROM agent_threads WHERE id = $1 FOR KEY SHARE", thread_id
@@ -153,7 +157,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         activation_generation: int,
         container_id: str,
         context_status: str,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
             if not await lock_running_attempt(conn, attempt_id, lease_generation, LockMode.SHARE):
                 return None
@@ -362,7 +366,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         native_session_id: str | None,
         idle_timeout_seconds: float,
         base_sha: str | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         native_session_id = (native_session_id or "").strip() or None
         async with self._pool.acquire() as conn, conn.transaction():
             # Attempt, thread, job, membership: the order terminal transitions and the reaper
@@ -375,13 +379,13 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             if locked_attempt is None:
                 return None
             locked_thread = await conn.fetchrow(
-                "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE",
+                "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE",
                 thread_id,
             )
             if locked_thread is None:
                 return None
             locked_job = await conn.fetchval(
-                "SELECT id FROM agent_jobs WHERE id = $1 AND thread_id = $2 FOR UPDATE",
+                "SELECT id FROM agent_jobs WHERE id = $1 AND thread_id = $2 FOR NO KEY UPDATE",
                 job_id,
                 thread_id,
             )
@@ -520,7 +524,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         lost: bool,
         detail: str | None,
         idle_timeout_seconds: float,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         async with self._pool.acquire() as conn, conn.transaction():
             if lost:
                 # Marking its context lost writes the attempt, so it comes before its
@@ -531,7 +535,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 # Then the conversation: failing the queued turns after the membership would
                 # cross a deletion, which holds those turns while it waits for the membership.
                 await conn.execute(
-                    "SELECT id FROM agent_threads WHERE id = $1 FOR UPDATE", thread_id
+                    "SELECT id FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE", thread_id
                 )
             else:
                 if not await lock_running_attempt(
@@ -583,17 +587,13 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         return None if current is None else sandbox_row_to_dict(current)
 
     @override
-    async def thread_sandbox(self, *, thread_id: str) -> dict[str, Any] | None:
+    async def thread_sandbox(self, *, thread_id: str) -> ThreadSandboxRow | None:
         async with self._pool.acquire() as conn:
             row = await conn.fetchrow(
                 f"SELECT s.* FROM {THREAD_SANDBOX_SOURCE} WHERE s.thread_id = $1",
                 thread_id,
             )
-        if row is None:
-            return None
-        result = dict(row)
-        result["group_members"] = load_json(result.get("group_members")) or []
-        return result
+        return None if row is None else sandbox_row_to_dict(row)
 
     async def _reserve_shared_thread_sandbox(
         self,
@@ -616,7 +616,7 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
         fork_helper_version: str | None,
         user_id: str,
         job_id: str,
-    ) -> dict[str, Any] | None:
+    ) -> ThreadSandboxRow | None:
         """Reserve one independently fenced member in a shared-live group."""
         if type(disk_limit_mib) is not int or not 0 <= disk_limit_mib <= MAX_SANDBOX_DISK_MIB:
             raise ValueError(

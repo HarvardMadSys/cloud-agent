@@ -26,6 +26,7 @@ from cloud_agent_host.container.sandbox import (
     build_backend_from_env,
 )
 from cloud_agent_host.control_plane_client import keepalive_client
+from cloud_agent_host.environment_tests import EnvironmentTestWorker
 from cloud_agent_host.host_capacity import (
     HostCapacityCollector,
     build_storage_probe,
@@ -92,7 +93,6 @@ from cloud_agent_shared.shared_protocol import SHARED_SANDBOX_CAPABILITY
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
 
-    from cloud_agent_host.environment_tests import EnvironmentTestWorker
     from cloud_agent_host.service.enrollment import HostIdentity
 
 logger = get_logger("cloud_agent_host.runner")
@@ -969,8 +969,6 @@ def run_forever(
 
     status = _HostStatus(stamp=stamp, limit=host_default)
     spare, turns = _turn_pool(config, qualification, spawn_turn)
-    from cloud_agent_host.environment_tests import EnvironmentTestWorker
-
     environment_tests = (
         EnvironmentTestWorker(base_url, backend, on_idle=turns.slot_freed)
         if isinstance(backend, ContainerBackend)

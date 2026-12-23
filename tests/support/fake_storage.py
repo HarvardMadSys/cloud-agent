@@ -1086,15 +1086,13 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             None,
         )
         if existing is not None:
-            # As PostgreSQL: only the request that made the Fork knows the fence it took.
-            return {**existing, "start_seq": None}
+            return existing
         if any(
             row["source_thread_id"] == source["thread_id"]
             and row["state"] in {"preparing", "materialized"}
             for row in self.session_forks.values()
         ):
             raise ForkRefused("fork_in_progress")
-        sandbox["start_seq"] = sandbox.get("start_seq", 0) + 1
         operation_id = f"asfork_{len(self.session_forks) + 1:04d}"
         operation = {
             "id": operation_id,
@@ -1144,7 +1142,6 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                 }
             ],
             "source_job": source,
-            "start_seq": sandbox["start_seq"],
         }
         self.session_forks[operation_id] = operation
         return operation
@@ -1689,7 +1686,9 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
     async def thread_workspace_ready(self, *, thread_id: str) -> bool:
         return self.thread_workspace_readiness.get(thread_id, True)
 
-    async def fence_workspace_start(self, *, thread_id: str) -> tuple[str, int | None] | None:
+    async def fence_workspace_start(
+        self, *, thread_id: str, host: str, generation: int
+    ) -> tuple[str, int | None] | None:
         self.workspace_start_fences.append(thread_id)
         for job in self.jobs.values():
             sandbox = job.get("thread_sandbox")
@@ -1699,6 +1698,8 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
                     return None
                 if state == "host_revoked":
                     return state, None
+                if (sandbox["host"], sandbox["generation"]) != (host, generation):
+                    return "moved", None
                 return state, int(sandbox.get("start_seq") or 0) + 1
         return None
 
@@ -1724,7 +1725,11 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
         return {"host": "runner-test", "sandbox_manager_url": "http://sandbox_manager.test:8092"}
 
     async def host_for_job(self, *, job_id: str) -> dict[str, Any] | None:
-        return {"host": "runner-test", "sandbox_manager_url": "http://sandbox_manager.test:8092"}
+        sandbox = self.jobs.get(job_id, {}).get("thread_sandbox") or {}
+        return {
+            "host": sandbox.get("host", "runner-test"),
+            "sandbox_manager_url": "http://sandbox_manager.test:8092",
+        }
 
     async def claim_job(
         self,

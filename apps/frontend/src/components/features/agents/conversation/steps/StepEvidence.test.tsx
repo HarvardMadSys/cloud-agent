@@ -227,6 +227,32 @@ describe('the evidence of any other call', () => {
     expect(button('Show all 15 lines')).toBeVisible();
   });
 
+  it('shows a question with its options, and which of them the owner chose', () => {
+    const question = 'How should I go on?';
+    const options = [{ label: 'Write it only', description: 'Uncompiled.' }, { label: 'Retry' }];
+    const ask = (output: string) =>
+      call({
+        tool: 'AskUserQuestion',
+        input: { questions: [{ question, options }] },
+        output: [output],
+      });
+    const { unmount } = show(ask(`"${question}"="Write it only"`));
+    const choices = () => screen.getAllByRole('listitem').map((item) => item.textContent);
+    expect(screen.getByText(question)).toBeVisible();
+    expect(choices()).toEqual(['✓Write it only (chosen) Uncompiled.', '·Retry']);
+    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    unmount();
+
+    // In the owner's own words.
+    const own = show(ask(`"${question}"="Ask me tomorrow"`));
+    expect(choices().at(-1)).toBe('✓Ask me tomorrow (chosen)');
+    own.unmount();
+
+    // What came back in place of an answer.
+    show(ask('The user is away.'));
+    expect(text('Result')).toBe('The user is away.');
+  });
+
   it('reads a delegation as its instructions and what came back', () => {
     show(
       call({

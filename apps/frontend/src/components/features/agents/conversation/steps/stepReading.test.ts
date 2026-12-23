@@ -431,6 +431,26 @@ describe('several edits of one file', () => {
 });
 
 describe('other tools', () => {
+  it('reads a question to the owner as what was asked and answered', () => {
+    const ask = (...asked: string[]) => ({
+      name: 'AskUserQuestion',
+      input: { questions: asked.map((question) => ({ question, options: [{ label: 'Yes' }] })) },
+    });
+    const said = (content: string) => ({ content, is_error: false });
+    expect(read(ask('Go on?'), said('User has answered: "Go on?"="Yes".'))).toMatchObject({
+      title: 'Ask “Go on?”',
+      result: 'Yes',
+      icon: 'question',
+    });
+    expect(read(ask('Go on?', 'How?'), said('"Go on?"="Yes", "How?"="Slowly"'))).toMatchObject({
+      title: 'Ask 2 questions',
+      result: 'Yes, Slowly',
+    });
+    // Without an answer to read, the row says what the call returned.
+    expect(read(ask('Go on?'), said('The user is away.')).result).toBe('The user is away.');
+    expect(read(ask('Go on?'), undefined, RUNNING_JOB).running).toBe(true);
+  });
+
   it('names a search and what it found', () => {
     const grep = { name: 'Grep', input: { pattern: 'TODO', path: 'src' } };
     expect(read(grep, { content: 'Found 3 files\na\nb\nc', is_error: false })).toMatchObject({

@@ -76,6 +76,9 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                     raise StorageConflict(ConflictCode.REVISION_CONFLICT)
                 if allocation["release_committed_at"] is not None and kind != "inspect":
                     raise StorageConflict(ConflictCode.RELEASE_COMMITTED)
+                if kind == "rotate" and await self._release_requested(conn, allocation):
+                    # The move could not begin, and would keep the server's records.
+                    raise StorageConflict(ConflictCode.RESOURCE_RETIRING)
                 if kind == "retire":
                     existing = await self._existing_request(conn, request_id, fingerprint)
                     if existing is not None:
@@ -103,6 +106,18 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 if exc.constraint_name == "idx_compute_one_active_rotation":
                     raise StorageConflict(ConflictCode.ROTATION_IN_PROGRESS) from None
                 raise
+
+    @staticmethod
+    async def _release_requested(conn: Any, allocation: Any) -> bool:
+        """Whether a release is open, also one that has not run and marked the server yet."""
+        return allocation["desired_state"] != "present" or bool(
+            await conn.fetchval(
+                """SELECT 1 FROM agent_compute_operations
+                   WHERE allocation_id=$1 AND kind='retire'
+                     AND state NOT IN ('succeeded','failed','cancelled') LIMIT 1""",
+                allocation["id"],
+            )
+        )
 
     @override
     async def get_operation(self, operation_id: str) -> dict[str, Any] | None:
@@ -378,7 +393,26 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         )
         if not await self._release_terminal_autoscaling_reservation(conn, row["allocation_id"]):
             raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
+        await self._queue_discard(conn, row["allocation_id"], requested_by="compute-acquisition")
         return cancelled
+
+    async def _queue_discard(self, conn: Any, allocation_id: str, *, requested_by: str) -> None:
+        """Queue the one operation that releases what a given-up acquisition left behind."""
+        request_id = discard_request_id(allocation_id)
+        if await conn.fetchval(
+            "SELECT 1 FROM agent_compute_operations WHERE request_id=$1", request_id
+        ):
+            return
+        parameters = {"allocation_id": allocation_id}
+        await self._insert_operation(
+            conn,
+            request_id=request_id,
+            fingerprint=operation_fingerprint("discard", parameters),
+            kind="discard",
+            allocation_id=allocation_id,
+            parameters=parameters,
+            requested_by=requested_by,
+        )
 
     async def _cancel_retirement(self, conn: Any, row: Any) -> dict[str, Any]:
         """Lift a waiting retirement's hold; want the server again unless another one is open."""
@@ -455,7 +489,6 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
             row["id"],
         )
         for candidate in candidates:
-            parameters = {"allocation_id": candidate}
             request_id = discard_request_id(candidate)
             # A release already queued goes on.
             await conn.execute(
@@ -466,18 +499,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 candidate,
                 request_id,
             )
-            if not await conn.fetchval(
-                "SELECT 1 FROM agent_compute_operations WHERE request_id=$1", request_id
-            ):
-                await self._insert_operation(
-                    conn,
-                    request_id=request_id,
-                    fingerprint=operation_fingerprint("discard", parameters),
-                    kind="discard",
-                    allocation_id=candidate,
-                    parameters=parameters,
-                    requested_by="compute-rotation",
-                )
+            await self._queue_discard(conn, candidate, requested_by="compute-rotation")
         return _row(
             await conn.fetchrow(
                 """UPDATE agent_compute_operations SET state='cancelled',completed_at=NOW(),updated_at=NOW()
@@ -559,6 +581,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                    WHERE id=$1""",
                 allocation["id"],
             )
+            await self._queue_discard(conn, allocation["id"], requested_by="compute-acquisition")
             return _row(
                 await conn.fetchrow(
                     """UPDATE agent_compute_operations
@@ -610,8 +633,9 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 await conn.fetchrow(
                     """UPDATE agent_compute_operations
                 SET state='pending',next_attempt_at=NOW(),completed_at=NULL,updated_at=NOW(),
-                    result=CASE WHEN kind='upgrade'
-                           THEN result - 'release_attempts' - 'restore_attempted'
+                    result=CASE kind
+                           WHEN 'upgrade' THEN result - 'release_attempts' - 'restore_attempted'
+                           WHEN 'acquire' THEN result - 'boot_looked_at' - 'boot_waited_seconds'
                            ELSE result END
                 WHERE id=$1 RETURNING *""",
                     operation_id,

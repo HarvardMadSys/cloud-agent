@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   changedFileCount,
   deletedWorkspacePaths,
+  fullViewStatus,
   knownChangeCount,
   workspaceGitProjection,
 } from './workspaceGitMetadata';
@@ -52,6 +53,41 @@ describe('workspace Git metadata projection', () => {
     expect(knownChangeCount(workspaceGitProjection({ gitMetadataPending: true }))).toBeUndefined();
     expect(knownChangeCount(workspaceGitProjection({ gitMetadata: null }))).toBeUndefined();
     expect(knownChangeCount(workspaceGitProjection({ gitMetadata: none }))).toBe(0);
+  });
+
+  it('counts and names a full view’s files by its patch, one for each rename', () => {
+    const patch = [
+      'diff --git a/kept.ts b/kept.ts',
+      '@@ -1 +1 @@',
+      '-old',
+      '+new',
+      'diff --git a/gone.ts b/gone.ts',
+      'deleted file mode 100644',
+      'diff --git "a/caf\\303\\251.ts" b/moved.ts',
+      'similarity index 100%',
+      'rename from "caf\\303\\251.ts"',
+      'rename to moved.ts',
+    ].join('\n');
+    const status = fullViewStatus({
+      available: true,
+      revision: 'a'.repeat(64),
+      branch: 'agent/work',
+      // Uncommitted changes only.
+      changes: [{ code: ' M', path: 'kept.ts' }],
+      change_count: 1,
+      patch,
+      commits: [],
+    });
+
+    expect(status).toMatchObject({ available: true, revision: 'a'.repeat(64), change_count: 3 });
+    expect(status).not.toHaveProperty('patch');
+    const job = workspaceGitProjection({ gitMetadata: status });
+    expect(job.diffFiles).toEqual(['kept.ts', 'gone.ts', 'moved.ts']);
+    expect(knownChangeCount(job)).toBe(3);
+    expect([...deletedWorkspacePaths(undefined, job.workspaceGitChanges)]).toEqual([
+      'gone.ts',
+      'café.ts',
+    ]);
   });
 
   it('combines patch and metadata deletions into unreadable live paths', () => {

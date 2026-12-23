@@ -12,7 +12,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, Final, Literal, get_args
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, get_args
 
 from pydantic import BaseModel, Field, StrictInt, ValidationError, field_validator, model_validator
 
@@ -85,7 +85,7 @@ class HostCapacityInventory(BaseModel):
     )
     running: int | None = Field(None, ge=0, le=1_000_000)
     stopped: int | None = Field(None, ge=0, le=1_000_000)
-    other_states: dict[str, int | None] | None = Field(
+    other_states: dict[str, Annotated[int, Field(ge=0, le=1_000_000)] | None] | None = Field(
         None, description="Fixed-key breakdown of every Docker state outside running and exited."
     )
     reason: str | None = Field(

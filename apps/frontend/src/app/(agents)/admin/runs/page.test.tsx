@@ -513,7 +513,7 @@ describe('admin run observation', () => {
     expect(screen.queryByText('$0.00978569')).not.toBeInTheDocument();
   });
 
-  it('says in one line that a turn restarted, keeps its summaries whole, and aborts an in-flight read when admin permission is lost', async () => {
+  it('says in one line that a turn restarted, keeps its summaries whole, and shows nothing of it when admin permission is lost', async () => {
     vi.mocked(getAdminRun).mockResolvedValue(attemptsDetail());
     const pending = deferred<Awaited<ReturnType<typeof getAdminAttemptResources>>>();
     vi.mocked(getAdminAttemptResources).mockReturnValueOnce(pending.promise);
@@ -541,12 +541,26 @@ describe('admin run observation', () => {
     await waitFor(() => expect(getAdminAttemptResources).toHaveBeenCalled());
     auth.access = { allowed: true, permissions: ['agent.use'] };
     view.rerender(<AdminRunPage />);
-    expect(vi.mocked(getAdminAttemptResources).mock.lastCall?.[2]?.aborted).toBe(true);
+    expect(screen.queryByText('host-b')).not.toBeInTheDocument();
     expect(screen.getByText('Admin access required')).toBeInTheDocument();
     auth.access = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
     view.rerender(<AdminRunPage />);
     await screen.findByText('host-b');
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+  });
+
+  it('does not blame the model provider when the agent’s own server failed', async () => {
+    vi.mocked(getAdminRun).mockResolvedValue(
+      detail({ run: run({ state: 'failed' }), failure: { reason: 'agent_server_failed' } }),
+    );
+    render(<AdminRunPage />);
+    const failure = within(await screen.findByRole('region', { name: 'Why it failed' }));
+    expect(
+      failure.getByText(
+        'The agent’s own server process stopped answering or failed during the turn.',
+      ),
+    ).toBeVisible();
+    expect(failure.queryByText(/model provider/)).not.toBeInTheDocument();
   });
 
   it('says why a failed turn failed, in one line per empty summary and without its message', async () => {
@@ -645,14 +659,13 @@ describe('admin run observation', () => {
     ).toBeVisible();
   });
 
-  it('aborts its reads when navigating to another turn', async () => {
+  it('shows nothing of a turn after navigating to another, whose reads it sends', async () => {
     vi.mocked(getAdminRun).mockResolvedValueOnce(attemptsDetail());
     const pending = deferred<Awaited<ReturnType<typeof getAdminAttemptResources>>>();
     vi.mocked(getAdminAttemptResources).mockReturnValueOnce(pending.promise);
     const view = render(<AdminRunPage />);
     await screen.findByText('host-b');
     await waitFor(() => expect(getAdminAttemptResources).toHaveBeenCalled());
-    const firstRead = vi.mocked(getAdminAttemptResources).mock.lastCall![2];
 
     route.jobId = 'job-2';
     vi.mocked(getAdminRun).mockResolvedValueOnce(
@@ -663,7 +676,7 @@ describe('admin run observation', () => {
     );
     view.rerender(<AdminRunPage />);
     await screen.findByText('host-d');
-    expect(firstRead?.aborted).toBe(true);
+    expect(screen.queryByText('host-b')).not.toBeInTheDocument();
     expect(screen.queryByText(/Restarted/)).not.toBeInTheDocument();
     await waitFor(() =>
       expect(getAdminAttemptResources).toHaveBeenLastCalledWith(

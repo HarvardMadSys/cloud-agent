@@ -4,12 +4,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import asyncpg
+
 from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.storage._sql.goals import PAUSE_GOALS_SQL
 from cloud_agent.storage._sql.rows import job_row_to_dict
 from cloud_agent.storage._sql.sandbox import THREAD_SANDBOX_SOURCE
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from typing import Any
 
     from cloud_agent.domain.execution import JobRow
@@ -168,6 +171,26 @@ def runnable_queued_turn(job: str, *, including_backoff: bool = False) -> str:
     )"""
 
 
+async def try_lock_queued_turns(conn: Any, thread_ids: Sequence[str]) -> bool:
+    """Lock these chats' queued turns, or return ``False`` at once when a claim holds one.
+
+    A claim holds the queued turn it hands out while it waits for the turn's
+    group. A writer that fails the queued turns of a group a claim may take
+    calls this once it holds the group, before it writes. The savepoint leaves
+    a refused transaction usable.
+    """
+    try:
+        async with conn.transaction():
+            await conn.execute(
+                "SELECT id FROM agent_jobs WHERE thread_id = ANY($1::text[]) "
+                "AND state = 'queued' ORDER BY id FOR NO KEY UPDATE NOWAIT",
+                thread_ids,
+            )
+    except asyncpg.LockNotAvailableError:
+        return False
+    return True
+
+
 async def fail_unrunnable_follow_ups(
     conn: Any,
     *,
@@ -198,7 +221,7 @@ _LOCK_CONVERSATION_BY_JOB = """
 SELECT t.id FROM agent_threads t
 JOIN agent_jobs j ON j.thread_id = t.id
 WHERE j.id = $1
-FOR UPDATE OF t
+FOR NO KEY UPDATE OF t
 """
 
 

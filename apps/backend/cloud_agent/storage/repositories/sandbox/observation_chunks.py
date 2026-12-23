@@ -26,6 +26,7 @@ import asyncpg
 from cloud_agent.domain.sandbox_group import DELETED_GROUP_STATES
 from cloud_agent.storage._sql.sandbox_observations import (
     ADOPT_CONTAINERS_SQL,
+    DROP_RESTORE_POINTS_SQL,
     LOCK_CHUNK_GROUPS_SQL,
     LOCK_CHUNK_MEMBERS_SQL,
     MEMBERS_STOPPED_SQL,
@@ -144,7 +145,7 @@ async def reconcile_chunk(
         await _record_terminal_counts(conn, fenced)
         await _record_resource_samples(conn, fenced)
         await _write_reported_members(conn, fenced)
-        await _supersede_checkpoints(conn, fenced)
+        await _leave_checkpoints(conn, fenced)
         await _record_lifecycles(conn, fenced, answers)
     return answers
 
@@ -349,14 +350,25 @@ async def _write_reported_members(conn: asyncpg.Connection, fenced: Sequence[_Fe
         )
 
 
-async def _supersede_checkpoints(conn: asyncpg.Connection, fenced: Sequence[_Fenced]) -> None:
-    """Retire a checkpoint of the group's current start fence whose container runs again.
+async def _leave_checkpoints(conn: asyncpg.Connection, fenced: Sequence[_Fenced]) -> None:
+    """Drop every running group's restore point, and retire the checkpoint it may come back from.
 
-    A start normally advances the fence, and the older checkpoint then no longer
-    matches it. This one began without a new fence, so only the beat shows it.
-    The receipt a beat brings for the first time is recorded after this, and
-    stays: the host may have taken it after it sampled the container.
+    Whatever the group's lifecycle makes of the report: one with a stop
+    requested stays ``stopping``, and its container runs all the same.
+
+    A checkpoint of the group's current start fence is retired. A start normally
+    advances the fence, and the older checkpoint then no longer matches it. This
+    one began without a new fence, so only the beat shows it. The receipt a beat
+    brings for the first time is recorded after this, and stays: the host may
+    have taken it after it sampled the container.
     """
+    restorable = [
+        item.sandbox_id
+        for item in fenced
+        if item.running and item.group["restore_checkpoint_id"] is not None
+    ]
+    if restorable:
+        await conn.execute(DROP_RESTORE_POINTS_SQL, restorable)
     superseded = [
         (item.sandbox_id, str(item.observation["checkpoint_id"]))
         for item in fenced

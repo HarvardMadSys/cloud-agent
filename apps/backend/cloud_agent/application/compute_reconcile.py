@@ -17,7 +17,10 @@ from cloud_agent.application.compute_diagnostic_values import (
     provider_diagnostic_result,
 )
 from cloud_agent.application.compute_release import EXPIRED_NOT_FOUND, ComputeRelease
-from cloud_agent.application.compute_retirement import ComputeRetirement
+from cloud_agent.application.compute_retirement import (
+    RESOURCE_SCOPE_INCOMPLETE,
+    ComputeRetirement,
+)
 from cloud_agent.application.compute_rotation import (
     ComputeRotation,
     host_release_blocks_rotation,
@@ -34,6 +37,8 @@ from cloud_agent.domain.compute import (
     bootstrap_reasons,
     fingerprint,
     move_out_window_seconds,
+    observation_error_blocks,
+    repeats_safely,
 )
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -84,6 +89,16 @@ _CAPACITY_RECHECK_SECONDS = 300
 # after each further one with the same code at the same step, up to the cap.
 _RETRY_FIRST_SECONDS = 30
 _RETRY_BACKOFF_CAP_SECONDS = 600
+#: The code of an error that no handler expected.
+_INTERNAL_ERROR = "internal_error"
+# So many failed runs stop an operation that may hold back its server's others:
+# about 15 minutes of tries when nothing else happens in between.
+_FAILED_RUNS = 6
+# A move that keeps failing may keep its Host's claims paused, so it stops sooner.
+_FAILED_MOVES = 3
+# Unexpected errors further apart than this are counted on their own. It is longer
+# than the longest wait between two tries of the same request.
+_INTERRUPTIONS_APART = timedelta(hours=1)
 # An ended server whose records the store keeps is tried again after 10 minutes,
 # doubling per refusal for the same reason up to an hour: each try holds the
 # runner-policy and compute-topology locks that every claim and heartbeat needs.
@@ -142,6 +157,36 @@ def _retry_streak(operation: dict[str, Any], code: str) -> dict[str, Any]:
     ):
         return {"code": code, "step": step, "count": previous["count"] + 1}
     return {"code": code, "step": step, "count": 1}
+
+
+def _interruptions(operation: dict[str, Any]) -> dict[str, Any]:
+    """This unexpected error's place among those that followed each other closely.
+
+    Runs in between that waited or were refused do not start the count again: an operation can
+    fail at one request, wait for its outcome, and fail there again.
+    """
+    now = _now()
+    previous = (operation.get("result") or {}).get("interruptions") or {}
+    last = _moment(previous.get("last_at"))
+    recent = last is not None and now - last <= _INTERRUPTIONS_APART
+    return {
+        "count": int(previous.get("count") or 0) + 1 if recent else 1,
+        "last_at": now.isoformat(),
+    }
+
+
+def _confirms_without_node_list(operation: dict[str, Any], exc: ProviderError) -> bool:
+    """Whether this read lacks only the node list, and the operation needs only the lease end.
+
+    An extension that was sent holds back the release that needs the list, so it must be
+    confirmed or given up without it.
+    """
+    return (
+        exc.code == RESOURCE_SCOPE_INCOMPLETE
+        and exc.retryable
+        and operation["kind"] == "extend"
+        and bool((operation.get("result") or {}).get("extension_requested"))
+    )
 
 
 def _retry_delay(streak: dict[str, Any]) -> float:
@@ -381,7 +426,7 @@ class ComputeReconciler:
             if kind in {"acquire", "import"}:
                 await self.acquisition.acquire(operation, allocation)
             elif kind == "inspect":
-                await self._inspect(operation, allocation)
+                await self.inspect(operation, allocation)
                 await self.steps.finish(
                     operation, "succeeded", "observed", "Resource state refreshed."
                 )
@@ -421,7 +466,142 @@ class ComputeReconciler:
                 if not operation.get("result", {}).get("unresolved_creates"):
                     result["external_pending"] = False
             result["blocked_reasons"] = [reason]
+            await self._report_stopped_discard(operation, str(code or reason["code"]))
             await self.steps.finish(operation, "blocked", operation["step"], message, result=result)
+
+    async def interrupted(self, operation: dict[str, Any], exc: Exception) -> None:
+        """Settle a run that an unexpected error cut short.
+
+        It runs again after the usual back-off when that is safe. At the ``_FAILED_RUNS``-th such
+        error it stops as ``blocked``, so it holds nothing back and an administrator can retry it.
+        A read holds nothing back and has nothing to retry by hand, so it goes on. Either way the
+        alert is sent once. A node move stops at the ``_FAILED_MOVES``-th in its own way.
+        """
+        await self._note_interruption(operation)
+        if not repeats_safely(operation):
+            await self.report_failing(operation, _INTERNAL_ERROR, "stopped as unknown")
+            await self.steps.finish(
+                operation,
+                "unknown",
+                operation["step"],
+                "An internal error interrupted the operation. Its checkpoint is preserved for recovery.",
+            )
+            return
+        interruptions = _interruptions(operation)
+        count = interruptions["count"]
+        if (
+            operation["kind"] == "rotate"
+            and count >= _FAILED_MOVES
+            and await self._stop_move(operation, exc)
+        ):
+            return
+        if count >= _FAILED_RUNS:
+            await self.report_failing(operation, _INTERNAL_ERROR, f"failed {count} times")
+        if count >= _FAILED_RUNS and operation["kind"] not in {"inspect", "rotate"}:
+            await self._stop_failing(
+                operation,
+                _INTERNAL_ERROR,
+                f"An internal error interrupted this operation {count} times. Check the control "
+                "plane's log, then retry it.",
+            )
+        else:
+            await self.steps.wait(
+                operation,
+                operation["step"],
+                "An internal error interrupted the operation. It is tried again from its last step.",
+                result={
+                    "interruptions": interruptions,
+                    # A new count may alert again.
+                    **(self.untold(operation, _INTERNAL_ERROR) if count == 1 else {}),
+                },
+                retry=_retry_delay(interruptions),
+            )
+
+    async def _stop_move(self, operation: dict[str, Any], exc: Exception) -> bool:
+        """Let the move resume its Host's claims if it may, alert and block; False if that fails.
+
+        The move then waits and stops at its next error: as ``unknown`` it would hold back the
+        server's reads and renewals, perhaps with claims paused.
+        """
+        try:
+            await self.rotation.stop_for_attention(operation, exc)
+        except Exception as error:
+            logger.warning(
+                "compute_rotation_not_stopped",
+                extra={"operation_id": operation["id"], "error_type": type(error).__name__},
+            )
+            return False
+        return True
+
+    async def _stop_failing(self, operation: dict[str, Any], code: str, message: str) -> None:
+        """Stop an operation that keeps failing until an administrator retries it.
+
+        A retry has all its tries again. ``external_pending`` stays as it is: a request may still
+        be outstanding.
+        """
+        await self.steps.finish(
+            operation,
+            "blocked",
+            operation["step"],
+            message,
+            result={
+                "blocked_reasons": [{"code": code, "message": message}],
+                "interruptions": None,
+                "retry_streak": None,
+            },
+        )
+
+    async def _note_interruption(self, operation: dict[str, Any]) -> None:
+        """Show the failed read on the server; the operation is settled even if this fails."""
+        try:
+            row = await self.repository.get_allocation(operation["allocation_id"])
+            if row is not None and observation_error_blocks(row.get("observation_error")):
+                # What the provider last answered still stops new sandboxes.
+                return
+            await self._record_failed_read(operation, _INTERNAL_ERROR)
+        except Exception as exc:
+            logger.warning(
+                "compute_observation_error_not_recorded",
+                extra={"operation_id": operation["id"], "error_type": type(exc).__name__},
+            )
+
+    async def report_failing(self, operation: dict[str, Any], cause: str, outcome: str) -> None:
+        """Alert, once for each ``cause``, that an operation does not finish without help."""
+        try:
+            row = await self.repository.get_allocation(operation["allocation_id"])
+        except Exception:
+            row = None
+        await self.rotation.alert_once(
+            operation,
+            self._failing_mark(cause),
+            "compute_operation_failing",
+            host=self.rotation.server_name(row or {"name": operation["allocation_id"]}),
+            reason=f"{operation['kind']} {outcome}",
+        )
+
+    def untold(self, operation: dict[str, Any], cause: str) -> dict[str, Any]:
+        """The result with which ``report_failing`` alerts about ``cause`` again."""
+        mark = self._failing_mark(cause)
+        sent = (operation.get("result") or {}).get("alerts") or []
+        return {"alerts": [other for other in sent if other != mark]} if mark in sent else {}
+
+    @staticmethod
+    def _failing_mark(cause: str) -> str:
+        return f"compute_operation_failing:{cause}"
+
+    async def _report_stopped_discard(self, operation: dict[str, Any], code: str) -> None:
+        """Alert about a node that is not released: the move that gave it up may be cancelled."""
+        if operation["kind"] == "discard":
+            await self.report_failing(operation, code, f"stopped: {code}")
+
+    async def _record_failed_read(self, operation: dict[str, Any], code: str) -> None:
+        """Record why a server could not be read; a failed move or update says nothing about it."""
+        if operation.get("allocation_id") and operation["kind"] not in {"rotate", "upgrade"}:
+            await self.repository.record_observation_error(
+                allocation_id=operation["allocation_id"],
+                message=code,
+                **self.steps.fence(operation),
+            )
 
     async def _hold_changed_identity(self, operation: dict[str, Any]) -> None:
         """Stop every claim of a server that answered under another identity."""
@@ -450,13 +630,14 @@ class ComputeReconciler:
             **self.steps.fence(operation),
         )
 
-    async def _bootstrap_blocked(
+    async def bootstrap_blocked(
         self,
         operation: dict[str, Any],
         reasons: tuple[str, ...],
         *,
         diagnostics: dict[str, str | int | bool] | None = None,
     ) -> None:
+        """Block the operation because its Host did not deploy, with the provider's facts."""
         blocked = bootstrap_reasons(reasons)
         if not blocked:
             blocked = [
@@ -593,7 +774,7 @@ class ComputeReconciler:
                 "This deployment profile supports one node.",
             )
         profile = DeploymentProfile.model_validate(allocation["deployment_profile"])
-        observation = await self._inspect(operation, allocation)
+        observation = await self.inspect(operation, allocation)
         if observation.state != "ready" or len(observation.nodes) != 1:
             await self.steps.wait(
                 operation,
@@ -608,7 +789,7 @@ class ComputeReconciler:
         )
         if registered is None:
             return
-        intent = self._bootstrap_intent(operation, allocation, node)
+        intent = self.bootstrap_intent(operation, allocation, node)
         host = await self.host_pool.get_host(host=intent.host)
         if host is None or not host.get("enrolled"):
             await self.steps.wait(
@@ -719,10 +900,10 @@ class ComputeReconciler:
                         retry=300,
                     )
                     return
-            await self._bootstrap_blocked(operation, reasons)
+            await self.bootstrap_blocked(operation, reasons)
             return
         if operation.get("result", {}).get("restore_attempted"):
-            await self._bootstrap_blocked(operation, reasons)
+            await self.bootstrap_blocked(operation, reasons)
             return
         await self.steps.checkpoint(
             operation, "restoring", {"restore_attempted": True, "deployed": False}
@@ -731,7 +912,7 @@ class ComputeReconciler:
             node, profile, intent, None, prerequisites=False, reenroll=False
         )
         if not restored.ready:
-            await self._bootstrap_blocked(operation, restored.blocked_reasons or reasons)
+            await self.bootstrap_blocked(operation, restored.blocked_reasons or reasons)
             return
         await self.steps.finish(
             operation,
@@ -759,18 +940,24 @@ class ComputeReconciler:
             retryable=True,
         )
 
-    async def _inspect(
+    async def inspect(
         self, operation: dict[str, Any], allocation: dict[str, Any]
     ) -> ResourceObservation:
+        """Read the allocation from its provider and store what the read shows."""
         provider = self.commands.registry.get(allocation["provider_id"]).provider
         try:
-            observation = await provider.inspect(self._ref(allocation))
+            observation = await provider.inspect(self.resource_ref(allocation))
         except ProviderError as exc:
             expired = self._expired_absence(allocation, exc)
             if expired is None:
                 raise
             observation = expired
-        await self._save_observation(operation, allocation, observation)
+        try:
+            await self.save_observation(operation, allocation, observation)
+        except ProviderError as exc:
+            if not _confirms_without_node_list(operation, exc):
+                raise
+            await self._record_failed_read(operation, exc.code)
         # An absence is also an answer: the provider accepted the credential.
         await self._record_account_answer(allocation, None)
         return observation
@@ -820,7 +1007,7 @@ class ComputeReconciler:
         ):
             return None
         return ResourceObservation(
-            ref=self._ref(allocation),
+            ref=self.resource_ref(allocation),
             state="terminated",
             raw_state=EXPIRED_NOT_FOUND,
             observed_at=_now(),
@@ -834,7 +1021,7 @@ class ComputeReconciler:
         request = ExtendRequest.model_validate(
             {key: operation["parameters"][key] for key in ("target_expires_at", "reason")}
         )
-        observation = await self._inspect(operation, allocation)
+        observation = await self.inspect(operation, allocation)
         if await self._extension_granted(operation, request, observation):
             return
         if observation.state == "terminated":
@@ -905,7 +1092,7 @@ class ComputeReconciler:
         )
         provider = self.commands.registry.get(allocation["provider_id"]).provider
         try:
-            receipt = await provider.extend(self._ref(allocation), request)
+            receipt = await provider.extend(self.resource_ref(allocation), request)
         except (ProviderError, ComputeSecretError) as exc:
             if getattr(exc, "code", "credential_unavailable") != "result_unknown":
                 await self.steps.checkpoint(
@@ -919,8 +1106,8 @@ class ComputeReconciler:
             "confirming_extension",
             {"extension_response_received": receipt.outcome == "confirmed"},
         )
-        observed = receipt.observation or await provider.inspect(self._ref(allocation))
-        await self._save_observation(operation, allocation, observed)
+        observed = receipt.observation or await provider.inspect(self.resource_ref(allocation))
+        await self.save_observation(operation, allocation, observed)
         if not await self._extension_granted(operation, request, observed):
             await self.steps.wait(
                 operation,
@@ -970,18 +1157,19 @@ class ComputeReconciler:
         # Nodes disappear from the list while a committed release is carried out.
         if not (allocation.get("release_committed_at") and observation.state == "pending"):
             raise ProviderError(
-                "resource_scope_incomplete",
+                RESOURCE_SCOPE_INCOMPLETE,
                 "The provider does not list every node of this server now, as during a "
                 "restart. The release needs the whole list.",
                 retryable=observation.state != "failed",
             )
 
-    async def _save_observation(
+    async def save_observation(
         self,
         operation: dict[str, Any],
         allocation: dict[str, Any],
         observation: ResourceObservation,
     ) -> None:
+        """Store a provider read, refusing one whose node scope changed under a release."""
         if allocation.get("desired_state") != "present" and observation.state != "terminated":
             self._require_known_nodes(allocation, observation)
         saved = await self.repository.observe_allocation(
@@ -1016,6 +1204,7 @@ class ComputeReconciler:
             return
         if observation.state != "terminated" and observation.scope_complete:
             await self._release_confirmed_identity(operation, allocation)
+            await self.retirement.node_list_was_whole(operation)
         policy = RenewalPolicy.model_validate(allocation.get("policy") or {})
         scope = None
         if observation.expires_at is not None:
@@ -1045,22 +1234,27 @@ class ComputeReconciler:
         )
 
     @staticmethod
-    def _ref(allocation: dict[str, Any]) -> ResourceRef:
+    def resource_ref(allocation: dict[str, Any]) -> ResourceRef:
+        """The provider's reference to the allocation's resource."""
         return ResourceRef(
             external_id=allocation["external_id"], config=allocation["configuration"]
         )
 
     @staticmethod
-    def _request(allocation: dict[str, Any]) -> AcquireRequest:
+    def acquire_request(allocation: dict[str, Any]) -> AcquireRequest:
+        """What the allocation asks its provider for."""
         return AcquireRequest(mode=allocation["mode"], config=allocation["configuration"])
 
-    def _intent(self, operation: dict[str, Any], allocation: dict[str, Any]) -> OperationIntent:
+    def operation_intent(
+        self, operation: dict[str, Any], allocation: dict[str, Any]
+    ) -> OperationIntent:
+        """The operation's identity and progress, as the provider sees it."""
         return OperationIntent(
             operation_id=operation["id"],
             allocation_id=allocation["id"],
             requested_at=operation["created_at"],
             request_fingerprint=operation["fingerprint"],
-            acquisition=self._request(allocation),
+            acquisition=self.acquire_request(allocation),
             known_external_id=allocation.get("external_id"),
             submitted_at=_moment((operation.get("result") or {}).get("submitted_at")),
             unresolved_creates=int((operation.get("result") or {}).get("unresolved_creates") or 0),
@@ -1070,7 +1264,8 @@ class ComputeReconciler:
         )
 
     @staticmethod
-    def _node(node: dict[str, Any]) -> NodeObservation:
+    def node_observation(node: dict[str, Any]) -> NodeObservation:
+        """A stored node, as the provider reported it."""
         return NodeObservation(
             provider_node_id=node["provider_node_id"],
             instance_identity=node["instance_identity"],
@@ -1079,9 +1274,10 @@ class ComputeReconciler:
         )
 
     @staticmethod
-    def _bootstrap_intent(
+    def bootstrap_intent(
         operation: dict[str, Any], allocation: dict[str, Any], node: dict[str, Any]
     ) -> BootstrapIntent:
+        """Which Host to deploy on the node, and in which namespace."""
         # A node that took a Host over keeps that Host's name and namespace.
         return BootstrapIntent(
             operation_id=operation["id"],
@@ -1100,15 +1296,13 @@ class ComputeReconciler:
         """Record a provider's or the store's refusal of one operation, and when to retry it."""
         code = getattr(exc, "code", "credential_unavailable")
         retryable = bool(getattr(exc, "retryable", False))
-        if operation.get("allocation_id") and operation["kind"] not in {"rotate", "upgrade"}:
-            # A failed move says nothing about the old node's lease.
-            await self.repository.record_observation_error(
-                allocation_id=operation["allocation_id"],
-                message=code,
-                **self.steps.fence(operation),
-            )
-            if code in {"resource_identity_changed", "machine_identity_changed"}:
-                await self._hold_changed_identity(operation)
+        await self._record_failed_read(operation, code)
+        if (
+            code in {"resource_identity_changed", "machine_identity_changed"}
+            and operation.get("allocation_id")
+            and operation["kind"] not in {"rotate", "upgrade"}
+        ):
+            await self._hold_changed_identity(operation)
         streak = await self._finish_refusal(
             operation,
             exc,
@@ -1150,15 +1344,23 @@ class ComputeReconciler:
                     **provider_diagnostic_result(exc, operation, outcome="waiting"),
                 },
             )
-        elif code == "result_unknown" and (
-            operation.get("result", {}).get("resource_ref")
-            or operation.get("step") in {"deploying", "verifying_host", "waiting_for_heartbeat"}
-        ):
+        elif code == "result_unknown" and repeats_safely(operation):
             streak = _retry_streak(operation, code)
+            if operation["kind"] == "discard" and streak["count"] >= _FAILED_RUNS:
+                await self._report_stopped_discard(operation, code)
+                await self._stop_failing(
+                    operation,
+                    code,
+                    "The provider did not confirm this node's release. Check the provider, then "
+                    "retry it.",
+                )
+                return None
             await self.steps.wait(
                 operation,
                 operation["step"],
-                "Connection and deployment readiness will be checked again.",
+                "The provider's answer was lost. Its state is checked before another request."
+                if operation["kind"] == "discard"
+                else "Connection and deployment readiness will be checked again.",
                 result={
                     **provider_diagnostic_result(exc, operation, outcome="waiting"),
                     "retry_streak": streak,
@@ -1188,6 +1390,8 @@ class ComputeReconciler:
                 str(exc),
                 {"blocked_reasons": [{"code": code, "message": str(exc)}], "transient_since": None},
             )
+            if state == "blocked":
+                await self._report_stopped_discard(operation, code)
             await self.steps.finish(
                 operation,
                 state,

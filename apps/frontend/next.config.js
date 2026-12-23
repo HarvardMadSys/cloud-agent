@@ -28,6 +28,28 @@ const SECURITY_HEADERS = [
 // release image or a local `npm run build` keeps them.
 const skipBuildChecks = process.env.CLOUD_AGENT_BUILD_SKIP_CHECKS === '1';
 
+const SHELL = 'app/(agents)/layout';
+
+/**
+ * Sends what the shell around every page under `(agents)` is made of once, in a file of its own.
+ * Next.js stops splitting a layout that is in many files already, and then sends a module the
+ * layout shares with a page in both.
+ */
+function sendShellOnce(config) {
+  const { splitChunks } = config.optimization;
+  splitChunks.cacheGroups.shell = {
+    name: 'shell',
+    enforce: true,
+    // Below React and the large libraries, which Next.js gives files of their own.
+    priority: 20,
+    chunks: (chunk) => Boolean(chunk.name?.startsWith('app/(agents)/')),
+    test: (module, { chunkGraph }) => {
+      const names = Array.from(chunkGraph.getModuleChunksIterable(module), ({ name }) => name);
+      return names.includes(SHELL) && !names.includes('app/layout');
+    },
+  };
+}
+
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
@@ -42,8 +64,18 @@ const nextConfig = {
   experimental: { staleTimes: { dynamic: 300 } },
   eslint: { ignoreDuringBuilds: skipBuildChecks },
   typescript: { ignoreBuildErrors: skipBuildChecks },
+  webpack(config, { dev, isServer }) {
+    if (!dev && !isServer) sendShellOnce(config);
+    return config;
+  },
   async headers() {
     return [{ source: '/:path*', headers: SECURITY_HEADERS }];
+  },
+  // Where the Usage page was. Not a page that calls `redirect()`: that one moves the reader in the
+  // browser, and a section the link names is then not scrolled to. Temporary, so that no browser
+  // keeps it for good.
+  async redirects() {
+    return [{ source: '/settings/usage', destination: '/usage', permanent: false }];
   },
 };
 

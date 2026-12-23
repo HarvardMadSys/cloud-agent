@@ -12,6 +12,48 @@ const connection = {
   },
 };
 
+/**
+ * Settings and Admin read what their other pages open with ahead of a click (`settingsPreload.ts`,
+ * `adminPreload.ts`), as the account menu does for Usage (`usePreloadedUsage.ts`), and take no
+ * answer for an answer. A spec that opens one of those pages routes its reads itself
+ * (`settingsFixtures.ts`, `usageSettingsFixtures.ts`, `adminTabFixtures.ts`).
+ */
+const READ_AHEAD = new Set([
+  '/admin/agent/admin-tokens',
+  '/admin/agent/audit-log',
+  '/admin/agent/compute-connections',
+  '/admin/agent/compute-operations',
+  '/admin/agent/compute-providers',
+  '/admin/agent/conversations',
+  '/admin/agent/database-backup',
+  '/admin/agent/database/tables',
+  '/admin/agent/measurement-writer',
+  '/admin/agent/measurements',
+  '/admin/agent/operator-model-connections',
+  '/admin/agent/overview',
+  '/admin/agent/overview/security-checks',
+  '/admin/agent/profiling-control',
+  '/admin/agent/profiling-runs',
+  '/admin/agent/runner-hosts',
+  '/admin/agent/sandbox-archive-settings',
+  '/admin/agent/sandboxes',
+  '/admin/agent/servers',
+  '/admin/agent/teams',
+  '/v1/admin/account-mail',
+  '/v1/admin/accounts',
+  '/v1/admin/accounts/signup-domains',
+  '/v1/auth/account',
+  '/v1/auth/options',
+  '/v1/agent/integrations',
+  '/v1/agent/memories',
+  '/v1/agent/memories/projects',
+  '/v1/agent/teams',
+  '/v1/agent/team-join-requests',
+  '/v1/agent/usage/containers',
+  '/v1/agent/usage/resources',
+  '/v1/agent/usage/tokens',
+]);
+
 function job(id, prompt = id) {
   return {
     id,
@@ -282,7 +324,7 @@ export function createFixture() {
       });
     else if (api === '/v1/agent/insights') json(res, { avatar: null, suggestions: [] });
     else if (api === '/v1/agent/queue-status')
-      json(res, { stalled: null, at_running_turn_cap: false });
+      json(res, { stalled: null, at_running_turn_cap: false, waits_for_disk_space: false });
     else if (api === '/admin/agent/queue-status')
       json(res, { alarm: '', queue: {}, checked_at: new Date().toISOString() });
     else if (api === '/v1/agent/skills') json(res, { skills: [] });
@@ -475,9 +517,12 @@ export function createFixture() {
         branch: 'main',
         changes,
         change_count: changes.length,
-        patch: '',
+        patch: changes.map(({ path }) => `diff --git a/${path} b/${path}`).join('\n'),
         commits: [],
       });
+    } else if (/\/thread$/.test(api) && !state.jobs.has(api.split('/')[4])) {
+      // A row a test lists by itself, whose conversation the task list reads ahead.
+      json(res, { detail: 'Unknown job' }, 404);
     } else if (/\/thread$/.test(api)) {
       const value = state.jobs.get(api.split('/')[4]);
       const jobs = turnsOf(state.jobs, value.thread_id);
@@ -551,6 +596,8 @@ export function createFixture() {
     else if (/^\/v1\/agent\/threads\/[^/]+\/questions$/.test(api) && req.method === 'GET')
       json(res, { questions: [] });
     else if (/\/stream$/.test(api)) stream(req, res);
+    else if (READ_AHEAD.has(api) && req.method === 'GET')
+      json(res, { detail: 'Not part of this fixture' }, 404);
     else {
       state.unknown.push(`${req.method} ${api}`);
       json(res, { detail: `Unimplemented browser fixture: ${api}` }, 501);

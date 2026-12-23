@@ -86,7 +86,7 @@ class PostgresWebSearchRepository(WebSearchRepository):
                 WHERE j.id = $1
                   AND j.current_attempt_id = $2
                   AND j.state = 'running'
-                FOR UPDATE OF j
+                FOR NO KEY UPDATE OF j
                 """,
                 job_id,
                 attempt_id,

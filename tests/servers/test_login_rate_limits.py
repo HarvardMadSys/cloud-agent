@@ -12,7 +12,6 @@ from starlette.requests import Request
 from cloud_agent.accounts import config
 from cloud_agent.accounts.tokens import rate_limit_key
 from cloud_agent.api import auth, auth_phone
-from cloud_agent.api.deps import ENV_TRUST_PROXY_HEADERS
 
 pytestmark = pytest.mark.asyncio
 
@@ -43,7 +42,7 @@ class _Counters:
 @pytest.fixture()
 def counters(monkeypatch):
     monkeypatch.setenv(config.ENV_LOCAL_SESSION_SECRET, "local-session-secret-for-tests-0123456789")
-    monkeypatch.delenv(ENV_TRUST_PROXY_HEADERS, raising=False)
+    monkeypatch.delenv("AGENT_TRUST_PROXY_HEADERS", raising=False)
     return _Counters()
 
 

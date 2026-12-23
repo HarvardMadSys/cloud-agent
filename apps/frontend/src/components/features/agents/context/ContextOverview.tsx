@@ -5,8 +5,8 @@
 // now.
 
 import { useLocale } from '@/components/providers';
-import type { ThreadContextApi } from '@/lib/api/agents';
-import { formatTokens } from '@/lib/metricFormat';
+import type { ContextPointApi, ThreadContextApi } from '@/lib/api/agents';
+import { requestSize } from './requestSize';
 
 function Figure({ label, value }: { label: string; value: string }) {
   return (
@@ -28,17 +28,17 @@ export function ContextOverview({ view }: { view: ThreadContextApi }) {
   if (observed && subagent > 0) {
     requests += ` · ${t('context.requestsDetail', { count: subagent.toLocaleString(locale) })}`;
   }
-  const size = (point: { prompt_tokens: number; turn_no: number } | null | undefined) =>
-    point
-      ? `${formatTokens(point.prompt_tokens)} · ${t('context.peakDetail', { turn: point.turn_no })}`
-      : '—';
+  const size = (point: Pick<ContextPointApi, 'prompt_tokens' | 'turn_no'>) =>
+    `${requestSize(point.prompt_tokens, t)} · ${t('context.peakDetail', { turn: point.turn_no })}`;
+  // Requests were made, and none of them had its size reported.
+  const unsized = view.coverage.main_requests > 0 ? t('context.sizeNotReported') : '—';
   const live = view.latest?.turn_active ? view.latest : null;
   return (
     <div data-context-section="" className="text-xs">
       <dl className="flex flex-wrap gap-x-12 gap-y-3">
         {live ? <Figure label={t('context.latestRequest')} value={size(live.point)} /> : null}
         <Figure label={t('context.requests')} value={requests} />
-        <Figure label={t('context.peak')} value={size(view.peak)} />
+        <Figure label={t('context.peak')} value={view.peak ? size(view.peak) : unsized} />
       </dl>
       {live ? (
         <p role="status" className="mt-1 text-secondary">

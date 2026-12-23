@@ -24,7 +24,7 @@ export function trajectoryLink(title: string | RegExp, root?: HTMLElement): HTML
 
 /** What each step row says it did, in order. */
 export function stepTitles(root: HTMLElement = document.body): string[] {
-  return [...root.querySelectorAll('[data-block-key] button[aria-expanded] > .font-medium')].map(
+  return [...root.querySelectorAll('[data-block-key] [data-step-title]')].map(
     (title) => title.textContent ?? '',
   );
 }

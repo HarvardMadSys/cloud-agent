@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
@@ -9,6 +10,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from tests.support.agent_jobs import create_job as _create_job
+from tests.support.db import settle_task as _settle, waiting_on as _waiting_on
 from tests.support.follow_ups import append_follow_up
 from tests.support.sandbox_restores import (
     ARCHIVE_HOST as _ARCHIVE_HOST,
@@ -25,6 +27,7 @@ from tests.support.sandbox_restores import (
 )
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
+from cloud_agent.domain.host_pool import SILENT_HOST_HANDOVER_SECONDS
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
 from cloud_agent.settings import number_setting
 from cloud_agent.workers import sandbox_deletion
@@ -600,6 +603,155 @@ async def test_a_reclaimed_machines_covered_group_moves_instead_of_being_lost(
         == []
     )
     assert (await _state(job_pool))["state"] == "cold"
+
+
+async def _ended_before_its_checkpoint(pool, store: Storage) -> tuple[dict, dict]:
+    """A stopped group whose machine was observed gone before its checkpoint was recorded."""
+    job, group = await _settled_stopped_group(pool, store)
+    await _on_machine(pool, "ended")
+    await store.compute_resources.observe_allocation(
+        allocation_id="ended", observation={"observed_state": "terminated"}
+    )
+    assert (await _state(pool))["state"] == "stopped"
+    return job, group
+
+
+@pytest.mark.parametrize("silent_minutes", [0, 20])
+async def test_a_checkpoint_recorded_after_its_machines_end_still_moves_the_group(
+    job_pool, job_store: Storage, silent_minutes
+):
+    job, group = await _ended_before_its_checkpoint(job_pool, job_store)
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    assert follow_up is not None
+    assert await job_store.sandbox.record_sandbox_checkpoint(
+        host="runner-a", thread_id=job["thread_id"], checkpoint=_receipt(group, job)
+    )
+    await _silent(job_pool, minutes=silent_minutes)
+
+    lost = await job_store.compute_resources.lose_reclaimed_groups(
+        allocation_id="ended", quiet_seconds=600
+    )
+
+    assert lost == []
+    assert (await _state(job_pool))["state"] == "cold"
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    claim = await _claim(job_store, "runner-c", _RESTORE_HOST)
+    assert claim is not None and claim["id"] == follow_up["id"]
+    assert claim["thread_sandbox"]["state"] == "restoring"
+    assert claim["thread_sandbox"]["host"] == "runner-c"
+
+
+async def test_a_checkpoint_committed_while_the_pass_waits_for_its_group_still_moves_it(
+    job_pool, job_store: Storage
+):
+    await _covered(job_pool, job_store)
+    await _on_machine(job_pool, "ended", observed_state="terminated")
+    await _silent(job_pool)
+    async with job_pool.acquire() as conn:
+        recorded = await conn.fetchval("SELECT to_jsonb(c) FROM agent_sandbox_checkpoints c")
+        await conn.execute("UPDATE agent_sandboxes SET restore_checkpoint_id = NULL")
+        await conn.execute("DELETE FROM agent_sandbox_checkpoints")
+    giving_up = None
+    async with job_pool.acquire() as recorder:
+        try:
+            async with recorder.transaction():
+                # As ``record_sandbox_checkpoint`` writes them: the group is locked first.
+                await recorder.execute("SELECT id FROM agent_sandboxes FOR UPDATE")
+                await recorder.execute(
+                    "INSERT INTO agent_sandbox_checkpoints SELECT * FROM "
+                    "jsonb_populate_record(NULL::agent_sandbox_checkpoints, $1::jsonb)",
+                    recorded,
+                )
+                await recorder.execute(
+                    "UPDATE agent_sandboxes SET restore_checkpoint_id = $1", "c" * 32
+                )
+                giving_up = asyncio.create_task(
+                    job_store.compute_resources.lose_reclaimed_groups(
+                        allocation_id="ended", quiet_seconds=600
+                    )
+                )
+                await _waiting_on(job_pool, await recorder.fetchval("SELECT pg_backend_pid()"))
+            assert await asyncio.wait_for(giving_up, timeout=10) == []
+        finally:
+            await _settle(giving_up)
+
+    assert (await _state(job_pool))["state"] == "cold"
+
+
+async def test_a_turn_still_running_keeps_a_covered_group_on_its_ended_machine(
+    job_pool, job_store: Storage
+):
+    """The Host may have claimed it before the end: the attempt reaper goes first."""
+    job, _ = await _covered(job_pool, job_store)
+    await _on_machine(job_pool, "ended", observed_state="terminated")
+    await _silent(job_pool)
+    repo = job_store.compute_resources
+    for turn, group in (("running", "stopped"), ("succeeded", "cold")):
+        async with job_pool.acquire() as conn:
+            await conn.execute("UPDATE agent_jobs SET state = $2 WHERE id = $1", job["id"], turn)
+        assert await repo.lose_reclaimed_groups(allocation_id="ended", quiet_seconds=600) == []
+        assert (await _state(job_pool))["state"] == group
+
+
+async def test_a_checkpoint_that_misses_the_last_turn_does_not_save_a_reclaimed_group(
+    job_pool, job_store: Storage
+):
+    job, group = await _ended_before_its_checkpoint(job_pool, job_store)
+    receipt = _receipt(group, job)
+    receipt["members"][0]["last_settled_job_id"] = "an-earlier-turn"
+    assert await job_store.sandbox.record_sandbox_checkpoint(
+        host="runner-a", thread_id=job["thread_id"], checkpoint=receipt
+    )
+    await _silent(job_pool)
+
+    assert await job_store.compute_resources.lose_reclaimed_groups(
+        allocation_id="ended", quiet_seconds=600
+    ) == [group["sandbox_id"]]
+    assert (await _state(job_pool))["state"] == "lost"
+
+
+async def test_a_claim_of_a_reclaimed_machines_group_wins_over_giving_it_up(
+    job_pool, job_store: Storage
+):
+    """The pass takes the group first, but the claim already holds the queued turn."""
+    job, group = await _covered(job_pool, job_store)
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    assert follow_up is not None
+    # The checkpoint came after the machine's end was observed: the group was not handed over.
+    await _on_machine(job_pool, "ended", observed_state="terminated")
+    await _silent(job_pool, minutes=SILENT_HOST_HANDOVER_SECONDS // 60 + 1)
+    await _host(job_store, "runner-c", _RESTORE_HOST)
+    giving_up = claim = None
+    async with job_pool.acquire() as blocker:
+        try:
+            async with blocker.transaction():
+                await blocker.execute(
+                    "SELECT id FROM agent_sandboxes WHERE id = $1 FOR UPDATE", group["sandbox_id"]
+                )
+                giving_up = asyncio.create_task(
+                    job_store.compute_resources.lose_reclaimed_groups(
+                        allocation_id="ended", quiet_seconds=600
+                    )
+                )
+                waiting = await _waiting_on(
+                    job_pool, await blocker.fetchval("SELECT pg_backend_pid()")
+                )
+                # The claim holds the turn, and waits for the conversation and then the group.
+                claim = asyncio.create_task(_claim(job_store, "runner-c", _RESTORE_HOST))
+                await _waiting_on(job_pool, waiting)
+            assert await asyncio.wait_for(giving_up, timeout=10) == []
+            claimed = await asyncio.wait_for(claim, timeout=10)
+        finally:
+            await _settle(giving_up)
+            await _settle(claim)
+
+    assert claimed is not None and claimed["id"] == follow_up["id"]
+    current = await _state(job_pool)
+    assert (current["state"], current["host"]) == ("restoring", "runner-c")
 
 
 async def test_a_running_machine_or_a_turn_in_flight_keeps_its_group(job_pool, job_store: Storage):

@@ -1645,7 +1645,7 @@ def test_a_terminal_that_fails_to_open_for_any_reason_stops_holding_its_group(mo
     def disk_full(*_args, **_kwargs):
         raise OSError("No space left on device")
 
-    monkeypatch.setattr(app.state.terminal_manager, "create", disk_full)
+    monkeypatch.setattr(app.state.context.terminals, "create", disk_full)
     http = TestClient(
         app, headers={"X-Agent-Workspace-Token": "test-secret"}, raise_server_exceptions=False
     )

@@ -12,6 +12,7 @@ import re
 import pytest
 
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
+from cloud_agent_host.runtimes import SERVER_FAILED_PREFIX
 from cloud_agent_host.turn.group_reservation import SITE_MISCONFIGURED_MCP
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 
@@ -32,7 +33,11 @@ def exit_code(detail: str) -> int | None:
 PLATFORM_MESSAGES = [
     ("agent reported an error: 429 rate limited", "agent_error"),
     ("agent exited 137: Killed", "agent_exited"),
+    (f"{SERVER_FAILED_PREFIX}event stream lost: timed out", "agent_server_failed"),
     ("setup failed (2): npm ERR! missing script", "setup_failed"),
+    ("Environment setup failed (3): npm ERR! 401", "setup_failed"),
+    ("Environment update failed (1): It wrote no output.", "setup_failed"),
+    ("Environment start failed (124): It ran longer than 120 seconds.", "setup_failed"),
     ("shared Agent CLI turn exceeded its execution timeout", "timed_out"),
     (
         "source checkout (3.1 GiB including its Git objects) exceeds this host's "
@@ -80,6 +85,7 @@ def test_each_platform_message_names_its_reason(detail: str, expected: str) -> N
         "agent reported an error: lease expired while Site misconfigured: ",
         "agent exited 1: sandbox failed: (subscription_sign_in_required)",
         "setup failed (1): exhausted 3 attempts (lease expired)",
+        "Environment start failed (1): exhausted 3 attempts (lease expired)",
         # The sandbox's error and an unexpected exception are quoted too.
         "sandbox failed: build.log: Grok is not signed in. (subscription_sign_in_required)",
         "sandbox failed: exceeds this host's 1 GiB retained import size limit",
@@ -94,7 +100,9 @@ def test_quoted_text_cannot_change_the_reason(detail: str) -> None:
 QUOTING_PREFIXES = {
     "agent reported an error: ": "agent_error",
     "agent exited 1: ": "agent_exited",
+    SERVER_FAILED_PREFIX: "agent_server_failed",
     "setup failed (1): ": "setup_failed",
+    "Environment setup failed (1): ": "setup_failed",
     "sandbox failed: ": "sandbox_failed",
     "shared live chat failed unexpectedly: ": "host_error",
 }
@@ -114,6 +122,7 @@ def test_no_platform_message_quoted_after_a_prefix_changes_its_reason(
         ("agent exited 137: Killed", 137),
         ("agent exited -9: ", -9),
         ("setup failed (2): missing script", 2),
+        ("Environment start failed (127): serve: not found", 127),
         ("agent reported an error: exit 3", None),
         ("agent exited 12345678901: overflow", None),
     ],

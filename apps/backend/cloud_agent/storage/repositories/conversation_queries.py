@@ -5,8 +5,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, cast, override
 
+from cloud_agent.domain.execution import EVENT_ATTEMPT_ABORTED
 from cloud_agent.domain.read_receipts import READ_RECEIPT_BATCH_SIZE
 from cloud_agent.domain.thread_history import THREAD_PAGE_SIZE
 from cloud_agent.ports.conversation_queries import ConversationQueries
@@ -175,6 +176,34 @@ class PostgresConversationQueries(ConversationQueries):
             )
 
     @override
+    async def last_release_reason(
+        self, *, job_id: str, user_id: str, max_age_s: float
+    ) -> str | None:
+        async with self._pool.acquire() as conn:
+            return cast(
+                "str | None",
+                await conn.fetchval(
+                    """
+                    SELECT e.payload ->> 'reason'
+                    FROM (
+                        SELECT a.id, a.finished_at FROM agent_attempts a
+                        JOIN agent_jobs j ON j.id = a.job_id
+                        WHERE j.id = $1 AND j.user_id = $2 AND j.state IN ('queued', 'running')
+                          AND a.finished_at IS NOT NULL
+                        ORDER BY a.attempt_no DESC LIMIT 1
+                    ) ended
+                    JOIN agent_job_events e ON e.attempt_id = ended.id
+                    WHERE e.event_type = $3
+                      AND ended.finished_at > NOW() - make_interval(secs => $4)
+                    """,
+                    job_id,
+                    user_id,
+                    EVENT_ATTEMPT_ABORTED,
+                    max_age_s,
+                ),
+            )
+
+    @override
     async def owner_changes(
         self, *, user_id: str, job_ids: list[str], thread_ids: list[str]
     ) -> dict[str, list[dict[str, Any]]]:
@@ -231,7 +260,7 @@ class PostgresConversationQueries(ConversationQueries):
     @override
     async def get_job_for_update(self, *, conn: Any, job_id: str) -> JobRow | None:
         row = await conn.fetchrow(
-            f"{JOB_SELECT} WHERE j.id = $1 FOR UPDATE OF j",
+            f"{JOB_SELECT} WHERE j.id = $1 FOR NO KEY UPDATE OF j",
             job_id,
         )
         return None if row is None else job_row_to_dict(row)

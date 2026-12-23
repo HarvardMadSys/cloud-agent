@@ -484,6 +484,8 @@ interface CloudLabAutoscalingSlotStatus {
   desired_slots: number | null;
   applied_slots: number | null;
   blocker_code: string | null;
+  /** `silent`: the Host stopped reporting long enough ago that the pool no longer counts it. */
+  readiness?: 'ready' | 'settling' | 'unsized' | 'silent';
 }
 
 export interface CloudLabAutoscalingMember {

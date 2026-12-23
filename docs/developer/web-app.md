@@ -87,27 +87,78 @@ dialog or sheet that opens over the page ends the motion at once, and the
 motion leaves no style behind on the page. With reduced motion the change is
 immediate (`pageEntrance.ts`).
 
-Opening Archived, a page of **My settings** or a page of Admin is a navigation,
-and the page on screen would stay until the route's own request had answered.
-Instead, the click draws the new page's heading and tab title at once, where
-the page has them, over an outline, and the sidebar marks it. The outline stays
+Opening Archived, Usage, a page of **My settings** or a page of Admin is a
+navigation, and the page on screen would stay until the route's own request had
+answered. Instead, the click draws the new page's heading and tab title at once,
+where the page has them, over an outline, and the sidebar marks it, or the
+account menu for Usage. The outline stays
 until the router has moved there or somewhere else; a click on the page still
 shown takes the reader back to it at once (`sectionOpening.ts`,
 `SectionStage.tsx`). The sidebar's and the account menu's links to these pages
 are `SectionLink`s. While one is in view it fetches the route's whole payload
 once, so a click usually sends the web server no request. The payload holds no
 account's data, as these pages read theirs from the API. A new settings page
-needs its heading and description in `SectionOutline.tsx`; the heading of an
-Admin page is its label in `adminSections.ts`.
+needs its heading and description in `SectionOutline.tsx`, where Usage has its
+own; the heading of an Admin page is its label in `adminSections.ts`.
 
 Tasks, Admin and **My settings** share this shell. Whether the sidebar is open
 is one remembered choice for all three, so its toggle and the account menu stay
 in the same places as the reader moves between them; in **My settings** the
 sidebar holds the settings navigation instead of the task list. The account
-menu lists **My settings**, Admin for administrators only, and Status where the
-deployment has a status page, and marks the area the page is in. An item's
-`aria-current` is `page` on the page it opens and `true` elsewhere in that area
-(`AccountMenu.tsx`).
+menu lists **My settings**, Usage for an account that may use agents, Admin for
+administrators only, and Status where the deployment has a status page, and
+marks the area the page is in. An item's `aria-current` is `page` on the page it
+opens and `true` elsewhere in that area (`AccountMenu.tsx`).
+
+**Usage** (`/usage`) is the account's own figures: its containers, what they use
+now, its token and container-time history, and Context insights
+([The owner's Usage page](operations.md#the-owners-usage-page)). It holds
+nothing to configure, so it is a page beside **My settings** and not one of its
+pages, and the task list stays beside it. It is not the Usage page of Admin,
+which covers every account. `/settings/usage`, where it was, redirects to it
+(`next.config.js`), and the browser keeps a fragment such as
+`#settings-context-insights`.
+
+Moving between the settings pages does not wait for the API either. Each page
+shows the last answer the account got, and reads it again behind that. The
+answers are kept in the browser's memory under the account they were read for
+([`settingsReads.ts`](../../apps/frontend/src/components/features/settings/settingsReads.ts)),
+and a session that ends or changes drops them all. Once Settings is open
+and the browser is idle, it reads what the other pages open with, three
+requests at a time, so that the first click on one shows its content too
+([`settingsPreload.ts`](../../apps/frontend/src/components/features/settings/settingsPreload.ts)).
+A read sent before a change never replaces what the change left, and one
+that finishes while a profile is being edited leaves the edits alone. A kept
+Integrations answer older than eight minutes hides its links until it is read
+again, since the authorization they start is refused after ten. A new settings
+page keeps its read with
+[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it to the
+reads ahead
+([`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-tabs.spec.ts)).
+
+Usage keeps its answers in the same way
+([`usageReads.ts`](../../apps/frontend/src/components/features/settings/usageReads.ts)).
+Opening the account menu reads what the page opens with, where nothing is kept
+yet ([`usePreloadedUsage.ts`](../../apps/frontend/src/components/features/settings/usePreloadedUsage.ts)).
+Context insights is not read ahead, because it is the heaviest read
+([`usage-settings.spec.ts`](../../apps/frontend/e2e/usage-settings.spec.ts)).
+
+Admin's pages work the same way. Their reads are in
+[`admin/reads/`](../../apps/frontend/src/app/(agents)/admin/reads), a file for
+each section so that a page does not download the code of the others, and
+[`adminKept`](../../apps/frontend/src/app/(agents)/admin/adminKept.ts) keeps
+them. One change can show on several pages, so each one sent from Admin makes
+every kept answer outdated. A page opened while a change is being sent reads
+once it has been answered, or after five seconds; in that case it reads again
+when the change ends. A request refused with 401 or 403 empties the kept
+answers, and so does losing administrator access. The other pages' first
+reads are sent ahead too
+([`adminPreload.ts`](../../apps/frontend/src/app/(agents)/admin/adminPreload.ts)),
+except those that add up many records or ask another service: the Overview's
+most active users, Usage, the timings of a measurement run, pgAdmin's state and
+the agents' updates. A list keeps its rows while it is read again, and **Show
+more** waits for that read
+([`admin-tabs.spec.ts`](../../apps/frontend/e2e/admin-tabs.spec.ts)).
 
 ### Forks in the list
 
@@ -432,8 +483,9 @@ transcript, and a composer that takes no text, so nothing typed goes to the
 task being left. After **Run** the outline starts with the message just sent,
 and the conversation's first message then takes its place. The page draws the
 same outline while the task's first read is under way, without a title when the
-address was opened directly (`taskOpening.ts`, `TaskOpeningView.tsx`). Until
-the address reaches the opened task or goes somewhere else, the sidebar marks
+address was opened directly (`taskOpening.ts`, `TaskOpeningView.tsx`). The
+transcript's outline is drawn only after 300 ms, so a task that is read sooner
+goes from its title straight to its conversation. Until the address reaches the opened task or goes somewhere else, the sidebar marks
 the row being opened rather than the one the reader left. After a second click,
 the first click's page arriving late keeps the second row marked
 (`useActiveRowKey.ts`).
@@ -446,10 +498,36 @@ conversation: if another turn has started meanwhile, the page shows the copy
 and goes on to that turn in one step, as after a follow-up. A running turn's
 stream opens after that read, from the last event it returned. The copies
 belong to the account's read scope and go with it on sign-out or a change of
-account. There are at most eight, the conversations shown last, with at most 24
-million characters in all. One is dropped when its conversation is deleted,
-archived or restored, and when the server answers 404 or 403 for it
-(`shownTasks.ts`, `shownTaskState.ts`).
+account. There are at most 20, with at most 24 million characters in all: the
+conversations shown last, and those read ahead. One is dropped when its
+conversation is deleted, archived or restored, and when the server answers 404
+or 403 for it (`shownTasks.ts`, `shownTaskState.ts`).
+
+A first click finds such a copy too. While the task list is shown and the
+browser is idle, it reads the 12 conversations with the newest activity, two at
+a time with a pause after each, and keeps them as if the reader had left them.
+A conversation whose turn has ended since, or that has a new turn, is read
+again from where its copy stops. These are plain reads of the turn's row, the
+conversation and its events: none marks a conversation read, wakes its sandbox
+or opens its stream. The ones read ahead are the first to be dropped, so they
+take no room from the tasks the reader left. A log of more than 4,000 events is
+left to its page. Nothing is read ahead while the tab is hidden or the list is
+collapsed, or for a reader whose browser asks for little data
+(`tasksAhead.ts`, `useTasksAhead.ts`).
+
+A reader who clicks quickly through the list passes most tasks. On a task
+opened within 700 ms of the one before, the page shows its copy at once and
+waits 300 ms before it reads the task again, or reads what stands beside the
+conversation: usage, timings, connections, waiting messages and the workspace's
+changes. A page left before then sends none of these (`onceRested` in
+`taskOpening.ts`). A read that a page makes only for something beside its
+conversation belongs in `onceRested` too.
+
+A long conversation opens at its end, so the turns that surely lie above the
+view are drawn after the others, one by one and the nearest first. Until then
+each is as tall as the browser takes a skipped turn to be, so nothing in view
+moves. One that comes near the view before its time is drawn at once
+(`laterTurns.ts`).
 
 The click starts the task's reads: its turn and the conversation page it opens
 on, and after the turn's row the first page of its events. A mouse resting on a
@@ -605,11 +683,19 @@ triangle in place of **High** and a filled octagon in place of **Nearly
 full**, and the rest is in its name. Below 22rem, as on a 320px phone, the
 header has no meter, so the title stays readable.
 
+Some endpoints report no input size, or count it as 0. No request has an empty
+input, so the size is then unknown: the meter says **Not reported**, beside the
+window where one is known, and the Context tab and the insights in Settings say
+the same. An endpoint translated from chat completions counts the input only as
+an answer ends. Until then the meter keeps the size of the request before it. It
+also keeps that size after a record that is no request: Codex's own estimate of
+the context after compacting, or an error message that Claude Code wrote itself.
+
 Where the header is one row, the meter shows what fits in the room the controls
 leave beside a title of 10rem, so it never sends the header to two rows. With
 42.5rem of that room it shows everything. From 36rem it shows the size, the
-share and the mark, and from 32.5rem the share and the mark alone, or the size
-when no window was reported. A header that takes one row leaves at least that.
+share and the mark, and from 32.5rem the share and the mark alone, the size
+when no window was reported, or a dash when the size was not. A header that takes one row leaves at least that.
 Below 32.5rem, as in one that keeps its one row while it is narrowed to 72rem,
 there is no meter.
 
@@ -935,7 +1021,9 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   transcript. While a tool call runs, the line names it: a command by its text
   (**Running** `npm test`), another call by its summary. A row and the line of
   **Compact** name it by the step's title instead. Otherwise it reads
-  **Thinking…** or **Receiving LLM response**. Before the sandbox is ready it
+  **Thinking…** or **Receiving LLM response**. A blue dot stands before the
+  words, and the [mark of reasoning](#the-mark-of-reasoning) while it reads
+  **Thinking…**. Before the sandbox is ready it
   reads **Setting up sandbox…**, and the line is hidden while a setup row says
   the same. From there to the agent's first output it names two steps,
   described below. From the agent's closing `result` record until the job ends
@@ -1009,8 +1097,8 @@ the agent runs.
 | --- | --- | --- | --- |
 | Messages the user sent, the final answer, changed files | Shown | Shown | Shown |
 | Questions, an error that ended the run, commands left in the background | Shown | Shown | Shown |
-| Steps | One line for each stretch of work | One row each, with its result | The same rows, open |
-| Steps that failed | Counted in the line | A red row with the reason | The end of the output too |
+| Steps | One line for each stretch of work | One row each, with its result; a long group folds after five | Every row, open |
+| Steps that failed | Counted in the line | A red row with the reason, or counted in the line that folds it | The end of the output too |
 | What the agent says as it works | In the line | Shown | Shown |
 | Sandbox setup | In the line once ready, else a row | One row | One row |
 | Reasoning | Not shown | Not shown | Its first line, which opens in full |
@@ -1029,10 +1117,22 @@ agent says along the way is in the line too. Only a turn that completed says
 agent works, the line of the current stretch says what it is doing, and after
 how many steps. A stretch that has only the agent's words and no step reads
 **Agent notes**. Work folds the same way in running, completed, failed and
-stopped turns. The line opens to the rows **Standard** draws. The final answer
-is what the agent says after its last step, so an answer shows as it is
-written. While a question or a plan of the agent's waits for the owner, what it
-said just before stays in view too.
+stopped turns. The line opens to the rows **Standard** draws, with no group
+folded. The final answer is what the agent says after its last step, so an
+answer shows as it is written. While a question or a plan of the agent's waits
+for the owner, what it said just before stays in view too.
+
+Steps with no message between them are one group, on a ground of their own
+(`steps/StepGroup.tsx`). In **Standard**, a group of more than six rows draws the
+first five, and its last line says how many steps follow and how many of them
+failed, such as "4 more steps · 1 failed". Pressed, the line opens them above
+itself: the first of them takes its place on screen (`data-opens-above` in
+`heldDisclosure.ts`), and the line, now **Show fewer steps**, ends the group.
+A row the reader pressed or moved the focus to is not folded as more steps come.
+After a group, the line that says what the agent does is the last row on the
+group's ground, where the next step will stand. It names a running call whose own
+row is folded, too. **Detailed** folds no steps, and has the reasoning between
+two of them in their group.
 
 A step is one row (`steps/StepRow.tsx`): an icon for the kind of call, a title,
 its result and how long it took. The title is the description the agent wrote
@@ -1040,7 +1140,9 @@ for a command, and otherwise words made from the call, such as "Edit
 wordstats.py"; the command itself is in the open row. The result is a few plain
 words, such as "5 failed, 1 passed", an exit code, or the lines an edit adds and
 removes (`steps/stepReading.ts`). A row says nothing of a result that was only
-received, since receiving one does not mean the call worked.
+received, since receiving one does not mean the call worked. A question to the
+owner reads as what was asked and the recorded answer, and opens to its options
+(`steps/questionReading.ts`).
 
 Two or more neighbouring edits of one file are one row with their count.
 Reasoning or a to-do call between two edits does not separate them, but a
@@ -1067,13 +1169,27 @@ opened or closed stays so when the level changes or new steps arrive
 (`steps/rowDisclosure.tsx`).
 
 Reasoning is one line in **Detailed**, which opens in full
-(`steps/ReasoningLine.tsx`). A row carries the reading anchor of each event it
+(`steps/ReasoningLine.tsx`). The [mark of reasoning](#the-mark-of-reasoning)
+stands where a step has its icon. A row carries the reading anchor of each event it
 stands for, so a change of level keeps the reader's place.
 
 Sources: [`transcriptPresentation.tsx`](../../apps/frontend/src/components/features/agents/conversation/transcriptPresentation.tsx),
 [`chatRows.ts`](../../apps/frontend/src/components/features/agents/conversation/steps/chatRows.ts),
 [`StepRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/StepRow.tsx)
 and [`WorkStretch.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/WorkStretch.tsx).
+
+### The mark of reasoning
+
+An open book, from Harvard's arms, which carry three (`ReasoningMark.tsx`). It
+stands before recorded reasoning, in the ink of its words, and before
+**Thinking…** in Chat, Side chat and the line above the composer, in the accent
+colour. The Trajectory keeps its dot there.
+
+While the agent thinks, the mark plays one loop of 3 seconds. Three leaves turn
+close behind one another over a faint book, and open as a fan. The book then
+fills, which is the mark at rest, and holds before the next loop. Only opacity
+and transforms change, so nothing around it moves. With reduced motion the mark
+at rest is drawn instead.
 
 ### Reading a tool call
 
@@ -1482,7 +1598,7 @@ says what it counts and names the other view's number where the two differ:
 | Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |
 | Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
 | Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the latest run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
-| Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and **Settings → Usage** | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
+| Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and the **Usage** page | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
 | Estimated tokens | Token stats in Context, **Estimated**, and the Context browser | Stored text priced from its characters. A turn a Fork copied counts in neither the totals nor a request's composition: its text belongs to the conversation it was copied from. |
 | A request's composition | The parts under **What the agent sees now** and the Context browser | One read of `GET …/thread/context/requests/{event_id}` and one ledger of it, `requestLedger`: the system prompt and tool schemas the request meter measured, the text the platform added around the runs' prompts (`platform`), and the stored items by category. Both cards show the same total, and each category has the size the trend's hover gives it for that request. A part nothing measured is named as not recorded. A request of the newest turn is read again with each read of the view, because its measured prefix can arrive after it is listed; one with nothing to read yet is read again when it is shown again. |
 
@@ -1562,8 +1678,9 @@ apply to the plot, as **Advanced (1 on)**; DNA kept on while the trend shows
 runs is not counted.
 
 The trend's axis is in tokens. A dashed line marks the context window over the
-requests whose agent reported one, and the legend gives each window's size. A
-window over ten times the largest request is left above the scale, as the legend
+requests whose agent reported one, and the legend gives each window's size. The
+reported line has a gap at a request whose size was not reported, and the legend
+counts them. A window over ten times the largest request is left above the scale, as the legend
 then says. The hatched area up
 to the reported line is input that no area itemizes. It includes the system
 prompt and tool schemas, which the areas never show.
@@ -1606,8 +1723,9 @@ and [`Term.tsx`](../../apps/frontend/src/components/ui/Term.tsx).
 When the turn being read has settled and started commands in the background
 with no end recorded, a note under it lists them: each command, the file its
 output goes to when the runtime named one, and **Open terminal**, which opens
-the chat's Terminal tab. The note says a command started and may still be
-running, never that it runs, because the platform does not watch the process.
+the chat's Terminal tab. The note says that the sandbox stopped them when the
+turn ended: the host reaps every process a member's turn leaves behind
+([Member process cleanup](operations.md#member-process-cleanup)).
 For a run that stopped or failed, the list is a part of its card, and **Open
 terminal** is one of the card's actions.
 
@@ -1627,8 +1745,6 @@ none.
 The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
 readable by its member only. The Terminal runs as another user, so the note
 says that only the agent can read the file.
-A command in the background ends when the sandbox stops, including after
-`AGENT_CHAT_IDLE_TIMEOUT_S` without activity.
 
 Sources: [`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnBackgroundCommands.tsx),
 [`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts)
@@ -1712,10 +1828,11 @@ its own time; a script that ran in an earlier run keeps both from then. **Raw**
 has the stored records of all stages.
 
 No stage records its own failure. The host records the environment's scripts
-only after all of them succeeded or were skipped, so no stored record names the
-script that failed. A setup that failed therefore says after which stage it
-did, with the reason in the attempt's own `error` record, or the run's recorded
-reason when the attempt has none. An attempt that a later one replaced is
+only after all of them succeeded or were skipped. A setup that failed therefore
+says after which stage it did, with the reason in the attempt's own `error`
+record, or the run's recorded reason when the attempt has none. For a script
+that failed, that reason names the script, its exit code and the end of its
+output ([operations](operations.md#reusable-cloud-environments)). An attempt that a later one replaced is
 **Failed** when it has such an `error` record, and **Errors** then keeps its
 row. Without one the row says that the attempt did not finish. When the record
 of its end (`attempt_superseded`) gives an expired lease as the cause, the
@@ -1860,9 +1977,23 @@ points to **Download workspace**
 When the status read below already found the diff too large, the tab says so at
 once without asking for it; **Refresh** reads it. The header's **Changes**
 count and the Git tab's count come from the lighter status read, which leaves
-out the same ignored files as the diff. Until it answers, the header's badge is
-empty, and its tooltip says that the files are being counted, or that they
-could not be counted. The status read names up to 200 changed files; a longer
+out the same ignored files as the diff. Once the Git tab has read the diff, both
+count the files it lists. That can lower the count: a status names both ends of
+a rename, which the diff shows as one file, and it names a file that was
+committed and then changed back, which the diff leaves out. Of several reads,
+the one that began last counts, in whatever order they answer. While there is no
+count, the header's badge shows a dash, and its tooltip says that the files are
+being counted, that they could not be counted, or, while a live turn's status
+was read before the turn had a workspace, that they have not been counted yet. A
+failed status read is made again up to six times, with pauses that grow to
+about a minute, then whenever the window gets focus. The first read after a
+reload of the task counts as one of the six, so during an outage a live turn,
+which reloads whenever its stream fails, can use them up sooner. A read that is
+answered starts the six again. A refusal, such as a 403 or a 404, is not made
+again. The status is read again when the turn's state changes and when the
+reader leaves the Terminal tab, where a command may have changed a file
+([`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/workspace/useTurnGitMetadata.ts)).
+The status read names up to 200 changed files; a longer
 **Changes** list in Files is read when it is shown. From 1,000 files on the
 counts are rounded down to two figures with a plus, such as 2.4K+ in English
 and 2400+ in Chinese, and the **Changes** tooltip gives the exact count
@@ -2031,7 +2162,7 @@ cleared, and the form asks for it again. After a change whose end is not known,
 the connections are not kept for the next visit
 ([`useConnectionList.ts`](../../apps/frontend/src/components/features/settings/useConnectionList.ts)).
 
-**Settings → Usage** draws each section once the lists above it are read, in the
+The **Usage** page draws each section once the lists above it are read, in the
 same way. A link to a section that is not drawn yet, such as the one `/context`
 gives to Context insights, reaches it when it is, unless the reader has scrolled
 or moved the focus since

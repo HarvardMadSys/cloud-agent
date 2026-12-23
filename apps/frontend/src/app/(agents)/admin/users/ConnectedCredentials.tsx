@@ -6,19 +6,17 @@
 // fingerprint). A line says what withdrawing, suspending or closing the
 // account does to them, since none of those actions removes one.
 import { StatusText } from '@/components/ui/StatusText';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers/LocaleProvider';
-import {
-  listAccountCredentials,
-  type ConnectedCredential,
-  type CredentialKind,
-} from '@/lib/api/accountAdmin';
+import type { ConnectedCredential, CredentialKind } from '@/lib/api/accountAdmin';
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
-import { getErrorMessage } from '@/lib/utils/errors';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { useAdminView } from '../adminKept';
+import { accountCredentials } from '../reads/users';
 import { EMPTY_VALUE, Notice } from '../console';
+import { useAdminRead } from '../measurements/useAdminRead';
 import { Section } from '@/components/ui/Section';
 
 /** The kinds in the order the page lists them, each under its own heading. */
@@ -119,29 +117,21 @@ function Entry({ item }: { item: ConnectedCredential }) {
   );
 }
 
-function useCredentials(accountId: string) {
-  const [credentials, setCredentials] = useState<ConnectedCredential[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    setCredentials(null);
-    setError(null);
-    listAccountCredentials(accountId, controller.signal)
-      .then((found) => {
-        if (!controller.signal.aborted) setCredentials(found.credentials);
-      })
-      .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(getErrorMessage(cause));
-      });
-    return () => controller.abort();
-  }, [accountId]);
-  return { credentials, error };
-}
-
-export function ConnectedCredentials({ accountId }: { accountId: string }) {
+export function ConnectedCredentials({
+  accountId,
+  onDenied,
+}: {
+  accountId: string;
+  onDenied: () => void;
+}) {
   const { t } = useLocale();
   const headingId = useId();
-  const { credentials, error } = useCredentials(accountId);
+  const { data, error, stale } = useAdminRead(
+    useAdminView(accountCredentials, accountId),
+    0,
+    onDenied,
+  );
+  const credentials = data?.credentials;
   const groups = KINDS.map(({ kind, label }) => ({
     kind,
     label,
@@ -158,7 +148,9 @@ export function ConnectedCredentials({ accountId }: { accountId: string }) {
       </p>
       {error && (
         <div className="mt-3">
-          <Notice error>{error}</Notice>
+          <Notice error>
+            {error} {stale && t('adminAccounts.previousRead')}
+          </Notice>
         </div>
       )}
       {!credentials && !error && (

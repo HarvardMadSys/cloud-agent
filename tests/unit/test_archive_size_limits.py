@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import errno
+import io
 import json
+import logging
 import os
+import tempfile
 import time
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -26,6 +30,7 @@ from tests.unit.test_superseded_archive_lifecycle import (
 
 from cloud_agent_host import sandbox_manager
 from cloud_agent_host.archive import sandbox_archives
+from cloud_agent_host.archive.final_space_waits import NO_SPACE_RETRY_GROWTH_BYTES
 from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
 from cloud_agent_host.archive.sandbox_archives import (
     SCRATCH_DISK_RESERVE_BYTES,
@@ -35,6 +40,7 @@ from cloud_agent_host.archive.sandbox_capture_gate import CaptureGate
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.sandbox_incidents import SandboxIncidents
+from cloud_agent_host.session_lifecycle import SessionBusy, conflict_kind
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
 from cloud_agent_shared.errors import SandboxError
@@ -91,7 +97,8 @@ def _controller(
         manager,
         namespace=_NAMESPACE,
         service_factory=service,
-        on_too_large=None if incidents is None else incidents.observe_archive_too_large,
+        on_unarchived=None if incidents is None else incidents.observe_unarchived,
+        clock=clock,
     )
     controller.start()
     return controller
@@ -119,16 +126,20 @@ def _state(docker: _Docker) -> str:
     return json.loads(docker.marker)["state"]
 
 
-def _incidents() -> SandboxIncidents:
-    return SandboxIncidents(read_journals=lambda *_args: None, clock=lambda: 1_000.0)
+def _incidents(clock: Callable[[], float] = lambda: 1_000.0) -> SandboxIncidents:
+    return SandboxIncidents(read_journals=lambda *_args: None, clock=clock)
+
+
+def _reported(incidents: SandboxIncidents, sandbox_id: str) -> list[tuple[str, dict[str, Any]]]:
+    """What the next heartbeat carries, in rows the control plane accepts."""
+    rows = incidents.outbox.pending(sandbox_id)
+    assert all(SandboxIncident.model_validate(row).is_valid() for row in rows)
+    assert {row["scope"] for row in rows} <= {"sandbox"}
+    return [(row["kind"], row["details"]) for row in rows]
 
 
 def _assert_reported(incidents: SandboxIncidents, sandbox_id: str) -> None:
-    """The next heartbeat carries one row the control plane accepts."""
-    [row] = incidents.outbox.pending(sandbox_id)
-    assert SandboxIncident.model_validate(row).is_valid()
-    assert (row["kind"], row["scope"]) == ("archive_too_large", "sandbox")
-    assert row["details"] == {"limit": _LIMIT}
+    assert _reported(incidents, sandbox_id) == [("archive_too_large", {"limit": _LIMIT})]
 
 
 def _start_again(supervisor: SharedChatSessionSupervisor) -> None:
@@ -247,7 +258,8 @@ def test_a_final_the_disk_has_no_room_for_is_stored_once_there_is_space(
         supervisor.stop_if_idle("athr_source", generation=1)
     supervisor.reconcile()
     assert _state(docker) == "pending"
-    assert incidents.outbox.pending(_spec().sandbox_id) == []
+    room = max(0, free - SCRATCH_DISK_RESERVE_BYTES) // 2
+    assert _reported(incidents, _spec().sandbox_id) == [("archive_no_space", {"limit": room})]
 
     disk.free = 100 * SCRATCH_DISK_RESERVE_BYTES
     supervisor.reconcile()
@@ -255,6 +267,204 @@ def test_a_final_the_disk_has_no_room_for_is_stored_once_there_is_space(
     assert _state(docker) == "uploaded"
     assert len(bucket.keys("final")) == 1
     _start_again(supervisor)
+
+
+def _full_scratch(monkeypatch: pytest.MonkeyPatch, prefix: str, number: int) -> None:
+    """The disk fills up while the scratch file ``prefix`` is written, whatever was free before."""
+    real = tempfile.TemporaryFile
+
+    class Full(io.BytesIO):
+        def write(self, _chunk: Any, /) -> int:
+            raise OSError(number, os.strerror(number))
+
+    def opened(*args: Any, **kwargs: Any) -> Any:
+        return Full() if kwargs.get("prefix") == prefix else real(*args, **kwargs)
+
+    monkeypatch.setattr(tempfile, "TemporaryFile", opened)
+
+
+def _docker_finds_no_space(*_args: Any, **_kwargs: Any) -> int:
+    raise SandboxError("chat sandbox archive export failed") from OSError(errno.ENOSPC, "full")
+
+
+@pytest.mark.parametrize("how", ["measured", "spooling", "quota", "bundling", "docker"])
+def test_builds_a_full_disk_has_no_room_for_are_spaced_out(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, how: str
+) -> None:
+    """A build fills the disk to its reserve while it runs, and other recoveries wait for it."""
+    time_now = SimpleNamespace(s=0)
+    docker, incidents = _running(os.urandom(_LIMIT // 2)), _incidents(lambda: float(time_now.s))
+    # A quota, or what others write meanwhile, can end a build that had enough space at its start.
+    disk = SimpleNamespace(free=100 * SCRATCH_DISK_RESERVE_BYTES)
+    monkeypatch.setattr(sandbox_archives.shutil, "disk_usage", lambda _path: disk)
+    if how == "measured":
+        disk.free = SCRATCH_DISK_RESERVE_BYTES + 1024
+    elif how == "docker":
+        monkeypatch.setattr(docker, "export_archive", _docker_finds_no_space)
+    else:
+        prefix = "sandbox-final-archive-" if how == "bundling" else "sandbox-archive-"
+        _full_scratch(monkeypatch, prefix, errno.EDQUOT if how == "quota" else errno.ENOSPC)
+    build = SandboxArchiveService.queue_final
+    built_at: list[int] = []
+
+    def building(service: SandboxArchiveService, *args: Any) -> Any:
+        built_at.append(time_now.s)
+        return build(service, *args)
+
+    monkeypatch.setattr(SandboxArchiveService, "queue_final", building)
+    supervisor, controller = _host(docker, _Bucket(), incidents=incidents, clock=lambda: time_now.s)
+    controller.apply(_policy())
+    supervisor.register_manifest(_spec(), _members())
+    with pytest.raises(SandboxError, match="too little free space"):
+        supervisor.stop_if_idle("athr_source", generation=1)
+
+    # The control plane lists the host's sandboxes, which retries, much more often.
+    for time_now.s in range(30, 3_990, 30):
+        supervisor.reconcile()
+
+    assert built_at == [0, 60, 360, 960, 1_560, 2_160, 2_760, 3_360, 3_960]
+    # One row for the first, and then at most one an hour.
+    assert [kind for kind, _details in _reported(incidents, _spec().sandbox_id)] == [
+        "archive_no_space"
+    ] * 2
+    assert _state(docker) == "pending"
+    # One line for each build, and none for a listing that builds nothing.
+    logged = [record.event for record in caplog.records if record.levelno >= logging.WARNING]
+    assert logged == ["sandbox_archive_no_space"] * len(built_at)
+
+
+def test_no_archive_is_tried_again_while_a_try_that_takes_long_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    time_now = SimpleNamespace(s=0)
+    docker = _running(os.urandom(_LIMIT // 2))
+    container_id = docker.items[_spec().container_name].container_id
+    monkeypatch.setattr(
+        sandbox_archives.shutil, "disk_usage", lambda _path: SimpleNamespace(free=0)
+    )
+    build = SandboxArchiveService.queue_final
+    built_at: list[int] = []
+
+    def building(service: SandboxArchiveService, *args: Any) -> Any:
+        built_at.append(time_now.s)
+        if len(built_at) > 1:
+            time_now.s += 700
+            assert controller.finals_waiting_for_space({container_id}) == {container_id}
+        return build(service, *args)
+
+    monkeypatch.setattr(SandboxArchiveService, "queue_final", building)
+    supervisor, controller = _host(docker, _Bucket(), clock=lambda: time_now.s)
+    controller.apply(_policy())
+    supervisor.register_manifest(_spec(), _members())
+    with pytest.raises(SandboxError, match="too little free space"):
+        supervisor.stop_if_idle("athr_source", generation=1)
+
+    while time_now.s < 5_000:
+        time_now.s += 30
+        supervisor.reconcile()
+
+    # 5 minutes after the first of these has ended, and then 10 after each.
+    assert built_at == [0, 60, 1_060, 2_360, 3_660, 4_960]
+
+
+def test_an_idle_stop_logs_a_full_disk_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    disk = SimpleNamespace(free=0)
+    monkeypatch.setattr(sandbox_archives.shutil, "disk_usage", lambda _path: disk)
+    docker = _running(os.urandom(_LIMIT // 2))
+    supervisor, controller = _host(docker, _Bucket())
+    controller.apply(_policy())
+    supervisor.register_manifest(_spec(), _members())
+    supervisor.state.groups[_spec().sandbox_id].idle_deadline = 0.0
+
+    supervisor.sweep()
+
+    assert _state(docker) == "pending"
+    logged = [record.event for record in caplog.records if record.levelno >= logging.WARNING]
+    assert logged == ["sandbox_archive_no_space"]
+
+
+@pytest.mark.parametrize("asked_by", ["stop", "shutdown"])
+def test_a_stop_that_is_asked_for_does_not_wait_for_the_next_try(
+    monkeypatch: pytest.MonkeyPatch, asked_by: str
+) -> None:
+    disk = SimpleNamespace(free=0)
+    monkeypatch.setattr(sandbox_archives.shutil, "disk_usage", lambda _path: disk)
+    docker, bucket = _running(os.urandom(_LIMIT // 2)), _Bucket()
+    supervisor, controller = _host(docker, bucket, clock=lambda: 0.0)
+    controller.apply(_policy())
+    supervisor.register_manifest(_spec(), _members())
+    with pytest.raises(SandboxError, match="too little free space"):
+        supervisor.stop_if_idle("athr_source", generation=1)
+
+    # Enough for this workspace, and not enough more for the next try to come before its time.
+    disk.free = SCRATCH_DISK_RESERVE_BYTES + NO_SPACE_RETRY_GROWTH_BYTES // 2
+    supervisor.reconcile()
+    assert _state(docker) == "pending"
+    if asked_by == "stop":
+        supervisor.stop_if_idle("athr_source", generation=1)
+    else:
+        supervisor.stop_all_for_shutdown()
+
+    assert _state(docker) == "uploaded"
+    assert len(bucket.keys("final")) == 1
+    container_id = docker.items[_spec().container_name].container_id
+    assert controller.finals_waiting_for_space({container_id}) == frozenset()
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_a_refused_start_says_that_the_disk_is_full(
+    monkeypatch: pytest.MonkeyPatch, restarted: bool
+) -> None:
+    disk = SimpleNamespace(free=0)
+    monkeypatch.setattr(sandbox_archives.shutil, "disk_usage", lambda _path: disk)
+    docker, bucket = _running(os.urandom(_LIMIT // 2)), _Bucket()
+    time_now = SimpleNamespace(s=0)
+    supervisor, controller = _host(docker, bucket, clock=lambda: time_now.s)
+    controller.apply(_policy())
+    supervisor.register_manifest(_spec(), _members())
+    with pytest.raises(SandboxError, match="too little free space"):
+        supervisor.stop_if_idle("athr_source", generation=1)
+    if restarted:
+        supervisor, controller = _host(docker, bucket, clock=lambda: time_now.s)
+        controller.apply(_policy())
+        supervisor.start()
+
+    with pytest.raises(SessionBusy) as refused:
+        _start_again(supervisor)
+    assert conflict_kind(refused.value) == "disk_full"
+
+    disk.free = 100 * SCRATCH_DISK_RESERVE_BYTES
+    time_now.s = 60
+    supervisor.reconcile()
+    _start_again(supervisor)
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+def test_a_first_prompt_the_disk_has_no_room_for_fails_and_is_reported(
+    monkeypatch: pytest.MonkeyPatch, prepared: bool
+) -> None:
+    checkout, incidents = _Checkout(b"workspace"), _incidents()
+    controller = _controller(
+        checkout,
+        lambda config: _Uploader(config, outcomes=[RuntimeError("lost")] * 3),
+        incidents=incidents,
+    )
+    controller.apply(_policy())
+    if prepared:
+        # An earlier try marked its archive and could not store it, so this one builds it again.
+        with pytest.raises(SandboxError, match="could not be stored"):
+            checkout.capture(controller)
+        assert checkout.marker is not None
+    monkeypatch.setattr(
+        sandbox_archives.shutil, "disk_usage", lambda _path: SimpleNamespace(free=0)
+    )
+
+    with pytest.raises(SandboxError, match="too little free space"):
+        checkout.capture(controller)
+
+    assert _reported(incidents, _baseline_spec().sandbox_id) == [("archive_no_space", {"limit": 0})]
 
 
 class _SlowDocker(_Docker):

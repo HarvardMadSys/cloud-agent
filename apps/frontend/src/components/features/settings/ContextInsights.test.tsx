@@ -12,7 +12,14 @@ import {
 } from '@/lib/api/ownerUsage';
 import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 
+import { deferred } from '@/test/deferred';
 import { ContextInsights, PROFILING_RETRY_MS } from './ContextInsights';
+import { usageInsights } from './usageReads';
+
+vi.mock('@/components/providers/AuthProvider', async (original) => ({
+  ...(await original<object>()),
+  useSignedInAccount: () => 'alice',
+}));
 
 vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/ownerUsage')>()),
@@ -181,6 +188,35 @@ describe('ContextInsights', () => {
     expect(within(item).queryByText('0')).not.toBeInTheDocument();
   });
 
+  it('says when the provider reported no size, and keeps the counts it has', async () => {
+    const unsized = { peak_prompt_tokens: null, latest_prompt_tokens: null, main_requests: 6 };
+    vi.mocked(getContextInsights).mockResolvedValue(
+      page({
+        summary: { ...page().summary, peak_prompt_tokens: null },
+        conversations: [
+          row('never', { ...unsized, compactions: 0 }),
+          row('nowhere', { ...unsized, context_window: null }),
+          row('lately', { latest_prompt_tokens: null }),
+        ],
+      }),
+    );
+    show();
+    const item = async (id: string) =>
+      within((await screen.findByRole('link', { name: `Conversation ${id}` })).closest('li')!);
+    const never = await item('never');
+    expect(never.getByText('Size not reported')).toBeInTheDocument();
+    expect(never.getByText('Reported window: 272K')).toBeInTheDocument();
+    expect(never.getByText('6')).toBeInTheDocument();
+    expect(never.getByText('80%')).toBeInTheDocument();
+    const nowhere = await item('nowhere');
+    expect(nowhere.getByText('Size not reported')).toBeInTheDocument();
+    expect(nowhere.getByText('Window not reported')).toBeInTheDocument();
+    const lately = await item('lately');
+    expect(lately.getByText('120K · Not reported')).toBeInTheDocument();
+    const largest = screen.getByText('Largest request', { selector: 'dt' }).parentElement!;
+    expect(largest).toHaveTextContent('Size not reported');
+  });
+
   it('says the ranking is incomplete and asks again until it is', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
     vi.mocked(getContextInsights)
@@ -232,6 +268,24 @@ describe('ContextInsights', () => {
         expect.objectContaining({ sort: 'peak', range: 'all' }),
       ),
     );
+  });
+
+  it('keeps the rows of Show more when the first page is still being read behind them', async () => {
+    usageInsights.keep('alice', page(), 'all');
+    const first = deferred<ContextInsightsPage>();
+    vi.mocked(getContextInsights).mockImplementation(({ cursor }) =>
+      cursor
+        ? Promise.resolve(page({ conversations: [row('c')], next_cursor: 'next-2' }))
+        : first.promise,
+    );
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(await screen.findByText('Conversation c')).toBeInTheDocument();
+    await act(async () => first.resolve(page({ conversations: [row('new'), row('a')] })));
+    expect(screen.getByText('Conversation c')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+    // The next visit opens with the newer first page.
+    expect(usageInsights.last('alice', 'all')?.conversations[0].thread_id).toBe('new');
   });
 
   it('reads the range it is given and has no range control of its own', async () => {

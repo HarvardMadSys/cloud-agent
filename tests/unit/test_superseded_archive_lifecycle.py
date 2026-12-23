@@ -88,7 +88,11 @@ class _Docker(_FinalMarkerManager):
 
     def start(self, spec: ChatSandboxSpec, **kwargs: Any):
         started = super().start(spec, **kwargs)
-        attached = replace(started, networks=(_BRIDGE,))
+        attached = replace(
+            started,
+            networks=(_BRIDGE,),
+            started_at=f"2026-12-01T00:00:{len(self.starts):02d}Z",
+        )
         self.items[spec.container_name] = attached
         return attached
 
@@ -216,10 +220,12 @@ class _Host:
         self.controller.close()
 
 
-def _host(tmp_path, docker: _Docker, bucket: _Bucket) -> _Host:
+def _host(
+    tmp_path, docker: _Docker, bucket: _Bucket, *, image_docker: _FakeDocker | None = None
+) -> _Host:
     """Wire one Sandbox Manager as ``create_app`` does for a dynamic archive policy."""
     store = SandboxCheckpointStore(tmp_path / "archives" / "checkpoints")
-    image_docker = _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
+    image_docker = image_docker or _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
     capture = SandboxCheckpointCapture(
         docker_binary="docker",
         spool_dir=tmp_path / "archives" / "checkpoint-spool",
@@ -259,8 +265,8 @@ def _host(tmp_path, docker: _Docker, bucket: _Bucket) -> _Host:
         shared_session_supervisor=supervisor,
         sandbox_archive_controller=controller,
     )
-    app.state.sandbox_checkpoint_store = store
-    app.state.sandbox_deletion_archive_service = SandboxDeletionBackupService(
+    app.state.context.checkpoint_store = store
+    app.state.context.deletion_backup = SandboxDeletionBackupService(
         supervisor, state_dir=tmp_path / "archives"
     )
     return _Host(supervisor, controller, store, app, now)
@@ -276,12 +282,17 @@ async def _deliver_policy(http: httpx.AsyncClient) -> None:
     assert response.status_code == 200, response.text
 
 
-def _idle_stop_after_files(host: _Host, spec: ChatSandboxSpec) -> None:
-    """Files opens the stopped group and closes; the idle sweep then stops it."""
+def _idle_after_files(host: _Host, spec: ChatSandboxSpec) -> None:
+    """Files opens the stopped group and closes, and the group's idle time runs out."""
     host.supervisor.register_manifest(spec, _members(), expected_container_id="container-shared")
     token, _ = host.supervisor.operation_opened(spec.thread_id, start_seq=7)
     host.supervisor.operation_closed(spec.thread_id, token)
     host.now[0] += 61
+
+
+def _idle_stop_after_files(host: _Host, spec: ChatSandboxSpec) -> None:
+    """Files opens the stopped group and closes; the idle sweep then stops it."""
+    _idle_after_files(host, spec)
     host.supervisor.sweep()
 
 

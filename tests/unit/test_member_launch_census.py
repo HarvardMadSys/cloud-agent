@@ -35,9 +35,12 @@ _RECEIPT = (
     'printf "%s %s\\n" "$$" "$started" > "$0"; exec "$@"'
 )
 
-#: A launcher that takes a while to fork its meter, then becomes the CLI.
+#: A launcher that takes a while to fork its meter, then becomes the CLI. It starts on that once
+#: the wait does (``_await``), so that a census before the wait never has the meter.
 _LATE_LAUNCHER = """
 import os, sys, time
+while not os.path.exists(sys.argv[0] + ".waited-for"):
+    time.sleep(0.01)
 time.sleep(0.4)
 if os.fork() == 0:
     time.sleep(60)
@@ -68,10 +71,10 @@ def _children(pid: int) -> set[int]:
         if not name.isdigit():
             continue
         try:
-            raw = Path(f"/proc/{name}/stat").read_text()
+            raw = Path(f"/proc/{name}/stat").read_bytes()
         except OSError:
             continue
-        if int(raw.rsplit(") ", 1)[1].split()[1]) == pid:
+        if int(raw.rsplit(b") ", 1)[1].split()[1]) == pid:
             found.add(int(name))
     return found
 
@@ -102,6 +105,7 @@ def launch(tmp_path):
 
 
 def _await(pidfile: Path, launcher: Path) -> int:
+    Path(f"{launcher}.waited-for").touch()
     return subprocess.run(
         ["/bin/sh", "-c", _AWAIT_LAUNCH_SCRIPT, "sh", str(pidfile), str(launcher)],
         timeout=30,

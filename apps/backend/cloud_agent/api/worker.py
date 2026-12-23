@@ -131,6 +131,9 @@ MAX_TURN_RESOURCES_BODY_BYTES = 16 * 1024
 #: for returning the claim to the queue and telling the host so.
 CLAIM_HAND_OVER_DEADLINE_S = CLAIM_REQUEST_TIMEOUT_S - 10
 
+#: How long a turn that was handed back stays in the queue before a host may claim it again.
+RELEASE_RETRY_DELAY_S = 30
+
 
 class _BoundedTurnResourcesRoute(HostBodyLimitRoute):
     """The host body ceiling, and a smaller one with a fixed 422 for turn-resource reports."""
@@ -347,7 +350,7 @@ async def worker_claim(
                 attempt_id=claim["attempt_id"],
                 lease_generation=claim["lease_generation"],
                 reason="claim_failed",
-                retry_after_seconds=30,
+                retry_after_seconds=RELEASE_RETRY_DELAY_S,
             )
         raise typed_error(
             503,
@@ -628,7 +631,7 @@ async def worker_reserve_thread_sandbox(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:
         raise _lease_lost()
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post("/worker/jobs/{job_id}/environment-snapshot", status_code=204)
@@ -684,7 +687,7 @@ async def worker_mark_thread_sandbox_running(
     # Read after the group became running, so it holds every SSH change the claim
     # missed; the sandbox manager keeps the newer whichever arrives first.
     background.add_task(push_ssh_access, job_store, thread_ids=[thread_id])
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post(
@@ -842,7 +845,7 @@ async def worker_settle_thread_sandbox(
     )
     if row is None:
         raise _lease_lost()
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post(
@@ -878,7 +881,7 @@ async def worker_abandon_thread_sandbox(
             generation=int(row["residency_generation"]),
             host=str(row["host"]),
         )
-    return WorkerThreadSandbox(**row)
+    return WorkerThreadSandbox.model_validate(row)
 
 
 @router.post("/worker/jobs/{job_id}/resources", response_model=WorkerAckResponse)
@@ -1025,7 +1028,7 @@ async def worker_release(
         job_id=job_id,
         **claims,
         reason=body.reason,
-        retry_after_seconds=30,
+        retry_after_seconds=RELEASE_RETRY_DELAY_S,
     )
     if not released:
         raise typed_error(

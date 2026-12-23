@@ -2078,6 +2078,7 @@
           "reason": {
             "enum": [
               "agent_error",
+              "agent_server_failed",
               "agent_exited",
               "setup_failed",
               "timed_out",
@@ -2580,6 +2581,7 @@
             "title": "Container Id"
           },
           "generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Generation",
             "type": "integer"
@@ -2680,6 +2682,7 @@
             "title": "Container Id"
           },
           "generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Generation",
             "type": "integer"
@@ -3346,6 +3349,7 @@
             "type": "string"
           },
           "generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Generation",
             "type": "integer"
@@ -5677,6 +5681,7 @@
               {
                 "items": {
                   "exclusiveMinimum": 0.0,
+                  "maximum": 9.223372036854776e+18,
                   "type": "integer"
                 },
                 "maxItems": 50,
@@ -5730,6 +5735,7 @@
           "environment_revision": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -5742,6 +5748,7 @@
           "global_revision": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -5878,6 +5885,7 @@
               {
                 "items": {
                   "exclusiveMinimum": 0.0,
+                  "maximum": 9.223372036854776e+18,
                   "type": "integer"
                 },
                 "maxItems": 16,
@@ -7281,6 +7289,7 @@
         "description": "Send one waiting message into the live turn, at the revision read.",
         "properties": {
           "revision": {
+            "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
@@ -7301,6 +7310,7 @@
               {
                 "items": {
                   "exclusiveMinimum": 0.0,
+                  "maximum": 9.223372036854776e+18,
                   "type": "integer"
                 },
                 "maxItems": 50,
@@ -7361,6 +7371,7 @@
             "title": "Reasoning Effort"
           },
           "revision": {
+            "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
@@ -7370,6 +7381,7 @@
               {
                 "items": {
                   "exclusiveMinimum": 0.0,
+                  "maximum": 9.223372036854776e+18,
                   "type": "integer"
                 },
                 "maxItems": 16,
@@ -7571,6 +7583,7 @@
             "type": "object"
           },
           "attempt_id": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Attempt Id",
             "type": "integer"
@@ -8679,6 +8692,7 @@
               {
                 "items": {
                   "exclusiveMinimum": 0.0,
+                  "maximum": 9.223372036854776e+18,
                   "type": "integer"
                 },
                 "maxItems": 50,
@@ -8760,6 +8774,7 @@
               {
                 "items": {
                   "exclusiveMinimum": 0.0,
+                  "maximum": 9.223372036854776e+18,
                   "type": "integer"
                 },
                 "maxItems": 16,
@@ -10569,6 +10584,8 @@
             "title": "Alias"
           },
           "connection_id": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
             "title": "Connection Id",
             "type": "integer"
           },
@@ -13285,9 +13302,16 @@
             "title": "Output Tokens"
           },
           "prompt_tokens": {
-            "minimum": 0.0,
-            "title": "Prompt Tokens",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt Tokens"
           },
           "seq": {
             "title": "Seq",
@@ -13336,8 +13360,7 @@
           "job_id",
           "turn_no",
           "attempt_id",
-          "seq",
-          "prompt_tokens"
+          "seq"
         ],
         "title": "ContextPoint",
         "type": "object"
@@ -13642,6 +13665,7 @@
             "type": "string"
           },
           "revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Revision",
             "type": "integer"
@@ -14468,6 +14492,7 @@
             "title": "Environment Id"
           },
           "revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Revision",
             "type": "integer"
@@ -15760,6 +15785,7 @@
         "description": "Modify personal variables without enabling global scripts.",
         "properties": {
           "revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Revision",
             "type": "integer"
@@ -15809,6 +15835,7 @@
           "max_rounds": {
             "anyOf": [
               {
+                "maximum": 2147483647.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -15853,6 +15880,7 @@
           "revision": {
             "anyOf": [
               {
+                "maximum": 2147483647.0,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -15904,6 +15932,7 @@
           "revision": {
             "anyOf": [
               {
+                "maximum": 2147483647.0,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -16093,16 +16122,22 @@
         "properties": {
           "activation_generation": {
             "default": 0,
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
             "title": "Activation Generation",
             "type": "integer"
           },
           "process_generation": {
             "default": 0,
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
             "title": "Process Generation",
             "type": "integer"
           },
           "residency_generation": {
             "default": 0,
+            "maximum": 9.223372036854776e+18,
+            "minimum": 0.0,
             "title": "Residency Generation",
             "type": "integer"
           },
@@ -16119,6 +16154,7 @@
             "type": "string"
           },
           "thread_id": {
+            "pattern": "^[^\\x00]*$",
             "title": "Thread Id",
             "type": "string"
           }
@@ -16157,6 +16193,8 @@
                 "additionalProperties": {
                   "anyOf": [
                     {
+                      "maximum": 1000000.0,
+                      "minimum": 0.0,
                       "type": "integer"
                     },
                     {
@@ -16564,7 +16602,7 @@
                 "type": "null"
               }
             ],
-            "description": "Observed retained containers. An omitted row is never a deletion.",
+            "description": "Observed retained containers. An omitted row is never a deletion; an unusable one is dropped.",
             "title": "Retained Sandboxes"
           },
           "runner_version": {
@@ -16642,6 +16680,7 @@
           "sandbox_archive_settings_applied_revision": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -17349,6 +17388,7 @@
           "global_revision": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -17367,6 +17407,7 @@
             "type": "array"
           },
           "revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Revision",
             "type": "integer"
@@ -18383,6 +18424,8 @@
             "title": "Alias"
           },
           "connection_id": {
+            "maximum": 9.223372036854776e+18,
+            "minimum": 1.0,
             "title": "Connection Id",
             "type": "integer"
           },
@@ -18634,6 +18677,7 @@
         "description": "The version the owner examined before removing, restoring or approving a memory.",
         "properties": {
           "expected_version": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Expected Version",
             "type": "integer"
@@ -20235,11 +20279,17 @@
             ],
             "description": "Null when turns are starting. Otherwise why none can: `execution_unconfigured` (the deployment cannot hand turns to any server until an administrator finishes its setup), `queued_without_host` (no server that may run a waiting turn is online) or `queue_not_starting` (turns wait and none runs).",
             "title": "Stalled"
+          },
+          "waits_for_disk_space": {
+            "description": "Whether the turn named by `job_id` waits because its server has no room to save the chat's files from its last run, which happens before the chat runs again. It says what the server found in the last 150 seconds, also while it tries the turn again. Always false while `stalled` is set.",
+            "title": "Waits For Disk Space",
+            "type": "boolean"
           }
         },
         "required": [
           "stalled",
-          "at_running_turn_cap"
+          "at_running_turn_cap",
+          "waits_for_disk_space"
         ],
         "title": "OwnerQueueStatus",
         "type": "object"
@@ -21702,6 +21752,7 @@
         "description": "Remove a server's, account's or setup's records at the revision the admin reviewed.",
         "properties": {
           "expected_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Expected Revision",
             "type": "integer"
@@ -21751,6 +21802,7 @@
         "description": "Rename at the revision the owner or admin read.",
         "properties": {
           "expected_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Expected Revision",
             "type": "integer"
@@ -22126,12 +22178,14 @@
         "description": "Restore one historical version as a new current revision.",
         "properties": {
           "revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Revision",
             "type": "integer"
           },
           "source_revision": {
             "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
             "title": "Source Revision",
             "type": "integer"
           }
@@ -22147,6 +22201,7 @@
         "description": "Docker-observed lifecycle of one retained chat sandbox on this host.",
         "properties": {
           "activation_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Activation Generation",
             "type": "integer"
@@ -22177,10 +22232,12 @@
           "container_id": {
             "maxLength": 128,
             "minLength": 12,
+            "pattern": "^[^\\x00]*$",
             "title": "Container Id",
             "type": "string"
           },
           "generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Generation",
             "type": "integer"
@@ -22231,6 +22288,7 @@
           "sandbox_id": {
             "maxLength": 128,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Sandbox Id",
             "type": "string"
           },
@@ -22250,6 +22308,7 @@
           "thread_id": {
             "maxLength": 128,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Thread Id",
             "type": "string"
           }
@@ -22328,6 +22387,7 @@
         "description": "Request retirement against the allocation scope the admin reviewed.",
         "properties": {
           "expected_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Expected Revision",
             "type": "integer"
@@ -22351,6 +22411,7 @@
         "description": "Move the Host to a replacement node now, before its lease forces it.",
         "properties": {
           "expected_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Expected Revision",
             "type": "integer"
@@ -22448,6 +22509,7 @@
         "description": "Compare-and-swap the current runtime selection.",
         "properties": {
           "runtime_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Runtime Revision",
             "type": "integer"
@@ -22950,6 +23012,8 @@
           },
           "durations_ms": {
             "additionalProperties": {
+              "maximum": 9.223372036854776e+18,
+              "minimum": 0.0,
               "type": "integer"
             },
             "maxProperties": 16,
@@ -22963,6 +23027,7 @@
             "type": "integer"
           },
           "generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Generation",
             "type": "integer"
@@ -22982,6 +23047,7 @@
             "type": "array"
           },
           "new_layer_bytes": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "New Layer Bytes",
             "type": "integer"
@@ -23022,6 +23088,7 @@
             "type": "string"
           },
           "size_bytes": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Size Bytes",
             "type": "integer"
@@ -23029,6 +23096,7 @@
           "start_seq": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -23164,6 +23232,7 @@
             "type": "string"
           },
           "observed_at": {
+            "maximum": 253402300799.0,
             "minimum": 0.0,
             "title": "Observed At",
             "type": "number"
@@ -23181,6 +23250,7 @@
               {
                 "maxLength": 128,
                 "minLength": 1,
+                "pattern": "^[^\\x00]*$",
                 "type": "string"
               },
               {
@@ -23510,6 +23580,7 @@
             "title": "Repo"
           },
           "revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Revision",
             "type": "integer"
@@ -23572,6 +23643,7 @@
         "description": "Set or replace a connection's static credential.",
         "properties": {
           "expected_authorization_epoch": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Expected Authorization Epoch",
             "type": "integer"
@@ -24000,6 +24072,7 @@
           },
           "revision": {
             "description": "Revision returned by the last GET.",
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Revision",
             "type": "integer"
@@ -24030,6 +24103,7 @@
         "description": "An owner may grant or revoke admin at the team's read revision.",
         "properties": {
           "expected_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Expected Revision",
             "type": "integer"
@@ -24981,6 +25055,7 @@
         "description": "The revision the owner examined.",
         "properties": {
           "revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
@@ -25308,6 +25383,7 @@
             "title": "Port"
           },
           "revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
@@ -25342,6 +25418,7 @@
             "type": "string"
           },
           "revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
@@ -25905,11 +25982,13 @@
             "type": "string"
           },
           "environment_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Environment Revision",
             "type": "integer"
           },
           "global_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Global Revision",
             "type": "integer"
@@ -26036,6 +26115,7 @@
             "type": "string"
           },
           "generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Generation",
             "type": "integer"
@@ -26501,6 +26581,7 @@
         "description": "Hand the team to an active member at the revision the owner read.",
         "properties": {
           "expected_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Expected Revision",
             "type": "integer"
@@ -26591,6 +26672,7 @@
           "usec": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -26614,12 +26696,14 @@
         "properties": {
           "expected_samples": {
             "default": 0,
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Expected Samples",
             "type": "integer"
           },
           "max_gap_ms": {
             "default": 0,
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Max Gap Ms",
             "type": "integer"
@@ -26632,6 +26716,7 @@
           "peak_bytes": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -26666,6 +26751,7 @@
           },
           "sample_interval_ms": {
             "exclusiveMinimum": 0.0,
+            "maximum": 9.223372036854776e+18,
             "title": "Sample Interval Ms",
             "type": "integer"
           },
@@ -26680,6 +26766,7 @@
           },
           "valid_samples": {
             "default": 0,
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Valid Samples",
             "type": "integer"
@@ -26755,22 +26842,26 @@
         "properties": {
           "close_scan_ms": {
             "default": 0,
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Close Scan Ms",
             "type": "integer"
           },
           "duration_ms": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Duration Ms",
             "type": "integer"
           },
           "observed_through_ms": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Observed Through Ms",
             "type": "integer"
           },
           "open_scan_ms": {
             "default": 0,
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Open Scan Ms",
             "type": "integer"
@@ -26794,6 +26885,7 @@
           "read_bytes": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -26838,6 +26930,7 @@
           "write_bytes": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -26893,6 +26986,7 @@
         "description": "Compare and replace the autoscaling policy observed by an administrator.",
         "properties": {
           "expected_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Expected Revision",
             "type": "integer"
@@ -26925,6 +27019,7 @@
             "title": "Configuration"
           },
           "expected_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Expected Revision",
             "type": "integer"
@@ -26969,6 +27064,7 @@
         "description": "Compare and replace the renewal policy and explicit management scope.",
         "properties": {
           "expected_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Expected Revision",
             "type": "integer"
@@ -27033,6 +27129,7 @@
             "type": "object"
           },
           "expected_config_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Expected Config Revision",
             "type": "integer"
@@ -27103,6 +27200,7 @@
             "type": "string"
           },
           "expected_version": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Expected Version",
             "type": "integer"
@@ -27135,6 +27233,7 @@
         "description": "Save names and optionally replace or remove the profile picture.",
         "properties": {
           "expected_revision": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Expected Revision",
             "type": "integer"
@@ -27177,6 +27276,8 @@
           "expected_revision": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 0.0,
                 "type": "integer"
               },
               {
@@ -27252,6 +27353,7 @@
             "title": "Name"
           },
           "revision": {
+            "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
@@ -27880,6 +27982,7 @@
         "properties": {
           "event_seq": {
             "description": "The worker's own number for this event; a replayed one is stored once.",
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Event Seq",
             "type": "integer"
@@ -27989,6 +28092,7 @@
           "sandbox_archive_settings_applied_revision": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -28065,6 +28169,7 @@
           "worker_id": {
             "description": "Stable identifier of the claiming worker.",
             "maxLength": 512,
+            "pattern": "^[^\\x00]*$",
             "title": "Worker Id",
             "type": "string"
           }
@@ -28741,6 +28846,7 @@
           "cpu_usec": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -28753,6 +28859,7 @@
           "duration_ms": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -28790,6 +28897,7 @@
           "io_rchar_bytes": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -28802,6 +28910,7 @@
           "io_read_bytes": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -28814,6 +28923,7 @@
           "io_wchar_bytes": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -28826,6 +28936,7 @@
           "io_write_bytes": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -28838,6 +28949,7 @@
           "mem_peak_bytes": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -28863,6 +28975,7 @@
             "type": "boolean"
           },
           "pid": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Pid",
             "type": "integer"
@@ -28870,6 +28983,7 @@
           "ppid": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 1.0,
                 "type": "integer"
               },
@@ -28880,22 +28994,27 @@
             "title": "Ppid"
           },
           "process_seq": {
+            "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "Process Seq",
             "type": "integer"
           },
           "started_offset_ms": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Started Offset Ms",
             "type": "integer"
           },
           "tgid": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Tgid",
             "type": "integer"
           },
           "tool_call_seqs": {
             "items": {
+              "maximum": 2147483647.0,
+              "minimum": 1.0,
               "type": "integer"
             },
             "maxItems": 500,
@@ -28903,6 +29022,7 @@
             "type": "array"
           },
           "uid": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Uid",
             "type": "integer"
@@ -28943,6 +29063,7 @@
         "properties": {
           "process_events_lost": {
             "default": 0,
+            "maximum": 9.223372036854776e+18,
             "minimum": 0.0,
             "title": "Process Events Lost",
             "type": "integer"
@@ -28998,6 +29119,7 @@
           "tool_time_ms": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -29018,6 +29140,7 @@
         "description": "Release a failed activation, explicitly marking ambiguous context LOST.",
         "properties": {
           "activation_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Activation Generation",
             "type": "integer"
@@ -29046,6 +29169,7 @@
             "type": "boolean"
           },
           "sandbox_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Sandbox Generation",
             "type": "integer"
@@ -29063,16 +29187,19 @@
         "description": "Durably reserve this job before its prompt can reach Agent CLI stdin.",
         "properties": {
           "activation_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Activation Generation",
             "type": "integer"
           },
           "residency_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Residency Generation",
             "type": "integer"
           },
           "sandbox_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Sandbox Generation",
             "type": "integer"
@@ -29208,21 +29335,25 @@
         "description": "The latest CLI process generation proven by the host supervisor.",
         "properties": {
           "activation_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Activation Generation",
             "type": "integer"
           },
           "process_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Process Generation",
             "type": "integer"
           },
           "residency_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Residency Generation",
             "type": "integer"
           },
           "sandbox_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Sandbox Generation",
             "type": "integer"
@@ -29243,6 +29374,7 @@
           "container_name": {
             "maxLength": 253,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Container Name",
             "type": "string"
           },
@@ -29250,6 +29382,7 @@
             "default": "2",
             "maxLength": 32,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Cpu Limit",
             "type": "string"
           },
@@ -29267,6 +29400,7 @@
             "anyOf": [
               {
                 "maxLength": 32,
+                "pattern": "^[^\\x00]*$",
                 "type": "string"
               },
               {
@@ -29278,6 +29412,7 @@
           "host": {
             "maxLength": 253,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Host",
             "type": "string"
           },
@@ -29285,6 +29420,7 @@
             "default": "4g",
             "maxLength": 32,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Memory Limit",
             "type": "string"
           },
@@ -29298,6 +29434,7 @@
           "runtime_id": {
             "maxLength": 128,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Runtime Id",
             "type": "string"
           },
@@ -29305,6 +29442,7 @@
             "anyOf": [
               {
                 "maxLength": 128,
+                "pattern": "^[^\\x00]*$",
                 "type": "string"
               },
               {
@@ -29316,6 +29454,7 @@
           "sandbox_id": {
             "maxLength": 256,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Sandbox Id",
             "type": "string"
           },
@@ -29323,6 +29462,7 @@
             "anyOf": [
               {
                 "maxLength": 512,
+                "pattern": "^[^\\x00]*$",
                 "type": "string"
               },
               {
@@ -29355,6 +29495,7 @@
           "sandbox_id": {
             "maxLength": 256,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Sandbox Id",
             "type": "string"
           }
@@ -29428,6 +29569,7 @@
         "description": "Docker start result fenced by sandbox and activation generations.",
         "properties": {
           "activation_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Activation Generation",
             "type": "integer"
@@ -29435,6 +29577,7 @@
           "container_id": {
             "maxLength": 256,
             "minLength": 1,
+            "pattern": "^[^\\x00]*$",
             "title": "Container Id",
             "type": "string"
           },
@@ -29448,6 +29591,7 @@
             "type": "string"
           },
           "sandbox_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Sandbox Generation",
             "type": "integer"
@@ -29466,6 +29610,7 @@
         "description": "A native context boundary that may safely begin the idle timeout.",
         "properties": {
           "activation_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Activation Generation",
             "type": "integer"
@@ -29475,6 +29620,7 @@
               {
                 "maxLength": 64,
                 "minLength": 7,
+                "pattern": "^[^\\x00]*$",
                 "type": "string"
               },
               {
@@ -29503,6 +29649,7 @@
             "anyOf": [
               {
                 "maxLength": 512,
+                "pattern": "^[^\\x00]*$",
                 "type": "string"
               },
               {
@@ -29512,11 +29659,13 @@
             "title": "Native Session Id"
           },
           "residency_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Residency Generation",
             "type": "integer"
           },
           "sandbox_generation": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Sandbox Generation",
             "type": "integer"
@@ -29791,6 +29940,7 @@
         "description": "One tool call's window, and what the guest observer charged to it.\n\nNo sampled counters: a member shares its container with its siblings.",
         "properties": {
           "call_seq": {
+            "maximum": 2147483647.0,
             "minimum": 1.0,
             "title": "Call Seq",
             "type": "integer"
@@ -29798,6 +29948,7 @@
           "duration_ms": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -29809,6 +29960,7 @@
           },
           "process_count": {
             "default": 0,
+            "maximum": 2147483647.0,
             "minimum": 0.0,
             "title": "Process Count",
             "type": "integer"
@@ -29816,6 +29968,7 @@
           "process_cpu_usec": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -29828,6 +29981,7 @@
           "process_io_read_bytes": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -29840,6 +29994,7 @@
           "process_io_write_bytes": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -29852,6 +30007,7 @@
           "process_mem_peak_bytes": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -29903,6 +30059,7 @@
           "measurement_id": {
             "maxLength": 64,
             "minLength": 8,
+            "pattern": "^[^\\x00]*$",
             "title": "Measurement Id",
             "type": "string"
           },
@@ -29910,6 +30067,7 @@
             "$ref": "#/components/schemas/TurnMemoryResources"
           },
           "report_seq": {
+            "maximum": 9.223372036854776e+18,
             "minimum": 1.0,
             "title": "Report Seq",
             "type": "integer"
@@ -30414,6 +30572,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 9223372036854775807,
                   "minimum": 1,
                   "type": "integer"
                 },
@@ -33390,6 +33549,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 9223372036854775807,
                   "minimum": 0,
                   "type": "integer"
                 },
@@ -36590,13 +36750,13 @@
             }
           },
           {
-            "description": "For a machine its provider cannot confirm gone: record the administrator's statement that it is, without asking the provider, then remove the server's records. Refused while one of its Hosts reported in the last 10 minutes.",
+            "description": "For a machine its provider cannot confirm gone: record the administrator's statement that it is, without asking the provider, then remove the server's records. Refused while one of its Hosts reported in the last 10 minutes. For a server that was never created: stop freeing what its acquisition set aside, so that a public IP or a lease may stay allocated at the provider.",
             "in": "query",
             "name": "force",
             "required": false,
             "schema": {
               "default": false,
-              "description": "For a machine its provider cannot confirm gone: record the administrator's statement that it is, without asking the provider, then remove the server's records. Refused while one of its Hosts reported in the last 10 minutes.",
+              "description": "For a machine its provider cannot confirm gone: record the administrator's statement that it is, without asking the provider, then remove the server's records. Refused while one of its Hosts reported in the last 10 minutes. For a server that was never created: stop freeing what its acquisition set aside, so that a public IP or a lease may stay allocated at the provider.",
               "title": "Force",
               "type": "boolean"
             }
@@ -37077,6 +37237,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 9223372036854775807,
                   "minimum": 1,
                   "type": "integer"
                 },
@@ -39768,6 +39929,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 9223372036854775807,
                   "minimum": 1,
                   "type": "integer"
                 },
@@ -40361,6 +40523,7 @@
             "name": "revision",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
               "minimum": 1,
               "title": "Revision",
               "type": "integer"
@@ -40834,6 +40997,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 9223372036854775807,
                   "minimum": 1,
                   "type": "integer"
                 },
@@ -42094,6 +42258,7 @@
             "schema": {
               "default": 0,
               "description": "Return events with a global id greater than this.",
+              "maximum": 9223372036854775807,
               "minimum": 0,
               "title": "After",
               "type": "integer"
@@ -42769,6 +42934,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 9223372036854775807,
               "minimum": 0,
               "title": "After",
               "type": "integer"
@@ -43737,6 +43903,7 @@
             "name": "from",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
               "minimum": 0,
               "title": "From",
               "type": "integer"
@@ -43747,6 +43914,7 @@
             "name": "to",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
               "minimum": 0,
               "title": "To",
               "type": "integer"
@@ -44282,6 +44450,7 @@
             "schema": {
               "default": 0,
               "description": "Return events with a global id greater than this.",
+              "maximum": 9223372036854775807,
               "minimum": 0,
               "title": "After",
               "type": "integer"
@@ -48564,6 +48733,7 @@
             "name": "revision",
             "required": true,
             "schema": {
+              "maximum": 2147483647,
               "minimum": 1,
               "title": "Revision",
               "type": "integer"
@@ -49630,6 +49800,7 @@
             "name": "expected_revision",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
               "minimum": 1,
               "title": "Expected Revision",
               "type": "integer"
@@ -49818,6 +49989,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 9223372036854775807,
                   "minimum": 1,
                   "type": "integer"
                 },
@@ -51034,6 +51206,7 @@
             "name": "revision",
             "required": true,
             "schema": {
+              "maximum": 2147483647,
               "minimum": 1,
               "title": "Revision",
               "type": "integer"

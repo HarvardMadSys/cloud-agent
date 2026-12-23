@@ -5,9 +5,10 @@
 import Link from 'next/link';
 import { useCallback, useState } from 'react';
 import { useT } from '@/components/providers';
+import { USAGE_PATH } from '@/components/features/settings/navigation';
 import { DialogFrame } from '@/components/ui/DialogFrame';
 
-const CONTEXT_INSIGHTS_HREF = '/settings/usage#settings-context-insights';
+const CONTEXT_INSIGHTS_HREF = `${USAGE_PATH}#settings-context-insights`;
 
 function ContextCommandDialog({ onClose }: { onClose: () => void }) {
   const t = useT();

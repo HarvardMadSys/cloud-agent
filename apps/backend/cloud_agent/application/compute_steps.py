@@ -16,6 +16,10 @@ if TYPE_CHECKING:
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
 
 
+# The states an administrator's retry starts from.
+_RETRIED_BY_HAND = frozenset({"blocked", "failed", "unknown"})
+
+
 class OperationSteps:
     """Checkpoint, finish and wait under the operation's fence, and read its allocation."""
 
@@ -66,6 +70,10 @@ class OperationSteps:
         retry: float | None = None,
     ) -> None:
         """End this run of the operation in ``state``, to be retried in ``retry`` seconds if set."""
+        if state in _RETRIED_BY_HAND and (operation.get("result") or {}).get("alerts"):
+            # A retry may alert again. Cleared only with this write: if it fails, the next one
+            # must not send the same alert twice.
+            result = {**(result or {}), "alerts": []}
         await self.repository.finish_operation(
             **self.fence(operation),
             state=state,

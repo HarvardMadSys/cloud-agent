@@ -9,6 +9,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from cloud_agent.domain.cursors import cursor_scope
 from cloud_agent.schemas.admin_observability import AdminRun, RunFilters
+from cloud_agent_shared.storable_fields import DbInteger
 
 
 class AdminConversation(BaseModel):
@@ -67,7 +68,7 @@ class ConversationTurnsCursor(BaseModel):
 
     version: Literal[1] = 1
     scope: str
-    before_turn_no: int = Field(ge=1)
+    before_turn_no: DbInteger = Field(ge=1)
 
 
 class AdminConversationTurn(AdminRun):

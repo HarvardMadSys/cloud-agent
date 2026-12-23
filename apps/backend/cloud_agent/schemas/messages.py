@@ -12,6 +12,7 @@ from cloud_agent.schemas.jobs import (
     RESET_REASONING_EFFORT,
     AgentJobResponse,
 )
+from cloud_agent_shared.storable_fields import DbBigint, DbInteger, RowId
 
 
 class AgentThreadMessageResponse(BaseModel):
@@ -41,12 +42,12 @@ class AgentThreadMessageCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     prompt: str = Field(..., min_length=1, max_length=100_000)
-    skill_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(
+    skill_ids: list[RowId] | None = Field(
         None,
         max_length=16,
         description="Omitted inherits the previous turn's skill snapshots; [] clears them.",
     )
-    attachment_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(
+    attachment_ids: list[RowId] | None = Field(
         None,
         max_length=50,
         description="Uploads for this message's turn, pinned to it while it waits.",
@@ -102,12 +103,10 @@ class AgentPendingMessageUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    revision: int = Field(..., ge=1)
+    revision: DbInteger = Field(..., ge=1)
     prompt: str | None = Field(None, min_length=1, max_length=100_000)
-    skill_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(None, max_length=16)
-    attachment_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(
-        None, max_length=50
-    )
+    skill_ids: list[RowId] | None = Field(None, max_length=16)
+    attachment_ids: list[RowId] | None = Field(None, max_length=50)
     model: str | None = None
     model_connection_id: str | None = Field(None, pattern=MODEL_CONNECTION_ID_PATTERN)
     reasoning_effort: str | None = Field(None, max_length=32)
@@ -189,7 +188,7 @@ class AgentPendingMessageSendNow(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    revision: int = Field(..., ge=1)
+    revision: DbInteger = Field(..., ge=1)
 
 
 class AgentQuestionOption(BaseModel):
@@ -233,7 +232,7 @@ class AgentQuestionAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     job_id: str = Field(..., min_length=1, max_length=128)
-    attempt_id: int = Field(..., ge=1)
+    attempt_id: DbBigint = Field(..., ge=1)
     request_id: str = Field(..., min_length=1, max_length=128)
     answers: dict[
         Annotated[str, Field(min_length=1, max_length=128)],

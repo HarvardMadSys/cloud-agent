@@ -16,6 +16,8 @@ class SessionBusy(SandboxError):
 
     #: What the refused acquire had already done to the container (CONTAINER_ACTION_HEADER).
     container_action: str | None = None
+    #: The group's final archive waits for the disk to have room.
+    disk_full: bool = False
 
 
 class SessionInTransition(SessionBusy):
@@ -49,7 +51,16 @@ CONFLICT_TRANSITION = "transition"
 CONFLICT_BUSY = "busy"
 CONFLICT_CHANGED = "changed"
 CONFLICT_LEASE_LOST = "lease_lost"
-CONFLICTS = frozenset({CONFLICT_TRANSITION, CONFLICT_BUSY, CONFLICT_CHANGED, CONFLICT_LEASE_LOST})
+CONFLICT_DISK_FULL = "disk_full"
+CONFLICTS = frozenset(
+    {
+        CONFLICT_TRANSITION,
+        CONFLICT_BUSY,
+        CONFLICT_CHANGED,
+        CONFLICT_LEASE_LOST,
+        CONFLICT_DISK_FULL,
+    }
+)
 
 #: On a refused acquire's 409: what it had already done to the group's container
 #: (``SandboxActionFacts``' literals, or ``none``). A repeat of the request would
@@ -69,6 +80,13 @@ RESIDENT_START_TIMEOUT_S = 180.0
 RESIDENT_PLUGIN_START_TIMEOUT_S = 960.0
 #: How much earlier the sandbox manager gives a start up, so the runner still reads why.
 _RESIDENT_START_ANSWER_S = 10.0
+
+#: How long the sandbox manager gives one archive operation, from its wait for a capture slot to
+#: the last Docker call. Loading a checkpoint or an installation snapshot is one.
+ARCHIVE_OPERATION_TIMEOUT_S = 12 * 60.0
+#: How long the runner waits for an acquire that loads one: the whole of that, then what any
+#: acquire gets to create and start the container.
+LOADING_ACQUIRE_TIMEOUT_S = ARCHIVE_OPERATION_TIMEOUT_S + 180.0
 
 
 def resident_start_timeout_s(*, plugins: bool) -> float:
@@ -91,7 +109,7 @@ def conflict_kind(exc: SessionBusy | SessionLeaseLost) -> str:
     if isinstance(exc, SessionInTransition):
         return CONFLICT_TRANSITION
     if isinstance(exc, SessionBusy):
-        return CONFLICT_BUSY
+        return CONFLICT_DISK_FULL if exc.disk_full else CONFLICT_BUSY
     if isinstance(exc, SessionChanged):
         return CONFLICT_CHANGED
     return CONFLICT_LEASE_LOST

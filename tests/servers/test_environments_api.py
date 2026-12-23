@@ -22,6 +22,16 @@ pytestmark = pytest.mark.asyncio
 #: The owner these direct calls run as, still allowed when a terminal opens.
 _ALICE = SimpleNamespace(get_account=AsyncMock(return_value=account_record("alice")))
 
+#: The start fence the stand-in store below gives every request that counts a start.
+_START = 7
+
+
+def _counting_starts(**reads: AsyncMock) -> SimpleNamespace:
+    """A sandbox store whose stopped group counts each start; ``reads`` adds what else it answers."""
+    return SimpleNamespace(
+        fence_workspace_start=AsyncMock(return_value=("stopped", _START)), **reads
+    )
+
 
 @pytest.fixture
 async def client():
@@ -84,16 +94,20 @@ async def test_invalid_import_is_atomic_and_errors_do_not_echo_values(client, te
     [
         (
             "REGION=east\nGITHUB_TOKEN=demo-private-token",
-            "Variable GITHUB_TOKEN is reserved by the platform",
+            "Variable GITHUB_TOKEN is reserved by the platform at line 2",
         ),
         (
             "REGION=east\nBUNDLE=" + "x" * 40000,
-            "Variable values must be UTF-8 without NUL and at most 32 KiB",
+            "Variable values must be UTF-8 without NUL and at most 32 KiB at line 2",
         ),
+        ("REGION=east\n1BAD=demo-private-token", "Invalid variable name at line 2"),
+        # Blank lines and comments count, though the parser files them under the next line.
+        ("REGION=east\n\n# note\n\n1BAD=x", "Invalid variable name at line 5"),
+        ("REGION=east\r\n\r\nINVALID\r\n", "Invalid dotenv syntax at line 3"),
     ],
 )
 async def test_refused_import_says_which_variable_and_why(client, text, reason):
-    """A .env import refused for one variable says why, as saving that variable does."""
+    """A .env import refused for one variable says why and on which line."""
     http, _ = client
     response = await http.post(
         "/v1/agent/environment-import/preview",
@@ -272,7 +286,12 @@ async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypa
     """A stop that finds no terminal yet must not leave the one created after it running."""
     from cloud_agent.api import _owner_auth, workspace
 
-    job = {"id": "job", "thread_id": "thread", "environment_binding_id": "bound"}
+    job = {
+        "id": "job",
+        "thread_id": "thread",
+        "environment_binding_id": "bound",
+        "thread_sandbox": {"host": "runner-a", "generation": 1},
+    }
     starting = {"id": "run", "state": "starting", "terminal_id": None, "binding_id": "bound"}
     final = {**starting, "state": "stopped"}
 
@@ -289,6 +308,8 @@ async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypa
         create_terminal=AsyncMock(return_value={"id": "term_run", "state": "running"}),
         delete_terminal=AsyncMock(),
     )
+    named: list[int | None] = []
+    broker.with_start_seq = lambda start_seq: named.append(start_seq) or broker
     monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
     monkeypatch.setattr(
         workspace, "_terminal_owner_workspace", AsyncMock(return_value=(job, broker))
@@ -300,17 +321,85 @@ async def test_an_action_stopped_while_preparing_does_not_run_untracked(monkeypa
         idempotency_key="key",
         user={"user_id": "alice"},
         store=SimpleNamespace(
-            environments=repo, conversation_queries=object(), local_accounts=_ALICE
+            environments=repo,
+            conversation_queries=object(),
+            local_accounts=_ALICE,
+            sandbox=_counting_starts(),
         ),
         credentials=None,
     )
 
+    assert named == [_START], "the action's terminal may start the container"
     if stopped:
         assert result["state"] == "stopped"
         broker.delete_terminal.assert_awaited_once_with("thread", "term_run")
     else:
         assert result["terminal_id"] == "term_run"
         broker.delete_terminal.assert_not_awaited()
+
+
+@pytest.mark.parametrize("answers", [True, False])
+async def test_a_preparation_retry_counts_its_start_once_the_host_answered(monkeypatch, answers):
+    """A host that is down prepares nothing, and its chat keeps the restore point it can move with."""
+    from cloud_agent.api import _owner_auth
+    from cloud_agent.ports.sandbox import TerminalControlRoute
+    from cloud_agent.sandbox_manager import sandbox_manager_routing
+    from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
+
+    group = {"state": "stopped", "host": "runner-a", "generation": 3, "start_seq": _START - 1}
+    job = {
+        "id": "job",
+        "user_id": "alice",
+        "thread_id": "thread",
+        "environment_binding_id": "bound",
+        "thread_sandbox": group,
+    }
+    route = TerminalControlRoute(
+        thread_id="thread",
+        workspace_ready=True,
+        terminal_resume_pending=False,
+        group_state="stopped",
+        host_revoked=False,
+        host={"host": "runner-a", "sandbox_manager_url": "http://runner-a.test:8092"},
+    )
+    sandbox = _counting_starts(terminal_control_route=AsyncMock(return_value=route))
+    repo = SimpleNamespace(
+        get_environment_binding=AsyncMock(return_value=object()),
+        record_environment_preparation=AsyncMock(),
+    )
+    receipt = {"binding_id": "bound", "steps": []}
+    fenced = SimpleNamespace(prepare_environment=AsyncMock(return_value=receipt))
+    broker = SimpleNamespace(
+        register_shared_sandbox=AsyncMock(
+            side_effect=None if answers else SandboxManagerError(503, "unavailable")
+        ),
+        with_start_seq=lambda start_seq: fenced if start_seq == _START else None,
+    )
+    monkeypatch.setattr(_owner_auth, "_owned_job", AsyncMock(return_value=job))
+    monkeypatch.setattr(environments, "_job_entitled", AsyncMock())
+    monkeypatch.setattr(sandbox_manager_routing, "_client_for", lambda _host: broker)
+    app = FastAPI()
+    app.include_router(environments.router)
+    app.dependency_overrides[get_storage] = lambda: SimpleNamespace(
+        environments=repo,
+        conversation_queries=object(),
+        sandbox=sandbox,
+        host_pool=SimpleNamespace(host_for_job=AsyncMock(return_value=route.host)),
+    )
+    app.dependency_overrides[require_agent_owner] = lambda: {"user_id": "alice"}
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+        response = await http.post("/v1/agent/jobs/job/thread/environment/retry")
+
+    broker.register_shared_sandbox.assert_awaited_once()
+    if answers:
+        assert (response.status_code, response.json()) == (200, receipt)
+        sandbox.fence_workspace_start.assert_awaited_once_with(
+            thread_id="thread", host="runner-a", generation=3
+        )
+    else:
+        assert response.status_code == 503
+        sandbox.fence_workspace_start.assert_not_awaited()
 
 
 @pytest.mark.parametrize("operation", ["action_status", "stop_action"])
@@ -372,7 +461,7 @@ async def test_a_member_who_left_the_team_can_still_stop_an_action(monkeypatch):
     )
     monkeypatch.setattr(workspace, "_owned_job", AsyncMock(return_value=job))
     monkeypatch.setattr(workspace, "_require_workspace_started", lambda _job: None)
-    monkeypatch.setattr(workspace, "_sandbox_manager_for_job", AsyncMock(return_value=broker))
+    monkeypatch.setattr(workspace, "_registered_sandbox_manager", AsyncMock(return_value=broker))
 
     result = await environments.stop_action(
         "run",
@@ -432,6 +521,7 @@ async def test_empty_binding_terminal_does_not_prepare_or_interrupt_a_running_tu
         "thread_id": "thread",
         "state": "running",
         "environment_binding_id": "empty",
+        "thread_sandbox": {"host": "runner-a", "generation": 1},
     }
     broker = SimpleNamespace(
         prepare_environment=AsyncMock(side_effect=SandboxManagerError(409, "SessionBusy")),
@@ -447,8 +537,10 @@ async def test_empty_binding_terminal_does_not_prepare_or_interrupt_a_running_tu
             }
         ),
     )
+    broker.with_start_seq = lambda _start_seq: broker
     store = SimpleNamespace(
         local_accounts=_ALICE,
+        sandbox=_counting_starts(),
         environments=SimpleNamespace(
             get_environment_binding=AsyncMock(return_value=BoundEnvironment(binding_id="empty"))
         ),

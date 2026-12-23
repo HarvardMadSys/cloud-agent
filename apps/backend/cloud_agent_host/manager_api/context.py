@@ -15,6 +15,8 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec, RetainedCha
 from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.driver_errors import DriverError
+from cloud_agent_host.environment_preparation import EnvironmentPreparation, EnvironmentScriptFailed
+from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.operation_call import SandboxManagerCall
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.session_lifecycle import (
@@ -25,24 +27,46 @@ from cloud_agent_host.session_lifecycle import (
     SessionLeaseLost,
     conflict_kind,
 )
+from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.operation_profiling import PROFILING_CONTEXT_HEADER
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER, parse_start_fence
+from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator, Mapping
     from concurrent.futures import ThreadPoolExecutor
 
     from cloud_agent_host.archive.sandbox_archive_runtime import SandboxArchiveController
+    from cloud_agent_host.archive.sandbox_checkpoints import SandboxCheckpointStore
+    from cloud_agent_host.archive.sandbox_deletion_backup import SandboxDeletionBackupService
     from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
     from cloud_agent_host.container.retained_backend import RetainedChatBackend
-    from cloud_agent_host.environment_preparation import EnvironmentPreparation
     from cloud_agent_host.manager_api.calls import _CommandSlots, _EndpointLifecycleCalls
     from cloud_agent_host.manager_api.models import SharedSandboxIdentityRequest
     from cloud_agent_host.manager_api.terminal_manager import _TerminalManager
+    from cloud_agent_host.observe.sandbox_resources import SandboxResourceCollector
     from cloud_agent_host.sandbox_incidents import SandboxIncidents
     from cloud_agent_host.supervisor.shared_session_supervisor import SharedChatSessionSupervisor
     from cloud_agent_shared.sandbox_manager_wire import SharedMember
+
+logger = get_logger("cloud_agent_host.sandbox_manager")
+
+#: What an owner reads in place of a terminal, workspace or fork failure's own text.
+TERMINAL_UNAVAILABLE = "terminal is unavailable"
+WORKSPACE_UNAVAILABLE = "workspace is unavailable"
+FORK_FAILED = "chat could not be forked"
+#: The failures whose own text is written for the owner, or fixed. Any other may quote Docker.
+_OWNER_READABLE = (
+    EnvironmentScriptFailed,
+    RetainedChatLost,
+    RetainedWorkspaceError,
+    SessionBusy,
+    SessionLeaseLost,
+    SubscriptionSignInRequired,
+)
+#: The most of a hidden failure's text one log record holds.
+_LOGGED_REASON_CHARS = 2000
 
 
 def authenticator(expected_token: str | None) -> Callable[..., Awaitable[None]]:
@@ -90,7 +114,7 @@ def supervisor_error(exc: Exception, *, safe_detail: str | None = None) -> HTTPE
         if exc.container_action is not None:
             headers[CONTAINER_ACTION_HEADER] = exc.container_action
         return HTTPException(status_code=409, detail=detail, headers=headers)
-    if isinstance(exc, ValueError):
+    if isinstance(exc, (ValueError, EnvironmentScriptFailed)):
         return HTTPException(status_code=422, detail=detail)
     listed = exc.listed_models if isinstance(exc, DriverError) else ()
     return HTTPException(
@@ -116,6 +140,46 @@ def supervised(
         raise supervisor_error(
             exc, safe_detail=None if safe_detail is None else safe_detail(exc)
         ) from exc
+
+
+def terminal_error_detail(
+    exc: Exception, *, secrets_by_name: Mapping[str, str] | None = None
+) -> str | None:
+    """The detail that replaces a terminal failure's own text, or None to keep that text.
+
+    The owner reads a terminal's errors, so text that may quote Docker or the host goes to this
+    host's log instead, with the values of ``secrets_by_name`` masked.
+    """
+    if isinstance(exc, _OWNER_READABLE):
+        return None
+    _log_hidden_cause("terminal", exc, SecretRedactor(secrets_by_name or {}))
+    return TERMINAL_UNAVAILABLE
+
+
+def workspace_error_detail(exc: Exception) -> str | None:
+    """As :func:`terminal_error_detail`, for a request about a workspace's files or Git state."""
+    if isinstance(exc, _OWNER_READABLE):
+        return None
+    _log_hidden_cause("workspace", exc, SecretRedactor({}))
+    return WORKSPACE_UNAVAILABLE
+
+
+def fork_error_detail(exc: Exception, *, secrets_by_name: Mapping[str, str]) -> str | None:
+    """As :func:`terminal_error_detail`, for a fork, whose failure may quote the agent's CLI."""
+    if isinstance(exc, _OWNER_READABLE):
+        return None
+    _log_hidden_cause("fork", exc, SecretRedactor(secrets_by_name))
+    return FORK_FAILED
+
+
+def _log_hidden_cause(request: str, exc: Exception, redactor: SecretRedactor) -> None:
+    logger.warning(
+        "%s request failed: %s: %r",
+        request,
+        type(exc).__name__,
+        redactor.head(str(exc), _LOGGED_REASON_CHARS),
+        extra={"event": f"{request}_request_failed", "error_type": type(exc).__name__},
+    )
 
 
 def shared_spec(body: SharedSandboxIdentityRequest) -> ChatSandboxSpec:
@@ -230,6 +294,13 @@ class ManagerContext:
     environment_preparation: EnvironmentPreparation
     settings: ManagerSettings
     incidents: SandboxIncidents
+    #: The latest checkpoint receipt of each sandbox, None without the app's own archive.
+    checkpoint_store: SandboxCheckpointStore | None
+    deletion_backup: SandboxDeletionBackupService
+    #: Set while the lifespan runs.
+    resource_collector: SandboxResourceCollector | None = None
+    #: The Docker data root the lifespan verified, when the host names one.
+    retained_docker_data_root: str | None = None
 
     def require_shared_supervisor(self) -> SharedChatSessionSupervisor:
         """The supervisor, once a dynamic archive policy has let it start."""
@@ -270,7 +341,7 @@ class ManagerContext:
         except RetainedWorkspaceError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         except (SandboxError, ValueError) as exc:
-            raise supervisor_error(exc) from exc
+            raise supervisor_error(exc, safe_detail=workspace_error_detail(exc)) from exc
         finally:
             if token is not None:
                 with contextlib.suppress(SandboxError):
@@ -306,7 +377,7 @@ class ManagerContext:
         not keep writing through a PTY that another member's suspension did not reach.
         """
         owner = self.retained_owner(workspace_id)
-        with supervised(SandboxError):
+        with supervised(SandboxError, safe_detail=terminal_error_detail):
             return owner.status(workspace_id).origin_thread_id
 
     def keystroke_scope(self, workspace_id: str) -> str:
@@ -316,5 +387,5 @@ class ManagerContext:
         container has already ended its terminals, which refuse the keystroke themselves.
         """
         owner = self.retained_owner(workspace_id)
-        with supervised(SandboxError):
+        with supervised(SandboxError, safe_detail=terminal_error_detail):
             return owner.backend(workspace_id).spec.thread_id

@@ -11,6 +11,8 @@ import type { RunState } from '../runState';
 import { REPORTS_OUTPUT, type LiveNote, type LiveTool } from '../trajectory/agentLiveStatus';
 import { LatestOutputLine } from './LatestOutputLine';
 import { latestOutputLines } from './latestOutputLines';
+import { LiveMark } from './LiveMark';
+import { GROUND_END } from './steps/StepHeader';
 import { toolKind, toolSummary } from './toolSummary';
 
 const NOTES: Record<LiveNote, TranslationKey> = {
@@ -176,6 +178,7 @@ export function LiveAgentStatus({
   inline = false,
   hidden = false,
   elsewhere = false,
+  grounded = false,
 }: {
   job: AgentJob;
   /** Without it, the line says only what the note names. */
@@ -185,6 +188,8 @@ export function LiveAgentStatus({
   hidden?: boolean;
   /** Shown elsewhere, by a row or a line that is no live region: this only reads it out. */
   elsewhere?: boolean;
+  /** Under a group of steps, whose ground it ends: there the next step's row takes its place. */
+  grounded?: boolean;
 }) {
   const running = job.state === 'running';
   const current = hidden || !running ? null : liveStatusOf(job, run);
@@ -194,7 +199,7 @@ export function LiveAgentStatus({
   if (!status && !(inline && running)) return null;
   return (
     <StatusLine
-      {...{ status, inline }}
+      {...{ status, inline, grounded }}
       shown={status !== null && !elsewhere}
       reportsOutput={!inline && REPORTS_OUTPUT.has(job.runtime)}
     />
@@ -205,29 +210,39 @@ function StatusLine({
   status,
   shown,
   inline,
+  grounded,
   reportsOutput,
 }: {
   status: (LiveStatus & { doing: string }) | null;
   /** Else its words are only read out. */
   shown: boolean;
   inline: boolean;
+  grounded: boolean;
   reportsOutput: boolean;
 }) {
   const { said, agent, tool, startedAt, doing }: Partial<NonNullable<typeof status>> = status ?? {};
   // In Chat it is a step's row (`steps/StepHeader.tsx`), whose place the running call's takes.
-  const room = inline ? 'py-[9px] text-[14px]' : 'mb-2 px-2 text-[13px]';
+  const room = inline ? 'text-[14px]' : 'mb-2 px-2 text-[13px]';
   return (
     <div
       data-glide-row={shown ? '' : undefined}
-      className={shown ? `leading-5 text-gray-600 dark:text-gray-300 ${room}` : 'sr-only'}
+      data-ground-end={shown && grounded ? '' : undefined}
+      className={
+        shown
+          ? `leading-5 text-gray-600 dark:text-gray-300 ${room} ${grounded ? GROUND_END : ''}`
+          : 'sr-only'
+      }
     >
-      <div className="flex items-start gap-2.5">
+      <div
+        className={`flex items-start gap-2.5 ${inline && shown ? 'py-1.5 [@media(pointer:coarse)]:py-3' : ''}`}
+      >
         {shown ? (
           <span
             aria-hidden="true"
-            className={`flex h-5 shrink-0 items-center justify-center ${inline ? 'w-4' : ''}`}
+            // As wide for either mark, so the words stay where they are.
+            className={`flex h-5 shrink-0 items-center justify-center ${inline ? 'w-4' : 'w-2'}`}
           >
-            <span className="h-2 w-2 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none" />
+            <LiveMark said={said} />
           </span>
         ) : null}
         <div className="flex min-w-0 flex-1 items-baseline gap-1.5">

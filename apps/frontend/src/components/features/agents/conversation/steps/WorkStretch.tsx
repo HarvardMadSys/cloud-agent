@@ -8,9 +8,11 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import type { Translator } from '@/lib/i18n/translate';
 import { drawsSame } from '../drawsSame';
 import { ActivityTimer, type LiveStatus } from '../LiveAgentStatus';
+import { LiveMark } from '../LiveMark';
 import { OverlaidAnchors } from '../StatusRows';
 import { useChanged } from '../useArrivals';
 import { useRowDisclosure, type RowDisclosure } from './rowDisclosure';
+import { rowAnchors } from './StepGroup';
 import { readStep } from './stepReading';
 import type { ChatRow, WorkStretchBlock } from './types';
 
@@ -61,34 +63,39 @@ function runningCalls(rows: readonly ChatRow[]): number {
 
 /** Every reading anchor of its rows, those of a subagent's own calls too. */
 export function stretchAnchors({ rows }: WorkStretchBlock): string[] {
-  return rows.flatMap((row) => [
-    ...row.anchors,
-    ...(row.kind === 'subagent' ? row.steps.flatMap((step) => step.anchors) : []),
-  ]);
+  return rows.flatMap(rowAnchors);
 }
 
 /**
  * What the agent does now, and after how many steps. The clock is beside it, and `LiveAgentStatus`
  * reads the words out: nothing announces a button's content.
  */
-function LiveLine({ words, done }: { words: string; done: number }) {
+function LiveLine({
+  words,
+  said,
+  done,
+}: {
+  words: string;
+  said: LiveStatus['said'];
+  done: number;
+}) {
   const t = useT();
   // Left unfilled, the placeholder marks where the words that change in place go.
   const [before, after] = done
     ? t('stretch.liveAfter', { steps: stepsSaid(done, t) }).split('{status}')
     : [];
   // A comma after "Thinking…" reads as a slip.
-  const said = after ? words.replace(/…$/, '') : words;
+  const drawn = after ? words.replace(/…$/, '') : words;
   return (
     <>
       <span aria-hidden="true" className="flex h-4 w-4 shrink-0 items-center justify-center">
-        <span className="h-2 w-2 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none" />
+        <LiveMark said={said} />
       </span>
       <span className="flex min-w-0 items-baseline">
         {before ? <span className="shrink-0 whitespace-pre">{before}</span> : null}
         <span title={words} className="min-w-0 truncate font-medium text-foreground">
           <CrossfadeLabel id={words} className="max-w-full align-bottom">
-            {said}
+            {drawn}
           </CrossfadeLabel>
         </span>
         {after ? <span className="shrink-0 whitespace-pre">{after}</span> : null}
@@ -142,7 +149,7 @@ function StretchLineView({
   const settled = useChanged(live !== null) && !live;
   const words = live ? liveWords(live, t) : settledWords(steps, failed, completed, t);
   const said = live ? (
-    <LiveLine words={words} done={live.done} />
+    <LiveLine words={words} said={live.said} done={live.done} />
   ) : (
     <>
       <span className="flex h-4 w-4 shrink-0 items-center justify-center">

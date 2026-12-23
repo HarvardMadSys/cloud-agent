@@ -1,6 +1,7 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useSectionPath } from '@/components/features/agents/sectionOpening';
 import {
   SectionGroup,
@@ -9,6 +10,7 @@ import {
   type SectionSidebarProps,
 } from '@/components/features/agents/sidebar/SectionSidebar';
 import { SETTINGS_PATHS } from './navigation';
+import { usePreloadedSettings } from './usePreloadedSettings';
 
 const GROUPS = [
   {
@@ -19,7 +21,6 @@ const GROUPS = [
       { href: SETTINGS_PATHS.models, label: 'settings.models.title' },
       { href: SETTINGS_PATHS.memory, label: 'settings.memory.title' },
       { href: SETTINGS_PATHS.shortcuts, label: 'settings.shortcuts.title' },
-      { href: SETTINGS_PATHS.usage, label: 'settings.usage.title' },
     ],
   },
   {
@@ -37,6 +38,7 @@ const GROUPS = [
 export function SettingsSidebar({ collapsed, ...shell }: SectionSidebarProps) {
   const t = useT();
   const pathname = useSectionPath();
+  usePreloadedSettings(useSignedInAccount());
   if (collapsed) return null;
   return (
     <SectionSidebar

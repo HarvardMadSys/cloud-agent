@@ -409,7 +409,7 @@ class InvocationsMixin(McpRepositoryBase, McpConnectionRepository):
         """Recheck fingerprints, ownership and revisions before saving one binding."""
         async with self._pool.acquire() as conn, conn.transaction():
             thread = await conn.fetchrow(
-                "SELECT * FROM agent_threads WHERE id = $1 FOR UPDATE SKIP LOCKED", thread_id
+                "SELECT * FROM agent_threads WHERE id = $1 FOR NO KEY UPDATE SKIP LOCKED", thread_id
             )
             if thread is None:
                 # Someone else holds the conversation; its intents stay for a later pass.

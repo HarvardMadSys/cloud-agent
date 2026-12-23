@@ -17,6 +17,7 @@ from cloud_agent.providers.compute.compute_secrets import ComputeSecretError
 
 if TYPE_CHECKING:
     from cloud_agent.application.compute_reconcile import ComputeReconciler
+    from cloud_agent.ports.external.compute_provider import ComputeProvider
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +139,7 @@ class ComputeRelease:
             **observed_evidence("delete_acknowledged", observation),
             "operation_id": operation["id"],
         }
-        await self.steps.checkpoint(operation, "releasing", {"release_evidence": evidence})
+        await self.steps.checkpoint(operation, operation["step"], {"release_evidence": evidence})
 
     async def committed(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Delete the committed allocation's resource, or finish on proof it is gone."""
@@ -147,11 +148,11 @@ class ComputeRelease:
             # Terminal proof is final: a later read can only be stale.
             await self.released(operation, recorded_evidence(operation, allocation))
             return
-        ref = r._ref(allocation)
+        ref = r.resource_ref(allocation)
         acknowledged = acknowledged_release(operation, ref)
         if acknowledged is not None:
             # This operation's DELETE was answered; it is not sent again.
-            await r._save_observation(operation, allocation, acknowledged)
+            await r.save_observation(operation, allocation, acknowledged)
             await self.released(operation, release_evidence(operation, acknowledged))
             return
         provider = r.commands.registry.get(allocation["provider_id"]).provider
@@ -159,7 +160,7 @@ class ComputeRelease:
         # the first DELETE. Once submitted, its unknown outcome is observed before replay;
         # only a proven rejection clears this marker below.
         if operation.get("result", {}).get("release_requested"):
-            observation = await r._inspect(operation, allocation)
+            observation = await r.inspect(operation, allocation)
             if observation.state == "terminated":
                 await self.released(operation, release_evidence(operation, observation))
                 return
@@ -175,7 +176,7 @@ class ComputeRelease:
             operation, "releasing", {"release_requested": True, "external_pending": True}
         )
         try:
-            receipt = await provider.release(ref, r._intent(operation, allocation))
+            receipt = await provider.release(ref, r.operation_intent(operation, allocation))
         except (ProviderError, ComputeSecretError) as exc:
             if getattr(exc, "code", "credential_unavailable") != "result_unknown":
                 await self.steps.checkpoint(
@@ -186,7 +187,7 @@ class ComputeRelease:
             raise
         await self.keep_receipt(operation, ref, receipt)
         observation = receipt.observation or await provider.inspect(ref)
-        await r._save_observation(operation, allocation, observation)
+        await r.save_observation(operation, allocation, observation)
         if observation.state == "terminated":
             await self.released(operation, release_evidence(operation, observation))
         else:
@@ -213,7 +214,7 @@ class ComputeRelease:
                     result={"external_pending": True},
                 )
                 return
-            await self.reconciler._save_observation(operation, allocation, observation)
+            await self.reconciler.save_observation(operation, allocation, observation)
             await self.released(operation, release_evidence(operation, observation))
             return
         await self.release_unacquired(operation, allocation)
@@ -243,7 +244,9 @@ class ComputeRelease:
         """
         provider = self.reconciler.commands.registry.get(allocation["provider_id"]).provider
         try:
-            await provider.release_unacquired(self.reconciler._intent(operation, allocation))
+            await provider.release_unacquired(
+                self.reconciler.operation_intent(operation, allocation)
+            )
         except (ProviderError, ComputeSecretError) as exc:
             # An unknown outcome may have freed nothing: only a refusal moves on.
             if getattr(exc, "retryable", False) or getattr(exc, "code", "") == "result_unknown":
@@ -260,7 +263,7 @@ class ComputeRelease:
     async def provider_resource(self, allocation: dict[str, Any]) -> ResourceRef | None:
         """The provider resource of this allocation, or None if none was ever named."""
         if allocation.get("external_id"):
-            return self.reconciler._ref(allocation)
+            return self.reconciler.resource_ref(allocation)
         for prior in await self.reconciler.repository.list_operations(
             allocation_id=allocation["id"], kinds=["acquire", "import"]
         ):
@@ -280,12 +283,26 @@ class ComputeRelease:
         if acknowledged is not None:
             return acknowledged
         provider = self.reconciler.commands.registry.get(allocation["provider_id"]).provider
-        observation = await provider.inspect(ref)
+        observation = await self._read(provider, allocation, ref)
         if observation.state != "terminated":
             await self.steps.checkpoint(
                 operation, "releasing", {"release_requested": True, "external_pending": True}
             )
-            receipt = await provider.release(ref, self.reconciler._intent(operation, allocation))
+            receipt = await provider.release(
+                ref, self.reconciler.operation_intent(operation, allocation)
+            )
             await self.keep_receipt(operation, ref, receipt)
-            observation = receipt.observation or await provider.inspect(ref)
+            observation = receipt.observation or await self._read(provider, allocation, ref)
         return observation
+
+    async def _read(
+        self, provider: ComputeProvider, allocation: dict[str, Any], ref: ResourceRef
+    ) -> ResourceObservation:
+        """Read a resource; one the provider no longer shows ended once its own lease ran out."""
+        try:
+            return await provider.inspect(ref)
+        except ProviderError as exc:
+            expired = self.reconciler._expired_absence(allocation, exc)
+            if expired is None:
+                raise
+            return expired

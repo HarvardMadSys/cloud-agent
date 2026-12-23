@@ -100,7 +100,6 @@ const SETTINGS = [
   ['Models', '/settings/models'],
   ['Memory', '/settings/memory'],
   ['Keyboard shortcuts', '/settings/keyboard-shortcuts'],
-  ['Usage', '/settings/usage'],
   ['Plugins & MCPs', '/settings/plugins'],
   ['Integrations', '/settings/integrations'],
   ['SSH connections', '/settings/ssh-connections'],
@@ -198,6 +197,36 @@ test('each settings page shows its heading at the click', async ({ page }) => {
   await opensEach(page, payloads, sidebar(page), SETTINGS, title);
   await page.goto('/settings/account');
   await opensEach(page, payloads, sidebar(page), [GENERAL], title);
+});
+
+test('Usage shows its heading at the click on it in the account menu', async ({ page }) => {
+  // The entrance moves the page while it fades.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await withoutSettingsReads(page);
+  const payloads = await holdPayloads(page);
+  await page.goto('/');
+  const account = page.getByRole('button', { name: /^Account menu/ });
+  const item = page.getByRole('menuitem', { name: 'Usage', exact: true });
+  await account.click();
+  await item.click();
+
+  await expect(heading(page)).toHaveText('Usage');
+  await expect(workspace(page).getByRole('status').first()).toHaveText('Loading…');
+  await expect(page).toHaveTitle('Usage · Browser Regression Fixture');
+  expect(new URL(page.url()).pathname).toBe('/');
+  const opening = await head(page);
+  // The tasks stay beside it, and none of their rows is marked.
+  await expect(sidebar(page).getByRole('link', { name: 'Archived' })).toBeVisible();
+  await expect(sidebar(page).locator('[aria-current="page"]')).toHaveCount(0);
+  await account.click();
+  await expect(item).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Escape');
+
+  payloads.release('/usage');
+  await expect(page).toHaveURL(at('/usage'));
+  await expect(heading(page)).toHaveText('Usage');
+  expect(await head(page)).toEqual(opening);
+  await expect(page).toHaveTitle('Usage · Browser Regression Fixture');
 });
 
 test('each admin page shows its heading at the click', async ({ page }) => {
@@ -331,12 +360,12 @@ test('the last of several clicks wins, and Back leaves the section being opened'
     await link('Teams').click();
     await expect(heading(page)).toHaveText('Teams');
     payloads.release('/settings/memory');
-    await link('Usage').click();
-    await expect(heading(page)).toHaveText('Usage');
-    payloads.release('/settings/usage');
+    await link('Account').click();
+    await expect(heading(page)).toHaveText('Account');
+    payloads.release('/settings/account');
     payloads.release('/settings/teams');
-    await expect(page).toHaveURL(at('/settings/usage'));
-    await expect(heading(page)).toHaveText('Usage');
+    await expect(page).toHaveURL(at('/settings/account'));
+    await expect(heading(page)).toHaveText('Account');
   });
 
   await test.step('one entry in the history', async () => {

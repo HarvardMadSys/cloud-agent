@@ -7,9 +7,23 @@ from uuid import uuid4
 import pytest
 from tests.support.admin_sandboxes import seed
 from tests.support.attempt_ledger import seed_attempt
-from tests.support.compute_resources import audit_results, operation, record_request, resource
+from tests.support.compute_resources import (
+    audit_results,
+    autoscale_acquisition,
+    operation,
+    record_request,
+    resource,
+)
 from tests.support.follow_ups import append_follow_up
-from tests.support.sandbox_restores import covered, settled_stopped_group, state
+from tests.support.sandbox_restores import (
+    RESTORE_HOST,
+    claim_on_host,
+    covered,
+    enrol_host,
+    receipt,
+    settled_stopped_group,
+    state,
+)
 
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE, RECLAIMED_QUIET_SECONDS
@@ -105,6 +119,43 @@ async def test_a_silent_servers_records_go_and_what_only_its_machine_held_is_los
     assert queued["state"] == "failed"
     assert "reclaimed by its provider" in queued["detail"]
     assert history == 1
+
+
+async def test_a_removed_servers_late_checkpoint_still_restores_its_chat(job_pool, job_store):
+    """Recorded after the end was observed, and still there once the server's records are gone."""
+    job, group = await settled_stopped_group(job_pool, job_store)
+    follow_up = await append_follow_up(
+        job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
+    )
+    assert follow_up is not None
+    server = await _server_of_runner_a(job_pool, job_store)
+    repo = job_store.compute_resources
+    await repo.observe_allocation(
+        allocation_id=server["id"],
+        observation={"observed_state": "terminated", "scope_complete": True},
+    )
+    assert await job_store.sandbox.record_sandbox_checkpoint(
+        host="runner-a", thread_id=job["thread_id"], checkpoint=receipt(group, job)
+    )
+    ended = await repo.get_allocation(server["id"])
+    assert ended is not None
+
+    async def on_ended() -> None:
+        raise AssertionError("the provider had already confirmed the end")
+
+    kept_by = await _commands(job_store).force_remove_server(
+        server["id"], expected_revision=ended["revision"], on_ended=on_ended
+    )
+
+    assert kept_by is None
+    assert await repo.get_allocation(server["id"]) is None
+    assert await job_store.host_pool.get_host(host="runner-a") is None
+    assert (await state(job_pool, group["sandbox_id"]))["state"] == "cold"
+    await enrol_host(job_store, "runner-c", RESTORE_HOST)
+    claim = await claim_on_host(job_store, "runner-c", RESTORE_HOST)
+    assert claim is not None and claim["id"] == follow_up["id"]
+    restoring = await state(job_pool, group["sandbox_id"])
+    assert (restoring["state"], restoring["host"]) == ("restoring", "runner-c")
 
 
 @pytest.mark.parametrize("state", ["pending", "blocked"])
@@ -279,6 +330,88 @@ async def test_an_autoscaled_server_forced_out_is_removed_in_the_same_request(
             "SELECT 1 FROM agent_cloudlab_autoscaling_members WHERE allocation_id=$1",
             allocation_id,
         )
+
+
+@pytest.mark.parametrize("autoscaled", [False, True])
+@pytest.mark.parametrize("state", ["waiting", "blocked", "unknown", "running"])
+async def test_a_server_never_created_goes_although_its_discard_never_finishes(
+    host_pool_db, host_pool_store, state, autoscaled
+):
+    """Its provider no longer answers, so nothing frees what the acquisition set aside."""
+    repo = host_pool_store.compute_resources
+    allocation_id, discard = await _discarding(host_pool_db, host_pool_store, autoscaled)
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_operations SET state=$2 WHERE id=$1", discard["id"], state
+        )
+    server = await repo.get_allocation(allocation_id)
+    assert server is not None
+    assert (server["observed_state"], bool(server.get("autoscaling_owned"))) == (
+        "absent",
+        autoscaled,
+    )
+    ended: list[str] = []
+
+    async def on_ended() -> None:
+        ended.append(allocation_id)
+
+    async def force() -> ConflictCode | None:
+        return await _commands(host_pool_store).force_remove_server(
+            allocation_id, expected_revision=server["revision"], on_ended=on_ended
+        )
+
+    # An ordinary removal never gives it up.
+    with pytest.raises(ValueError, match=r"^external_operation_unresolved$"):
+        await repo.remove_allocation(
+            allocation_id=allocation_id, expected_revision=server["revision"]
+        )
+
+    if state == "running":
+        with pytest.raises(ValueError, match=r"^operation_in_flight$"):
+            await force()
+        assert ended == []
+        assert (await repo.get_operation(discard["id"]))["state"] == "running"
+        assert await repo.get_allocation(allocation_id) == server
+        return
+
+    assert await force() is None
+    assert ended == [allocation_id]
+    assert await repo.get_allocation(allocation_id) is None
+    assert await repo.get_operation(discard["id"]) is None
+
+
+async def _discarding(pool, store, autoscaled: bool) -> tuple[str, dict]:
+    """A server whose acquisition was given up before its provider made a resource."""
+    repo = store.compute_resources
+    if autoscaled:
+        allocation_id, acquire = await autoscale_acquisition(
+            pool, store, request_id="given-up", result={"external_pending": False}
+        )
+        await repo.cancel_operation(acquire["id"])
+    else:
+        acquire = await repo.create_allocation_operation(
+            request_id="unanswered",
+            fingerprint="unanswered",
+            kind="acquire",
+            allocation={
+                "name": "never-created",
+                "provider_id": "chameleon",
+                "mode": "provision",
+                "management_mode": "manage",
+                "release_supported": True,
+            },
+            parameters={},
+            requested_by="admin",
+        )
+        allocation_id = acquire["allocation_id"]
+        async with pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_compute_operations SET state='unknown',step='acquiring' WHERE id=$1",
+                acquire["id"],
+            )
+        await repo.confirm_acquisition_absent(operation_id=acquire["id"])
+    [discard] = await repo.list_operations(allocation_id=allocation_id, kinds=["discard"])
+    return allocation_id, discard
 
 
 @pytest.mark.parametrize(

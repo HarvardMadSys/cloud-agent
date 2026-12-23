@@ -2,17 +2,27 @@
 
 A provider's API can miss a read or two in the minutes a creation takes. A missed
 read keeps the creation's progress message until reads have failed for
-``CREATION_PATIENCE_SECONDS``.
+``CREATION_PATIENCE_SECONDS``. A provider that answers, but never shows the server
+ready, is waited for no longer than ``BOOT_LIMIT``.
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, datetime, timedelta
+from typing import Any, Final
 
+from cloud_agent.application.compute_clock import moment
 from cloud_agent.domain.compute import TRANSIENT_OBSERVATION_ERRORS
 
 CREATION_PATIENCE_SECONDS = 600
+#: How long a provider may take to show a server ready. Six times the longest usual boot below,
+#: which leaves room for loading a large disk image and running a profile's startup scripts.
+BOOT_LIMIT = timedelta(hours=2)
+#: An administrator's server still not ready after ``BOOT_LIMIT``; a retry waits as long again.
+BOOT_TIMEOUT: Final = "boot_timeout"
+#: The most that the time between two looks at the provider counts toward ``BOOT_LIMIT``. A
+#: waiting acquisition looks every 30 seconds, and one whose requests fail every ten minutes.
+_LOOK_GAP = timedelta(minutes=10)
 #: How long each provider usually takes from the request to a booted node.
 _USUAL_BOOT = {"cloudlab": "10 to 15 minutes", "chameleon": "10 to 20 minutes"}
 _NAMES = {"cloudlab": "CloudLab", "chameleon": "Chameleon"}
@@ -29,6 +39,37 @@ def booting_message(provider_id: str | None) -> str:
     if usual is None:
         return "Waiting for the provider to make the resource ready."
     return f"Waiting for {provider_name(provider_id)} to boot the node. This usually takes {usual}."
+
+
+def boot_look(operation: dict[str, Any], now: datetime) -> dict[str, Any]:
+    """The result of a look that finds the server not ready: how long it was waited for.
+
+    A gap of any length counts as ``_LOOK_GAP`` at most. In a longer one the control plane was
+    away or the operation was stopped, and nothing asked the provider for the next step of the
+    boot.
+    """
+    result = operation.get("result") or {}
+    waited = float(result.get("boot_waited_seconds") or 0)
+    last = moment(result.get("boot_looked_at"))
+    if last is not None and now > last:
+        waited += min(now - last, _LOOK_GAP).total_seconds()
+    return {"boot_looked_at": now.isoformat(), "boot_waited_seconds": waited}
+
+
+def boot_wait_begins(now: datetime) -> dict[str, Any]:
+    """The result that starts the wait for a server again."""
+    return {"boot_looked_at": now.isoformat(), "boot_waited_seconds": 0}
+
+
+def boot_overdue(operation: dict[str, Any]) -> bool:
+    """Whether the server was waited for as long as ``BOOT_LIMIT``."""
+    waited = (operation.get("result") or {}).get("boot_waited_seconds") or 0
+    return float(waited) >= BOOT_LIMIT.total_seconds()
+
+
+def boot_retried(operation: dict[str, Any]) -> bool:
+    """Whether an administrator retried since the last look, which drops the wait so far."""
+    return "boot_looked_at" not in (operation.get("result") or {})
 
 
 def progress_result(operation: dict[str, Any], result: dict[str, Any] | None) -> dict[str, Any]:

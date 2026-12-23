@@ -69,6 +69,15 @@ export default {
           'Roboto',
           'sans-serif',
         ],
+        // The signed-out page's titles. Chinese falls to the system's own sans.
+        title: [
+          'Zilla Slab',
+          'Zilla Slab Fallback',
+          'system-ui',
+          '-apple-system',
+          'Segoe UI',
+          'sans-serif',
+        ],
         serif: ['var(--font-serif, Georgia)', 'Cambria', 'Times New Roman', 'serif'],
       },
       borderRadius: {

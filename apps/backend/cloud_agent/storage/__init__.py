@@ -49,15 +49,25 @@ change applies to the next claim.
 A foreign key counts: inserting a row that references a conversation or a job,
 or pointing a row's reference at another one, share-locks it. So a transcript
 message is written after its conversation is locked, and a chat's first
-reservation takes its conversation before its turn. Writing a row again in the
-transaction that already wrote it checks every foreign key of the row again,
-changed or not: a claim restoring a cold group writes the group twice, and so
-key-share-locks the group's origin conversation after the group. A writer that
-holds that conversation while it waits for the group takes it ``FOR NO KEY
-UPDATE``, which such a check does not wait for. Rows that only ever change
+reservation takes its conversation before its turn. Rows that only ever change
 under their conversation's lock, such as its waiting messages, are ordered by
 that lock. A lock taken with ``SKIP LOCKED`` or
 ``NOWAIT`` never waits, so it may come out of order; the locks after it may not.
+
+Writing a row again in the transaction that already wrote it checks every
+foreign key of the row again, changed or not, and key-share-locks what it
+names. A claim restoring a cold group, a heartbeat and a Fork each write a
+membership or a group twice. That locks, after the membership or the group and
+so against the order, its conversation, the one it was forked from, their turns
+it names and its Fork operation. So every lock on a conversation, a turn or a
+Fork operation is taken ``FOR NO KEY UPDATE``: two such locks exclude each
+other, and a foreign-key check waits for neither. ``FOR UPDATE``, which a check
+does wait for, is for the erasure of an account, which deletes the rows, and
+for a claim's queued turn, which no membership names yet. An attempt may be
+locked ``FOR UPDATE``. Only the holder of an attempt writes the membership that
+names it twice. A heartbeat does write the group of a running turn twice, but
+that group names no attempt: ``restore_attempt_id`` is NULL once a restore has
+ended, and a heartbeat leaves a group that is being restored alone.
 
 A trigger counts too. The admin inventory marks a changed group or host in
 ``agent_admin_sandbox_changes`` right after that row: a membership write's
@@ -112,11 +122,13 @@ waits for a group and a host, takes neither kind.
 Failing those turns writes their conversation too, which each late failure
 already holds, for the reason that follows. Deleting a conversation does hold
 its queued turns on the way to their membership, so each late failure first
-takes the turns' conversation, where deletion starts. Deleting a ``cold``
-group requests and completes in one transaction, so a claim restoring that
-group may hold one of its queued turns while it waits for the group: that
-deletion takes the queued turns ``NOWAIT`` after the group, and gives way to
-the claim when it cannot have them.
+takes the turns' conversation, where deletion starts. Two writers fail the
+queued turns of a group a claim may still take: deleting a ``cold`` group,
+which requests and completes in one transaction, and giving up a group whose
+machine its provider reclaimed. The claim holds one of those turns while it
+waits for the group, so both take the queued turns ``NOWAIT`` after the group,
+and give way to the claim when they cannot have them
+(``try_lock_queued_turns``).
 
 A cycle is fixed by fixing the order. An event append, whose loss its runner
 takes for a lost turn, is also run again when Postgres aborts it as a

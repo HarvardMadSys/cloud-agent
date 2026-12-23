@@ -39,6 +39,7 @@ def row(**overrides):
         "name": "lab",
         "mode": "provision",
         "management_mode": "manage",
+        "desired_state": "present",
         "created_at": NOW - timedelta(days=2),
         "external_id": "experiment-a",
         "observed_at": NOW,
@@ -115,6 +116,8 @@ def test_an_unconfirmed_extension_moves_the_host_halfway_through_the_lead_time()
         {"management_mode": "observe"},
         {"hosts": []},
         {"autoscaling_owned": True},
+        {"desired_state": "absent"},
+        {"desired_state": "absent", "created_at": NOW - timedelta(days=8)},
         {"policy": {**POLICY.model_dump(), "rotation_enabled": False}},
     ],
 )

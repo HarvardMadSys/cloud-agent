@@ -42,6 +42,10 @@ const suggestion = () => demo().querySelector('[data-demo="suggestion"]');
 const rewrite = () => demo().querySelector('[data-demo="rewrite"]');
 const ask = () => demo().querySelector('[data-demo="ask"]');
 const pullRequest = () => demo().querySelector<HTMLElement>('[data-demo="pr"]');
+/** The app's own mark of reasoning, where its pages turn. */
+const thinking = () => [
+  ...demo().querySelectorAll<HTMLElement>('[data-reasoning-mark="thinking"]'),
+];
 const CHOSEN_STARTS = 700;
 
 function beatTimeIn(stage: DemoStage, matches: (patch: Partial<DemoFrame>) => boolean): number {
@@ -175,6 +179,9 @@ describe('the signed-out home page', () => {
     expect(composer()).toHaveTextContent(second.draft ?? '');
     expect(composer()).not.toHaveTextContent('Success criteria');
     expect(suggestion()).toHaveAttribute('data-lit', 'true');
+    expect(suggestion()).toHaveTextContent(
+      '4 recent change requests did not include clear success checks.',
+    );
     expect(rewrite()).toHaveAttribute('data-state', 'idle');
     // No list is open over the suggestion yet.
     expect(suggestion()?.parentElement).toHaveAttribute('data-covered', 'false');
@@ -247,7 +254,7 @@ describe('the signed-out home page', () => {
     expect(message()).toHaveTextContent(
       '给 CSV 导出补上测试，包括空文件的情况。以后每次提交前都先跑 make check。',
     );
-    expect(within(demo()).getByText('下一次请求的改进建议')).toBeInTheDocument();
+    expect(within(demo()).getByText('根据你最近的请求给出的建议')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: /说一次/ })).toHaveTextContent('存成记忆');
     expect(screen.getByRole('region', { name: /驾驭 Agent/ })).toHaveTextContent('哈佛 CS2680');
     expect(screen.getByRole('region', { name: /八个 Agent/ })).toContainElement(
@@ -304,7 +311,7 @@ describe('the signed-out home page', () => {
 
     expect(message()).toHaveAttribute('data-in', 'false');
     expect(within(demo()).getByText('What shall we build?')).toBeInTheDocument();
-    expect(suggestion()).toHaveTextContent('Suggestions for your next request');
+    expect(suggestion()).toHaveTextContent('Suggested from your recent requests');
     expect(suggestion()).toHaveTextContent('Make success explicit');
     // The first example states its rule; it is not the one that follows the suggestion.
     expect(suggestion()).toHaveAttribute('data-lit', 'false');
@@ -312,20 +319,38 @@ describe('the signed-out home page', () => {
       'aria-pressed',
       'true',
     );
-    expect(step('memory_save')).toHaveAttribute('data-started', 'false');
+    expect(step('memory · memory_save')).toHaveAttribute('data-started', 'false');
 
     await advance(1100 + stageDuration(first, 0) + 300);
     expect(message()).toHaveAttribute('data-in', 'true');
     expect(message()).toHaveTextContent(first.prompt);
 
-    await advance(stageDuration(first, 1));
-    expect(step('memory_save')).toHaveAttribute('data-done', 'true');
-    expect(step('memory_save')).toHaveTextContent('saved');
-    expect(step('Run make check before every commit')).toBe(step('memory_save'));
-    const ran = within(demo())
-      .getAllByText('make check')
-      .map((element) => element.closest('li'));
-    expect(ran.find(Boolean)).toHaveAttribute('data-done', 'true');
+    // While it works, the box queues and the header offers Stop.
+    expect(within(demo()).getByText('Stop')).toBeInTheDocument();
+    expect(within(demo()).getByText('Queue')).toBeInTheDocument();
+
+    // Between two calls it thinks.
+    await advance(400);
+    expect(thinking()).toHaveLength(1);
+    // As in the app, the steps have a ground of their own from the first call on.
+    const ground = () => step('memory · memory_save')?.parentElement?.dataset.ground;
+    expect(ground()).toBe('false');
+
+    await advance(stageDuration(first, 1) - 400);
+    expect(ground()).toBe('true');
+    expect(thinking()).toHaveLength(0);
+    expect(within(demo()).queryByText('Stop')).not.toBeInTheDocument();
+    expect(within(demo()).queryByText('Queue')).not.toBeInTheDocument();
+    expect(step('memory · memory_save')).toHaveAttribute('data-done', 'true');
+    expect(step('memory · memory_save')).toHaveTextContent('saved');
+    expect(step('Run make check before every commit')).toBe(step('memory · memory_save'));
+    expect(step('Create csv.test.ts')).toHaveTextContent('+48');
+    expect(step('Create csv.test.ts')).toHaveTextContent('2s');
+    expect(step('Run npm test -- csv')).toHaveAttribute('data-failed', 'true');
+    expect(step('Run npm test -- csv')).toHaveTextContent('1 failed');
+    expect(step('Run make check')).toHaveAttribute('data-done', 'true');
+    expect(step('Run make check')).toHaveTextContent('12 passed');
+    expect(within(demo()).getByText('5 tool calls')).toBeInTheDocument();
     expect(within(demo()).getByText(/I saved your rule as a memory/)).toBeInTheDocument();
 
     // The run's footer offers its changes and what it ran. Then its owner asks for the pull
@@ -337,10 +362,20 @@ describe('the signed-out home page', () => {
     expect(composer()).toHaveTextContent('Open a draft pull request.');
     expect(ask()).toHaveAttribute('data-in', 'false');
 
-    await advance(reviewed - asking - 100);
+    const opening = beatTimeIn(2, (patch) => patch.row === 'busy');
+    await advance(opening - asking);
+    expect(row()).toHaveAttribute('data-state', 'busy');
+    expect(thinking()).toHaveLength(1);
+    expect(pullRequest()).toContainElement(thinking()[0]);
+
+    await advance(reviewed - opening - 100);
     expect(row()).toHaveAttribute('data-state', 'opened');
+    expect(thinking()).toHaveLength(0);
     expect(ask()).toHaveAttribute('data-in', 'true');
     expect(ask()).toHaveTextContent('Open a draft pull request.');
+    // The changes are the last turn's to show.
+    expect(row()).not.toHaveTextContent('View changes');
+    expect(pullRequest()).toHaveTextContent('View changes');
     expect(composer()?.textContent).toBe(translate('en', 'composer.followUpPlaceholder'));
     expect(pullRequest()).toHaveTextContent('Draft PR #128 opened');
     expect(pullRequest()).toHaveTextContent('checks passed');

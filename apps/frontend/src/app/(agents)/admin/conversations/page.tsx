@@ -22,11 +22,18 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 import { ActivityFilters } from './ActivityFilters';
-import { queryFromSelection, selectionFromQuery, type ActivitySelection } from './filters';
+import {
+  queryFromSelection,
+  refreshedWindow,
+  selectionFromQuery,
+  type ActivitySelection,
+} from './filters';
 
 import { useAccounts } from '../accountNames';
+import { useAdminView } from '../adminKept';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE } from '../adminPage';
+import { sessions } from '../reads/activity';
 import { Notice, PAGE_STACK } from '../console';
 import { RowRoom, useRowSteps } from '../rowSteps';
 import { TurnResults } from '../runs/AllRuns';
@@ -123,8 +130,9 @@ function ConversationsList() {
   // two readings of one selection: switching level keeps every filter, the
   // window included.
   const [view, select] = useActivitySelection();
-  const { level, filters } = view;
-  const [loading, setLoading] = useState(!view.error);
+  const { level, days, filters } = view;
+  const [reading, setReading] = useState(!view.error);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
   // A row's user narrows the list to that user, as the user filter does.
@@ -169,7 +177,16 @@ function ConversationsList() {
         />
         {/* Which turns match: one row of filters, for sessions and turns alike. */}
         {level !== 'sandboxes' && (
-          <ActivityFilters view={view} select={select} loading={loading} note={selection} />
+          <ActivityFilters
+            view={view}
+            select={select}
+            reading={reading}
+            onRefresh={() => {
+              select(refreshedWindow);
+              setRefreshKey((value) => value + 1);
+            }}
+            note={selection}
+          />
         )}
 
         {view.error ? (
@@ -179,15 +196,19 @@ function ConversationsList() {
           <SandboxResults onDenied={onDenied} />
         ) : level === 'sessions' ? (
           <SessionResults
+            days={days}
             filters={filters}
-            onLoading={setLoading}
+            refreshKey={refreshKey}
+            onReading={setReading}
             onDenied={onDenied}
             onUser={onUser}
           />
         ) : (
           <TurnResults
+            days={days}
             filters={filters}
-            onLoading={setLoading}
+            refreshKey={refreshKey}
+            onReading={setReading}
             onDenied={onDenied}
             onUser={onUser}
           />
@@ -199,22 +220,24 @@ function ConversationsList() {
 
 /** The session level: each session with a matching turn, newest matching turn first. */
 function SessionResults({
+  days,
   filters,
-  onLoading,
+  refreshKey,
+  onReading,
   onDenied,
   onUser,
 }: {
+  /** The length of a window that ends now, or null for a linked one. */
+  days: number | null;
   filters: AdminRunFilters;
-  onLoading: (loading: boolean) => void;
+  refreshKey: number;
+  onReading: (reading: boolean) => void;
   onDenied: () => void;
   onUser: (userId: string) => void;
 }) {
-  const first = useCallback(
-    (signal: AbortSignal) => getAdminConversations(filters, signal),
-    [filters],
-  );
-  const { page, loading, moreLoading, error, loadMore, reload } = useCursorPages({
-    first,
+  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages({
+    first: useAdminView(sessions, days, filters),
+    refreshKey,
     next: (cursor, last, signal) =>
       getAdminConversations({ ...filters, since: last.since, until: last.until, cursor }, signal),
     merge: (previous, next) => ({
@@ -222,7 +245,7 @@ function SessionResults({
       conversations: [...previous.conversations, ...next.conversations],
     }),
     onDenied,
-    onLoading,
+    onReading,
   });
 
   return (
@@ -230,9 +253,9 @@ function SessionResults({
       {error && (
         <RetryNotice
           className="text-sm"
-          message={error}
+          message={stale ? `${error} The rows below are from the previous read.` : error}
           label="Retry"
-          onRetry={page ? undefined : reload}
+          onRetry={page && !stale ? undefined : reload}
         />
       )}
       {loading ? (

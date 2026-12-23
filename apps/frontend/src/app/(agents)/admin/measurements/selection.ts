@@ -1,6 +1,7 @@
 // The page's selection and the URL that carries it. Not in `page.tsx`, because Next type-checks a
 // page's exports.
 
+import type { MeasurementFilters } from '@/lib/api/adminMeasurements';
 import { outcomeLabel } from './present';
 
 export const MEASUREMENTS_PATH = '/admin/measurements';
@@ -133,6 +134,27 @@ export function selectionQuery(selection: MeasurementSelection): string {
 /**
  * The pathname is passed so that a base path keeps its prefix, which native history does not add.
  */
+/** What the samples of a selection are read with. */
+export function sampleFilters(
+  selection: MeasurementSelection,
+  runId: string | null,
+): MeasurementFilters {
+  return {
+    run_id: runId ?? undefined,
+    operation: selection.operation,
+    request_kind: selection.request_kind,
+    coverage_scope: selection.coverage_scope,
+    outcome: selection.outcome ?? undefined,
+    collection_complete: selection.collection_complete ?? undefined,
+    job_id: selection.job_id ?? undefined,
+    thread_id: selection.thread_id ?? undefined,
+    // The URL reader refuses an attempt id it cannot parse before anything is read, so this never
+    // widens a read by dropping one.
+    attempt_id: parseAttemptId(selection.attempt_id ?? '').attemptId ?? undefined,
+    interaction_id: selection.interaction_id ?? undefined,
+  };
+}
+
 export function selectionHref(pathname: string, selection: MeasurementSelection): string {
   const query = selectionQuery(selection);
   return query ? `${pathname}?${query}` : pathname;

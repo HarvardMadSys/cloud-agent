@@ -157,7 +157,7 @@ def _archive_parts(
         s3_client=PresignedS3ArchiveClient(RelayArchiveSigner(token=token)),
         checkpoint_capture=checkpoint_capture,
         initial_upload_dir=state_dir / INITIAL_UPLOAD_DIRNAME,
-        on_too_large=incidents.observe_archive_too_large,
+        on_unarchived=incidents.observe_unarchived,
     )
     return controller, checkpoint_store
 
@@ -193,13 +193,13 @@ def _lifespan(
     """Start the app's dependencies in order, and stop them in reverse."""
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         sandbox.preflight()
         expected_docker_root = (os.environ.get("AGENT_RETAINED_DOCKER_DATA_ROOT") or "").strip()
         if expected_docker_root:
             if context.retained_manager is None:
                 raise ValueError("retained DockerRootDir validation requires a container backend")
-            app.state.retained_docker_data_root = context.retained_manager.require_docker_data_root(
+            context.retained_docker_data_root = context.retained_manager.require_docker_data_root(
                 expected_docker_root
             )
         archive_controller = context.archive_controller
@@ -223,11 +223,10 @@ def _lifespan(
             )
             resource_collector.start()
             context.incidents.start()
-            app.state.sandbox_resource_collector = resource_collector
+            context.resource_collector = resource_collector
             yield
         finally:
             await _shut_down(
-                app,
                 context,
                 archive_started=archive_started,
                 terminals_started=terminals_started,
@@ -238,7 +237,6 @@ def _lifespan(
 
 
 async def _shut_down(
-    app: FastAPI,
     context: ManagerContext,
     *,
     archive_started: bool,
@@ -269,7 +267,7 @@ async def _shut_down(
     await context.endpoint_calls.seal_and_wait()
     cleanup("command_pool", lambda: context.command_pool.shutdown(wait=False))
     cleanup("archive_pool", lambda: context.archive_pool.shutdown(wait=False))
-    app.state.sandbox_resource_collector = None
+    context.resource_collector = None
     if resource_collector is not None:
         cleanup("resource_collector", resource_collector.close)
     cleanup("incidents", context.incidents.close)
@@ -351,6 +349,8 @@ def create_app(
         environment_preparation=EnvironmentPreparation(),
         settings=ManagerSettings(local_settings),
         incidents=incidents,
+        checkpoint_store=checkpoint_store,
+        deletion_backup=SandboxDeletionBackupService(shared_supervisor),
     )
     # Every route checks the token first, so one added later fails closed. Schema and docs
     # routes would be served outside that dependency.
@@ -363,10 +363,8 @@ def create_app(
         dependencies=[Depends(authenticator(expected_token))],
     )
     install_error_handlers(app)
-    app.state.terminal_manager = terminals
-    app.state.sandbox_checkpoint_store = checkpoint_store
-    app.state.sandbox_deletion_archive_service = SandboxDeletionBackupService(shared_supervisor)
-    app.state.sandbox_resource_collector = None
+    # The routers' one registry, here for tests and diagnostics to reach.
+    app.state.context = context
     applied_settings = context.settings.applied
     terminals.configure(
         idle_ttl_s=idle_ttl_s,
@@ -382,10 +380,10 @@ def create_app(
         )
     for routes in (
         IncidentRoutes(context),
-        SettingsRoutes(context, app.state),
-        SharedSessionRoutes(context, app.state),
+        SettingsRoutes(context),
+        SharedSessionRoutes(context),
         SnapshotRoutes(context),
-        ArchiveRoutes(context, app.state),
+        ArchiveRoutes(context),
         TurnRoutes(context),
         WorkspaceRoutes(context),
         TerminalRoutes(context),

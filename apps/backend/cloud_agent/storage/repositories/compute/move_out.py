@@ -6,8 +6,16 @@ import json
 from typing import Any, override
 
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
-from cloud_agent.storage._sql.hosts import GROUP_TURN_CLAIMED_SQL, authorize_superseded_removals
-from cloud_agent.storage._sql.jobs import fail_unrunnable_follow_ups
+from cloud_agent.storage._sql.hosts import (
+    COVERED_GROUP_SQL,
+    GROUP_TURN_CLAIMED_SQL,
+    authorize_superseded_removals,
+    release_covered_sandboxes,
+)
+from cloud_agent.storage._sql.jobs import (
+    fail_unrunnable_follow_ups,
+    try_lock_queued_turns,
+)
 from cloud_agent.storage._sql.move_out import (
     UNMOVABLE_GROUP_SQL,
     UNMOVED_GROUP_SQL,
@@ -22,12 +30,20 @@ from cloud_agent.storage.repositories.compute._common import (
     _allocation_hosts,
 )
 
-#: A group ``g`` whose only copy went with the reclaimed machine of its Host ``h``, silent for
-#: ``$2`` seconds: not handed over, and with no turn, claim or Fork in flight.
-_RECLAIMED_GROUP_SQL = f"""(
-    {UNMOVED_GROUP_SQL}
-    AND (h.last_heartbeat_at IS NULL
-         OR h.last_heartbeat_at < NOW() - make_interval(secs => $2))
+#: The groups ``g`` still held by a Host ``h`` of allocation ``$1``, whose machine is gone.
+_ENDED_MACHINE_GROUPS_SQL = f"""
+    FROM agent_compute_allocations a
+    JOIN agent_compute_nodes n ON n.allocation_id=a.id
+    JOIN agent_runner_hosts h ON h.compute_node_id=n.id
+    JOIN agent_sandboxes g ON g.host=h.host
+    WHERE a.id=$1 AND a.observed_state='terminated' AND {UNMOVED_GROUP_SQL}
+"""
+
+#: Whether such a group is settled: its Host has been silent for ``$2`` seconds, and it has no
+#: turn, claim or Fork in flight.
+_SETTLED_GROUP_SQL = f"""(
+    (h.last_heartbeat_at IS NULL
+     OR h.last_heartbeat_at < NOW() - make_interval(secs => $2))
     AND NOT EXISTS (
         SELECT 1 FROM agent_thread_sandbox_memberships busy
         WHERE busy.sandbox_id = g.id
@@ -148,13 +164,8 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
     async def lose_reclaimed_groups(self, *, allocation_id: str, quiet_seconds: int) -> list[str]:
         async with self._pool.acquire() as conn:
             candidates = await conn.fetch(
-                f"""SELECT g.id FROM agent_compute_allocations a
-                    JOIN agent_compute_nodes n ON n.allocation_id=a.id
-                    JOIN agent_runner_hosts h ON h.compute_node_id=n.id
-                    JOIN agent_sandboxes g ON g.host=h.host
-                    WHERE a.id=$1 AND a.observed_state='terminated'
-                      AND {_RECLAIMED_GROUP_SQL}
-                    ORDER BY g.id""",
+                f"SELECT g.id {_ENDED_MACHINE_GROUPS_SQL} "
+                f"AND ({COVERED_GROUP_SQL} OR {_SETTLED_GROUP_SQL}) ORDER BY g.id",
                 allocation_id,
                 quiet_seconds,
             )
@@ -171,12 +182,17 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
     async def _lose_reclaimed_group(
         self, *, sandbox_id: str, allocation_id: str, quiet_seconds: int
     ) -> bool:
+        """Hand the group on when its checkpoint covers it, or mark it lost; whether it was lost.
+
+        A checkpoint may be recorded after the machine's end was observed, when
+        ``release_terminated_groups`` had already looked.
+        """
         # Conversations, memberships, then the group: the lock order.
         async with self._pool.acquire() as conn, conn.transaction():
             await conn.execute(
                 "SELECT t.id FROM agent_threads t "
                 "JOIN agent_thread_sandbox_memberships m ON m.thread_id = t.id "
-                "WHERE m.sandbox_id = $1 ORDER BY t.id FOR UPDATE OF t",
+                "WHERE m.sandbox_id = $1 ORDER BY t.id FOR NO KEY UPDATE OF t",
                 sandbox_id,
             )
             members = await conn.fetch(
@@ -185,18 +201,24 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 sandbox_id,
             )
             group = await conn.fetchrow(
-                f"""SELECT g.id, g.generation, g.state, g.host FROM agent_sandboxes g
-                    JOIN agent_runner_hosts h ON h.host=g.host
-                    JOIN agent_compute_nodes n ON n.id=h.compute_node_id
-                    JOIN agent_compute_allocations a ON a.id=n.allocation_id
-                    WHERE g.id=$1 AND a.id=$3 AND a.observed_state='terminated'
-                      AND {_RECLAIMED_GROUP_SQL}
-                    FOR UPDATE OF g""",
-                sandbox_id,
-                quiet_seconds,
+                f"SELECT g.generation, g.state, g.host, {_SETTLED_GROUP_SQL} AS settled "
+                f"{_ENDED_MACHINE_GROUPS_SQL} AND g.id=$3 FOR UPDATE OF g",
                 allocation_id,
+                quiet_seconds,
+                sandbox_id,
             )
-            if group is None:
+            # A claim that holds one of its turns restores the group. The next pass looks again.
+            if group is None or not await try_lock_queued_turns(
+                conn, [member["thread_id"] for member in members]
+            ):
+                return False
+            # Under the group's lock, so no checkpoint can arrive between this and the loss below.
+            # ``live_host``: the Host may still run a turn it claimed before the end.
+            if await release_covered_sandboxes(
+                conn, [group["host"]], sandbox_ids=[sandbox_id], live_host=True
+            ):
+                return False
+            if not group["settled"]:
                 return False
             await conn.execute(
                 LOSE_RECLAIMED_GROUP_SQL,

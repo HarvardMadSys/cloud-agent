@@ -10,6 +10,7 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatDuration } from '@/lib/metricFormat';
 
+import { scriptFailureMessage } from '../adapt/jobState';
 import { useClaimedAt } from '../job-detail/claimedAt';
 import {
   stageSpans,
@@ -29,7 +30,8 @@ const SCRIPT_LABEL: Record<string, TranslationKey> = {
   start: 'stepDetails.setup.script.start',
 };
 
-// The host records the scripts once they have all ended well: no record names one that failed.
+// The host records the scripts once they have all ended well: only the attempt's error names one
+// that failed.
 const SCRIPT_STATE: Record<string, TranslationKey> = {
   succeeded: 'stepDetails.state.completed',
   skipped: 'stepDetails.state.skipped',
@@ -120,7 +122,11 @@ function Head({ children, tip }: { children: ReactNode; tip?: string }) {
 
 /** Why the setup ended there, as far as the records say. `failureNote` is the run's own reason. */
 function endReason(t: Translator, setup: SandboxSetup, failureNote?: string): string | undefined {
-  if (setup.state === 'failed') return setup.reason ?? failureNote;
+  if (setup.state === 'failed') {
+    return setup.reason === undefined
+      ? failureNote
+      : (scriptFailureMessage(setup.reason) ?? setup.reason);
+  }
   const lease = setup.state === 'unfinished' && setup.leaseExpired;
   return lease ? t('stepDetails.setup.leaseExpired') : undefined;
 }

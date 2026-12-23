@@ -45,7 +45,7 @@ class _Resolver:
 @pytest.fixture
 def resolver(monkeypatch) -> _Resolver:
     """The edge resolves to ``_EDGE``, already looked up; trust is off."""
-    monkeypatch.delenv(deps.ENV_TRUST_PROXY_HEADERS, raising=False)
+    monkeypatch.delenv("AGENT_TRUST_PROXY_HEADERS", raising=False)
     found = _Resolver(_EDGE)
     peers = EdgePeers(resolve=found)
     peers.refresh()
@@ -87,7 +87,7 @@ def test_a_public_peer_is_recorded_as_itself_and_never_looked_up(resolver):
 
 
 def test_without_an_edge_nobody_is_believed(monkeypatch):
-    monkeypatch.delenv(deps.ENV_TRUST_PROXY_HEADERS, raising=False)
+    monkeypatch.delenv("AGENT_TRUST_PROXY_HEADERS", raising=False)
     absent = EdgePeers(resolve=_Resolver(missing=True))
     absent.refresh()
     monkeypatch.setattr(deps, "EDGE", absent)
@@ -97,7 +97,7 @@ def test_without_an_edge_nobody_is_believed(monkeypatch):
 
 def test_trust_believes_every_peer(resolver, monkeypatch):
     """For a proxy of the deployment's own that is the only way to the API."""
-    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+    monkeypatch.setenv("AGENT_TRUST_PROXY_HEADERS", "true")
 
     assert get_client_ip(_request(_GATEWAY, _CLIENT)) == _CLIENT
 

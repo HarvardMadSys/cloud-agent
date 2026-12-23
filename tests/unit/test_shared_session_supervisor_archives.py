@@ -1730,3 +1730,29 @@ def test_shutdown_flushes_then_prepares_stops_archives_and_releases_bridge() -> 
         "stop:release",
     ]
     assert manager.items[_spec().container_name].networks == ()
+
+
+def test_shutdown_stops_what_runs_before_it_retries_an_archive_that_waits() -> None:
+    """The time a shutdown has can end after the first of them."""
+    manager = _Manager()
+    waiting = replace(_spec(), thread_id="athr_waiting", sandbox_id="asbx_waiting")
+    running = replace(_spec(), thread_id="athr_running", sandbox_id="asbx_running")
+    archived: list[str] = []
+
+    def stopped(spec, *_args) -> None:
+        archived.append(spec.sandbox_id)
+        if archived == ["asbx_waiting"]:
+            raise SandboxError("the archive could not be stored")
+
+    supervisor = hooked_supervisor(manager, stopped=stopped)
+    for spec in (waiting, running):
+        manager.items[spec.container_name] = manager._inspection(spec, running=True)
+        supervisor.register_manifest(spec, [replace(_members()[0], thread_id=spec.thread_id)])
+    with pytest.raises(SandboxError, match="could not be stored"):
+        supervisor.stop_if_idle(waiting.thread_id, generation=waiting.generation)
+
+    supervisor.quiesce()
+    supervisor.stop_all_for_shutdown()
+
+    assert archived == ["asbx_waiting", "asbx_running", "asbx_waiting"]
+    assert not any(item.running for item in manager.items.values())

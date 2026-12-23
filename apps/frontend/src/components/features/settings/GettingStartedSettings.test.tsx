@@ -11,6 +11,8 @@ import {
   type AgentConversationApi,
   type AgentJobApi,
 } from '@/lib/api/agents';
+import { appQueryClient } from '@/lib/query/appQueryClient';
+import { agentConfigKey } from '@/components/features/agents/lastAgentConfig';
 import { GettingStartedProgress, GettingStartedSettings } from './GettingStartedSettings';
 import { agentConfig } from '@/test/connectionConfig';
 import { press } from '@/test/heldRequest';
@@ -18,6 +20,10 @@ import { press } from '@/test/heldRequest';
 vi.mock('next/navigation', () => ({
   usePathname: () => '/settings/getting-started',
   useRouter: () => ({ push: vi.fn() }),
+}));
+vi.mock('@/components/providers/AuthProvider', async (original) => ({
+  ...(await original<object>()),
+  useSignedInAccount: () => 'alice',
 }));
 vi.mock('@/lib/api/agents', () => ({
   getAgentConfig: vi.fn(),
@@ -217,5 +223,23 @@ describe('the steps on the Getting started page', () => {
     );
     expect(within(steps).getAllByRole('listitem')).toHaveLength(4);
     expect(within(steps).queryByText(/, done$/)).not.toBeInTheDocument();
+  });
+
+  it('opens with the steps as the app last read them, while it reads them again', async () => {
+    appQueryClient.setQueryData(
+      agentConfigKey('alice'),
+      agentConfig({ github_connected: true, repos: [], runtimes: ['claude-code'] }),
+    );
+    renderProgress(1, {}).unmount();
+    vi.mocked(getAgentConfig).mockReturnValue(new Promise(() => {}));
+    render(
+      <LocaleProvider>
+        <FirstRunProvider userId="alice">
+          <GettingStartedProgress />
+        </FirstRunProvider>
+      </LocaleProvider>,
+    );
+    expect(await screen.findByText('Connect GitHub, done')).toBeInTheDocument();
+    expect(screen.queryByText('Grant a repository, done')).not.toBeInTheDocument();
   });
 });

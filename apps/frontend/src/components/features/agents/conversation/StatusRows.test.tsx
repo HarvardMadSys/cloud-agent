@@ -169,6 +169,15 @@ describe("a sandbox's setup", () => {
     expect(screen.queryByText(/Sandbox ready|Setting up sandbox/)).not.toBeInTheDocument();
   });
 
+  it('keeps the output of a failed script as written', () => {
+    const text = 'Environment setup failed (1): npm ci\nno node_modules, superseded';
+    render(list([...SETUP.slice(0, 2), event(3, 'error', { text }, 29)], { live: true }));
+
+    expect(anchor(3)?.textContent).toBe(
+      'The environment’s setup script failed with exit code 1.\nnpm ci\nno node_modules, superseded',
+    );
+  });
+
   it("says what a first run's milestones mean under the one row", () => {
     render(list(SETUP, { firstRun: true }));
 

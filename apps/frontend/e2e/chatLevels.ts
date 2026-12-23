@@ -31,6 +31,9 @@ export const stepRow = (page: Page, title: string) =>
 export const evidence = (page: Page, title: string) =>
   view(page).getByRole('group', { name: `Details of ${title}`, exact: true });
 
+/** The last line of a long group in Standard, which opens the rest of its rows. */
+export const foldLine = (page: Page) => view(page).locator('[data-step-group] [data-opens-above]');
+
 /** Compact's lines, one for each stretch of work. */
 export const workLines = (page: Page) =>
   view(page).locator('[data-work-stretch] > :first-child button[aria-expanded]');

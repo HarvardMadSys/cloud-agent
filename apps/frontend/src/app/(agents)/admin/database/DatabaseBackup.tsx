@@ -1,38 +1,23 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
-import {
-  downloadDatabaseBackup,
-  getDatabaseBackupStatus,
-  type DatabaseBackupStatus,
-} from '@/lib/api/adminDatabase';
+import { downloadDatabaseBackup } from '@/lib/api/adminDatabase';
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
+import { useAdminView } from '../adminKept';
+import { databaseBackup } from '../reads/database';
 import { FINE_PRINT } from '../console';
+import { useAdminRead } from '../measurements/useAdminRead';
 import { SECTION_HEADING } from '@/components/ui/Section';
 import { accessDenied } from '../shared';
 
 export function useDatabaseBackup(onDenied: () => void) {
-  const [status, setStatus] = useState<DatabaseBackupStatus | null>(null);
+  const read = useAdminRead(useAdminView(databaseBackup), 0, onDenied);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const download = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    getDatabaseBackupStatus(controller.signal)
-      .then((next) => {
-        if (!controller.signal.aborted) setStatus(next);
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        if (accessDenied(cause)) onDenied();
-        else setError(getErrorMessage(cause));
-      });
-    return () => controller.abort();
-  }, [onDenied]);
 
   useEffect(() => () => download.current?.abort(), []);
 
@@ -58,7 +43,7 @@ export function useDatabaseBackup(onDenied: () => void) {
     }
   }
 
-  return { status, error, saved, downloading, start };
+  return { status: read.data, error: error ?? read.error, saved, downloading, start };
 }
 
 export type DatabaseBackupState = ReturnType<typeof useDatabaseBackup>;

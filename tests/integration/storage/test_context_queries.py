@@ -256,6 +256,61 @@ async def test_insights_rank_page_and_report_unprofiled_attempts(ledger_db, ledg
     assert [row["thread_id"] for row in rest["page"]] == ["athr_r0"]
 
 
+def _unsized(usage_id: str) -> tuple[str, dict]:
+    """A block of a request whose endpoint counted nothing as it began."""
+    return (
+        "message",
+        {
+            "text": "answer",
+            "usage": {"input_tokens": 0, "output_tokens": 0},
+            "usage_id": usage_id,
+        },
+    )
+
+
+async def test_insights_tell_an_unreported_size_from_a_small_one(ledger_db, ledger_store):
+    late = {"input_tokens": 100, "cache_read_input_tokens": 48_000, "output_tokens": 7}
+    ended = ("lifecycle", {"phase": "result"})
+    [at_the_end] = await _thread(ledger_db, ledger_store, "athr_late")
+    await _events(
+        ledger_db, at_the_end, [_unsized("m1"), ("usage", {"usage": late, "usage_id": "m1"}), ended]
+    )
+    [never] = await _thread(ledger_db, ledger_store, "athr_never")
+    await _events(ledger_db, never, [_unsized("m1"), ended])
+    before, after = await _thread(ledger_db, ledger_store, "athr_lost", turns=2)
+    await _events(ledger_db, before, [_claude("m1", 5_000), ended])
+    await _events(ledger_db, after, [_unsized("m2"), ended])
+
+    insights = await ledger_store.context_queries.insights_page(
+        user_id=OWNER,
+        since=BASE - timedelta(days=1),
+        until=BASE + timedelta(days=1),
+        sort="peak",
+        cursor=None,
+        limit=10,
+        refresh_attempts=10,
+        refresh_events=10_000,
+        pending_cap=100,
+    )
+    assert [
+        (
+            row["thread_id"],
+            row["peak_prompt_tokens"],
+            row["latest_prompt_tokens"],
+            row["main_requests"],
+        )
+        for row in insights["page"]
+    ] == [
+        ("athr_late", 48_100, 48_100, 1),
+        # Its newest request has no size: the one before it is not the latest.
+        ("athr_lost", 5_010, None, 2),
+        ("athr_never", None, None, 1),
+    ]
+    # Shown as the tasks "with request sizes recorded".
+    assert insights["summary"]["conversations_observed"] == 2
+    assert insights["summary"]["main_requests"] == 4
+
+
 async def test_all_sums_every_run_beyond_one_selections_bound(ledger_db, ledger_store, monkeypatch):
     # The sums across selections, not the size of one: a 100-run selection
     # bound, read by the routes as well, splits 150 runs as 10,000 would split more.

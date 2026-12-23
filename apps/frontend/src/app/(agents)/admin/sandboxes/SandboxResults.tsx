@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 
+import { sandboxInventory } from '../reads/sandboxes';
 import { countOf } from '../hosts/format';
 import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
 import { Outlined } from '../outlines';
@@ -53,7 +55,7 @@ export function SandboxResults({
   filters?: SandboxFilters;
   onFiltersChange?: FilterSetter;
 }) {
-  const [snapshot, setSnapshot] = useState<SandboxInventorySnapshot | null>(null);
+  const account = useSignedInAccount();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [denied, setDenied] = useState(false);
@@ -67,6 +69,11 @@ export function SandboxResults({
     sort,
     archived: includeArchived,
   } = filters;
+  const keptList = (state: typeof stateFilter, archived: boolean) =>
+    sandboxInventory.last(account, state, archived);
+  const [snapshot, setSnapshot] = useState<SandboxInventorySnapshot | null>(() =>
+    keptList(stateFilter, includeArchived),
+  );
   const [autoRefresh, setAutoRefresh] = useState(true);
   const autoRefreshRef = useRef(true);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
@@ -186,7 +193,7 @@ export function SandboxResults({
         disabled={batchBusy}
         className={TOOLBAR_SELECT}
         onValueChange={(next) => {
-          setSnapshot(null);
+          setSnapshot(keptList(next, includeArchived));
           setLoading(true);
           setFilters((current) => ({ ...current, state: next }));
         }}
@@ -224,7 +231,7 @@ export function SandboxResults({
         hostChoices={hostOptions(hosts, servers, hostFilter)}
         onSortDirection={() => sortBy(sort.key)}
         onArchived={(archived) => {
-          setSnapshot(null);
+          setSnapshot(keptList(stateFilter, archived));
           setLoading(true);
           setFilters((current) => ({ ...current, archived }));
         }}

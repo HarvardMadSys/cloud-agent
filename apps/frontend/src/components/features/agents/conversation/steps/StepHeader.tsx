@@ -57,12 +57,13 @@ export function StepHeader({
         aria-controls={controls}
         title={tooltip}
         onClick={onToggle}
-        className={`ui-focus-ring ui-press-wide grid min-h-[38px] min-w-0 flex-1 items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2.5 py-1.5 text-left text-[14px] leading-5 [@media(pointer:coarse)]:min-h-11 ${COLUMNS}`}
+        className={`ui-focus-ring ui-press-wide grid min-h-8 min-w-0 flex-1 items-center gap-x-2.5 gap-y-0.5 rounded-lg px-2.5 py-1.5 text-left text-[14px] leading-5 [@media(pointer:coarse)]:min-h-11 ${COLUMNS}`}
       >
         <span className="flex h-5 w-4 items-center justify-center">{mark}</span>
         <span
+          data-step-title=""
           // Without a result to its right, a title may take its room.
-          className={`min-w-0 truncate font-medium text-foreground ${
+          className={`min-w-0 truncate text-foreground ${
             result ? '' : '[@container(min-width:32rem)]:col-span-2'
           }`}
         >
@@ -93,7 +94,19 @@ export function RunningDot({ className = 'bg-blue-500' }: { className?: string }
   );
 }
 
+/**
+ * The ground a group's steps share, raised in the dark as the reader's own messages are. It reaches
+ * past the text's column, so the marks and words on it stay in line with the prose around it.
+ */
+const GROUND = '-mx-2.5 bg-surface-muted px-2.5 dark:bg-surface-raised sm:-mx-3.5 sm:px-3.5';
+/**
+ * Open at its end while the live line stands there, on `GROUND_END`. `flow-root` keeps the space
+ * under the last row's evidence on it then.
+ */
+export const GROUP_GROUND = `flow-root mb-2 mt-2.5 rounded-xl py-1 has-[+[data-ground-end]]:mb-0 has-[+[data-ground-end]]:rounded-b-none has-[+[data-ground-end]]:pb-0 ${GROUND}`;
+/** The end of the ground of the group above, under a line with `data-ground-end`. */
+export const GROUND_END = `mb-2 rounded-b-xl pb-1 ${GROUND}`;
 /** Where a step's evidence stands: under its row, level with the title. */
-export const EVIDENCE_PLACE = 'mb-3.5 mt-0.5 min-w-0 sm:ml-[26px]';
-/** The ground of evidence, raised in the dark as the reader's own messages are. */
-export const EVIDENCE_GROUND = 'rounded-lg bg-surface-muted dark:bg-surface-raised';
+export const EVIDENCE_PLACE = 'mb-2.5 min-w-0 sm:ml-[26px]';
+/** The ground of evidence: the page's own, sunk into the group's. */
+export const EVIDENCE_GROUND = 'overflow-hidden rounded-lg bg-surface';

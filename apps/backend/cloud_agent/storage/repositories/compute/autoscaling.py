@@ -249,7 +249,18 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                       latest.message AS latest_operation_message,
                       acquire.id AS latest_acquire_operation_id,
                       acquire.state AS latest_acquire_state,
-                      acquire.message AS latest_acquire_message
+                      acquire.message AS latest_acquire_message,
+                      acquire.completed_at AS latest_acquire_completed_at,
+                      -- One that got no node usually found none free, so it is not counted.
+                      acquire.state='failed' AND (acquire.result ? 'gave_up' OR EXISTS (
+                          SELECT 1 FROM agent_compute_nodes n
+                          WHERE n.allocation_id=m.allocation_id
+                      )) AS latest_acquire_server_failed,
+                      EXISTS (
+                          SELECT 1 FROM agent_compute_operations o
+                          WHERE o.allocation_id=m.allocation_id
+                            AND o.kind='upgrade' AND o.state='running'
+                      ) AS updating
                FROM agent_cloudlab_autoscaling_members m
                JOIN agent_compute_allocations a ON a.id=m.allocation_id
                LEFT JOIN LATERAL (
@@ -266,7 +277,7 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                    ORDER BY o.created_at DESC,o.id DESC LIMIT 1
                ) latest ON TRUE
                LEFT JOIN LATERAL (
-                   SELECT o.id,o.state,o.message
+                   SELECT o.id,o.state,o.message,o.completed_at,o.result
                    FROM agent_compute_operations o
                    WHERE o.allocation_id=m.allocation_id AND o.kind='acquire'
                    ORDER BY o.created_at DESC,o.id DESC LIMIT 1
@@ -309,9 +320,12 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                         member["latest_acquire_state"]
                     ),
                     "latest_acquire_message": member["latest_acquire_message"],
+                    "latest_acquire_completed_at": member["latest_acquire_completed_at"],
+                    "latest_acquire_server_failed": bool(member["latest_acquire_server_failed"]),
                     "created_at": member["created_at"],
                     "updated_at": member["updated_at"],
                     "moving_out": _in_move_out_window(member),
+                    "updating": member["updating"],
                 }
             )
         reservations = [
@@ -521,6 +535,10 @@ class AutoscalingMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 """UPDATE agent_cloudlab_autoscaling_runtime
                    SET generation=generation+1,pressure_since=NULL,idle_since=NULL,
                        cooldown_until=NULL,blocker_code=NULL,blocker_message=NULL,
+                       last_decision=CASE WHEN last_decision ? 'failed_servers'
+                           THEN jsonb_set(last_decision,'{failed_servers,count}','0')
+                               #- '{failed_servers,failed_at}'
+                           ELSE last_decision END,
                        updated_at=NOW() WHERE id"""
             )
             return await self._cloudlab_autoscaling_snapshot(conn)

@@ -7,6 +7,7 @@ import { KEYBOARD_INPUT_SELECTOR, isFreshEscape } from '@/lib/keyboardShortcuts'
 import {
   memo,
   useCallback,
+  useEffect,
   useRef,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -20,7 +21,9 @@ import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs'
 import type { AgentJob } from '../types';
 import { useInspectorSteps, type ForkLineage } from '../fork/useForkLineage';
 import type { SideChatTab, WorkspaceTab } from '../workspace/useWorkspaceTabs';
+import { shownChangeCount } from '../workspace/changeCount';
 import { changedFileCount } from '../workspace/workspaceGitMetadata';
+import { workspaceMayHaveChanged } from '../workspace/workspaceGitNews';
 import { WorkspaceTabBar } from '../workspace/WorkspaceTabBar';
 import { GitPanel } from './GitPanel';
 import { OTHER_DIALOG, SheetScrim, sheetRole, useNarrowLayout, useSheet } from './narrowSheet';
@@ -50,6 +53,7 @@ const WORKSPACE_JOB_FIELDS = [
   'workspaceGitChanges',
   'workspaceGitRevision',
   'workspaceGitMetadataPending',
+  'workspaceGitMetadataFailed',
   'workspaceGitAvailable',
   'workspaceGitTooLarge',
   'sandboxId',
@@ -187,6 +191,13 @@ function WorkspacePanelsView({
 }) {
   const t = useT();
   const isArchived = Boolean(job.archivedAt);
+  const { threadId } = job;
+  // No turn says that a command typed here changed a file, so leaving the terminals does.
+  const inTerminal = open && tab === 'terminal' && !isArchived;
+  useEffect(() => {
+    if (!inTerminal) return undefined;
+    return () => workspaceMayHaveChanged(threadId);
+  }, [inTerminal, threadId]);
   return (
     <>
       <WorkspaceTabBar
@@ -224,6 +235,7 @@ function WorkspacePanelsView({
         ) : (
           <GitPanel
             job={job}
+            changeCount={shownChangeCount(job)}
             active={open && tab === 'git'}
             onReview={onReview}
             onWatchPr={onWatchPr}

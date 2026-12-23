@@ -29,14 +29,18 @@ _SECRET_NAME = re.compile(
     r"|(?:^|[^A-Za-z0-9])pat(?:$|[^A-Za-z0-9])|cookie",
     re.I,
 )
+#: Without braces, only a word of its own is a reference: inside one, ``$`` is part of the value.
 _ENV_REFERENCE = re.compile(
-    r"\$\{(?:(?:env|input):)?([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)"
+    r"\$\{(?:(?:env|input):)?([A-Za-z_][A-Za-z0-9_]*)\}|(?<!\S)\$([A-Za-z_][A-Za-z0-9_]*)(?!\S)"
 )
 _PATH_LIKE = re.compile(r"^(/|~[/\\]|[A-Za-z]:[\\/])")
 _PATH_FLAGS = frozenset({"--directory", "--cwd", "--root", "--workspace", "--path"})
 
 #: Schemes split off a pasted ``Authorization`` value; anything else stays one opaque value.
 _AUTH_SCHEMES = frozenset({"bearer", "token", "basic", "apikey", "key"})
+
+#: Headers every request to a server carries, whatever its configuration says.
+_SENT_ANYWAY = frozenset({"accept", "content-type"})
 
 #: Runners whose first argument is an installable package, by its ecosystem.
 _PACKAGE_RUNNERS: Mapping[str, str] = {
@@ -365,8 +369,7 @@ def _draft(
             name, entry, declared_inputs
         )
         warnings.extend(header_warnings)
-        if not headers and "headers" in entry:
-            warnings.append("the entry declares headers but none could be read")
+        _refuse_lost_headers(entry.get("headers") or {}, kept=header_auth if secrets else None)
         return ImportDraft(
             label=name,
             transport=Transport.STREAMABLE_HTTP,
@@ -418,6 +421,20 @@ def _draft(
     raise ImportError_("the entry names neither a URL nor a command")
 
 
+def _refuse_lost_headers(declared: Mapping[str, Any], *, kept: HeaderAuth | None) -> None:
+    """Refuse an entry with a header that neither its connection keeps nor every request sends."""
+    lost = [
+        _shown_key(name)
+        for name in declared
+        if name.lower() not in _SENT_ANYWAY and (kept is None or name != kept.header_name)
+    ]
+    if lost:
+        raise ImportError_(
+            "an imported server keeps only one header, the one that carries its key or token; "
+            f"this entry would lose {', '.join(lost)}"
+        )
+
+
 def _text(value: Any, where: str) -> str:
     """A pasted value as text; ``str()`` refuses an integer of more than 4,300 digits."""
     try:
@@ -461,7 +478,11 @@ def _headers(
     secrets: list[ImportSecret] = []
     if isinstance(raw, Mapping):
         for header_name, value in raw.items():
-            text = _resolve_value(_text(value, "headers"), declared_inputs, warnings)
+            pasted = _text(value, "headers")
+            prefix, _ = _split_scheme(str(header_name), pasted)
+            text = _resolve_value(
+                str(header_name), pasted, declared_inputs, warnings, kept_prefix=prefix
+            )
             if text is None:
                 secrets.append(ImportSecret(name=str(header_name), target="header", value=None))
                 continue
@@ -475,18 +496,13 @@ def _headers(
 
     header_name = secrets[0].name
     scheme = ""
-    if (
-        header_name.lower() == "authorization"
-        and secrets[0].value is None
-        and isinstance(raw, Mapping)
-    ):
-        prefix, _, remainder = _text(raw.get(header_name, ""), "headers").partition(" ")
-        if remainder and prefix.lower() in _AUTH_SCHEMES:
+    if secrets[0].value is None and isinstance(raw, Mapping):
+        prefix, remainder = _split_scheme(header_name, _text(raw.get(header_name, ""), "headers"))
+        if _ENV_REFERENCE.fullmatch(remainder.strip()):
             scheme = prefix
-    if header_name.lower() == "authorization" and secrets[0].value:
-        prefix, _, remainder = secrets[0].value.partition(" ")
-        if remainder and prefix.lower() in _AUTH_SCHEMES:
-            scheme = prefix
+    elif secrets[0].value:
+        scheme, remainder = _split_scheme(header_name, secrets[0].value)
+        if scheme:
             headers[header_name] = remainder
             secrets = [ImportSecret(name=header_name, target="header", value=remainder)]
     return (
@@ -512,7 +528,7 @@ def _env(
     if not isinstance(raw, Mapping):
         raise ImportError_("env must be an object")
     for key, value in raw.items():
-        text = _resolve_value(_text(value, "env"), declared_inputs, warnings)
+        text = _resolve_value(str(key), _text(value, "env"), declared_inputs, warnings)
         if text is None or _SECRET_NAME.search(str(key)):
             secrets.append(ImportSecret(name=str(key), target="env", value=text))
             # The spec carries a reference, so the literal is stored encrypted.
@@ -522,23 +538,46 @@ def _env(
     return env, tuple(secrets), warnings
 
 
+def _split_scheme(name: str, value: str) -> tuple[str, str]:
+    """An ``Authorization`` header's scheme and credential; any other header's value whole."""
+    prefix, _, remainder = value.partition(" ")
+    if name.lower() == "authorization" and remainder and prefix.lower() in _AUTH_SCHEMES:
+        return prefix, remainder
+    return "", value
+
+
 def _resolve_value(
+    name: str,
     raw: str,
     declared_inputs: Mapping[str, Any],
     warnings: list[str],
+    *,
+    kept_prefix: str = "",
 ) -> str | None:
-    """Resolve a ``${...}`` reference, or ``None`` when the user must supply it."""
-    match = _ENV_REFERENCE.search(raw)
-    if not match:
-        return raw
-    reference = match.group(1) or match.group(2)
-    if reference in declared_inputs:
-        declared = declared_inputs[reference]
-        if isinstance(declared.get("value"), str):
-            return raw.replace(match.group(0), str(declared["value"]))
-        warnings.append(f"{reference} is a value this configuration expected you to enter")
-        return None
-    warnings.append(f"{reference} is read from the environment; provide it here")
+    """Resolve every ``${...}`` reference, or ``None`` when the user must supply the value."""
+    missing: list[str] = []
+
+    def fill(match: re.Match[str]) -> str:
+        reference = match.group(1) or match.group(2)
+        declared = declared_inputs.get(reference, {}).get("value")
+        if isinstance(declared, str):
+            return declared
+        missing.append(reference)
+        return match.group(0)
+
+    text = _ENV_REFERENCE.sub(fill, raw)
+    if not missing:
+        return text
+    if not _ENV_REFERENCE.fullmatch(raw.removeprefix(kept_prefix).strip()):
+        # What the user enters is stored as the whole value, after ``kept_prefix`` alone.
+        warnings.append(
+            f"{name} needs {', '.join(dict.fromkeys(missing))} from you; "
+            f"enter the whole value of {name}, not only that part"
+        )
+    elif missing[0] in declared_inputs:
+        warnings.append(f"{missing[0]} is a value this configuration expected you to enter")
+    else:
+        warnings.append(f"{missing[0]} is read from the environment; provide it here")
     return None
 
 

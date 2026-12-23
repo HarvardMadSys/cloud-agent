@@ -19,8 +19,13 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 _KEY = "mcp-refresh-store-test-key"
 
 
-async def _refresh_while(store: Storage, monkeypatch: pytest.MonkeyPatch, act: Any) -> Any:
-    """Refresh a connection whose owner acts after the issuer replaced its refresh token."""
+async def _refresh_while(
+    store: Storage, monkeypatch: pytest.MonkeyPatch, act: Any, *, refusal: Exception | None = None
+) -> Any:
+    """Refresh a connection whose owner acts after the issuer replaced its refresh token.
+
+    With a ``refusal``, the issuer refused it instead.
+    """
     monkeypatch.setenv("AGENT_SOURCE_CONTROL_ENCRYPTION_KEY", _KEY)
     cipher = mcp_cipher(_KEY)
     connection = await _connect(
@@ -44,6 +49,8 @@ async def _refresh_while(store: Storage, monkeypatch: pytest.MonkeyPatch, act: A
     async def post(request: Any, *, policy: Any) -> dict[str, Any]:
         assert request.data["refresh_token"] == "old-refresh"
         await act(row)
+        if refusal is not None:
+            raise refusal
         return {"access_token": "new-access", "refresh_token": "new-refresh", "expires_in": 3600}
 
     monkeypatch.setattr(refresh, "_post", post)
@@ -139,3 +146,32 @@ async def test_an_owner_who_replaces_the_credential_wins(
     stored = await mcp_store.mcp.get_mcp_connection(connection_id=kept["id"]) or {}
     for column in ("access_token_ciphertext", "refresh_token_ciphertext", "credential_version"):
         assert stored.get(column) == kept.get(column), column
+
+
+@pytest.mark.parametrize("signed_in_meanwhile", [False, True])
+async def test_a_refused_grant_is_shown_unless_its_owner_replaced_it(
+    mcp_store: Storage, monkeypatch: pytest.MonkeyPatch, signed_in_meanwhile: bool
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def act(row: Any) -> None:
+        seen.update(row)
+        if signed_in_meanwhile:
+            assert await mcp_store.mcp.set_mcp_credential(
+                connection_id=row["id"],
+                expected_authorization_epoch=row["authorization_epoch"],
+                access_token_ciphertext="callback-access",
+                reset_status=True,
+            )
+
+    refusal = refresh.GrantRefused("the token endpoint answered 400 (invalid_grant)")
+    with pytest.raises(refresh.GrantRefused):
+        await _refresh_while(mcp_store, monkeypatch, act, refusal=refusal)
+
+    stored = await mcp_store.mcp.get_mcp_connection(connection_id=seen["id"]) or {}
+    assert (stored["status"], stored["error_kind"], stored["error_detail"]) == (
+        ("draft", "none", None)
+        if signed_in_meanwhile
+        else ("error", "needs_authorization", str(refusal))
+    )
+    assert stored["refresh_lease_expires_at"] is None

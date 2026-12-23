@@ -5,6 +5,7 @@ import { memo, useMemo } from 'react';
 import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Markdown } from '@/components/ui/Markdown';
+import { ReasoningMark } from '../ReasoningMark';
 import { OverlaidAnchors } from '../StatusRows';
 import { useRowDisclosure } from './rowDisclosure';
 import type { ReasoningChatRow } from './types';
@@ -79,6 +80,7 @@ function ReasoningLineView({ row }: { row: ReasoningChatRow }) {
           if (currentTarget.open !== open) setOpen(currentTarget.open);
         }}
         aria-label={t('transcript.reasoningLabel')}
+        className="group/reasoning"
       >
         <summary
           onClick={(event) => {
@@ -90,14 +92,15 @@ function ReasoningLineView({ row }: { row: ReasoningChatRow }) {
               ? t('transcript.reasoningLabel')
               : t('reasoning.open', { line: preview })
           }
-          className="ui-focus-ring ui-press-wide flex min-h-[38px] w-fit max-w-full cursor-pointer list-none items-center gap-2.5 rounded-md text-[14px] leading-5 text-reasoning hover:text-reasoning-strong [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11"
+          className="group/summary ui-focus-ring ui-press-wide flex min-h-8 w-fit max-w-full cursor-pointer list-none items-center gap-2.5 rounded-md text-[14px] leading-5 text-reasoning hover:text-reasoning-strong [&::-webkit-details-marker]:hidden [@media(pointer:coarse)]:min-h-11"
         >
-          <span className="flex h-4 w-4 shrink-0 items-center justify-center">
-            <DisclosureChevron />
-          </span>
+          <ReasoningMark />
           {/* Open, the text below starts with this line, so it is not said twice. */}
           <span className={`min-w-0 truncate ${open ? '' : 'pr-0.5 italic'}`}>
             {open ? t('transcript.reasoning') : closedWords}
+          </span>
+          <span className="-ml-1 shrink-0 opacity-0 transition-opacity group-open/reasoning:opacity-100 group-hover/summary:opacity-100 group-focus-visible/summary:opacity-100 [@media(hover:none)]:opacity-100">
+            <DisclosureChevron />
           </span>
         </summary>
         <div

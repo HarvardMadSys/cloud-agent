@@ -822,7 +822,7 @@ resource history.
 
 ### The owner's Usage page
 
-**Settings → Usage** (`/settings/usage`) shows each owner their own containers,
+**Usage** in the account menu (`/usage`) shows each owner their own containers,
 what the running ones use now, and what their work used over the last 7 or 30
 UTC days. It reads three owner-scoped routes, none of which names a host,
 container ID, image or generation:
@@ -1336,9 +1336,9 @@ the sandbox's name.
   `container_exited` (a `die` nobody asked for), `memory_high` and `pids_high`
   (a reading at 90% of the limit), `browser_crashed`, `mcp_server_failed` (a
   sandbox MCP program could not start or exited on its own; it names the chat and
-  the server), and `archive_too_large` (the workspace was
-  [too large to archive](#sandbox-archives)). A stop or deletion the platform made
-  is not an incident.
+  the server), `archive_too_large` and `archive_no_space` (the workspace was
+  [not archived](#sandbox-archives), for its size or because the host's disk was
+  full). A stop or deletion the platform made is not an incident.
 - **Repeats.** Repeats of a kind within a minute become one `.repeated` row with
   a count. A sandbox records at most 60 rows an hour, and one `dropped` row
   counts the rest.
@@ -2044,6 +2044,11 @@ server's **Activity** tab shows:
 - an operation whose outcome is `unknown`, such as an acquisition whose create
   request timed out: retry it or, for an acquisition, adopt the experiment it
   created;
+- on a server that was never created, a `discard` that has not succeeded: it
+  frees what the acquisition had set aside, such as a public IP. It normally
+  ends within seconds. Retry one that stopped. If it keeps waiting or stops
+  again, for example because the provider no longer answers, use **Force
+  removal**;
 - on a server that never recorded its provider resource, an operation suggesting
   the provider has one: release the server, after checking the provider for a
   resource the request created.
@@ -2078,6 +2083,13 @@ cancelled, a stopped sandbox its checkpoint covers continues on another server,
 and the sandboxes only the machine held are marked `lost`, failing their chats'
 queued messages with a reason. The records are then removed with the checks
 above, and the Audit log shows the statement as an entry of its own.
+
+For a server that was never created, **Force removal** is offered while its
+`discard` holds the records, whether that is waiting or has stopped. It cancels
+the `discard` and removes the records. A public IP or a lease may then stay
+allocated at the provider, and Cloud Agent keeps no record of it: check there
+and delete it yourself. On Chameleon such an IP carries the description
+`cloud-agent allocation <server ID>`.
 
 Force removal changes nothing while one of the server's hosts reported in the
 last 10 minutes, an operation is running, the server is moving to a replacement
@@ -2207,7 +2219,10 @@ every 10 minutes (`sandbox_initial_archive_deferred_retry`). Until it is
 uploaded, that directory holds the only copy of the pre-prompt workspace, so keep
 it on persistent disk and let it drain before removing a host. When it is full
 (8 GiB) or unwritable, the capture uploads before the prompt instead
-(`sandbox_initial_archive_handoff_unavailable`).
+(`sandbox_initial_archive_handoff_unavailable`). A bundle that is still waiting
+when its sandbox is deleted, or restored here under a newer generation, is
+dropped (`sandbox_initial_archive_dropped`): the control plane signs uploads only
+for a sandbox the host holds.
 
 A stop the Sandbox Manager did not perform cleanly (a host crash or reboot, a
 Sandbox Manager that exited, a `docker stop` behind its back) has no final
@@ -2232,11 +2247,32 @@ size raises the limit on uncompressed bytes with it.
 **Disk space and time for an archive.** A host builds archives on the disk that
 holds its containers. One build takes up to five times the maximum archive size
 there, and the builds of a host together at most 20 GiB. A build that would leave
-less than 1 GiB free fails: a clean stop is tried again until there is space, and
-its chat waits for that, while a first prompt ends with an error. Building may
-take 8 of the 12 minutes an archive operation has. A clean stop that runs out of
-them is tried again too. If its workspace holds more uncompressed bytes than the
-maximum archive size, it counts as too large after three such builds.
+less than 1 GiB free fails, and so does one during which the disk or a quota fills
+up:
+
+- A clean stop is tried again until there is space, and its chats wait for that.
+  The host tries one such stop at a time: 1 minute after the first try has
+  failed, 5 minutes after the second, and 10 minutes after each later one. They
+  take turns, and one that was tried with as much free space as there is now goes
+  after those that were not. A stop does not wait for that delay when at least
+  256 MiB more is free than when it was last tried, with a minute between two such
+  tries, or when another one has just succeeded. A stop that is asked for, as at
+  the end of the Sandbox Manager, tries at once.
+- A first prompt ends with an error.
+
+The sandbox gets an `archive_no_space` [incident](#sandbox-incidents), at most once
+an hour while the stop waits, and the host logs `sandbox_archive_no_space` for
+every try. Free disk space on the host. The host's next try starts about 10
+minutes after the last one has ended, or sooner. A chat waits for its turn, which
+can take that long for each stop before it. A message sent to such a chat stays
+queued, and the chat says that the server has no room to save its files. The host
+refuses to delete such a sandbox, with or without an archive, until its stop is
+archived.
+
+Building may take 8 of the 12 minutes an archive operation has. A clean stop that
+runs out of them is tried again too. If its workspace holds more uncompressed
+bytes than the maximum archive size, it counts as too large after three such
+builds.
 
 **The bucket is set once.** It decides where new archives go, and where
 checkpoints and environment snapshots are read back and deleted: by the exact
@@ -2337,6 +2373,17 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
+- A Sandbox Manager that is killed during a clean stop leaves a record of the
+  checkpoint. The next one takes it (`sandbox_checkpoint_resumed`), unless the
+  container has started again, and gives up after two more managers were killed
+  during it. One killed in the instant before it writes the record leaves a stop
+  whose checkpoint covers nothing.
+- It takes such checkpoints in the background, one at a time. Each sandbox's chats
+  wait for its own and for those ahead of it, other background recoveries queue
+  behind them, and a final archive can wait for the one being taken.
+- At its start a Sandbox Manager removes the checkpoint images of its deployment
+  that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
+  finishes for a killed manager after that is removed at the start after.
 - The Sandbox Manager reads the new layers from containerd's content store,
   mounted read-only at `AGENT_CONTAINERD_CONTENT_DIR` from
   `AGENT_HOST_CONTAINERD_CONTENT_DIR` (default
@@ -2352,8 +2399,23 @@ permissions, and each object is written once.
 - A receipt covers its group only while the group's start fence (`start_seq`) is
   still the one its stop ended. Every path that can start the container advances
   the fence first, and a stale request is refused with 409 and retried.
+- A workspace request (Files, Terminal, Git or an environment retry) advances the
+  fence only after the host's Sandbox Manager has answered its registration, so
+  opening a chat whose host is down leaves its checkpoint usable. If another
+  host has taken the group by then, the fence stays as it is and the request is
+  refused with 409. Listing terminals, attaching to one, typing into it and
+  resuming paused ones cannot start the container and leave the fence alone.
 - The checkpoint holds the writable layer (workspace, native session state and
   anything installed outside `/workspace`), not the credential tmpfs mounts.
+- A heartbeat that reports the container stopped, with a receipt that covers the
+  group, records the stop whatever is left of the idle window. While a turn runs
+  or an operation is open, the stop is not recorded; a later heartbeat records it
+  once that work has ended.
+- A heartbeat that reports the container running takes the group's checkpoint out
+  of use. A Fork request sent again advances the fence, as the first one does.
+  When a heartbeat reports the container running and repeats a receipt recorded
+  under the current fence, that checkpoint becomes `superseded` and never covers
+  the group again.
 
 #### Restoring a removed host's sandboxes
 
@@ -2403,6 +2465,11 @@ returns to `cold` and the turn to the queue without spending an attempt, and is
 not claimed again for 30 seconds, 5 minutes and 30 minutes after its first three
 failures; the fourth marks it lost and fails its queued turns.
 
+The Sandbox Manager gives the load 12 minutes, including its wait for a capture
+slot. The runner waits 15 minutes for the whole request, and counts a restore
+without an answer by then as failed. A Stop during a restore ends the turn when
+the Sandbox Manager answers.
+
 A turn that was running when its host disappeared is not covered and ends as
 LOST. A group created from a locally built image cannot move, so autoscaled hosts
 should pull the published image (`AGENT_SANDBOX_IMAGE_PULL=true`, see
@@ -2443,6 +2510,9 @@ stored like a checkpoint.
 - **Failed loads.** A snapshot whose object does not match its record (size,
   SHA-256 or archive checks) is deleted. Any other failure to fetch or load one
   logs `environment_snapshot_unavailable` and leaves it on offer.
+  The runner waits 15 minutes for a load, as for a restore. Without an answer
+  the turn goes back to the queue. From its third attempt on it fails instead,
+  whatever ended the attempts before.
 - **Retention.** A newer snapshot, or a change to the install script or a
   setup-time variable or Secret, supersedes older ones, which are deleted after
   24 hours. A snapshot is not offered after 25 days, and is deleted after 7 days
@@ -2567,9 +2637,11 @@ group it cannot reconcile is logged as `shared_sandbox_reconcile_group_failed`
 without affecting the others. Closing a terminal by hand counts as activity, and
 a running container found with no attempt or deadline gets one fresh 30-minute
 window. A sandbox manager that restarts while a terminal is open stops the
-container under it. That sandbox gets the same window: unless it is used again,
-the control plane keeps it as running until the window ends and then records it
-as stopped.
+container under it. The control plane records that stop at once when a heartbeat
+brings a receipt that covers the group
+([Restorable checkpoints](#restorable-checkpoints)). Without one, the sandbox
+gets the same window: unless it is used again, the control plane keeps it as
+running until the window ends and then records it as stopped.
 
 #### Lost attempt leases
 
@@ -4341,6 +4413,35 @@ sandbox manager restarts:
   whose acknowledgement was lost. An interrupted launch without a recoverable
   result is reported as `unknown` and never replayed automatically; check its
   external effects before starting a new run with a different idempotency key.
+
+**A failed script.** When an environment's setup, update or start script fails
+or runs out of time, the run's recorded reason is
+`Environment <phase> failed (<exit code>):` and the last 800 characters of the
+script's output, as plain text with known Secrets masked. A script out of time
+has exit code 124. Chat and the run's details in the Trajectory show it; admin
+pages show only that the script failed, and its exit code. Any other failure of
+a preparation, such as one of Docker's, records only
+`sandbox manager failed unexpectedly` with the error's type and the route. Its
+message stays in the sandbox manager's log.
+
+A terminal's owner sees the same script message when the script runs because
+they opened a terminal, and never the text of a Docker or host error. When the
+workspace cannot be reached or started for a terminal, the owner sees only
+`terminal is unavailable`. The sandbox manager logs the cause as
+`terminal request failed`, with the environment's Secrets masked.
+
+The Files and Git views and the workspace download never show an owner the text
+of a Docker or host error either. A failure whose text could quote one is
+answered with `workspace is unavailable`, `retained workspace operation failed`
+or `git workspace inspection failed`, and the sandbox manager logs the cause as
+`workspace request failed`. A terminal request can also be answered with
+`workspace is unavailable`, because the control plane registers the chat with
+its host first.
+
+When the host cannot copy the chat for a Fork, a failure whose text could quote
+Docker, the host or the agent's CLI is answered with `chat could not be forked`.
+The sandbox manager logs the cause as `fork request failed`, with the
+credentials and Secrets of both chats masked.
 
 The output of tests, preparation and actions is stored masked and bounded, with
 each NUL and unpaired surrogate replaced by U+FFFD, because Postgres stores

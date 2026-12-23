@@ -68,7 +68,7 @@ function RunSummary({
         </div>
       </div>
       {failureNote ? (
-        <p className="mt-3 text-sm leading-relaxed text-gray-800 [overflow-wrap:anywhere] dark:text-gray-200">
+        <p className="mt-3 text-sm leading-relaxed whitespace-pre-wrap text-gray-800 [overflow-wrap:anywhere] dark:text-gray-200">
           {failureNote}
         </p>
       ) : null}

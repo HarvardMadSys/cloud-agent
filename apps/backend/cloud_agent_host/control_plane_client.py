@@ -38,8 +38,10 @@ _ATTACHMENT_TIMEOUT_S = 120.0
 #: Half the default lease: rides out a control plane being recreated, without
 #: leaving a turn the platform cannot record running unseen.
 _EVENT_RETRY_BUDGET_S = 60.0
-_EVENT_RETRY_MAX_DELAY_S = 8.0
 _EVENT_RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+#: A backed-off retry waits 1, 2, 4, then 8 seconds between tries.
+_RETRY_FIRST_DELAY_S = 1.0
+_RETRY_MAX_DELAY_S = 8.0
 _JSON_CONTENT = {"Content-Type": "application/json"}
 #: The control plane's uvicorn closes a connection after five idle seconds, and a
 #: request sent as it closes is lost: this side lets go a second earlier.
@@ -112,6 +114,50 @@ def _log_control_failure(operation: str, job_id: str, exc: Exception) -> None:
         type(exc).__name__,
         status,
     )
+
+
+def _sleep(delay: float, _exc: Exception) -> bool:
+    time.sleep(delay)
+    return True
+
+
+def retry_with_backoff[Answer](
+    operation: str,
+    job_id: str,
+    call: Callable[[], Answer],
+    *,
+    statuses: frozenset[int],
+    give_up_at: Callable[[], float],
+    give_up: Callable[[Exception], bool] = lambda _exc: False,
+    pause: Callable[[float, Exception], bool] = _sleep,
+) -> Answer:
+    """Call until it succeeds, backing off between tries, or raise why it did not.
+
+    A transport failure, or an answer whose status is in ``statuses``, is retried;
+    any other answer is raised at once. ``give_up_at`` is read at the first retried
+    failure, and no wait runs past the time it returns. ``give_up`` is asked about
+    each retried failure, and ``pause`` waits between tries: either may raise its
+    own error, and ``give_up`` returning ``True`` or ``pause`` returning ``False``
+    raises this failure.
+    """
+    deadline: float | None = None
+    delay = _RETRY_FIRST_DELAY_S
+    while True:
+        try:
+            return call()
+        except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+            if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code not in statuses:
+                raise
+            if give_up(exc):
+                raise
+            if deadline is None:
+                deadline = give_up_at()
+            if time.monotonic() + delay > deadline:
+                raise
+            _log_control_failure(operation, job_id, exc)
+            if not pause(delay, exc):
+                raise
+        delay = min(delay * 2, _RETRY_MAX_DELAY_S)
 
 
 def _first_refusal(exc: Exception) -> str | None:
@@ -267,26 +313,20 @@ class ControlPlane:
         url = self._url("events:batch")
         content = b'{"events":[' + b",".join(batch) + b"]}"
         give_up_at = time.monotonic() + _EVENT_RETRY_BUDGET_S
-        delay = 1.0
-        while True:
-            try:
-                response = _fenced(self._client.post(url, content=content, headers=_JSON_CONTENT))
-                if _answers_stop(response):
-                    self._cancel_requested = True
-                return
-            except (httpx.TransportError, httpx.HTTPStatusError) as exc:
-                if (
-                    (
-                        isinstance(exc, httpx.HTTPStatusError)
-                        and exc.response.status_code not in _EVENT_RETRY_STATUSES
-                    )
-                    or time.monotonic() + delay > give_up_at
-                    or stopped()
-                ):
-                    raise
-                _log_control_failure("event_retry", self.job_id, exc)
-            time.sleep(delay)
-            delay = min(delay * 2, _EVENT_RETRY_MAX_DELAY_S)
+
+        def post() -> None:
+            response = _fenced(self._client.post(url, content=content, headers=_JSON_CONTENT))
+            if _answers_stop(response):
+                self._cancel_requested = True
+
+        retry_with_backoff(
+            "event_retry",
+            self.job_id,
+            post,
+            statuses=_EVENT_RETRY_STATUSES,
+            give_up_at=lambda: give_up_at,
+            give_up=lambda _exc: stopped(),
+        )
 
     def _get(self, path: str, *, timeout: float | None = None) -> dict[str, Any]:
         response = _fenced(
@@ -548,18 +588,10 @@ class ControlPlane:
             },
         )
 
-    def release_turn(self, reason: str) -> bool:
-        """Hand this never-admitted turn back to the queue without spending an attempt.
-
-        ``False`` is never a reason to retry: once refused, the lease decides.
-        """
-        try:
-            self._drain_events()
-            self._post("release", {"reason": reason})
-        except Exception as exc:
-            _log_control_failure("release", self.job_id, exc)
-            return False
-        return True
+    def release_turn(self, reason: str) -> None:
+        """Hand this never-admitted turn back to the queue without spending an attempt."""
+        self._drain_events()
+        self._post("release", {"reason": reason})
 
     def suspend_terminals(self, phase: str) -> None:
         """Freeze owner PTYs before workspace preparation or group snapshot capture.

@@ -26,6 +26,7 @@ from cloud_agent_shared.model_connections import (
 )
 from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, SandboxPlugin
 from cloud_agent_shared.sandbox_mcp import MAX_SANDBOX_MCP_SERVERS, SandboxMcpServer
+from cloud_agent_shared.secret_redaction import merged_secrets
 
 
 class SharedResidentLaunchConfig(BaseModel):
@@ -80,6 +81,21 @@ class SharedResidentLaunchConfig(BaseModel):
     # What the deployment keeps of a subscription's sign-in, taken into the member's login dir
     # before its CLI starts.
     kept_login: KeptLogin | None = Field(None, repr=False)
+
+    def secrets(self) -> dict[str, str]:
+        """Every secret value the launch carries, to mask in what its failure says."""
+        own = {
+            "credential": self.credential or "",
+            "mcp_credential": self.mcp_credential,
+            "github_credential": self.github_credential,
+            "inference_local_token": self.inference_local_token,
+        }
+        return merged_secrets(
+            {} if self.environment is None else self.environment.secrets(),
+            *(server.secret_env for server in self.sandbox_mcp_servers),
+            {} if self.kept_login is None else self.kept_login.secrets(),
+            own,
+        )
 
 
 def model_relay_url() -> str:

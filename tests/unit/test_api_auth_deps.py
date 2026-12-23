@@ -37,7 +37,7 @@ _USER = "user_1"
 def _session_env(monkeypatch):
     use_session_secret(monkeypatch)
     monkeypatch.delenv(deps.ENV_ADMIN_TOKEN, raising=False)
-    monkeypatch.delenv(deps.ENV_TRUST_PROXY_HEADERS, raising=False)
+    monkeypatch.delenv("AGENT_TRUST_PROXY_HEADERS", raising=False)
     yield
 
 
@@ -279,7 +279,7 @@ async def test_a_trusted_header_records_the_hop_the_nearest_proxy_wrote(
     client: AsyncClient, monkeypatch
 ) -> None:
     """An appending proxy passes the caller's own entries through untouched."""
-    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+    monkeypatch.setenv("AGENT_TRUST_PROXY_HEADERS", "true")
 
     response = await client.get("/ip", headers={"X-Forwarded-For": "10.9.9.9, 192.0.2.44"})
 
@@ -290,7 +290,7 @@ async def test_a_proxy_that_appends_its_own_header_line_is_the_one_recorded(
     client: AsyncClient, monkeypatch
 ) -> None:
     """HAProxy adds a second line instead of editing the caller's."""
-    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+    monkeypatch.setenv("AGENT_TRUST_PROXY_HEADERS", "true")
 
     response = await client.get(
         "/ip",
@@ -302,7 +302,7 @@ async def test_a_proxy_that_appends_its_own_header_line_is_the_one_recorded(
 
 async def test_a_trusted_deployment_never_reads_x_real_ip(client: AsyncClient, monkeypatch) -> None:
     """The setting trusts ``X-Forwarded-For``; a proxy may pass ``X-Real-IP`` through."""
-    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+    monkeypatch.setenv("AGENT_TRUST_PROXY_HEADERS", "true")
 
     response = await client.get("/ip", headers={"X-Real-IP": "198.51.100.7"})
 
@@ -326,7 +326,7 @@ async def test_a_trusted_entry_is_recorded_in_one_spelling(
     client: AsyncClient, monkeypatch, forwarded, recorded
 ) -> None:
     """One caller, one address in the audit trail, however the proxy wrote it."""
-    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+    monkeypatch.setenv("AGENT_TRUST_PROXY_HEADERS", "true")
 
     response = await client.get("/ip", headers={"X-Forwarded-For": forwarded})
 
@@ -346,7 +346,7 @@ async def test_a_trusted_entry_that_names_no_address_records_the_socket(
     client: AsyncClient, monkeypatch, forwarded
 ) -> None:
     """Recorded as written, any text would be a caller of its own."""
-    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+    monkeypatch.setenv("AGENT_TRUST_PROXY_HEADERS", "true")
 
     response = await client.get("/ip", headers={"X-Forwarded-For": forwarded})
 
@@ -383,7 +383,7 @@ async def test_each_spelling_of_one_address_counts_in_the_same_windows(
     monkeypatch, spellings, bucket
 ) -> None:
     """Sign-in, sign-up and code limits are kept per ``client_bucket``."""
-    monkeypatch.setenv(deps.ENV_TRUST_PROXY_HEADERS, "true")
+    monkeypatch.setenv("AGENT_TRUST_PROXY_HEADERS", "true")
 
     buckets = {
         client_bucket(

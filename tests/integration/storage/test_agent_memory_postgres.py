@@ -302,8 +302,10 @@ async def test_archives_page_survives_new_rows_and_a_purged_cursor(job_store, jo
     assert (await job_store.agent_memory.set_memory_enabled("alice", None, False))["archived"][0][
         "id"
     ] == "new"
-    with pytest.raises(ValueError):
-        await job_store.agent_memory.list_memories("alice", None, archive_cursor="invalid")
+    # The last two times are outside the years UTC can hold.
+    for cursor in ("invalid", "0001-01-01T00:00:00+05:00|m1", "9999-12-31T23:00:00-05:00|m1"):
+        with pytest.raises(ValueError):
+            await job_store.agent_memory.list_memories("alice", None, archive_cursor=cursor)
     async with job_pool.acquire() as conn:
         await conn.execute(
             "INSERT INTO agent_memories(id,user_id,content,description,origin) "

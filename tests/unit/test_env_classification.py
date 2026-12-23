@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import json
 import re
 import subprocess
@@ -99,7 +100,13 @@ def scan() -> Scan:
     # empty set: the failure that let test_environment_inventory read nothing
     # after the packages moved.
     assert any(path.as_posix().endswith("cloud_agent/settings.py") for path in sources)
-    reads = scan_paths(sources, root=REPO, package_root=REPO / "apps" / "backend")
+    # The parsed trees are all in use until the scan ends, so a collection
+    # meanwhile walks millions of nodes and frees none.
+    gc.disable()
+    try:
+        reads = scan_paths(sources, root=REPO, package_root=REPO / "apps" / "backend")
+    finally:
+        gc.enable()
     templates = template_names(REPO, files)
     assert {t.kind for t in templates} >= {"compose", "container", "example", "web"}
     scripts = {path: (REPO / path).read_text(encoding="utf-8") for path in shell_sources(files)}

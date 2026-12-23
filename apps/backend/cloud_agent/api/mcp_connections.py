@@ -43,14 +43,22 @@ from cloud_agent.mcp.host import HostError, McpHost, SessionKey
 from cloud_agent.mcp.models import (
     MAX_LABEL_CHARS,
     AuthKind,
+    CapabilitySnapshot,
     ConnectionErrorKind,
     ConnectionStatus,
     ExecutionLocation,
     Transport,
 )
 from cloud_agent.mcp.package_pins import pin_import
-from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh
+from cloud_agent.mcp.refresh import (
+    RefreshRefused,
+    RequestRefused,
+    ensure_fresh,
+    renew_refused,
+    token_refused,
+)
 from cloud_agent.mcp.registry import McpRegistryError, connection_from_row, resolve_connection
+from cloud_agent_shared.storable_fields import DbBigint
 
 logger = get_logger(__name__)
 
@@ -243,7 +251,7 @@ class UpdateConnectionRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    expected_config_revision: int = Field(ge=1)
+    expected_config_revision: DbBigint = Field(ge=1)
     label: str | None = Field(default=None, max_length=MAX_LABEL_CHARS)
     url: str | None = None
     launch: dict[str, Any] | None = None
@@ -267,7 +275,7 @@ class SecretRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    expected_authorization_epoch: int = Field(ge=1)
+    expected_authorization_epoch: DbBigint = Field(ge=1)
     secret: str = Field(min_length=1)
     header_name: str | None = None
     header_scheme: str | None = None
@@ -659,11 +667,20 @@ async def test_connection(
         ):
             raise _conflict("this connection changed during testing; reload and test again")
 
-    try:
-        row = dict(await ensure_fresh(job_store.mcp, row=row, policy=_policy()))
-    except RefreshRefused as exc:
-        await record_status(ConnectionStatus.ERROR.value, exc.kind, str(exc))
+    async def not_renewed(exc: RefreshRefused) -> TestResult:
+        """Report a failed renewal, and store it when only the owner can mend the connection.
+
+        The relay does not use a connection stored as failed, so it would never try a renewal that
+        may succeed later, nor use a token that still serves.
+        """
+        if not (exc.may_pass or isinstance(exc, RequestRefused)):
+            await record_status(ConnectionStatus.ERROR.value, exc.kind, str(exc))
         return TestResult(ok=False, error_kind=exc.kind, message=str(exc))
+
+    try:
+        row = dict(await ensure_fresh(job_store.mcp, row=row, policy=_policy(), put_off=False))
+    except RefreshRefused as exc:
+        return await not_renewed(exc)
     resolved = await resolve_connection(job_store.mcp, row=row, load_snapshot=False)
     if not resolved.usable:
         await record_status(ConnectionStatus.ERROR.value, resolved.error_kind.value, resolved.error)
@@ -674,14 +691,34 @@ async def test_connection(
         )
 
     mcp_host = McpHost(policy=_policy())
-    key = SessionKey(connection_id=str(connection_id), member="diagnostic")
-    try:
-        snapshot = await mcp_host.discover(
+
+    async def discover() -> CapabilitySnapshot:
+        return await mcp_host.discover(
             resolved.connection,
             secret=resolved.credential.get("secret"),
-            key=key,
+            key=SessionKey(connection_id=str(connection_id), member="diagnostic"),
             capability_revision=resolved.connection.capability_revision + 1,
         )
+
+    try:
+        try:
+            snapshot = await discover()
+        except HostError as exc:
+            if not token_refused(exc):
+                raise
+            renewed = await renew_refused(
+                job_store.mcp,
+                connection_id=connection_id,
+                credential_version=resolved.connection.credential_version,
+                policy=_policy(),
+            )
+            if renewed is None:
+                raise
+            row = dict(renewed)
+            resolved = await resolve_connection(job_store.mcp, row=row, load_snapshot=False)
+            snapshot = await discover()
+    except RefreshRefused as exc:
+        return await not_renewed(exc)
     except (HostError, McpRegistryError, CredentialCipherError) as exc:
         kind = getattr(exc, "kind", ConnectionErrorKind.UNREACHABLE.value)
         await record_status(ConnectionStatus.ERROR.value, kind, str(exc))

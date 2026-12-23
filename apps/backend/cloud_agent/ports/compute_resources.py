@@ -230,9 +230,15 @@ class ComputeResourceRepository(Protocol):
         has not registered yet never can. An ended server is never reopened
         (``terminal_proof_stands``).
 
+        A server that was never created has no machine. Its records wait for the
+        ``discard`` that frees what its acquisition set aside, which may never
+        succeed. That one is cancelled, and nothing else of the server changes:
+        a public IP or a lease may stay allocated at the provider.
+
         Refused, changing nothing, while a Host of the server reported within
         ``quiet_seconds`` or something else still uses it.
-        Returns the new revision, or ``None`` when the server had already ended.
+        Returns the server's revision, or ``None`` when it had already ended and
+        no ``discard`` was left to cancel.
         """
         ...
 
@@ -623,13 +629,15 @@ class ComputeResourceRepository(Protocol):
 
         Once the provider confirms the allocation ``terminated``, its disk is
         gone, and with it the only Docker copy of every group its Hosts still
-        hold. Covered stopped groups were already handed over through their
-        checkpoints; the rest can never continue. Leaving them bound to the
+        hold. A stopped group its checkpoint covers goes ``cold`` instead, so
+        that another Host can restore it: most did when the end was observed
+        (``observe_allocation``), and one whose checkpoint was recorded after
+        that does here. The rest can never continue. Leaving them bound to the
         Host would queue their chats' messages forever and keep the Host from
         being removed, so each becomes ``lost`` as a confirmed Docker data loss
         does, and its queued turns fail with a reason.
 
-        A group is left alone while its Host beat within ``quiet_seconds`` or
+        No group is marked lost while its Host beat within ``quiet_seconds`` or
         it has a turn, claim or Fork in flight; the attempt reaper settles
         those first, and a later pass takes the group. Returns the groups
         marked lost.
@@ -781,7 +789,8 @@ class ComputeResourceRepository(Protocol):
         A retirement can be cancelled until it stops its runners, and only its own
         restriction is removed. A rotation can be cancelled until the old node
         stops: its claim pause is lifted and its replacement node, if any, is
-        queued for release.
+        queued for release. A cancelled acquisition also queues a discard,
+        to free what the provider set aside for it.
         """
         ...
 
@@ -801,7 +810,8 @@ class ComputeResourceRepository(Protocol):
         records cannot contradict them. A node that registered can, since only
         a created machine runs one. The operation is cancelled, so nothing
         retries it into a new request, and the allocation becomes absent,
-        which lets its records be removed.
+        which lets its records be removed. A discard operation is queued to
+        free what the provider set aside for the acquisition.
         """
         ...
 
