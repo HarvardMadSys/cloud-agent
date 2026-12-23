@@ -19830,11 +19830,16 @@
         "type": "object"
       },
       "OwnedTeamEntry": {
-        "description": "A team the account owns, with its other active members.",
+        "description": "A team the account owns, with the members it can be handed to.",
         "properties": {
           "id": {
             "title": "Id",
             "type": "string"
+          },
+          "ineligible_members": {
+            "description": "Other active members, whose account may not use Agent now.",
+            "title": "Ineligible Members",
+            "type": "integer"
           },
           "members": {
             "items": {
@@ -19856,7 +19861,8 @@
           "id",
           "name",
           "revision",
-          "members"
+          "members",
+          "ineligible_members"
         ],
         "title": "OwnedTeamEntry",
         "type": "object"

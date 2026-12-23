@@ -137,19 +137,26 @@ class SourceControlRepository(GitHubAccountSession, GitLabAccountSession, Protoc
         """Drop one connection. Uninstalling on GitHub is the other half."""
         ...
 
-    def serialize_github_account(
+    def try_serialize_github_account(
         self, *, user_id: str
-    ) -> AbstractAsyncContextManager[GitHubAccountSession]:
-        """Serialize whole-grant GitHub authorization changes for one user.
+    ) -> AbstractAsyncContextManager[GitHubAccountSession | None]:
+        """Take the lock on one user's GitHub authorization if it is free now, else ``None``.
 
         GitHub's revoke endpoint withdraws the complete user authorization, not
         merely one access token. The OAuth callback therefore takes this lock
         before exchanging its code, while disconnect holds it until the remote
-        revoke finishes. A token renewal takes it through
-        :meth:`try_serialize_github_account` and holds it across its refresh, so
+        revoke finishes. A token renewal holds it across its refresh, so
         disconnect never revokes with a token that refresh has just retired. A
         session advisory lock is shared across every control-plane process while
         each bound database mutation commits before its provider call.
+
+        A session keeps one pooled connection for those provider calls, so a
+        process holds only a few at once for each provider. ``None`` means that
+        another session holds the lock or that this process holds as many as it
+        may. It comes at once and with nothing held: whoever waits for its turn
+        (:func:`~cloud_agent.source_control.token_renewal.when_unlocked`) tries
+        again and keeps no connection meanwhile. The lock itself keeps no order
+        among those who try.
 
         This orders live callers; it cannot make GitHub's external revoke
         atomic with the database across a process crash, so revocation retains
@@ -157,37 +164,15 @@ class SourceControlRepository(GitHubAccountSession, GitLabAccountSession, Protoc
         """
         ...
 
-    def try_serialize_github_account(
-        self, *, user_id: str
-    ) -> AbstractAsyncContextManager[GitHubAccountSession | None]:
-        """Take that same lock only if it is free; ``None``, holding nothing, if not.
-
-        Yields ``None`` at once, holding no connection, while another session
-        holds it: a renewal waiting for the one in flight elsewhere must not
-        keep a pooled connection for that whole GitHub call.
-        """
-        ...
-
-    def serialize_gitlab_account(
-        self, *, user_id: str
-    ) -> AbstractAsyncContextManager[GitLabAccountSession]:
-        """Serialize GitLab connect and disconnect for one user.
-
-        The lock spans token exchange/revocation as well as the local mutation,
-        so whichever operation enters first completes before the other starts.
-        Refresh rotation takes the same lock, through
-        :meth:`try_serialize_gitlab_account`, for claim, provider I/O and store.
-        """
-        ...
-
     def try_serialize_gitlab_account(
         self, *, user_id: str
     ) -> AbstractAsyncContextManager[GitLabAccountSession | None]:
-        """Take that same lock only if it is free; ``None``, holding nothing, if not.
+        """Take the lock on one user's GitLab connection if it is free now, else ``None``.
 
-        Yields ``None`` at once, holding no connection, while another session
-        holds it: a rotation waiting for the one in flight elsewhere must not
-        keep a pooled connection for that whole GitLab call.
+        The lock spans token exchange/revocation as well as the local mutation,
+        so whichever operation enters first completes before the other starts.
+        Refresh rotation takes the same lock for claim, provider I/O and store.
+        ``None`` means what it does in :meth:`try_serialize_github_account`.
         """
         ...
 

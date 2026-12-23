@@ -8,8 +8,9 @@ replaces rather than accumulates.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 import pytest_asyncio
@@ -22,7 +23,17 @@ from cloud_agent.source_control.source_control import (
     SourceControlCipher,
     SourceControlError,
 )
-from cloud_agent.storage.repositories.source_control import PostgresSourceControlRepository
+from cloud_agent.source_control.token_renewal import when_unlocked
+from cloud_agent.storage.repositories.source_control import (
+    ACCOUNT_SESSIONS_PER_PROVIDER,
+    PostgresSourceControlRepository,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+    from contextlib import AbstractAsyncContextManager
+
+    from cloud_agent.ports.source_control import GitHubAccountSession, GitLabAccountSession
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -341,27 +352,40 @@ async def test_disconnecting_github_removes_only_this_users_connection(store) ->
     ]
 
 
-async def test_account_serialization_blocks_across_pool_connections(pool, store) -> None:
+async def _in_turn[S, T](
+    lock: Callable[[], AbstractAsyncContextManager[S | None]], act: Callable[[S], Awaitable[T]]
+) -> T:
+    """Act holding an account lock once it is free, as connect and disconnect do."""
+    return await when_unlocked(lock, act, wait_s=5, busy=TimeoutError("the lock stayed taken"))
+
+
+async def test_the_account_lock_holds_across_control_plane_processes(pool, store) -> None:
     """The authorization lock coordinates independent control-plane connections."""
+    # Each process has a repository of its own; what they share is the database.
+    other_process = PostgresSourceControlRepository(pool)
     first_entered = asyncio.Event()
     release_first = asyncio.Event()
     second_entered = asyncio.Event()
 
     async def hold_first() -> None:
-        async with store.serialize_github_account(user_id=_OWNER):
+        async with store.try_serialize_github_account(user_id=_OWNER) as session:
+            assert session is not None
             first_entered.set()
             await release_first.wait()
 
-    async def enter_second() -> None:
-        async with store.serialize_github_account(user_id=_OWNER):
-            second_entered.set()
+    async def enter(_session: GitHubAccountSession) -> None:
+        second_entered.set()
 
     first = asyncio.create_task(hold_first())
     second: asyncio.Task[None] | None = None
     try:
         await asyncio.wait_for(first_entered.wait(), timeout=1)
-        second = asyncio.create_task(enter_second())
-        await _wait_for_lock_wait(pool, "SELECT pg_advisory_lock(")
+        async with other_process.try_serialize_github_account(user_id=_OWNER) as session:
+            assert session is None
+        second = asyncio.create_task(
+            _in_turn(lambda: other_process.try_serialize_github_account(user_id=_OWNER), enter)
+        )
+        await asyncio.sleep(0.3)
         assert not second_entered.is_set()
 
         release_first.set()
@@ -375,25 +399,30 @@ async def test_account_serialization_blocks_across_pool_connections(pool, store)
         await asyncio.gather(*pending, return_exceptions=True)
 
 
-async def test_cancelling_an_account_lock_holder_releases_its_session_lock(store) -> None:
-    """Cancellation cannot return a lock-holding session to the shared pool."""
-    entered = asyncio.Event()
-    never = asyncio.Event()
-    serialize = store.serialize_github_account
+async def test_a_process_holds_only_a_few_account_locks_for_each_provider(pool, store) -> None:
+    """Each lock keeps a pooled connection, so past the limit a try gets none and takes none."""
+    users = [f"user-{number}" for number in range(ACCOUNT_SESSIONS_PER_PROVIDER)]
+    in_use = pool.get_size() - pool.get_idle_size()
+    async with contextlib.AsyncExitStack() as held:
+        for provider_locks in (
+            store.try_serialize_github_account,
+            store.try_serialize_gitlab_account,
+        ):
+            for user_id in users:
+                session = await held.enter_async_context(provider_locks(user_id=user_id))
+                assert session is not None
+            async with provider_locks(user_id="one-more") as session:
+                assert session is None
+        taken = pool.get_size() - pool.get_idle_size() - in_use
+        assert taken == 2 * ACCOUNT_SESSIONS_PER_PROVIDER
+        # Another control-plane process has its own few.
+        async with PostgresSourceControlRepository(pool).try_serialize_github_account(
+            user_id="one-more"
+        ) as session:
+            assert session is not None
 
-    async def hold() -> None:
-        async with serialize(user_id=_OWNER):
-            entered.set()
-            await never.wait()
-
-    task = asyncio.create_task(hold())
-    await asyncio.wait_for(entered.wait(), timeout=1)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-
-    async with asyncio.timeout(1), serialize(user_id=_OWNER):
-        pass
+    async with store.try_serialize_github_account(user_id="one-more") as session:
+        assert session is not None
 
 
 async def test_serialized_account_operations_reuse_a_single_pool_connection(pool, store) -> None:
@@ -404,7 +433,8 @@ async def test_serialized_account_operations_reuse_a_single_pool_connection(pool
     single_store = PostgresSourceControlRepository(single_pool)
 
     async def round_trip() -> None:
-        async with single_store.serialize_github_account(user_id=_OWNER) as account_store:
+        async with single_store.try_serialize_github_account(user_id=_OWNER) as account_store:
+            assert account_store is not None
             await account_store.connect_github_account(
                 user_id=_OWNER,
                 github_user_id=583231,
@@ -425,13 +455,16 @@ async def test_serialized_account_operations_reuse_a_single_pool_connection(pool
     assert await store.list_repo_grants(user_id=_OWNER) == []
 
 
-async def test_cancelling_a_tried_github_account_lock_holder_releases_it(store) -> None:
+@pytest.mark.parametrize("provider", ["github", "gitlab"])
+async def test_cancelling_an_account_lock_holder_releases_its_session_lock(
+    pool, store, provider: str
+) -> None:
     """Cancellation cannot return a lock-holding session to the shared pool."""
     entered = asyncio.Event()
     never = asyncio.Event()
 
     async def hold() -> None:
-        async with store.try_serialize_github_account(user_id=_OWNER) as session:
+        async with getattr(store, f"try_serialize_{provider}_account")(user_id=_OWNER) as session:
             assert session is not None
             entered.set()
             await never.wait()
@@ -442,8 +475,12 @@ async def test_cancelling_a_tried_github_account_lock_holder_releases_it(store) 
     with pytest.raises(asyncio.CancelledError):
         await task
 
-    async with asyncio.timeout(1), store.serialize_github_account(user_id=_OWNER):
-        pass
+    # Free for this process, and in the database for any other.
+    for repository in (store, PostgresSourceControlRepository(pool)):
+        async with getattr(repository, f"try_serialize_{provider}_account")(
+            user_id=_OWNER
+        ) as session:
+            assert session is not None
 
 
 async def test_a_github_token_renewal_leaves_the_pool_to_other_owners(store) -> None:
@@ -719,8 +756,8 @@ async def test_transient_gitlab_refresh_failure_releases_lock_but_keeps_committe
     current = await store.get_gitlab_connection(user_id=_OWNER)
     assert current is not None
     assert current["refresh_lease_expires_at"] is not None
-    async with asyncio.timeout(1), store.serialize_gitlab_account(user_id=_OWNER):
-        pass
+    async with store.try_serialize_gitlab_account(user_id=_OWNER) as session:
+        assert session is not None
 
 
 async def test_gitlab_refresh_first_then_disconnect_removes_the_refreshed_token(store, monkeypatch):
@@ -746,13 +783,14 @@ async def test_gitlab_refresh_first_then_disconnect_removes_the_refreshed_token(
     pending_refresh = asyncio.create_task(client.access_token_for_connection(store, connection))
     await started.wait()
 
-    async def disconnect() -> dict[str, Any] | None:
-        async with store.serialize_gitlab_account(user_id=_OWNER) as account_store:
-            return await account_store.delete_gitlab_connection(
+    pending_disconnect = asyncio.create_task(
+        _in_turn(
+            lambda: store.try_serialize_gitlab_account(user_id=_OWNER),
+            lambda account_store: account_store.delete_gitlab_connection(
                 user_id=_OWNER, connection_id=connection_id
-            )
-
-    pending_disconnect = asyncio.create_task(disconnect())
+            ),
+        )
+    )
     await asyncio.sleep(0.02)
     assert not pending_disconnect.done(), "disconnect bypassed the in-flight refresh"
     release.set()
@@ -776,7 +814,8 @@ async def test_gitlab_disconnect_first_blocks_then_stale_refresh_observes_no_con
     monkeypatch.setattr(source_control, "_GITLAB_REFRESH_WAIT_INTERVAL_S", 0)
 
     async def disconnect() -> dict[str, Any] | None:
-        async with store.serialize_gitlab_account(user_id=_OWNER) as account_store:
+        async with store.try_serialize_gitlab_account(user_id=_OWNER) as account_store:
+            assert account_store is not None
             deleted = await account_store.delete_gitlab_connection(
                 user_id=_OWNER, connection_id=connection_id
             )
@@ -809,24 +848,23 @@ async def test_trying_the_gitlab_account_lock_is_the_disconnect_lock_and_waits_o
     single_store = PostgresSourceControlRepository(single_pool)
     entered = asyncio.Event()
 
-    async def disconnect() -> None:
-        async with store.serialize_gitlab_account(user_id=_OWNER):
-            entered.set()
+    async def enter(_session: GitLabAccountSession) -> None:
+        entered.set()
 
     waiter: asyncio.Task[None] | None = None
     try:
-        async with (
-            store.serialize_gitlab_account(user_id=_OWNER),
-            asyncio.timeout(2),
-            single_store.try_serialize_gitlab_account(user_id=_OWNER) as session,
-        ):
-            assert session is None
-            # Its one connection is back in the pool already.
-            assert await single_store.get_gitlab_connection(user_id=_OWNER) is not None
+        async with store.try_serialize_gitlab_account(user_id=_OWNER) as holder, asyncio.timeout(2):
+            assert holder is not None
+            async with single_store.try_serialize_gitlab_account(user_id=_OWNER) as session:
+                assert session is None
+                # Its one connection is back in the pool already.
+                assert await single_store.get_gitlab_connection(user_id=_OWNER) is not None
         async with single_store.try_serialize_gitlab_account(user_id=_OWNER) as session:
             assert session is not None
-            waiter = asyncio.create_task(disconnect())
-            await _wait_for_lock_wait(pool, "SELECT pg_advisory_lock(")
+            waiter = asyncio.create_task(
+                _in_turn(lambda: store.try_serialize_gitlab_account(user_id=_OWNER), enter)
+            )
+            await asyncio.sleep(0.3)
             assert not entered.is_set()
         await asyncio.wait_for(waiter, timeout=2)
         assert entered.is_set()

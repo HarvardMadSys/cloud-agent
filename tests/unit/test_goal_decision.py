@@ -40,6 +40,24 @@ def test_a_cancelled_turn_pauses_the_goal():
     assert (action.kind, action.reason) == ("pause", "cancelled")
 
 
+def test_nothing_follows_a_stopped_turn_that_ended_by_itself():
+    """The Stop came too late to interrupt the turn, and still counts for what comes next."""
+    for ctx in (
+        context(turn_stopped=True),
+        # Its report counts for nothing, so only the Stop is left to act on.
+        context(turn_stopped=True, turn_goal_id="goal-2"),
+        replace(complete_report(), turn_stopped=True, thread_has_newer_input=True),
+    ):
+        action = decide(ctx)
+        assert (action.kind, action.reason) == ("pause", "cancelled")
+
+
+def test_what_a_stopped_turn_settled_stands():
+    assert decide(replace(complete_report(), turn_stopped=True)).kind == "complete"
+    action = decide(context(turn_stopped=True, report_parse="invalid", report_detail="no_block"))
+    assert (action.kind, action.reason) == ("pause", "report_invalid")
+
+
 def test_a_failed_turn_outranks_a_completion_claim():
     """A turn that did not end workably never contributes a completion."""
     action = decide(replace(complete_report(), turn_state="failed"))

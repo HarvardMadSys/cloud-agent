@@ -3421,7 +3421,7 @@ async def test_terminal_preadmission_container_without_locator_stops_member(
 
     durable = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert durable is not None
-    assert durable["state"] == "stopping"
+    assert durable["state"] == "running"
     assert durable["active_attempt_id"] is None
     assert durable["admitted_job_id"] is None
     assert durable["native_session_id"] is None
@@ -3685,13 +3685,13 @@ async def test_stopped_observation_normalizes_a_reported_restarting_member(
         **fence,
         lost=False,
         detail="activation ended before a native locator was reported",
-        idle_timeout_seconds=1800,
+        idle_timeout_seconds=0.000001,
     )
-    # A failed pre-admission activation requests an immediate stop.
+    # The container idles out, here at once.
     assert abandoned is not None
-    assert abandoned["state"] == "stopping"
+    assert abandoned["state"] == "running"
     assert abandoned["active_attempt_id"] is None
-    assert abandoned["idle_deadline"] is None
+    assert abandoned["idle_deadline"] is not None
     observation = {
         "thread_id": job["thread_id"],
         "host": "runner-a",

@@ -286,6 +286,7 @@ def test_the_worker_reports_the_models_a_failed_start_carried_before_failing(mon
     attempt = SimpleNamespace(
         job=job,
         control=control,
+        _ask=lambda _operation, call: call(),
         measurement=None,
         spec=SimpleNamespace(sandbox_id="asbx_1"),
         _acquired=lambda: (supervisor, "lease"),

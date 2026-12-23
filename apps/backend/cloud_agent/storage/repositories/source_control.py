@@ -2,19 +2,26 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+from collections import defaultdict
+from contextlib import asynccontextmanager, contextmanager
 from typing import TYPE_CHECKING, override
 
 from cloud_agent.ports.source_control import SourceControlRepository
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL, finish_lock_cleanup
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncIterator, Iterator
     from typing import Any
 
     import asyncpg
 
     from cloud_agent.ports.source_control import GitHubAccountSession, GitLabAccountSession
+
+#: Account locks this process holds at once for one provider, over all users. Each keeps one pooled
+#: connection for its provider calls, which a slow provider can stretch to minutes. Each provider
+#: has its own, so that one that hangs does not stop the other's renewals. Two for GitHub, two for
+#: GitLab and the three that account terminations may hold leave three of the pool's ten.
+ACCOUNT_SESSIONS_PER_PROVIDER = 2
 
 
 class PostgresSourceControlRepository(SourceControlRepository):
@@ -26,6 +33,8 @@ class PostgresSourceControlRepository(SourceControlRepository):
         """Wrap the pool the control plane already owns."""
         self._pool = pool
         self._bound_connection = _bound_connection
+        #: The users whose account lock this process holds or is trying, by provider.
+        self._account_locks: defaultdict[str, set[str]] = defaultdict(set)
 
     @asynccontextmanager
     async def _acquire(self) -> AsyncIterator[asyncpg.Connection]:
@@ -36,39 +45,44 @@ class PostgresSourceControlRepository(SourceControlRepository):
         async with self._pool.acquire() as conn:
             yield conn
 
-    @asynccontextmanager
-    async def _serialize_account(
-        self, *, provider: str, user_id: str
-    ) -> AsyncIterator[PostgresSourceControlRepository]:
-        lock_key = f"cloud-agent:{provider}-account:{user_id}"
-        async with self._pool.acquire() as conn:
-            try:
-                await conn.execute(
-                    "SELECT pg_advisory_lock(hashtextextended($1::text, 0))",
-                    lock_key,
-                )
-                yield PostgresSourceControlRepository(self._pool, _bound_connection=conn)
-            finally:
-                await finish_lock_cleanup(conn, lock_key)
+    @contextmanager
+    def _account_place(self, *, provider: str, user_id: str) -> Iterator[bool]:
+        """Whether this process may try this account's lock now, and if so its place meanwhile.
+
+        Decided without a connection, so callers that try again and again cost the pool nothing.
+        """
+        users = self._account_locks[provider]
+        if user_id in users or len(users) >= ACCOUNT_SESSIONS_PER_PROVIDER:
+            yield False
+            return
+        users.add(user_id)
+        try:
+            yield True
+        finally:
+            users.discard(user_id)
 
     @asynccontextmanager
     async def _try_serialize_account(
         self, *, provider: str, user_id: str
     ) -> AsyncIterator[PostgresSourceControlRepository | None]:
         lock_key = f"cloud-agent:{provider}-account:{user_id}"
-        async with self._pool.acquire() as conn:
-            known_free = False
-            try:
-                held = bool(
-                    await conn.fetchval(f"SELECT pg_try_advisory_lock({LOCK_KEY_SQL})", lock_key)
-                )
-                known_free = not held
-                if held:
-                    yield PostgresSourceControlRepository(self._pool, _bound_connection=conn)
-                    return
-            finally:
-                if not known_free:
-                    await finish_lock_cleanup(conn, lock_key)
+        with self._account_place(provider=provider, user_id=user_id) as may_try:
+            if may_try:
+                async with self._pool.acquire() as conn:
+                    known_free = False
+                    try:
+                        held = await conn.fetchval(
+                            f"SELECT pg_try_advisory_lock({LOCK_KEY_SQL})", lock_key
+                        )
+                        known_free = not held
+                        if held:
+                            yield PostgresSourceControlRepository(
+                                self._pool, _bound_connection=conn
+                            )
+                            return
+                    finally:
+                        if not known_free:
+                            await finish_lock_cleanup(conn, lock_key)
         # The connection is back in the pool first, so a caller waiting for the holder holds none.
         yield None
 
@@ -98,26 +112,10 @@ class PostgresSourceControlRepository(SourceControlRepository):
 
     @override
     @asynccontextmanager
-    async def serialize_github_account(
-        self, *, user_id: str
-    ) -> AsyncIterator[GitHubAccountSession]:
-        async with self._serialize_account(provider="github", user_id=user_id) as session:
-            yield session
-
-    @override
-    @asynccontextmanager
     async def try_serialize_github_account(
         self, *, user_id: str
     ) -> AsyncIterator[GitHubAccountSession | None]:
         async with self._try_serialize_account(provider="github", user_id=user_id) as session:
-            yield session
-
-    @override
-    @asynccontextmanager
-    async def serialize_gitlab_account(
-        self, *, user_id: str
-    ) -> AsyncIterator[GitLabAccountSession]:
-        async with self._serialize_account(provider="gitlab", user_id=user_id) as session:
             yield session
 
     @override

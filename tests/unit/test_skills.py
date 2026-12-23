@@ -40,6 +40,8 @@ def test_document_preserves_instructions_and_reads_multiline_description():
         "---\nname: review\ndescription: review\n---\n  ",
         "---\nname: !!python/object/apply:os.system [echo BAD]\ndescription: review\n---\nInstructions",
         pytest.param("---\nname: " + "[" * 3000 + "\n---\nInstructions", id="nested too deep"),
+        '---\nname: review\ndescription: "\\U00110000"\n---\nInstructions',
+        '---\nname: review\ndescription: review\nother: "\\UFFFFFFFF"\n---\nInstructions',
         DOCUMENT + "\x00",
         DOCUMENT + "字" * 22000,
     ],
