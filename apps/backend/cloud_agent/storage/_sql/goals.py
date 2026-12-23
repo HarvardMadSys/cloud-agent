@@ -117,7 +117,7 @@ WITH locked AS (
     SELECT id, goal_id, goal_revision
     FROM agent_threads
     WHERE id = $2 AND goal_state = 'active' AND goal_id IS NOT NULL
-    FOR UPDATE
+    FOR NO KEY UPDATE
 )
 INSERT INTO agent_goal_wakeups
     (id, thread_id, goal_id, revision, trigger, trigger_ref)

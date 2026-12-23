@@ -4,7 +4,7 @@ import { isTruncatedPayload } from '../trajectory/payload';
 import { asRecord } from '@/lib/record';
 import { replyPreviewPiece } from '../trajectory/trajectoryProtocol';
 import { toolErrorCount } from '../trajectory/runOutcome';
-import { ownerFailureMessage } from './jobState';
+import { isScriptFailureMessage, ownerFailureMessage } from './jobState';
 import { sandboxIncidentMessage } from './sandboxIncidentNotice';
 
 export function firstText(payload: Record<string, unknown> | null, ...keys: string[]): string {
@@ -310,6 +310,8 @@ const LIFECYCLE_LABELS: Record<string, string> = {
  * counter given a tick would read as hundreds of finished steps.
  */
 export function lifecyclePhaseLabel(value: string): { text: string; milestone: boolean } {
+  // A script's output is shown as written, whatever words it holds.
+  if (isScriptFailureMessage(value)) return { text: value, milestone: false };
   const phase = value.trim().toLowerCase();
   // Own entries only: the text can be the agent's own words, and `__proto__` must not find
   // Object.prototype's.

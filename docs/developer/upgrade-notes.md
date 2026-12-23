@@ -396,6 +396,22 @@ no table is locked. The control plane being replaced serves on this revision,
 and still refuses to erase such an account until its replacement does. The
 downgrade restores the function that refuses every change.
 
+### A table of MCP sessions and a goal counter are dropped
+
+`0170_drop_mcp_sessions` drops the table `agent_mcp_transport_sessions` and the
+column `agent_threads.goal_repairs_used`, which nothing reads. The table's rows
+and the column's values are deleted for good.
+
+A control plane built before commit `33f8497f7` still uses them, so it cannot
+serve on this revision. When replacing one, stop its writers before applying
+the revision, as
+[applying migrations that are not backwards-compatible](operations.md#applying-migrations-that-are-not-backwards-compatible)
+describes. A later one serves on it until its replacement does.
+
+The revision waits at most five seconds for each lock and fails without a
+change when it cannot get one; apply it again. It reads `agent_threads` once
+while holding its lock. The downgrade puts both back, empty.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

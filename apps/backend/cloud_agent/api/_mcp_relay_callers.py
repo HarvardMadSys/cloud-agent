@@ -7,7 +7,7 @@ credential that attempt's owner enabled.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
@@ -20,7 +20,7 @@ from cloud_agent.mcp import protocol
 from cloud_agent.mcp.authorization import visible_capabilities
 from cloud_agent.mcp.models import CapabilityKind
 from cloud_agent.mcp.net_policy import policy_from_environment
-from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh
+from cloud_agent.mcp.refresh import RefreshRefused, ensure_fresh, renew_refused, token_refused
 from cloud_agent.mcp.registry import binding_from_row, resolve_connection
 from cloud_agent.mcp.resources import resource_uri
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_mcp_token
@@ -28,6 +28,7 @@ from cloud_agent_shared.shared_protocol import is_residency_mcp_credential
 
 if TYPE_CHECKING:
     from cloud_agent.api.mcp_relay import McpRelayStorage
+    from cloud_agent.mcp.host import HostError
 
 # The relay's own logger, so its events share one name.
 logger = get_logger("cloud_agent.api.mcp_relay")
@@ -293,6 +294,12 @@ async def resolve_live_binding(
     previous = await resolve_binding(await recheck_fence(captured, store), alias, store)
     current_identity = await recheck_fence(captured, store)
     current = await resolve_binding(current_identity, alias, store, refresh_credentials=False)
+    _require_same_authority(previous, current)
+    return current
+
+
+def _require_same_authority(previous: Authorized, current: Authorized) -> None:
+    """Refuse a connection that a renewed credential was not the only change to."""
     if (
         current.connection_id != previous.connection_id
         or current.binding != previous.binding
@@ -303,7 +310,44 @@ async def resolve_live_binding(
         raise typed_error(
             403, "permission_error", "MCP authorization changed while refreshing credentials."
         )
-    return current
+
+
+async def with_renewed_token(
+    authorized: Authorized, refusal: HostError, identity: dict[str, Any], store: McpRelayStorage
+) -> Authorized | None:
+    """The same caller with a new token, or None when ``refusal`` is not about an aged one."""
+    if not token_refused(refusal):
+        return None
+    try:
+        renewed = await renew_refused(
+            store.mcp,
+            connection_id=authorized.connection_id,
+            credential_version=authorized.connection.credential_version,
+            policy=policy_from_environment(),
+        )
+    except RefreshRefused as exc:
+        logger.warning(
+            "agent_mcp_refused_token_not_renewed",
+            extra={
+                "event": "agent_mcp_refused_token_not_renewed",
+                "job_id": authorized.job_id,
+                "alias": authorized.alias,
+                "kind": exc.kind,
+            },
+        )
+        return None
+    if renewed is None:
+        return None
+    current = await resolve_live_binding(
+        identity,
+        authorized.alias,
+        store,
+        attempt_id=authorized.attempt_id,
+        lease_generation=authorized.lease_generation,
+    )
+    _require_same_authority(authorized, current)
+    # The approval this call was dispatched under is settled with its final result.
+    return replace(current, dispatches=authorized.dispatches)
 
 
 async def refresh_catalogue_entry(

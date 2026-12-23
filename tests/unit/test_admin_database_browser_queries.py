@@ -234,6 +234,9 @@ async def test_database_failures_are_sanitized(error, expected):
         ("numeric", "NaN"),
         ("double precision", "Infinity"),
         ("boolean", "secret"),
+        # Before the year 1 and after the year 9999, once converted to UTC.
+        ("timestamp with time zone", "0001-01-01T00:00:00+05:00"),
+        ("timestamp with time zone", "9999-12-31T23:00:00-05:00"),
     ],
 )
 def test_invalid_scalar_types_do_not_echo_values(kind, value):

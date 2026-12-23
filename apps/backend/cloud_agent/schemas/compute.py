@@ -7,7 +7,6 @@ import ipaddress
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import (
-    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -34,6 +33,9 @@ from cloud_agent.domain.chameleon import (
 from cloud_agent.domain.cloudlab import DEFAULT_CLOUDLAB_NODE_TYPES, MAX_CLOUDLAB_NODE_TYPES
 from cloud_agent.domain.compute import DEFAULT_MOVE_OUT_BEFORE_SECONDS
 from cloud_agent.ports.external.host_bootstrap import validate_sandbox_storage_path
+from cloud_agent.schemas._datetimes import (
+    AwareUtcDatetime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
 
 
 class ComputeRequest(BaseModel):
@@ -407,7 +409,7 @@ class ExtendComputeRequest(ComputeRequest):
     """A fixed absolute deadline survives retries without adding more hours."""
 
     request_id: str = Field(min_length=1, max_length=128)
-    target_expires_at: AwareDatetime
+    target_expires_at: AwareUtcDatetime
     reason: str = Field(min_length=1, max_length=2000)
 
 

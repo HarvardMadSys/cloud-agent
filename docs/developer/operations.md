@@ -2352,6 +2352,12 @@ permissions, and each object is written once.
 - A receipt covers its group only while the group's start fence (`start_seq`) is
   still the one its stop ended. Every path that can start the container advances
   the fence first, and a stale request is refused with 409 and retried.
+- A workspace request (Files, Terminal, Git or an environment retry) advances the
+  fence only after the host's Sandbox Manager has answered its registration, so
+  opening a chat whose host is down leaves its checkpoint usable. If another
+  host has taken the group by then, the fence stays as it is and the request is
+  refused with 409. Listing terminals, attaching to one, typing into it and
+  resuming paused ones cannot start the container and leave the fence alone.
 - The checkpoint holds the writable layer (workspace, native session state and
   anything installed outside `/workspace`), not the credential tmpfs mounts.
 
@@ -4341,6 +4347,16 @@ sandbox manager restarts:
   whose acknowledgement was lost. An interrupted launch without a recoverable
   result is reported as `unknown` and never replayed automatically; check its
   external effects before starting a new run with a different idempotency key.
+
+**A failed script.** When an environment's setup, update or start script fails
+or runs out of time, the run's recorded reason is
+`Environment <phase> failed (<exit code>):` and the last 800 characters of the
+script's output, as plain text with known Secrets masked. A script out of time
+has exit code 124. Chat and the run's details in the Trajectory show it; admin
+pages show only that the script failed, and its exit code. Any other failure of
+a preparation, such as one of Docker's, records only
+`sandbox manager failed unexpectedly` with the error's type and the route. Its
+message stays in the sandbox manager's log.
 
 The output of tests, preparation and actions is stored masked and bounded, with
 each NUL and unpaired surrogate replaced by U+FFFD, because Postgres stores
