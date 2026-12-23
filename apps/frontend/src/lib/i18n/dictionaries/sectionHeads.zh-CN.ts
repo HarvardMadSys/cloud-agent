@@ -10,7 +10,7 @@ export const sectionHeadsZhCN: Record<keyof typeof sectionHeadsEn, string> = {
   'settings.pluginsDescription': '连接 MCP 服务器，管理 Agent 可使用的技能。',
   'settings.integrationsDescription': '连接代码托管账号，管理仓库访问权限。',
   'settings.helpDescription': '连接模型和仓库、准备环境，然后开始你的第一个任务。',
-  'settings.usage.description': '你的容器、它们现在用了多少资源，以及一段时间内你的工作用了多少。',
+  'usage.description': '你的容器、它们现在用了多少资源，以及一段时间内你的工作用了多少。',
   'security.description': '管理登录方式和密码，或删除账号。',
   'ssh.description':
     '让 Agent 用 ssh、scp、rsync 连接你自己的 Linux 服务器。平台为每台服务器生成一把专用密钥，你把公钥加到服务器上。',
