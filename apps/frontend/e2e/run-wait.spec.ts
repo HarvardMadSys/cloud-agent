@@ -159,11 +159,11 @@ for (const { runtime, name, first, later } of [
     await expect(status(page)).toHaveText('Thinking…');
     // The result takes the output's place on the same line.
     await expect(output(page)).toHaveCount(0);
+    await settled(view(page));
     expect((await box(step(page))).height).toBe(rowHeight);
 
     // What the agent does between two calls has a line as tall as a step's row, so the next call's
     // row takes its place and moves nothing.
-    await settled(view(page));
     const between = await heights();
     expect(between[0] - before[0]).toBe(rowHeight);
     const next = { id: 'call_2', name, input: runtime === 'codex' ? 'ls' : { command: 'ls' } };
