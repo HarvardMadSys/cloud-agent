@@ -54,7 +54,11 @@ card links to the page where an administrator acts on it:
   applications.
 - **Failed turns**: turns created in the last 24 hours that ended failed,
   linked to Activity filtered the same way. A turn that is still running is
-  counted once it fails.
+  counted once it fails. The turns a Fork copied from its source are not
+  counted, because they ran in the source. Activity's **Turns** leaves them out
+  too; the Fork's session page lists them, each linked to the original.
+  **Sessions** lists a Fork by its own turns. It lists a Fork without any as
+  well, unless a turn result is selected.
 - **Servers**: how many are online, the ones that are not, and the five leases
   that end first, linked to Servers.
 - **Top token users**: the accounts with the most reported tokens over the
