@@ -4,7 +4,8 @@ Every other failure, such as a constraint violation, a statement timeout or a
 refused password, is re-raised and stays a 500. Once a response is under way it
 cannot become a 503: an event stream is ended cleanly, since its client resumes
 from a cursor, and any other response is re-raised, or half a body would read as
-a whole one.
+a whole one. A model's answer has no cursor to resume from, so the model relay has
+its event streams re-raised too (``resumable_streams=False``).
 
 A plain ASGI middleware, because an exception handler is chosen by class, and
 these classes (``OSError``, asyncpg's ``InterfaceError``) also carry real bugs.
@@ -124,10 +125,17 @@ class DatabaseUnavailableGuard:
         self,
         app: ASGIApp,
         answer: Callable[[Scope], Response] = database_unavailable_response,
+        *,
+        resumable_streams: bool = True,
     ) -> None:
-        """Wrap ``app``; ``answer`` renders the 503 in the listener's own shape."""
+        """Wrap ``app``; ``answer`` renders the 503 in the listener's own shape.
+
+        ``resumable_streams`` is whether a client can resume the listener's event streams: one
+        that cannot would take a clean end for the whole answer.
+        """
         self.app = app
         self.answer = answer
+        self.resumable_streams = resumable_streams
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         """Pass the request on; answer it, or end its event stream, if the database failed it."""
@@ -139,7 +147,8 @@ class DatabaseUnavailableGuard:
         async def watched(message: Message) -> None:
             nonlocal started, finished, resumable
             if message["type"] == "http.response.start":
-                started, resumable = True, _event_stream(message)
+                started = True
+                resumable = self.resumable_streams and _event_stream(message)
             elif message["type"] == "http.response.body" and not message.get("more_body"):
                 finished = True
             await send(message)

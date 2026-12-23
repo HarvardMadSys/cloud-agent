@@ -77,6 +77,8 @@ from cloud_agent_shared.shared_protocol import is_residency_model_credential
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 
+    from starlette.types import Scope
+
     from cloud_agent.api._model_relay_limits import RelaySlot
     from cloud_agent.domain.model_request import ModelRequest
     from cloud_agent.domain.operator_models import ModelPrices, RelayRoute
@@ -359,6 +361,24 @@ def _refusal(raw_path: str, refused: _Refused) -> Response:
     return JSONResponse(body, status_code=refused.status, headers=refused.headers)
 
 
+def _raw_path(scope: Scope) -> str:
+    """The path exactly as it was sent, without its query."""
+    return (scope.get("raw_path") or b"/").split(b"?", 1)[0].decode("latin-1")
+
+
+def database_unavailable_response(scope: Scope) -> Response:
+    """The relay's answer while its database is out of reach: a refusal to retry."""
+    return _refusal(
+        _raw_path(scope),
+        _Refused(
+            503,
+            "relay_unavailable",
+            "The model relay is briefly unavailable. Try again shortly.",
+            retry_after=RETRY_AFTER_S,
+        ),
+    )
+
+
 def _presented(request: Request) -> str | None:
     """The credential a request carries, as ``x-api-key`` or a bearer token."""
     key = (request.headers.get("x-api-key") or "").strip()
@@ -488,7 +508,7 @@ async def relay(
 ) -> Response:
     """Forward one model request with the key the sandbox does not hold, or refuse it."""
     del path  # The route is decided from the path exactly as it was sent.
-    raw_path = (request.scope.get("raw_path") or b"/").split(b"?", 1)[0].decode("latin-1")
+    raw_path = _raw_path(request.scope)
     started = time.monotonic()
     admitted: _Admitted | None = None
     try:
