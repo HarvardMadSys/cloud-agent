@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/menuStyles';
 import { DeferredMcpSessionPanel } from './DeferredMcpSessionPanel';
 import type { McpChoice } from './useComposerMcp';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { PlusIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
 import { useLoadWhen } from '@/lib/onDemand';
@@ -137,16 +137,12 @@ export function McpSubmenu({
             {t('common.loading')}
           </p>
         ) : error ? (
-          <div className="px-2 py-3">
-            <ErrorText className="text-[13px]">{error}</ErrorText>
-            <button
-              type="button"
-              onClick={onRetry}
-              className="mt-1.5 text-[12.5px] text-secondary underline"
-            >
-              {t('attach.mcpRetry')}
-            </button>
-          </div>
+          <RetryNotice
+            layout="inline"
+            className="px-2 py-3 text-[13px]"
+            message={error}
+            onRetry={onRetry}
+          />
         ) : empty ? (
           <NoServers />
         ) : shown.length === 0 ? (

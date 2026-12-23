@@ -6,7 +6,6 @@ export const taskPageEn = english({
   'workspaceFiles.pathPlaceholder': 'Open file or folder by path…',
   'workspaceFiles.openPath': 'Open',
   'workspaceFiles.root': 'Workspace root',
-  'workspaceFiles.retry': 'Retry',
   'workspaceFiles.retryFolder': 'Retry loading folder {path}',
   'workspaceFiles.retryFile': 'Retry loading file',
   'workspaceFiles.copyPath': 'Copy path',
@@ -163,7 +162,6 @@ export const taskPageEn = english({
   'sideChat.created': 'Side chat created',
   'sideChat.archived': 'This side chat is archived.',
   'sideChat.lost': 'Unable to reconnect this side chat.',
-  'sideChat.retry': 'Retry',
   'sideChat.restart': 'Start a new side chat',
   'sideChat.discard': 'Discard draft',
   'sideChat.invalidRecord':

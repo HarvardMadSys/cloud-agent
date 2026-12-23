@@ -9,7 +9,7 @@ import { filesError } from '../readFailures';
 import type { AgentDiffFile } from '../types';
 import { diffDisplay } from './diffDisplay';
 import { FileView, PaneMessage, type MarkdownView } from './WorkspaceFileView';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 // A changed file as the workspace holds it now, shown the way the Files tab shows it. The Changes
 // panel of a conversation without a repository leads with it, since nothing there is reviewed as a
@@ -59,29 +59,20 @@ function PreviewMessage({
   if (read && 'error' in read)
     return (
       <PaneMessage>
-        <span className="flex flex-col items-center gap-3">
-          <ErrorText as="span" role="alert">
-            {read.error}
-          </ErrorText>
-          <button
-            type="button"
-            onClick={onRetry}
-            aria-label={t('workspaceFiles.retryFile')}
-            className="ui-button ui-button-secondary px-3 py-1.5 text-xs"
-          >
-            {t('workspaceFiles.retry')}
-          </button>
+        <div className="flex flex-col items-center gap-3">
+          <RetryNotice
+            layout="center"
+            message={read.error}
+            name={t('workspaceFiles.retryFile')}
+            onRetry={onRetry}
+          />
           {/* The workspace may be gone for good; the diff is kept with the task. */}
           {onShowDiff ? (
-            <button
-              type="button"
-              onClick={onShowDiff}
-              className="ui-button ui-button-ghost px-3 py-1.5 text-xs"
-            >
+            <button type="button" onClick={onShowDiff} className="ui-button ui-button-ghost">
               {t('gitPanel.showDiff')}
             </button>
           ) : null}
-        </span>
+        </div>
       </PaneMessage>
     );
   if (!node) return <PaneMessage>{t('workspaceFiles.loadingFile')}</PaneMessage>;

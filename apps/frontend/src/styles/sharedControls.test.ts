@@ -139,6 +139,16 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
     },
   },
   {
+    name: 'a word that tries again what failed',
+    use: 'components/ui/RetryNotice with layout="inline"',
+    pattern:
+      /<button\b(?:(?!<\/button>)[\s\S])*?className=\{?["'`](?:[^"'`]*\s)?(?:underline|ui-link)\b(?:(?!<\/button>)[\s\S])*?(?:[Rr]etry|[Rr]eload|[Rr]efresh)/,
+    allowed: {
+      'components/features/agents/NewVersionNotice.tsx': 'loads a new version: nothing has failed',
+      'components/features/agents/fork/ForkParent.tsx': 'between the rules of a divider',
+    },
+  },
+  {
     name: 'a filter that is removed',
     use: 'AppliedFilter in components/ui/FilterChip',
     pattern:

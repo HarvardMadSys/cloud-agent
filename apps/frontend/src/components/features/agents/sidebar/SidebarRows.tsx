@@ -24,7 +24,7 @@ import { useRowOpening } from './useRowOpening';
 import { ActiveRowBar } from './ActiveRowBar';
 import { taskFlipKey, taskFlipUnder } from './useSidebarRowMotion';
 import { EagerLink } from '@/components/ui/EagerLink';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { PlusIcon } from '@/components/ui/icons';
 import { ShowMore } from '@/components/ui/ShowMore';
 export function Highlight({ text, query }: { text: string; query: string }) {
@@ -413,12 +413,12 @@ export function ListStatus({
         </p>
       )}
       {error && (
-        <ErrorText role="alert" className={`${indent} py-2 text-[12px]`}>
-          {error}{' '}
-          <button onClick={onRetry} className="underline">
-            {t('sidebar.retry')}
-          </button>
-        </ErrorText>
+        <RetryNotice
+          layout="inline"
+          className={`${indent} py-2 text-[12px]`}
+          message={error}
+          onRetry={onRetry}
+        />
       )}
       {!loading && !error && empty && (
         <p className={`${indent} py-2 text-[12px] text-secondary`}>

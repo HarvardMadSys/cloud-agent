@@ -45,4 +45,39 @@ describe('RetryNotice', () => {
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeVisible();
     expect(screen.getByText('HTTP 503').tagName).toBe('P');
   });
+
+  it('ends a line with the button as a word, which keeps the focus while busy', () => {
+    const retry = vi.fn();
+    const notice = (busy: boolean) => (
+      <RetryNotice layout="inline" message="No answer." onRetry={retry} busy={busy} />
+    );
+    const { rerender } = render(notice(false));
+    expect(screen.getByRole('alert')).toHaveTextContent(/^No answer\. Retry$/);
+    const button = screen.getByRole('button', { name: 'Retry' });
+    expect(button).not.toHaveClass('ui-button');
+    fireEvent.click(button);
+    expect(retry).toHaveBeenCalledTimes(1);
+    button.focus();
+    rerender(notice(true));
+    fireEvent.click(button);
+    expect(button).toHaveFocus();
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['warning', 'quiet'] as const)('is a status, with no error mark, when %s', (tone) => {
+    render(<RetryNotice layout="inline" tone={tone} message="Not up to date." onRetry={vi.fn()} />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Not up to date. Retry');
+    expect(status.querySelector('svg')).toBeNull();
+  });
+
+  it('tells apart the buttons of a page with several', () => {
+    render(
+      <RetryNotice message="Could not load." name="Retry loading folder src" onRetry={vi.fn()} />,
+    );
+    expect(screen.getByRole('button', { name: 'Retry loading folder src' })).toHaveTextContent(
+      /^Retry$/,
+    );
+  });
 });

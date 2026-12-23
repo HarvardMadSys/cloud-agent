@@ -16,6 +16,7 @@ import { QueueTrayMotion } from './queueTrayMotion';
 import type { PendingQueue } from './usePendingMessages';
 import { forgetEditor, useQueueEditors } from './useQueueEditors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { PencilIcon, TrashIcon } from '@/components/ui/icons';
 
 type Translate = ReturnType<typeof useT>;
@@ -382,12 +383,13 @@ export function PendingMessageQueue({
       className="mb-2 overflow-hidden [container-type:inline-size] rounded-xl border border-gray-200/80 bg-white shadow-[0_8px_24px_-20px_rgba(17,24,39,0.35)] dark:border-white/10 dark:bg-gray-900"
     >
       {queue.refreshError && (
-        <p role="status" className="px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-          {queue.loaded ? t('common.refreshFailed') : queue.refreshError}
-          <button type="button" onClick={() => void queue.refresh()} className="ml-2 underline">
-            {t('common.retry')}
-          </button>
-        </p>
+        <RetryNotice
+          layout="inline"
+          tone="warning"
+          className="px-3 py-2 text-xs"
+          message={queue.loaded ? t('common.refreshFailed') : queue.refreshError}
+          onRetry={() => void queue.refresh()}
+        />
       )}
       <div className="flex min-h-[30px] items-center gap-2 px-3 pt-1">
         {listed ? (

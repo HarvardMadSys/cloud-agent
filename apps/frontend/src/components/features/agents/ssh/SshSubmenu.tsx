@@ -12,7 +12,7 @@ import {
   MENU_SCROLL,
 } from '@/components/ui/menuStyles';
 import type { SshChoice } from './useComposerSsh';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { PlusIcon, TerminalIcon } from '@/components/ui/icons';
 
 // Registering a server and opening it to a chat are separate choices, so nothing is on by default.
@@ -52,16 +52,12 @@ export function SshSubmenu({
             {t('common.loading')}
           </p>
         ) : error ? (
-          <div className="px-2 py-3">
-            <ErrorText className="text-[13px]">{error}</ErrorText>
-            <button
-              type="button"
-              onClick={onRetry}
-              className="mt-1.5 text-[12.5px] text-secondary underline"
-            >
-              {t('attach.sshRetry')}
-            </button>
-          </div>
+          <RetryNotice
+            layout="inline"
+            className="px-2 py-3 text-[13px]"
+            message={error}
+            onRetry={onRetry}
+          />
         ) : choices.length === 0 ? (
           <p className={MENU_EMPTY}>{t('attach.sshEmpty')}</p>
         ) : (

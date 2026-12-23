@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { useLocale } from '@/components/providers';
 import { DisclosedChange, Disclosing } from '@/components/ui/Disclosing';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { ShowMore } from '@/components/ui/ShowMore';
 import type { Translator } from '@/lib/i18n/translate';
 import {
@@ -36,16 +37,12 @@ const OPERATIONS_PAGE = 40;
 export function FileReadError({ onRetry }: { onRetry: () => void }) {
   const { t } = useLocale();
   return (
-    <p className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-xs text-secondary">
-      {t('files.loadError')}
-      <button
-        type="button"
-        onClick={onRetry}
-        className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
-      >
-        {t('common.retry')}
-      </button>
-    </p>
+    <RetryNotice
+      layout="inline"
+      className="border-t border-border px-3 py-2 text-xs"
+      message={t('files.loadError')}
+      onRetry={onRetry}
+    />
   );
 }
 

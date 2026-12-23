@@ -165,7 +165,8 @@ describe('a drop onto the new-task composer', () => {
         '2 dropped items were not attached: they could not be read. ' +
           '1 dropped item was not attached: it is more than 16 folders deep.',
       ),
-    ).toHaveAttribute('role', 'alert');
+    ).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('2 dropped items were not attached');
     expect(await screen.findByText('specs/')).toBeInTheDocument();
     expect(vi.mocked(uploadAttachment).mock.calls.map(([, path]) => path)).toEqual([
       'specs/api.md',
@@ -207,10 +208,7 @@ describe('a drop onto the new-task composer', () => {
       },
     ]);
 
-    expect(await screen.findByText('Could not read dropped files')).toHaveAttribute(
-      'role',
-      'alert',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not read dropped files');
     expect(uploadAttachment).not.toHaveBeenCalled();
   });
 });

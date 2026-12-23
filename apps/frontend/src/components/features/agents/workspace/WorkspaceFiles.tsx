@@ -19,7 +19,7 @@ import { useWorkspaceChanges } from './useWorkspaceChanges';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { BackIcon } from '@/components/ui/icons';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { RefreshButton } from '@/components/ui/RefreshButton';
 import { SCROLL_AREA_BOTH, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
 
@@ -411,35 +411,21 @@ export function WorkspaceFiles({
               <PaneMessage>{t('workspaceFiles.deleted')}</PaneMessage>
             ) : fileError ? (
               <PaneMessage>
-                <span className="flex flex-col items-center gap-3">
-                  <ErrorText as="span" role="alert">
-                    {fileError}
-                  </ErrorText>
-                  <button
-                    type="button"
-                    onClick={retryFile}
-                    aria-label={t('workspaceFiles.retryFile')}
-                    className="ui-button ui-button-secondary text-[13px]"
-                  >
-                    {t('workspaceFiles.retry')}
-                  </button>
-                </span>
+                <RetryNotice
+                  layout="center"
+                  message={fileError}
+                  name={t('workspaceFiles.retryFile')}
+                  onRetry={retryFile}
+                />
               </PaneMessage>
             ) : !selected || !file ? (
               <PaneMessage>
                 {directoryPath === null && root?.error ? (
-                  <span className="flex flex-col items-center gap-3">
-                    <ErrorText as="span" role="alert">
-                      {root.error}
-                    </ErrorText>
-                    <button
-                      type="button"
-                      onClick={() => retryDirectory('')}
-                      className="ui-button ui-button-secondary text-[13px]"
-                    >
-                      {t('workspaceFiles.retry')}
-                    </button>
-                  </span>
+                  <RetryNotice
+                    layout="center"
+                    message={root.error}
+                    onRetry={() => retryDirectory('')}
+                  />
                 ) : (
                   t('workspaceFiles.selectFile')
                 )}

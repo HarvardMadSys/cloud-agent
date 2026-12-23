@@ -8,6 +8,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { markConversationRead } from '@/components/features/agents/sidebar/useConversationReadState';
 import { usePathname } from 'next/navigation';
 import { ThreadHistoryButton } from '@/components/features/agents/conversation/ThreadHistoryButton';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 import { JobDetail } from '@/components/features/agents/JobDetail';
 import { useFoldSidebarWhenSandboxStarts } from '@/components/features/agents/sidebar/sidebarFold';
 import {
@@ -141,12 +142,13 @@ function AgentJobView({
   return (
     <>
       {error && (
-        <p role="status" className="px-4 py-2 text-xs text-amber-700 dark:text-amber-300">
-          {t('common.refreshFailed')}
-          <button type="button" onClick={reload} className="ml-2 underline">
-            {t('common.retry')}
-          </button>
-        </p>
+        <RetryNotice
+          layout="inline"
+          tone="warning"
+          className="px-4 py-2 text-xs"
+          message={t('common.refreshFailed')}
+          onRetry={reload}
+        />
       )}
       <ThreadHistoryButton history={history} />
       <JobDetail

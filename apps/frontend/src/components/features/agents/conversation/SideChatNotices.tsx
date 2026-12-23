@@ -3,7 +3,7 @@
 import { useT } from '@/components/providers/LocaleProvider';
 import type { useAttachments } from '../attachments/useAttachments';
 import type { AgentJob } from '../types';
-import { ErrorText } from '@/components/ui/ErrorText';
+import { RetryNotice } from '@/components/ui/RetryNotice';
 
 /** What the side chat says below its message box. */
 export function SideChatNotices({
@@ -64,19 +64,28 @@ export function SideChatNotices({
         </button>
       ) : null}
       {failure ? (
-        <ErrorText as="div" role="alert" className="mt-2 text-xs">
-          {failure.startsWith('sideChat.') ? t(failure as Parameters<typeof t>[0]) : failure}
-          {recoverable ? (
-            <button type="button" onClick={() => void restart()} className="ml-2 underline">
-              {t('sideChat.restart')}
-            </button>
-          ) : null}
-          {error || loadError ? (
-            <button type="button" onClick={error ? retry : reload} className="ml-2 underline">
-              {t('sideChat.retry')}
-            </button>
-          ) : null}
-        </ErrorText>
+        <RetryNotice
+          layout="inline"
+          className="mt-2 text-xs"
+          message={
+            <>
+              {failure.startsWith('sideChat.') ? t(failure as Parameters<typeof t>[0]) : failure}
+              {recoverable ? (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    onClick={() => void restart()}
+                    className="ui-focus-ring rounded underline underline-offset-2"
+                  >
+                    {t('sideChat.restart')}
+                  </button>
+                </>
+              ) : null}
+            </>
+          }
+          onRetry={error ? retry : loadError ? reload : undefined}
+        />
       ) : null}
     </>
   );
