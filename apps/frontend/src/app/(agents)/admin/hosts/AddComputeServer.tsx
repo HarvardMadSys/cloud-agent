@@ -17,6 +17,7 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { SECTION_HEADING, Section } from '@/components/ui/Section';
 
 import {
   credentialChoice,
@@ -27,7 +28,7 @@ import {
   SETUP_SECTION,
   type CredentialDraft,
 } from './ComputeCredentials';
-import { FINE_PRINT, Notice, SECTION_HEADING } from '../console';
+import { FINE_PRINT, Notice } from '../console';
 import {
   buttonClass,
   CHECK_ROW,
@@ -35,7 +36,6 @@ import {
   FORM_ROW,
   initialFields,
   inputClass,
-  PanelSection as Section,
   parseFields,
   primaryClass,
   ProviderFieldError,
@@ -128,7 +128,7 @@ function SandboxStorage({
   const id = useId();
   if (prepared) {
     return (
-      <Section title="Sandbox storage">
+      <Section level={3} title="Sandbox storage">
         <p className={`pt-2.5 ${FINE_PRINT}`}>
           Sandboxes, workspaces, and session data are stored at{' '}
           <code className="font-mono">{prepared}</code> on the node’s own disk. The node prepares it
@@ -138,7 +138,7 @@ function SandboxStorage({
     );
   }
   return (
-    <Section title="Sandbox storage">
+    <Section level={3} title="Sandbox storage">
       <Field
         label="Sandbox storage path"
         help={
@@ -496,7 +496,7 @@ export default function AddComputeServer({
           suppressUnverified={registersHostKey}
         />
         {resourceFields.length > 0 && (
-          <Section title={cloud ? 'Cloud resource' : 'Server address'}>
+          <Section level={3} title={cloud ? 'Cloud resource' : 'Server address'}>
             <ProviderFields
               fields={resourceFields}
               values={values}
@@ -506,7 +506,7 @@ export default function AddComputeServer({
           </Section>
         )}
         {templateFields.length > 0 && (
-          <Section title="Machine template">
+          <Section level={3} title="Machine template">
             <ProviderFields
               fields={templateFields}
               values={values}
@@ -529,7 +529,7 @@ export default function AddComputeServer({
           />
         )}
         {!observeOnly && provider && (!cloud || accessFields.length > 0) && (
-          <Section title="SSH access">
+          <Section level={3} title="SSH access">
             <ProviderFields
               fields={accessFields}
               values={values}
@@ -553,7 +553,7 @@ export default function AddComputeServer({
           </Section>
         )}
         {(advancedFields.length > 0 || canObserve) && (
-          <Section title="Additional options">
+          <Section level={3} title="Additional options">
             <>
               <ProviderFields
                 fields={advancedFields}

@@ -6,10 +6,9 @@
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useT } from '@/components/providers';
 import { Markdown } from '@/components/ui/Markdown';
+import { Fact, Facts } from '@/components/ui/Facts';
 
 import {
-  DetailRow,
-  DetailRows,
   DetailSection,
   EmptyNote,
   STATUS_LABEL,
@@ -157,37 +156,35 @@ export function AssistantStepDetails({
 
   return (
     <TabPanel idPrefix={idPrefix} tab="summary">
-      <DetailRows>
-        <DetailRow label={t('stepDetails.source')}>
+      <Facts look="small">
+        <Fact label={t('stepDetails.source')}>
           {step.nativeMessageId || step.nativeItemId ? (
             <span className="font-mono">{step.nativeMessageId ?? step.nativeItemId}</span>
           ) : (
             <span className="text-muted">{t('stepDetails.notRecorded')}</span>
           )}
-        </DetailRow>
-        <DetailRow
+        </Fact>
+        <Fact
           label={t('stepDetails.status')}
           tone={
             step.status === 'failed' ? 'error' : step.status === 'completed' ? 'default' : 'muted'
           }
         >
           {t(STATUS_LABEL[step.status])}
-        </DetailRow>
-        <DetailRow label={t('stepDetails.outputTokens')}>
-          {recordedCount(usage?.outputTokens, t)}
-        </DetailRow>
+        </Fact>
+        <Fact label={t('stepDetails.outputTokens')}>{recordedCount(usage?.outputTokens, t)}</Fact>
         {usage?.reasoningTokens != null ? (
-          <DetailRow label={t('stepDetails.reasoningTokens')}>
+          <Fact label={t('stepDetails.reasoningTokens')}>
             {recordedCount(usage.reasoningTokens, t)}
-          </DetailRow>
+          </Fact>
         ) : null}
         {usage?.contentTokens != null ? (
-          <DetailRow label={t('stepDetails.contentTokens')}>
+          <Fact label={t('stepDetails.contentTokens')}>
             {recordedCount(usage.contentTokens, t)}
-          </DetailRow>
+          </Fact>
         ) : null}
-        <DetailRow label={t('stepDetails.usageSource')}>{t('stepDetails.runtimeReport')}</DetailRow>
-      </DetailRows>
+        <Fact label={t('stepDetails.usageSource')}>{t('stepDetails.runtimeReport')}</Fact>
+      </Facts>
 
       <DetailSection title={t('stepDetails.preview')} onOpen={() => onSelectTab('preview')}>
         {hasContent ? (

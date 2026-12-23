@@ -4,7 +4,7 @@
 // sign-in attempts (which can be purged, once typed confirmation is given), as
 // HybridInference's user detail.
 import Link from 'next/link';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useState } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import type { AccountEntry } from '@/lib/api/accounts';
 import {
@@ -16,7 +16,8 @@ import {
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { Section, FORM_ACTIONS, FORM_STACK, STACK_LABEL, Notice } from '../console';
+import { Section } from '@/components/ui/Section';
+import { FORM_ACTIONS, FORM_STACK, STACK_LABEL, Notice } from '../console';
 import { dateTime, timeTitle } from '../shared';
 import { TypedConfirmation } from '../TypedConfirmation';
 import { FLAT_CONFIRMATION } from './detail';
@@ -62,47 +63,6 @@ function attemptLine(t: Translator, locale: Locale, event: LoginEvent): string {
   }
   const when = dateTime(event.created_at, { locale });
   return [when, codeLabel(t, SIGN_IN_METHODS, event.method), outcome, event.ip].join(' · ');
-}
-
-/**
- * A step that takes something from an account, asked once more with what it
- * will do, and `details` (what it reaches) below the question. A step that
- * loses data for good asks for typed confirmation instead.
- */
-export function ConfirmBar({
-  children,
-  details,
-  confirm,
-  cancel,
-  disabled,
-  onConfirm,
-  onCancel,
-}: {
-  children: ReactNode;
-  details?: ReactNode;
-  confirm: string;
-  /** The way back; "Keep them" when left out. */
-  cancel?: string;
-  /** Held, as while what it reaches is still being counted. */
-  disabled?: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const t = useT();
-  return (
-    <div className="space-y-3" role="alertdialog">
-      <p className="text-sm text-foreground">{children}</p>
-      {details}
-      <div className="flex flex-wrap items-center gap-2">
-        <button className="ui-button ui-button-danger" disabled={disabled} onClick={onConfirm}>
-          {confirm}
-        </button>
-        <button className="ui-button ui-button-secondary" onClick={onCancel}>
-          {cancel ?? t('adminAccounts.confirm.keep')}
-        </button>
-      </div>
-    </div>
-  );
 }
 
 export function AccountNotes({ account, onSaved }: { account: AccountEntry; onSaved: () => void }) {

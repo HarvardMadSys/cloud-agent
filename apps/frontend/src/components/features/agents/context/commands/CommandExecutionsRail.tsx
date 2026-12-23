@@ -28,8 +28,11 @@ export function SummaryRail({ page }: { page: ThreadCommandsApi }) {
         {t('executions.rail.summary')}
       </h4>
       <dl className="grid grid-cols-2 gap-x-2.5 gap-y-1.5">
-        <Fact value={summary.settled.toLocaleString(locale)} label={t('executions.rail.settled')} />
-        <Fact
+        <CountTile
+          value={summary.settled.toLocaleString(locale)}
+          label={t('executions.rail.settled')}
+        />
+        <CountTile
           value={
             failure === null
               ? summary.failed.toLocaleString(locale)
@@ -39,13 +42,13 @@ export function SummaryRail({ page }: { page: ThreadCommandsApi }) {
           title={t('executions.rail.failedTip')}
           tone="text-status-error"
         />
-        <Fact
+        <CountTile
           value={cumulative ?? t('executions.duration.none')}
           label={t('executions.rail.cumulative')}
           title={t('executions.rail.cumulativeTip')}
           tone={CHIP_INK.sky}
         />
-        <Fact
+        <CountTile
           value={summary.background.toLocaleString(locale)}
           label={t('executions.rail.background')}
           tone={CHIP_INK.teal}
@@ -60,7 +63,7 @@ export function SummaryRail({ page }: { page: ThreadCommandsApi }) {
   );
 }
 
-function Fact({
+function CountTile({
   label,
   value,
   title,

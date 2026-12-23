@@ -11,21 +11,17 @@ import type {
 } from '@/lib/api/admin';
 import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Callout } from '@/components/ui/Callout';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import {
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  NUMERIC,
-  PAGE_HEAD,
-  PAGE_STACK,
-  Status,
-  TABLE_SCROLL,
-} from '../console';
+import { ADMIN_PAGE } from '../adminPage';
+import { PAGE_STACK, Status } from '../console';
 import { AdminRequired, LoadMore, Time } from '../shared';
-import { SideScroll } from '../SideScroll';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../users/filters';
 import { AuditActor } from './AuditActor';
@@ -96,13 +92,12 @@ export default function AdminAuditLogPage() {
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
       <section className={ADMIN_PAGE}>
-        <div className={PAGE_HEAD}>
-          <AdminPageHeader
-            section="Audit log"
-            description="Who did what, to whom, and what came of it."
-          />
-          <AuditExport key={queryKey} query={query} definitions={definitions} />
-        </div>
+        <PageHeader
+          oneLine
+          title="Audit log"
+          description="Who did what, to whom, and what came of it."
+          actions={<AuditExport key={queryKey} query={query} definitions={definitions} />}
+        />
         <AdminNavigation current="audit" />
 
         <div className={`mt-6 ${PAGE_STACK}`}>
@@ -114,17 +109,13 @@ export default function AdminAuditLogPage() {
             <RetryNotice className="text-sm" message={error} label="Retry" onRetry={reload} />
           )}
 
-          {loading && (
-            <p role="status" className="text-sm text-muted">
-              Loading…
-            </p>
-          )}
+          {loading && <LoadingLine>Loading…</LoadingLine>}
           {entries?.length === 0 && (
-            <p className="text-sm text-secondary">
+            <EmptyState>
               {isFiltered(filters)
                 ? 'Nothing recorded matches these filters.'
                 : 'Nothing recorded here yet.'}
-            </p>
+            </EmptyState>
           )}
           {!!entries?.length && (
             <Entries entries={entries} userId={userId} definitions={definitions} />
@@ -175,10 +166,7 @@ function ScopeNotice({
 
 function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_failures'] }) {
   return (
-    <p
-      role="status"
-      className="rounded-lg border border-status-warning/30 bg-status-warning/10 px-4 py-3 text-sm text-foreground"
-    >
+    <Callout as="p" role="status">
       {failures.count === 1 ? 'One action' : `${failures.count} actions`} in the last 7 days could
       not be recorded here; they went ahead anyway
       {failures.latest_at && (
@@ -187,7 +175,7 @@ function WriteFailures({ failures }: { failures: AdminAuditLogResponse['write_fa
         </>
       )}
       . The control plane’s log has each one as <code>agent_admin_audit_write_failed</code>.
-    </p>
+    </Callout>
   );
 }
 
@@ -202,8 +190,8 @@ function Entries({
 }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
-    // `container-type` lets an open row's details size to the visible width (100cqw).
-    <SideScroll className={`${TABLE_SCROLL} [container-type:inline-size]`}>
+    // `container` lets an open row's details size to the visible width (100cqw).
+    <TableScroll label="Audit log table" container>
       <table className={`${DATA_TABLE} min-w-[760px]`}>
         <thead>
           <tr>
@@ -232,7 +220,7 @@ function Entries({
           />
         ))}
       </table>
-    </SideScroll>
+    </TableScroll>
   );
 }
 
@@ -280,14 +268,15 @@ function AuditRow({
   onToggle: () => void;
 }) {
   // The actor's cell has a link and a card of its own, so it is not part of what opens the row.
-  const cell = `${DATA_TD} ${open ? 'border-b-0' : ''}`;
+  const unlined = open ? 'border-b-0' : '';
+  const cell = `${DATA_TD} ${unlined}`;
   return (
     <tbody className="[&:last-child>tr:last-child>*]:border-b-0">
       <tr className="transition-colors hover:bg-surface-muted/50">
         <th scope="row" className={`${cell} text-left font-normal`}>
           <AuditActor actor={entry} currentUserId={userId} lines className="text-sm text-muted" />
         </th>
-        <td className={cell.replace('py-2.5', 'py-0')}>
+        <td className={`${DATA_TD_BUTTON} ${unlined}`}>
           <button
             type="button"
             aria-expanded={open}

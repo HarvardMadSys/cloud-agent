@@ -8,7 +8,9 @@ import {
 import { saveFile } from '@/lib/saveFile';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { FINE_PRINT, SECTION_HEADING } from '../console';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { FINE_PRINT } from '../console';
+import { SECTION_HEADING } from '@/components/ui/Section';
 import { accessDenied } from '../shared';
 
 export function useDatabaseBackup(onDenied: () => void) {
@@ -102,11 +104,7 @@ export function DatabaseBackupNotes({ backup }: { backup: DatabaseBackupState })
         It holds every account, conversation and setting: keep it as safe as the database itself.
         Saved secrets stay encrypted under the settings root key, which it does not include.
       </p>
-      {!status && !error && (
-        <p role="status" className="text-sm text-secondary">
-          Checking backup download…
-        </p>
-      )}
+      {!status && !error && <LoadingLine>Checking backup download…</LoadingLine>}
       {status && !status.enabled && (
         <p role="status" className="text-sm text-secondary">
           Backup download is turned off. Turn on <strong>Allow database backup download</strong>{' '}

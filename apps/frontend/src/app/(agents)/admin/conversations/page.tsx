@@ -15,23 +15,19 @@ import {
   type AdminConversationsPage,
 } from '@/lib/api/adminConversations';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Bone } from '@/components/ui/Bone';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 import { ActivityFilters } from './ActivityFilters';
 import { queryFromSelection, selectionFromQuery, type ActivitySelection } from './filters';
 
 import { useAccounts } from '../accountNames';
 import { AdminNavigation } from '../AdminNavigation';
-import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import {
-  DATA_ROW,
-  DATA_TABLE,
-  DATA_TD,
-  DATA_TH,
-  Notice,
-  NUMERIC,
-  PAGE_HEAD,
-  PAGE_STACK,
-  TABLE_SCROLL,
-} from '../console';
+import { ADMIN_PAGE } from '../adminPage';
+import { Notice, PAGE_STACK } from '../console';
 import { RowRoom, useRowSteps } from '../rowSteps';
 import { TurnResults } from '../runs/AllRuns';
 import { RunStatus } from '../runs/RunStatus';
@@ -114,7 +110,7 @@ function ConversationsSkeleton() {
   return (
     <div className="min-w-0 flex-1">
       <section className={ADMIN_PAGE}>
-        <div className="h-64 animate-pulse rounded-lg bg-surface-muted" />
+        <Bone className="h-64" />
       </section>
     </div>
   );
@@ -153,12 +149,11 @@ function ConversationsList() {
   return (
     <div lang="en" className="min-w-0 flex-1">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <div className={PAGE_HEAD}>
-          <AdminPageHeader
-            section="Activity"
-            description="Explore sandboxes, sessions, and turns across users."
-          />
-        </div>
+        <PageHeader
+          oneLine
+          title="Activity"
+          description="Explore sandboxes, sessions, and turns across users."
+        />
         <AdminNavigation current="activity" />
 
         {/* What a row stands for, as tabs. The level's description is their
@@ -241,14 +236,12 @@ function SessionResults({
         />
       )}
       {loading ? (
-        <p role="status" className="text-sm text-muted">
-          Loading sessions…
-        </p>
+        <LoadingLine>Loading sessions…</LoadingLine>
       ) : (
         page && (
           <>
             {page.conversations.length === 0 ? (
-              <p className="text-sm text-secondary">No sessions match these filters.</p>
+              <EmptyState>No sessions match these filters.</EmptyState>
             ) : (
               <ConversationsTable page={page} filters={filters} onUser={onUser} />
             )}
@@ -316,12 +309,7 @@ function ConversationsTable({
   useAccounts(page.conversations.map((conversation) => conversation.user_id));
   const now = Date.now();
   return (
-    <div
-      role="region"
-      aria-label="Sessions table"
-      tabIndex={0}
-      className={`ui-focus-ring rounded-sm [container-type:inline-size] ${TABLE_SCROLL}`}
-    >
+    <TableScroll label="Sessions table" container>
       <table className={`${DATA_TABLE} min-w-[640px] table-fixed`}>
         <colgroup>
           <col />
@@ -363,7 +351,7 @@ function ConversationsTable({
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }
 

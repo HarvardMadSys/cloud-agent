@@ -243,7 +243,7 @@ describe('create repository dialog', () => {
     expect(input).toHaveFocus();
     fireEvent.change(input, { target: { value: 'new-project' } });
     const submitButton = screen.getByRole('button', { name: 'Create repository' });
-    const closeButton = screen.getAllByRole('button', { name: 'Close repository dialog' })[1];
+    const closeButton = screen.getByRole('button', { name: 'Close repository dialog' });
     submitButton.focus();
     fireEvent.keyDown(submitButton, { key: 'Tab' });
     expect(closeButton).toHaveFocus();
@@ -260,7 +260,7 @@ describe('create repository dialog', () => {
     const refresh = screen.getByRole('button', { name: 'Refresh availability' });
     refresh.focus();
     fireEvent.keyDown(refresh, { key: 'Tab' });
-    expect(screen.getAllByRole('button', { name: 'Close repository dialog' })[1]).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Close repository dialog' })).toHaveFocus();
   });
 
   it('ignores a creation response after the dialog is unmounted', async () => {

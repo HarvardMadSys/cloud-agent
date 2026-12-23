@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { Select } from '@/components/ui/Select';
 import {
   generateComputeSshKey,
@@ -17,6 +18,9 @@ import {
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
 import ComputeConnectionForm from './ComputeConnectionForm';
 import {
@@ -25,16 +29,8 @@ import {
   initialCredential,
   saveNewCredential,
 } from './ComputeCredentials';
-import {
-  buttonClass,
-  confirmDangerClass,
-  Field,
-  inputClass,
-  primaryClass,
-  Reasons,
-  WARNING_TEXT,
-} from './compute-ui';
-import { Notice, SECTION_HEADING, Status } from '../console';
+import { buttonClass, Field, inputClass, primaryClass, Reasons, WARNING_TEXT } from './compute-ui';
+import { Notice, Status } from '../console';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
 import SshKeyFacts from './SshKeyFacts';
 import SshKeyName from './SshKeyName';
@@ -294,7 +290,7 @@ function ConnectionList({
           {loadError}
         </Notice>
       );
-    return <p className="text-sm text-secondary">Loading accounts and SSH keys…</p>;
+    return <LoadingLine>Loading accounts and SSH keys…</LoadingLine>;
   }
   // Accounts, then keys, each in the order the control plane lists them.
   const accounts = saved.connections.filter((item) => item.provider_id !== SSH);
@@ -424,7 +420,7 @@ function ConnectionList({
         ))}
       </ul>
     ) : (
-      <p className="text-sm text-secondary">{empty}</p>
+      <EmptyState>{empty}</EmptyState>
     );
 
   return (
@@ -738,37 +734,24 @@ function ConnectionRow({
         />
       )}
       {confirming && (
-        <div
-          role="group"
-          aria-label={`Remove ${connection.name}?`}
-          className="space-y-3 border-t border-border/60 pt-3"
+        <ConfirmInline
+          className="border-t border-border/60 pt-3"
+          title={
+            <>
+              Remove <strong>{connection.name}</strong>?
+            </>
+          }
+          confirmLabel={working ? 'Removing…' : `Delete ${connection.name}`}
+          cancelLabel="Cancel"
+          busy={working}
+          onConfirm={onConfirm}
+          onCancel={onCancel}
         >
-          <p className="text-sm leading-6 text-foreground">
-            Remove <strong>{connection.name}</strong>? Its saved credential is deleted. This cannot
-            be undone.
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              className={`${confirmDangerClass} ${BUSY}`}
-              aria-disabled={working}
-              onClick={onConfirm}
-            >
-              {working ? 'Removing…' : `Delete ${connection.name}`}
-            </button>
-            <button
-              type="button"
-              className={`${buttonClass} ${BUSY}`}
-              aria-disabled={working}
-              onClick={onCancel}
-            >
-              Cancel
-            </button>
-          </div>
+          <p>Its saved credential is deleted. This cannot be undone.</p>
           <Notice error className="my-3">
             {error}
           </Notice>
-        </div>
+        </ConfirmInline>
       )}
     </li>
   );

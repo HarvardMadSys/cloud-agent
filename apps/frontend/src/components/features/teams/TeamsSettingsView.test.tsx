@@ -188,7 +188,7 @@ describe('TeamsSettingsView', () => {
     ).not.toBeInTheDocument();
     expect(listInvitations).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Leave team' }));
-    const confirm = await screen.findByRole('group', { name: 'Leave Platform?' });
+    const confirm = await screen.findByRole('alertdialog', { name: 'Leave Platform?' });
     fireEvent.click(within(confirm).getByRole('button', { name: 'Leave team' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/no longer exists/);
   });
@@ -255,14 +255,16 @@ describe('TeamsSettingsView', () => {
     ]);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Make admin' }));
     expect(setTeamMemberRole).not.toHaveBeenCalled();
-    const confirmation = await screen.findByRole('group', { name: 'Make Bob an admin?' });
+    const confirmation = await screen.findByRole('alertdialog', { name: 'Make Bob an admin?' });
     fireEvent.click(within(confirmation).getByRole('button', { name: 'Make admin' }));
     await waitFor(() =>
       expect(setTeamMemberRole).toHaveBeenCalledExactlyOnceWith(owned, 'bob', 'admin'),
     );
     await waitFor(() => expect(listMembers).toHaveBeenCalledTimes(2));
     await waitFor(() =>
-      expect(screen.queryByRole('group', { name: 'Make Bob an admin?' })).not.toBeInTheDocument(),
+      expect(
+        screen.queryByRole('alertdialog', { name: 'Make Bob an admin?' }),
+      ).not.toBeInTheDocument(),
     );
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Bob' }));
     expect(await screen.findByRole('menuitem', { name: 'Remove admin role' })).toBeVisible();
@@ -303,7 +305,7 @@ describe('TeamsSettingsView', () => {
     });
     view();
     fireEvent.click(await screen.findByRole('button', { name: 'Delete team' }));
-    const confirm = await screen.findByRole('group', { name: 'Delete Platform?' });
+    const confirm = await screen.findByRole('alertdialog', { name: 'Delete Platform?' });
     fireEvent.click(within(confirm).getByRole('button', { name: 'Delete team' }));
     expect(await screen.findByText(/not in any team yet/)).toBeVisible();
     expect(listMembers).toHaveBeenCalledTimes(1);
@@ -326,7 +328,7 @@ describe('TeamsSettingsView', () => {
     view();
     fireEvent.click(await screen.findByRole('button', { name: 'More actions for Bob' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Make owner' }));
-    const confirm = await screen.findByRole('group', { name: 'Make Bob the owner?' });
+    const confirm = await screen.findByRole('alertdialog', { name: 'Make Bob the owner?' });
     fireEvent.click(within(confirm).getByRole('button', { name: 'Make owner' }));
     expect(await screen.findByRole('button', { name: 'Leave team' })).toBeVisible();
     await waitFor(() => expect(listMembers).toHaveBeenCalledTimes(2));

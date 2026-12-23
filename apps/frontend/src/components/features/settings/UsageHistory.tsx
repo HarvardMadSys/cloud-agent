@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import {
   getOwnerResources,
@@ -283,40 +285,36 @@ function UsageByModel({ usage }: { usage: OwnerTokenUsage }) {
   }
   const other = usage.by_model.other;
   return (
-    <div className="overflow-x-auto bg-surface pb-1.5">
-      <table className="w-full min-w-[28rem] text-left text-sm leading-5">
+    <TableScroll localized label={t('settings.usage.byModel')} className="bg-surface pb-1.5">
+      <table className={`${DATA_TABLE} min-w-[28rem]`}>
         <caption className="px-4 pb-1 pt-4 text-left text-sm font-medium leading-5 text-foreground">
-          {t('settings.usage.byModel')}
+          <span className="sticky left-4">{t('settings.usage.byModel')}</span>
         </caption>
-        <thead className="text-[13px] text-secondary">
+        <thead>
           <tr>
-            <th scope="col" className="py-1.5 pl-4 pr-3 font-normal">
+            <th scope="col" className={`${DATA_TH} pl-4`}>
               {t('settings.usage.model')}
             </th>
-            <th
-              scope="col"
-              className="py-1.5 pr-3 text-right font-normal"
-              title={t('metric.inputTokens')}
-            >
+            <th scope="col" className={`${DATA_TH} ${NUMERIC}`} title={t('metric.inputTokens')}>
               {t('settings.usage.tokensIn')}
             </th>
-            <th scope="col" className="py-1.5 pr-3 text-right font-normal">
+            <th scope="col" className={`${DATA_TH} ${NUMERIC}`}>
               {t('settings.usage.tokensOut')}
             </th>
-            <th scope="col" className="py-1.5 pr-4 text-right font-normal">
+            <th scope="col" className={`${DATA_TH} ${NUMERIC} pr-4`}>
               {t('settings.usage.turnsColumn')}
             </th>
           </tr>
         </thead>
-        <tbody className="tabular-nums">
+        <tbody>
           {rows.map((group) => (
             <tr
               key={group === other ? '\u0000other' : (group.key ?? '\u0000unknown')}
-              className="border-t border-border/60"
+              className={DATA_ROW}
             >
               <th
                 scope="row"
-                className={`max-w-[16rem] truncate py-2 pl-4 pr-3 font-normal text-foreground ${
+                className={`${DATA_TD} max-w-[16rem] truncate pl-4 font-normal text-foreground ${
                   group !== other && group.key ? 'font-mono text-[13px]' : ''
                 }`}
               >
@@ -324,19 +322,19 @@ function UsageByModel({ usage }: { usage: OwnerTokenUsage }) {
                   ? t('settings.usage.otherModels')
                   : (group.key ?? t('settings.usage.unknownModel'))}
               </th>
-              <td className="py-2 pr-3 text-right">
+              <td className={`${DATA_TD} ${NUMERIC}`}>
                 {compactCount(group.usage.totals?.tokens_in)}
               </td>
-              <td className="py-2 pr-3 text-right">
+              <td className={`${DATA_TD} ${NUMERIC}`}>
                 {compactCount(group.usage.totals?.tokens_out)}
               </td>
-              <td className="py-2 pr-4 text-right">
+              <td className={`${DATA_TD} ${NUMERIC} pr-4`}>
                 {group.usage.run_count.toLocaleString('en-US')}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
-    </div>
+    </TableScroll>
   );
 }

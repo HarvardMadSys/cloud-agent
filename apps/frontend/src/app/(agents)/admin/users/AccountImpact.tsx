@@ -11,6 +11,7 @@ import type { AccountAction } from '@/lib/api/accounts';
 import { getAccountImpact, type AccountImpact } from '@/lib/api/accountAdmin';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 import '@/lib/i18n/dictionaries/accountImpact';
 
 /** The actions that end the account's access, whose confirmation shows what that stops. */
@@ -204,12 +205,7 @@ export function ImpactList({
         {t('adminAccounts.impact.failed', { message: error })}
       </p>
     );
-  if (!impact)
-    return (
-      <p role="status" className="text-sm text-secondary">
-        {t('adminAccounts.impact.loading')}
-      </p>
-    );
+  if (!impact) return <LoadingLine>{t('adminAccounts.impact.loading')}</LoadingLine>;
   const title = t('adminAccounts.impact.title');
   return (
     <div className="space-y-1">

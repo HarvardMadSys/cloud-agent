@@ -3,8 +3,10 @@
 import Link from 'next/link';
 import { useRef, type ReactNode, type RefObject } from 'react';
 import { useLocale } from '@/components/providers';
+import { DialogFrame } from '@/components/ui/DialogFrame';
 import { SwapFade } from '@/components/ui/SwapFade';
-import { SKILL_BUTTON, SKILL_PRIMARY, SkillDialog } from './SkillDialog';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { SKILL_BUTTON, SKILL_PRIMARY } from './SkillDialog';
 
 /**
  * The conversation's Skills dialog around its list. The list has one height
@@ -34,11 +36,12 @@ export function SkillSelectionFrame({
   const { t, locale } = useLocale();
   const list = useRef<HTMLDivElement>(null);
   return (
-    <SkillDialog
+    <DialogFrame
       title={t('skills.title')}
       description={t('skills.forThisConversation')}
       onClose={onClose}
-      dismissLabel={t('skills.dismiss')}
+      closeLabel={t('skills.dismiss')}
+      initialFocus="input, textarea"
       lang={locale}
       returnFocus={returnFocus}
       standIn={standIn}
@@ -60,9 +63,7 @@ export function SkillSelectionFrame({
         {/* Wider than its text by the room a switch's focus outline takes. */}
         <div ref={list} className="-mx-2 h-[min(15rem,40dvh)] overflow-y-auto px-2">
           {phase === 'loading' ? (
-            <p role="status" className="py-5 text-sm text-gray-500 dark:text-gray-400">
-              {t('skills.loading')}
-            </p>
+            <LoadingLine className="py-5 text-sm">{t('skills.loading')}</LoadingLine>
           ) : (
             children
           )}
@@ -71,7 +72,7 @@ export function SkillSelectionFrame({
       </div>
       {notes}
       <p className="mt-3 text-xs text-secondary">{t('skills.appliesNext')}</p>
-    </SkillDialog>
+    </DialogFrame>
   );
 }
 

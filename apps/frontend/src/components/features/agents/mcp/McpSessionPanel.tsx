@@ -4,7 +4,7 @@ import { Switch } from '@/components/ui/Switch';
 import { Disclosure } from '@/components/ui/Disclosure';
 import Link from 'next/link';
 import { McpNoToolsYet, McpProgramTools } from './McpProgramTools';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   decideMcpInvocation,
   getMcpThreadBindings,
@@ -26,6 +26,9 @@ import { McpInvocationCard } from './McpInvocationCard';
 
 import { onAgentRecordsChanged, PUSH_FALLBACK_POLL_MS, useAgentPushLive } from '../agentPush';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { Callout } from '@/components/ui/Callout';
 
 /** Agents run without tool approvals. */
 const POLICIES: Array<{ value: McpPolicy; label: string }> = [
@@ -207,24 +210,16 @@ function PolicyControl({
   onChange: (policy: McpPolicy) => void;
 }) {
   return (
-    <div role="radiogroup" aria-label={`Policy for ${name}`} className="flex shrink-0 gap-1">
-      {POLICIES.map((policy) => (
-        <button
-          key={policy.value}
-          type="button"
-          role="radio"
-          aria-checked={value === policy.value}
-          onClick={() => onChange(policy.value)}
-          className={`rounded-md px-2 py-1 text-xs ${
-            value === policy.value
-              ? 'bg-gray-900 dark:bg-gray-100 font-medium text-white dark:text-gray-900'
-              : 'bg-gray-100 dark:bg-white/5 text-gray-600 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-white/15'
-          }`}
-        >
-          {policy.label}
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      kind="radio"
+      size="sm"
+      name={useId()}
+      label={`Policy for ${name}`}
+      items={POLICIES}
+      value={value}
+      onChange={onChange}
+      className="shrink-0"
+    />
   );
 }
 
@@ -634,9 +629,7 @@ function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
           </ErrorText>
         ) : null}
         {loading && !loaded ? (
-          <p role="status" className="mt-3 text-sm text-gray-500 dark:text-gray-400">
-            Loading servers…
-          </p>
+          <LoadingLine className="mt-3 text-sm">Loading servers…</LoadingLine>
         ) : null}
         {loaded && bindings.length === 0 ? (
           <div className="mt-4 rounded-xl border border-dashed border-gray-200 p-5 text-center dark:border-white/10">
@@ -678,12 +671,12 @@ function McpSessionPanelContent({ jobId, threadId }: McpSessionPanelProps) {
                 />
               </div>
               {!binding.available ? (
-                <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+                <Callout as="p" className="mt-2 text-xs leading-5">
                   {binding.error ?? 'This server is currently unavailable.'}{' '}
                   <Link href="/settings/plugins" className="underline">
                     Manage connection
                   </Link>
-                </p>
+                </Callout>
               ) : null}
               {binding.capabilities.length && binding.location === 'sandbox' ? (
                 <McpProgramTools capabilities={binding.capabilities} />

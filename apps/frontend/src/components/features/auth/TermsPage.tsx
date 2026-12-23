@@ -4,6 +4,7 @@ import { useMemo, type ReactNode } from 'react';
 import { useDocumentTitle } from '@/components/DocumentTitle';
 import { PublicPageFrame } from '@/components/PublicPageFrame';
 import { useLocale } from '@/components/providers/LocaleProvider';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 import { AccountNotice, BackToLogin } from './AccountFrame';
 import { TermsBody, TermsDates, termsLang, type TextTerms } from './TermsDocument';
 import { parseTerms, shownTerms, type ShownTerms } from './termsContent';
@@ -80,9 +81,7 @@ export function TermsPage() {
     return (
       <Article>
         {loading ? (
-          <p role="status" className="text-sm text-muted">
-            {t('common.loading')}
-          </p>
+          <LoadingLine>{t('common.loading')}</LoadingLine>
         ) : (
           <div className="space-y-3">
             <AccountNotice error>{t('terms.loadFailed')}</AccountNotice>

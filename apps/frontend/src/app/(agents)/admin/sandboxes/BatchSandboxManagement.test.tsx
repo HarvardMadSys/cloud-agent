@@ -17,6 +17,7 @@ import {
 import { lookupAccounts } from '@/lib/api/accountLookup';
 import { APIError } from '@/lib/utils/errors';
 import { deferred } from '@/test/deferred';
+import { answerConfirmations, REFUSALS, sayYesTwice } from '@/test/dialogs';
 
 vi.mock('@/lib/api/adminSandboxes', () => ({
   archiveAdminSandbox: vi.fn(),
@@ -146,10 +147,12 @@ function mutations() {
   return [archiveAdminSandbox, deleteAdminSandbox, restoreAdminSandbox, stopAdminSandbox];
 }
 
+let confirm: ReturnType<typeof answerConfirmations>;
+
 beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(performance, 'now').mockReturnValue(1_000);
-  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  confirm = answerConfirmations();
   vi.mocked(getAdminSandbox).mockImplementation(async (id) => detail(id));
   vi.mocked(stopAdminSandbox).mockImplementation(async (id) => detail(id, { state: 'stopping' }));
   vi.mocked(deleteAdminSandbox).mockImplementation(async (id) =>
@@ -265,27 +268,27 @@ describe('choosing a batch action', () => {
       expect(remove).toBeDisabled();
       fireEvent.submit(typed);
     }
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
     for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
 
     fireEvent.change(typed, { target: { value: 'delete 2 sandboxes' } });
     expect(remove).toBeEnabled();
     fireEvent.click(remove);
-    // The browser's confirmation with the full consequences still follows.
-    expect(window.confirm).toHaveBeenCalledOnce();
-    expect(window.confirm).toHaveBeenCalledWith(
+    // The confirmation with the full consequences still follows.
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(confirm).toHaveBeenCalledWith(
       expect.stringContaining('permanently destroyed without uploading an S3 archive'),
     );
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['one', 'two']));
     expect(deleteAdminSandbox).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the typed phrase when the browser confirmation is declined', async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
+  it('keeps the typed phrase when the confirmation is declined', async () => {
+    confirm.mockReturnValue(false);
     render(controls([observation('one'), observation('two')]));
     await review(2, 'discard');
     apply(2, 'discard');
-    expect(window.confirm).toHaveBeenCalledOnce();
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
     await act(async () => {});
     expect(screen.getByLabelText('Type the phrase below to confirm')).toHaveValue(
       'delete 2 sandboxes',
@@ -319,8 +322,8 @@ describe('reviewed batch sandbox changes', () => {
 
     apply(2, 'stop');
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['accepted']));
-    expect(window.confirm).toHaveBeenCalledOnce();
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/4 (member )?sessions/));
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/4 (member )?sessions/));
     for (const id of ['accepted', 'failed']) {
       expect(stopAdminSandbox).toHaveBeenCalledWith(
         id,
@@ -349,7 +352,7 @@ describe('reviewed batch sandbox changes', () => {
     expect(reviewed).toHaveTextContent(/^solo: Ready · 1 member session$/);
     apply(1);
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['solo']));
-    expect(window.confirm).toHaveBeenCalledWith(
+    expect(confirm).toHaveBeenCalledWith(
       expect.stringMatching(
         /^Archive to S3 and delete for 1 sandbox shared by 1 member session\? /,
       ),
@@ -363,15 +366,40 @@ describe('reviewed batch sandbox changes', () => {
   });
 
   it('performs no mutation when the single batch confirmation is cancelled', async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
+    confirm.mockReturnValue(false);
     render(controls([observation('one'), observation('two')]));
     await review(2);
     apply(2);
 
-    expect(window.confirm).toHaveBeenCalledOnce();
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
     for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
     expect(onChanged).not.toHaveBeenCalled();
     expect(onCompleted).not.toHaveBeenCalled();
+  });
+
+  it.each(REFUSALS)('sends nothing after %s', async (_name, refuse) => {
+    confirm.stop();
+    render(controls([observation('one'), observation('two')]));
+    await review(2);
+    apply(2);
+    await screen.findByRole('dialog', { name: 'Archive and delete 2 sandboxes' });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    refuse();
+    await act(async () => {});
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
+  });
+
+  it('sends each sandbox once after a yes', async () => {
+    confirm.stop();
+    render(controls([observation('one'), observation('two')]));
+    await review(2);
+    apply(2);
+    await screen.findByRole('dialog', { name: 'Archive and delete 2 sandboxes' });
+    for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
+    sayYesTwice();
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['one', 'two']));
+    expect(deleteAdminSandbox).toHaveBeenCalledTimes(2);
   });
 
   it('requires another review once reviewed details expire', async () => {
@@ -381,14 +409,14 @@ describe('reviewed batch sandbox changes', () => {
     view.rerender(controls(selected, 91_001));
     expect(applyButton(0)).toBeDisabled();
     expect(screen.getByText(/Refresh details before changing this sandbox/)).toBeInTheDocument();
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
     for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
   });
 
   it('rechecks review age after a long confirmation before submitting any mutation', async () => {
     render(controls([observation('one')]));
     await review(1);
-    vi.mocked(window.confirm).mockImplementation(() => {
+    confirm.mockImplementation(() => {
       vi.mocked(performance.now).mockReturnValue(91_001);
       return true;
     });
@@ -449,9 +477,9 @@ describe('reviewed batch sandbox changes', () => {
         true,
         discard,
       );
-      expect(window.confirm).toHaveBeenCalledOnce();
+      await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
       if (discard)
-        expect(window.confirm).toHaveBeenCalledWith(
+        expect(confirm).toHaveBeenCalledWith(
           expect.stringContaining('without uploading an S3 archive'),
         );
       expect(stopAdminSandbox).not.toHaveBeenCalled();
@@ -596,10 +624,10 @@ describe('cold sandboxes in a batch', () => {
 
     apply(2, 'discard');
     await waitFor(() => expect(onCompleted).toHaveBeenCalledWith(['gone', 'running']));
-    expect(window.confirm).toHaveBeenCalledWith(
+    expect(confirm).toHaveBeenCalledWith(
       expect.stringContaining('1 other selected sandbox is skipped; the review lists why.'),
     );
-    expect(window.confirm).toHaveBeenCalledWith(
+    expect(confirm).toHaveBeenCalledWith(
       expect.stringContaining('1 of them exist only as a checkpoint in S3'),
     );
     expect(deleteAdminSandbox).toHaveBeenCalledWith(
@@ -655,7 +683,7 @@ describe('cold sandboxes in a batch', () => {
     expect(
       within(results).getAllByText(/Refresh details before changing this sandbox/),
     ).toHaveLength(2);
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
     for (const operation of mutations()) expect(operation).not.toHaveBeenCalled();
   });
 });

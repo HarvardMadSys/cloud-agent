@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import toast from 'react-hot-toast';
 import { useT } from '@/components/providers';
+import { DialogFrame } from '@/components/ui/DialogFrame';
 import { MENU_ACTIONS, MENU_POSITIONED, MENU_ROW, menuRowClass } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -19,7 +19,6 @@ import { ForkMenuItem } from '../fork/ForkMenuItem';
 import { DownloadIcon, saveTaskLog } from '../trajectory/taskLog';
 import type { AgentJob } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { ExitGhost } from '@/lib/exitGhost';
 
 export function ThreadActions({
   job,
@@ -40,7 +39,6 @@ export function ThreadActions({
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const dialog = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const openRef = useRef(open);
@@ -76,22 +74,7 @@ export function ThreadActions({
   }
 
   useEffect(() => {
-    if (!renaming) return;
-    input.current?.focus();
-    input.current?.select();
-  }, [renaming]);
-
-  useEffect(() => {
-    if (!renaming) return;
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      // Run cancellation also listens on window. Consume this before its bubble listener.
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (!mutation.current) close();
-    };
-    window.addEventListener('keydown', escape, true);
-    return () => window.removeEventListener('keydown', escape, true);
+    if (renaming) input.current?.select();
   }, [renaming]);
 
   const popup = usePopupMenu({
@@ -265,86 +248,59 @@ export function ThreadActions({
           )}
         </div>
       )}
-      {renaming &&
-        createPortal(
-          <div
-            className="ui-scrim fixed inset-0 z-[80] flex items-center justify-center p-6"
-            onPointerDown={(event) => {
-              if (event.target === event.currentTarget && !busy) close();
-            }}
-          >
-            <form
-              ref={dialog}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby={`${id}-title`}
-              aria-busy={busy}
-              className="ui-dialog-panel ui-card w-full max-w-md p-6 shadow-xl"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void saveTitle();
-              }}
-              onKeyDown={(event) => {
-                if (event.key !== 'Tab') return;
-                const items = [
-                  ...dialog.current!.querySelectorAll<HTMLElement>(
-                    'input:not(:disabled), button:not(:disabled)',
-                  ),
-                ];
-                const first = items[0],
-                  last = items[items.length - 1];
-                if (event.shiftKey && document.activeElement === first) {
-                  event.preventDefault();
-                  last?.focus();
-                } else if (!event.shiftKey && document.activeElement === last) {
-                  event.preventDefault();
-                  first?.focus();
-                }
-              }}
-            >
-              <h2 id={`${id}-title`} className="mb-4 text-base font-semibold text-foreground">
-                {t('taskActions.renameTitle')}
-              </h2>
-              <label htmlFor={`${id}-input`} className="mb-2 block text-sm text-secondary">
-                {t('taskActions.title')}
-              </label>
-              <input
-                ref={input}
-                id={`${id}-input`}
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                maxLength={160}
-                required
-                readOnly={busy}
-                className="ui-input w-full"
-              />
-              {error && (
-                <ErrorText role="alert" className="mt-3 text-sm">
-                  {say(t, error)}
-                </ErrorText>
-              )}
-              <div className="mt-5 flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={close}
-                  className="ui-button ui-button-ghost"
-                >
-                  {t('taskActions.cancel')}
-                </button>
-                <button
-                  type="submit"
-                  disabled={busy || !title.trim()}
-                  className="ui-button ui-button-primary"
-                >
-                  {t(busy ? 'taskActions.saving' : 'taskActions.save')}
-                </button>
-              </div>
-            </form>
-            <ExitGhost />
-          </div>,
-          document.body,
-        )}
+      {renaming && (
+        <DialogFrame
+          size="md"
+          title={t('taskActions.renameTitle')}
+          closeLabel={t('taskActions.close')}
+          onClose={close}
+          busy={busy}
+          initialFocus="input"
+          returnFocus={trigger}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveTitle();
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={close}
+                className="ui-button ui-button-ghost"
+              >
+                {t('taskActions.cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={busy || !title.trim()}
+                className="ui-button ui-button-primary"
+              >
+                {t(busy ? 'taskActions.saving' : 'taskActions.save')}
+              </button>
+            </>
+          }
+        >
+          <label htmlFor={`${id}-input`} className="mb-2 block text-sm text-secondary">
+            {t('taskActions.title')}
+          </label>
+          <input
+            ref={input}
+            id={`${id}-input`}
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            maxLength={160}
+            required
+            readOnly={busy}
+            className="ui-input w-full"
+          />
+          {error && (
+            <ErrorText role="alert" className="mt-3 text-sm">
+              {say(t, error)}
+            </ErrorText>
+          )}
+        </DialogFrame>
+      )}
     </div>
   );
 }

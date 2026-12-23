@@ -6,12 +6,14 @@ import type { RuntimeUpgradeItem, RuntimeVersions } from '@/lib/api/adminRuntime
 import { Select } from '@/components/ui/Select';
 import type { SelectItem } from '@/components/ui/selectModel';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Section } from '@/components/ui/Section';
+import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
+import { TableScroll } from '@/components/ui/TableScroll';
 
 import DinoProgress from './DinoProgress';
 import { ReviewChangesDialog, type ReviewOutcome } from './ReviewChangesDialog';
 import { useReview } from './ReviewedEditing';
-import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, TABLE_SCROLL } from '../console';
-import { SettingsSection } from '../SettingsSection';
 import type { NamedHost } from '../hosts/HostSettings';
 
 const AGENT_NAMES: Record<string, string> = {
@@ -506,10 +508,11 @@ export default function AgentVersions({
   }
   return (
     <section aria-label="Agent versions">
-      <SettingsSection
+      <Section
+        level={3}
+        ruled={false}
         title="Default versions"
         description="Update an agent, or pick any release for new sandboxes."
-        className=""
       >
         {updateError && (
           <ErrorText role="alert" className="mt-4 break-words text-sm">
@@ -518,9 +521,9 @@ export default function AgentVersions({
         )}
         <RegistryWaitingNote waitingOn={registryWaitingOn} servers={servers} />
         {entries.size === 0 ? (
-          <p className="py-4 text-sm text-secondary">
+          <EmptyState className="py-4 text-sm">
             No server has reported available versions yet.
-          </p>
+          </EmptyState>
         ) : (
           <div className="divide-y divide-border/60 border-t border-border">
             {[...entries]
@@ -547,18 +550,20 @@ export default function AgentVersions({
               ))}
           </div>
         )}
-      </SettingsSection>
-      <SettingsSection
+      </Section>
+      <Section
+        level={3}
+        ruled={false}
         title="Installed versions"
         description="Review the versions installed on each server."
         className="mt-9"
       >
         {servers.length === 0 ? (
-          <p className="py-4 text-sm text-secondary">
+          <EmptyState className="py-4 text-sm">
             No active servers have reported versions yet.
-          </p>
+          </EmptyState>
         ) : (
-          <div className={TABLE_SCROLL}>
+          <TableScroll label="Agent versions table">
             <table className={DATA_TABLE}>
               <caption className="sr-only">Agent versions installed on each server</caption>
               <thead>
@@ -597,9 +602,9 @@ export default function AgentVersions({
                 )}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
         )}
-      </SettingsSection>
+      </Section>
       {review.dialog(busy || updateBusy)}
     </section>
   );

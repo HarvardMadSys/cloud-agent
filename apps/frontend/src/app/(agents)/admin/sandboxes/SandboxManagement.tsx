@@ -3,11 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { getAdminSandbox, type AdminSandboxDetail } from '@/lib/api/adminSandboxes';
+import { useConfirm } from '@/components/ui/useConfirm';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { Notice, SECTION_HEADING } from '../console';
-import { accessDenied, BUTTON } from '../shared';
+import { Notice } from '../console';
+import { accessDenied, ADMIN_CONFIRM, BUTTON } from '../shared';
 
+import { sandboxQuestion } from './actionLabels';
 import { SandboxControls } from './SandboxControls';
 import {
   DeletionArchiveReceipt,
@@ -48,6 +52,9 @@ export function SandboxManagement({
   const request = useRef<AbortController | null>(null);
   const action = useRef<AbortController | null>(null);
   const accessRevoked = useRef(false);
+  // No read runs while a question is open: what it asks about is what the action sends.
+  const asking = useRef(false);
+  const { confirm, confirmation: question } = useConfirm(ADMIN_CONFIRM);
   const autoRefreshEnabled = useRef(autoRefresh);
 
   useEffect(() => {
@@ -68,7 +75,7 @@ export function SandboxManagement({
   }, [onDenied]);
 
   const load = useCallback(async () => {
-    if (accessRevoked.current || request.current || action.current) return;
+    if (accessRevoked.current || request.current || action.current || asking.current) return;
     const controller = new AbortController();
     request.current = controller;
     setLoading(true);
@@ -112,7 +119,12 @@ export function SandboxManagement({
     if (!sandbox || blocked || request.current || action.current || accessRevoked.current)
       return false;
     const confirmation = actionConfirmation(kind, sandbox, actionState);
-    if (confirmation !== null && !window.confirm(confirmation)) return false;
+    if (confirmation !== null) {
+      asking.current = true;
+      const yes = await confirm(sandboxQuestion(kind, 1, confirmation));
+      asking.current = false;
+      if (!yes) return false;
+    }
     if (performance.now() - observedAtMs > REVIEW_FRESHNESS_MS) {
       setError('Refresh details before changing this sandbox.');
       void load();
@@ -148,6 +160,7 @@ export function SandboxManagement({
 
   return (
     <section aria-label="Sandbox management" className="mt-6">
+      {question}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-2">
         <h3 className={SECTION_HEADING}>Sessions and controls</h3>
         <button
@@ -165,9 +178,7 @@ export function SandboxManagement({
       <div className="flex flex-col gap-3 pt-3">
         {error && <Notice error>{error}</Notice>}
         {loading && !detail && (
-          <p role="status" className="text-xs text-muted">
-            Loading sandbox details…
-          </p>
+          <LoadingLine className="text-xs">Loading sandbox details…</LoadingLine>
         )}
         {detail && sandbox && (
           <>

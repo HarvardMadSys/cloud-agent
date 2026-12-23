@@ -3,6 +3,7 @@
 // page at a time. Cancelling a scheduled message is confirmed first.
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import {
   MAIL_PAGE,
   RECIPIENT_PAGE,
@@ -15,9 +16,13 @@ import {
 import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Section } from '@/components/ui/Section';
+import { BackLink } from '@/components/ui/BackLink';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../AdminPageHeader';
-import { DETAIL_COLUMN, PAGE_STACK, Section, BackLink, DetailHead, Notice } from '../../console';
+import { ADMIN_PAGE } from '../../adminPage';
+import { DETAIL_COLUMN, PAGE_STACK, Notice } from '../../console';
 import { dateTime, timeTitle } from '../../shared';
 import { stateLabel } from '../options';
 import { MailComposer } from './MailComposer';
@@ -170,9 +175,7 @@ function MailList({ reload }: { reload: number }) {
       }
     >
       {error && <Notice error>{error}</Notice>}
-      {entries?.length === 0 && (
-        <p className="text-sm text-secondary">{t('adminAccounts.mail.none')}</p>
-      )}
+      {entries?.length === 0 && <EmptyState>{t('adminAccounts.mail.none')}</EmptyState>}
       <ul>
         {shown?.map((entry) => (
           <li
@@ -216,33 +219,24 @@ function MailList({ reload }: { reload: number }) {
               )}
             </div>
             {cancelling === entry.id && (
-              <div className="mt-2 flex flex-wrap items-center gap-2" role="alertdialog">
-                <span className="text-sm text-foreground">
-                  {t(
-                    entry.recipient_count === 1
-                      ? 'adminAccounts.mail.cancelConfirmOne'
-                      : 'adminAccounts.mail.cancelConfirm',
-                    { count: entry.recipient_count },
-                  )}
-                </span>
-                <button
-                  className="ui-button ui-button-danger"
-                  onClick={() =>
-                    void cancelMail(entry.id)
-                      .then(() => setTick((v) => v + 1))
-                      .catch((cause) => setError(getErrorMessage(cause)))
-                      .finally(() => setCancelling(null))
-                  }
-                >
-                  {t('adminAccounts.mail.cancelMessage')}
-                </button>
-                <button
-                  className="ui-button ui-button-secondary"
-                  onClick={() => setCancelling(null)}
-                >
-                  {t('adminAccounts.mail.keep')}
-                </button>
-              </div>
+              <ConfirmInline
+                className="mt-3"
+                title={t(
+                  entry.recipient_count === 1
+                    ? 'adminAccounts.mail.cancelConfirmOne'
+                    : 'adminAccounts.mail.cancelConfirm',
+                  { count: entry.recipient_count },
+                )}
+                confirmLabel={t('adminAccounts.mail.cancelMessage')}
+                cancelLabel={t('adminAccounts.mail.keep')}
+                onConfirm={() =>
+                  void cancelMail(entry.id)
+                    .then(() => setTick((v) => v + 1))
+                    .catch((cause) => setError(getErrorMessage(cause)))
+                    .finally(() => setCancelling(null))
+                }
+                onCancel={() => setCancelling(null)}
+              />
             )}
             {open === entry.id && <Recipients id={entry.id} />}
           </li>
@@ -259,9 +253,9 @@ export default function AccountMailPage() {
   return (
     <div className="min-w-0 flex-1 overflow-y-auto bg-surface">
       <section className={`${ADMIN_PAGE} ${PAGE_STACK}`}>
-        <DetailHead
+        <PageHeader
           back={<BackLink href="/admin/users">{t('adminAccounts.back')}</BackLink>}
-          name={t('adminAccounts.tool.mail')}
+          title={t('adminAccounts.tool.mail')}
           description={t('adminAccounts.mail.description')}
         />
         <AdminNavigation current="users" />

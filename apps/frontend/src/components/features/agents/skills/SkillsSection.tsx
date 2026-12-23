@@ -23,8 +23,14 @@ import { SkillEditor } from './SkillEditor';
 import { SkillImportDialog } from './SkillImportDialog';
 import { useSkillLibrary } from './useSkillLibrary';
 import { SkillRow, SOURCE_LABELS, type SkillAction } from './SkillRow';
-import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
+import {
+  SettingsLoading,
+  SettingsGroup,
+  SettingsRow,
+  SettingsSection,
+} from '@/components/features/settings/layout';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { LoadingLine } from '@/components/ui/LoadingLine';
 
 const ROW_BUTTON = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
 
@@ -171,9 +177,7 @@ function SkillDetails({
       }
     >
       {loading ? (
-        <p role="status" className="text-sm text-muted">
-          Loading skill…
-        </p>
+        <LoadingLine>Loading skill…</LoadingLine>
       ) : skill ? (
         <>
           <div className="flex flex-wrap items-center gap-2 text-xs text-secondary">
@@ -320,9 +324,7 @@ export function SkillsSection() {
           />
         ) : null}
         {loading ? (
-          <SettingsGroup>
-            <SettingsRow description={<span role="status">Loading skills…</span>} />
-          </SettingsGroup>
+          <SettingsLoading>Loading skills…</SettingsLoading>
         ) : listed ? (
           <SettingsGroup as="ul">
             {skills.map((skill) => (

@@ -206,6 +206,7 @@ export const taskPageEn = english({
   'taskActions.downloadLogStarted': 'Download started: {file}',
   'taskActions.downloadingLog': 'Downloading…',
   'taskActions.cancel': 'Cancel',
+  'taskActions.close': 'Close',
   'taskActions.save': 'Save',
   'taskActions.saving': 'Saving…',
   'taskActions.renameFailed': 'Could not rename this task',

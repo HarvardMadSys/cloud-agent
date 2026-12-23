@@ -11,9 +11,12 @@ import { getAdminRun, type AdminAttempt, type AdminRunDetail } from '@/lib/api/a
 import { conversationHref } from '@/lib/api/adminConversations';
 import { conversationLink } from '../../conversations/filters';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LoadingLine } from '@/components/ui/LoadingLine';
+import { BackLink } from '@/components/ui/BackLink';
+import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from '../../AdminNavigation';
-import { ADMIN_PAGE } from '../../AdminPageHeader';
+import { ADMIN_PAGE } from '../../adminPage';
 import { Resources } from '../Resources';
 import { serverName } from '../../serverName';
 import { SessionStatistics } from '../SessionStatistics';
@@ -23,13 +26,12 @@ import { duration, sampleResult } from '../../measurements/present';
 import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
 import { accessDenied, AdminRequired, BUTTON, dateTime } from '../../shared';
 import {
-  BackLink,
   DETAIL_COLUMN,
   DETAIL_LINK,
-  DetailHead,
   Notice,
   PAGE_STACK,
   WARNING_TEXT,
+  DetailLines,
 } from '../../console';
 import { RunStatus } from '../RunStatus';
 import { UsageSnapshot } from '../UsageSnapshot';
@@ -193,11 +195,7 @@ function RunDetails({ jobId }: { jobId: string }) {
         />
         <AdminNavigation current="runs" />
         {error && <Notice error>{error}</Notice>}
-        {loading && !detail && (
-          <p role="status" className="text-sm text-muted">
-            Loading turn…
-          </p>
-        )}
+        {loading && !detail && <LoadingLine>Loading turn…</LoadingLine>}
         {detail && (
           <div className={DETAIL_COLUMN}>
             <div className="flex min-w-0 flex-col gap-5">
@@ -245,33 +243,38 @@ function TurnHead({
   actions: ReactNode;
 }) {
   return (
-    <DetailHead
+    <PageHeader
       back={back}
-      name={run ? `Turn ${run.turn_no}` : 'Turn details'}
+      title={run ? `Turn ${run.turn_no}` : 'Turn details'}
       description="Inspect execution results, inference requests, and resource usage for this turn."
       actions={actions}
-      id={run?.id}
-      idName="turn ID"
-      states={
-        run && (
-          <>
-            <RunStatus state={run.state} />
-            {run.state === 'queued' && <span className="text-xs text-muted">Waiting to start</span>}
-          </>
-        )
-      }
     >
-      {run?.title && (
-        <p className="mt-1 break-words text-sm leading-5 text-secondary">
-          {sessionHref ? (
-            <Link href={sessionHref} className={DETAIL_LINK}>
-              {run.title}
-            </Link>
-          ) : (
-            run.title
-          )}
-        </p>
-      )}
-    </DetailHead>
+      <DetailLines
+        states={
+          run && (
+            <>
+              <RunStatus state={run.state} />
+              {run.state === 'queued' && (
+                <span className="text-xs text-muted">Waiting to start</span>
+              )}
+            </>
+          )
+        }
+        id={run?.id}
+        idName="turn ID"
+      >
+        {run?.title && (
+          <p className="mt-1 break-words text-sm leading-5 text-secondary">
+            {sessionHref ? (
+              <Link href={sessionHref} className={DETAIL_LINK}>
+                {run.title}
+              </Link>
+            ) : (
+              run.title
+            )}
+          </p>
+        )}
+      </DetailLines>
+    </PageHeader>
   );
 }

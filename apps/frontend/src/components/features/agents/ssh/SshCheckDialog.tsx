@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { useT } from '@/components/providers';
 import { scanSshServer, verifySshServer, type SshServerApi } from '@/lib/api/sshServers';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { BUTTON, PRIMARY, SshDialogFrame, WAITING } from './SshDialogFrame';
+import { DialogFrame } from '@/components/ui/DialogFrame';
+import { BUTTON, PRIMARY, WAITING } from './sshStyles';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCopy } from '@/components/ui/CopyFeedback';
 import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
@@ -82,121 +83,124 @@ export function SshCheckDialog({
     if (await copy(command)) announce(t('ssh.copied'));
   }
 
+  const frame = {
+    size: 'lg',
+    title: t('ssh.checkTitle', { name: server.name }),
+    closeLabel: t('ssh.close'),
+    busy: busy !== null,
+    onClose,
+  } as const;
+  if (done) {
+    return (
+      <DialogFrame
+        {...frame}
+        footer={
+          // The step pressed went with the check it passed. Close takes focus, not the x in the
+          // corner.
+          <button type="button" autoFocus onClick={onClose} className={BUTTON}>
+            {t('ssh.close')}
+          </button>
+        }
+      >
+        <p role="status" className="text-sm text-status-success">
+          {t('ssh.verified', { name: server.name })}
+        </p>
+      </DialogFrame>
+    );
+  }
   return (
-    <SshDialogFrame
-      title={t('ssh.checkTitle', { name: server.name })}
-      closeLabel={t('ssh.close')}
-      busy={busy !== null}
-      onClose={onClose}
-    >
-      {done ? (
-        <div className="mt-5">
-          <p role="status" className="text-sm text-status-success">
-            {t('ssh.verified', { name: server.name })}
-          </p>
-          <div className="mt-5 flex justify-end">
-            {/* The step pressed went with the check it passed. Close takes focus, not the x in the
-                corner. */}
-            <button type="button" autoFocus onClick={onClose} className={BUTTON}>
-              {t('ssh.close')}
+    <DialogFrame {...frame}>
+      <div className="space-y-5 text-sm text-gray-700 dark:text-gray-200">
+        <section>
+          <h3 className="font-medium">{t('ssh.stepInstall', { user: server.username })}</h3>
+          {rotating ? <p className="mt-1 text-xs text-secondary">{t('ssh.rotateHint')}</p> : null}
+          <div className="mt-2 flex items-start gap-2">
+            <code className="min-w-0 flex-1 break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs text-gray-800 dark:bg-white/5 dark:text-gray-200">
+              {command}
+            </code>
+            <button type="button" onClick={() => void copyCommand()} className={BUTTON}>
+              <CrossfadeLabel id={copyState === 'copied' ? 'copied' : 'copy'}>
+                {copyState === 'copied' ? t('ssh.copied') : t('ssh.copy')}
+              </CrossfadeLabel>
             </button>
           </div>
-        </div>
-      ) : (
-        <div className="mt-5 space-y-5 text-sm text-gray-700 dark:text-gray-200">
-          <section>
-            <h3 className="font-medium">{t('ssh.stepInstall', { user: server.username })}</h3>
-            {rotating ? <p className="mt-1 text-xs text-secondary">{t('ssh.rotateHint')}</p> : null}
-            <div className="mt-2 flex items-start gap-2">
-              <code className="min-w-0 flex-1 break-all rounded-lg bg-gray-50 px-3 py-2 font-mono text-xs text-gray-800 dark:bg-white/5 dark:text-gray-200">
-                {command}
-              </code>
-              <button type="button" onClick={() => void copyCommand()} className={BUTTON}>
-                <CrossfadeLabel id={copyState === 'copied' ? 'copied' : 'copy'}>
-                  {copyState === 'copied' ? t('ssh.copied') : t('ssh.copy')}
-                </CrossfadeLabel>
-              </button>
-            </div>
-          </section>
+        </section>
 
-          {pinnedRotation && server.host_key ? (
-            <div className="flex justify-end">
+        {pinnedRotation && server.host_key ? (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              aria-disabled={busy !== null}
+              onClick={() =>
+                void run('verify', () =>
+                  verifySshServer(server, server.host_key?.fingerprint ?? ''),
+                )
+              }
+              className={`${PRIMARY} ${WAITING}`}
+            >
+              {busy === 'verify' ? t('ssh.verifying') : t('ssh.testNewKey')}
+            </button>
+          </div>
+        ) : (
+          <>
+            <section>
+              <h3 className="font-medium">{t('ssh.stepScan')}</h3>
               <button
                 type="button"
                 aria-disabled={busy !== null}
-                onClick={() =>
-                  void run('verify', () =>
-                    verifySshServer(server, server.host_key?.fingerprint ?? ''),
-                  )
-                }
-                className={`${PRIMARY} ${WAITING}`}
+                onClick={() => void run('scan', () => scanSshServer(server))}
+                className={`${BUTTON} ${WAITING} mt-2`}
               >
-                {busy === 'verify' ? t('ssh.verifying') : t('ssh.testNewKey')}
+                {busy === 'scan' ? t('ssh.scanning') : t('ssh.scan')}
               </button>
-            </div>
-          ) : (
-            <>
+            </section>
+            {server.scan ? (
               <section>
-                <h3 className="font-medium">{t('ssh.stepScan')}</h3>
-                <button
-                  type="button"
-                  aria-disabled={busy !== null}
-                  onClick={() => void run('scan', () => scanSshServer(server))}
-                  className={`${BUTTON} ${WAITING} mt-2`}
-                >
-                  {busy === 'scan' ? t('ssh.scanning') : t('ssh.scan')}
-                </button>
-              </section>
-              {server.scan ? (
-                <section>
-                  <h3 className="font-medium">{t('ssh.stepConfirm')}</h3>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    {t('ssh.addressFound', { address: server.scan.address })}
-                  </p>
-                  <fieldset className="mt-2 space-y-2" disabled={busy !== null}>
-                    {server.scan.host_keys.map((key) => (
-                      <label key={key.fingerprint} className="flex items-start gap-2">
-                        <input
-                          type="radio"
-                          name="fingerprint"
-                          checked={fingerprint === key.fingerprint}
-                          onChange={() => setFingerprint(key.fingerprint)}
-                          className="mt-1"
-                        />
-                        <span className="min-w-0">
-                          <span className="block break-all font-mono text-xs">
-                            {key.fingerprint}
-                          </span>
-                          <span className="block text-xs text-secondary">
-                            {key.type} ·{' '}
-                            {t('ssh.fingerprintHint', { command: fingerprintCommand(key.type) })}
-                          </span>
+                <h3 className="font-medium">{t('ssh.stepConfirm')}</h3>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  {t('ssh.addressFound', { address: server.scan.address })}
+                </p>
+                <fieldset className="mt-2 space-y-2" disabled={busy !== null}>
+                  {server.scan.host_keys.map((key) => (
+                    <label key={key.fingerprint} className="flex items-start gap-2">
+                      <input
+                        type="radio"
+                        name="fingerprint"
+                        checked={fingerprint === key.fingerprint}
+                        onChange={() => setFingerprint(key.fingerprint)}
+                        className="mt-1"
+                      />
+                      <span className="min-w-0">
+                        <span className="block break-all font-mono text-xs">{key.fingerprint}</span>
+                        <span className="block text-xs text-secondary">
+                          {key.type} ·{' '}
+                          {t('ssh.fingerprintHint', { command: fingerprintCommand(key.type) })}
                         </span>
-                      </label>
-                    ))}
-                  </fieldset>
-                  <div className="mt-4 flex justify-end">
-                    <button
-                      type="button"
-                      disabled={!fingerprint}
-                      aria-disabled={busy !== null}
-                      onClick={() => void run('verify', () => verifySshServer(server, fingerprint))}
-                      className={`${PRIMARY} ${WAITING}`}
-                    >
-                      {busy === 'verify' ? t('ssh.verifying') : t('ssh.verify')}
-                    </button>
-                  </div>
-                </section>
-              ) : null}
-            </>
-          )}
-          {error ? (
-            <ErrorText role="alert" className="text-sm">
-              {error}
-            </ErrorText>
-          ) : null}
-        </div>
-      )}
-    </SshDialogFrame>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+                <div className="mt-4 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={!fingerprint}
+                    aria-disabled={busy !== null}
+                    onClick={() => void run('verify', () => verifySshServer(server, fingerprint))}
+                    className={`${PRIMARY} ${WAITING}`}
+                  >
+                    {busy === 'verify' ? t('ssh.verifying') : t('ssh.verify')}
+                  </button>
+                </div>
+              </section>
+            ) : null}
+          </>
+        )}
+        {error ? (
+          <ErrorText role="alert" className="text-sm">
+            {error}
+          </ErrorText>
+        ) : null}
+      </div>
+    </DialogFrame>
   );
 }
