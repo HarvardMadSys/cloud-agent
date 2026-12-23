@@ -15,7 +15,7 @@ from fastapi import FastAPI
 from cloud_agent.api import source_control
 from cloud_agent.api._owner_auth import require_agent_owner
 from cloud_agent.api.deps import get_agent_gitlab_oauth, get_storage
-from cloud_agent.ports import McpConnectionRepository, SourceControlRepository
+from cloud_agent.ports import SourceControlRepository
 from cloud_agent.source_control.source_control import (
     GitLabOAuthClient,
     GitLabOAuthConfig,
@@ -55,8 +55,6 @@ def store() -> Storage:
     repository.get_github_account.return_value = None
     repository.get_gitlab_connection.return_value = None
     assembly.source_control = repository
-    assembly.mcp = AsyncMock(spec=McpConnectionRepository)
-    assembly.mcp.list_mcp_connections.return_value = []
     return assembly
 
 

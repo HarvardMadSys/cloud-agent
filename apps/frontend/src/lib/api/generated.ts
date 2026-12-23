@@ -800,7 +800,6 @@ export interface ApiSchemas {
     default_model_connection_id?: string | null;
     /** Disabled connections with a model this owner could run once enabled. */
     disabled_model_connections?: number;
-    environment_limits?: Record<string, unknown>;
     github_connected?: boolean;
     github_install_url?: string | null;
     github_load_status: 'unconfigured' | 'unavailable' | 'ready';
@@ -3148,18 +3147,6 @@ export interface ApiSchemas {
     connection_id: number;
     label?: string;
   };
-  /** One catalogue MCP server, without credential or address, and the user's connection to it. */
-  McpIntegrationResponse: {
-    account_label?: string | null;
-    capabilities?: string[];
-    configured?: boolean;
-    connect_url?: string | null;
-    connected?: boolean;
-    description?: string;
-    error?: string | null;
-    label: string;
-    name: string;
-  };
   /** What the request's attempt sent ahead of the conversation, as its meter measured it. */
   MeasuredPrefix: {
     other_prefixes: number;
@@ -4342,7 +4329,6 @@ export interface ApiSchemas {
   };
   /** Everything the Integrations page shows the current user. */
   SourceControlIntegrationsResponse: {
-    mcp?: ApiSchemas['McpIntegrationResponse'][];
     providers: ApiSchemas['SourceControlProviderResponse'][];
   };
   /** Connection and capability status for one supported provider. */

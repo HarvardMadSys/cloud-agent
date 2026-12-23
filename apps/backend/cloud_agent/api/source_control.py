@@ -23,7 +23,6 @@ from cloud_agent.api.deps import (
 from cloud_agent.api.errors import typed_error
 from cloud_agent.domain.source_control import REPO_PATTERN
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.registry import resolve_connection
 from cloud_agent.schemas.integrations import (
     CreateGitHubRepositoryRequest,
     CreateGitHubRepositoryResponse,
@@ -35,7 +34,6 @@ from cloud_agent.schemas.integrations import (
     SourceControlProviderResponse,
     SourceControlRepository,
 )
-from cloud_agent.schemas.mcp import McpIntegrationResponse
 from cloud_agent.settings import setting_env
 from cloud_agent.source_control.entitlement import (
     RepoNotAllowed,
@@ -72,7 +70,6 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
     from cloud_agent.ports import (
-        McpConnectionRepository,
         SourceControlRepository as SourceControlPort,
     )
     from cloud_agent.ports.source_control import GitHubAccountSession, GitLabAccountSession
@@ -84,9 +81,8 @@ logger = get_logger("cloud_agent.api.routes")
 
 
 class _SourceControlStorage(Protocol):
-    """The two capabilities the integration surface reaches for."""
+    """The capability the integration surface reaches for."""
 
-    mcp: McpConnectionRepository
     source_control: SourceControlPort
 
 
@@ -519,33 +515,6 @@ async def _source_control_providers(
     return providers
 
 
-async def _mcp_integrations(
-    *, user_id: str, store: _SourceControlStorage
-) -> list[McpIntegrationResponse]:
-    """This user's MCP connections, in the aggregate integrations response."""
-    rows = await store.mcp.list_mcp_connections(user_id=user_id)
-    rendered: list[McpIntegrationResponse] = []
-    for row in rows:
-        resolved = await resolve_connection(store.mcp, row=row)
-        snapshot = resolved.snapshot
-        rendered.append(
-            McpIntegrationResponse(
-                name=str(row["label"]),
-                label=str(row["label"]),
-                description=str(row.get("template") or row.get("url") or ""),
-                capabilities=sorted(
-                    capability.name for capability in (snapshot.tools if snapshot else ())
-                )[:32],
-                configured=True,
-                connected=True,
-                account_label=row.get("account_label"),
-                connect_url=None,
-                error=resolved.error,
-            )
-        )
-    return rendered
-
-
 @router.get("/integrations", response_model=SourceControlIntegrationsResponse)
 async def list_source_control_integrations(
     user: dict[str, Any] = Depends(require_agent_owner),
@@ -554,7 +523,7 @@ async def list_source_control_integrations(
     gitlab_oauth: GitLabOAuthClient | None = Depends(get_agent_gitlab_oauth),
     gitlab_load_status: LoadStatus = Depends(get_gitlab_load_status),
 ) -> SourceControlIntegrationsResponse:
-    """Return configured and connected state for source control and MCP."""
+    """Return configured and connected state for source control."""
     job_store = require_store(store)
     return SourceControlIntegrationsResponse(
         providers=await _source_control_providers(
@@ -565,7 +534,6 @@ async def list_source_control_integrations(
             github_load_status=github.load_status,
             gitlab_load_status=gitlab_load_status,
         ),
-        mcp=await _mcp_integrations(user_id=user["user_id"], store=job_store),
     )
 
 
@@ -699,8 +667,6 @@ async def disconnect_gitlab_integration(
             gitlab_load_status=gitlab_load_status,
             listing_wait_s=_LISTING_WAIT_S,
         ),
-        # This response replaces the page's whole state.
-        mcp=await _mcp_integrations(user_id=user["user_id"], store=job_store),
     )
 
 
@@ -776,7 +742,6 @@ async def disconnect_github_account(
             gitlab_load_status=gitlab_load_status,
             listing_wait_s=_LISTING_WAIT_S,
         ),
-        mcp=await _mcp_integrations(user_id=user["user_id"], store=job_store),
     )
 
 

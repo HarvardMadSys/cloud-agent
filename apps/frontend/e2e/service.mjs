@@ -249,7 +249,6 @@ export function createFixture() {
       });
     else if (api === '/v1/agent/config')
       json(res, {
-        environment_limits: {},
         skill_limits: {
           max_selected: 16,
           max_selection_bytes: 128 * 1024,
