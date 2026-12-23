@@ -28,7 +28,7 @@ from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.providers.compute.chameleon import ChameleonProvider
 from cloud_agent.providers.compute.chameleon_api import chameleon_site_url
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
-from cloud_agent.providers.compute.compute_config import current_cloudlab_api_url
+from cloud_agent.providers.compute.compute_config import cloudlab_api_url
 from cloud_agent.providers.compute.existing_ssh import ExistingSSHProvider
 from cloud_agent.providers.compute.ssh import server_public_key
 
@@ -39,7 +39,6 @@ if TYPE_CHECKING:
 
     from cloud_agent.ports.external.compute_provider import ComputeProvider, SecretResolver
     from cloud_agent.ports.external.host_bootstrap import SshTransport
-    from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 
 
 @dataclass(frozen=True)
@@ -311,7 +310,6 @@ def _host_key_source(description: str) -> dict[str, Any]:
 
 
 def build_registry(
-    configuration: ComputeConfiguration,
     *,
     resolver: SecretResolver,
     transport: SshTransport,
@@ -321,7 +319,7 @@ def build_registry(
     return ComputeProviderRegistry(
         [
             _existing_ssh_registration(transport),
-            _cloudlab_registration(configuration, resolver, client),
+            _cloudlab_registration(resolver, client),
             _chameleon_registration(resolver, client),
         ]
     )
@@ -361,18 +359,15 @@ def _existing_ssh_registration(transport: SshTransport) -> ComputeProviderRegist
 
 
 def _cloudlab_registration(
-    configuration: ComputeConfiguration,
     resolver: SecretResolver,
     client: httpx.AsyncClient | None,
 ) -> ComputeProviderRegistration:
-    cloudlab = CloudLabProvider(
-        api_url=lambda: current_cloudlab_api_url(configuration), resolver=resolver, client=client
-    )
+    cloudlab = CloudLabProvider(api_url=cloudlab_api_url, resolver=resolver, client=client)
     return ComputeProviderRegistration(
         id="cloudlab",
         label="CloudLab",
         provider=cloudlab,
-        available=lambda: bool(current_cloudlab_api_url(configuration)),
+        available=lambda: bool(cloudlab_api_url()),
         connection_probe=cloudlab.validate_connection,
         can_import=True,
         ssh_credential_fields=("ssh_credential_ref", "ssh_known_hosts_ref"),

@@ -23,7 +23,6 @@ from cloud_agent.application.compute_setup import AutomaticComputeSetup, validat
 from cloud_agent.domain.compute import ComputeRefusal
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, SshConnection
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretResolver, ComputeSecretStore
 from cloud_agent.providers.compute.setup_tunnels import (
@@ -191,7 +190,6 @@ class Harness:
     repository: MemoryRepository
     secrets: ComputeSecretStore
     resolver: ComputeSecretResolver
-    configuration: ComputeConfiguration
     tunnels: FakeTunnels
     release_directory: Path
     #: What the registry answers for the release's published sandbox image.
@@ -205,7 +203,6 @@ class Harness:
             repository=self.repository,
             secrets=self.secrets,
             resolver=self.resolver,
-            configuration=self.configuration,
             tunnels=self.tunnels,
             release_directory=self.release_directory,
             published_sandbox_image=self._published_image,
@@ -216,7 +213,6 @@ class Harness:
             repository=self.repository,
             registry=ComputeProviderRegistry([]),
             secrets=self.secrets,
-            configuration=self.configuration,
             automatic_setup=self.restart(),
         )
 
@@ -281,7 +277,6 @@ def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Harness
     )
     repository = MemoryRepository()
     secrets = ComputeSecretStore(repository, key="k" * 32)
-    configuration = ComputeConfiguration()
     resolver = ComputeSecretResolver(secrets)
     for connection_id, address in (("control-key", "control.example.org"),):
         repository.connections[connection_id] = {
@@ -293,7 +288,7 @@ def harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Harness
                 connection_id, "existing_ssh", "private-management-key"
             ),
         }
-    yield Harness(repository, secrets, resolver, configuration, FakeTunnels(repository), directory)
+    yield Harness(repository, secrets, resolver, FakeTunnels(repository), directory)
     settings.reset_settings()
 
 

@@ -15,7 +15,6 @@ from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.ports.external.compute_provider import (
     ProviderReceipt,
 )
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.schemas.compute import RenewalPolicy, RetireComputeRequest
 from cloud_agent.storage._sql.compute_admission import host_compute_admission
 
@@ -193,7 +192,6 @@ async def test_a_pool_member_is_not_replaced_while_its_renewal_may_be_granted(
 
     commands = SimpleNamespace(
         repository=repo,
-        configuration=ComputeConfiguration(),
         queue_inspection=AsyncMock(),
         extend=extend,
     )

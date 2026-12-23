@@ -18,6 +18,7 @@ from tests.support.compute_rotation import (
     rotation_of,
     successor_of,
 )
+from tests.support.saved_settings import adopt_settings
 
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_release import NEVER_CREATED
@@ -32,7 +33,6 @@ from cloud_agent.ports.external.compute_provider import (
     SshConnection,
 )
 from cloud_agent.providers.compute.cloudlab import CloudLabProvider
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import (
     ComputeProviderRegistration,
     ComputeProviderRegistry,
@@ -169,9 +169,10 @@ async def rig(db, store, hosts, monkeypatch, *, node_types=("t1", "t2")):
         repository=repository,
         registry=registry,
         secrets=ComputeSecretStore(repository, key="x" * 32),
-        configuration=ComputeConfiguration(
-            registration_url="https://control.example.org/v1/compute/node-registrations",
-        ),
+    )
+    adopt_settings(
+        monkeypatch,
+        {"compute.registration_url": "https://control.example.org/v1/compute/node-registrations"},
     )
     commands.deployment_profiles = AsyncMock(
         return_value={name: _profile(name) for name in ("slot-a", "slot-b")}

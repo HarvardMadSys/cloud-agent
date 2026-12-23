@@ -37,7 +37,6 @@ from cloud_agent.providers.compute.chameleon import (
     user_data,
 )
 from cloud_agent.providers.compute.chameleon_api import operation_name, same_site
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import build_registry
 from cloud_agent.schemas.compute import RenewalPolicy
 
@@ -387,7 +386,7 @@ def test_modes_need_their_identities():
 
 
 def test_registry_keeps_the_site_and_credential_id_beside_the_secret():
-    registry = build_registry(ComputeConfiguration(), resolver=Resolver(), transport=AsyncMock())
+    registry = build_registry(resolver=Resolver(), transport=AsyncMock())
     entry = registry.get("chameleon")
     assert entry.catalog()["capabilities"] == {"extend": True, "release": True, "import": True}
     configuration = {"auth_url": AUTH + "/", "application_credential_id": CREDENTIAL_ID}

@@ -548,3 +548,33 @@ async def test_a_forks_hidden_cause_is_logged_without_the_launchs_secrets(monkey
         "fork request failed: DriverError: 'stderr: [secret:credential] "
         "[secret:github_credential] [secret:mcp_credential] [secret:TOKEN] [secret:KEY]'"
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", ROUTES, ids=_route_id)
+async def test_every_route_refuses_before_the_archive_policy_arrives(monkeypatch, route):
+    called: list[str] = []
+    archive = ArchiveController([])
+    supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
+    app = create_app(
+        backend=ProcessBackend(acknowledged_unsafe=True),
+        token="secret",
+        shared_session_supervisor=supervisor,  # type: ignore[arg-type]
+        sandbox_archive_controller=archive,  # type: ignore[arg-type]
+    )
+    failing = app.state.context.deletion_backup if route.deletion_service else supervisor
+    monkeypatch.setattr(
+        failing, route.fails, lambda *_args, **_kwargs: called.append(route.fails), raising=False
+    )
+    path = route.path.format(thread_id="athr_source", workspace_id="athr_source")
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://sandbox_manager",
+    ) as client:
+        response = await client.request(
+            route.method, path, headers={"X-Agent-Workspace-Token": "secret"}, json=route.body
+        )
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "sandbox archive policy has not been confirmed"}
+    assert called == []

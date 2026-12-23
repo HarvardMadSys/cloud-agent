@@ -209,7 +209,9 @@ app's dependencies in order, and binds the route classes in `manager_api/` to
 one shared `ManagerContext`. The app checks the shared token before any route's
 own dependencies, so a route added later is refused without it. Routes run
 blocking work through `ManagerContext.endpoint_calls`, which shutdown seals and
-drains before it stops anything else.
+drains before it stops anything else. A call to the shared supervisor goes
+through `ManagerContext.supervisor_call`, which answers 503 until the archive
+policy arrives and turns the failures its route names into HTTP answers.
 
 `runner.py` is the command line. The host service (`service/host_service.py`)
 enrolls the host, heartbeats, claims turns up to its limit and drains on

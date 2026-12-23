@@ -225,9 +225,7 @@ class ComputeReconciler:
     async def schedule(self) -> None:
         """Observe leases and submit renewals even while retirement is blocked."""
         now = _now()
-        observation_seconds = compute_config.current_observation_seconds(
-            self.commands.configuration
-        )
+        observation_seconds = compute_config.observation_seconds()
         snapshot = await self.repository.scheduling_inventory()
         present = {row["id"] for row in snapshot.allocations}
         self._ended_kept = {key: kept for key, kept in self._ended_kept.items() if key in present}
