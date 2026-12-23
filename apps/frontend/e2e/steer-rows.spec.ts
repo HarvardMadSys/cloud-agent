@@ -36,6 +36,8 @@ function storedEvents(text: string) {
 
 const LONG = 'Also run the linter and the type check before you finish.';
 const MARK = 'Steer · during step 12';
+/** Chat has a count of its own, so there the mark says whose number it is. */
+const CHAT_MARK = 'Steer · Trajectory step 12';
 
 async function open(page: Page, request: APIRequestContext, text: string) {
   const config = { threadEvents: { source: storedEvents(text) } };
@@ -93,7 +95,7 @@ test('a short message’s bubble stays as wide as what was sent', async ({ page,
   await page.setViewportSize({ width: 1046, height: 685 });
   await open(page, request, 'Lint too.');
   const badge = page.locator('[data-steer-badge]');
-  await expect(badge).toHaveText(MARK);
+  await expect(badge).toHaveText(CHAT_MARK);
   await expect(badge).toBeVisible();
   const bubble = page
     .getByText('Lint too.')
@@ -113,7 +115,7 @@ test('a message sent while the turn ran stays in view when Compact folds the wor
   await expect(stepRows(page)).toHaveCount(11);
   await chooseLevel(page, 'Compact');
   await expect(workLines(page)).toHaveText(['11 steps']);
-  await expect(page.locator('[data-steer-badge]')).toHaveText(MARK);
+  await expect(page.locator('[data-steer-badge]')).toHaveText(CHAT_MARK);
   await expect(page.getByText(LONG, { exact: true })).toBeVisible();
   await expect(page.getByText('Done.', { exact: true })).toBeVisible();
 });

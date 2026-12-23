@@ -30,6 +30,7 @@ export const trajectoryStepsZhCN: Record<keyof typeof trajectoryStepsEn, string>
   'trajectory.lane.other': '其他',
   'trajectory.steer': '引导',
   'trajectory.steerDuringStep': '引导 · 第 {step} 步期间',
+  'trajectory.steerInChat': '引导 · 轨迹第 {step} 步',
   'trajectory.steerTitle': '在本轮运行时发送',
   'trajectory.steerDuringStepTitle': '在本轮运行时发送，于本轮轨迹的第 {step} 步期间送达。',
   'trajectory.task.created': '添加待办 · {subject}',

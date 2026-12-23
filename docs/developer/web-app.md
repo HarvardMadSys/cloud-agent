@@ -640,11 +640,12 @@ in the box until the server answers, and then shows in the queue above the
 box.
 
 A message sent into the running turn with **Steer now** shows where the turn
-took it, as the owner's bubble marked **Steer · during step N**, and the
-Trajectory lists it as a **User** step with the same mark. N is the number of
-the agent's last step in that turn before the message arrived, as the
-Trajectory numbers the turn's steps (`numberSteps`). Chat takes the number from
-the step count behind the composer's status line
+took it, as the owner's bubble marked **Steer · Trajectory step N**, and the
+Trajectory lists it as a **User** step marked **Steer · during step N**. N is
+the number of the agent's last step in that turn before the message arrived, as
+the Trajectory numbers the turn's steps (`numberSteps`). Chat's mark names the
+Trajectory because Chat counts a turn's steps in its own way, by its calls. Chat
+takes the number from the step count behind the composer's status line
 ([Conversation numbers](#conversation-numbers)). While the turn runs, that count
 can take up to 15 seconds to read a new message; until then the mark keeps its
 line over the bubble but is not shown, and it then appears once, with the
