@@ -25,6 +25,7 @@ from cloud_agent.mcp.authorization import binding_from_selection, binding_row
 from cloud_agent.mcp.binding_aliases import binding_aliases, default_alias
 from cloud_agent.mcp.models import ConnectionStatus
 from cloud_agent.mcp.registry import resolve_connection
+from cloud_agent_shared.storable_fields import DbBigint
 
 logger = get_logger(__name__)
 
@@ -36,7 +37,7 @@ class BindingRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    connection_id: int
+    connection_id: DbBigint = Field(ge=1)
     alias: str | None = None
     enabled: bool = True
     use_defaults: bool = False

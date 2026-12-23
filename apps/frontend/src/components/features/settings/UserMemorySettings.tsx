@@ -11,7 +11,12 @@ export function UserMemorySettings() {
 
   return userId ? (
     // A new account gets a fresh panel immediately, including before effects run.
-    <MemoryScopePanel key={`user:${userId}`} repo={null} title={t('settings.memory.hint')} />
+    <MemoryScopePanel
+      key={`user:${userId}`}
+      account={userId}
+      repo={null}
+      title={t('settings.memory.hint')}
+    />
   ) : (
     <SettingsSection title={t('settings.memory.hint')}>
       <SettingsGroup>

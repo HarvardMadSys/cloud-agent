@@ -3,11 +3,14 @@
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
-import { forgetKeptSignIn, type KeptSignIn, listKeptSignIns } from '@/lib/api/subscriptionLogins';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
+import { forgetKeptSignIn, type KeptSignIn } from '@/lib/api/subscriptionLogins';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { keptSignIns } from './settingsReads';
 
 const NONE = 'none';
 const forgetOf = (runtime: string) => `forget:${runtime}`;
+const listed = (kept: KeptSignIn[] | null) => (kept?.length ? kept : null);
 
 /**
  * The agents whose sign-in this deployment keeps for the owner across chats, each with Forget.
@@ -15,17 +18,25 @@ const forgetOf = (runtime: string) => `forget:${runtime}`;
  */
 export function KeptSignInsCard() {
   const t = useT();
-  const [kept, setKept] = useState<KeptSignIn[] | null>(null);
+  const account = useSignedInAccount();
+  const [kept, setKept] = useState(() => listed(keptSignIns.last(account)));
   const [forgetting, setForgetting] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
+  /** A read sent before a sign-in was forgotten would bring it back. */
+  const outdated = useRef(false);
   useEffect(() => {
-    const controller = new AbortController();
-    listKeptSignIns(controller.signal)
-      .then((list) => setKept(list.length ? list : null))
+    outdated.current = false;
+    keptSignIns
+      .read(account)
+      .then((list) => {
+        if (!outdated.current) setKept(listed(list));
+      })
       .catch(() => {});
-    return () => controller.abort();
-  }, []);
+    return () => {
+      outdated.current = true;
+    };
+  }, [account]);
 
   // Forget is aria-disabled, not disabled, so it keeps focus. Once its row is gone, focus moves to
   // the `data-focus` named here, unless the owner moved it.
@@ -48,7 +59,10 @@ export function KeptSignInsCard() {
     setFailed(false);
     try {
       await forgetKeptSignIn(runtime);
-      setKept((current) => current?.filter((item) => item.runtime !== runtime) ?? null);
+      outdated.current = true;
+      const without = (list: KeptSignIn[]) => list.filter((item) => item.runtime !== runtime);
+      setKept((current) => current && without(current));
+      keptSignIns.keep(account, without(keptSignIns.last(account) ?? kept));
       setRefocus(next ? forgetOf(next) : NONE);
     } catch {
       setFailed(true);

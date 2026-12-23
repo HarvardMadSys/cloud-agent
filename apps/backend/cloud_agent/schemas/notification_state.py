@@ -9,7 +9,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from cloud_agent.domain.cursors import cursor_scope, refuse_unstorable_times
+from cloud_agent.domain.cursors import cursor_scope, refuse_unstorable_values
 
 
 def notification_scope(user_id: str, limit: int) -> str:
@@ -109,7 +109,7 @@ def decode_notification_cursor(
         cursor = NotificationStateCursor.model_validate_json(raw)
         if cursor.scope != notification_scope(user_id, limit):
             raise ValueError
-        refuse_unstorable_times(cursor)
+        refuse_unstorable_values(cursor)
         return cursor
     except (ValueError, binascii.Error):
         raise ValueError("Invalid notification-state cursor.") from None

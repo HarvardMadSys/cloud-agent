@@ -7,6 +7,11 @@ from typing import Annotated, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from cloud_agent.schemas._host_reports import (
+    ReportedText,  # noqa: TC001 — Pydantic resolves annotations at runtime.
+)
+from cloud_agent_shared.storable_fields import DbBigint, DbInteger, StorableName
+
 MAX_TRAJECTORY_TIMING_JOBS: Final = 100
 MAX_TRAJECTORY_TIMING_ATTEMPTS: Final = 2_000
 
@@ -116,7 +121,7 @@ class TurnCpuResources(BaseModel):
 
     status: ResourceMetricStatus
     method: Literal["live_and_exit_task_counters"]
-    usec: int | None = Field(None, ge=0)
+    usec: DbBigint | None = Field(None, ge=0)
     #: The sandbox's CPU quota, shared by its members; null when there is none.
     capacity_cores: float | None = Field(..., gt=0, allow_inf_nan=False, strict=True)
     reason_codes: list[TurnResourceReasonCode] = Field(default_factory=list)
@@ -140,12 +145,12 @@ class TurnMemoryResources(BaseModel):
 
     status: ResourceMetricStatus
     method: Literal["sampled_member_pss"]
-    peak_bytes: int | None = Field(None, ge=0)
-    sample_interval_ms: int = Field(..., gt=0)
+    peak_bytes: DbBigint | None = Field(None, ge=0)
+    sample_interval_ms: DbBigint = Field(..., gt=0)
     #: Cycles in which every one of the member's address spaces read cleanly.
-    valid_samples: int = Field(0, ge=0)
-    expected_samples: int = Field(0, ge=0)
-    max_gap_ms: int = Field(0, ge=0)
+    valid_samples: DbBigint = Field(0, ge=0)
+    expected_samples: DbBigint = Field(0, ge=0)
+    max_gap_ms: DbBigint = Field(0, ge=0)
     reason_codes: list[TurnResourceReasonCode] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -168,8 +173,8 @@ class TurnStorageIoResources(BaseModel):
 
     status: ResourceMetricStatus
     method: Literal["task_io_accounting"]
-    read_bytes: int | None = Field(None, ge=0)
-    write_bytes: int | None = Field(None, ge=0)
+    read_bytes: DbBigint | None = Field(None, ge=0)
+    write_bytes: DbBigint | None = Field(None, ge=0)
     reason_codes: list[TurnResourceReasonCode] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -186,12 +191,12 @@ class TurnStorageIoResources(BaseModel):
 class TurnResourceWindow(BaseModel):
     """Where the measurement actually reached, on the guest's monotonic clock."""
 
-    duration_ms: int = Field(..., ge=0)
+    duration_ms: DbBigint = Field(..., ge=0)
     #: Below ``duration_ms`` this is a prefix, and the missing tail is never filled in.
-    observed_through_ms: int = Field(..., ge=0)
+    observed_through_ms: DbBigint = Field(..., ge=0)
     #: What the measurement's own boundary scans cost.
-    open_scan_ms: int = Field(0, ge=0)
-    close_scan_ms: int = Field(0, ge=0)
+    open_scan_ms: DbBigint = Field(0, ge=0)
+    close_scan_ms: DbBigint = Field(0, ge=0)
 
     @model_validator(mode="after")
     def observed_cannot_exceed_the_window(self) -> TurnResourceWindow:
@@ -208,8 +213,8 @@ class WorkerTurnResourcesRequest(BaseModel):
     """
 
     schema_version: Literal[1] = 1
-    measurement_id: str = Field(..., min_length=8, max_length=64)
-    report_seq: int = Field(..., ge=1)
+    measurement_id: StorableName = Field(..., min_length=8, max_length=64)
+    report_seq: DbBigint = Field(..., ge=1)
     state: TurnResourceState
     scope: Literal["member_execution_window"] = TURN_RESOURCE_SCOPE
     source: Literal["kata-guest-member-window-v1"] = TURN_RESOURCE_SOURCE
@@ -359,16 +364,16 @@ class WorkerToolCallResources(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    call_seq: int = Field(..., ge=1)
-    tool_use_id: str = Field(..., max_length=200)
-    tool_name: str = Field(..., max_length=120)
+    call_seq: DbInteger = Field(..., ge=1)
+    tool_use_id: ReportedText = Field(..., max_length=200)
+    tool_name: ReportedText = Field(..., max_length=120)
     timing_source: Literal["message", "exact"] = "message"
-    duration_ms: int | None = Field(None, ge=0)
-    process_count: int = Field(0, ge=0)
-    process_cpu_usec: int | None = Field(None, ge=0)
-    process_mem_peak_bytes: int | None = Field(None, ge=0)
-    process_io_read_bytes: int | None = Field(None, ge=0)
-    process_io_write_bytes: int | None = Field(None, ge=0)
+    duration_ms: DbBigint | None = Field(None, ge=0)
+    process_count: DbInteger = Field(0, ge=0)
+    process_cpu_usec: DbBigint | None = Field(None, ge=0)
+    process_mem_peak_bytes: DbBigint | None = Field(None, ge=0)
+    process_io_read_bytes: DbBigint | None = Field(None, ge=0)
+    process_io_write_bytes: DbBigint | None = Field(None, ge=0)
     process_resources_partial: bool = False
 
     @property
@@ -394,26 +399,28 @@ class WorkerToolCallResources(BaseModel):
 class WorkerProcessObservation(BaseModel):
     """One bounded guest-kernel process identity reported by the sandbox manager."""
 
-    process_seq: int = Field(..., ge=1)
-    uid: int = Field(..., ge=0)
-    pid: int = Field(..., ge=1)
-    tgid: int = Field(..., ge=1)
-    ppid: int | None = Field(None, ge=1)
-    comm: str = Field(..., min_length=1, max_length=64)
-    executable: str | None = Field(None, max_length=512)
-    started_offset_ms: int = Field(..., ge=0)
-    duration_ms: int | None = Field(None, ge=0)
+    process_seq: DbInteger = Field(..., ge=1)
+    uid: DbBigint = Field(..., ge=0)
+    pid: DbBigint = Field(..., ge=1)
+    tgid: DbBigint = Field(..., ge=1)
+    ppid: DbBigint | None = Field(None, ge=1)
+    comm: ReportedText = Field(..., min_length=1, max_length=64)
+    executable: ReportedText | None = Field(None, max_length=512)
+    started_offset_ms: DbBigint = Field(..., ge=0)
+    duration_ms: DbBigint | None = Field(None, ge=0)
     exit_code: int | None = Field(None, ge=0, le=255)
     observed_fork: bool = False
     observed_exec: bool = False
     observed_exit: bool = False
-    tool_call_seqs: list[int] = Field(default_factory=list, max_length=500)
-    cpu_usec: int | None = Field(None, ge=0)
-    mem_peak_bytes: int | None = Field(None, ge=0)
-    io_read_bytes: int | None = Field(None, ge=0)
-    io_write_bytes: int | None = Field(None, ge=0)
-    io_rchar_bytes: int | None = Field(None, ge=0)
-    io_wchar_bytes: int | None = Field(None, ge=0)
+    tool_call_seqs: list[Annotated[DbInteger, Field(ge=1)]] = Field(
+        default_factory=list, max_length=500
+    )
+    cpu_usec: DbBigint | None = Field(None, ge=0)
+    mem_peak_bytes: DbBigint | None = Field(None, ge=0)
+    io_read_bytes: DbBigint | None = Field(None, ge=0)
+    io_write_bytes: DbBigint | None = Field(None, ge=0)
+    io_rchar_bytes: DbBigint | None = Field(None, ge=0)
+    io_wchar_bytes: DbBigint | None = Field(None, ge=0)
 
     @model_validator(mode="after")
     def counters_need_an_observed_exit(self) -> WorkerProcessObservation:
@@ -445,10 +452,10 @@ class WorkerResourcesRequest(BaseModel):
     #: The runner caps at the same number, and says so in ``tool_calls_truncated``.
     tool_calls: list[WorkerToolCallResources] = Field(default_factory=list, max_length=500)
     tool_calls_truncated: bool = False
-    tool_time_ms: int | None = Field(None, ge=0)
+    tool_time_ms: DbBigint | None = Field(None, ge=0)
     process_observer: Literal["kata-guest-ebpf-v1"] | None = None
     process_observation_complete: bool = False
-    process_events_lost: int = Field(0, ge=0)
+    process_events_lost: DbBigint = Field(0, ge=0)
     processes_truncated: bool = False
     processes: list[WorkerProcessObservation] = Field(default_factory=list, max_length=4096)
 

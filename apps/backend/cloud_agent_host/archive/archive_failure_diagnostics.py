@@ -15,6 +15,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 from cloud_agent_host.archive.sandbox_deletion_diagnostics import _container, _render, _safe_id
 from cloud_agent_host.container.chat_sandbox_models import RetainedChatLost
 from cloud_agent_host.logging_utils import get_logger
@@ -205,9 +206,14 @@ def _failure_fields(phase: str, error: BaseException) -> dict[str, Any]:
 def logged_stopped_archive_failure(
     phase: _StoppedArchivePhase, spec: ChatSandboxSpec, container_id: str
 ) -> Iterator[None]:
-    """Log a failure of one step after a clean Docker stop, then raise it unchanged."""
+    """Log a failure of one step after a clean Docker stop, then raise it unchanged.
+
+    A full disk was logged by the archive that found it.
+    """
     try:
         yield
+    except ArchiveNoSpace:
+        raise
     except Exception as error:
         event, message = _PHASE_EVENTS[phase]
         fields: dict[str, Any] = {

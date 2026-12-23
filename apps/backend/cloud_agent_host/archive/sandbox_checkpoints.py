@@ -44,7 +44,9 @@ from cloud_agent_host.archive.sandbox_checkpoint_store import (
     CheckpointArchiveInvalid,
     SandboxCheckpointError,
     SandboxCheckpointStore,
+    checkpoint_members,
 )
+from cloud_agent_host.container.chat_sandbox_models import CHAT_NAMESPACE_LABEL
 from cloud_agent_shared.environment_snapshots import (
     SNAPSHOT_IMAGE_REPOSITORY,
     snapshot_image_reference,
@@ -52,7 +54,6 @@ from cloud_agent_shared.environment_snapshots import (
 )
 from cloud_agent_shared.sandbox_restore import (
     CheckpointRestore,
-    SandboxCheckpointMember,
     SandboxCheckpointReceipt,
 )
 
@@ -64,6 +65,7 @@ if TYPE_CHECKING:
     from cloud_agent_host.container.chat_sandbox import ChatSandboxInspection, ChatSandboxSpec
     from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
     from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef
+    from cloud_agent_shared.sandbox_restore import SandboxCheckpointMember
 
 logger = logging.getLogger("cloud_agent_host.sandbox_checkpoints")
 
@@ -74,6 +76,7 @@ DEFAULT_CONTAINERD_CONTENT_DIR: Final = "/var/lib/hybridinference/containerd-con
 CHECKPOINT_IMAGE_REPOSITORY: Final = "freeinference-checkpoint"
 _COMMIT_TIMEOUT_S: Final = 600.0
 _IMAGE_REMOVE_TIMEOUT_S: Final = 120.0
+_IMAGE_LIST_TIMEOUT_S: Final = 30.0
 _PULL_TIMEOUT_S: Final = 1800.0
 _LOAD_TIMEOUT_S: Final = 1800.0
 
@@ -197,7 +200,7 @@ class SandboxCheckpointCapture:
         self,
         spec: ChatSandboxSpec,
         inspection: ChatSandboxInspection,
-        members: Iterable[SharedMemberManifest],
+        members: Iterable[SharedMemberManifest | SandboxCheckpointMember],
         *,
         upload: Callable[..., SandboxArchiveReceipt],
         max_bytes: int,
@@ -252,15 +255,7 @@ class SandboxCheckpointCapture:
             new_layer_bytes=archive.new_layer_bytes,
             layer_count=len(archive.base_layers) + len(archive.new_layers),
             created_at=self._now(),
-            members=[
-                SandboxCheckpointMember(
-                    thread_id=member.thread_id,
-                    native_session_id=member.native_session_id,
-                    last_settled_job_id=member.last_settled_job_id,
-                    context_status=member.context_status,
-                )
-                for member in members
-            ],
+            members=list(checkpoint_members(members)),
             durations_ms=durations,
             start_seq=start_seq,
         )
@@ -708,6 +703,55 @@ class SandboxCheckpointCapture:
                 process.wait(timeout=10)
         if process.stdout is not None:
             process.stdout.close()
+
+    def remove_unused_images(self, namespace: str) -> None:
+        """Remove the checkpoint images of ``namespace`` that no container uses.
+
+        For a manager's start, before it captures or restores anything: one killed during either
+        left its image behind. A committed image keeps its container's labels.
+        """
+        try:
+            images = self._listed(
+                "image",
+                "ls",
+                "--filter",
+                f"reference={CHECKPOINT_IMAGE_REPOSITORY}/*:*",
+                "--filter",
+                f"label={CHAT_NAMESPACE_LABEL}={namespace}",
+                "--format",
+                "{{.Repository}}:{{.Tag}}",
+            )
+            if not images:
+                return
+            used = self._listed("container", "ls", "--all", "--no-trunc", "--format", "{{.Image}}")
+        except (OSError, subprocess.SubprocessError, SandboxCheckpointError) as exc:
+            logger.warning(
+                "leftover sandbox checkpoint images could not be listed",
+                extra={
+                    "event": "sandbox_checkpoint_image_list_failed",
+                    "error_type": type(exc).__name__,
+                },
+            )
+            return
+        for reference in sorted(images - used):
+            logger.info(
+                "removing a sandbox checkpoint image left by an earlier sandbox manager",
+                extra={"event": "sandbox_checkpoint_image_left", "image": reference},
+            )
+            self._remove_image(reference)
+
+    def _listed(self, *command: str) -> set[str]:
+        """The lines a Docker listing prints."""
+        listed = self._run(
+            [self._docker, *command],
+            capture_output=True,
+            text=True,
+            timeout=_IMAGE_LIST_TIMEOUT_S,
+            check=False,
+        )
+        if listed.returncode != 0:
+            raise SandboxCheckpointError("Docker listing failed")
+        return set(listed.stdout.split())
 
     def _remove_image(self, reference: str) -> None:
         try:

@@ -8,11 +8,10 @@ import { useConfirm } from '@/components/ui/useConfirm';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { McpAddDialog } from './McpAddDialog';
-import { keepMcpConnections } from './keptMcpConnections';
+import { mcpServers } from './keptMcpConnections';
 import {
   authorizeMcpConnection,
   disconnectMcpConnection,
-  listMcpConnections,
   testMcpConnection,
   validateMcpAuthorizationUrl,
   enableMcpOAuth,
@@ -141,8 +140,8 @@ export function McpConnectionsSection({
   authorizationResult?: McpAuthorizationResult;
 }) {
   const account = useSignedInAccount();
-  const [data, setData] = useState<McpConnectionsApi | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<McpConnectionsApi | null>(() => mcpServers.last(account));
+  const [loading, setLoading] = useState(data === null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<Set<number>>(new Set());
@@ -158,12 +157,17 @@ export function McpConnectionsSection({
   const authorizationNoticeChecked = useRef(false);
   const { confirm, confirmation } = useConfirm({ cancelLabel: 'Cancel', lang: 'en' });
 
-  const load = useCallback(async () => {
-    const response = await listMcpConnections();
-    setData(response);
-    keepMcpConnections(account, response);
-    return response;
-  }, [account]);
+  // Only the read sent last may land: one from before a change would undo it on screen.
+  const latest = useRef(0);
+  const load = useCallback(
+    async ({ opening = false }: { opening?: boolean } = {}) => {
+      const request = ++latest.current;
+      const response = await (opening ? mcpServers.read(account) : mcpServers.reread(account));
+      if (request === latest.current) setData(response);
+      return response;
+    },
+    [account],
+  );
 
   const check = useCallback(
     async (connections: McpConnectionApi[]) => {
@@ -219,7 +223,7 @@ export function McpConnectionsSection({
 
   useEffect(() => {
     let cancelled = false;
-    void load()
+    void load({ opening: true })
       .then(async (response) => {
         if (cancelled || !authorizationResult || authorizationNoticeChecked.current) return;
         authorizationNoticeChecked.current = true;
@@ -291,6 +295,7 @@ export function McpConnectionsSection({
 
   async function added(connections: McpConnectionApi[]) {
     setAdding(false);
+    latest.current += 1;
     setData((current) => ({
       connections: [
         ...connections,

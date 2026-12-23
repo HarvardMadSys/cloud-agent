@@ -11,7 +11,7 @@ import type { RunState } from '../runState';
 import { REPORTS_OUTPUT, type LiveNote, type LiveTool } from '../trajectory/agentLiveStatus';
 import { LatestOutputLine } from './LatestOutputLine';
 import { latestOutputLines } from './latestOutputLines';
-import { LiveMark } from './ReasoningMark';
+import { LiveMark } from './LiveMark';
 import { toolKind, toolSummary } from './toolSummary';
 
 const NOTES: Record<LiveNote, TranslationKey> = {

@@ -1,14 +1,15 @@
 'use client';
 
 // The parts of the product window that show what the hero leads with: the
-// new-task screen with its owner's portrait, a suggestion for the next
+// new-task screen with its owner's portrait, suggestions for the next
 // request, Improve prompt among the composer's prompt options, and a prompt
 // that keeps the rewrite's sections. Like the rest of the window, they are drawn for the
 // likeness and hidden from assistive technology; the page says the same.
 
-import { Fragment, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { Fragment } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { DemoFrame } from './demoScript';
+import { PlusIcon } from './ProductWindowIcons';
 import styles from './ProductDemo.module.css';
 
 // The app's own colours and badge icons for two work areas (`AvatarGuide.tsx`).
@@ -75,21 +76,27 @@ export function NewTaskScreen({ frame }: { frame: DemoFrame }) {
 }
 
 /**
- * Under the composer, a suggestion drawn from the owner's recent requests,
- * which lights up while an example follows it.
+ * Under the box, the suggestions drawn from the owner's recent requests, and the line that says
+ * so. The first lights up while an example follows it, and the line gives its reason, as it does
+ * under the pointer in the app.
  */
 export function Suggestion({ frame }: { frame: DemoFrame }) {
   const t = useT();
   return (
-    <span className={styles.tip} data-lit={frame.suggestion} data-demo="suggestion">
-      <span className={styles.tipHead}>
-        <svg viewBox="0 0 20 20" fill="currentColor">
-          <path d={SPARK} />
-        </svg>
-        {t('landing.demo.suggestions')}
+    <span className={styles.tips} data-lit={frame.suggestion} data-demo="suggestion">
+      <span className={styles.chips}>
+        <span className={styles.chip}>
+          <PlusIcon size={11} />
+          {t('landing.learnPortraitTip')}
+        </span>
+        <span className={styles.chip}>
+          <PlusIcon size={11} />
+          {t('landing.demo.suggestionScope')}
+        </span>
       </span>
-      <b className={styles.tipTitle}>{t('landing.learnPortraitTip')}</b>
-      <span className={styles.tipReason}>{t('landing.learnPortraitTipReason')}</span>
+      <span>
+        {t(frame.suggestion ? 'landing.learnPortraitTipReason' : 'landing.demo.suggestionSource')}
+      </span>
     </span>
   );
 }
@@ -153,35 +160,4 @@ export function PromptText({ text, sections }: { text: string; sections: boolean
       })}
     </>
   );
-}
-
-/**
- * How far the thread moves up so its latest shown line stays in view. Only lines marked
- * `data-shown` count: the rest are laid out but not yet faded in. `watch` changes whenever a line
- * is shown or the text changes.
- */
-export function useFollowLatest(watch: string): [RefObject<HTMLDivElement>, number] {
-  const thread = useRef<HTMLDivElement>(null);
-  const [shift, setShift] = useState(0);
-  useLayoutEffect(() => {
-    const element = thread.current;
-    const body = element?.parentElement;
-    if (!element || !body) return;
-    const measure = () => {
-      let bottom = 0;
-      element.querySelectorAll<HTMLElement>('[data-shown="true"]').forEach((line) => {
-        bottom = Math.max(bottom, line.offsetTop + line.offsetHeight);
-      });
-      const style = window.getComputedStyle(body);
-      const room =
-        body.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-      setShift(Math.max(0, Math.ceil(bottom - room)));
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(body);
-    return () => observer.disconnect();
-  }, [watch]);
-  return [thread, shift];
 }

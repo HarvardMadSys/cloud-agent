@@ -36,6 +36,7 @@ from cloud_agent.ports.external.host_bootstrap import validate_sandbox_storage_p
 from cloud_agent.schemas._datetimes import (
     AwareUtcDatetime,  # noqa: TC001 — Pydantic resolves annotations at runtime.
 )
+from cloud_agent_shared.storable_fields import DbBigint
 
 
 class ComputeRequest(BaseModel):
@@ -209,7 +210,7 @@ class CloudLabAutoscalingPolicy(ComputeRequest):
 class UpdateCloudLabAutoscaling(ComputeRequest):
     """Compare and replace the autoscaling policy observed by an administrator."""
 
-    expected_revision: int = Field(ge=0)
+    expected_revision: DbBigint = Field(ge=0)
     policy: CloudLabAutoscalingPolicy
 
 
@@ -231,7 +232,7 @@ class GenerateSshKey(ComputeRequest):
 class UpdateComputeConnection(ComputeRequest):
     """Replace a credential only against the revision the editor observed."""
 
-    expected_revision: int = Field(ge=0)
+    expected_revision: DbBigint = Field(ge=0)
     name: str | None = Field(default=None, min_length=1, max_length=120)
     configuration: dict[str, Any] | None = None
     secret: SecretStr | None = Field(default=None, min_length=1, max_length=65536)
@@ -400,7 +401,7 @@ class ImportComputeRequest(ComputeRequest):
 class UpdateComputePolicy(ComputeRequest):
     """Compare and replace the renewal policy and explicit management scope."""
 
-    expected_revision: int = Field(ge=0)
+    expected_revision: DbBigint = Field(ge=0)
     policy: RenewalPolicy
     management_mode: Literal["observe", "manage"] | None = None
 
@@ -417,20 +418,20 @@ class RotateComputeRequest(ComputeRequest):
     """Move the Host to a replacement node now, before its lease forces it."""
 
     request_id: str = Field(min_length=1, max_length=128)
-    expected_revision: int = Field(ge=0)
+    expected_revision: DbBigint = Field(ge=0)
 
 
 class RetireComputeRequest(ComputeRequest):
     """Request retirement against the allocation scope the admin reviewed."""
 
     request_id: str = Field(min_length=1, max_length=128)
-    expected_revision: int = Field(ge=0)
+    expected_revision: DbBigint = Field(ge=0)
 
 
 class RemoveComputeRequest(ComputeRequest):
     """Remove a server's, account's or setup's records at the revision the admin reviewed."""
 
-    expected_revision: int = Field(ge=0)
+    expected_revision: DbBigint = Field(ge=0)
 
 
 class ComputeOperationAction(ComputeRequest):

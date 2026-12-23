@@ -2788,7 +2788,7 @@ export interface ApiSchemas {
     launch_error?: string | null;
     /** Physical server name for admin grouping only, never an identity. */
     physical_host?: string | null;
-    /** Observed retained containers. An omitted row is never a deletion. */
+    /** Observed retained containers. An omitted row is never a deletion; an unusable one is dropped. */
     retained_sandboxes?: ApiSchemas['RetainedSandboxBeat'][] | null;
     runner_version?: string | null;
     /** Progress on each agent version asked for; unreadable entries are dropped. */
