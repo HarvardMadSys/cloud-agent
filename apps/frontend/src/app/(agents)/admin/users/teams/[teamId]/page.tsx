@@ -20,7 +20,6 @@ import {
   type AdminTeamPerson,
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
-import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
@@ -30,6 +29,8 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
+import { LoadMore } from '../../../CursorList';
+import { ReadNotice } from '../../../ReadNotice';
 import { AccountName } from '../../../accountNames';
 import { useAdminView } from '../../../adminKept';
 import { team as teamRead, type TeamRead } from '../../../reads/teams';
@@ -37,7 +38,7 @@ import { describeTeamEvent } from '../describe';
 import { cannotAct, OwnerNotice, OwnerStanding, StandingPill } from '../standing';
 import { AdminPage } from '../../../AdminPage';
 import { DETAIL_COLUMN, DETAIL_LINK, FINE_PRINT, DetailLines } from '../../../console';
-import { AdminRequired, LoadMore, Time } from '../../../shared';
+import { AdminRequired, Time } from '../../../shared';
 import { useCursorPages } from '../../../useCursorPages';
 
 /** A cell of the members table that stays on one line; the table scrolls sideways instead. */
@@ -169,30 +170,10 @@ function JoinRequests({ detail, waiting }: { detail: AdminTeamDetail; waiting: n
   );
 }
 
-function ReadFailure({
-  error,
-  stale,
-  onRetry,
-}: {
-  error: string | null;
-  stale: boolean;
-  onRetry: () => void;
-}) {
-  if (!error) return null;
-  return (
-    <RetryNotice
-      className="text-sm"
-      message={stale ? `${error} What follows is from the previous read.` : error}
-      label="Retry"
-      onRetry={onRetry}
-    />
-  );
-}
-
 export default function AdminTeamPage() {
   const { teamId } = useParams<{ teamId: string }>();
   const [denied, setDenied] = useState(false);
-  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages<TeamRead>({
+  const list = useCursorPages<TeamRead>({
     first: useAdminView(teamRead, teamId),
     next: async (before, last, signal) => {
       const older = await listAdminTeamAudit(teamId, before, signal);
@@ -201,6 +182,7 @@ export default function AdminTeamPage() {
     merge: (previous, older) => ({ ...older, events: [...previous.events, ...older.events] }),
     onDenied: useCallback(() => setDenied(true), []),
   });
+  const { page, loading, error, stale, retry } = list;
   const detail = page?.detail ?? null;
   const missing = page !== null && detail === null;
 
@@ -229,7 +211,7 @@ export default function AdminTeamPage() {
       </PageHeader>
       <OwnerNotice detail={detail} />
 
-      <ReadFailure error={error} stale={stale} onRetry={reload} />
+      <ReadNotice error={error} stale={stale} onRetry={retry} />
       {missing && <EmptyState>There is no team with this id.</EmptyState>}
       {loading && <LoadingLine>Loading…</LoadingLine>}
 
@@ -280,13 +262,7 @@ export default function AdminTeamPage() {
             ) : (
               <EmptyState>Nothing recorded yet.</EmptyState>
             )}
-            {page.next_cursor !== null && (
-              <div className="pt-3">
-                <LoadMore loading={moreLoading} onClick={() => void loadMore()}>
-                  Show older
-                </LoadMore>
-              </div>
-            )}
+            <LoadMore list={list} what="events" className="mt-4" />
           </Section>
         </div>
       )}

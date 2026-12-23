@@ -12,6 +12,7 @@ import { LoadingLine } from '@/components/ui/LoadingLine';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 
+import { ReadNotice } from '../../ReadNotice';
 import { AdminPage } from '../../AdminPage';
 import { DETAIL_COLUMN, Notice, DetailLines } from '../../console';
 import { useServerNames } from '../../serverNames';
@@ -44,14 +45,14 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
   const {
     trajectory,
     loading,
-    loadingMore,
     deleting,
     loadError,
+    stale,
+    retry,
     actionError,
     setActionError,
     denied,
     setRevision,
-    loadMore,
   } = page;
 
   const deletionState = trajectory?.sandbox.deletion_state ?? 'none';
@@ -132,7 +133,12 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
       </PageHeader>
 
       <div className="flex flex-col gap-3 empty:hidden">
-        {loadError && <Notice error>{loadError}</Notice>}
+        <ReadNotice
+          error={loadError}
+          stale={stale}
+          // A deletion under way is read again by itself.
+          onRetry={deletionPending ? undefined : retry}
+        />
         {actionError && <Notice error>{actionError}</Notice>}
         {loading && !trajectory && <LoadingLine>Loading sandbox trajectory…</LoadingLine>}
         {sandbox && <DeletionNotices sandbox={sandbox} />}
@@ -151,13 +157,7 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
             totalCount={trajectory.member_history_count}
             truncated={trajectory.member_history_truncated}
           />
-          <TrajectorySection
-            events={events}
-            observedAt={trajectory.observed_at}
-            more={Boolean(trajectory.next_cursor)}
-            loadingMore={loadingMore}
-            onLoadMore={() => void loadMore()}
-          />
+          <TrajectorySection events={events} observedAt={trajectory.observed_at} list={page} />
           <DeleteSandboxSection
             sandbox={sandbox}
             deleting={deleting}

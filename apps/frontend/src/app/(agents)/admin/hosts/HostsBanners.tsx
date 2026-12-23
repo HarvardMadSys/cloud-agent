@@ -4,9 +4,9 @@
 // its retry, what the last action did, and a warning when the server new
 // sandboxes go to has gone quiet. Each is a line of text in its status colour.
 
-import { RetryNotice } from '@/components/ui/RetryNotice';
 import { useLiveClock } from '@/lib/liveClock';
 
+import { ReadNotice } from '../ReadNotice';
 import { Notice, WARNING_TEXT } from '../console';
 import { liveAgeSeconds } from './capacity';
 import { formatAge } from './format';
@@ -37,7 +37,7 @@ export default function HostsBanners({
 }) {
   return (
     <>
-      {error && <RetryNotice className="text-sm" message={error} label="Retry" onRetry={onRetry} />}
+      <ReadNotice error={error} onRetry={onRetry} />
       {notice && <Notice>{notice}</Notice>}
       {quiet && (
         <p className={WARNING_TEXT}>

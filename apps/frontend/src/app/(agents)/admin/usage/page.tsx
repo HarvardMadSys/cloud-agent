@@ -8,8 +8,8 @@ import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 import { CloseIcon } from '@/components/ui/icons';
 import type { AdminUsage, AdminUsageAggregate, AdminUsageFilters } from '@/lib/api/adminUsage';
-import { RetryNotice } from '@/components/ui/RetryNotice';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ReadNotice } from '../ReadNotice';
 import { useAdminView, type AdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
 import { usage } from '../reads/usage';
@@ -216,14 +216,7 @@ function UsageView({
       {linkError ? (
         <Notice error>{linkError} Choose a window to read a selection instead.</Notice>
       ) : (
-        error && (
-          <RetryNotice
-            className="text-sm"
-            message={current ? `${error} The numbers below are from the previous read.` : error}
-            label="Retry"
-            onRetry={current ? undefined : refresh}
-          />
-        )
+        <ReadNotice error={error} stale={current !== null} what="numbers" onRetry={refresh} />
       )}
 
       {loading && !current ? (

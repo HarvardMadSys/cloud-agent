@@ -7,7 +7,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { useAgainAfterChange, type AdminView } from '../adminKept';
 import { accessDenied } from '../shared';
 
-/** What a read answered, and which view and `nonce` it answers. */
+/** What a read answered, and which view and request it answers. */
 interface Answer<T> {
   view: AdminView<T>;
   /** Null while the answer is one from before, which is shown and read again. */
@@ -23,14 +23,14 @@ function keptAnswer<T>(view: AdminView<T>): Answer<T> | null {
 
 /**
  * One admin read. It starts from the answer kept for its `view`, if there is one, and reads again.
- * `nonce` is what Refresh changes. A failed refresh keeps the previous answer; a new `view`, or a
+ * `refreshKey` is what Refresh changes. A failed read keeps the previous answer; a new `view`, or a
  * refused session, drops it, so one selection's records never sit under another's. That holds from
  * the render that brings the new `view`: an effect would drop the old answer only after it had been
  * drawn once more.
  */
 export function useAdminRead<T>(
   view: AdminView<T>,
-  nonce: number,
+  refreshKey: number,
   onDenied: () => void,
   enabled = true,
 ): {
@@ -41,9 +41,13 @@ export function useAdminRead<T>(
   stale: boolean;
   /** Whether there is an answer, kept or new, or a failure, which a Refresh does not undo. */
   answered: boolean;
+  /** Reads again, as a Refresh of this read alone. */
+  retry: () => void;
   /** Takes an answer that came another way, such as a change's. */
   replace: (data: T) => void;
 } {
+  const [retries, setRetries] = useState(0);
+  const nonce = refreshKey + retries;
   const [answer, setAnswer] = useState(() => keptAnswer(view));
   const [asked, setAsked] = useState({ view, enabled });
   /** The last read sent: another `nonce` of the same view is a Refresh. */
@@ -81,6 +85,7 @@ export function useAdminRead<T>(
     };
   }, [view, nonce, changes, onDenied, enabled]);
 
+  const retry = useCallback(() => setRetries((value) => value + 1), []);
   const replace = useCallback(
     (data: T) => {
       view.keep(data);
@@ -94,5 +99,5 @@ export function useAdminRead<T>(
   const data = own?.data ?? null;
   const error = loading ? null : (own?.error ?? null);
   const stale = error !== null && data !== null;
-  return { data, error, loading, stale, answered: own !== null, replace };
+  return { data, error, loading, stale, answered: own !== null, retry, replace };
 }

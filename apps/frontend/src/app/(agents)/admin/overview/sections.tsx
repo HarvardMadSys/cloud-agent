@@ -35,18 +35,11 @@ const LIST_ROWS = 5;
 
 interface AreaProps<T> {
   read: AreaRead<T>;
-  onRetry: () => void;
 }
 
-export function PendingApplicationsSection({ read, onRetry }: AreaProps<AdminOverview>) {
+export function PendingApplicationsSection({ read }: AreaProps<AdminOverview>) {
   return (
-    <OverviewSection
-      title="Waiting for approval"
-      href={PENDING_HREF}
-      action="Review"
-      read={read}
-      onRetry={onRetry}
-    >
+    <OverviewSection title="Waiting for approval" href={PENDING_HREF} action="Review" read={read}>
       {({ pending_applications: pending }) =>
         pending.count === 0 ? (
           <EmptyState className="text-sm leading-6">No applications are waiting.</EmptyState>
@@ -70,7 +63,7 @@ export function PendingApplicationsSection({ read, onRetry }: AreaProps<AdminOve
   );
 }
 
-export function FailedTurnsSection({ read, onRetry }: AreaProps<AdminOverview>) {
+export function FailedTurnsSection({ read }: AreaProps<AdminOverview>) {
   const window = read.data?.failed_turns;
   return (
     <OverviewSection
@@ -84,7 +77,6 @@ export function FailedTurnsSection({ read, onRetry }: AreaProps<AdminOverview>) 
       href={window ? failedTurnsHref(window) : '/admin/activity'}
       action="Open in Activity"
       read={read}
-      onRetry={onRetry}
     >
       {({ failed_turns: failed }) =>
         failed.count === 0 ? (
@@ -107,15 +99,9 @@ export function FailedTurnsSection({ read, onRetry }: AreaProps<AdminOverview>) 
   );
 }
 
-export function ServersSection({ read, onRetry }: AreaProps<ServerSummary[]>) {
+export function ServersSection({ read }: AreaProps<ServerSummary[]>) {
   return (
-    <OverviewSection
-      title="Servers"
-      href={SERVERS_HREF}
-      action="Open Servers"
-      read={read}
-      onRetry={onRetry}
-    >
+    <OverviewSection title="Servers" href={SERVERS_HREF} action="Open Servers" read={read}>
       {(servers) =>
         servers.length === 0 ? (
           <EmptyState className="text-sm leading-6">No servers yet.</EmptyState>
@@ -185,7 +171,7 @@ function Servers({ servers }: { servers: ServerSummary[] }) {
   );
 }
 
-export function TopUsersSection({ read, onRetry }: AreaProps<AdminOverviewTopUsers>) {
+export function TopUsersSection({ read }: AreaProps<AdminOverviewTopUsers>) {
   const window = read.data;
   return (
     <OverviewSection
@@ -199,7 +185,6 @@ export function TopUsersSection({ read, onRetry }: AreaProps<AdminOverviewTopUse
       href={window ? usageHref(window) : USAGE_HREF}
       action="Open Usage"
       read={read}
-      onRetry={onRetry}
     >
       {(usage) =>
         usage.summary.run_count === 0 ? (
@@ -273,7 +258,6 @@ const SENSITIVE_SCOPE =
 
 export function SensitiveActionsSection({
   read,
-  onRetry,
   userId,
   definitions,
 }: AreaProps<AdminOverview> & {
@@ -289,7 +273,6 @@ export function SensitiveActionsSection({
       href={AUDIT_HREF}
       action="Open audit log"
       read={read}
-      onRetry={onRetry}
     >
       {({ sensitive_events: events }) =>
         events.length === 0 ? (

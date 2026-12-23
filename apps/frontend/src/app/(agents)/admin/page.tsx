@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { useAuth } from '@/components/providers';
 import { PageHeader } from '@/components/ui/PageHeader';
 
-import { useAdminView, useBothViews, type AdminView } from './adminKept';
+import { useAdminView, useBothViews } from './adminKept';
 import { AdminPage } from './AdminPage';
 import { overviewSummary, overviewTopUsers, securityChecks } from './reads/overview';
 import { computeServers, runnerPool } from './reads/servers';
@@ -30,24 +30,18 @@ import { SecurityChecklist } from './overview/SecurityChecklist';
 import { Below, Outlined, useDrawn } from './outlines';
 import { AdminRequired } from './shared';
 
-function useAreaRead<T>(view: AdminView<T>, onDenied: () => void) {
-  const [nonce, setNonce] = useState(0);
-  const state = useAdminRead(view, nonce, onDenied);
-  const retry = useCallback(() => setNonce((value) => value + 1), []);
-  return [state, retry] as const;
-}
-
 export default function AdminOverviewPage() {
   const userId = useAuth().state.user?.id ?? null;
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-  const [overview, retryOverview] = useAreaRead(useAdminView(overviewSummary), onDenied);
-  const [servers, retryServers] = useAreaRead(
+  const overview = useAdminRead(useAdminView(overviewSummary), 0, onDenied);
+  const servers = useAdminRead(
     useBothViews(useAdminView(computeServers), useAdminView(runnerPool)),
+    0,
     onDenied,
   );
-  const [topUsers, retryTopUsers] = useAreaRead(useAdminView(overviewTopUsers), onDenied);
-  const [security, retrySecurity] = useAreaRead(useAdminView(securityChecks), onDenied);
+  const topUsers = useAdminRead(useAdminView(overviewTopUsers), 0, onDenied);
+  const security = useAdminRead(useAdminView(securityChecks), 0, onDenied);
   // The first block sums up these three, so the page is drawn once it has all its lines.
   const drawn = useDrawn(settled(overview) && settled(servers) && settled(security));
 
@@ -80,16 +74,15 @@ export default function AdminOverviewPage() {
         <Figures overview={overview} servers={serverList} topUsers={topUsers} security={security} />
         {/* Two abreast where each is at least 18rem wide, one under another otherwise. */}
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(18rem,calc((100%_-_3rem)/2))),1fr))] gap-x-12 gap-y-9">
-          <PendingApplicationsSection read={overview} onRetry={retryOverview} />
-          <FailedTurnsSection read={overview} onRetry={retryOverview} />
-          <ServersSection read={serverList} onRetry={retryServers} />
-          <TopUsersSection read={topUsers} onRetry={retryTopUsers} />
+          <PendingApplicationsSection read={overview} />
+          <FailedTurnsSection read={overview} />
+          <ServersSection read={serverList} />
+          <TopUsersSection read={topUsers} />
         </div>
         <Below ready={settled(topUsers)} className={DETAIL_COLUMN}>
-          <SecurityChecklist read={security} onRetry={retrySecurity} />
+          <SecurityChecklist read={security} />
           <SensitiveActionsSection
             read={overview}
-            onRetry={retryOverview}
             userId={userId}
             definitions={servers.data?.[1].pool.host_setting_definitions ?? []}
           />

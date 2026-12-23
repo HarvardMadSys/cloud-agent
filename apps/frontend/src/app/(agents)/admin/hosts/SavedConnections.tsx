@@ -27,6 +27,7 @@ import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
+import { ReadNotice } from '../ReadNotice';
 import ComputeConnectionForm from './ComputeConnectionForm';
 import {
   credentialLabel,
@@ -257,8 +258,11 @@ function useSavedAccounts(revision: number) {
       left = true;
     };
   }, [account, changes, revision]);
-  const loadError = error && saved ? `${error} What follows is from the previous read.` : error;
-  return { saved, setSaved, loadError };
+  const retry = () => {
+    setError(null);
+    setChanges((value) => value + 1);
+  };
+  return { saved, setSaved, loadError: error, retry };
 }
 
 function ConnectionList({
@@ -280,7 +284,7 @@ function ConnectionList({
   onAdding: (providerId: string | null) => void;
   onChanged?: () => void;
 }) {
-  const { saved, setSaved, loadError } = useSavedAccounts(revision);
+  const { saved, setSaved, loadError, retry } = useSavedAccounts(revision);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -307,12 +311,7 @@ function ConnectionList({
   }, [heading, refocus]);
 
   if (!saved) {
-    if (loadError)
-      return (
-        <Notice error className="my-3">
-          {loadError}
-        </Notice>
-      );
+    if (loadError) return <ReadNotice error={loadError} onRetry={retry} className="my-3" />;
     return <LoadingLine>Loading accounts and SSH keys…</LoadingLine>;
   }
   // Accounts, then keys, each in the order the control plane lists them.
@@ -452,9 +451,7 @@ function ConnectionList({
 
   return (
     <div ref={list} className="space-y-6">
-      <Notice error className="my-3">
-        {loadError}
-      </Notice>
+      <ReadNotice error={loadError} stale onRetry={retry} className="my-3" />
       <div className="space-y-3">
         <GroupHeading id={ACCOUNTS_HEADING} title="Cloud accounts">
           <p>

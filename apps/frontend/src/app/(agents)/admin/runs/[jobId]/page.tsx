@@ -9,6 +9,7 @@ import { hasAgentPermission } from '@/components/providers/AuthProvider';
 import type { MeasurementSummary } from '@/lib/api/adminMeasurements';
 import type { AdminAttempt, AdminRunDetail } from '@/lib/api/adminRuns';
 import { conversationHref } from '@/lib/api/adminConversations';
+import { ReadNotice } from '../../ReadNotice';
 import { conversationLink } from '../../conversations/filters';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { BackLink } from '@/components/ui/BackLink';
@@ -27,7 +28,7 @@ import { duration, sampleResult } from '../../measurements/present';
 import { EMPTY_SELECTION, MEASUREMENTS_PATH, selectionHref } from '../../measurements/selection';
 import { useAdminRead } from '../../measurements/useAdminRead';
 import { AdminRequired, BUTTON, dateTime } from '../../shared';
-import { DETAIL_COLUMN, DETAIL_LINK, Notice, WARNING_TEXT, DetailLines } from '../../console';
+import { DETAIL_COLUMN, DETAIL_LINK, WARNING_TEXT, DetailLines } from '../../console';
 import { RunStatus } from '../RunStatus';
 import { UsageSnapshot } from '../UsageSnapshot';
 
@@ -120,16 +121,6 @@ export default function AdminRunPage() {
   );
 }
 
-function ReadFailure({ error, stale }: { error: string | null; stale: boolean }) {
-  if (!error) return null;
-  return (
-    <Notice error>
-      {error}
-      {stale && ' Couldn’t refresh; showing the previous read.'}
-    </Notice>
-  );
-}
-
 function RunDetails({ jobId }: { jobId: string }) {
   const linked = conversationLink(useSearchParams().toString(), false);
   const [revision, setRevision] = useState(0);
@@ -141,6 +132,7 @@ function RunDetails({ jobId }: { jobId: string }) {
     error,
     loading,
     stale,
+    retry,
   } = useAdminRead(useAdminView(turn, jobId), revision, onAccessDenied);
 
   const attempts = [...(detail?.attempts ?? [])].sort(
@@ -176,7 +168,7 @@ function RunDetails({ jobId }: { jobId: string }) {
           </button>
         }
       />
-      <ReadFailure error={error} stale={stale} />
+      <ReadNotice error={error} stale={stale} onRetry={retry} />
       {loading && !detail && <LoadingLine>Loading turn…</LoadingLine>}
       {detail && (
         <div className={DETAIL_COLUMN}>

@@ -27,30 +27,6 @@ export function AdminRequired({
   );
 }
 
-/** The button under a paged list that reads its next page; it says Loading… while one is read. */
-export function LoadMore({
-  children,
-  loading,
-  onClick,
-  className,
-}: {
-  children: ReactNode;
-  loading: boolean;
-  onClick: () => void;
-  className?: string;
-}) {
-  return (
-    <button
-      type="button"
-      className={className ? `${BUTTON} ${className}` : BUTTON}
-      disabled={loading}
-      onClick={() => onClick()}
-    >
-      {loading ? 'Loading…' : children}
-    </button>
-  );
-}
-
 const DATE_FORMS = {
   // The long time style names the zone.
   exact: { dateStyle: 'medium', timeStyle: 'long' },

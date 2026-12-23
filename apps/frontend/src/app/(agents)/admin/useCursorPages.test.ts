@@ -143,7 +143,9 @@ describe('useCursorPages', () => {
     await act(() => result.current.loadMore());
     expect(result.current).toMatchObject({
       page: page(['a'], 'c1'),
-      error: 'Try again',
+      error: null,
+      stale: false,
+      moreError: 'Try again',
       moreLoading: false,
       loading: false,
     });
@@ -151,9 +153,31 @@ describe('useCursorPages', () => {
     const more = deferred<Page>();
     next.mockReturnValueOnce(more.promise);
     act(() => void result.current.loadMore());
-    expect(result.current.error).toBeNull();
+    expect(result.current.moreError).toBeNull();
     await act(async () => more.resolve(page(['b'])));
     expect(result.current.page).toEqual(page(['a', 'b']));
+  });
+
+  it('reads every page on screen again on a retry, and the first alone on a reload', async () => {
+    const first = vi.fn<First>().mockResolvedValueOnce(page(['a'], 'c1'));
+    const { result, next } = mount(first);
+    await waitFor(() => expect(result.current.page).not.toBeNull());
+    next.mockResolvedValueOnce(page(['b'], 'c2'));
+    await act(() => result.current.loadMore());
+    first.mockRejectedValueOnce(new Error('Try again'));
+    act(() => result.current.reload());
+    await waitFor(() => expect(result.current.error).toBe('Try again'));
+    expect(result.current).toMatchObject({ page: page(['a', 'b'], 'c2'), stale: true });
+
+    first.mockResolvedValueOnce(page(['A'], 'C1'));
+    next.mockResolvedValueOnce(page(['B'], 'C2'));
+    act(() => result.current.retry?.());
+    await waitFor(() => expect(result.current.page).toEqual(page(['A', 'B'], 'C2')));
+    expect(result.current).toMatchObject({ error: null, stale: false });
+
+    first.mockResolvedValueOnce(page(['1'], 'c1'));
+    act(() => result.current.reload());
+    await waitFor(() => expect(result.current.page).toEqual(page(['1'], 'c1')));
   });
 
   it('hands a refused first page to onDenied instead of an error', async () => {
@@ -308,6 +332,7 @@ describe('useCursorPages', () => {
     };
 
     expect(result.current).toMatchObject(unread);
+    expect(result.current.retry).toBeUndefined();
     act(() => result.current.reload());
     await act(() => result.current.loadMore());
     expect(result.current).toMatchObject(unread);
@@ -364,6 +389,10 @@ describe('useCursorPages', () => {
     await waitFor(() => expect(result.current.reading).toBe(false));
     next.mockRejectedValueOnce(new Error('Still out of reach'));
     await act(() => result.current.loadMore());
-    expect(result.current).toMatchObject({ error: 'Still out of reach', stale: true });
+    expect(result.current).toMatchObject({
+      error: 'Try again',
+      stale: true,
+      moreError: 'Still out of reach',
+    });
   });
 });

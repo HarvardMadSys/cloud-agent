@@ -14,13 +14,12 @@ import {
   type AdminConversationMatch,
   type AdminConversationsPage,
 } from '@/lib/api/adminConversations';
-import { RetryNotice } from '@/components/ui/RetryNotice';
-import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { CursorList } from '../CursorList';
 import { ActivityFilters } from './ActivityFilters';
 import {
   queryFromSelection,
@@ -39,7 +38,7 @@ import { TurnResults } from '../runs/AllRuns';
 import { RunStatus } from '../runs/RunStatus';
 import { UserCell } from '../runs/UserCell';
 import { SandboxResults } from '../sandboxes/SandboxResults';
-import { AdminRequired, ago, LoadMore, timeTitle } from '../shared';
+import { AdminRequired, ago, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 
 /**
@@ -229,7 +228,7 @@ function SessionResults({
   onDenied: () => void;
   onUser: (userId: string) => void;
 }) {
-  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages({
+  const list = useCursorPages({
     first: useAdminView(sessions, days, filters),
     refreshKey,
     next: (cursor, last, signal) =>
@@ -241,38 +240,17 @@ function SessionResults({
     onDenied,
     onReading,
   });
+  const { page } = list;
 
   return (
-    <>
-      {error && (
-        <RetryNotice
-          className="text-sm"
-          message={stale ? `${error} The rows below are from the previous read.` : error}
-          label="Retry"
-          onRetry={page && !stale ? undefined : reload}
-        />
-      )}
-      {loading ? (
-        <LoadingLine>Loading sessions…</LoadingLine>
-      ) : (
-        page && (
-          <>
-            {page.conversations.length === 0 ? (
-              <EmptyState>No sessions match these filters.</EmptyState>
-            ) : (
-              <ConversationsTable page={page} filters={filters} onUser={onUser} />
-            )}
-            {page.next_cursor && (
-              <div className="flex">
-                <LoadMore loading={moreLoading} onClick={() => void loadMore()}>
-                  Load more sessions
-                </LoadMore>
-              </div>
-            )}
-          </>
-        )
-      )}
-    </>
+    <CursorList
+      list={list}
+      what="sessions"
+      count={page?.conversations.length ?? 0}
+      empty={<EmptyState>No sessions match these filters.</EmptyState>}
+    >
+      {page && <ConversationsTable page={page} filters={filters} onUser={onUser} />}
+    </CursorList>
   );
 }
 

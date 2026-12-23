@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { getAdminSandboxTrajectory, type AdminSandboxTrajectory } from '@/lib/api/adminSandboxes';
@@ -24,7 +24,8 @@ export function useSandboxTrajectory(sandboxId: string) {
     sandboxTrajectory.last(account, sandboxId),
   );
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreLoading, setMoreLoading] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   /** Whether the events shown are ones kept from before, whose read failed. */
@@ -37,12 +38,23 @@ export function useSandboxTrajectory(sandboxId: string) {
   const firstRead = useRef<Promise<AdminSandboxTrajectory | null> | null>(null);
   const actionRequest = useRef<AbortController | null>(null);
 
+  const readFailed = useCallback((cause: unknown) => {
+    if (accessDenied(cause)) {
+      setTrajectory(null);
+      setDenied(true);
+    } else {
+      setLoadError(getErrorMessage(cause));
+      setOutdated(true);
+    }
+  }, []);
+
   useEffect(() => {
     let left = false;
     const again = revision > 0;
     moreRequest.current?.abort();
     moreRequest.current = null;
-    setLoadingMore(false);
+    setMoreLoading(false);
+    setMoreError(null);
     if (again) setTrajectory(null);
     setLoading(true);
     setLoadError(null);
@@ -57,14 +69,7 @@ export function useSandboxTrajectory(sandboxId: string) {
         return next;
       })
       .catch((cause: unknown) => {
-        if (left) return null;
-        if (accessDenied(cause)) {
-          setTrajectory(null);
-          setDenied(true);
-        } else {
-          setLoadError(getErrorMessage(cause));
-          setOutdated(true);
-        }
+        if (!left) readFailed(cause);
         return null;
       })
       .finally(() => {
@@ -75,9 +80,9 @@ export function useSandboxTrajectory(sandboxId: string) {
     return () => {
       left = true;
     };
-  }, [account, revision, sandboxId]);
+  }, [account, revision, sandboxId, readFailed]);
 
-  // Beside the read above, whose failure is the one to show.
+  // Beside the read above, and without dropping the later events on screen.
   const [changes, setChanges] = useState(0);
   useAgainAfterChange(() => setChanges((value) => value + 1));
   useEffect(() => {
@@ -90,12 +95,14 @@ export function useSandboxTrajectory(sandboxId: string) {
         setLoadError(null);
         setOutdated(false);
       },
-      () => undefined,
+      (cause: unknown) => {
+        if (!left) readFailed(cause);
+      },
     );
     return () => {
       left = true;
     };
-  }, [account, changes, sandboxId]);
+  }, [account, changes, sandboxId, readFailed]);
 
   useEffect(
     () => () => {
@@ -109,8 +116,8 @@ export function useSandboxTrajectory(sandboxId: string) {
     if (!trajectory?.next_cursor || moreRequest.current) return;
     const controller = new AbortController();
     moreRequest.current = controller;
-    setLoadingMore(true);
-    if (!outdated) setLoadError(null);
+    setMoreLoading(true);
+    setMoreError(null);
     try {
       // What follows a kept first page would be lost with it once that is read again.
       const first = firstRead.current ? await firstRead.current : null;
@@ -137,26 +144,35 @@ export function useSandboxTrajectory(sandboxId: string) {
         setTrajectory(null);
         setDenied(true);
       } else {
-        setLoadError(getErrorMessage(cause));
+        setMoreError(getErrorMessage(cause));
       }
     } finally {
-      if (!controller.signal.aborted) setLoadingMore(false);
+      if (!controller.signal.aborted) setMoreLoading(false);
       if (moreRequest.current === controller) moreRequest.current = null;
     }
+  }
+
+  /** Reads again what a failure left from before, or did not bring at all. */
+  function retry() {
+    setLoadError(null);
+    if (trajectory) setChanges((value) => value + 1);
+    else setRevision((value) => value + 1);
   }
 
   return {
     trajectory,
     setTrajectory,
     loading,
-    loadingMore,
-    setLoadingMore,
+    hasMore: Boolean(trajectory?.next_cursor),
+    moreLoading,
+    setMoreLoading,
+    moreError,
     deleting,
     setDeleting,
-    loadError:
-      loadError && outdated && trajectory
-        ? `${loadError} What follows is from the previous read.`
-        : loadError,
+    loadError,
+    /** Whether the events on screen are from before the read that failed. */
+    stale: loadError !== null && outdated && trajectory !== null,
+    retry,
     setLoadError,
     setOutdated,
     actionError,

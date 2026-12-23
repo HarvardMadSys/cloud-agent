@@ -19,6 +19,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { Section } from '@/components/ui/Section';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { ReadNotice } from '../../ReadNotice';
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { signupDomains } from '../../reads/users';
@@ -34,11 +35,11 @@ function DomainList({ onDenied }: { onDenied: () => void }) {
     data: domains,
     error: readError,
     stale,
+    retry,
     replace,
   } = useAdminRead(useAdminView(signupDomains), 0, onDenied);
   const [entry, setEntry] = useState('');
   const [changeError, setChangeError] = useState<string | null>(null);
-  const error = changeError ?? readError;
   const [busy, setBusy] = useState(false);
   async function change(action: () => Promise<SignupDomains>) {
     setBusy(true);
@@ -69,12 +70,12 @@ function DomainList({ onDenied }: { onDenied: () => void }) {
           : t('adminAccounts.policy.manual')
       }
     >
-      {error && (
-        <div className="pb-3">
-          <Notice error>
-            {error} {stale && !changeError && t('adminAccounts.previousRead')}
-          </Notice>
-        </div>
+      {changeError ? (
+        <Notice error className="pb-3">
+          {changeError}
+        </Notice>
+      ) : (
+        <ReadNotice translated error={readError} stale={stale} onRetry={retry} className="pb-3" />
       )}
       <form className="flex flex-wrap gap-2 pt-1" onSubmit={add}>
         <input

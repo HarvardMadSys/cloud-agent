@@ -124,7 +124,11 @@ it('goes on showing the run when the list cannot be read, and says so', async ()
   const { list, visit } = await laterVisit();
   visit();
   await act(async () => list.reject(new APIError('INTERNAL', 'No list today', 500)));
-  expect(await screen.findByText(/No list today.*showing the previous one/)).toBeVisible();
+  expect(
+    await screen.findByText(
+      'The list of runs could not be read again. No list today. The runs below are from the previous read.',
+    ),
+  ).toBeVisible();
   expect(within(samples()).getByRole('button', { name: 'File listing' })).toBeVisible();
 });
 

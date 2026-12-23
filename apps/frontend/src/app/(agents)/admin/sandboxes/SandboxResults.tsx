@@ -5,9 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 
+import { ReadNotice } from '../ReadNotice';
 import { sandboxInventory } from '../reads/sandboxes';
 import { countOf } from '../hosts/format';
-import { FINE_PRINT, Notice, PAGE_STACK } from '../console';
+import { FINE_PRINT, PAGE_STACK } from '../console';
 import { Outlined } from '../outlines';
 import { BUTTON, Time, TOOLBAR_SELECT } from '../shared';
 import type { FilterChange } from '../users/filters';
@@ -240,12 +241,7 @@ export function SandboxResults({
         onCompleted={completedBatch}
         onBusyChange={setBatchRunning}
       />
-      {error && (
-        <Notice error>
-          {snapshot && 'Refresh failed. '}
-          {error}
-        </Notice>
-      )}
+      <ReadNotice error={error} stale={snapshot !== null} what="sandboxes" onRetry={refresh} />
       <Outlined
         name="admin:sandboxes"
         loading={loading && !snapshot}

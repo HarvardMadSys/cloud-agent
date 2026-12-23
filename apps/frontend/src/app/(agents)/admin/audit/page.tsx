@@ -11,8 +11,6 @@ import type {
   HostSettingDefinition,
 } from '@/lib/api/admin';
 import { listAdminAuditLog } from '@/lib/api/admin';
-import { RetryNotice } from '@/components/ui/RetryNotice';
-import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Callout } from '@/components/ui/Callout';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -20,12 +18,13 @@ import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/compone
 import { TableScroll } from '@/components/ui/TableScroll';
 import { TableDetailRow } from '@/components/ui/TableDetailRow';
 
+import { CursorList } from '../CursorList';
 import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
 import { auditLog } from '../reads/audit';
 import { runnerPool } from '../reads/servers';
 import { useAdminRead } from '../measurements/useAdminRead';
-import { AdminRequired, LoadMore, Time } from '../shared';
+import { AdminRequired, Time } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../users/filters';
 import { AuditActor } from './AuditActor';
@@ -76,7 +75,7 @@ export default function AdminAuditLogPage() {
 
   const queryKey = queryFromAuditFilters(filters);
   const query = useMemo(() => auditQuery(auditFiltersFromQuery(queryKey)), [queryKey]);
-  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages<AuditPage>({
+  const list = useCursorPages<AuditPage>({
     first: useAdminView(auditLog, queryKey),
     next: async (before, _last, signal) => {
       const next = await listAdminAuditLog({ ...query, before }, signal);
@@ -85,6 +84,7 @@ export default function AdminAuditLogPage() {
     merge,
     onDenied,
   });
+  const { page } = list;
   const entries = page?.entries ?? null;
   // Of the whole log, so they stay while other filters are read.
   if (page && page.write_failures !== failures) setFailures(page.write_failures);
@@ -104,30 +104,20 @@ export default function AdminAuditLogPage() {
       <AuditFilterForm filters={filters} onChange={setFilters} />
       {failures && failures.count > 0 && <WriteFailures failures={failures} />}
 
-      {error && (
-        <RetryNotice
-          className="text-sm"
-          message={stale ? `${error} The rows below are from the previous read.` : error}
-          label="Retry"
-          onRetry={reload}
-        />
-      )}
-
-      {loading && <LoadingLine>Loading…</LoadingLine>}
-      {entries?.length === 0 && (
-        <EmptyState>
-          {isFiltered(filters)
-            ? 'Nothing recorded matches these filters.'
-            : 'Nothing recorded here yet.'}
-        </EmptyState>
-      )}
-      {!!entries?.length && <Entries entries={entries} userId={userId} definitions={definitions} />}
-
-      {page?.next_cursor != null && (
-        <LoadMore loading={moreLoading} onClick={() => void loadMore()} className="self-start">
-          Show older
-        </LoadMore>
-      )}
+      <CursorList
+        list={list}
+        what="entries"
+        count={entries?.length ?? 0}
+        empty={
+          <EmptyState>
+            {isFiltered(filters)
+              ? 'Nothing recorded matches these filters.'
+              : 'Nothing recorded here yet.'}
+          </EmptyState>
+        }
+      >
+        {entries && <Entries entries={entries} userId={userId} definitions={definitions} />}
+      </CursorList>
     </AdminPage>
   );
 }

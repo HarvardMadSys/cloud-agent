@@ -522,14 +522,14 @@ describe('admin measurements page', () => {
         }),
       );
     render(<AdminMeasurementsPage />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more samples' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show more samples' }));
     await sampleButton('File opening');
     expect(vi.mocked(listMeasurements).mock.calls[1][0]).toMatchObject({
       run_id: 'run-1',
       after: 'msm_1',
     });
     expect(await sampleButton('File listing')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Load more samples' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more samples' })).not.toBeInTheDocument();
   });
 
   it('renders a percentile with nothing to compute from as a dash, and flags small samples', async () => {
@@ -606,7 +606,9 @@ describe('admin measurements page', () => {
     await sampleButton('File listing');
     vi.mocked(listMeasurements).mockRejectedValueOnce(new APIError('SERVER_ERROR', 'boom', 500));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    await within(samples()).findByText(/showing the previous read/);
+    await within(samples()).findByText(
+      'Server error. Please try again in a moment. The samples below are from the previous read.',
+    );
     expect(await sampleButton('File listing')).toBeInTheDocument();
   });
 
@@ -619,7 +621,7 @@ describe('admin measurements page', () => {
     expect(
       within(samples()).queryByRole('button', { name: 'File listing' }),
     ).not.toBeInTheDocument();
-    expect(within(samples()).queryByText(/showing the previous read/)).not.toBeInTheDocument();
+    expect(within(samples()).queryByText(/previous read/)).not.toBeInTheDocument();
   });
 
   it('re-reads every panel on Refresh without losing the selection', async () => {

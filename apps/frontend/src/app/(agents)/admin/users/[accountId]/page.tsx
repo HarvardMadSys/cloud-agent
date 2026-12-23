@@ -15,10 +15,11 @@ import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { ReadNotice } from '../../ReadNotice';
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { account as accountRead } from '../../reads/users';
-import { DETAIL_COLUMN, DetailLines, Notice } from '../../console';
+import { DETAIL_COLUMN, DetailLines } from '../../console';
 import { useAdminRead } from '../../measurements/useAdminRead';
 import { AdminRequired } from '../../shared';
 import { ErasureSummary, SUMMARY } from '../AccountActions';
@@ -48,7 +49,7 @@ function AccountView() {
   const onDenied = useCallback(() => setDenied(true), []);
   const [reload, setReload] = useState(0);
   const refresh = useCallback(() => setReload((value) => value + 1), []);
-  const { data, error, stale } = useAdminRead(
+  const { data, error, stale, retry } = useAdminRead(
     useAdminView(accountRead, accountId),
     reload,
     onDenied,
@@ -77,11 +78,7 @@ function AccountView() {
           </button>
         </div>
       )}
-      {error && (
-        <Notice error>
-          {error} {stale && t('adminAccounts.previousRead')}
-        </Notice>
-      )}
+      <ReadNotice translated error={error} stale={stale} onRetry={retry} />
       {missing && <EmptyState>{t('adminAccounts.missing')}</EmptyState>}
       {!account && !missing && !error && (
         <LoadingLine>{t('adminAccounts.loadingAccount')}</LoadingLine>

@@ -16,6 +16,7 @@ import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Bone } from '@/components/ui/Bone';
+import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { databaseTables } from '../reads/database';
 import { FINE_PRINT, PAGE_STACK } from '../console';
@@ -129,8 +130,7 @@ export function DatabaseExplorer({
   /** What the page shows under the explorer, drawn once the explorer has its height. */
   children?: ReactNode;
 }) {
-  const [reload, setReload] = useState(0);
-  const read = useAdminRead(useAdminView(databaseTables), reload, onDenied);
+  const read = useAdminRead(useAdminView(databaseTables), 0, onDenied);
   const tables = read.data?.tables ?? [];
   const [chosen, setChosen] = useState('');
   const [filters, setFilters] = useState<DatabaseFilter[]>([]);
@@ -223,7 +223,7 @@ export function DatabaseExplorer({
       error={read.error}
       stale={read.stale}
       none={tables.length === 0}
-      onRetry={() => setReload((n) => n + 1)}
+      onRetry={read.retry}
       below={children}
     >
       {table && (
@@ -424,14 +424,13 @@ function Explorer({
         outline={<BuilderOutline />}
         className={PAGE_STACK}
       >
-        {error && (
-          <RetryNotice
-            className="text-sm"
-            message={stale ? `${error} The tables below are from the previous read.` : error}
-            label="Retry loading tables"
-            onRetry={onRetry}
-          />
-        )}
+        <ReadNotice
+          error={error}
+          stale={stale}
+          what="tables"
+          label="Retry loading tables"
+          onRetry={onRetry}
+        />
         {!error && none && (
           <EmptyState role="status">No tables are available to browse.</EmptyState>
         )}

@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 import { BackLink } from '@/components/ui/BackLink';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { ReadNotice } from '../../ReadNotice';
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { accountMail } from '../../reads/users';
@@ -93,6 +94,7 @@ function Recipients({ id, reload }: { id: string; reload: number }) {
   const [total, setTotal] = useState(0);
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [retries, setRetries] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     void mailDetail(id, offset, controller.signal)
@@ -105,8 +107,12 @@ function Recipients({ id, reload }: { id: string; reload: number }) {
         if (!controller.signal.aborted) setError(getErrorMessage(cause));
       });
     return () => controller.abort();
-  }, [id, offset, reload]);
-  if (error) return <Notice error>{error}</Notice>;
+  }, [id, offset, reload, retries]);
+  const retry = () => {
+    setError(null);
+    setRetries((value) => value + 1);
+  };
+  if (error) return <ReadNotice translated error={error} onRetry={retry} />;
   if (!rows)
     return <p className="text-xs text-muted">{t('adminAccounts.mail.loadingRecipients')}</p>;
   return (
@@ -153,7 +159,11 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
   const [cancelling, setCancelling] = useState<string | null>(null);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const { data, error } = useAdminRead(useAdminView(accountMail, offset), reload + tick, onDenied);
+  const { data, error, retry } = useAdminRead(
+    useAdminView(accountMail, offset),
+    reload + tick,
+    onDenied,
+  );
   // Another page takes the place of the one on screen once it is read.
   const [latest, setLatest] = useState(data);
   if (data && data !== latest) setLatest(data);
@@ -174,11 +184,7 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
         </button>
       }
     >
-      {error && (
-        <Notice error>
-          {error} {page && t('adminAccounts.previousRead')}
-        </Notice>
-      )}
+      <ReadNotice translated error={error} stale={page !== null} onRetry={retry} />
       {cancelError && <Notice error>{cancelError}</Notice>}
       {entries?.length === 0 && <EmptyState>{t('adminAccounts.mail.none')}</EmptyState>}
       <ul>

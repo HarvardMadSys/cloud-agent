@@ -20,14 +20,13 @@ import {
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { RetryNotice } from '@/components/ui/RetryNotice';
-import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 import { SearchField } from '@/components/ui/SearchField';
 
+import { CursorList } from '../../CursorList';
 import { AccountName } from '../../accountNames';
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
@@ -36,7 +35,7 @@ import { FILTER_ROW } from '../../console';
 import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
 import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
-import { AdminRequired, BUTTON, LoadMore, Time } from '../../shared';
+import { AdminRequired, BUTTON, Time } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 
 const STATES: { value: AdminTeamStateFilter; label: string }[] = [
@@ -99,7 +98,7 @@ function AdminTeams() {
   const [{ q: query, state }, setFilters] = useQueryFilters(filtersFromQuery, queryFromFilters);
   const [draft, setDraft] = useState(query);
   const [denied, setDenied] = useState(false);
-  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages({
+  const list = useCursorPages({
     first: useAdminView(teamsRead, query, state),
     next: async (before, _last, signal) => {
       const next = await listAdminTeams({ q: query, state, before }, signal);
@@ -108,7 +107,7 @@ function AdminTeams() {
     merge: (previous, next) => ({ ...next, teams: [...previous.teams, ...next.teams] }),
     onDenied: useCallback(() => setDenied(true), []),
   });
-  const teams = page?.teams ?? [];
+  const teams = list.page?.teams ?? [];
 
   // A search the address bar brings (Back, Forward, a link) shows in the box.
   useEffect(() => {
@@ -160,20 +159,12 @@ function AdminTeams() {
         />
       </div>
 
-      {error && (
-        <RetryNotice
-          className="text-sm"
-          message={stale ? `${error} The rows below are from the previous read.` : error}
-          label="Retry"
-          onRetry={reload}
-        />
-      )}
-
-      {loading ? (
-        <LoadingLine>Loading…</LoadingLine>
-      ) : teams.length === 0 ? (
-        page && <EmptyState>{nothingFound(state, query)}</EmptyState>
-      ) : (
+      <CursorList
+        list={list}
+        what="teams"
+        count={teams.length}
+        empty={<EmptyState>{nothingFound(state, query)}</EmptyState>}
+      >
         <TableScroll label="Teams table">
           <table className={`${DATA_TABLE} min-w-[720px]`}>
             <thead>
@@ -239,13 +230,7 @@ function AdminTeams() {
             </tbody>
           </table>
         </TableScroll>
-      )}
-
-      {page && page.next_cursor !== null && (
-        <LoadMore loading={moreLoading} onClick={() => void loadMore()} className="self-start">
-          Show more
-        </LoadMore>
-      )}
+      </CursorList>
     </AdminPage>
   );
 }

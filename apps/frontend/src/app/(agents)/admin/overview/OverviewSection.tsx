@@ -2,24 +2,25 @@
 
 import Link from 'next/link';
 import { useId, type ReactNode } from 'react';
-import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 
 import { Section } from '@/components/ui/Section';
 
-import { DETAIL_LINK, FINE_PRINT, Notice } from '../console';
+import { ReadNotice } from '../ReadNotice';
+import { DETAIL_LINK, FINE_PRINT } from '../console';
 
 /** One read behind an area: what it holds, and whether it is still coming or failed. */
 export interface AreaRead<T> {
   data: T | null;
   error: string | null;
   loading: boolean;
+  stale: boolean;
+  retry: () => void;
 }
 
 /** Whether a read has answered or failed, so that the area behind it has its height. */
-export const settled = ({ data, error }: AreaRead<unknown>) => data !== null || error !== null;
-
-const RETRY = 'ui-focus-ring ml-2 rounded-sm font-medium underline';
+export const settled = ({ data, error }: Pick<AreaRead<unknown>, 'data' | 'error'>) =>
+  data !== null || error !== null;
 
 /** One row of a list in an area: a name, and what is said of it at the far end. */
 export const LIST_ROW =
@@ -43,7 +44,6 @@ export function OverviewSection<T>({
   href,
   action,
   read,
-  onRetry,
   children,
 }: {
   /** An id for the heading, when a link on the page points at the area. */
@@ -57,7 +57,6 @@ export function OverviewSection<T>({
   /** The link's text; its accessible name adds the area's title. */
   action?: string;
   read: AreaRead<T>;
-  onRetry: () => void;
   children: (data: T) => ReactNode;
 }) {
   const ownId = useId();
@@ -87,46 +86,10 @@ export function OverviewSection<T>({
         ) : undefined
       }
     >
-      <AreaState read={read} onRetry={onRetry}>
-        {children}
-      </AreaState>
+      <ReadNotice error={read.error} stale={read.stale} onRetry={read.retry} />
+      {read.data !== null
+        ? children(read.data)
+        : !read.error && <LoadingLine className="text-sm leading-6">Loading…</LoadingLine>}
     </Section>
   );
-}
-
-function AreaState<T>({
-  read,
-  onRetry,
-  children,
-}: {
-  read: AreaRead<T>;
-  onRetry: () => void;
-  children: (data: T) => ReactNode;
-}) {
-  if (read.data !== null) {
-    return (
-      <>
-        {read.error && (
-          <Notice warning>
-            Could not refresh: {read.error}
-            <button type="button" onClick={onRetry} className={RETRY}>
-              Retry
-            </button>
-          </Notice>
-        )}
-        {children(read.data)}
-      </>
-    );
-  }
-  if (read.error) {
-    return (
-      <RetryNotice
-        className="text-sm"
-        message={`Could not load: ${read.error}`}
-        label="Retry"
-        onRetry={onRetry}
-      />
-    );
-  }
-  return <LoadingLine className="text-sm leading-6">Loading…</LoadingLine>;
 }

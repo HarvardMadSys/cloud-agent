@@ -192,11 +192,41 @@ describe('Admin → Teams → one team', () => {
     const history = screen.getByRole('region', { name: 'History' });
     expect(history).toHaveTextContent('removed carol@example.com');
     expect(history).toHaveTextContent('approved bob@example.com’s request to join');
-    fireEvent.click(within(history).getByRole('button', { name: 'Show older' }));
+    fireEvent.click(within(history).getByRole('button', { name: 'Show more events' }));
     await waitFor(() => expect(history).toHaveTextContent('created the team'));
     expect(history).toHaveTextContent('created a team environment');
     expect(listAdminTeamAudit).toHaveBeenLastCalledWith('ateam_1', 8, expect.any(AbortSignal));
-    expect(within(history).queryByRole('button', { name: 'Show older' })).not.toBeInTheDocument();
+    expect(
+      within(history).queryByRole('button', { name: 'Show more events' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('reads the events that failed again on Retry, and keeps those already read', async () => {
+    vi.mocked(getAdminTeam).mockResolvedValue(detail());
+    vi.mocked(listAdminTeamAudit)
+      .mockResolvedValueOnce({ events: [event(9)], next_before: 9 })
+      .mockResolvedValueOnce({
+        events: [event(8, { action: 'environment_created', target_user: null })],
+        next_before: 8,
+      })
+      .mockRejectedValueOnce(new Error('Service unavailable'))
+      .mockResolvedValueOnce({
+        events: [event(7, { action: 'team_created', target_user: null })],
+        next_before: null,
+      });
+    render(<AdminTeamPage />);
+    const history = await screen.findByRole('region', { name: 'History' });
+    const press = (name: string) => fireEvent.click(within(history).getByRole('button', { name }));
+    press('Show more events');
+    await waitFor(() => expect(history).toHaveTextContent('created a team environment'));
+    press('Show more events');
+    expect(await within(history).findByRole('alert')).toHaveTextContent('Service unavailable');
+
+    press('Retry');
+    await waitFor(() => expect(history).toHaveTextContent('created the team'));
+    expect(listAdminTeamAudit).toHaveBeenLastCalledWith('ateam_1', 8, expect.any(AbortSignal));
+    expect(history).toHaveTextContent('created a team environment');
+    expect(getAdminTeam).toHaveBeenCalledTimes(1);
   });
 
   it('says how many departures it lists of all the team has had', async () => {

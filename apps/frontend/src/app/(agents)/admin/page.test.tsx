@@ -369,7 +369,7 @@ describe('the admin Overview', () => {
     render(<AdminOverviewPage />);
     const users = card('Top token users');
     expect(await within(users).findByRole('alert')).toHaveTextContent(
-      'Could not load: Usage could not be read right now. Please try again.',
+      /^Usage could not be read right now\. Please try again\.Retry$/,
     );
     expect(
       within(users).getByRole('link', { name: 'Open Usage: Top token users' }),
@@ -552,7 +552,7 @@ describe('the admin Overview', () => {
     render(<AdminOverviewPage />);
     const servers = card('Servers');
     expect(await within(servers).findByRole('alert')).toHaveTextContent(
-      'Could not load: Inventory unavailable',
+      /^Inventory unavailableRetry$/,
     );
     expect(within(card('Waiting for approval')).getByText('3')).toBeInTheDocument();
     expect(await within(card('Top token users')).findByText('acct-heavy')).toBeInTheDocument();

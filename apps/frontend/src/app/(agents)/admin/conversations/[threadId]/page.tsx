@@ -20,13 +20,15 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
+import { LoadMore } from '../../CursorList';
+import { ReadNotice } from '../../ReadNotice';
 import { useAdminView } from '../../adminKept';
 import { AdminPage } from '../../AdminPage';
 import { session } from '../../reads/activity';
-import { DETAIL_COLUMN, DETAIL_LINK, EMPTY_VALUE, FINE_PRINT, Notice, DetailLines } from '../../console';
+import { DETAIL_COLUMN, DETAIL_LINK, EMPTY_VALUE, FINE_PRINT, DetailLines } from '../../console';
 import { SECTION_TEXT } from '../../runs/detail';
 import { RunStatus } from '../../runs/RunStatus';
-import { AdminRequired, BUTTON, LoadMore, Time, TimeWithUtc } from '../../shared';
+import { AdminRequired, BUTTON, Time, TimeWithUtc } from '../../shared';
 import { useCursorPages } from '../../useCursorPages';
 import { conversationLink } from '../filters';
 import { AccountName } from '../../accountNames';
@@ -78,7 +80,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
   const linked = useMemo(() => conversationLink(query, false), [query]);
   const [denied, setDenied] = useState(false);
   const onDenied = useCallback(() => setDenied(true), []);
-  const { page, loading, reading, moreLoading, error, stale, loadMore, reload } = useCursorPages({
+  const list = useCursorPages({
     first: useAdminView(session, threadId, linked.filters ?? {}),
     unreadable: linked.error,
     next: (cursor, _last, signal) =>
@@ -86,6 +88,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
     merge: (previous, next) => ({ ...next, turns: [...previous.turns, ...next.turns] }),
     onDenied,
   });
+  const { page, loading, reading, error, stale, retry, reload } = list;
 
   if (denied) return <AdminRequired />;
   const context = conversationQuery(linked.filters ?? {});
@@ -105,12 +108,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
           </button>
         }
       />
-      {error && (
-        <Notice error>
-          {error}
-          {stale && ' Couldn’t refresh; showing the previous read.'}
-        </Notice>
-      )}
+      <ReadNotice error={error} stale={stale} onRetry={retry} />
       {loading && <LoadingLine>Loading session…</LoadingLine>}
       {page && (
         <div className={DETAIL_COLUMN}>
@@ -129,13 +127,7 @@ function ConversationDetails({ threadId, query }: { threadId: string; query: str
               </div>
             )}
             <TurnsTable turns={page.turns} context={context} linked={linked.linked} />
-            {page.next_cursor && (
-              <div className="mt-5 flex justify-center">
-                <LoadMore loading={moreLoading} onClick={() => void loadMore()}>
-                  Load older turns
-                </LoadMore>
-              </div>
-            )}
+            <LoadMore list={list} what="turns" className="mt-4" />
           </Section>
         </div>
       )}

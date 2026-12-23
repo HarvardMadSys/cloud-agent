@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { PageHeader } from '@/components/ui/PageHeader';
 
+import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { AdminPage } from '../AdminPage';
 import { profilingRuns } from '../reads/measurements';
@@ -120,14 +121,17 @@ export default function AdminMeasurementsPage() {
         </Notice>
       ) : (
         <>
-          {runs.error && (
-            <Notice error>
-              {runs.error}{' '}
-              {runs.stale
-                ? 'Couldn’t refresh the list of runs; showing the previous one.'
-                : 'The list of runs could not be read, so samples are shown from every run.'}
-            </Notice>
-          )}
+          <ReadNotice
+            error={
+              runs.error &&
+              (runs.stale
+                ? `The list of runs could not be read again. ${runs.error}`
+                : `The list of runs could not be read, so samples are shown from every run. ${runs.error}`)
+            }
+            stale={runs.stale}
+            what="runs"
+            onRetry={runs.retry}
+          />
           {!known && <TimingsOutline />}
           {runId && (
             <TimingsPanel

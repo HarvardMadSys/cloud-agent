@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { inTimeZone } from '@/test/timeZone';
 import { APIError } from '@/lib/utils/errors';
 
-import { accessDenied, AdminRequired, ago, LoadMore, number, timeTitle } from './shared';
+import { accessDenied, AdminRequired, ago, number, timeTitle } from './shared';
 
 afterEach(cleanup);
 
@@ -103,36 +103,5 @@ describe('admin access required', () => {
     expect(screen.getByRole('heading', { name: 'Admin access required' })).toBeVisible();
     expect(screen.getByText('The audit log is visible to admins only.')).toBeVisible();
     expect(screen.queryByText('This page is visible to admins only.')).not.toBeInTheDocument();
-  });
-});
-
-describe('load more', () => {
-  it('reads the next page on a click, without passing the click on', () => {
-    const load = vi.fn();
-    render(
-      <LoadMore loading={false} onClick={load}>
-        Load more turns
-      </LoadMore>,
-    );
-    const button = screen.getByRole('button', { name: 'Load more turns' });
-    expect(button).toBeEnabled();
-    expect(button).toHaveClass('ui-button', 'ui-button-secondary');
-    fireEvent.click(button);
-    expect(load).toHaveBeenCalledTimes(1);
-    expect(load).toHaveBeenCalledWith();
-  });
-
-  it('says Loading… and takes no click while a page is read', () => {
-    const load = vi.fn();
-    render(
-      <LoadMore loading onClick={load} className="self-start">
-        Show older
-      </LoadMore>,
-    );
-    const button = screen.getByRole('button', { name: 'Loading…' });
-    expect(button).toBeDisabled();
-    expect(button).toHaveClass('ui-button', 'ui-button-secondary', 'self-start');
-    fireEvent.click(button);
-    expect(load).not.toHaveBeenCalled();
   });
 });

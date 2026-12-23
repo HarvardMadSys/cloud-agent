@@ -654,7 +654,9 @@ describe('running sandbox inventory', () => {
       .mockResolvedValueOnce(page([sandbox({ id: 'new-sandbox' })], 'next', 2))
       .mockRejectedValueOnce(new APIError('SERVER_ERROR', 'boom', 500));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Refresh failed.');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Server error. Please try again in a moment. The sandboxes below are from the previous read.',
+    );
     expect(screen.getByText('sandbox-one')).toBeInTheDocument();
     expect(screen.queryByText('new-sandbox')).not.toBeInTheDocument();
     expect(screen.queryByText('No running sandboxes.')).not.toBeInTheDocument();
@@ -863,7 +865,9 @@ describe('running sandbox inventory', () => {
     vi.mocked(getAdminSandboxes).mockRejectedValue(new APIError('SERVER_ERROR', 'boom', 500));
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await act(async () => {});
-    expect(screen.getByRole('alert')).toHaveTextContent('Refresh failed.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Server error. Please try again in a moment. The sandboxes below are from the previous read.',
+    );
     await act(async () => vi.advanceTimersByTimeAsync(2_000));
     expect(screen.getByText('sandbox-one')).toBeInTheDocument();
     expect(statValue('Measured CPU')).toHaveTextContent('Unavailable');
