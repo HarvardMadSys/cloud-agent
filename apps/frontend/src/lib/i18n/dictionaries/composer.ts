@@ -61,6 +61,7 @@ export const composerEn = {
   'jobPage.changes': 'Changes',
   'jobPage.countingChanges': 'Counting changed files…',
   'jobPage.changesUncounted': 'Changed files could not be counted',
+  'jobPage.changesNotCounted': 'Changed files have not been counted yet',
   'jobPage.stop': 'Stop',
   'jobPage.stopping': 'Stopping…',
   'jobPage.stopTitle': 'Stop run (Esc)',

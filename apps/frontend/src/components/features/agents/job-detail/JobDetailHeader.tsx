@@ -15,7 +15,7 @@ import {
 import { isLiveRunState, type RunState } from '../runState';
 import { TaskLink } from '../taskMove';
 import type { AgentJob } from '../types';
-import { knownChangeCount } from '../workspace/workspaceGitMetadata';
+import { shownChangeCount } from '../workspace/changeCount';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import type { ActivityPaneState } from './JobActivityPane';
 import type { SubagentPaneState } from './JobSubagentPane';
@@ -202,11 +202,7 @@ export function JobDetailHeader({
             <HeaderSlot shown={tab === 'chat'}>
               <TranscriptPresentationControl value={presentation} onChange={onPresentationChange} />
             </HeaderSlot>
-            <ChangesSlot
-              count={knownChangeCount(job)}
-              failed={job.workspaceGitMetadataFailed}
-              onOpen={() => openWorkspace('git')}
-            />
+            <ChangesSlot count={shownChangeCount(job)} onOpen={() => openWorkspace('git')} />
             <WorkspaceToggle
               workspaceOpen={workspaceOpen}
               toggleWorkspace={toggleWorkspace}

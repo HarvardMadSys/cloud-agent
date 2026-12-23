@@ -5,20 +5,21 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { toDiffFileDetails } from '../adapt/diff';
 import type { AgentDiffFile, AgentJob } from '../types';
 import { ChangedFilePreview } from '../workspace/ChangedFilePreview';
 import { DiffFileFacts } from '../workspace/DiffFileFacts';
-import { useChangeCount } from '../workspace/changeCount';
+import { useChangeCount, type ShownChangeCount } from '../workspace/changeCount';
 import { diffDisplay } from '../workspace/diffDisplay';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { knownTooLarge, loadWorkspaceGit } from '../workspace/workspaceGitCache';
+import { fullViewFiles } from '../workspace/workspaceGitMetadata';
 import { ChangedFilesStack, LineCounts } from './ChangedFilesStack';
 import {
   GitReadChip,
   GitReadNotice,
   NoChanges,
   gitReadFailure,
+  type GitRead,
   type GitReadFailure,
 } from './GitReadState';
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
@@ -147,8 +148,25 @@ function GitHeading({
   );
 }
 
+/** The number of files the panel lists or, while it has read none, what the page's badge says. */
+function useFileCount(
+  files: AgentDiffFile[],
+  {
+    live,
+    loading,
+    changeCount = 'jobPage.changesUncounted',
+  }: Pick<GitRead, 'live' | 'loading'> & { changeCount?: ShownChangeCount },
+): string {
+  const t = useT();
+  const count = live?.available || files.length ? files.length : changeCount;
+  const { title } = useChangeCount(typeof count === 'number' ? count : 0);
+  if (typeof count === 'number') return title;
+  return t(loading ? 'jobPage.countingChanges' : count);
+}
+
 export function GitPanel({
   job,
+  changeCount,
   active,
   onReview,
   onWatchPr,
@@ -172,6 +190,8 @@ export function GitPanel({
     | 'workspaceGitAvailable'
     | 'workspaceGitTooLarge'
   >;
+  /** The changed files as the page counts them. */
+  changeCount?: ShownChangeCount;
   active: boolean;
   onReview?: () => void;
   onWatchPr?: () => void;
@@ -204,7 +224,9 @@ export function GitPanel({
   );
   useEffect(() => {
     if (!active || job.workspaceGitMetadataPending) return undefined;
-    if (job.workspaceGitAvailable === false) {
+    const refresh = refreshKey > appliedRefresh.current;
+    if (refresh) appliedRefresh.current = refreshKey;
+    if (!refresh && job.workspaceGitAvailable === false) {
       setLive({
         available: false,
         revision: job.workspaceGitRevision,
@@ -219,8 +241,6 @@ export function GitPanel({
       return undefined;
     }
     let cancelled = false;
-    const refresh = refreshKey > appliedRefresh.current;
-    if (refresh) appliedRefresh.current = refreshKey;
     if (!refresh && knownTooLarge(gitTarget)) {
       setLive(null);
       setLoading(false);
@@ -257,7 +277,7 @@ export function GitPanel({
   ]);
 
   const files = useMemo(
-    () => (live?.available ? toDiffFileDetails(live.patch) : (job.diffFileDetails ?? [])),
+    () => (live?.available ? fullViewFiles(live) : (job.diffFileDetails ?? [])),
     [job.diffFileDetails, live],
   );
   // The file the stack brings into view next.
@@ -272,7 +292,7 @@ export function GitPanel({
   );
 
   const read = { live, loading, failure: error };
-  const changedFiles = useChangeCount(files.length).title;
+  const changedFiles = useFileCount(files, { live, loading, changeCount });
 
   return (
     <div className="agent-git-workspace min-w-0 space-y-4" aria-label={t('gitPanel.region')}>

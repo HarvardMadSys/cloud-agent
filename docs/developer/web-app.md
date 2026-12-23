@@ -1924,9 +1924,23 @@ points to **Download workspace**
 When the status read below already found the diff too large, the tab says so at
 once without asking for it; **Refresh** reads it. The header's **Changes**
 count and the Git tab's count come from the lighter status read, which leaves
-out the same ignored files as the diff. Until it answers, the header's badge is
-empty, and its tooltip says that the files are being counted, or that they
-could not be counted. The status read names up to 200 changed files; a longer
+out the same ignored files as the diff. Once the Git tab has read the diff, both
+count the files it lists. That can lower the count: a status names both ends of
+a rename, which the diff shows as one file, and it names a file that was
+committed and then changed back, which the diff leaves out. Of several reads,
+the one that began last counts, in whatever order they answer. While there is no
+count, the header's badge shows a dash, and its tooltip says that the files are
+being counted, that they could not be counted, or, while a live turn's status
+was read before the turn had a workspace, that they have not been counted yet. A
+failed status read is made again up to six times, with pauses that grow to
+about a minute, then whenever the window gets focus. The first read after a
+reload of the task counts as one of the six, so during an outage a live turn,
+which reloads whenever its stream fails, can use them up sooner. A read that is
+answered starts the six again. A refusal, such as a 403 or a 404, is not made
+again. The status is read again when the turn's state changes and when the
+reader leaves the Terminal tab, where a command may have changed a file
+([`useTurnGitMetadata.ts`](../../apps/frontend/src/components/features/agents/workspace/useTurnGitMetadata.ts)).
+The status read names up to 200 changed files; a longer
 **Changes** list in Files is read when it is shown. From 1,000 files on the
 counts are rounded down to two figures with a plus, such as 2.4K+ in English
 and 2400+ in Chinese, and the **Changes** tooltip gives the exact count

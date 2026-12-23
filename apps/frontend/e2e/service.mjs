@@ -494,7 +494,7 @@ export function createFixture() {
         branch: 'main',
         changes,
         change_count: changes.length,
-        patch: '',
+        patch: changes.map(({ path }) => `diff --git a/${path} b/${path}`).join('\n'),
         commits: [],
       });
     } else if (/\/thread$/.test(api)) {
