@@ -86,7 +86,8 @@ function Pager({
   );
 }
 
-function Recipients({ id }: { id: string }) {
+/** The recipients of one message, read again whenever `reload` changes. */
+function Recipients({ id, reload }: { id: string; reload: number }) {
   const t = useT();
   const [rows, setRows] = useState<MailRecipient[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -98,12 +99,13 @@ function Recipients({ id }: { id: string }) {
       .then((detail) => {
         setRows(detail.recipients);
         setTotal(detail.total_recipients);
+        setError(null);
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setError(getErrorMessage(cause));
       });
     return () => controller.abort();
-  }, [id, offset]);
+  }, [id, offset, reload]);
   if (error) return <Notice error>{error}</Notice>;
   if (!rows)
     return <p className="text-xs text-muted">{t('adminAccounts.mail.loadingRecipients')}</p>;
@@ -157,13 +159,17 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
   if (data && data !== latest) setLatest(data);
   const page = data ?? latest;
   const entries = page?.broadcasts;
+  const readAgain = () => {
+    setCancelError(null);
+    setTick((v) => v + 1);
+  };
   const shown = entries?.map((entry) => listed(entry, t));
   return (
     <Section
       id="mail-messages"
       title={t('adminAccounts.mail.messages')}
       actions={
-        <button className="ui-button ui-button-secondary" onClick={() => setTick((v) => v + 1)}>
+        <button className="ui-button ui-button-secondary" onClick={readAgain}>
           {t('adminAccounts.refresh')}
         </button>
       }
@@ -230,14 +236,14 @@ function MailList({ reload, onDenied }: { reload: number; onDenied: () => void }
                 cancelLabel={t('adminAccounts.mail.keep')}
                 onConfirm={() =>
                   void cancelMail(entry.id)
-                    .then(() => setTick((v) => v + 1))
+                    .then(readAgain)
                     .catch((cause) => setCancelError(getErrorMessage(cause)))
                     .finally(() => setCancelling(null))
                 }
                 onCancel={() => setCancelling(null)}
               />
             )}
-            {open === entry.id && <Recipients id={entry.id} />}
+            {open === entry.id && <Recipients id={entry.id} reload={reload + tick} />}
           </li>
         ))}
       </ul>
