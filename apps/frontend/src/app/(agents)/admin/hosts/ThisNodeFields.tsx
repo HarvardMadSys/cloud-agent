@@ -1,10 +1,11 @@
 'use client';
 
 import { Disclosure } from '@/components/ui/Disclosure';
+import { FormField } from '@/components/ui/FormField';
 import type { ComputeConnection, ComputeProvider } from '@/lib/api/compute';
 import { SECTION_HEADING } from '@/components/ui/Section';
 
-import { Field, FORM_ROW, inputClass, TEXT_LINK, WARNING_TEXT } from './compute-ui';
+import { FORM_ROW, inputClass, TEXT_LINK, WARNING_TEXT } from './compute-ui';
 import { CredentialFields, initialCredential, SSH_KEY_SECTION } from './ComputeCredentials';
 import SshKeyName from './SshKeyName';
 
@@ -69,14 +70,14 @@ export default function ThisNodeFields({
           )}
         </p>
       )}
-      <Field label="SSH username">
+      <FormField layout="setting" label="SSH username">
         <input
           className={inputClass}
           required
           value={control.username}
           onChange={(event) => onChange({ ...control, username: event.target.value })}
         />
-      </Field>
+      </FormField>
       <div className={`${FORM_ROW} space-y-1 text-sm`}>
         <span className="block font-medium text-foreground">SSH key</span>
         {sshKey ? (
@@ -112,15 +113,15 @@ export default function ThisNodeFields({
           For when servers reach this node by another name than the deployment gave.
         </p>
         <div className="mt-1">
-          <Field label="SSH address">
+          <FormField layout="setting" label="SSH address">
             <input
               className={inputClass}
               required
               value={control.address}
               onChange={(event) => onChange({ ...control, address: event.target.value })}
             />
-          </Field>
-          <Field label="SSH port">
+          </FormField>
+          <FormField layout="setting" label="SSH port">
             <input
               className={inputClass}
               type="number"
@@ -130,7 +131,7 @@ export default function ThisNodeFields({
               value={control.port}
               onChange={(event) => onChange({ ...control, port: event.target.value })}
             />
-          </Field>
+          </FormField>
         </div>
       </Disclosure>
     </fieldset>

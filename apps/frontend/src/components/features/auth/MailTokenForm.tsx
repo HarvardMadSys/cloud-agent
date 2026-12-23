@@ -1,12 +1,13 @@
 'use client';
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { resetPassword, verifyAccountEmail } from '@/lib/api/accounts';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
-import { AccountField, AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
+import { AccountFrame, AccountNotice, BackToLogin } from './AccountFrame';
 import { EmailCodeForm } from './EmailCodeForm';
 import { NewPasswordFields } from './NewPasswordFields';
 import { PasswordInput } from './PasswordInput';
@@ -34,8 +35,7 @@ function VerifyFields({
     <>
       <p className="text-sm text-secondary">{t('account.verifyDescription')}</p>
       {needsPassword && (
-        <AccountField
-          id="verify-password"
+        <FormField
           label={t('account.password')}
           action={
             <Link
@@ -55,7 +55,7 @@ function VerifyFields({
             value={password}
             onChange={(event) => onPassword(event.target.value)}
           />
-        </AccountField>
+        </FormField>
       )}
     </>
   );

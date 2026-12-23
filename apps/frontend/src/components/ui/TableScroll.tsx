@@ -12,6 +12,7 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode }
 import { useLocale } from '@/components/providers/LocaleProvider';
 import { translate } from '@/lib/i18n/translate';
 import { motionAllowed } from '@/lib/motion';
+import { ForwardIcon } from './icons';
 import { TableScrollbar } from './TableScrollbar';
 import { Tooltip } from './Tooltip';
 
@@ -205,18 +206,12 @@ export function TableScroll({
                   // On touch its target reaches 10px past it on each side, to 44px.
                   className="ui-focus-ring relative inline-flex h-6 w-6 [@media(pointer:coarse)]:before:absolute [@media(pointer:coarse)]:before:-inset-2.5 [@media(pointer:coarse)]:before:content-[''] items-center justify-center rounded-md border border-border bg-surface-raised text-muted shadow-xs transition-colors hover:bg-surface-hover hover:text-foreground"
                 >
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                    className={`h-3.5 w-3.5 ${overflow.left === 'none' ? 'rotate-180 rtl:rotate-0' : 'rtl:rotate-180'}`}
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
+                  <ForwardIcon
+                    size={14}
+                    className={
+                      overflow.left === 'none' ? 'rotate-180 rtl:rotate-0' : 'rtl:rotate-180'
+                    }
+                  />
                 </button>
               </Tooltip>
             </div>

@@ -50,7 +50,8 @@ describe('settings tab keys', () => {
   it('gives every tab one lower-case key, which the address bar carries', async () => {
     window.history.replaceState(null, '', '/admin/settings');
     render(<AdminSettingsPage />);
-    await screen.findByRole('tab', { name: 'Accounts' });
+    // Only the settings read bring this tab: Accounts is there before they answer.
+    await screen.findByRole('tab', { name: 'Future / category ✓' });
     const keys = Object.fromEntries(
       screen
         .getAllByRole('tab')

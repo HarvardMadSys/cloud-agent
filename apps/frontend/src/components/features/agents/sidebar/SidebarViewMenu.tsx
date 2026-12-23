@@ -10,9 +10,9 @@ import {
   MENU_DIVIDER,
   MENU_POSITIONED,
 } from '@/components/ui/menuStyles';
-import { Check } from '@/components/ui/menuParts';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import { Tooltip } from '@/components/ui/Tooltip';
+import { CheckIcon } from '@/components/ui/icons';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
 import { DEFAULT_PREFERENCES, type SidebarPreferences } from './sidebarPreferences';
 
@@ -77,12 +77,12 @@ export function SidebarViewMenu({
           onKeyDown={popup.triggerKeyDown}
         >
           <svg
-            width="15"
-            height="15"
+            width="16"
+            height="16"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
-            strokeWidth="2.1"
+            strokeWidth="1.8"
             aria-hidden="true"
           >
             <path d="M3 6h7m4 0h7M3 12h12m4 0h2M3 18h3m4 0h11" />
@@ -122,7 +122,7 @@ export function SidebarViewMenu({
                     }}
                   >
                     <span className="min-w-0 flex-1 truncate">{t(optionLabel)}</span>
-                    {checked ? <Check /> : null}
+                    {checked ? <CheckIcon /> : null}
                   </button>
                 );
               })}

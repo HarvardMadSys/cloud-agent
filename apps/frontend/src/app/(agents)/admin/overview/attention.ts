@@ -20,7 +20,7 @@ const NAMED = 5;
 
 export interface AttentionItem {
   key: string;
-  tone: 'warning' | 'bad';
+  tone: 'warning' | 'error';
   text: string;
   /** A page, or `#id` for an area of this page. */
   href: string;
@@ -55,7 +55,7 @@ function overviewItems(overview: AdminOverview, now: number): AttentionItem[] {
   if (failed.count > 0) {
     items.push({
       key: 'failed-turns',
-      tone: 'bad',
+      tone: 'error',
       text: `${number(failed.count)} ${failed.count === 1 ? 'turn' : 'turns'} created in the last 24 hours failed`,
       href: failedTurnsHref(failed),
       action: 'Open in Activity',
@@ -91,7 +91,7 @@ function securityItems(security: AdminSecurityChecks, now: number): AttentionIte
   if (failed.length > 0) {
     items.push({
       key: 'security-failed',
-      tone: 'bad',
+      tone: 'error',
       text: `${number(failed.length)} security ${failed.length === 1 ? 'check' : 'checks'} failed: ${named(failed)}`,
       href: `#${SECURITY_ID}`,
       action: 'See the checks',

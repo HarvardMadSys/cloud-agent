@@ -1,5 +1,6 @@
 'use client';
 
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import Link from 'next/link';
 import { memo, useCallback } from 'react';
 
@@ -27,7 +28,6 @@ import {
 } from './presentTurnResources';
 import { useAccounts } from '../accountNames';
 import { serverTitle } from '../serverName';
-import { Status, type StatusTone } from '../console';
 import { RowRoom, useRowSteps } from '../rowSteps';
 import { ago, LoadMore, number, timeTitle } from '../shared';
 import { useCursorPages } from '../useCursorPages';
@@ -289,17 +289,17 @@ const TurnRow = memo(TurnRowView);
 //: column. "Not collected" keeps its word rather than a dash: a dash reads as
 //: a zero, and no measurement is not a measured zero.
 const RESOURCE_STATE_TONES: Record<ResourceCompleteness, StatusTone> = {
-  complete: 'good',
+  complete: 'success',
   partial: 'warning',
-  collecting: 'active',
+  collecting: 'info',
   interrupted: 'warning',
-  unavailable: 'off',
+  unavailable: 'neutral',
 };
 
 function RunResourceState({ cells }: { cells: TurnResourceCells }) {
   return (
     <span title={cells.state.title ?? cells.state.text}>
-      <Status tone={RESOURCE_STATE_TONES[cells.completeness]}>{cells.state.text}</Status>
+      <StatusText tone={RESOURCE_STATE_TONES[cells.completeness]}>{cells.state.text}</StatusText>
     </span>
   );
 }

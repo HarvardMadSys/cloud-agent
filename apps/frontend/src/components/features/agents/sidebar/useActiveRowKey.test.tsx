@@ -4,7 +4,7 @@ import { StrictMode } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openSection, provideSectionNavigation, settleSectionOpening } from '../sectionOpening';
 import { openTask, resetTaskOpenings, settleTaskOpening } from '../taskOpening';
-import { useActiveRowKey } from './useActiveRowKey';
+import { ARCHIVED_ROW, markedRow, useActiveRowKey } from './useActiveRowKey';
 import type { SidebarConversation } from './useConversationList';
 
 function row(key: string, jobIds: string[]): SidebarConversation {
@@ -114,5 +114,14 @@ describe('the row the sidebar marks as open', () => {
     expect(hook.result.current).toBe('thread-a');
     act(() => openTask({ jobId: 'created', title: 'A new task' }));
     expect(hook.result.current).toBe('thread-a');
+  });
+});
+
+describe('markedRow', () => {
+  it('is the open task’s row, and Archived only where no task is open', () => {
+    expect(markedRow('task', '/task')).toBe('task');
+    expect(markedRow(null, '/archived')).toBe(ARCHIVED_ROW);
+    expect(markedRow('task', '/archived')).toBe('task');
+    expect(markedRow(null, '/')).toBeNull();
   });
 });

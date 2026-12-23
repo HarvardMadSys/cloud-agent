@@ -1,9 +1,10 @@
 'use client';
 
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
-import { CloseIcon } from '@/components/ui/DialogCloseButton';
 import type { EnvironmentAction } from '@/lib/api/environments';
 import type { TranslationKey, TranslationVars } from '@/lib/i18n/translate';
+import { CloseIcon } from '@/components/ui/icons';
 
 // What the service accepts for an action (`EnvironmentAction` and
 // `EnvironmentScripts` in `cloud_agent_shared/environment.py`). Checked here
@@ -135,17 +136,15 @@ export function EnvironmentActions({
                 spellCheck={false}
                 onChange={(e) => edit(index, { command: e.target.value })}
               />
-              <label className="flex items-center gap-2 text-xs text-secondary">
-                {t('environment.directory')}
+              <FormField layout="inline" label={t('environment.directory')}>
                 <input
-                  aria-label={t('environment.directory')}
                   className="ui-input min-w-0 flex-1 font-mono text-xs"
                   value={action.cwd}
                   maxLength={MAX_DIRECTORY}
                   spellCheck={false}
                   onChange={(e) => edit(index, { cwd: e.target.value })}
                 />
-              </label>
+              </FormField>
             </li>
           ))}
         </ol>

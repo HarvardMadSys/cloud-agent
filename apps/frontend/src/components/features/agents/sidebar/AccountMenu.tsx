@@ -18,8 +18,6 @@ import type { AccountIdentity } from '@/lib/api/accounts';
 import type { UserProfile } from '@/lib/api/userProfile';
 import {
   BookIcon,
-  CheckIcon,
-  ChevronIcon,
   ContrastIcon,
   ExternalIcon,
   GearIcon,
@@ -31,7 +29,6 @@ import {
   RefreshIcon,
   MonitorIcon,
   MoonIcon,
-  MoreIcon,
   PulseIcon,
   ShieldIcon,
   SunIcon,
@@ -43,6 +40,7 @@ import {
   MENU_ROW,
   MENU_ROW_SELECTED,
 } from '@/components/ui/menuStyles';
+import { CheckIcon, ForwardIcon, MoreIcon } from '@/components/ui/icons';
 import { accountSignInUrl } from '@/lib/auth/signin';
 import { LOCALES, LOCALE_LABELS } from '@/lib/i18n/locales';
 import { THEME_PREFERENCES, type ThemePreference } from '@/lib/theme';
@@ -205,7 +203,7 @@ export function AccountMenuOutline({ variant }: { variant: 'sidebar' | 'header' 
       {variant === 'sidebar' ? (
         <>
           <span className="flex-1" />
-          <MoreIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+          <MoreIcon size={14} className="text-muted" />
         </>
       ) : null}
     </span>
@@ -438,7 +436,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
     >
       <span className="text-muted">{icon}</span>
       <span className="min-w-0 flex-1 truncate">{text}</span>
-      <ChevronIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+      <ForwardIcon size={14} className="text-muted" />
     </button>
   );
 
@@ -475,7 +473,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
         {variant === 'sidebar' ? (
           <>
             <span className="min-w-0 flex-1 truncate">{label}</span>
-            <MoreIcon className="h-3.5 w-3.5 shrink-0 text-muted" />
+            <MoreIcon size={14} className="text-muted" />
           </>
         ) : null}
       </button>
@@ -619,9 +617,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                       onClick={() => setPreference(option)}
                     >
                       <ItemText icon={THEME_ICONS[option]}>{t(THEME_LABEL_KEYS[option])}</ItemText>
-                      {preference === option ? (
-                        <CheckIcon className="h-4 w-4 shrink-0 text-accent" />
-                      ) : null}
+                      {preference === option ? <CheckIcon className="text-accent" /> : null}
                     </button>
                   ))}
                 {submenu === 'language' &&
@@ -637,9 +633,7 @@ export function AccountMenu({ variant }: { variant: 'sidebar' | 'header' }) {
                       onClick={() => setLocale(option)}
                     >
                       <span className="min-w-0 flex-1 truncate">{LOCALE_LABELS[option]}</span>
-                      {locale === option ? (
-                        <CheckIcon className="h-4 w-4 shrink-0 text-accent" />
-                      ) : null}
+                      {locale === option ? <CheckIcon className="text-accent" /> : null}
                     </button>
                   ))}
                 {submenu === 'help' ? (

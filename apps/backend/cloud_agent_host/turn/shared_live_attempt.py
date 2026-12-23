@@ -13,6 +13,8 @@ import time
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+import httpx
+
 from cloud_agent_host.claimed_job import (
     ClaimedJob,
     LeaseLost,
@@ -262,7 +264,6 @@ class _SharedLiveAttempt:
     startup_container_action: str
     running: dict[str, Any]
     retained: RetainedChatBackend
-    base_sha: str
     reused_workspace: bool
     launch: ResidentLaunch
     stage: str
@@ -319,6 +320,7 @@ class _SharedLiveAttempt:
         self.terminals_suspended = False
         self.context_invalid = False
         self.failure_detail: str | None = None
+        self.base_sha: str | None = None  # until the workspace is prepared or resumed
         self.imported_base: str | None = None
         self.recovered_initial = False
         self.kept_prepared = False  # found the tree an unadmitted earlier turn prepared
@@ -334,6 +336,8 @@ class _SharedLiveAttempt:
         try:
             return self._run_stages()
         except LeaseLost:
+            if self._refused_for_a_stop():
+                return 0
             self.workspace_prepared = False  # no marker without the lease
             self.failure_detail = "attempt lease lost during shared live execution"
             operation_profiling.finish(
@@ -682,6 +686,7 @@ class _SharedLiveAttempt:
     def _capture_initial_archive(self) -> None:
         # The workspace is complete, and no resident CLI or prompt exists yet.
         # The sandbox manager owns S3 access; the runner never holds cloud credentials.
+        assert self.base_sha is not None  # the workspace is prepared
         supervisor, token = self._acquired()
         self.stage = _stage(self.measurement, "initial_archive")
         initial_archive = supervisor.capture_initial_archive(
@@ -1236,6 +1241,30 @@ class _SharedLiveAttempt:
             raise
         except Exception as exc:
             _log_control_failure("finish", self.job.job_id, exc)
+
+    def _refused_for_a_stop(self) -> bool:
+        """End the turn as cancelled if a Stop, not a lost lease, is why a call was refused.
+
+        The control plane opens no residency for a stopped turn, and answers as for
+        a lost lease. The turn still holds its lease then, and no prompt was
+        admitted. A renewal tells the two apart: it is refused when the lease is
+        gone, and otherwise says whether the owner asked to stop.
+        """
+        if self.turn_admitted or self.abandoned or self.heart.lease_lost:
+            return False
+        try:
+            reply = _retry_control_receipt(
+                "stop_check",
+                self.job.job_id,
+                lambda: self.control.heartbeat(self.heart.ttl),
+                heart=self.heart,
+            )
+            if reply.get("cancel_requested") is not True:
+                return False
+            self.heart.cancel_requested = True
+            return self._stopped_before_admission(self.base_sha)
+        except (LeaseLost, httpx.HTTPError):
+            return False
 
     def _stopped_before_admission(self, base_sha: str | None) -> bool:
         # Nothing has reached the CLI yet, so a Stop costs nothing: admitting

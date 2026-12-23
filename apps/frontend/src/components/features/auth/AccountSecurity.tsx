@@ -2,17 +2,18 @@
 // The signed-in local account's own settings. Each change is proven again (password, or a code to
 // the verified phone). Closing a row's form unmounts it, so nothing typed into it is kept.
 import { useCallback, useEffect, useState } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { AvatarImage } from '@/components/features/profile/AvatarImage';
 import { accountDisplayName } from '@/components/features/profile/accountName';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
 import {
-  SettingsBadge,
   SettingsGroup,
   SettingsLoading,
   SettingsSection,
-  StatusText,
 } from '@/components/features/settings/layout';
+import { Badge } from '@/components/ui/Badge';
+import { StatusText } from '@/components/ui/StatusText';
 import type { AccountIdentity } from '@/lib/api/accounts';
 import {
   changePassword,
@@ -22,7 +23,7 @@ import {
 } from '@/lib/api/accountSelf';
 import { announceSession } from '@/lib/auth/sessionSync';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { AccountField, AccountNotice } from './AccountFrame';
+import { AccountNotice } from './AccountFrame';
 import { AccountRow, OwnerForm, type FormProps, type RowProps } from './AccountRowParts';
 import { PhoneRow, ProviderRow } from './AccountSignInRows';
 import { NewPasswordFields } from './NewPasswordFields';
@@ -94,7 +95,7 @@ function EmailForm({
       onCancel={onCancel}
     >
       {() => (
-        <AccountField id="new-email" label={t('security.newEmail')}>
+        <FormField label={t('security.newEmail')}>
           <input
             id="new-email"
             className="ui-input w-full"
@@ -105,7 +106,7 @@ function EmailForm({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
-        </AccountField>
+        </FormField>
       )}
     </OwnerForm>
   );
@@ -130,10 +131,7 @@ function DeleteForm({ account, options, onCancel }: FormProps & Omit<RowProps, '
       onCancel={onCancel}
     >
       {() => (
-        <AccountField
-          id="delete-confirm"
-          label={t('security.typeToConfirm', { label: account.label })}
-        >
+        <FormField label={t('security.typeToConfirm', { label: account.label })}>
           <input
             id="delete-confirm"
             className="ui-input w-full"
@@ -142,7 +140,7 @@ function DeleteForm({ account, options, onCancel }: FormProps & Omit<RowProps, '
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
           />
-        </AccountField>
+        </FormField>
       )}
     </OwnerForm>
   );
@@ -182,7 +180,7 @@ function AccountSummary({
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-2 text-[15px] font-medium leading-5 text-foreground">
           <span className="min-w-0 break-all">{name}</span>
-          {isAdmin && <SettingsBadge>{t('security.administrator')}</SettingsBadge>}
+          {isAdmin && <Badge>{t('security.administrator')}</Badge>}
         </p>
         {name !== account.label && (
           <p className="mt-0.5 break-all text-[13px] leading-5 text-secondary">{account.label}</p>

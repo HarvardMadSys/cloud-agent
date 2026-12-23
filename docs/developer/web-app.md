@@ -466,6 +466,17 @@ it reconnects, nothing would drop it, so a read made ahead that has already
 answered is not used and the click reads again (`AgentReadScope.prefetch`,
 `useRowOpening.ts`).
 
+A page that holds nothing of the task asks for the first page of its events at
+once, beside the turn's row. A turn's steps and texts stand over its reply and
+would push it down if they were drawn later, so the page waits up to 100 ms for
+them before it draws the conversation. An ended turn then shows whole, as a task
+shown before does, while its events are read again after the row: a turn that
+ended between the two reads may have stored more. That second read is answered
+with a 304 when nothing was added. In a log of more than one page, an early
+page that came in time is the first page of that read. One that comes later is
+drawn when it comes, and that read does not wait for it. For a running turn the
+early page is dropped (`earlyEvents.ts`).
+
 ### Opening Trajectory and Context
 
 Neither tab's code is part of the task page's first load. The page loads both
@@ -994,8 +1005,9 @@ The to-do list has one heading, the name of the call that recorded it, with
 its progress (**6 of 6**), and each to-do has one mark: a check once done, a
 dot while in progress and an empty ring while pending. Any other recorded
 state, such as **Blocked**, keeps a chip, and a to-do with no recorded state
-shows none. A disclosure in the list, like those in the Environment tab, turns
-a chevron in 160ms in place of the browser's triangle (`DisclosureChevron.tsx`).
+shows none. A disclosure in the list turns the app's chevron in place of the
+browser's triangle, as every disclosure does
+([Shared components](#shared-components)).
 Sources: [`JobActivityPane.tsx`](../../apps/frontend/src/components/features/agents/job-detail/JobActivityPane.tsx)
 and [`ToolActivityDetails.tsx`](../../apps/frontend/src/components/features/agents/conversation/ToolActivityDetails.tsx).
 
@@ -1334,7 +1346,7 @@ four tasks. The inherited steps come first, faded, above a divider that says
 **Forked from “title” at turn N** and links to that task. If an earlier task in
 the chain cannot be read, or the chain is longer than four tasks, the divider
 says that the earliest steps are missing. If the read fails, the divider
-offers **Try again**, and opening the Trajectory again also reads again. Run
+offers **Retry**, and opening the Trajectory again also reads again. Run
 details is offered for the fork's own turns only. Context's notes on copied runs link to
 the same task.
 
@@ -2195,6 +2207,44 @@ or a panel's toolbar, add `ui-button-compact`. In the row a turn ends with, add
 [`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx)),
 and `ui-button-quiet-icon` for an icon alone. `buttonStyles.test.ts` fails on a
 solid fill with light text written by hand.
+
+## Shared components
+
+A page is put together from the parts in
+[`components/ui`](../../apps/frontend/src/components/ui), so that a control
+looks, moves and answers the keyboard the same way everywhere. Look here before
+drawing one by hand:
+
+| For | Use | Note |
+| --- | --- | --- |
+| Two to five choices, or views of one panel | [`SegmentedControl`](../../apps/frontend/src/components/ui/SegmentedControl.tsx) | `kind` says what is chosen: `radio` for a setting, `tab` for panels, `pressed` for a view |
+| The tabs of a page | [`TabStrip`](../../apps/frontend/src/components/ui/TabStrip.tsx) | The rule under the current tab slides to the next one |
+| The sections of a long page | [`SectionList`](../../apps/frontend/src/components/ui/SectionList.tsx) |  |
+| On or off | [`Switch`](../../apps/frontend/src/components/ui/Switch.tsx) |  |
+| Details that open in place | [`Disclosure`](../../apps/frontend/src/components/ui/Disclosure.tsx) | `PopupChevron` marks a button that opens a menu or list |
+| A labelled field | [`FormField`](../../apps/frontend/src/components/ui/FormField.tsx) | Ties the label, hint and error to the control |
+| A search box | [`SearchField`](../../apps/frontend/src/components/ui/SearchField.tsx) |  |
+| A dialog | [`DialogFrame`](../../apps/frontend/src/components/ui/DialogFrame.tsx) | A press outside closes it until something is typed; `closeOnScrim={false}` never lets it |
+| A question before an action | [`useConfirm`](../../apps/frontend/src/components/ui/useConfirm.tsx), [`ConfirmInline`](../../apps/frontend/src/components/ui/ConfirmInline.tsx) | The first asks in a dialog, the second in the row it is about. Focus starts on Cancel |
+| The top of a page | [`PageHeader`](../../apps/frontend/src/components/ui/PageHeader.tsx) | The title, what the page is for, `BackLink` and the actions |
+| A group on a page, and its values | [`Section`](../../apps/frontend/src/components/ui/Section.tsx), [`Facts`](../../apps/frontend/src/components/ui/Facts.tsx) |  |
+| A page that only says something | [`ScreenMessage`](../../apps/frontend/src/components/ui/ScreenMessage.tsx) | Not found, no access, an error |
+| A read or a request that failed | [`RetryNotice`](../../apps/frontend/src/components/ui/RetryNotice.tsx), [`ErrorText`](../../apps/frontend/src/components/ui/ErrorText.tsx) | The button says **Retry** unless given a `label` |
+| Something to notice | [`Callout`](../../apps/frontend/src/components/ui/Callout.tsx) | `tone` is warning or error |
+| Waiting | [`Bone`](../../apps/frontend/src/components/ui/Bone.tsx), [`LoadingLine`](../../apps/frontend/src/components/ui/LoadingLine.tsx), [`Spinner`](../../apps/frontend/src/components/ui/Spinner.tsx) | An outline has the height of what replaces it |
+| A list with nothing in it | [`EmptyState`](../../apps/frontend/src/components/ui/EmptyState.tsx) |  |
+| A state, a tag, a row of figures | [`StatusText`](../../apps/frontend/src/components/ui/StatusText.tsx), [`Badge`](../../apps/frontend/src/components/ui/Badge.tsx), [`StatStrip`](../../apps/frontend/src/components/ui/StatStrip.tsx) | A dot carries the colour; the words say the same |
+| A data table | [`TableScroll`](../../apps/frontend/src/components/ui/TableScroll.tsx), [`dataTable`](../../apps/frontend/src/components/ui/dataTable.ts) | The box scrolls sideways and keeps the first column in view |
+| The menu of a section, such as Settings and Admin | [`SectionSidebar`](../../apps/frontend/src/components/features/agents/sidebar/SectionSidebar.tsx) | The bar beside the current row slides to the next one |
+| An icon | [`icons`](../../apps/frontend/src/components/ui/icons.tsx) |  |
+
+Motion comes from [`motion.ts`](../../apps/frontend/src/lib/motion.ts), and
+every part keeps still for a reader who asked for less of it. A part that lacks
+something gets a new property; it is not copied.
+
+Tests beside the parts and in `src/styles` read the source and fail on a copy
+made by hand. Each lists the few places that differ on purpose, with the reason.
+Add to such a list only for a control that is something else.
 
 ## Smaller features
 

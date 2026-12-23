@@ -2,6 +2,7 @@
 
 import { Switch } from '@/components/ui/Switch';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
+import { FormField } from '@/components/ui/FormField';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useConfirm } from '@/components/ui/useConfirm';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -21,15 +22,10 @@ import {
 } from '@/lib/api/mcp';
 import { describeMcpAuthorizationFailure } from '@/lib/authorizationOutcome';
 import { failureText } from '@/lib/utils/errors';
-import {
-  SettingsGroup,
-  SettingsRow,
-  SettingsSection,
-  StatusText,
-  type StatusTone,
-} from '@/components/features/settings/layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from '@/components/features/settings/layout';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { Fact, Facts } from '@/components/ui/Facts';
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 
 interface CapabilityCounts {
   tool_count: number;
@@ -479,45 +475,41 @@ export function McpConnectionsSection({
                             {form.message}
                           </p>
                           {form.redirectUri ? (
-                            <label className="mt-3 block text-[13px] font-medium text-foreground">
-                              Register this OAuth redirect URI with your provider
+                            <FormField
+                              label="Register this OAuth redirect URI with your provider"
+                              className="mt-3"
+                            >
                               <input
                                 aria-label="OAuth redirect URI"
                                 readOnly
                                 value={form.redirectUri}
-                                className="ui-input mt-1.5 w-full font-mono text-[13px]"
+                                className="ui-input w-full font-mono"
                               />
-                            </label>
+                            </FormField>
                           ) : null}
-                          <label
-                            className="mt-3 block text-[13px] font-medium text-foreground"
-                            htmlFor={`mcp-client-id-${connection.id}`}
+                          <FormField label="OAuth client ID" className="mt-3">
+                            <input
+                              value={clientId}
+                              autoComplete="off"
+                              disabled={working}
+                              onChange={(event) => setClientId(event.target.value)}
+                              className="ui-input w-full"
+                            />
+                          </FormField>
+                          <FormField
+                            label="OAuth client secret"
+                            hint="Required for Slack and Google Drive. Leave blank if your provider uses a public client."
+                            className="mt-3"
                           >
-                            OAuth client ID
-                          </label>
-                          <input
-                            id={`mcp-client-id-${connection.id}`}
-                            value={clientId}
-                            autoComplete="off"
-                            disabled={working}
-                            onChange={(event) => setClientId(event.target.value)}
-                            className="ui-input mt-1.5 w-full"
-                          />
-                          <label className="mt-3 block text-[13px] font-medium text-foreground">
-                            OAuth client secret
                             <input
                               type="password"
                               autoComplete="off"
                               value={clientSecret}
                               onChange={(event) => setClientSecret(event.target.value)}
                               disabled={working}
-                              className="ui-input mt-1.5 w-full"
+                              className="ui-input w-full"
                             />
-                          </label>
-                          <p className="mt-1.5 text-[13px] leading-5 text-secondary">
-                            Required for Slack and Google Drive. Leave blank if your provider uses a
-                            public client.
-                          </p>
+                          </FormField>
                           <button
                             type="submit"
                             disabled={!clientId.trim() || busy.size > 0}

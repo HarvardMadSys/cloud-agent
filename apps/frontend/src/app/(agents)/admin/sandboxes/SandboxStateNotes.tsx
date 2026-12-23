@@ -1,7 +1,8 @@
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 import { Fact, Facts } from '@/components/ui/Facts';
 
-import { Notice, Status, type StatusTone } from '../console';
+import { Notice } from '../console';
 import { Time } from '../shared';
 
 import { deletedRemains } from './sandboxConfirmations';
@@ -9,7 +10,7 @@ import { deletedRemains } from './sandboxConfirmations';
 /** The dot beside the state: a turn in flight, a change under way, or neither. */
 function stateTone(sandbox: AdminSandbox): StatusTone {
   if (sandbox.state === 'stopping' || sandbox.state === 'restoring') return 'warning';
-  return sandbox.active_attempt_count > 0 ? 'active' : 'off';
+  return sandbox.active_attempt_count > 0 ? 'info' : 'neutral';
 }
 
 /**
@@ -29,7 +30,7 @@ export function SandboxStateNotes({
     <>
       <Facts label="Reviewed state" look="columns">
         <Fact label="State">
-          <Status tone={stateTone(sandbox)}>{sandbox.state.replaceAll('_', ' ')}</Status>
+          <StatusText tone={stateTone(sandbox)}>{sandbox.state.replaceAll('_', ' ')}</StatusText>
         </Fact>
         <Fact label="Reviewed">
           <Time value={observedAt} />

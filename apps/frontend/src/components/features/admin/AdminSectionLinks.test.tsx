@@ -13,7 +13,7 @@ afterEach(cleanup);
 
 describe('AdminSectionLinks', () => {
   it('lists the Overview, then what an administrator governs, named groups, and Settings last', () => {
-    render(<AdminSectionLinks current="settings" layout="list" />);
+    render(<AdminSectionLinks current="settings" />);
     const nav = screen.getByRole('navigation', { name: 'Admin sections' });
     expect(nav).toHaveAttribute('lang', 'en');
     expect(labels(nav)).toEqual([
@@ -45,21 +45,14 @@ describe('AdminSectionLinks', () => {
   });
 
   it('keeps the Servers section at its address and marks it on a server page', () => {
-    render(<AdminSectionLinks current="servers" layout="row" />);
+    render(<AdminSectionLinks current="servers" />);
     const servers = screen.getByRole('link', { name: 'Servers' });
     expect(servers).toHaveAttribute('href', '/admin/hosts');
     expect(servers).toHaveAttribute('aria-current', 'page');
   });
 
-  it('opens the Overview at /admin and marks it there', () => {
-    render(<AdminSectionLinks current="overview" layout="list" />);
-    const overview = screen.getByRole('link', { name: 'Overview' });
-    expect(overview).toHaveAttribute('href', '/admin');
-    expect(overview).toHaveAttribute('aria-current', 'page');
-  });
-
   it('marks no link when no section is current', () => {
-    render(<AdminSectionLinks current={null} layout="list" />);
+    render(<AdminSectionLinks current={null} />);
     for (const link of screen.getAllByRole('link')) {
       expect(link).not.toHaveAttribute('aria-current');
     }

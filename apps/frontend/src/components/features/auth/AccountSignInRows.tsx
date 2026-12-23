@@ -6,7 +6,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { bindPhone, removePhone, startProviderLink, unlinkProvider } from '@/lib/api/accountSelf';
 import { departure } from '@/lib/utils/tripReturn';
 import { leaveFor } from '../agents/githubAccess';
-import { StatusText } from '@/components/features/settings/layout';
+import { StatusText } from '@/components/ui/StatusText';
 import { AccountRow, OwnerForm, type FormProps, type RowProps } from './AccountRowParts';
 import { PhoneCodeFields } from './PhoneCodeFields';
 import { useProviderRefusal } from './ProviderSignIn';

@@ -10,12 +10,12 @@ import {
   MENU_FOOTER_ACTION,
   MENU_ROW_STATIC,
   MENU_SCROLL,
-  MENU_SEARCH,
-  MENU_SEARCH_INPUT,
 } from '@/components/ui/menuStyles';
 import { DeferredMcpSessionPanel } from './DeferredMcpSessionPanel';
 import type { McpChoice } from './useComposerMcp';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { PlusIcon } from '@/components/ui/icons';
+import { SearchField } from '@/components/ui/SearchField';
 import { useLoadWhen } from '@/lib/onDemand';
 
 // Connecting a server and letting a task call it are separate decisions, so nothing here is on by
@@ -84,16 +84,7 @@ function SubmenuFooter({
         ) : null}
         {addServer ? (
           <Link href="/settings/plugins" className={MENU_FOOTER_ACTION}>
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.8}
-              aria-hidden="true"
-              className="h-4 w-4"
-            >
-              <path strokeLinecap="round" d="M12 5v14M5 12h14" />
-            </svg>
+            <PlusIcon />
             {t('attach.mcpAdd')}
           </Link>
         ) : null}
@@ -134,16 +125,13 @@ export function McpSubmenu({
   return (
     <div className="flex max-h-[320px] w-full flex-col overflow-hidden">
       {searchable ? (
-        <div className={`${MENU_SEARCH} !m-0 rounded-none border-0 border-b border-border`}>
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            aria-label={t('attach.mcpSearch')}
-            placeholder={t('attach.mcpSearch')}
-            className={MENU_SEARCH_INPUT}
-          />
-        </div>
+        <SearchField
+          size="menu"
+          className="!m-0 rounded-none border-0 border-b"
+          value={query}
+          onChange={setQuery}
+          label={t('attach.mcpSearch')}
+        />
       ) : null}
 
       <div className={MENU_SCROLL}>

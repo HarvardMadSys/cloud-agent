@@ -1,3 +1,4 @@
+import type { StatusTone } from '@/components/ui/StatusText';
 // The page's rows and the CSV download's, built once so that they agree.
 
 import type {
@@ -42,8 +43,6 @@ export function rankingRows(breakdown: AdminUsageBreakdown, noun: RankedNoun): R
   }
   return rows;
 }
-
-export type StatusTone = 'info' | 'warning' | 'error' | 'neutral';
 
 /**
  * What People says about an account that cannot run agents now. The account's own state comes

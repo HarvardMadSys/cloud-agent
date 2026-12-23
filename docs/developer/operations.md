@@ -127,7 +127,7 @@ The other settings cards work the same way: each section of **Sandbox
 defaults**, **Sandbox archives**, **CloudLab defaults**, **Chameleon defaults**
 and **Auto-scaling**. A row that holds one choice has no **Edit**: choose an
 agent's version under **Agent versions**, or the **SSH key** every server signs
-in with, then **Review change**. **Update**, **Install**, **Try again** and
+in with, then **Review change**. **Update**, **Install**, **Retry** and
 **Roll back** open the same review. When the server refuses a save, the review
 stays open and says why; **Back to editing** keeps the drafts. Accounts and SSH
 keys, **Server setup**, provided models and the GitHub App are saved when you
@@ -797,7 +797,7 @@ review reads each sandbox's current details and lists blockers. The button below
 the list names the action, the number of eligible sandboxes and their owner,
 such as _Archive and delete 2 sandboxes owned by ada@example.edu_, and is red for
 the two deletions. **Delete without archive** also asks you to type
-`delete N sandboxes` first. One browser confirmation then applies the action to
+`delete N sandboxes` first. One confirmation then applies the action to
 the eligible entries, with the same checks as the individual controls, up to
 four at a time. A stop or deletion result means the request was accepted
 (a cold sandbox's deletion is done at once). Skipped and failed entries say why
@@ -2431,9 +2431,9 @@ limit how many turns one user runs at once.
 
 **Admin → Settings → Operations → Running turns per user**
 (`turns.max_running_per_user`) is how many turns of one user may run at the same
-time. The default, `0`, sets no limit. It applies to every user without a limit
-of their own (below), administrators included, and to every turn: new chats, follow-ups, automatic goal rounds and
-Forks.
+time. The default is `4`, and `0` sets no limit. It applies to every user
+without a limit of their own (below), administrators included, and to every
+turn: new chats, follow-ups, automatic goal rounds and Forks.
 
 A user's turn over the limit stays queued, and other users' turns start ahead of
 it. It is never refused or failed. When one of the user's running turns ends,
@@ -2470,9 +2470,9 @@ limit does not hold them back, although each uses a slot on its host.
 
 **Admin → Settings → Operations → Queued turns per user**
 (`turns.max_queued_per_user`) is how many turns of one user, administrators
-included, may wait to start at the same time. The default, `0`, sets no limit. A
-change applies to the next turn created, within about five seconds. Lowering the
-limit removes no waiting turn.
+included, may wait to start at the same time. The default is `20`, and `0` sets
+no limit. A change applies to the next turn created, within about five seconds.
+Lowering the limit removes no waiting turn.
 
 At the limit, a new chat, or a message that would start a turn at once, is
 refused with `429` and the error type `queued_turn_limit`, and nothing is

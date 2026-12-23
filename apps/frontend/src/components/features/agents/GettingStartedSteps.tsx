@@ -18,7 +18,7 @@ import {
 import { useT } from '@/components/providers';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { ModelConnectionsLink } from '@/components/features/settings/ModelConnectionsLink';
-import { CheckIcon } from '@/components/features/settings/icons';
+import { CheckIcon } from '@/components/ui/icons';
 
 import { NEW_TASK_PROMPT_ID, useFirstRun, type FirstRunStepId } from './firstRun';
 import { githubAccessUrl, leaveFor } from './githubAccess';
@@ -194,7 +194,7 @@ function StepMark({ done, number }: { done?: boolean; number: number }) {
         aria-hidden="true"
         className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-status-success/15 text-status-success"
       >
-        <CheckIcon className="h-3 w-3 shrink-0" />
+        <CheckIcon size={12} />
       </span>
     );
   }

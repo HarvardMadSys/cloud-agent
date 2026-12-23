@@ -20,6 +20,7 @@ import { SubscriptionSignIn, type SubscriptionSignInTarget } from './Subscriptio
 import { TerminalPane } from './TerminalPane';
 import { loadTerminalRuntime } from './terminalRuntime';
 import { RetryNotice } from '@/components/ui/RetryNotice';
+import { TerminalIcon } from '@/components/ui/icons';
 
 // xterm's cell box for this pane's font and the chrome around it, as a first guess:
 // `fitAddon.fit()` measures once the pane mounts, but a close guess keeps the first prompt from
@@ -546,24 +547,7 @@ export function TerminalWorkspace({
       ) : (
         <div className="flex min-h-80 flex-1 flex-col items-center justify-center rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 px-6 text-center shadow-sm">
           <span className="mb-3 rounded-lg border border-gray-200 dark:border-white/10 p-2 text-gray-500 dark:text-gray-400">
-            <svg aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24">
-              <rect
-                x="3.5"
-                y="4"
-                width="17"
-                height="16"
-                rx="2"
-                stroke="currentColor"
-                strokeWidth="1.6"
-              />
-              <path
-                d="m7 9 3 3-3 3m5 0h4"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="1.6"
-              />
-            </svg>
+            <TerminalIcon size={20} />
           </span>
           <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
             {t(loading || awaitingInitialLoad ? 'terminal.loading' : 'terminal.none')}

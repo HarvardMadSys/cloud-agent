@@ -126,6 +126,8 @@ test('a closing dialog fades where it stands: its scrim keeps the whole window',
         read();
       }),
   );
+  // Slow enough that a busy machine draws more than its first frame and its last.
+  await playbackRate(page, 0.1);
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   const seen = await frames;

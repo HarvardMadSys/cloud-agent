@@ -13,6 +13,7 @@ import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
+import { MoreIcon, TrashIcon } from '@/components/ui/icons';
 
 export const ARCHIVE_FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900';
@@ -27,7 +28,7 @@ export function ArchiveIcon({
   name,
   className = 'h-4 w-4',
 }: {
-  name: 'archive' | 'search' | 'folder' | 'filter' | 'more' | 'delete' | 'check' | 'close';
+  name: 'archive' | 'filter';
   className?: string;
 }) {
   return (
@@ -47,35 +48,7 @@ export function ArchiveIcon({
           <path d="M5 7v13h14V7M10 11h4" />
         </>
       ) : null}
-      {name === 'search' ? (
-        <>
-          <circle cx="10.5" cy="10.5" r="6.5" />
-          <path d="m16 16 4.5 4.5" />
-        </>
-      ) : null}
-      {name === 'folder' ? (
-        <path d="M3 7V5a1 1 0 0 1 1-1h5l3 3h8a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Zm0 2h18" />
-      ) : null}
       {name === 'filter' ? <path d="M4 6h16M7 12h10M10 18h4" /> : null}
-      {name === 'more' ? (
-        <>
-          <circle cx="5" cy="12" r="1" />
-          <circle cx="12" cy="12" r="1" />
-          <circle cx="19" cy="12" r="1" />
-        </>
-      ) : null}
-      {name === 'delete' ? (
-        <>
-          <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" />
-        </>
-      ) : null}
-      {name === 'check' ? (
-        <>
-          <circle cx="12" cy="12" r="9" />
-          <path d="m8 12 3 3 5-6" />
-        </>
-      ) : null}
-      {name === 'close' ? <path d="m6 6 12 12M6 18 18 6" /> : null}
     </svg>
   );
 }
@@ -120,7 +93,7 @@ export function ArchiveProjectMenu({
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
       >
-        <ArchiveIcon name="more" />
+        <MoreIcon />
       </button>
       {open ? (
         <div
@@ -157,7 +130,7 @@ export function ArchiveProjectMenu({
               onDelete();
             }}
           >
-            <ArchiveIcon name="delete" />
+            <TrashIcon />
             {t('archive.deleteGroup', { count })}
           </button>
         </div>
@@ -222,7 +195,7 @@ export function ArchiveDeleteDialog({
   return (
     <ConfirmDialog
       danger
-      icon={<ArchiveIcon name="delete" className="h-5 w-5" />}
+      icon={<TrashIcon size={20} />}
       title={t(
         count === 0
           ? 'archive.noDeletableTitle'

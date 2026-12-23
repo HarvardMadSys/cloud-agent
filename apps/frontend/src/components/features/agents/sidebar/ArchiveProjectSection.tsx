@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { Disclosing } from '@/components/ui/Disclosing';
+import { FolderIcon, TrashIcon } from '@/components/ui/icons';
 import { FLIP_KEY } from '@/lib/useFlipRows';
 import { useSkeleton } from '@/lib/useSkeleton';
 import {
@@ -18,7 +19,7 @@ import { toDisplayState } from '../adapt/jobState';
 import { isActiveConversationState } from '../conversationJob';
 import { projectLabel, projectTitle } from './conversations';
 import { CONVERSATION_STATE_KEYS } from './conversationState';
-import { ARCHIVE_FOCUS, ArchiveIcon, ArchiveProjectMenu } from './ArchiveControls';
+import { ARCHIVE_FOCUS, ArchiveProjectMenu } from './ArchiveControls';
 import { ARCHIVE_LOAD, ArchiveRowsSkeleton, SKELETON_ROWS } from './ArchiveSkeleton';
 import { SessionReviewBadge } from './SessionReviewBadge';
 import { useSessionReview } from './useSessionReview';
@@ -113,7 +114,7 @@ function ArchivedRow({
           onClick={onDelete}
           className={`rounded-md p-2 text-muted ui-press hover:bg-red-50 hover:text-red-600 disabled:cursor-default disabled:opacity-30 dark:hover:bg-red-500/10 dark:hover:text-red-300 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${ARCHIVE_FOCUS}`}
         >
-          <ArchiveIcon name="delete" />
+          <TrashIcon />
         </button>
         <button
           type="button"
@@ -366,10 +367,7 @@ export function ArchiveProjectSection({
             className={`flex w-full min-w-0 items-center gap-2 ui-press-wide rounded py-1 text-left text-xs font-medium text-gray-700 hover:text-foreground dark:text-gray-200 [@media(pointer:coarse)]:min-h-11 ${ARCHIVE_FOCUS}`}
           >
             <DisclosureChevron open={!collapsed} className="text-muted" />
-            <ArchiveIcon
-              name="folder"
-              className="h-4 w-4 shrink-0 text-gray-500 dark:text-gray-400"
-            />
+            <FolderIcon className="text-gray-500 dark:text-gray-400" />
             <span className="truncate">{projectLabel(project.repo, t)}</span>
           </button>
         </h2>

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import { useT } from '@/components/providers';
+import { CloseIcon } from '@/components/ui/icons';
 import { useAddedFade } from '../conversation/useArrivals';
 
 export interface ContextChip {
@@ -106,16 +107,7 @@ export function ContextBar({
               }}
               className="ui-focus-ring inline-flex h-full w-6 shrink-0 items-center justify-center rounded-md text-muted ui-press hover:text-foreground disabled:opacity-50 aria-disabled:opacity-50 [@media(pointer:coarse)]:w-11"
             >
-              <svg
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={2}
-                aria-hidden="true"
-                className="h-3 w-3"
-              >
-                <path strokeLinecap="round" d="M6 6l12 12M18 6L6 18" />
-              </svg>
+              <CloseIcon size={12} />
             </button>
           ) : null}
         </li>

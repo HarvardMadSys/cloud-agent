@@ -1,5 +1,6 @@
 'use client';
 
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import type { EnvironmentTeam } from '@/lib/api/environments';
@@ -19,8 +20,7 @@ export function OwnerSelect({
 }) {
   const t = useT();
   return (
-    <label className="space-y-1 text-sm">
-      <span className="text-secondary">{label}</span>
+    <FormField label={label}>
       <Select
         className="ui-input block w-full"
         value={value}
@@ -33,6 +33,6 @@ export function OwnerSelect({
           })),
         ]}
       />
-    </label>
+    </FormField>
   );
 }

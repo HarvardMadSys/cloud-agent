@@ -5,11 +5,12 @@
 // only the mail's link proves this address.
 import { useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { useSiteConfig } from '@/components/providers/SiteConfigProvider';
 import { verifyAccountEmailCode } from '@/lib/api/accounts';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
-import { AccountField, AccountNotice } from './AccountFrame';
+import { AccountNotice } from './AccountFrame';
 import { PasswordInput } from './PasswordInput';
 
 const CODE_LENGTH = 6;
@@ -71,7 +72,7 @@ export function EmailCodeForm({
     <form className="space-y-4" onSubmit={submit}>
       {error && <AccountNotice error>{error}</AccountNotice>}
       {knownEmail === undefined && (
-        <AccountField id="email-code-address" label={t('account.email')}>
+        <FormField label={t('account.email')}>
           <input
             id="email-code-address"
             className="ui-input w-full"
@@ -84,9 +85,9 @@ export function EmailCodeForm({
             value={email}
             onChange={(event) => setEmail(event.target.value)}
           />
-        </AccountField>
+        </FormField>
       )}
-      <AccountField id="email-code" label={t('account.emailCode')}>
+      <FormField label={t('account.emailCode')}>
         <input
           id="email-code"
           className="ui-input w-full"
@@ -98,10 +99,9 @@ export function EmailCodeForm({
           // A pasted "123 456" keeps its digits.
           onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, CODE_LENGTH))}
         />
-      </AccountField>
+      </FormField>
       {needsPassword && (
-        <AccountField
-          id="email-code-password"
+        <FormField
           label={t('account.password')}
           action={
             <Link
@@ -121,7 +121,7 @@ export function EmailCodeForm({
             value={password}
             onChange={(event) => setPassword(event.target.value)}
           />
-        </AccountField>
+        </FormField>
       )}
       <button className="ui-button ui-button-primary w-full" disabled={busy} aria-busy={busy}>
         {busy ? t('account.saving') : t('account.verifyEmail')}

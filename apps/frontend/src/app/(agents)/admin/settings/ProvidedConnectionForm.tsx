@@ -1,7 +1,8 @@
 'use client';
 
-import { useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useState, type FormEvent } from 'react';
 
+import { FormField } from '@/components/ui/FormField';
 import { PasswordInput } from '@/components/features/auth/PasswordInput';
 import { ModelStatusList } from '@/components/features/settings/ModelStatusList';
 import { useT } from '@/components/providers/LocaleProvider';
@@ -29,7 +30,7 @@ import {
   type ProvidedFields,
 } from './providedModelsForm';
 
-const inputClass = 'ui-input mt-1 block w-full rounded-lg';
+const inputClass = 'ui-input w-full';
 
 type Translate = ReturnType<typeof useT>;
 type Problems = Partial<Record<ProvidedField, true>>;
@@ -50,6 +51,11 @@ function actionLabel(busy: boolean, verify: boolean, t: Translate): string {
   return t(verify ? 'connections.verifySave' : 'connections.save');
 }
 
+/** A key that is not required is one kept as it is. */
+function keyField(required: boolean, t: Translate) {
+  return required ? { 'aria-required': true } : { placeholder: t('connections.keyKept') };
+}
+
 async function submit(
   connection: OperatorModelConnection | undefined,
   fields: ProvidedFields,
@@ -58,45 +64,6 @@ async function submit(
   const changes = providedChanges(connection, fields);
   // Closing an unchanged editor sends nothing.
   return Object.keys(changes).length ? updateOperatorModelConnection(connection.id, changes) : null;
-}
-
-function Field({
-  label,
-  hint,
-  problem,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  problem: string;
-  children: (
-    inputId: string,
-    describedBy: string | undefined,
-    invalid: true | undefined,
-  ) => ReactNode;
-}) {
-  const id = useId();
-  const described = [problem ? `${id}-problem` : '', hint ? `${id}-hint` : '']
-    .filter(Boolean)
-    .join(' ');
-  return (
-    <div>
-      <label htmlFor={`${id}-input`} className="block text-sm font-medium">
-        {label}
-      </label>
-      {children(`${id}-input`, described || undefined, problem ? true : undefined)}
-      {problem ? (
-        <p id={`${id}-problem`} className="mt-1 text-xs leading-5 text-status-error">
-          {problem}
-        </p>
-      ) : null}
-      {hint ? (
-        <p id={`${id}-hint`} className="mt-1 text-xs leading-5 text-secondary">
-          {hint}
-        </p>
-      ) : null}
-    </div>
-  );
 }
 
 /**
@@ -190,64 +157,48 @@ export function ProvidedConnectionForm({
           {t(connection ? 'adminModels.form.editTitle' : 'adminModels.form.addTitle')}
         </legend>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field
+          <FormField
             label={t('adminModels.form.name')}
             hint={t('adminModels.form.nameHint')}
-            problem={problem('name')}
+            error={problem('name')}
           >
-            {(inputId, describedBy, invalid) => (
-              <input
-                id={inputId}
-                className={inputClass}
-                value={fields.name}
-                onChange={(event) => edit({ name: event.target.value })}
-                maxLength={OPERATOR_MAX_NAME_CHARS}
-                autoComplete="off"
-                aria-invalid={invalid}
-                aria-describedby={describedBy}
-              />
-            )}
-          </Field>
-          <Field label={t('connections.url')} problem={problem('base_url')}>
-            {(inputId, describedBy, invalid) => (
-              <input
-                id={inputId}
-                className={inputClass}
-                type="url"
-                value={fields.base_url}
-                onChange={(event) => edit({ base_url: event.target.value })}
-                maxLength={2048}
-                placeholder="https://api.example.com/v1"
-                autoComplete="off"
-                spellCheck={false}
-                aria-invalid={invalid}
-                aria-describedby={describedBy}
-              />
-            )}
-          </Field>
+            <input
+              className={inputClass}
+              value={fields.name}
+              onChange={(event) => edit({ name: event.target.value })}
+              maxLength={OPERATOR_MAX_NAME_CHARS}
+              autoComplete="off"
+            />
+          </FormField>
+          <FormField label={t('connections.url')} error={problem('base_url')}>
+            <input
+              className={inputClass}
+              type="url"
+              value={fields.base_url}
+              onChange={(event) => edit({ base_url: event.target.value })}
+              maxLength={2048}
+              placeholder="https://api.example.com/v1"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </FormField>
         </div>
-        <Field
+        <FormField
           label={t('connections.key')}
           hint={t(keyHint(connection, keyRequired))}
-          problem={problem('api_key')}
+          error={problem('api_key')}
         >
-          {(inputId, describedBy, invalid) => (
-            <PasswordInput
-              id={inputId}
-              className={inputClass}
-              toggleLabels={{ show: t('connections.showKey'), hide: t('connections.hideKey') }}
-              value={fields.key}
-              onChange={(event) => edit({ key: event.target.value })}
-              maxLength={4096}
-              autoComplete="new-password"
-              spellCheck={false}
-              placeholder={keyRequired ? undefined : t('connections.keyKept')}
-              aria-required={keyRequired || undefined}
-              aria-invalid={invalid}
-              aria-describedby={describedBy}
-            />
-          )}
-        </Field>
+          <PasswordInput
+            className={inputClass}
+            toggleLabels={{ show: t('connections.showKey'), hide: t('connections.hideKey') }}
+            value={fields.key}
+            onChange={(event) => edit({ key: event.target.value })}
+            maxLength={4096}
+            autoComplete="new-password"
+            spellCheck={false}
+            {...keyField(keyRequired, t)}
+          />
+        </FormField>
       </fieldset>
       <div role="status" aria-live="polite">
         {busy && verify ? (

@@ -55,7 +55,7 @@ async def test_default_no_limit_and_a_number_are_told_apart(env):
 
     async with _client(env) as http:
         read = (await http.get(path, headers=_ADMIN)).json()
-        assert read["running_turns"] == {"mode": "default", "limit": None, "default_limit": None}
+        assert read["running_turns"] == {"mode": "default", "limit": None, "default_limit": 4}
         version = read["waitlist"]["version"]
         for body, stored in (
             ({"mode": "limited", "limit": 3}, 3),
@@ -67,7 +67,7 @@ async def test_default_no_limit_and_a_number_are_told_apart(env):
             )
             assert answer.status_code == 200, answer.text
             version = answer.json()["waitlist"]["version"]
-            shown = {"limit": None, "default_limit": None, **body}
+            shown = {"limit": None, "default_limit": 4, **body}
             assert answer.json()["running_turns"] == shown
             assert (await http.get(path, headers=_ADMIN)).json()["running_turns"] == shown
             assert (await accounts.get_account(account)).max_running_turns == stored

@@ -1,9 +1,8 @@
-import { Children, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { StatusLine } from '@/components/ui/ErrorText';
 
 import { CopyableId } from './CopyableId';
-import styles from './StatStrip.module.css';
 
 // What the admin pages are drawn with: flat tables (`components/ui/dataTable.ts`), a strip
 // of headline figures, underlined view tabs and one row of filters. A page
@@ -18,32 +17,6 @@ export const FILTER_ROW = 'flex flex-wrap items-center gap-x-3 gap-y-2';
 
 /** A line of small print under a table or a figure. */
 export const FINE_PRINT = 'text-xs leading-5 text-secondary';
-
-const DOT_INK = {
-  good: 'bg-status-success',
-  active: 'bg-status-info',
-  warning: 'bg-status-warning',
-  bad: 'bg-status-error',
-  off: 'bg-border-strong',
-} as const;
-export type StatusTone = keyof typeof DOT_INK;
-
-/**
- * A state in words, with a dot in front that repeats it in colour. The words
- * carry the state; the dot is hidden from a screen reader, and out of the
- * baseline, so the words line up with the text beside them.
- */
-export function Status({ tone, children }: { tone: StatusTone; children: ReactNode }) {
-  return (
-    <span className={`inline-flex items-baseline gap-2 ${tone === 'off' ? 'text-secondary' : ''}`}>
-      <span
-        aria-hidden="true"
-        className={`h-1.5 w-1.5 shrink-0 self-center rounded-full ${DOT_INK[tone]}`}
-      />
-      {children}
-    </span>
-  );
-}
 
 /**
  * A thin bar for a share of a whole, such as CPU in use. It is decoration for
@@ -62,47 +35,6 @@ export function Meter({ share, className = 'w-14' }: { share: number; className?
   );
 }
 
-/** A strip of headline figures, divided by hairlines, with no frame. Its outline has no label. */
-export function StatStrip({ label, children }: { label?: string; children: ReactNode }) {
-  return (
-    <div className={styles.strip}>
-      <dl
-        aria-label={label}
-        data-count={Children.toArray(children).length}
-        className={styles.figures}
-      >
-        {children}
-      </dl>
-    </div>
-  );
-}
-
-/** One headline figure: what it counts, the figure, and a note under it. */
-export function Stat({
-  label,
-  value,
-  unit,
-  note,
-}: {
-  label: ReactNode;
-  value: ReactNode;
-  unit?: ReactNode;
-  note?: ReactNode;
-}) {
-  return (
-    <div>
-      <dt className="text-xs leading-5 text-secondary">{label}</dt>
-      <dd className="mt-1">
-        <span className="text-2xl font-semibold leading-8 tracking-[-0.02em] tabular-nums text-foreground">
-          {value}
-        </span>
-        {unit ? <span className="ml-1.5 text-xs text-secondary">{unit}</span> : null}
-        {note ? <span className="mt-1 block text-xs leading-5 text-secondary">{note}</span> : null}
-      </dd>
-    </div>
-  );
-}
-
 /** A quiet filter chip, for a quick view with its count. Pressed when chosen. */
 export const QUICK_VIEW =
   'ui-press inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-sm text-secondary hover:bg-surface-hover hover:text-foreground [@media(pointer:coarse)]:min-h-11 aria-pressed:bg-surface-muted aria-pressed:font-medium aria-pressed:text-foreground';
@@ -110,22 +42,6 @@ export const QUICK_VIEW =
 // A detail page (one account, one sandbox, one turn) is drawn the same way: a
 // `PageHeader` with the thing's name, its state and its actions; its `Facts` as
 // rows; then a `Section` each, under a hairline.
-
-/** The cross in a button that takes something away. */
-export function RemoveIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      className={`shrink-0 ${className}`}
-    >
-      <path strokeLinecap="round" d="M4.5 4.5l7 7m0-7l-7 7" />
-    </svg>
-  );
-}
 
 /** States under a heading, each with what it is the state of. */
 export const HEAD_STATES = 'flex flex-wrap items-center gap-x-6 gap-y-1 text-sm leading-5';
@@ -198,22 +114,6 @@ export function Notice({
   );
 }
 
-/**
- * One row of a form on a detail page: its label and help on one side, its
- * control on the other, a hairline over every row but the first. The label
- * stays the control's own `<label>`, so the row is a plain block.
- */
-export const FORM_ROW =
-  'grid items-start gap-x-8 gap-y-2 border-t border-border/60 py-3.5 first:border-t-0 first:pt-1 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]';
-export const FORM_LABEL = 'block text-sm text-secondary sm:pt-2';
-/**
- * The same row where there is no room for the label beside the control, as in
- * one of two columns: the label over the control.
- */
-export const FORM_STACK =
-  'flex min-w-0 flex-col gap-1.5 border-t border-border/60 py-3.5 first:border-t-0 first:pt-1';
-export const STACK_LABEL = 'block text-sm text-secondary';
-export const FORM_HELP = 'text-xs leading-5 text-secondary';
 /** The buttons under a form's rows. */
 export const FORM_ACTIONS = 'flex flex-wrap items-center gap-2 pt-3';
 

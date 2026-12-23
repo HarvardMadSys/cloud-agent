@@ -3,6 +3,7 @@
 // The relay records cost by whole UTC day, so the cost's change is from as many whole UTC days
 // before its own, not from the previous window.
 
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { formatShare } from '@/components/features/settings/usagePresent';
 import type {
   AdminUsageAggregate,
@@ -11,7 +12,6 @@ import type {
 } from '@/lib/api/adminUsage';
 import { formatUsd } from '@/lib/money';
 
-import { Stat, StatStrip } from '../console';
 import { number } from '../shared';
 import {
   cachedShare,

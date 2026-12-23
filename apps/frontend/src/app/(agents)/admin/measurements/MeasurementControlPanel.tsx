@@ -4,6 +4,7 @@
 // processes have applied it, and every fact after a write comes from the server's own snapshot. The
 // section has no box (`contents`), so the page's heading row lays out its pieces.
 
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import {
   Fragment,
   useCallback,
@@ -14,6 +15,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { FIELD_LABEL, FormField } from '@/components/ui/FormField';
 import { getAgentRunnerHosts, type AgentRunnerHost } from '@/lib/api/admin';
 import { Select } from '@/components/ui/Select';
 import {
@@ -27,7 +29,7 @@ import {
 } from '@/lib/api/adminMeasurements';
 import { getErrorMessage } from '@/lib/utils/errors';
 
-import { FINE_PRINT, Notice, Status, type StatusTone } from '../console';
+import { FINE_PRINT, Notice } from '../console';
 import { accessDenied, BUTTON, dateTime, INPUT, number, timeTitle } from '../shared';
 
 const LIVE_POLL_MS = 5000;
@@ -366,7 +368,11 @@ export function MeasurementControlPanel({
       ? 'Turn off'
       : 'Turn on';
   const reason = control === null ? null : noSwitchReason(control.status);
-  const tone: StatusTone = collecting ? 'good' : control?.status === 'off' ? 'off' : 'warning';
+  const tone: StatusTone = collecting
+    ? 'success'
+    : control?.status === 'off'
+      ? 'neutral'
+      : 'warning';
 
   return (
     <section className="contents" aria-labelledby="measurement-control-heading">
@@ -381,14 +387,14 @@ export function MeasurementControlPanel({
         </p>
       ) : (
         <p className="flex min-h-8 min-w-0 items-center text-sm text-foreground sm:ml-auto [@media(pointer:coarse)]:min-h-11">
-          <Status tone={tone}>
+          <StatusText tone={tone}>
             <span
               className="font-medium text-foreground"
               title={control.sync_note ? sentence(control.sync_note) : undefined}
             >
               {statusLine(control.status)}
             </span>
-          </Status>
+          </StatusText>
         </p>
       )}
       {commandable && !formOpen && (
@@ -438,7 +444,7 @@ export function MeasurementControlPanel({
             onSubmit={submitEnable}
           >
             <fieldset>
-              <legend className="text-xs font-medium text-secondary">Measure</legend>
+              <legend className={FIELD_LABEL}>Measure</legend>
               <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-2">
                 {OPERATION_GROUPS.map(({ group, label }) => (
                   <label
@@ -457,16 +463,10 @@ export function MeasurementControlPanel({
               </div>
             </fieldset>
 
-            <div className="w-60">
-              <label
-                className="block text-xs font-medium text-secondary"
-                htmlFor="measurement-target-host"
-              >
-                Host
-              </label>
+            <FormField label="Host" className="w-60">
               <Select
                 id="measurement-target-host"
-                className={`${INPUT} mt-1`}
+                className={INPUT}
                 value={host}
                 disabled={busy}
                 onValueChange={setHost}
@@ -476,7 +476,7 @@ export function MeasurementControlPanel({
                   ...(hosts ?? []).map((option) => ({ value: option.host, label: option.host })),
                 ]}
               />
-            </div>
+            </FormField>
 
             <div className="flex items-center gap-2">
               <button className={BUTTON} type="submit" disabled={busy}>

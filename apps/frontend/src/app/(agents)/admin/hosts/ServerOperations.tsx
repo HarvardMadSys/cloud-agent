@@ -1,5 +1,6 @@
 'use client';
 
+import { StatusText } from '@/components/ui/StatusText';
 import { useState } from 'react';
 
 import {
@@ -11,7 +12,7 @@ import { getErrorMessage } from '@/lib/utils/errors';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from '@/components/ui/Section';
 
-import { Notice, Status } from '../console';
+import { Notice } from '../console';
 import { Time } from '../shared';
 import { buttonClass, operationTone, WARNING_TEXT } from './compute-ui';
 import { ServerFixes } from './ServerCheckNotice';
@@ -133,12 +134,12 @@ function OperationEntry({
 }) {
   return (
     <button type="button" className={ENTRY} onClick={() => onOpen(operation.id)}>
-      <Status tone={operationTone(operation.state)}>
+      <StatusText tone={operationTone(operation.state)}>
         <span>
           {operation.kind} · {name === undefined ? '' : `${name} · `}
           {operation.state}
         </span>
-      </Status>
+      </StatusText>
       <span className="mt-0.5 block text-xs text-secondary">
         {name === undefined ? operation.message : operation.message || operation.step}
       </span>

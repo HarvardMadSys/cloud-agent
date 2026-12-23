@@ -299,7 +299,8 @@ test.describe('beside the task list at 1,280px', () => {
     await page.goto('/admin/sandboxes');
     const search = page.getByRole('searchbox', { name: 'Search sandboxes' });
     expect(await hintRoom(search)).toBeGreaterThanOrEqual(0);
-    const row = search.locator('..');
+    // The row the field stands in, around its frame and its label.
+    const row = search.locator('xpath=ancestor::div[2]');
     expect(await row.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
   });
 });
