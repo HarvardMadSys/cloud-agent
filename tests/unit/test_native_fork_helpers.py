@@ -127,6 +127,42 @@ def test_claude_fork_ignores_unattributed_tool_results_and_compaction(
         anchor(messages, 3)
 
 
+def test_claude_fork_does_not_count_a_task_notification_as_a_turn(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Claude writes the end of a background task as a user record between two prompts."""
+    anchor = _claude_script(monkeypatch)["assistant_anchor"]
+    notice = "<task-notification>\n<task-id>a2417e</task-id>\n<status>completed</status>"
+
+    def message(kind: str, uuid: str, content: object = "", **fields: object) -> dict:
+        return {
+            "type": kind,
+            "uuid": uuid,
+            "message": {"role": kind, "content": content},
+            **fields,
+        }
+
+    messages = [
+        message("user", "user-1", [{"type": "text", "text": "start a subagent"}]),
+        message("assistant", "assistant-1"),
+        message("user", "marked", notice, origin={"kind": "task-notification"}),
+        message("assistant", "notice-reply"),
+        # Before 2.1.300 Claude left the origin out.
+        message("user", "unmarked", notice),
+        message("user", "user-2", [{"type": "text", "text": "banana"}]),
+        message("assistant", "assistant-2"),
+        # An owner's message that quotes a notification is still their turn.
+        message("user", "user-3", [{"type": "text", "text": notice}]),
+        message("assistant", "assistant-3"),
+    ]
+
+    assert anchor(messages, 1) == "notice-reply"
+    assert anchor(messages, 2) == "assistant-2"
+    assert anchor(messages, 3) == "assistant-3"
+    with pytest.raises(ValueError, match=r"4 of 3"):
+        anchor(messages, 4)
+
+
 def test_claude_raw_chain_follows_logical_parent_across_compaction(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
