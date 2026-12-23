@@ -40,6 +40,7 @@ export function ConfirmInline({
   onCancel: () => void;
 }) {
   const id = useId();
+  const question = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const opener = useRef<Element | null>(null);
 
@@ -47,6 +48,8 @@ export function ConfirmInline({
     opener.current ??= document.activeElement;
     const button = cancel.current;
     button?.focus({ preventScroll: true });
+    // All of it, and not only the button: under a list's last row it opens below the view.
+    question.current?.scrollIntoView?.({ block: 'nearest' });
     return () => {
       // After the page has settled: whoever closed it may have put focus somewhere already.
       queueMicrotask(() => {
@@ -59,6 +62,7 @@ export function ConfirmInline({
 
   return (
     <div
+      ref={question}
       role="alertdialog"
       aria-labelledby={`${id}-title`}
       aria-describedby={children ? `${id}-body` : undefined}

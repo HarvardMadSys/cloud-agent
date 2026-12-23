@@ -90,4 +90,25 @@ describe('a question asked in place', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
     expect(onCancel).toHaveBeenCalledOnce();
   });
+
+  it('comes into view whole when it opens below the view', () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = function (options) {
+      scrolled(this.getAttribute('role'), options);
+    };
+    try {
+      render(
+        <ConfirmInline
+          title="Delete lab?"
+          confirmLabel="Delete"
+          cancelLabel="Cancel"
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />,
+      );
+      expect(scrolled.mock.calls).toEqual([['alertdialog', { block: 'nearest' }]]);
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
 });
