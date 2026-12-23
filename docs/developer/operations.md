@@ -4098,7 +4098,8 @@ connection, forwards only the inference and model-listing paths an agent CLI
 calls to the connection's Base URL with the deployment's key, and records what
 the answer says it used. A request that names a model, a token count as well as
 an inference call, goes on only for a listed model an agent can use, and is
-otherwise answered `403 model_not_allowed`. Of a request's query it forwards
+otherwise answered `403 model_not_allowed`, as is one with an entry in `tools` that
+names another model for the provider to run. Of a request's query it forwards
 only what the CLIs send there (`beta=true`, and a listing's `limit`,
 `after_id` and `before_id`), written out again from the values it checked, and
 answers any other parameter with `400 query_not_allowed`: a gateway may read a
