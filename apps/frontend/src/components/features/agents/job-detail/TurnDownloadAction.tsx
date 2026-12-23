@@ -8,7 +8,8 @@ import { DownloadError, useWorkspaceDownload } from '../workspace/TemporaryWorks
 
 /**
  * Download workspace in the row a turn ends with. The spinner takes the icon's room while it is
- * prepared, or on a phone its word's, so nothing beside it moves, and what went wrong takes a line under the row.
+ * prepared, or on a phone its word's, so nothing beside it moves. What went
+ * wrong takes a line under the row.
  */
 export function TurnDownloadAction({ jobId }: { jobId: string }) {
   const t = useT();

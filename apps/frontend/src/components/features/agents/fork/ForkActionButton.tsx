@@ -21,8 +21,8 @@ export const ForkBlockedProvider = ForkBlockedContext.Provider;
 
 /**
  * Fork from here, or Edit & rewind, on a message. Unavailable is `aria-disabled`, not `disabled`:
- * a disabled button gets neither the pointer nor focus, so its tooltip could not say why. A tap opens
- * that tooltip too, since a finger has no hover.
+ * a disabled button gets neither the pointer nor focus, so its tooltip could not say why. A tap
+ * opens that tooltip too, since a finger has no hover.
  */
 export function ForkActionButton({
   label,
