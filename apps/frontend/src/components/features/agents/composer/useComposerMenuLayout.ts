@@ -1,7 +1,7 @@
 'use client';
 
-import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
-import { USABLE_HEIGHT } from './composerFrame';
+import { useContext, useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
+import { ComposerRoom, USABLE_HEIGHT } from './composerFrame';
 
 /** Where a panel can go, in the coordinates `getBoundingClientRect` uses. */
 interface ComposerMenuRoom {
@@ -13,6 +13,8 @@ interface ComposerMenuRoom {
   anchorBottom: number;
   /** The height the panel would take unconstrained. */
   wanted: number;
+  /** The page makes the room under the box: the list goes there whatever the room. */
+  under?: boolean;
 }
 
 /**
@@ -23,7 +25,7 @@ interface ComposerMenuRoom {
 export function composerMenuStyle(room: ComposerMenuRoom): CSSProperties {
   const above = room.anchorTop - room.top - 8;
   const below = room.bottom - room.anchorBottom - 8;
-  const placeBelow = below >= Math.min(room.wanted, USABLE_HEIGHT) || below > above;
+  const placeBelow = room.under || below >= Math.min(room.wanted, USABLE_HEIGHT) || below > above;
   return {
     maxHeight: Math.max(0, Math.floor(placeBelow ? below : above)),
     ...(placeBelow ? { top: 'calc(100% + 8px)', bottom: 'auto' } : {}),
@@ -33,10 +35,12 @@ export function composerMenuStyle(room: ComposerMenuRoom): CSSProperties {
 /** Keep the anchored panel inside the visible conversation, including on resize. */
 export function useComposerMenuLayout(open: boolean, panel: RefObject<HTMLDivElement>) {
   const [style, setStyle] = useState<CSSProperties>();
+  const room = useContext(ComposerRoom);
   useLayoutEffect(() => {
     if (!open) return;
-    const anchor = panel.current?.offsetParent;
-    if (!(anchor instanceof HTMLElement)) return;
+    const list = panel.current;
+    const anchor = list?.offsetParent;
+    if (!list || !(anchor instanceof HTMLElement)) return;
     function update() {
       const viewport = window.visualViewport;
       let top = (viewport?.offsetTop ?? 0) + 8;
@@ -51,14 +55,28 @@ export function useComposerMenuLayout(open: boolean, panel: RefObject<HTMLDivEle
           bottom = Math.min(bottom, bounds.bottom - 8);
         }
       }
+      const wanted = wantedHeight(list);
+      // The list is in the box and moves with it. The box is its own row of controls here: the
+      // line being typed stays in view.
+      const toRise =
+        room?.raise({
+          popup: list!,
+          box: anchor!,
+          trigger: anchor!,
+          wanted,
+          least: USABLE_HEIGHT,
+          bottom: bottom - 8,
+          moved: () => {},
+        }) ?? 0;
       const bounds = anchor!.getBoundingClientRect();
       setStyle(
         composerMenuStyle({
           top,
           bottom,
-          anchorTop: bounds.top,
-          anchorBottom: bounds.bottom,
-          wanted: wantedHeight(panel.current),
+          anchorTop: bounds.top - toRise,
+          anchorBottom: bounds.bottom - toRise,
+          wanted,
+          under: Boolean(room),
         }),
       );
     }
@@ -69,12 +87,13 @@ export function useComposerMenuLayout(open: boolean, panel: RefObject<HTMLDivEle
     window.addEventListener('scroll', update, true);
     window.visualViewport?.addEventListener('resize', update);
     return () => {
+      room?.release(list);
       observer?.disconnect();
       window.removeEventListener('resize', update);
       window.removeEventListener('scroll', update, true);
       window.visualViewport?.removeEventListener('resize', update);
     };
-  }, [open, panel]);
+  }, [open, panel, room]);
   return style;
 }
 

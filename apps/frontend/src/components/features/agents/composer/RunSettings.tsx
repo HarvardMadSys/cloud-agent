@@ -49,11 +49,10 @@ const MODELS_ROOM = 180;
 const STACKED_ROWS = 122;
 
 /**
- * The room the panel asks for under the composer. Beside the agents it asks for what any composer
- * popover does (`USABLE_HEIGHT`), so in a laptop's window it stays under the box when a notice or
- * a plan's text makes the box taller. Where the agents are a row over the models, it asks for the
- * models' room and the rows'; with less on both sides, as in a phone's short window, it opens
- * against the chip, over the composer.
+ * The room the panel asks for under the composer, which rises where there is less. Beside the
+ * agents it asks for what any composer popover does (`USABLE_HEIGHT`), so in a laptop's window the
+ * box stays where it is. Where the agents are a row over the models, it asks for the models' room
+ * and the rows'.
  */
 function roomNeeded(): number {
   const stacked =

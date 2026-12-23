@@ -858,9 +858,10 @@
 
   /*
    * The left edge is rounded down to a whole pixel: `auto` margins put the column's hairlines half
-   * a pixel off the grid in a pane an odd number of pixels wider.
+   * a pixel off the grid in a pane an odd number of pixels wider. `useRoomUnderBox` offsets it.
    */
   .ui-new-task-column {
+    position: relative;
     width: min(100%, 45rem);
     margin-inline: auto;
   }

@@ -21,6 +21,18 @@ export const UI_SPRING_SMOOTH =
   'linear(0, 0.1, 0.287, 0.473, 0.627, 0.743, 0.827, 0.886, 0.925, 0.952, 0.969, 0.98, 0.987, 0.992, 0.995, 0.997, 1)';
 export const UI_SPRING_GENTLE = UI_SPRING_SMOOTH;
 
+/**
+ * How far along one of the springs a movement is, for a script that draws each frame itself. Its
+ * stops are evenly spaced.
+ */
+export function springAt(spring: string, progress: number): number {
+  const stops = spring.slice('linear('.length, -1).split(',').map(Number);
+  const place = Math.min(1, Math.max(0, progress)) * (stops.length - 1);
+  const before = Math.floor(place);
+  const from = stops[before]!;
+  return from + ((stops[before + 1] ?? from) - from) * (place - before);
+}
+
 /** `--ui-shift-sm`: how far a row, a label or an opened section settles as it arrives. */
 export const UI_SHIFT_SM_PX = 4;
 /** `--ui-shift-lg`: how far a side panel travels from the edge it is on. */

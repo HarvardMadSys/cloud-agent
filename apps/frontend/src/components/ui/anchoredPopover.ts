@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { leaveGhost } from '@/lib/exitGhost';
+import { hiddenHeight } from '@/lib/geometry';
 import { UI_DURATION_ENTER_MS } from '@/lib/motion';
 
 function sameStyle(a: CSSProperties, b: CSSProperties): boolean {
@@ -15,6 +16,29 @@ const UNPLACED: CSSProperties = { position: 'fixed', top: 0, left: 0, visibility
 
 /** Distance kept from the viewport edges. */
 const MARGIN = 8;
+
+/** What a popup asks of `RoomUnder`, in window coordinates. */
+export interface RoomAsked {
+  /** Who asks: the same popup may ask again as it or the window changes. */
+  popup: Element;
+  /** What the popup opens under, and the control in it that opened the popup. */
+  box: Element;
+  trigger: Element;
+  /** The popup's whole height, and the least of it that is of use. */
+  wanted: number;
+  least: number;
+  /** The lowest the box may end for a popup of no height. */
+  bottom: number;
+  /** Called as the box moves, to move the popup with it. */
+  moved: () => void;
+}
+
+/** A page that makes room for a popup under a box by raising the box while the popup is open. */
+export interface RoomUnder {
+  /** Returns how far the box has yet to rise. */
+  raise: (asked: RoomAsked) => number;
+  release: (popup: Element) => void;
+}
 
 export interface AnchoredPopoverOptions {
   /** `start` lines its left edge up with the trigger's; `center` puts their middles in line. */
@@ -36,6 +60,8 @@ export interface AnchoredPopoverOptions {
    * on both its sides, the popup opens against the trigger instead.
    */
   keepClear?: RefObject<HTMLElement | null>;
+  /** With this, the popup always opens under `keepClear`, which rises where the room is short. */
+  room?: RoomUnder;
 }
 
 /** The part of the page on screen, which a pinch zoom makes smaller than the window. */
@@ -50,16 +76,19 @@ function visibleArea() {
 }
 
 /**
- * What the popup opens beside: `keep` while the room on one side holds `needed`, else the trigger.
+ * What the popup opens beside: `keep` while the room on one side holds `needed`, or `always` where
+ * the page makes that room, else the trigger.
  */
 function besideBox(
   trigger: DOMRect,
   keep: HTMLElement | null | undefined,
   needed: number,
   edges: { top: number; bottom: number },
+  always: boolean,
 ): DOMRect {
   const box = keep?.getBoundingClientRect();
   if (!box) return trigger;
+  if (always) return box;
   return Math.max(edges.bottom - box.bottom, box.top - edges.top) >= needed ? box : trigger;
 }
 
@@ -149,6 +178,38 @@ function laidOutCorner(element: HTMLElement): { left: number; top: number } {
   };
 }
 
+/** The least and the most the popup's width may be. */
+function widthsOf(
+  trigger: HTMLElement,
+  viewportWidth: number,
+  { width, maxWidth }: { width?: number; maxWidth: number },
+) {
+  const widest = Math.max(0, viewportWidth - MARGIN * 2);
+  const least = width ?? Math.max(trigger.getBoundingClientRect().width, 176);
+  const minWidth = Math.min(least, widest);
+  return { minWidth, maxW: Math.min(width ?? Math.max(maxWidth, minWidth), widest) };
+}
+
+/**
+ * Asks `room` for the popup's whole height, up to `maxHeight`, under `box`. Answers how far the box
+ * has yet to rise: nothing where the page makes no room.
+ */
+function askForRoom(
+  room: RoomUnder | undefined,
+  box: HTMLElement | null | undefined,
+  popup: HTMLElement,
+  sizes: { minWidth: number; maxW: number; width?: number; maxHeight: number },
+  asked: Omit<RoomAsked, 'popup' | 'box' | 'wanted'>,
+): number {
+  if (!room || !box) return 0;
+  // Its height is that of its own width, which it does not have before it is first placed.
+  popup.style.minWidth = `${sizes.minWidth}px`;
+  popup.style.maxWidth = `${sizes.maxW}px`;
+  if (sizes.width !== undefined) popup.style.width = `${sizes.minWidth}px`;
+  const whole = popup.offsetHeight + hiddenHeight(popup);
+  return room.raise({ ...asked, popup, box, wanted: Math.min(sizes.maxHeight, whole) });
+}
+
 /** Write a placement to the live element before React's next commit. */
 function paint(
   element: HTMLElement,
@@ -191,6 +252,7 @@ export function useAnchoredPopover(
     width,
     maxWidth = 384,
     keepClear,
+    room,
   }: AnchoredPopoverOptions = {},
 ): CSSProperties {
   const [style, setStyle] = useState<CSSProperties>(UNPLACED);
@@ -231,9 +293,24 @@ export function useAnchoredPopover(
       const trigger = triggerRef.current;
       const element = popoverRef.current;
       if (!trigger || !element) return;
-      const rect = trigger.getBoundingClientRect();
       const area = visibleArea();
       const { left0, top0, viewportWidth, viewportHeight } = area;
+      const { minWidth, maxW } = widthsOf(trigger, viewportWidth, { width, maxWidth });
+      const edges = {
+        top: top0 + gap + MARGIN,
+        bottom: top0 + viewportHeight - gap - MARGIN,
+      };
+      const box = keepClear?.current;
+      const sizes = { minWidth, maxW, width, maxHeight };
+      // Before anything is measured: with reduced motion the box is in its new place at once.
+      const toRise = askForRoom(room, box, element, sizes, {
+        trigger,
+        least: preferredHeight,
+        bottom: edges.bottom,
+        moved: place,
+      });
+      const rises = room !== undefined;
+      const rect = trigger.getBoundingClientRect();
       // The side and the box are kept for a popup whose own content changes
       // or whose page scrolls (`onScroll`), not for one whose box moved in the
       // page or whose window changed: that is a new layout, placed as if the
@@ -243,16 +320,10 @@ export function useAnchoredPopover(
         onTrigger.current = false;
       }
       const needed = Math.min(element.scrollHeight || preferredHeight, preferredHeight);
-      const clear = besideBox(rect, onTrigger.current ? null : keepClear?.current, needed, {
-        top: top0 + gap + MARGIN,
-        bottom: top0 + viewportHeight - gap - MARGIN,
-      });
-      onTrigger.current = Boolean(keepClear?.current) && clear === rect;
+      const clear = besideBox(rect, onTrigger.current ? null : box, needed, edges, rises);
+      onTrigger.current = Boolean(box) && clear === rect;
       const base = origin();
 
-      const widest = Math.max(0, viewportWidth - MARGIN * 2);
-      const minWidth = Math.min(width ?? Math.max(rect.width, 176), widest);
-      const maxW = Math.min(width ?? Math.max(maxWidth, minWidth), widest);
       // Before the first layout, assume the widest it may be.
       const measuredLength = element.offsetWidth || maxW;
       const actual = Math.min(Math.max(measuredLength, minWidth), maxW);
@@ -261,9 +332,10 @@ export function useAnchoredPopover(
         right: left0 + viewportWidth - MARGIN,
       });
 
-      const below = Math.max(0, top0 + viewportHeight - clear.bottom - gap - MARGIN);
-      const above = Math.max(0, clear.top - top0 - gap - MARGIN);
-      const placeBelow = opensBelow({ below, above }, needed, side.current);
+      // The room there is once the box has risen.
+      const below = Math.max(0, edges.bottom - clear.bottom + toRise);
+      const above = Math.max(0, clear.top - edges.top);
+      const placeBelow = rises || opensBelow({ below, above }, needed, side.current);
       side.current = placeBelow ? 'below' : 'above';
       // Whole pixels: a fraction leaves the end of a scrolling list out of view.
       const height = Math.floor(Math.min(maxHeight, placeBelow ? below : above));
@@ -353,6 +425,7 @@ export function useAnchoredPopover(
     return () => {
       shown.current = false;
       if (popup) {
+        room?.release(popup);
         // The popup fades out as a copy, unless this effect only ran again
         // with the popup still open.
         leaveGhost(popup, {
@@ -381,6 +454,7 @@ export function useAnchoredPopover(
     width,
     maxWidth,
     keepClear,
+    room,
   ]);
 
   return style;

@@ -1,0 +1,172 @@
+'use client';
+
+import { useEffect, useRef, type RefObject } from 'react';
+import type { RoomAsked, RoomUnder } from '@/components/ui/anchoredPopover';
+import {
+  UI_DURATION_EXIT_MS,
+  UI_DURATION_SMOOTH_MS,
+  UI_SPRING_SMOOTH,
+  motionAllowed,
+  springAt,
+} from '@/lib/motion';
+
+/** Kept over what has risen to the top of the pane. */
+const GAP_OVER = 8;
+/** How long after a finger is lifted its click may still come. */
+const CLICK_MS = 80;
+
+/** A popup under the box, in window coordinates with the box at rest. */
+interface Rise {
+  /** The room under the box. */
+  free: number;
+  /** The popup's whole height, and the least of it that is of use. */
+  wanted: number;
+  least: number;
+  /** How far the box, and the row its controls are in, are from the top of the pane. */
+  boxOver: number;
+  rowOver: number;
+  /** How far the box has risen for this popup already. */
+  risen: number;
+}
+
+/**
+ * How far the box rises. Not at all where the popup has the least it needs. Else as far as shows
+ * the popup whole with the box in view; and in a window too short for that, on until the popup has
+ * its least, with the row of controls still in view. While the popup is open it never goes back.
+ */
+export function riseFor({ free, wanted, least, boxOver, rowOver, risen }: Rise): number {
+  const needed = Math.min(wanted, least);
+  if (!risen && free >= needed) return 0;
+  let rise = Math.min(wanted - free, boxOver);
+  if (free + rise < needed) rise = Math.min(needed - free, rowOver);
+  return Math.max(risen, Math.ceil(rise), 0);
+}
+
+/**
+ * Raises New task's column while a popover of the box is open, where the popover would not fit
+ * under the box, and lowers it afterwards. The column is offset, not scrolled, so no scrollbar
+ * comes and the reader's place in the page is kept. It is not a transform, which would take the
+ * window's place for what is fixed inside the column.
+ */
+function createRoom(parts: () => { pane?: HTMLElement | null; column: HTMLElement | null }) {
+  let at = 0;
+  let target = 0;
+  let open: { popup: Element; moved: () => void } | null = null;
+  let frame = 0;
+  let timer = 0;
+  let pressed = false;
+  /** The popup has closed under a press that is not over. */
+  let afterPress = false;
+
+  const draw = (offset: number) => {
+    at = offset;
+    const { column } = parts();
+    if (column) column.style.top = offset ? `${-offset}px` : '';
+    // In the same frame, so the popup and the box move as one.
+    open?.moved();
+  };
+
+  const moveTo = (to: number) => {
+    if (to === target && (frame || at === to)) return;
+    target = to;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    const { column } = parts();
+    if (!column || !motionAllowed(column)) {
+      draw(to);
+      return;
+    }
+    const from = at;
+    const started = performance.now();
+    const step = (now: number) => {
+      const done = Math.max(0, (now - started) / UI_DURATION_SMOOTH_MS);
+      frame = done < 1 ? requestAnimationFrame(step) : 0;
+      // Whole pixels: a fraction blurs the box's hairlines.
+      draw(done < 1 ? Math.round(from + (to - from) * springAt(UI_SPRING_SMOOTH, done)) : to);
+    };
+    frame = requestAnimationFrame(step);
+  };
+
+  const lower = () => {
+    timer = 0;
+    afterPress = pressed;
+    if (!afterPress) moveTo(0);
+  };
+  const wait = (ms: number) => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(lower, ms);
+  };
+
+  const room: RoomUnder = {
+    raise({ popup, box, trigger, wanted, least, bottom, moved }: RoomAsked) {
+      const { pane } = parts();
+      if (!pane) return 0;
+      window.clearTimeout(timer);
+      timer = 0;
+      afterPress = false;
+      const risen = open?.popup === popup ? target : 0;
+      const top = Math.max(pane.getBoundingClientRect().top, window.visualViewport?.offsetTop ?? 0);
+      const rect = box.getBoundingClientRect();
+      const over = (edge: number) => edge + at - top - GAP_OVER;
+      // The caller places the popup itself once this returns.
+      open = null;
+      moveTo(
+        riseFor({
+          free: bottom - rect.bottom - at,
+          wanted,
+          least,
+          boxOver: over(rect.top),
+          rowOver: over(trigger.getBoundingClientRect().top),
+          risen,
+        }),
+      );
+      open = { popup, moved };
+      return target - at;
+    },
+    release(popup) {
+      if (open?.popup !== popup) return;
+      open = null;
+      // Once the popup has faded, so that the box does not pass under it. Not under a press: what
+      // is pressed would move before its click.
+      if (target || at) wait(UI_DURATION_EXIT_MS);
+    },
+  };
+
+  const watch = () => {
+    const press = () => {
+      pressed = true;
+    };
+    const lift = () => {
+      pressed = false;
+      if (afterPress) wait(CLICK_MS);
+    };
+    window.addEventListener('pointerdown', press, true);
+    window.addEventListener('pointerup', lift, true);
+    window.addEventListener('pointercancel', lift, true);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('pointerup', lift, true);
+      window.removeEventListener('pointercancel', lift, true);
+      cancelAnimationFrame(frame);
+      frame = 0;
+      window.clearTimeout(timer);
+      timer = 0;
+    };
+  };
+
+  return { room, watch };
+}
+
+/** The room under New task's box, for the popovers of its controls (`useComposerPlacement`). */
+export function useRoomUnderBox(
+  frame: RefObject<HTMLElement | null>,
+  column: RefObject<HTMLElement | null>,
+): RoomUnder {
+  const made = useRef<ReturnType<typeof createRoom> | null>(null);
+  made.current ??= createRoom(() => ({
+    pane: frame.current?.parentElement,
+    column: column.current,
+  }));
+  useEffect(() => made.current?.watch(), []);
+  return made.current.room;
+}

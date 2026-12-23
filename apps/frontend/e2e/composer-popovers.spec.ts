@@ -2,9 +2,10 @@ import { type Locator, type Page } from '@playwright/test';
 import { messageBox, overlaps, state } from './fixture';
 import { expect, test } from './network-change';
 
-// Every popover opens under the box, on its control's side, where the box has 160px of room under
-// it or the popover is shorter than the room; above it otherwise. On a phone the run settings panel
-// asks for room for 180px of models.
+// Every popover opens beside the box, on its control's side. On New task that is always under it:
+// where the room is short, the box rises with the popover and goes back afterwards. On a task page
+// the box is at the bottom of the window and they open above it. A popover asks for 160px, or its
+// own height; the run settings panel on a phone, for 180px of models.
 
 const DESKTOP = { width: 1440, height: 900 };
 const LAPTOP = { width: 1084, height: 685 };
@@ -137,7 +138,7 @@ for (const size of [DESKTOP, LAPTOP, TALL_PHONE]) {
     expect(Math.abs(reasoning.width - placed.width)).toBeLessThan(3);
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
-    expect(await box(messageBox(page))).toEqual(composerBefore);
+    await expect.poll(() => box(messageBox(page))).toEqual(composerBefore);
   });
 }
 
@@ -236,11 +237,13 @@ for (const size of [DESKTOP, LAPTOP, PHONE, { width: 1084, height: 520 }]) {
     expect(Math.abs(placed.width - 280)).toBeLessThan(1);
     expect(Math.abs(placed.x - (await box(plus)).x)).toBeLessThan(1);
     await expectInWindow(page, menu);
-    expect(await box(composer)).toEqual(before);
-
-    if (size === DESKTOP || size === LAPTOP) {
-      await expectUnderComposer(page, menu);
+    await expectUnderComposer(page, menu);
+    // Only the last window has less than the menu needs under the box, which rises for it.
+    if (size.height > 600) {
+      expect(await box(composer)).toEqual(before);
       expect(overlaps(placed, before)).toBe(false);
+    } else {
+      expect((await box(composer)).y).toBeLessThan(before.y);
     }
     if (size === DESKTOP) {
       expect(await menu.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
@@ -281,6 +284,159 @@ test('on a task page, where the box is at the bottom of the window, its popovers
     await page.keyboard.press('Escape');
     await expect(list).toBeHidden();
   }
+});
+
+const mainColumn = (page: Page) => page.locator('#agents-workspace');
+
+/** The top of the part of the window New task is in. */
+const paneTop = async (page: Page) => (await box(mainColumn(page))).y;
+
+/** The controls of New task's box, and what each opens. */
+const POPOVERS = [
+  ['Add to message', 'menu', 'Add to message'],
+  ['Prompt options', 'dialog', 'Prompt options'],
+  ['Project: fixture/repository', 'dialog', 'Project'],
+  ['Agent, model and reasoning', 'dialog', 'Agent, model and reasoning'],
+] as const;
+
+for (const size of [
+  PHONE,
+  { width: 390, height: 600 },
+  // A phone with its keyboard up, and a phone on its side.
+  { width: 390, height: 400 },
+  { width: 844, height: 390 },
+]) {
+  test(`in a short window too, New task's popovers open under the box, which goes back afterwards (${size.width}x${size.height})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await newTask(page);
+    const composer = messageBox(page);
+    const top = await paneTop(page);
+    const scrolled = () => mainColumn(page).evaluate((pane) => pane.scrollTop);
+    for (const [control, role, name] of POPOVERS) {
+      const button = page.getByRole('button', { name: control, exact: true });
+      // As a reader does in a window that does not hold the whole box.
+      await button.scrollIntoViewIfNeeded();
+      const [before, scrolledBefore] = [await box(composer), await scrolled()];
+      await button.click();
+      const panel = page.getByRole(role, { name, exact: true });
+      await expect(panel).toBeVisible();
+      const { composer: risen, placed } = await expectUnderComposer(page, panel);
+      expect(risen.y).toBeLessThanOrEqual(before.y);
+      // Its control stays in view, and of the box as much as leaves the popover its room.
+      expect((await box(button)).y).toBeGreaterThanOrEqual(top);
+      if (size.height >= 600) expect(risen.y).toBeGreaterThanOrEqual(top);
+      const cut = await panel.evaluate((element) => element.scrollHeight - element.clientHeight);
+      if (cut > 1) expect(placed.height).toBeGreaterThanOrEqual(158);
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+      await expect.poll(() => box(composer)).toEqual(before);
+      expect(await scrolled()).toBe(scrolledBefore);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollTop)).toBe(0);
+  });
+}
+
+test('in a short window the command list opens under New task’s box, with the box in view', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 520 });
+  const field = await newTask(page);
+  const composer = messageBox(page);
+  const before = await box(composer);
+  await field.fill('/');
+  const list = page.getByRole('listbox', { name: 'Commands' });
+  await expect(list).toBeVisible();
+  const [risen, placed] = [await box(composer), await box(list)];
+  expect(placed.y).toBeGreaterThanOrEqual(risen.y + risen.height + GAP - 1);
+  expect(risen.y).toBeGreaterThanOrEqual(await paneTop(page));
+  await expectInWindow(page, list);
+  await field.fill('');
+  await expect(list).toBeHidden();
+  await expect.poll(() => box(composer)).toEqual(before);
+});
+
+test('the box and the popover under it rise as one', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.setViewportSize({ width: 404, height: 560 });
+  await newTask(page);
+  const composer = messageBox(page);
+  await expect
+    .poll(async () => {
+      const [first, second] = [await box(composer), await box(composer)];
+      return first.y === second.y;
+    })
+    .toBe(true);
+  const before = await box(composer);
+  // Every frame from the click on, as drawn.
+  await page.evaluate(() => {
+    const seen: { box: number; bottom: number; popover: number | null }[] = [];
+    (window as Window & { seen?: typeof seen }).seen = seen;
+    const look = () => {
+      const around = document.querySelector('.ui-composer')!.getBoundingClientRect();
+      const panel = document.querySelector<HTMLElement>(
+        '[role="dialog"][aria-label="Agent, model and reasoning"]',
+      );
+      seen.push({
+        box: around.top,
+        bottom: around.bottom,
+        popover: panel ? Number.parseFloat(panel.style.top) : null,
+      });
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.getByRole('button', { name: 'Agent, model and reasoning' }).click();
+  const panel = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
+  await expect(panel).toBeVisible();
+  await expect.poll(async () => (await box(composer)).y).toBeLessThan(before.y - 20);
+  await expect
+    .poll(async () => {
+      const [first, second] = [await box(composer), await box(composer)];
+      return first.y === second.y;
+    })
+    .toBe(true);
+  await expectUnderComposer(page, panel);
+  const frames = await page.evaluate(
+    () =>
+      (window as Window & { seen?: { box: number; bottom: number; popover: number | null }[] })
+        .seen!,
+  );
+  const open = frames.filter((frame) => frame.popover !== null);
+  expect(open.length).toBeGreaterThan(2);
+  for (const frame of open) {
+    expect(Math.abs(frame.popover! - frame.bottom - GAP)).toBeLessThan(1);
+  }
+  // It only rises: nothing pulls it back on the way.
+  for (const [index, frame] of open.entries()) {
+    if (index) expect(frame.box).toBeLessThanOrEqual(open[index - 1].box);
+  }
+});
+
+test('a press beside an open popover keeps the box still until the click has landed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 404, height: 560 });
+  await newTask(page);
+  const composer = messageBox(page);
+  const rest = await box(composer);
+  await page.getByRole('button', { name: 'Agent, model and reasoning' }).click();
+  const settings = page.getByRole('dialog', { name: 'Agent, model and reasoning' });
+  await expect(settings).toBeVisible();
+  const risen = await box(composer);
+  expect(risen.y).toBeLessThan(rest.y);
+  const project = await box(page.getByRole('button', { name: 'Project: fixture/repository' }));
+  await page.mouse.move(project.x + project.width / 2, project.y + project.height / 2);
+  await page.mouse.down();
+  await expect(settings).toBeHidden();
+  // Longer than the box waits before it goes back.
+  await page.waitForTimeout(400);
+  expect(await box(composer)).toEqual(risen);
+  await page.mouse.up();
+  const projects = page.getByRole('dialog', { name: 'Project', exact: true });
+  await expect(projects).toBeVisible();
+  await expectUnderComposer(page, projects);
 });
 
 for (const where of ['new task', 'task page'] as const) {
@@ -564,17 +720,18 @@ test('focus moves from Back to the first server once a slow MCP list has loaded'
   await expect(page.getByRole('menuitem', { name: /MCP servers/ })).toBeFocused();
 });
 
-test('in a window too short beside the composer, Prompt options opens over it, on screen', async ({
+test('in a window too short beside a task’s composer, Prompt options opens over it, on screen', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1084, height: 360 });
-  const field = await newTask(page);
+  await page.setViewportSize({ width: 1084, height: 280 });
+  const field = await taskPage(page);
   await field.fill(Array.from({ length: 8 }, (_, index) => `line ${index + 1}`).join('\n'));
   const composer = messageBox(page);
   await composer.evaluate((element) => element.scrollIntoView({ block: 'center' }));
   const around = await box(composer);
-  expect(around.y).toBeLessThan(70);
-  expect(around.y + around.height).toBeGreaterThan(300);
+  // Less than the panel needs over it, and nothing under it.
+  expect(around.y).toBeLessThan(110);
+  expect(around.y + around.height).toBeGreaterThan(230);
   await page.getByRole('button', { name: 'Prompt options' }).click();
   const panel = page.getByRole('dialog', { name: 'Prompt options' });
   await expect(panel.getByRole('button', { name: 'Improve prompt' })).toBeInViewport({ ratio: 1 });

@@ -2,6 +2,8 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
+import { ComposerRoom } from './composerFrame';
+import { useRoomUnderBox } from './roomUnderBox';
 
 /** The room the suggestions take under the box: a row of chips and two lines of advice. */
 export const SUGGESTIONS_ROOM = 'mt-5 min-h-[78px]';
@@ -79,6 +81,7 @@ export function NewTaskFrame({ children }: { children: ReactNode }) {
   const frame = useRef<HTMLDivElement>(null);
   const column = useRef<HTMLElement>(null);
   const [over, setOver] = useState<number | null>(null);
+  const room = useRoomUnderBox(frame, column);
   const placeNow = useRef(() => {});
   useLayoutEffect(() => {
     const pane = frame.current?.parentElement;
@@ -117,7 +120,7 @@ export function NewTaskFrame({ children }: { children: ReactNode }) {
         style={over === null ? undefined : { paddingTop: over }}
         className={`ui-new-task-column ${over === null ? 'ui-new-task-unplaced' : ''}`}
       >
-        {children}
+        <ComposerRoom.Provider value={room}>{children}</ComposerRoom.Provider>
       </section>
     </div>
   );

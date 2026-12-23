@@ -19,6 +19,7 @@ const RULES: { name: string; use: string; pattern: RegExp; allowed: Record<strin
       'components/ui/Tooltip.tsx': 'a press anywhere hides a tooltip a touch opened',
       'lib/scroll.ts': 'a reader holding the scrollbar',
       'lib/heldPress.ts': 'a press on something that then moved',
+      [`${AGENTS}/composer/roomUnderBox.ts`]: 'keeps the page still under a press',
       [`${AGENTS}/job-detail/TaskOpeningView.tsx`]: 'keeps focus out of a view that is leaving',
       [`${AGENTS}/job-detail/composerRest.ts`]: 'whether focus came from a press',
       [`${AGENTS}/sidebar/useRowGuard.ts`]: 'where the pointer is over the list',

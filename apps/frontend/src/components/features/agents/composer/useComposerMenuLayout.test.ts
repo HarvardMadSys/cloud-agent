@@ -37,6 +37,19 @@ describe('composerMenuStyle', () => {
     ).toEqual({ maxHeight: 105 });
   });
 
+  it('opens under the box whatever the room, where the page makes it', () => {
+    expect(
+      composerMenuStyle({
+        top: 69,
+        bottom: 592,
+        anchorTop: 182,
+        anchorBottom: 500,
+        wanted: 135,
+        under: true,
+      }),
+    ).toEqual({ maxHeight: 84, ...BELOW });
+  });
+
   it('opens under a box with more room there, however little', () => {
     expect(
       composerMenuStyle({ top: 60, bottom: 472, anchorTop: 120, anchorBottom: 344, wanted: 300 }),
