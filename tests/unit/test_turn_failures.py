@@ -13,6 +13,7 @@ import pytest
 
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
 from cloud_agent_host.runtimes import SERVER_FAILED_PREFIX
+from cloud_agent_host.turn import run_failure
 from cloud_agent_host.turn.group_reservation import SITE_MISCONFIGURED_MCP
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 
@@ -55,6 +56,11 @@ PLATFORM_MESSAGES = [
         "sign_in_required",
     ),
     ("sandbox failed: container exited unexpectedly", "sandbox_failed"),
+    (run_failure.SANDBOX_FAILED, "sandbox_failed"),
+    (run_failure.SANDBOX_NOT_PREPARED, "sandbox_not_prepared"),
+    (run_failure.AGENT_NOT_STARTED, "agent_not_started"),
+    (run_failure.UNEXPECTED, "host_error"),
+    ("sandbox restore failed", "sandbox_not_restored"),
     ("runtime binary 'codex' is not installed", "agent_missing"),
     ("attempt dispatch failed (OSError)", "dispatch_failed"),
     ("shared live chat failed unexpectedly: RuntimeError", "host_error"),

@@ -27,6 +27,7 @@ from cloud_agent_host.environment_preparation import (
 from cloud_agent_host.manager_api.context import TERMINAL_UNAVAILABLE
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
+from cloud_agent_host.session_lifecycle import OWNER_READABLE_HEADER
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
 from cloud_agent_shared.environment import BoundEnvironment
 from cloud_agent_shared.secret_redaction import SecretRedactor
@@ -229,6 +230,7 @@ async def test_the_sandbox_manager_answers_with_the_whole_script_failure(monkeyp
 
     assert response.status_code == 422
     assert response.json() == {"detail": str(error)}
+    assert response.headers[OWNER_READABLE_HEADER] == "1"
 
 
 @pytest.mark.asyncio
@@ -270,7 +272,9 @@ def test_the_runner_records_the_script_failure_as_the_runs_reason(monkeypatch):
             lambda request: (
                 httpx.Response(200, json={})
                 if request.url.path == "/health"
-                else httpx.Response(422, json={"detail": said})
+                else httpx.Response(
+                    422, json={"detail": said}, headers={OWNER_READABLE_HEADER: "1"}
+                )
             )
         )
     )

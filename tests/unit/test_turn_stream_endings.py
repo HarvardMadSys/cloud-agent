@@ -12,6 +12,7 @@ from tests.unit.test_agent_runner import _JOB, _Control, _Supervisor
 from cloud_agent_host.control_plane_client import ControlPlane
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.turn import turn_stream
+from cloud_agent_host.turn.run_failure import SANDBOX_FAILED
 from cloud_agent_shared import operation_profiling
 
 _COMPLETED = {"kind": "result", "status": "completed", "exit_code": 0}
@@ -97,9 +98,31 @@ def test_a_sandbox_failure_ends_the_turn_without_counting_its_failed_calls():
     outcome = _relay([_FAILED_CALL, error, _COMPLETED], control=control)
 
     assert outcome[0] == 1
-    assert "shared turn failed" in outcome[1]
-    assert tuple(outcome)[2:] == (["denied"], error, "sandbox failed: shared turn failed")
+    assert tuple(outcome)[1:] == ("", ["denied"], error, SANDBOX_FAILED)
     assert [kind for kind, _payload in control.events] == ["lifecycle", "tool_result"]
+
+
+@pytest.mark.parametrize(
+    ("written_for_the_owner", "reported"),
+    [
+        (True, "sandbox failed: docker: no such container"),
+        (False, SANDBOX_FAILED),
+        (None, SANDBOX_FAILED),
+        ("yes", SANDBOX_FAILED),
+    ],
+)
+def test_only_a_reason_written_for_the_owner_is_quoted(caplog, written_for_the_owner, reported):
+    error = {"kind": "error", "detail": "docker: no such container"}
+    if written_for_the_owner is not None:
+        error["owner_readable"] = written_for_the_owner
+
+    outcome = _relay([error], control=_Control())
+
+    assert (outcome.tail, outcome.reported_failure) == ("", reported)
+    logged = [r for r in caplog.records if getattr(r, "event", None) == "run_failure_cause"]
+    assert [r.getMessage().partition("turn_error: ")[2] for r in logged] == (
+        [] if written_for_the_owner is True else ["'docker: no such container'"]
+    )
 
 
 @pytest.mark.parametrize(

@@ -4490,9 +4490,18 @@ or runs out of time, the run's recorded reason is
 script's output, as plain text with known Secrets masked. A script out of time
 has exit code 124. Chat and the run's details in the Trajectory show it; admin
 pages show only that the script failed, and its exit code. Any other failure of
-a preparation, such as one of Docker's, records only
-`sandbox manager failed unexpectedly` with the error's type and the route. Its
-message stays in the sandbox manager's log.
+a preparation, such as one of Docker's, is recorded as the next paragraph says.
+
+When a sandbox or the start of its agent fails for another reason, the error's
+text may quote Docker, the host or the agent's CLI, so the run does not record
+it. Before the agent has the message, such a failure is recorded as
+`sandbox could not be prepared for this message` or
+`agent could not be started for this message`. Later ones are recorded as
+`sandbox failed: the response could not be finished` or
+`shared live chat failed unexpectedly`. Admin pages name each kind. The host
+logs the cause as `run failed`, with the stage, the job's ID and known Secrets
+masked. Reasons written for the owner keep their text, such as a sign-in the
+agent needs or a repository over the import limit.
 
 A terminal's owner sees the same script message when the script runs because
 they opened a terminal, and never the text of a Docker or host error. When the

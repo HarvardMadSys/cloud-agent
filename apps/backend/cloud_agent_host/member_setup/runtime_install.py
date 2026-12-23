@@ -13,6 +13,7 @@ import secrets
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.container.chat_sandbox_exec import install_once
+from cloud_agent_host.container.chat_sandbox_models import RuntimeNotDownloaded
 from cloud_agent_host.container.sandbox import runtime_bin_dir
 from cloud_agent_host.member_setup.tree_copy import has_root_marker, staged_tree
 from cloud_agent_host.runtime_images import discover, image_id, short_id
@@ -67,7 +68,7 @@ def _source_image(manager: ChatSandboxManager, runtime_id: str, version: str) ->
         if (image.runtime, image.version) == (runtime_id, version)
     ]
     if not builds:
-        raise SandboxError(
+        raise RuntimeNotDownloaded(
             f"{runtime_id} {version} is not downloaded on this host; "
             "update the agent again from the admin Settings page"
         )

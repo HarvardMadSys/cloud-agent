@@ -16,13 +16,19 @@ from tests.support.sandbox_manager_stand_ins import (
 from tests.unit.test_agent_sandbox_manager import _identity, _launch
 
 from cloud_agent_host.container.chat_sandbox import RetainedChatLost
-from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
+from cloud_agent_host.container.chat_sandbox_models import (
+    RuntimeNotDownloaded,
+    SandboxImageReplaced,
+    SandboxRestoreFailed,
+)
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
+from cloud_agent_host.driver_errors import AgentChoiceRefused
 from cloud_agent_host.drivers import DriverError
 from cloud_agent_host.manager_api.context import (
     FORK_FAILED,
     TERMINAL_UNAVAILABLE,
     WORKSPACE_UNAVAILABLE,
+    supervisor_error,
 )
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
@@ -32,6 +38,7 @@ from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
     LISTED_MODELS_HEADER,
+    OWNER_READABLE_HEADER,
     SessionBusy,
     SessionInTransition,
     SessionLeaseLost,
@@ -366,6 +373,7 @@ async def _answer(monkeypatch: pytest.MonkeyPatch, route: Route, error: Exceptio
 
 
 def _assert_unexpected(response: Any, route: Route, error: str) -> None:
+    assert OWNER_READABLE_HEADER not in response.headers
     template = route.path.partition("?")[0].replace("term_1", "{terminal_id}")
     assert response.status_code == 500
     assert response.json() == {
@@ -381,6 +389,8 @@ def _assert_translated(response: Any, route: Route, failure: Failure) -> None:
     assert {name: response.headers[name] for name in named if name in response.headers} == (
         failure.headers
     )
+    # What tells a turn's runner that the chat's owner may read the detail.
+    assert response.headers.get(OWNER_READABLE_HEADER) == (None if failure.raw else "1")
 
 
 @pytest.mark.asyncio
@@ -432,6 +442,7 @@ async def test_no_route_translates_an_answer_a_runtime_refusal_or_an_unknown_fai
 
     refused = await _answer(monkeypatch, route, RuntimeEffortUnsupportedError("no such effort"))
     assert (refused.status_code, refused.json()) == (422, {"detail": "no such effort"})
+    assert refused.headers[OWNER_READABLE_HEADER] == "1"
 
     for error in (RuntimeError("private"), OSError("private")):
         _assert_unexpected(await _answer(monkeypatch, route, error), route, type(error).__name__)
@@ -452,6 +463,36 @@ async def test_a_fork_still_tells_the_owner_to_sign_in(monkeypatch, caplog):
 
     assert (response.status_code, response.json()) == (503, {"detail": str(error)[:300]})
     assert not [r for r in caplog.records if getattr(r, "event", None) == "fork_request_failed"]
+
+
+@pytest.mark.parametrize(
+    ("error", "readable"),
+    [
+        (SandboxImageReplaced(), True),
+        (RuntimeNotDownloaded("codex 1.2 is not downloaded on this host"), True),
+        (AgentChoiceRefused("Muse offers no high thinking level for m"), True),
+        (RetainedChatLost("the container is gone"), True),
+        (SessionBusy("another turn is active"), True),
+        (DriverError("stderr"), False),
+        (SandboxError("docker"), False),
+        (SandboxRestoreFailed("docker"), False),
+        (ValueError("value"), False),
+    ],
+)
+def test_an_answer_says_whether_its_text_is_written_for_the_owner(error, readable):
+    answer = supervisor_error(error)
+
+    assert ((answer.headers or {}).get(OWNER_READABLE_HEADER) == "1") is readable
+    if readable:
+        assert answer.detail == str(error), "the owner reads it whole"
+
+
+@pytest.mark.asyncio
+async def test_a_fork_still_hides_what_an_agent_said_of_the_owners_choice(monkeypatch):
+    response = await _answer(monkeypatch, _FORK_ROUTE, AgentChoiceRefused("refused the model: x"))
+
+    assert response.json() == {"detail": FORK_FAILED}
+    assert OWNER_READABLE_HEADER not in response.headers
 
 
 def test_a_launchs_secrets_include_its_local_token_and_each_token_of_a_kept_login():

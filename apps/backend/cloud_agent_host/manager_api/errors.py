@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError, RuntimeMCPUnavailableError
+from cloud_agent_host.session_lifecycle import OWNER_READABLE_HEADER
 
 if TYPE_CHECKING:
     from fastapi import FastAPI, Request
@@ -32,7 +33,11 @@ async def safe_environment_validation(
 
 async def runtime_refused(_request: Request, exc: Exception) -> JSONResponse:
     """Answer a runtime's deliberate refusal with the runtime's own reason."""
-    return JSONResponse(status_code=422, content={"detail": str(exc)[:300]})
+    return JSONResponse(
+        status_code=422,
+        content={"detail": str(exc)[:300]},
+        headers={OWNER_READABLE_HEADER: "1"},
+    )
 
 
 async def unexpected_failure(request: Request, exc: Exception) -> JSONResponse:

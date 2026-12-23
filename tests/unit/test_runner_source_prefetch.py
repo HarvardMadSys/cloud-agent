@@ -25,7 +25,8 @@ from cloud_agent_host.runtimes import get_runtime
 from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.setup import SetupResult
 from cloud_agent_host.turn import group_reservation, shared_live_attempt, source_preparation
-from cloud_agent_host.turn.source_preparation import WorktreeError
+from cloud_agent_host.turn.run_failure import SANDBOX_NOT_PREPARED
+from cloud_agent_host.turn.source_preparation import RepositoryNotFetched, WorktreeError
 from cloud_agent_shared.secret_redaction import SecretRedactor
 
 if TYPE_CHECKING:
@@ -204,7 +205,7 @@ def test_a_new_chat_clones_while_its_container_starts(monkeypatch):
 
 def test_a_failed_clone_fails_the_turn_at_its_checkout(monkeypatch):
     """The same failure, from the same stage, as when the clone came after the boot."""
-    source = Source(error=WorktreeError("could not fetch o/n@" + "a" * 40 + ": not found"))
+    source = Source(error=RepositoryNotFetched("could not fetch o/n@" + "a" * 40))
 
     turn = _run_turn(monkeypatch, source)
 
@@ -213,7 +214,7 @@ def test_a_failed_clone_fails_the_turn_at_its_checkout(monkeypatch):
     assert turn.imported == []
     status, detail = turn.finish.call_args.args[:2]
     assert status == "failed"
-    assert "could not fetch o/n@" in detail
+    assert detail == "could not fetch o/n@" + "a" * 40
 
 
 @pytest.mark.parametrize("clone_finished_first", [True, False])
@@ -373,6 +374,32 @@ def test_a_stop_during_setup_stops_it_and_cancels_before_the_baseline(monkeypatc
     turn.supervisor.capture_initial_archive.assert_not_called()
     turn.control.admit_chat_turn.assert_not_called()
     assert turn.control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
+
+
+@pytest.mark.parametrize(
+    ("said", "recorded"),
+    [
+        ("npm ERR! 401", "setup failed (1): npm ERR! 401"),
+        (
+            "Cannot connect to the Docker daemon\nmake: *** [db] Error 1",
+            "setup failed (1): Cannot connect to the Docker daemon\nmake: *** [db] Error 1",
+        ),
+        ("npm ci\nError response from daemon: container 4f1c is not running", None),
+        ("OCI runtime exec failed: exec failed: unable to start container process", None),
+    ],
+)
+def test_a_setup_failure_quotes_the_script_and_never_docker(monkeypatch, caplog, said, recorded):
+    monkeypatch.setattr(
+        shared_live_attempt,
+        "run_setup",
+        lambda **_kwargs: SetupResult(ran=True, exit_code=1, detail=said),
+    )
+
+    turn = _run_turn(monkeypatch, Source(), setup_script="npm ci")
+
+    assert turn.finish.call_args.args[:2] == ("failed", recorded or SANDBOX_NOT_PREPARED)
+    assert (repr(said) in caplog.text) is (recorded is None)
+    turn.control.admit_chat_turn.assert_not_called()
 
 
 def test_discarding_stops_a_clone_that_is_still_running(monkeypatch):

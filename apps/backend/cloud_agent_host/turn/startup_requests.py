@@ -14,6 +14,7 @@ import httpx
 
 from cloud_agent_host.control_plane_client import _log_control_failure
 from cloud_agent_host.service.attempt_lease import _RECEIPT_RETRY_STATUSES, _retry_control_receipt
+from cloud_agent_host.turn.run_failure import control_plane_failure, with_reason
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -32,21 +33,11 @@ SNAPSHOT_LOAD_UNANSWERED = "sandbox_manager_timeout"
 LAST_UNANSWERED_ATTEMPT = 3
 
 
-def owner_visible_error(exc: Exception) -> str:
-    """Describe a failure for the chat's owner.
-
-    Httpx names the URL it called in every status error, which is this
-    deployment's internal control-plane address.
-    """
-    if isinstance(exc, httpx.HTTPStatusError):
-        return f"the control plane answered HTTP {exc.response.status_code}"
-    return str(exc)
-
-
 class HandBack(Exception):
     """The turn goes back to the queue: it could not start here, and nothing has run.
 
-    ``reason`` is the release reason the control plane records.
+    ``reason`` is the release reason the control plane records. ``detail`` is written for the
+    chat's owner, who reads it if the turn fails after all.
     """
 
     def __init__(self, reason: str, detail: str) -> None:
@@ -95,7 +86,9 @@ def unanswered_goes_back(failure: str) -> Iterator[None]:
             and exc.response.status_code not in _RECEIPT_RETRY_STATUSES
         ):
             raise
-        raise HandBack(CONTROL_PLANE_UNAVAILABLE, f"{failure}: {owner_visible_error(exc)}") from exc
+        raise HandBack(
+            CONTROL_PLANE_UNAVAILABLE, with_reason(failure, control_plane_failure(exc))
+        ) from exc
 
 
 def ask_control_plane[Answer](
