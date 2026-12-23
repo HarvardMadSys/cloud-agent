@@ -148,6 +148,32 @@ def _send(client: AsyncClient, method: str, path: str, body: dict[str, Any]) -> 
         ),
         ("POST", "/v1/agent/mcp/connections", {"label": "Docs\x00", "url": "https://mcp.test/"}),
         ("POST", "/v1/agent/mcp/connections", {"label": "Docs", "url": "https://mcp.test/\ud83d"}),
+        (
+            "POST",
+            "/v1/agent/jobs",
+            on_connection(
+                {
+                    "repo": _REPO,
+                    "task_prompt": "fix it",
+                    "model": "glm-5.1",
+                    "base_sha": "a" * 40,
+                    "metadata": {"ratio": float("nan")},
+                }
+            ),
+        ),
+        (
+            "POST",
+            "/v1/agent/jobs",
+            on_connection(
+                {
+                    "repo": _REPO,
+                    "task_prompt": "fix it",
+                    "model": "glm-5.1",
+                    "base_sha": "a" * 40,
+                    "metadata": {"ratios": [1.5, float("-inf")]},
+                }
+            ),
+        ),
     ],
 )
 async def test_a_body_postgres_cannot_take_is_refused(

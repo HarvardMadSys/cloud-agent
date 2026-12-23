@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
+from cloud_agent_host.runtimes.events import _payload_text
 from cloud_agent_shared.event_payloads import codex_usage_is_estimate
 
 
@@ -22,9 +22,7 @@ def codex_tool_output(item: dict[str, Any]) -> str:
     if not output:
         error = item.get("error")
         output = (error.get("message") or error) if isinstance(error, dict) else error
-    if output is None or isinstance(output, str):
-        return output or ""
-    return json.dumps(output, ensure_ascii=False, default=str)
+    return _payload_text(output)
 
 
 def _count(value: Any) -> bool:

@@ -37,6 +37,15 @@ export function useBranchChoice(draft: BranchDraft | null) {
   };
 }
 
+/**
+ * The branch New task's draft keeps for `repo`: only the owner's own pick, now or on an earlier
+ * visit. A default the list filled in is read again next time.
+ */
+export function ownBranch(picked: BranchDraft | null, draft: BranchDraft | null, repo: string) {
+  if (picked?.repo === repo) return picked.branch;
+  return draft?.repo === repo ? draft.branch : '';
+}
+
 /** What the picker says under a list that may leave branches out. */
 export function branchListNote(truncated: boolean, t: Translator): string | undefined {
   return truncated ? t('composer.branchesTruncated') : undefined;

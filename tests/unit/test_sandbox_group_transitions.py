@@ -130,10 +130,7 @@ STATE_SITES = (
 
 #: Every statement that writes ``deletion_state``, and what it can do.
 DELETION_SITES = (
-    # A failed request is resumable only with its archive, so it returns to
-    # archived; an exhausted pending or archived one keeps its state.
-    _site(TRANSITIONS, "RESUME_ADMIN_DELETION_SQL", "deletion_state", _m({FAILED}, {ARCHIVED})),
-    # Requests in progress, resumable ones and finished ones return earlier.
+    # Requests in progress and finished ones return earlier.
     _site(
         TRANSITIONS, "REQUEST_ADMIN_DELETION_SQL", "deletion_state", _m({NONE, FAILED}, {PENDING})
     ),
@@ -149,12 +146,13 @@ DELETION_SITES = (
         "deletion_state",
         _m({ARCHIVED, PENDING}, {DELETED}),
     ),
-    # A retry or a stopped retry keeps the state; anything else fails it.
+    # A retry or a stopped retry keeps the state, as an archived request always
+    # does (``decide_deletion_failure``); anything else fails it.
     _site(
         TRANSITIONS,
         "FAIL_ADMIN_SANDBOX_DELETION_GROUP_SQL",
         "deletion_state",
-        _m({PENDING, ARCHIVED}, {FAILED}),
+        _m({PENDING}, {FAILED}),
     ),
 )
 

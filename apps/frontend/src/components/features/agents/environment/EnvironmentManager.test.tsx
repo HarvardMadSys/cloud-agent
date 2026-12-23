@@ -18,10 +18,12 @@ import { EnvironmentManager } from './EnvironmentManager';
 import { chooseOption, optionNames } from '@/components/ui/__tests__/select';
 import { agentConfig } from '@/test/connectionConfig';
 import { expectWaiting, held, press } from '@/test/heldRequest';
+import { setBrowserLocale } from '@/test/browserLocale';
 import { savedEnvironment } from '@/test/environments';
 vi.mock('@/components/providers', () => ({
   useT: () => (key: string, vars?: { team?: string }) =>
     key === 'environment.ownerTeam' ? `${key} ${vars?.team}` : key,
+  useLocale: () => ({ locale: 'zh-CN' }),
 }));
 vi.mock('@/components/DocumentTitle', () => ({ useDocumentTitle: () => {} }));
 vi.mock('@/lib/api/agents', () => ({ getAgentConfig: vi.fn() }));
@@ -204,18 +206,30 @@ it('asks before removing an environment', async () => {
 });
 
 /** One environment, whose installation is saved. */
-function listPrebuilt() {
+function listPrebuilt(ready_at?: string) {
   vi.mocked(listEnvironments).mockResolvedValue({
     globals: environment({ id: 'global', repo: null, name: 'Global', revision: 2 }),
     snapshots_enabled: true,
     environments: [
       environment({
         setup_script: 'npm ci',
-        snapshot: { state: 'ready' },
+        snapshot: { state: 'ready', ready_at },
       }),
     ],
   });
 }
+
+it('dates a saved installation in the app’s language, not the browser’s', async () => {
+  setBrowserLocale('de-DE');
+  const ready_at = '2026-12-22T19:05:09Z';
+  listPrebuilt(ready_at);
+  render(<EnvironmentManager />);
+  expect(await screen.findByText('environment.snapshot.ready')).toHaveAttribute(
+    'title',
+    new Date(ready_at).toLocaleString('zh-Hans'),
+  );
+  vi.restoreAllMocks();
+});
 
 const rowOf = (name: string) => screen.getByText(name).closest('li')!;
 

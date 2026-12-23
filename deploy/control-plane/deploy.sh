@@ -24,7 +24,9 @@
 #   COMPOSE_PROJECT  compose project name (default cloudagent)
 #   ALLOW_DIRTY=1 deploy over local modifications instead of refusing
 #   AGENT_CONTROL_PLANE_COMPOSE_OVERRIDE_FILE  optional absolute path to an
-#                         operator-owned private Compose override, appended last
+#                         operator-owned private Compose override, appended last.
+#                         Set in the deployment's .env; only artifacts mode also
+#                         takes it from the environment
 #   AGENT_DEPLOY_DRAINING_HOST  optional exact host that must stay idle and
 #                              draining through the compatibility fence
 #   AGENT_DEPLOY_MODE=artifacts uses AGENT_RELEASE_MANIFEST and the packaged

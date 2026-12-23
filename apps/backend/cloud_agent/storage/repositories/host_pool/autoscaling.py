@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, override
 
 from cloud_agent.domain.execution_profiles import KATA_RUNTIME
 from cloud_agent.domain.host_pool import HOST_ONLINE
-from cloud_agent.domain.sandbox_group import DeletionState, GroupState
+from cloud_agent.domain.sandbox_group import GroupState
 from cloud_agent.ports.host_pool import HostPoolRepository
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
@@ -18,6 +18,7 @@ from cloud_agent.storage._sql.environment_runs import (
 from cloud_agent.storage._sql.hosts import (
     HOST_CAPACITY_COLUMNS,
     HOST_COLUMNS,
+    RETAINED_GROUP_SQL,
     UNDELETED_GROUP_SQL,
 )
 from cloud_agent.storage._sql.jobs import runnable_queued_turn
@@ -190,7 +191,7 @@ class AutoscalingMixin(HostPoolBase, HostPoolRepository):
                 SELECT {HOST_COLUMNS}, {HOST_CAPACITY_COLUMNS}, n.allocation_id,
                        (am.allocation_id IS NOT NULL) AS autoscaler_owned,
                        (SELECT COUNT(*) FROM agent_sandboxes g
-                        WHERE g.host=h.host AND g.deletion_state<>{DeletionState.DELETED.sql})
+                        WHERE g.host=h.host AND {RETAINED_GROUP_SQL})
                            AS retained_groups
                 FROM agent_runner_hosts h
                 LEFT JOIN agent_compute_nodes n ON n.id=h.compute_node_id

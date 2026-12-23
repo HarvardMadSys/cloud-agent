@@ -134,9 +134,7 @@ class TestBrowserAuthorizationEndpoint:
 class TestDiscovery:
     """Finding the authorization server, or saying why not."""
 
-    async def test_a_preconfigured_issuer_skips_the_resource_document(self) -> None:
-        """When the deployment already knows the issuer, fetching a document to
-        learn it is a round trip that can only produce a different answer."""
+    async def test_a_known_issuer_serves_while_the_resource_document_cannot_be_read(self) -> None:
         fetcher = _Fetcher(
             {f"{_ISSUER}/.well-known/oauth-authorization-server": _server_metadata()}
         )
@@ -145,7 +143,34 @@ class TestDiscovery:
         )
         assert resource is None
         assert server.issuer == _ISSUER
-        assert fetcher.requested == [f"{_ISSUER}/.well-known/oauth-authorization-server"]
+        assert fetcher.requested == [
+            *oauth.protected_resource_metadata_urls(_RESOURCE),
+            f"{_ISSUER}/.well-known/oauth-authorization-server",
+        ]
+
+    @pytest.mark.parametrize(
+        ("listed", "used"),
+        [(["https://new.example.com"], 0), (["https://new.example.com", f"{_ISSUER}/"], 1)],
+        ids=["replaced", "still-listed"],
+    )
+    async def test_a_known_issuer_is_kept_only_while_the_server_lists_it(
+        self, listed: list[str], used: int
+    ) -> None:
+        fetcher = _Fetcher(
+            {
+                oauth.protected_resource_metadata_urls(_RESOURCE)[0]: _resource_metadata(*listed),
+                **{
+                    oauth.authorization_server_metadata_urls(issuer)[0]: _server_metadata(
+                        issuer=issuer
+                    )
+                    for issuer in listed
+                },
+            }
+        )
+        _, server = await oauth.discover_authorization_server(
+            fetcher, resource_url=_RESOURCE, policy=_policy(), issuer=_ISSUER
+        )
+        assert server.issuer == listed[used].rstrip("/")
 
     async def test_google_drive_discovers_its_cross_origin_issuer_and_scopes(self) -> None:
         """Drive's issuer has a trailing slash and advertises confidential clients."""
@@ -293,6 +318,8 @@ class TestDiscovery:
         assert urls[0] == (
             "https://auth.example.com/.well-known/oauth-authorization-server/tenant1"
         )
+        # Where OpenID Connect Discovery puts it, which many tenant issuers answer alone.
+        assert urls[2] == "https://auth.example.com/tenant1/.well-known/openid-configuration"
 
 
 class TestRegistration:

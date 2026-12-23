@@ -35,6 +35,7 @@ from cloud_agent_host.runtimes import (
     sent_whole_chars,
 )
 from cloud_agent_host.runtimes.acp.adapter import AcpRuntime
+from cloud_agent_host.runtimes.events import _payload_text
 from cloud_agent_host.runtimes.unreadable import (
     OPTIONAL_OBJECT,
     OPTIONAL_TEXT,
@@ -98,6 +99,11 @@ class AcpTurn(JsonResidentTurn[AcpRuntime]):
         self.tool_names: dict[str, str] = {}
         self.finished_tools: set[str] = set()
 
+    @property
+    def stopped(self) -> bool:
+        """Whether a Stop has interrupted this turn."""
+        return self._cancelled
+
 
 class AcpSession(JsonResidentSession[AcpRuntime]):
     """An agent's ACP mode with an explicit native session id."""
@@ -130,8 +136,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         assert self._process is not None
         return AcpTurn(self, self._process)
 
-    def _send(self, message: dict[str, Any]) -> None:
-        self._write_json({"jsonrpc": "2.0", **message})
+    def _send(self, message: dict[str, Any], **fence: Any) -> None:
+        """Write one message; ``fence`` is :meth:`_write_json`'s, for one of a turn's."""
+        self._write_json({"jsonrpc": "2.0", **message}, **fence)
 
     def _call(
         self, method: str, params: dict[str, Any], *, what: str | None = None
@@ -256,8 +263,12 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         params = {"sessionId": self.runtime.session_id, "configId": option_id, "value": value}
         return self._call("session/set_config_option", params, what=what)
 
-    def _answer_request(self, value: dict[str, Any]) -> None:
-        """Answer one request of the agent's: allow a permission once, refuse the rest."""
+    def _answer_request(self, value: dict[str, Any], turn: AcpTurn | None = None) -> None:
+        """Answer one request of the agent's: allow a permission once, refuse the rest.
+
+        After a Stop the agent still waits for the answer before it can end the prompt. ACP
+        has a cancelled prompt's permissions answered ``cancelled``.
+        """
         method = value.get("method")
         if method == "session/request_permission":
             choices = {
@@ -268,13 +279,16 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
                 and isinstance(option.get("optionId"), str)
             }
             chosen = next((choices[kind] for kind in _ALLOW_KINDS if kind in choices), None)
+            if turn is not None and turn.stopped:
+                chosen = None
             outcome = (
                 {"outcome": "selected", "optionId": chosen} if chosen else {"outcome": "cancelled"}
             )
-            self._send({"id": value.get("id"), "result": {"outcome": outcome}})
-            return
-        message = f"{method} is not offered by this client"
-        self._send({"id": value.get("id"), "error": {"code": METHOD_NOT_FOUND, "message": message}})
+            answer: dict[str, Any] = {"result": {"outcome": outcome}}
+        else:
+            message = f"{method} is not offered by this client"
+            answer = {"error": {"code": METHOD_NOT_FOUND, "message": message}}
+        self._send({"id": value.get("id"), **answer}, activation=turn, allow_ended_activation=True)
 
     # -- a turn --------------------------------------------------------------
 
@@ -293,7 +307,9 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
                 "id": request_id,
                 "method": "session/prompt",
                 "params": {"sessionId": self.runtime.session_id, "prompt": prompt},
-            }
+            },
+            activation=turn,
+            activate=True,
         )
 
     @staticmethod
@@ -375,7 +391,7 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
                 events.append(HarnessEvent(ERROR, failure, raw_line=line))
             return events or [HarnessEvent(LINE, raw_line=line)]
         if "method" in value and "id" in value:
-            self._answer_request(value)
+            self._answer_request(value, turn)
             return [HarnessEvent(LINE, raw_line=line)]
         params = _mapping(value.get("params"))
         update = params.get("update")
@@ -505,7 +521,12 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
 
     def interrupt_turn(self, turn: JsonResidentTurn[AcpRuntime]) -> None:
         """Cancel the running prompt; the agent answers it with ``cancelled``."""
-        self._send({"method": "session/cancel", "params": {"sessionId": self.runtime.session_id}})
+        self._send(
+            {"method": "session/cancel", "params": {"sessionId": self.runtime.session_id}},
+            activation=turn,
+            end_activation=True,
+            allow_ended_activation=True,
+        )
 
     def fork_native(
         self,
@@ -586,8 +607,8 @@ def _tool_use(update: dict[str, Any], line: str) -> HarnessEvent:
 def _tool_result(update: dict[str, Any], name: str, line: str) -> HarnessEvent:
     """A finished ``tool_call`` or ``tool_call_update`` as its result."""
     content = _content_text(update.get("content"))
-    if not content and update.get("rawOutput") is not None:
-        content = str(update.get("rawOutput"))
+    if not content:
+        content = _payload_text(update.get("rawOutput"))
     payload = {
         "tool_use_id": update.get("toolCallId"),
         "name": name[:200],

@@ -468,7 +468,7 @@ async def test_lost_terminal_becomes_an_explicit_unknown_result_not_an_endless_4
     monkeypatch.setattr(
         environments,
         "_action_context",
-        AsyncMock(return_value=({"id": "job", "thread_id": "thread"}, broker, None)),
+        AsyncMock(return_value=({"id": "job", "thread_id": "thread"}, broker)),
     )
     result = await getattr(environments, operation)(
         "run", user={"user_id": "alice"}, store=SimpleNamespace(environments=repo), credentials=None
@@ -546,7 +546,7 @@ async def test_action_status_recovers_the_persisted_terminal_exit(monkeypatch):
     monkeypatch.setattr(
         environments,
         "_action_context",
-        AsyncMock(return_value=({"id": "job", "thread_id": "thread"}, broker, None)),
+        AsyncMock(return_value=({"id": "job", "thread_id": "thread"}, broker)),
     )
     result = await environments.action_status(
         "run", user={"user_id": "alice"}, store=SimpleNamespace(environments=repo), credentials=None

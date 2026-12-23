@@ -55,6 +55,17 @@ export function useSidebarPreferences(userId: string | undefined) {
   useEffect(() => {
     setSaved({ userId, value: userId ? readSidebarPreferences(userId) : DEFAULT_PREFERENCES });
   }, [userId]);
+  // Another tab's change: without it, this tab's next one would write the old lists back over it.
+  // `key` is null when the whole store was cleared.
+  useEffect(() => {
+    if (!userId) return undefined;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || event.key === sidebarPreferencesKey(userId))
+        setSaved({ userId, value: readSidebarPreferences(userId) });
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [userId]);
   const value = saved.userId === userId ? saved.value : DEFAULT_PREFERENCES;
   const update = useCallback(
     (change: (old: SidebarPreferences) => SidebarPreferences) => {

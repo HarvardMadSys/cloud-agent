@@ -155,12 +155,7 @@ const SELF_ANNOUNCING_RUNTIMES: ReadonlySet<string> = new Set(['claude-code']);
 /** The milestones after which the sandbox is ready and the agent starts. */
 const BEGINNING_PHASES = ['workspace_ready', 'turn_started', 'init', 'system', 'api_retry'];
 
-const SETTLING_PHASES = [
-  'result',
-  'cancelled_by_owner',
-  'workspace_finalizing',
-  'shared_workspace_settled',
-];
+const SETTLING_PHASES = ['result', 'cancelled_by_owner', 'shared_workspace_settled'];
 
 function readCall(
   event: AgentJobEventApi,

@@ -19,7 +19,6 @@ const STAGE_LABEL = {
   checked_out: 'trajectory.setup.checkedOut',
   workspace_reused: 'trajectory.setup.reused',
   workspace_created: 'trajectory.setup.created',
-  context_restored: 'trajectory.setup.restored',
   setup: 'trajectory.setup.script',
   environment_prepared: 'trajectory.setup.environment',
   workspace_ready: 'trajectory.setup.ready',

@@ -58,7 +58,7 @@ export function McpServerIcon({
           onError={() => setFailed((previous) => [...previous, src])}
         />
       ) : (
-        label.slice(0, 1).toUpperCase()
+        Array.from(label)[0]?.toUpperCase()
       )}
     </span>
   );

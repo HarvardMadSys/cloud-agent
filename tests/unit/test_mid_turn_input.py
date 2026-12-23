@@ -817,7 +817,8 @@ def test_messages_held_for_a_codex_turn_start_it_without_waiting_for_their_answe
     assert hand_over("apmsg_1", "first") == InputOutcome(True)
     # The stream reports each one taken where its acceptance arrives.
     taken = [
-        turn.event_for_line(json.dumps({"id": request, "result": {}})) for request, _ in steers()
+        turn.events_for_line(json.dumps({"id": request, "result": {}}))[0]
+        for request, _ in steers()
     ]
     assert [(event.event_type, event.payload["pending_message_id"]) for event in taken] == [
         (USER_MESSAGE_EVENT, "apmsg_1"),

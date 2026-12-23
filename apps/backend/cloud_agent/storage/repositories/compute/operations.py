@@ -187,7 +187,7 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 WHERE ($1::text IS NULL OR allocation_id=$1) AND ($2::text IS NULL OR request_id=$2)
                   AND ($3::text[] IS NULL OR kind=ANY($3::text[]))
                   AND (state IN ('pending','running','waiting','unknown')
-                       OR (state IN ('failed','blocked') AND kind IN ('acquire','add','import')
+                       OR (state IN ('failed','blocked') AND kind IN ('acquire','import')
                            AND allocation_id IN (
                                SELECT id FROM agent_compute_allocations
                                WHERE observed_state NOT IN ('terminated','absent')))

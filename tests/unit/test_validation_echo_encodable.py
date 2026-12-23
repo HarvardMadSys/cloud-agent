@@ -38,6 +38,13 @@ NAME_NOT_A_STRING = {
     ]
 }
 
+#: The answer for a skill whose name is a number JSON cannot write, without the number.
+NAME_NOT_FINITE = {
+    "detail": [
+        {"loc": ["body", "name"], "msg": "Input should be a finite number", "type": "finite_number"}
+    ]
+}
+
 
 class _Gateway:
     async def agent_access(self, user_id: str) -> dict[str, object]:
@@ -101,7 +108,7 @@ def test_a_number_json_has_no_spelling_for_is_answered_without_it_or_a_warning(
 ) -> None:
     """Python's JSON reader takes each, ``1e400`` as infinity, and Starlette writes none.
 
-    No answer repeats an input, so one JSON cannot write needs no other answer.
+    The body check refuses it first, and says where it is without repeating it.
     """
     body = '{"name": ' + number + ", " + SKILL + "}"
 
@@ -109,7 +116,7 @@ def test_a_number_json_has_no_spelling_for_is_answered_without_it_or_a_warning(
         response = client.post("/v1/agent/skills", content=body.encode(), headers=JSON)
 
     assert response.status_code == 422, response.text
-    assert response.json() == NAME_NOT_A_STRING
+    assert response.json() == NAME_NOT_FINITE
     assert [r for r in caplog.records if r.name == "cloud_agent.app"] == []
 
 

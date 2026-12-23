@@ -450,10 +450,6 @@ SETTINGS: tuple[Setting, ...] = (
             "no limit. A new turn over it is refused with 429."
         ),
         guide="operations.md#queued-turns-per-user",
-        apply_mode="next_operation",
-        apply_description=(
-            "Checked each time a turn is created; lowering it removes no waiting turn."
-        ),
     ),
     Setting("max_attempts", "Maximum job attempts", "Operations", 3, 1, 20),
     Setting(
@@ -468,10 +464,6 @@ SETTINGS: tuple[Setting, ...] = (
             "wait in the queue. 0 means no limit."
         ),
         guide="operations.md#running-turns-per-user",
-        apply_mode="next_operation",
-        apply_description=(
-            "Checked each time a server asks for a turn; lowering it stops no running turn."
-        ),
     ),
     Setting(
         # The capacity page serves at most 24 hours.
@@ -601,8 +593,6 @@ SETTINGS: tuple[Setting, ...] = (
             "Each download is audited."
         ),
         guide="operations.md#database-backup-download",
-        apply_mode="next_operation",
-        apply_description="Checked on each backup request; no restart.",
     ),
     Setting(
         "control_signing_secret",
@@ -729,8 +719,6 @@ SETTINGS: tuple[Setting, ...] = (
             "browser tab holds one, plus one per open conversation."
         ),
         guide="configuration.md#behaviour-switches-read-by-the-control-plane",
-        apply_mode="next_operation",
-        apply_description="Checked each time a stream opens; open streams are not closed.",
     ),
     Setting(
         "runtime_registry_url",
@@ -741,15 +729,10 @@ SETTINGS: tuple[Setting, ...] = (
         check=_package_registry_url,
         hint="Use an https:// address, or http:// to this machine or a private service name.",
         description=(
-            "The npm registry agent versions are listed and downloaded from. Empty uses the "
-            "public registry."
+            "The npm registry agent versions come from; empty uses the public one. Servers "
+            "download from it after their next heartbeat."
         ),
         guide="configuration.md#behaviour-switches-read-by-the-control-plane",
-        apply_mode="next_operation",
-        apply_description=(
-            "Version lists use it at once; each server uses it for downloads it starts "
-            "after its next heartbeat."
-        ),
     ),
     Setting(
         "api_docs",
@@ -762,8 +745,6 @@ SETTINGS: tuple[Setting, ...] = (
             "the pages load scripts from a CDN."
         ),
         guide="configuration.md#behaviour-switches-read-by-the-control-plane",
-        apply_mode="next_operation",
-        apply_description="Checked on each documentation request; no restart.",
     ),
 )
 SETTINGS += ACCOUNT_SETTINGS
@@ -861,7 +842,8 @@ def _validate_relations(
             )
             if problems is None or smaller in changed or larger in changed:
                 raise ValueError(message)
-            # The pairs share no key, and every default pair is ordered.
+            # Every default pair is ordered. The two upload pairs share a key, whose default is also
+            # its maximum: using it leaves the pair before still ordered.
             problems.append(f"{message}; using the defaults for both instead")
             values[smaller] = SETTINGS_BY_KEY[smaller].default
             values[larger] = SETTINGS_BY_KEY[larger].default

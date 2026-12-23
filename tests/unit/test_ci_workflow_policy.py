@@ -732,9 +732,6 @@ def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
 ) -> None:
     """Execute both branches without contacting a daemon or a registry."""
     script = _builder_script("artifacts")
-    assert 'docker ps -a --filter "name=${stale_prefix}"' in script
-    assert 'docker rm -fv "${container}"' in script
-    assert 'docker volume rm "${container}_state"' in script
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     docker = bin_dir / "docker"
@@ -762,9 +759,7 @@ def test_builder_configuration_is_disposable_for_prs_and_persistent_for_pushes(
     outputs = dict(line.split("=", 1) for line in github_env.read_text().splitlines())
     if environment == "github-hosted":
         assert outputs["BUILDX_CONFIG"] == str(runner_temp / "buildx")
-        assert outputs["BUILDER"] == (
-            "ci-pr-harvardmadsys-cloud-agent-github-actions-1000050955-123-2-sandbox"
-        )
+        assert outputs["BUILDER"] == "ci-123-2-sandbox"
         assert not runner_workspace.parent.exists()
     else:
         assert outputs["BUILDX_CONFIG"] == str(
@@ -889,17 +884,6 @@ def test_what_ci_runs_removes_containers_with_their_volumes(path: str) -> None:
     text = (_ROOT / path).read_text()
     removals = r"""(?<!["']image["'], )(?<!["']volume["'], )["']rm["'],\s*["'](?:-f|--force)["'](?!,\s*["']--volumes)"""
     assert not re.findall(removals, text)
-
-
-def test_pull_request_builder_is_always_removed_after_the_artifact_job() -> None:
-    """Whatever happened, on any persistent runner. A hosted VM is deleted with it."""
-    steps = _document()["jobs"]["artifacts"]["steps"]
-    cleanup = [step for step in steps if 'docker buildx rm "${BUILDER}"' in step.get("run", "")]
-    assert len(cleanup) == 1
-    assert cleanup[0]["if"] == (
-        "always() && github.event_name == 'pull_request' && runner.environment != 'github-hosted'"
-    )
-    assert steps[-1] is cleanup[0]
 
 
 @pytest.mark.parametrize("event", ["pull_request", "push"])

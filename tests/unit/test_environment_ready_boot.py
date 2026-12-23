@@ -276,3 +276,30 @@ def test_an_unreadable_receipt_takes_the_full_path_and_its_error():
         )
 
     assert _started_or_proved(manager) >= 1
+
+
+def test_a_preparation_whose_lease_watch_cannot_start_leaves_the_group_usable(monkeypatch):
+    _manager, supervisor, lease = _leased()
+    receipt = _ready(ready=False, boot_id="boot-one")
+    environment = BoundEnvironment(binding_id="bound", setup_script="install", start_script="")
+    preparer = SimpleNamespace(
+        status=lambda _backend, _binding_id: receipt,
+        prepare=lambda _backend, _environment, *, cancel: _ready(),
+    )
+
+    def prepare():
+        return supervisor.prepare_environment(
+            "athr_source", environment, preparer, activation_owner=lease.token
+        )
+
+    def no_thread(*_args, **_kwargs):
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(
+            group_environment.GroupEnvironmentPreparation, "_start_lease_fence", no_thread
+        )
+        with pytest.raises(RuntimeError, match="new thread"):
+            prepare()
+
+    assert prepare()["ready"] is True

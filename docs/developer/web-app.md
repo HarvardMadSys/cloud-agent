@@ -1387,8 +1387,9 @@ and [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-de
 After a turn settles, the transcript shows up to six of the latest raster
 images written under the workspace artifacts directory between `startedAt`
 minus 2 seconds and `finishedAt` plus 5 seconds. The listing is cached per
-conversation for 20 seconds, and a cold or deleted sandbox shows nothing. A
-`lifecycle` event with phase `sandbox_incident` (`out_of_memory`,
+conversation for 20 seconds, but one read less than 5 seconds after a turn's
+`finishedAt` is read again for that turn. A cold or deleted sandbox shows
+nothing. A `lifecycle` event with phase `sandbox_incident` (`out_of_memory`,
 `container_exited`, `mcp_server_failed`) shows as a one-line notice without
 limits or exit codes.
 

@@ -171,8 +171,7 @@ def resolve_usage_window(
 
     ``until`` defaults to ``now`` and ``since`` to seven days before it.
 
-    || Raises:
-
+    Raises:
         ValueError: If the window is empty, longer than the allowed span, or
 
             reaches past the calendar's edges in UTC, itself or with the days

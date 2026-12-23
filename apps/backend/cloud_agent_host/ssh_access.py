@@ -293,13 +293,14 @@ if os.path.lexists(target):
 os.rename(staging, target)
 discard(old)
 
-include = request["include"]
+include = request["include"].encode()
 directory = os.path.join(request["home"], ".ssh")
 os.makedirs(directory, 0o700, exist_ok=True)
 os.chmod(directory, 0o700)
 config = os.path.join(directory, "config")
 try:
-    with open(config, encoding="utf-8") as handle:
+    # The member's own file, in any encoding: bytes, which split only at line endings.
+    with open(config, "rb") as handle:
         lines = handle.read().splitlines()
 except FileNotFoundError:
     lines = []
@@ -309,8 +310,8 @@ if not lines or lines[0] != include:
     if os.path.lexists(temporary):
         os.unlink(temporary)
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write("\n".join([include, *body]) + "\n")
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(b"\n".join([include, *body]) + b"\n")
     os.replace(temporary, config)
 os.chmod(config, 0o600)
 """

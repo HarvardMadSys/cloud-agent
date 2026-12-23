@@ -34,7 +34,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
 from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.session_lifecycle import ARCHIVE_OPERATION_TIMEOUT_S
 from cloud_agent_shared.errors import SandboxError
-from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
+from cloud_agent_shared.sandbox_archive_settings import MAX_ARCHIVE_BYTES, SandboxArchivePolicy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -418,12 +418,19 @@ class SandboxArchiveService:
             }
 
     @contextmanager
-    def _capture(self, phase: str | None, *, urgent: bool = False) -> Iterator[_Capture]:
+    def _capture(
+        self, phase: str | None, *, urgent: bool = False, spool_bytes: int | None = None
+    ) -> Iterator[_Capture]:
         """Admit one operation, hold a capture slot while it runs, then count it.
 
         Restores and loads pass no phase and are not counted. ``urgent`` is an operation someone is
-        waiting on: it goes ahead of background work.
+        waiting on: it goes ahead of background work. ``spool_bytes`` is the most it can spool,
+        by default a capture's worst case.
         """
+        if spool_bytes is None:
+            # Its input, up to ``raw_ratio`` times the object limit, and its output, up to it.
+            raw_ratio = RAW_BYTES_PER_ARCHIVE_BYTE if phase in ("initial", "final") else 1
+            spool_bytes = (raw_ratio + 1) * self._policy.max_archive_bytes
         operation = _Capture(self._new_deadline())
         if phase is not None:
             self._admit_capture(phase)
@@ -431,7 +438,7 @@ class SandboxArchiveService:
             operation.slot = self._acquire_capture_slot(
                 operation.deadline,
                 urgent=urgent,
-                raw_ratio=RAW_BYTES_PER_ARCHIVE_BYTE if phase in ("initial", "final") else 1,
+                spool_bytes=spool_bytes,
             )
             yield operation
         finally:
@@ -882,15 +889,16 @@ class SandboxArchiveService:
     def restore_checkpoint(self, sandbox_id: str, restore: CheckpointRestore) -> str:
         """Load the image a moved group is recreated from, under the capture budget.
 
-        A restore spools the object twice, so it takes a host-wide capture slot too.
+        A restore spools the object twice, so it takes a host-wide capture slot too. The policy's
+        size limit is for captures: one lowered since must not strand a stored checkpoint.
         """
         capture = self._require_checkpoints()
-        with self._capture(None, urgent=True) as operation:
+        with self._capture(None, urgent=True, spool_bytes=2 * restore.size_bytes) as operation:
             return capture.restore(
                 sandbox_id,
                 restore,
                 download=self._uploader.download_checkpoint,
-                max_bytes=self._policy.max_archive_bytes,
+                max_bytes=MAX_ARCHIVE_BYTES,
                 deadline=operation.deadline,
             )
 
@@ -926,11 +934,11 @@ class SandboxArchiveService:
     def load_environment_snapshot(self, snapshot: EnvironmentSnapshotRef) -> str:
         """Load an installation snapshot's image under the capture budget."""
         capture = self._require_checkpoints()
-        with self._capture(None, urgent=True) as operation:
+        with self._capture(None, urgent=True, spool_bytes=2 * snapshot.size_bytes) as operation:
             return capture.load_environment(
                 snapshot,
                 download=self._uploader.download_environment_snapshot,
-                max_bytes=self._policy.max_archive_bytes,
+                max_bytes=MAX_ARCHIVE_BYTES,
                 deadline=operation.deadline,
             )
 
@@ -966,15 +974,14 @@ class SandboxArchiveService:
         self._remaining(deadline)
 
     def _acquire_capture_slot(
-        self, deadline: float, *, urgent: bool, raw_ratio: int
+        self, deadline: float, *, urgent: bool, spool_bytes: int
     ) -> CaptureWaiter:
         """Backpressure before Docker copy, then fence a concurrent close."""
         self._require_accepting()
-        # Its input, up to ``raw_ratio`` times the object limit, and its output, up to that limit.
         slot = self._capture_slots.acquire(
             timeout=self._remaining(deadline),
             urgent=urgent,
-            spool_bytes=(raw_ratio + 1) * self._policy.max_archive_bytes,
+            spool_bytes=spool_bytes,
         )
         if slot is None:
             raise SandboxError("sandbox archive operation timed out waiting for capture capacity")

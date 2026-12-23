@@ -247,6 +247,36 @@ describe('ContextInsights', () => {
     );
   });
 
+  it('keeps the rows of Show more, also one being read, when it asks again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    const reading = (pending_attempts: number) =>
+      page({ profiling: { pending_attempts, pending_capped: false, complete: false } });
+    vi.mocked(getContextInsights).mockResolvedValue(reading(120));
+    show();
+    await screen.findByText(/Attempts still to read: 120\./);
+    const more = deferred<ContextInsightsPage>();
+    vi.mocked(getContextInsights).mockReturnValueOnce(more.promise);
+    vi.mocked(getContextInsights).mockResolvedValue(reading(60));
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await act(() => vi.advanceTimersByTimeAsync(PROFILING_RETRY_MS));
+    await act(async () => more.resolve(page({ conversations: [row('c')], next_cursor: null })));
+    expect(screen.getByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(PROFILING_RETRY_MS));
+    expect(screen.getByText(/Attempts still to read: 60\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Conversation c' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+
+    // Another order is another list.
+    fireEvent.click(screen.getByRole('combobox', { name: 'Sort by' }));
+    fireEvent.click(
+      within(screen.getByRole('listbox')).getByRole('option', { name: 'Largest context' }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('link', { name: 'Conversation c' })).not.toBeInTheDocument(),
+    );
+  });
+
   it('reads another ranking and continues a list from its cursor', async () => {
     show();
     await screen.findByRole('link', { name: 'Conversation a' });

@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 
 class PostgresCredentialQueries(CredentialQueries):
-    """Resolving the model credential an attempt runs with."""
+    """Which attempt an MCP credential speaks for, and the connections it may reach."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Wrap the pool the control plane already owns."""

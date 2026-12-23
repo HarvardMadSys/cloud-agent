@@ -5,6 +5,7 @@ import { memo, useMemo } from 'react';
 import { useT } from '@/components/providers';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Markdown } from '@/components/ui/Markdown';
+import { cutText } from '@/lib/cutText';
 import { ReasoningMark } from '../ReasoningMark';
 import { OverlaidAnchors } from '../StatusRows';
 import { useRowDisclosure } from './rowDisclosure';
@@ -47,10 +48,10 @@ function plainLine(markdown: string): string {
 /** The first line with words in it, without its Markdown marks. */
 function previewOf(text: string): string {
   for (const line of text.split('\n')) {
-    const trimmed = line.trim().slice(0, PREVIEW_CHARS * 2);
+    const trimmed = cutText(line.trim(), PREVIEW_CHARS * 2);
     if (!trimmed || WORDLESS.test(trimmed)) continue;
     const plain = plainLine(trimmed);
-    if (plain) return plain.length > PREVIEW_CHARS ? `${plain.slice(0, PREVIEW_CHARS)}…` : plain;
+    if (plain) return plain.length > PREVIEW_CHARS ? `${cutText(plain, PREVIEW_CHARS)}…` : plain;
   }
   return '';
 }

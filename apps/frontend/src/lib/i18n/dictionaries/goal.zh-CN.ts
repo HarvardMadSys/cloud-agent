@@ -40,7 +40,6 @@ export const goalZhCN: Record<keyof typeof goalEn, string> = {
   'goal.pauseRuntimeUnsupported': '这个任务的 Agent 无法上报目标进展',
   'goal.pauseContextLost': '沙箱上下文丢失',
   'goal.pauseAccessDenied': '仓库访问权限已失效',
-  'goal.pauseQuotaUnavailable': '推理配额不可用',
   'goal.pauseSchedulingFailed': '平台没能安排下一轮',
   'goal.pauseArchived': '任务已归档',
   'goal.pauseUnknown': '它停了下来',

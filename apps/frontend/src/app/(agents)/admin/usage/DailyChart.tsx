@@ -5,6 +5,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 
+import { tickIndexes } from '@/components/features/settings/usagePresent';
 import { TabStrip } from '@/components/ui/TabStrip';
 import type { AdminUsageDay, AdminUsageFilters } from '@/lib/api/adminUsage';
 
@@ -16,7 +17,6 @@ import {
   isPartialDay,
   metricValue,
   shortDay,
-  tickIndexes,
   type UsageMetric,
 } from './dashboard';
 import { activityHref, runsHref } from './present';

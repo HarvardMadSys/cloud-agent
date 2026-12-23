@@ -53,7 +53,7 @@ import type { SelectedSkillApi } from '@/lib/api/skills';
 import { readNewTaskDraft } from './newTaskDraft';
 import { newTaskRequest } from './newTaskRequest';
 import { pluginGate } from './pluginGate';
-import { branchListNote, useBranchChoice, useBranchList } from './useBranchChoice';
+import { branchListNote, ownBranch, useBranchChoice, useBranchList } from './useBranchChoice';
 import { useRepositoryChoice } from './useRepositoryChoice';
 import { useRepositoryRequest } from './useRepositoryRequest';
 import { FirstVisitSteps } from './FirstVisitSteps';
@@ -173,8 +173,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
   const mcp = useComposerMcp(t, userId);
   const ssh = useComposerSsh();
   const saveDraft = draftStore.setValue;
-  const savedBranch =
-    branchOptionsRepo === repo ? branch : draft?.repo === repo ? draft.branch : '';
+  const savedBranch = ownBranch(branchChoice.picked.current, draft, repo);
   const draftFor = (where: string) =>
     JSON.stringify({
       task,
@@ -378,7 +377,9 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         plugins,
         runtime,
         requestFields,
-        branch,
+        // `branch` is empty until the list is read; the owner's own pick need not wait for it. A
+        // temporary workspace has no branch, though a draft carried from one may name it.
+        branch: temporary || branchOptionsRepo === repo ? branch : savedBranch,
         environmentSelection,
         effort,
       },

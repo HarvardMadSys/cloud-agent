@@ -76,7 +76,11 @@ class ComputeResourceRepository(Protocol):
         request_id: str,
         request_fingerprint: str,
     ) -> None:
-        """Atomically admit provisioned slots while keeping release inputs immutable."""
+        """Atomically admit provisioned slots while keeping release inputs immutable.
+
+        The saved setup request is marked completed in the same transaction, when it is
+        the one these slots belong to.
+        """
         ...
 
     async def sign_in_key(self) -> str | None:

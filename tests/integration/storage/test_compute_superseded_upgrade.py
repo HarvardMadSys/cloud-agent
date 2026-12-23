@@ -1,18 +1,22 @@
-"""An upgrade a newer control-plane release replaced is stored as cancelled, with its own reason."""
+"""Upgrades as one control-plane release replaces another, a rollback included."""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from tests.support.compute_resources import fence, operation, resource
+from tests.support.compute_rotation import ready_slot, rig, run_all
 
 from cloud_agent.application import compute_reconcile
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_setup import HostRelease
+from cloud_agent.ports.external.host_bootstrap import BootstrapResult
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
+from cloud_agent_shared.shared_protocol import shared_deployment_capability
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -80,3 +84,44 @@ async def test_a_superseded_upgrade_ends_cancelled_and_keeps_why_it_waited(
     bootstrap.deploy.assert_not_awaited()
     # Nothing is left in flight, so the newer release can queue its own upgrade.
     assert await repo.claim_operation(worker_id="worker") is None
+
+
+async def test_a_rollback_moves_the_host_back_to_the_earlier_release_once(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    _, host = await ready_slot(r, host_pool_db)
+    earlier = HostRelease(
+        sha="1" * 40, digest="2" * 64, bundle=b"earlier", path=Path("/earlier.tar.gz")
+    )
+
+    async def deploy(node, profile, intent, token, **_):
+        async with host_pool_db.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_runner_hosts SET capabilities=$2::jsonb,last_heartbeat_at=NOW() "
+                "WHERE host=$1",
+                intent.host,
+                json.dumps([shared_deployment_capability(profile.deployment_sha)]),
+            )
+        return BootstrapResult(ready=True, host=intent.host, deployment_sha=profile.deployment_sha)
+
+    monkeypatch.setattr(r.nodes, "deploy", deploy)
+    # The last pass runs on the release the rollback already brought back.
+    for release in (earlier, _NEWER, earlier, earlier):
+        monkeypatch.setattr(
+            compute_reconcile, "load_control_plane_host_release", lambda release=release: release
+        )
+        await r.worker.reconciler.schedule()
+        await run_all(r, host_pool_db)
+
+    upgrades = await r.repo.list_operations(allocation_id=r.allocation_id, kinds=["upgrade"])
+    assert [(op["parameters"]["deployment_sha"], op["state"]) for op in upgrades] == [
+        (earlier.sha, "succeeded"),
+        (_NEWER.sha, "succeeded"),
+        (earlier.sha, "succeeded"),
+    ]
+    assert (await hosts.get_host(host=host))["capabilities"] == [
+        shared_deployment_capability(earlier.sha)
+    ]
+    allocation = await r.repo.get_allocation(r.allocation_id)
+    assert allocation["deployment_profile"]["deployment_sha"] == earlier.sha

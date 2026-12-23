@@ -22,6 +22,7 @@ from cloud_agent.mcp.models import (
     LaunchSpec,
     Transport,
 )
+from cloud_agent_shared.sandbox_mcp import ENV_NAME_PATTERN
 from cloud_agent_shared.storable_text import storable_text
 
 _SECRET_NAME = re.compile(
@@ -31,8 +32,11 @@ _SECRET_NAME = re.compile(
 )
 #: Without braces, only a word of its own is a reference: inside one, ``$`` is part of the value.
 _ENV_REFERENCE = re.compile(
-    r"\$\{(?:(?:env|input):)?([A-Za-z_][A-Za-z0-9_]*)\}|(?<!\S)\$([A-Za-z_][A-Za-z0-9_]*)(?!\S)"
+    r"\$\{(?:input:([^{}]+)|(?:env:)?([A-Za-z_][A-Za-z0-9_]*))\}"
+    r"|(?<!\S)\$([A-Za-z_][A-Za-z0-9_]*)(?!\S)"
 )
+#: The references that a url, a command or an argument may hold; a bare ``$NAME`` is text there.
+_PLAIN_REFERENCE = re.compile(r"\$\{(?:(env|input):([^{}]+)|[A-Za-z_][A-Za-z0-9_]*)\}")
 _PATH_LIKE = re.compile(r"^(/|~[/\\]|[A-Za-z]:[\\/])")
 _PATH_FLAGS = frozenset({"--directory", "--cwd", "--root", "--workspace", "--path"})
 
@@ -365,6 +369,7 @@ def _draft(
             )
         if declared_type in ("stdio", "command"):
             raise ImportError_("the entry declares stdio but gives a URL")
+        url = _filled(url, "url", declared_inputs, warnings)
         headers, secrets, auth_kind, header_auth, header_warnings = _headers(
             name, entry, declared_inputs
         )
@@ -386,7 +391,11 @@ def _draft(
         if declared_type in ("http", "sse", "streamable-http"):
             # Guessing which half is right would run the wrong thing.
             raise ImportError_(f"the entry declares {declared_type!r} but gives no url to reach")
-        args = tuple(_string_list(entry.get("args"), "args"))
+        command = _filled(command, "command", declared_inputs, warnings)
+        args = tuple(
+            _filled(arg, "args", declared_inputs, warnings)
+            for arg in _string_list(entry.get("args"), "args")
+        )
         env, env_secrets, env_warnings = _env(entry, declared_inputs)
         warnings.extend(env_warnings)
         paths = _paths(args)
@@ -558,7 +567,7 @@ def _resolve_value(
     missing: list[str] = []
 
     def fill(match: re.Match[str]) -> str:
-        reference = match.group(1) or match.group(2)
+        reference = match[1] or match[2] or match[3]
         declared = declared_inputs.get(reference, {}).get("value")
         if isinstance(declared, str):
             return declared
@@ -579,6 +588,44 @@ def _resolve_value(
     else:
         warnings.append(f"{missing[0]} is read from the environment; provide it here")
     return None
+
+
+def _filled(text: str, where: str, declared_inputs: Mapping[str, Any], warnings: list[str]) -> str:
+    """A url, command or argument with its references filled, or refused where nothing fills them.
+
+    All three are stored readable, so none may take a secret. Of the three the host fills only
+    arguments, where it reads ``${NAME}`` from the chat's environment, so ``${env:NAME}`` is
+    written that way there.
+    """
+
+    def value(match: re.Match[str]) -> str:
+        kind, name = match.groups()
+        shown = _shown_key(match[0])
+        if kind == "input":
+            declared = declared_inputs.get(name, {})
+            if declared.get("password") or _SECRET_NAME.search(name):
+                raise ImportError_(
+                    f"{where} takes the secret {shown}, but would store it unencrypted; "
+                    "pass it in a header or an environment variable"
+                )
+            if isinstance(declared.get("value"), str):
+                return str(declared["value"])
+            raise ImportError_(
+                f"{where} refers to {shown}, which has no value here; write the value in its place"
+            )
+        if where != "args" or (kind and not re.fullmatch(ENV_NAME_PATTERN, name)):
+            raise ImportError_(
+                f"{where} refers to {shown}, which cannot be filled in; "
+                "write the value in its place"
+            )
+        if kind is None:
+            return match[0]
+        warning = f"{name} is read from the chat's environment; set it there"
+        if warning not in warnings:
+            warnings.append(warning)
+        return f"${{{name}}}"
+
+    return _PLAIN_REFERENCE.sub(value, text)
 
 
 def _paths(args: Iterable[str]) -> tuple[str, ...]:

@@ -53,8 +53,9 @@ export function compactCount(value: number | null | undefined): string {
 
 /** Hours of running time, or minutes when under one hour. */
 export function duration(seconds: number): { unit: 'hours' | 'minutes'; value: string } {
-  if (seconds < HOUR) return { unit: 'minutes', value: String(Math.round(seconds / 60)) };
-  return { unit: 'hours', value: decimal(seconds / HOUR) };
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return { unit: 'minutes', value: String(minutes) };
+  return { unit: 'hours', value: decimal(minutes / 60) };
 }
 
 export function coreHours(totals: Pick<OwnerResourceTotals, 'cpu_core_seconds'>): number {
@@ -226,8 +227,9 @@ export function relativeTime(iso: string, nowMs: number, locale: string): string
   const seconds = (Date.parse(iso) - nowMs) / 1000;
   if (!Number.isFinite(seconds)) return '—';
   const format = new Intl.RelativeTimeFormat(locale, { numeric: 'always' });
-  const size = Math.abs(seconds);
-  if (size < HOUR) return format.format(Math.round(seconds / 60), 'minute');
-  if (size < 86_400) return format.format(Math.round(seconds / HOUR), 'hour');
+  const minutes = Math.round(seconds / 60);
+  if (Math.abs(minutes) < 60) return format.format(minutes, 'minute');
+  const hours = Math.round(seconds / HOUR);
+  if (Math.abs(hours) < 24) return format.format(hours, 'hour');
   return format.format(Math.round(seconds / 86_400), 'day');
 }

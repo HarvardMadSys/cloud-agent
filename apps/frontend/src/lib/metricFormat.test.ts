@@ -36,6 +36,9 @@ describe('formatDuration', () => {
     expect(formatDuration(200)).toBe('200ms');
     expect(formatDuration(0)).toBe('0ms');
     expect(formatDuration(40_100)).toBe('40.1s');
+    // Just under a second is no "1000ms".
+    expect(formatDuration(999.4)).toBe('999ms');
+    expect(formatDuration(999.6)).toBe('1s');
     expect(formatDuration(65_000)).toBe('1m 5s');
     expect(formatDuration(null)).toBeNull();
     expect(formatDuration(Number.NaN)).toBeNull();

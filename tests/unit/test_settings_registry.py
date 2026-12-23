@@ -448,7 +448,7 @@ def test_a_first_start_refuses_an_unusable_github_api_url(monkeypatch):
 
 def test_what_an_operator_reads_names_no_one_deployment():
     """Labels, descriptions and hints describe the product, not a deployment of it."""
-    read = ("label", "description", "hint", "apply_description")
+    read = ("label", "description", "hint")
     named = [
         (definition.key, field)
         for definition in settings.SETTINGS

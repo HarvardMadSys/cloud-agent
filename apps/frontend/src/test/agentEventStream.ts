@@ -135,7 +135,6 @@ export function eventStream(seed: number, { plain = false } = {}) {
           'checked_out',
           'workspace_ready',
           'result',
-          'publishing',
           'api_retry',
           'rate_limit',
           'turn_started',

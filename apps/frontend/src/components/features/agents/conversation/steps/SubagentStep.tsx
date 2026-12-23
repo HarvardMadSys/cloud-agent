@@ -31,6 +31,7 @@ import {
 } from '../toolActivity';
 import { callDuration, callFailed, toolResultLabel } from '../callOutcome';
 import { toolSummary } from '../toolSummary';
+import { drawsLiveCall, isLiveCall } from './liveSpeaker';
 import { useRowDisclosure } from './rowDisclosure';
 import { endedByItself, failedSteps, recordedStatus } from './rowOutcome';
 import { TrajectoryLink } from './StepEvidence';
@@ -142,7 +143,7 @@ function callUnder({ call, steps }: SubagentChatRow, live?: LiveTool): ToolUseEv
     .flatMap((step) => step.calls)
     .map(({ event }) => event)
     .filter((event) => event.resultState === 'waiting');
-  return waiting.find((event) => isLive(event, live)) ?? waiting.at(-1);
+  return waiting.find((event) => isLiveCall(event, live)) ?? waiting.at(-1);
 }
 
 function RunningCall({ event }: { event: ToolUseEvent }) {
@@ -292,9 +293,7 @@ function SubagentEvidence({
               key={step.key}
               row={step}
               nested
-              liveTool={
-                step.calls.some((call) => isLive(call.event, liveTool)) ? liveTool : undefined
-              }
+              liveTool={drawsLiveCall(step, liveTool) ? liveTool : undefined}
               {...{ openByDefault, jobId, onInspectEvent }}
             />
           ))}
@@ -302,13 +301,6 @@ function SubagentEvidence({
       ) : null}
     </>
   );
-}
-
-function isLive(event: ToolUseEvent, live: LiveTool | undefined): boolean {
-  if (!live) return false;
-  return event.id === undefined
-    ? event.sourceEventId !== undefined && event.sourceEventId === live.call.sourceEventId
-    : event.id === live.call.id;
 }
 
 /**
@@ -353,7 +345,7 @@ function SubagentStepView(props: SubagentStepProps) {
           time={rowTime(event, reading.duration)}
           actions={
             <SwitchTarget>
-              <SubagentSwitch event={event} jobId={jobId} compact />
+              <SubagentSwitch event={event} jobId={jobId} />
             </SwitchTarget>
           }
         />

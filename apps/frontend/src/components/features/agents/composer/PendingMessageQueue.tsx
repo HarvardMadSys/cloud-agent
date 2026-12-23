@@ -20,16 +20,10 @@ import { PencilIcon, TrashIcon } from '@/components/ui/icons';
 
 type Translate = ReturnType<typeof useT>;
 
-function QueueIcon({
-  name,
-  className = 'h-3 w-3',
-}: {
-  name: 'attachment' | 'send';
-  className?: string;
-}) {
+function QueueIcon({ name }: { name: 'attachment' | 'send' }) {
   return (
     <svg
-      className={className}
+      className="h-3 w-3"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

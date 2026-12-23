@@ -110,8 +110,7 @@ class PlannedOperation:
 def plan_operation(operation: ArchiveOperation, policy: SandboxArchivePolicy) -> PlannedOperation:
     """Check one operation against its key, and name what to sign under the policy.
 
-    || Raises:
-
+    Raises:
         ArchiveRequestRefused: The key, the action on it, or a value to sign is not allowed.
     """
     target = parse_archive_key(operation.key)

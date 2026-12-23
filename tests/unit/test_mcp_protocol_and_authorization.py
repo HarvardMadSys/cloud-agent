@@ -443,6 +443,37 @@ class TestHostRendering:
         assert not result.is_error
 
     @pytest.mark.asyncio
+    async def test_a_long_answer_says_how_much_of_it_is_left_out(self) -> None:
+        """A model shown 64 of 66 items would take them for all there are."""
+        built = self._host()
+        count = host.MAX_CONTENT_BLOCKS + 2
+        text = {"type": "text", "text": "ok"}
+
+        def session(result: dict[str, object]) -> host.Session:
+            return host.Session(
+                key=host.SessionKey(connection_id="1", member="m"),
+                transport=_FakeTransport(
+                    {protocol.RESOURCES_READ: result, protocol.PROMPTS_GET: result}
+                ),
+                handshake=protocol.Handshake(protocol_version="2026-07-28"),
+            )
+
+        tool = built.render_result({"content": [text] * count})
+        resource = await built.read_resource(
+            session({"contents": [{"uri": "a", "text": "ok"}] * count}), uri="a"
+        )
+        prompt = await built.get_prompt(
+            session({"messages": [{"role": "user", "content": text}] * count}), name="p"
+        )
+        for items, last in (
+            (tool.content, tool.content[-1].text),
+            (resource["contents"], resource["contents"][-1]["text"]),
+            (prompt["messages"], prompt["messages"][-1]["content"]["text"]),
+        ):
+            assert len(items) == host.MAX_CONTENT_BLOCKS + 1
+            assert last.startswith(f"2 of {count} ")
+
+    @pytest.mark.asyncio
     async def test_a_multi_round_trip_call_is_continued(self) -> None:
         """A stateless server asks by returning; the host answers and retries."""
 

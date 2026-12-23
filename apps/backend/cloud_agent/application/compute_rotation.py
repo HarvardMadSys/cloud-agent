@@ -177,18 +177,20 @@ async def load_host_release_for_allocations(
     return await asyncio.to_thread(loader)
 
 
+def newest_upgrade(operations: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """A server's newest rollout; its operations come newest first."""
+    return next((op for op in operations if op.get("kind") == "upgrade"), None)
+
+
 def host_release_blocks_rotation(
     operations: list[dict[str, Any]], release: HostRelease | None
 ) -> bool:
     """Whether an unfinished upgrade for this release must hold rotation."""
-    if release is None:
+    upgrade = newest_upgrade(operations)
+    if release is None or upgrade is None:
         return False
-    return any(
-        operation.get("kind") == "upgrade"
-        and (operation.get("parameters") or {}).get("deployment_sha") == release.sha
-        and operation.get("state") not in {"succeeded", "cancelled"}
-        for operation in operations
-    )
+    unfinished = upgrade.get("state") not in {"succeeded", "cancelled"}
+    return unfinished and (upgrade.get("parameters") or {}).get("deployment_sha") == release.sha
 
 
 class ComputeRotation:
@@ -971,10 +973,17 @@ class ComputeRotation:
                 code = deployed.blocked_reasons[0] if deployed.blocked_reasons else "not_ready"
                 await self._start_rollback(operation, allocation, "takeover_failed", code)
                 return
-            await self.steps.checkpoint(operation, "verifying_target", {"target_started": True})
+            await self.steps.checkpoint(
+                operation,
+                "verifying_target",
+                {"target_started": True, "target_started_at": _now().isoformat()},
+            )
+        # Read again: a checkpoint replaces the result, and an earlier takeover left its times.
+        result = operation["result"]
         issued = _moment(result.get("token_issued_at")) or _now()
+        started = _moment(result.get("target_started_at")) or issued
         if not await self._serving(slot["host"], target, profile, intent, since=issued):
-            if _now() - issued > _VERIFY_TIMEOUT:
+            if _now() - started > _VERIFY_TIMEOUT:
                 await self._start_rollback(operation, allocation, "takeover_failed", "not_verified")
                 return
             await self.steps.wait(
@@ -1143,6 +1152,34 @@ class ComputeRotation:
             return
         await self._restore_source(operation, allocation)
 
+    async def _source_is_back(self, operation: dict[str, Any], allocation: dict[str, Any]) -> bool:
+        """Whether the Host serves after its restart on the original node; else wait, or block."""
+        slot, rollback = operation["result"]["slot"], operation["result"]["rollback"]
+        restarted = _moment(rollback["restarted_at"]) or _now()
+        source = self._source(operation, allocation, slot)
+        if await self._serving(slot["host"], *source, since=restarted):
+            return True
+        waiting_since = _moment(rollback.get("restart_completed_at")) or restarted
+        if _now() - waiting_since <= _VERIFY_TIMEOUT:
+            await self.steps.wait(
+                operation,
+                "rolling_back",
+                "Waiting for the Host to come back on its original node.",
+                retry=15,
+            )
+            return False
+        # A retry restarts the Host and waits for it anew.
+        again = {**rollback, "restart_completed": False, "restart_since": None}
+        await self.steps.checkpoint(operation, "rolling_back", {"rollback": again})
+        await self._block(
+            operation,
+            slot,
+            "rotation_rollback_failed",
+            "The Host did not come back online on its original node.",
+            critical=True,
+        )
+        return False
+
     async def _restore_source(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
         """Start the Host on its original node again, whose state was never changed."""
         result = operation["result"]
@@ -1224,27 +1261,9 @@ class ComputeRotation:
                         critical=True,
                     )
                     return
-                rollback["restart_completed"] = True
+                rollback.update(restart_completed=True, restart_completed_at=_now().isoformat())
                 await self.steps.checkpoint(operation, "rolling_back", {"rollback": rollback})
-            restarted = _moment(rollback["restarted_at"]) or _now()
-            if not await self._serving(
-                slot["host"], source, source_profile, source_intent, since=restarted
-            ):
-                if _now() - restarted > _VERIFY_TIMEOUT:
-                    await self._block(
-                        operation,
-                        slot,
-                        "rotation_rollback_failed",
-                        "The Host did not come back online on its original node.",
-                        critical=True,
-                    )
-                    return
-                await self.steps.wait(
-                    operation,
-                    "rolling_back",
-                    "Waiting for the Host to come back on its original node.",
-                    retry=15,
-                )
+            if not await self._source_is_back(operation, allocation):
                 return
         stopped = result.get("source_stopping") or result.get("source_stopped")
         undone = {

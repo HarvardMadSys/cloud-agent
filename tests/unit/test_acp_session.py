@@ -500,6 +500,43 @@ def test_an_interrupt_cancels_the_prompt_and_the_turn_ends_cancelled(tmp_path) -
     assert turn.wait().status == "cancelled"
 
 
+def test_a_permission_asked_after_a_stop_is_answered_cancelled(tmp_path) -> None:
+    """The agent waits for that answer before it can end the prompt."""
+    process = _AcpProcess(*_opened())
+    session, _ = _session(process, tmp_path)
+    turn = session.start_turn(TurnInput(prompt="a long job", model=_MODEL))
+
+    turn.interrupt()
+    permission = {
+        "jsonrpc": "2.0",
+        "id": "p1",
+        "method": "session/request_permission",
+        "params": {"options": [{"kind": "allow_once", "optionId": "yes"}]},
+    }
+    process.feed += [
+        json.dumps(permission),
+        json.dumps(_answer("prompt-3", {"stopReason": "cancelled"})),
+    ]
+
+    assert turn.wait().status == "cancelled"
+    assert process.answers()["p1"]["result"] == {"outcome": {"outcome": "cancelled"}}
+
+
+def test_a_tools_structured_output_is_shown_as_json(tmp_path) -> None:
+    output = {"ok": True, "missing": None, "out": "é"}
+    process = _AcpProcess(
+        *_opened(),
+        _update("tool_call", toolCallId="t1", title="Run", status="completed", rawOutput=output),
+        _answer("prompt-3", {"stopReason": "end_turn"}),
+    )
+    session, _ = _session(process, tmp_path)
+
+    events = session.start_turn(TurnInput(prompt="go", model=_MODEL)).iter_events()
+
+    (result,) = [event.payload for event in events if event.event_type == TOOL_RESULT]
+    assert result["content"] == '{"ok": true, "missing": null, "out": "é"}'
+
+
 def test_updates_for_another_session_are_not_this_chats(tmp_path) -> None:
     process = _AcpProcess(
         *_opened(),

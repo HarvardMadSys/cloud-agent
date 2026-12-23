@@ -454,7 +454,6 @@ const PAUSE_KEYS: Record<GoalPauseReason, TranslationKey> = {
   runtime_unsupported: 'goal.pauseRuntimeUnsupported',
   context_lost: 'goal.pauseContextLost',
   access_denied: 'goal.pauseAccessDenied',
-  quota_unavailable: 'goal.pauseQuotaUnavailable',
   scheduling_failed: 'goal.pauseSchedulingFailed',
   archived: 'goal.pauseArchived',
 };

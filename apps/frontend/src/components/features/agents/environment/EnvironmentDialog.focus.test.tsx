@@ -21,7 +21,10 @@ import { globalEnvironment, savedEnvironment } from '@/test/environments';
 
 type ImportPreview = Awaited<ReturnType<typeof previewEnvironmentImport>>;
 
-vi.mock('@/components/providers', () => ({ useT: () => (key: string) => key }));
+vi.mock('@/components/providers', () => ({
+  useT: () => (key: string) => key,
+  useLocale: () => ({ locale: 'zh-CN' }),
+}));
 vi.mock('@/lib/api/environments', () => ({
   cancelEnvironmentRun: vi.fn(),
   getEnvironmentHistory: vi.fn(),

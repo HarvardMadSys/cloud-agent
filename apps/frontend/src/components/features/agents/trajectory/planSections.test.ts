@@ -123,7 +123,7 @@ describe('planOf', () => {
       create(1, 'A'),
       move(1, 'in_progress', { failed: true }),
       move(1, 'in_progress', { payload: { parent_tool_use_id: 'agent' } }),
-      call('mcp__board__TodoList', { todos: [{ content: 'X', status: 'in_progress' }] }),
+      call('mcp__board__TodoWrite', { todos: [{ content: 'X', status: 'in_progress' }] }),
       bash('one'),
     );
     expect(planOf(steps).sections).toEqual([]);

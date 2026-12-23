@@ -62,7 +62,7 @@ export function SkillRow({
           {added ? (
             <time
               dateTime={skill.created_at}
-              title={new Date(skill.created_at).toLocaleString()}
+              title={new Date(skill.created_at).toLocaleString('en-US')}
               className="block"
             >
               {added}

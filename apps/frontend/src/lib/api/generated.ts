@@ -894,7 +894,7 @@ export interface ApiSchemas {
     cpu_missing_reason?: string | null;
     cpu_percent?: number | null;
     cpu_window_seconds?: number | null;
-    freshness: 'fresh' | 'stale' | 'unavailable';
+    freshness: 'fresh' | 'stale';
     inventory: ApiSchemas['HostCapacityInventory'];
     linux_boot_id?: string | null;
     memory_available_bytes?: number | null;
@@ -2698,7 +2698,7 @@ export interface ApiSchemas {
     max_rounds?: number | null;
     objective: string;
     pause_detail?: string | null;
-    pause_reason?: 'user' | 'fork' | 'needs_input' | 'round_limit' | 'execution_failed' | 'cancelled' | 'report_invalid' | 'report_unavailable' | 'runtime_unsupported' | 'context_lost' | 'access_denied' | 'quota_unavailable' | 'scheduling_failed' | 'archived' | null;
+    pause_reason?: 'user' | 'fork' | 'needs_input' | 'round_limit' | 'execution_failed' | 'cancelled' | 'report_invalid' | 'report_unavailable' | 'runtime_unsupported' | 'context_lost' | 'access_denied' | 'scheduling_failed' | 'archived' | null;
     revision: number;
     rounds_used: number;
     state: 'active' | 'paused' | 'complete';
@@ -5142,7 +5142,7 @@ export interface ApiSchemas {
   };
   /** Protected workspace phase that requires every owner PTY to pause. */
   WorkerTerminalSuspendRequest: {
-    phase: 'workspace_preparing' | 'workspace_finalizing';
+    phase: 'workspace_preparing';
   };
   /** The durable same-host container mapping carried with a claimed turn. */
   WorkerThreadSandbox: {

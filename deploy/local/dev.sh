@@ -19,7 +19,11 @@ compose() {
   LOCAL_SANDBOX_IMAGE=$(local_sandbox_image)
   LOCAL_HOST_SLOTS=$(local_host_slots)
   AGENT_DEPLOYMENT_SHA=$(local_deployment_sha)
-  export LOCAL_SANDBOX_IMAGE LOCAL_HOST_SLOTS AGENT_DEPLOYMENT_SHA
+  # An env file from before this port has none, and the production file's
+  # default would be used.
+  AGENT_MODEL_RELAY_PORT=$(env_file_value AGENT_MODEL_RELAY_PORT)
+  AGENT_MODEL_RELAY_PORT=${AGENT_MODEL_RELAY_PORT:-18002}
+  export LOCAL_SANDBOX_IMAGE LOCAL_HOST_SLOTS AGENT_DEPLOYMENT_SHA AGENT_MODEL_RELAY_PORT
   # Intentional word splitting: COMPOSE is either one command or `docker compose`.
   # shellcheck disable=SC2086
   $COMPOSE --env-file "$ENV_FILE" --project-name "$(local_project_name)" \
@@ -225,6 +229,8 @@ ensure_env() {
       'AGENT_CONTROL_PLANE_PORT=18000' \
       'AGENT_MCP_RELAY_BIND=127.0.0.1' \
       'AGENT_MCP_RELAY_PORT=18001' \
+      'AGENT_MODEL_RELAY_BIND=127.0.0.1' \
+      'AGENT_MODEL_RELAY_PORT=18002' \
       'AGENT_WEB_BIND=127.0.0.1' \
       'AGENT_WEB_PORT=13003' \
       'LOCAL_EDGE_PORT=13002' \
@@ -237,7 +243,7 @@ ensure_env() {
       'AGENT_WEB_BASE_URL=http://127.0.0.1:13002' \
       'AGENT_PUBLIC_API_URL=http://127.0.0.1:13002/api' \
       'AGENT_WEB_APP_NAME=FreeInference Cloud Agent (local)' \
-      'LOCAL_CHAT_IDLE_TIMEOUT_S=15' \
+      'LOCAL_CHAT_IDLE_TIMEOUT_S=60' \
       'LOCAL_AGENT_TIMEOUT_S=600' \
       'AGENT_RETAINED_DOCKER_DATA_ROOT=/var/lib/docker'
   } >"$ENV_FILE"
@@ -342,18 +348,17 @@ wait_ready() {
 }
 
 command=${1:-up}
+[ "$#" -eq 0 ] || shift
 
 case "$command" in
   build)
     ensure_env
-    shift
     compose build "$@"
     ;;
   up)
     ensure_env
     require_local_database_credentials
     validate_local_network_ownership
-    shift
     if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$1" != --no-build ]; }; then
       echo "Usage: $0 up [--no-build]" >&2
       exit 1
@@ -391,7 +396,6 @@ case "$command" in
     ;;
   logs)
     ensure_env
-    shift || true
     compose logs --follow --tail=150 "$@"
     ;;
   smoke)
@@ -400,7 +404,7 @@ case "$command" in
     wait_ready
     setup_code=$(compose logs --no-log-prefix control-plane 2>/dev/null \
       | sed -n 's/.*one-time setup code: \([A-Z2-9-]*\).*/\1/p' | tail -n 1)
-    LOCAL_SETUP_CODE=$setup_code exec python3 "$SCRIPT_DIR/smoke.py" "${2:-$(local_base_url)}"
+    LOCAL_SETUP_CODE=$setup_code exec python3 "$SCRIPT_DIR/smoke.py" "${1:-$(local_base_url)}"
     ;;
   config)
     ensure_env

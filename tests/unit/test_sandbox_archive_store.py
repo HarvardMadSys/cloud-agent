@@ -123,6 +123,15 @@ async def test_sdk_signature_requires_all_upload_headers_without_any_s3_request(
     assert query["X-Amz-Expires"] == [str(UPLOAD_EXPIRES_SECONDS)]
 
 
+async def test_an_upload_is_signed_for_the_buckets_regional_endpoint():
+    """The global endpoint refuses a bucket in a region opened since 2019, as this one was."""
+    archives = S3SandboxArchiveStore(
+        SandboxArchiveConfiguration.from_policy(policy(region="ap-southeast-3"))
+    )
+    upload = await archives.prepare_upload("sandbox-one", "request-one", DIGEST, SIZE)
+    assert urlsplit(upload.upload_url).hostname == "archive-bucket.s3.ap-southeast-3.amazonaws.com"
+
+
 @pytest.mark.parametrize("size", [0, True, MAX_ARCHIVE_BYTES + 1])
 async def test_single_put_cap_is_enforced_before_presigning(size):
     archives, client = store()

@@ -32,7 +32,6 @@ export const trajectoryStepsEn = {
   'trajectory.setup.checkedOut': 'Repository ready',
   'trajectory.setup.reused': 'Reusing this task’s workspace',
   'trajectory.setup.created': 'Empty workspace ready',
-  'trajectory.setup.restored': 'Previous work restored',
   'trajectory.setup.script': 'Project setup script',
   'trajectory.setup.environment': 'Environment scripts',
   'trajectory.setup.ready': 'Workspace ready',

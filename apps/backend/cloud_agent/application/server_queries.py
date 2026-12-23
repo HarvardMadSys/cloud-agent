@@ -37,7 +37,7 @@ def _failed_read_reason(
     if not error or row.get("observed_state") in {"terminated", "absent"}:
         return None
     # One still being created runs no sandboxes: it waits as long as its creation does.
-    serving = row.get("observed_state") in {"ready", "active", "running"}
+    serving = row.get("observed_state") == "ready"
     if not observation_error_blocks(error):
         since = row.get("observed_at") or (None if serving else row.get("created_at"))
         age = (now or datetime.now(UTC)) - since if since else None

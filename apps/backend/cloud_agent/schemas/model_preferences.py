@@ -6,7 +6,7 @@ from pydantic import BaseModel
 
 
 class ModelPreferenceView(BaseModel):
-    """The model and connection the owner's newest turn ran on."""
+    """The model and connection the newest turn the owner wrote ran on."""
 
     last_model: str | None = None
     #: Null for a turn from before model connections.

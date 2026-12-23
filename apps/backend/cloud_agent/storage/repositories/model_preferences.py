@@ -1,4 +1,4 @@
-"""Postgres read of the model an owner's newest turn ran on."""
+"""Postgres read of the model an owner last chose."""
 
 from __future__ import annotations
 
@@ -10,27 +10,26 @@ if TYPE_CHECKING:
     import asyncpg
 
 
-#: The owner's newest turn's model and the connection it ran on.
+#: The model and connection of the newest turn the owner wrote. A Fork copies its
+#: source's turns, and an automatic round runs on the model of the turn before it.
 _LAST_TURN_SQL = (
     "SELECT model, model_connection_id FROM agent_jobs WHERE user_id = $1 "
-    "ORDER BY created_at DESC LIMIT 1"
+    "AND fork_source_job_id IS NULL AND turn_source = 'human' ORDER BY created_at DESC LIMIT 1"
 )
 
 
 class PostgresModelPreferenceRepository:
-    """Read where an owner's newest turn ran, which a new task starts on."""
+    """Read where the newest turn an owner wrote ran, which a new task starts on."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Share the control plane's connection pool."""
         self._pool = pool
 
     async def get_model_preference(self, user_id: str) -> ModelPreferenceView:
-        """Read the owner's newest turn's model and connection.
+        """Read the model and connection of the newest turn the owner wrote.
 
-        Scoped to ``user_id``; a job belonging to somebody else can never
-        supply the remembered model. The newest turn is the right source
-        rather than the newest *finished* one: a task in flight is still the
-        model the owner chose most recently.
+        Whether that turn has finished does not matter: a task in flight is
+        still the model the owner chose most recently.
         """
         async with self._pool.acquire() as conn:
             last = await conn.fetchrow(_LAST_TURN_SQL, user_id)

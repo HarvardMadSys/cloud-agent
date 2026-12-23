@@ -47,7 +47,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
   const tally = useRef({ count: 0, bytes: 0 });
   // Outside React state, so that a removal and a late upload cannot release the same slot twice.
   const reservations = useRef(
-    new Map<string, { size: number; id?: number; previewUrl?: string }>(),
+    new Map<string, { path: string; size: number; id?: number; previewUrl?: string }>(),
   );
   const release = useCallback((key: string) => {
     const reservation = reservations.current.get(key);
@@ -134,6 +134,11 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
           reject(t('attach.errorEmpty'));
           continue;
         }
+        // The server refuses the whole message for two files at one path.
+        if ([...reservations.current.values()].some((held) => held.path === path)) {
+          reject(t('attach.errorDuplicate'));
+          continue;
+        }
         if (limits && file.size > limits.max_file_bytes) {
           reject(t('attach.errorFileTooLarge', { limit: formatBytes(limits.max_file_bytes) }));
           continue;
@@ -149,7 +154,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
         tally.current.count += 1;
         tally.current.bytes += file.size;
         const previewUrl = previewUrlFor(file, path);
-        reservations.current.set(key, { size: file.size, previewUrl });
+        reservations.current.set(key, { path, size: file.size, previewUrl });
         queued.push({ ...entry, previewUrl });
         void uploadAttachment(file, path)
           .then((saved) => {

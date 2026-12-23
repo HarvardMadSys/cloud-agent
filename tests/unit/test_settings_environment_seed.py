@@ -77,10 +77,3 @@ def test_api_docs_follow_the_saved_setting_without_rebuilding_the_app(monkeypatc
     row.update(settings.encode_changes({"api_docs": False}))
     settings.apply_settings(3, row)
     assert client.get("/openapi.json").status_code == 404
-
-
-def test_the_stream_ceiling_and_api_docs_declare_how_they_take_effect() -> None:
-    definitions = {setting.key: setting.definition() for setting in settings.SETTINGS}
-    assert definitions["streams.max_per_user"]["apply_mode"] == "next_operation"
-    assert definitions["api_docs"]["apply_mode"] == "next_operation"
-    assert all("apply_mode" in definition for definition in definitions.values())

@@ -4,11 +4,9 @@ import type { AgentJobApi, AgentJobEventApi } from '@/lib/api/agents';
 const ACTIVE_ATTEMPT_PHASES = new Set([
   'started',
   'checked_out',
-  'context_restored',
   'setup',
   'workspace_preparing',
   'workspace_ready',
-  'workspace_finalizing',
 ]);
 
 /** Apply one live attempt-state event to the cached owner-facing job row. */

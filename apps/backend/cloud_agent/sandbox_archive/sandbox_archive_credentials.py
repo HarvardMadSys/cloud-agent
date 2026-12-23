@@ -72,8 +72,7 @@ def seal_archive_storage(values: Mapping[str, Any]) -> dict[str, Any]:
 def stored_archive_policy(row: Mapping[str, Any] | None) -> SandboxArchivePolicy:
     """The archive policy an ``agent_runner_policy`` row stores, its access key opened.
 
-    || Raises:
-
+    Raises:
         SandboxArchivePolicyError: The policy does not parse, or its key does not open.
     """
     if row is None:

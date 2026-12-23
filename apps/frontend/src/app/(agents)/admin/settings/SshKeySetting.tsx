@@ -15,7 +15,7 @@ import { OpenReview, useReview } from './ReviewedEditing';
 import { FieldRow } from './settingRows';
 
 /**
- * The one saved SSH key every machine signs in with. A new cloud node is given its public half; an
+ * The one saved SSH key new servers sign in with. A new cloud node is given its public half; an
  * existing machine must hold it already, so it is shown to install.
  */
 export default function SshKeySetting({
@@ -68,7 +68,7 @@ export default function SshKeySetting({
             [
               {
                 key: 'ssh_key',
-                label: 'SSH key every server signs in with',
+                label: 'SSH key new servers sign in with',
                 current: nameOf(current),
                 next: nameOf(draft),
                 note: 'Servers already added keep the key they were added with.',
@@ -89,7 +89,7 @@ export default function SshKeySetting({
         >
           <Select
             id="compute-setting-ssh_connection_id"
-            aria-label="SSH key every server signs in with"
+            aria-label="SSH key new servers sign in with"
             className="ui-input w-full"
             value={draft}
             onValueChange={(next) => {
@@ -121,7 +121,8 @@ export default function SshKeySetting({
         )}
         {saved && (
           <p role="status" className="text-sm text-secondary">
-            Every server now signs in with {chosen?.name ?? 'this key'}.
+            New servers now sign in with {chosen?.name ?? 'this key'}. Servers already added keep
+            their key.
           </p>
         )}
         <div className="flex items-center justify-end">

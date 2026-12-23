@@ -38,16 +38,19 @@ def thread_goal(row: Any) -> dict[str, Any] | None:
 
     Its own key, so the conversation's current objective is never confused with
     the snapshot a turn ran against. ``JOB_SELECT`` aliases the thread's
-    revision because the job has one of the same name; a goal-only read selects
-    the plain name.
+    goal id and revision because the job has its own; a goal-only read selects
+    the plain names.
     """
     if row.get("goal_objective") is None:
         return None
+    goal_id = row.get("thread_goal_id")
+    if goal_id is None:
+        goal_id = row.get("goal_id")
     revision = row.get("thread_goal_revision")
     if revision is None:
         revision = row.get("goal_revision")
     return {
-        "goal_id": row.get("goal_id"),
+        "goal_id": goal_id,
         "objective": row["goal_objective"],
         "state": row["goal_state"],
         "pause_reason": row.get("goal_pause_reason"),

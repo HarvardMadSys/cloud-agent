@@ -609,7 +609,13 @@ class Backend:
 
     @property
     def alive(self) -> bool:
-        return self.process is not None and self.process.returncode is None
+        """Whether it can answer a call: it runs, and its replies are still read."""
+        return (
+            self.process is not None
+            and self.process.returncode is None
+            and self.reader_task is not None
+            and not self.reader_task.done()
+        )
 
     @property
     def idle_for(self) -> float:
@@ -726,12 +732,9 @@ class Backend:
         except (ConnectionError, asyncio.LimitOverrunError, ValueError, GatewayError):
             pass
         finally:
-            for future in self.pending.values():
-                if not future.done():
-                    future.set_exception(GatewayError(f"{self.spec.alias}: the server exited"))
-            self.pending.clear()
+            self._fail_pending()
         # Every stop the runner asks for clears ``process`` and cancels this
-        # reader first, so here the server exited on its own.
+        # reader first, so here the server exited, or its output ended, on its own.
         started = self.started
         if (
             self.process is process
@@ -740,10 +743,24 @@ class Backend:
             and not started.cancelled()
             and started.exception() is None
         ):
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(process.wait(), 2)
+            try:
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(process.wait(), 2)
+            finally:
+                # Calls sent during the wait: nobody reads their replies.
+                self._fail_pending()
             _log(f"server exited: slot {self.slot} {self.spec.alias} status {process.returncode}")
             self._failed("crashed", process.returncode, member)
+            # It may still run, with its output closed or past the message limit.
+            # stop() cancels the reader, which is this task.
+            self.reader_task = None
+            self.stop()
+
+    def _fail_pending(self) -> None:
+        for future in self.pending.values():
+            if not future.done():
+                future.set_exception(GatewayError(f"{self.spec.alias}: the server exited"))
+        self.pending.clear()
 
     async def _write(self, message: dict[str, Any]) -> None:
         process = self.process
@@ -980,7 +997,7 @@ class Runner:
                 backend.stop()
                 del self.backends[key]
                 self.warmed.discard(key)
-            elif backend.alive and backend.idle_for > self.idle_s:
+            elif backend.process is not None and backend.idle_for > self.idle_s:
                 backend.stop()
 
     async def handle(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -1488,7 +1505,6 @@ SOCKET_TABLES = ((socketlib.AF_INET, "/proc/net/tcp"), (socketlib.AF_INET6, "/pr
 _LISTEN = "0A"
 #: The bound addresses where a connection to HOST may arrive. The tables do not
 #: say whether an IPv6 wildcard takes IPv4 as well, so it counts.
-#: IPv6 wildcard takes IPv4 as well, so it counts.
 _TAKES_HOST = frozenset({HOST, "0.0.0.0", "::", f"::ffff:{HOST}", "::ffff:0.0.0.0"})
 
 

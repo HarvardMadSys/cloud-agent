@@ -818,30 +818,22 @@ async def _action_context(
     run: dict[str, Any],
     credentials: Any,
     *,
-    require_ready: bool = True,
-    recheck_entitlement: bool = True,
     recheck_team_access: bool = True,
-) -> tuple[JobRow, Any, Any]:
+) -> tuple[JobRow, Any]:
     from cloud_agent.api.workspace import _terminal_owner_workspace
 
     job_id = run.get("job_id")
     if not job_id:
         raise HTTPException(409, "Action workspace has no current job")
-    job, broker = await _terminal_owner_workspace(
+    return await _terminal_owner_workspace(
         job_id=job_id,
         user=user,
         store=store,
         app_credentials=credentials,
-        require_ready=require_ready,
-        recheck_entitlement=recheck_entitlement,
+        require_ready=False,
+        recheck_entitlement=False,
         recheck_team_access=recheck_team_access,
     )
-    bound = None
-    if require_ready:
-        bound = await store.environments.get_environment_binding(user["user_id"], run["binding_id"])
-        broker = await _fenced_sandbox_manager(store, job, broker)
-        await broker.prepare_environment(str(job["thread_id"]), bound)
-    return job, broker, bound
 
 
 @router.post("/jobs/{job_id}/thread/environment/actions/{action_id}/runs")
@@ -933,9 +925,7 @@ async def action_status(
     run = await store.environments.get_environment_action_run(user["user_id"], run_id)
     if run["state"] in {"succeeded", "failed", "closed", "cancelled", "stopped", "unknown"}:
         return run
-    job, broker, _bound = await _action_context(
-        user, store, run, credentials, require_ready=False, recheck_entitlement=False
-    )
+    job, broker = await _action_context(user, store, run, credentials)
     terminal_id = run["terminal_id"] or "term_" + run["id"]
     try:
         terminal = await broker.terminal_output(str(job["thread_id"]), terminal_id)
@@ -967,15 +957,7 @@ async def stop_action(
     if run["state"] in {"succeeded", "failed", "closed", "cancelled", "stopped", "unknown"}:
         return run
     # As closing a terminal is, stopping is still allowed once the member has left the team.
-    job, broker, _ = await _action_context(
-        user,
-        store,
-        run,
-        credentials,
-        require_ready=False,
-        recheck_entitlement=False,
-        recheck_team_access=False,
-    )
+    job, broker = await _action_context(user, store, run, credentials, recheck_team_access=False)
     update: dict[str, Any] = {"state": "stopped"}
     terminal_id = run["terminal_id"] or "term_" + run["id"]
     try:

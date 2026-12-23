@@ -122,6 +122,9 @@ class MemoryRepository:
         self.activation_calls += 1
         for row in rows:
             row["configuration"]["automatic_setup"]["ready"] = True
+        saved = self.defaults.get("automatic_setup", {})
+        if saved.get("request", {}).get("request_id") == request_id:
+            saved["completed"] = True
 
 
 class FakeTunnels:

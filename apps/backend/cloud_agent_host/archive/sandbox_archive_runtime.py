@@ -519,9 +519,7 @@ class SandboxArchiveController:
     ) -> dict[str, object]:
         """Probe using the immutable service revision acquired for this call."""
         slot, marker, payload = self._acquire_initial_slot(
-            backend,
-            expected_container_id=expected_container_id,
-            preparation_id=preparation_id,
+            backend, expected_container_id=expected_container_id
         )
         if slot is None:
             return {"enabled": False, "prepared": False, "stored": False}
@@ -556,9 +554,7 @@ class SandboxArchiveController:
         an initial archive.
         """
         slot, marker, payload = self._acquire_initial_slot(
-            backend,
-            expected_container_id=expected_container_id,
-            preparation_id=preparation_id,
+            backend, expected_container_id=expected_container_id
         )
         if slot is None:
             return {"enabled": False, "stored": False}
@@ -1271,7 +1267,6 @@ class SandboxArchiveController:
         backend: RetainedChatBackend,
         *,
         expected_container_id: str,
-        preparation_id: str,
     ) -> tuple[_ServiceSlot | None, SandboxInitialArchiveMarker | None, bytes | None]:
         """Resolve a prepared baseline before consulting the current policy.
 

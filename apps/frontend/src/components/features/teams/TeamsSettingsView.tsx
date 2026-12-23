@@ -212,8 +212,9 @@ function CreateTeam({
   const labelId = useId();
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
-  // A retry after a lost response finds the first create instead of making a second team.
-  const requestKey = useRef(newRequestKey());
+  // A retry after a lost response finds the first create instead of making a second team. Another
+  // name is another team, so it takes another key.
+  const intent = useRef<{ name: string; key: string } | null>(null);
 
   return (
     <form
@@ -226,9 +227,12 @@ function CreateTeam({
         if (!trimmed || saving) return;
         setSaving(true);
         setError(null);
+        if (intent.current?.name !== trimmed) {
+          intent.current = { name: trimmed, key: newRequestKey() };
+        }
         try {
-          const team = await createTeam(trimmed, requestKey.current);
-          requestKey.current = newRequestKey();
+          const team = await createTeam(trimmed, intent.current.key);
+          intent.current = null;
           setName('');
           onCreated(team);
         } catch (cause) {
