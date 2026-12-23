@@ -176,7 +176,7 @@ export function TeamDetails({
       ) : null}
 
       <SettingsSection title={t('teams.members.title')} className={error ? '!mt-4' : '!mt-0'}>
-        <SettingsGroup as="ul">
+        <SettingsGroup as="ul" rows={members.map((member) => member.user_id)}>
           {members.map((member) => {
             const name = nameOf(member);
             // The owner changes roles and hands the team over; an admin only removes ordinary
@@ -265,7 +265,7 @@ export function TeamDetails({
 
       {manager ? (
         <SettingsSection title={t('teams.requests.title')}>
-          <SettingsGroup as="ul">
+          <SettingsGroup as="ul" rows={requests.map((request) => request.id)}>
             {requests.length === 0 ? (
               <SettingsRow as="li" description={t('teams.requests.empty')} />
             ) : (
@@ -326,7 +326,10 @@ export function TeamDetails({
             </button>
           }
         >
-          <SettingsGroup as="ul">
+          <SettingsGroup
+            as="ul"
+            rows={[...(link ? ['link'] : []), ...invitations.map((invitation) => invitation.id)]}
+          >
             {link ? <NewLink link={link} onDone={() => setNewLink(null)} /> : null}
             <InvitationList
               invitations={invitations}

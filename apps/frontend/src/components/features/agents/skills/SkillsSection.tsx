@@ -325,8 +325,19 @@ export function SkillsSection() {
         ) : null}
         {loading ? (
           <SettingsLoading>Loading skills…</SettingsLoading>
-        ) : listed ? (
-          <SettingsGroup as="ul">
+        ) : !error ? (
+          <SettingsGroup as="ul" rows={skills.map((skill) => skill.id)}>
+            {skills.length === 0 ? (
+              <SettingsRow
+                as="li"
+                description={
+                  <>
+                    <span className="block">Your workflows, ready to reuse</span>
+                    <span className="block">Import a skill or create your own instructions.</span>
+                  </>
+                }
+              />
+            ) : null}
             {skills.map((skill) => (
               <SkillRow
                 key={skill.id}
@@ -336,17 +347,6 @@ export function SkillsSection() {
                 onAction={(action) => setDialog({ kind: 'detail', skill, action })}
               />
             ))}
-          </SettingsGroup>
-        ) : !error ? (
-          <SettingsGroup>
-            <SettingsRow
-              description={
-                <>
-                  <span className="block">Your workflows, ready to reuse</span>
-                  <span className="block">Import a skill or create your own instructions.</span>
-                </>
-              }
-            />
           </SettingsGroup>
         ) : null}
       </SettingsSection>

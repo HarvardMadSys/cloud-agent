@@ -77,45 +77,44 @@ export function KeptSignInsCard() {
       description={kept.length ? t('subscription.keptDescription') : undefined}
     >
       <div ref={card}>
-        {kept.length ? (
-          <SettingsGroup as="ul">
-            {kept.map((item, index) => (
-              <SettingsRow
-                key={item.runtime}
-                as="li"
-                plain
-                title={t('subscription.keptItem', { agent: item.agent, account: item.account })}
+        <SettingsGroup as="ul" rows={kept.map((item) => item.runtime)}>
+          {kept.length === 0 ? (
+            <li>
+              <p
+                role="status"
+                data-focus={NONE}
+                tabIndex={-1}
+                className="px-4 py-3.5 text-[13px] leading-5 text-secondary outline-none"
               >
-                <button
-                  type="button"
-                  data-focus={forgetOf(item.runtime)}
-                  className="ui-button ui-button-secondary min-h-8 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
-                  aria-disabled={forgetting !== null}
-                  aria-label={t('subscription.keptForgetLabel', {
-                    agent: item.agent,
-                    account: item.account,
-                  })}
-                  onClick={() =>
-                    void forget(item.runtime, (kept[index + 1] ?? kept[index - 1])?.runtime)
-                  }
-                >
-                  {t('subscription.keptForget')}
-                </button>
-              </SettingsRow>
-            ))}
-          </SettingsGroup>
-        ) : (
-          <SettingsGroup>
-            <p
-              role="status"
-              data-focus={NONE}
-              tabIndex={-1}
-              className="px-4 py-3.5 text-[13px] leading-5 text-secondary outline-none"
+                {t('subscription.keptNone')}
+              </p>
+            </li>
+          ) : null}
+          {kept.map((item, index) => (
+            <SettingsRow
+              key={item.runtime}
+              as="li"
+              plain
+              title={t('subscription.keptItem', { agent: item.agent, account: item.account })}
             >
-              {t('subscription.keptNone')}
-            </p>
-          </SettingsGroup>
-        )}
+              <button
+                type="button"
+                data-focus={forgetOf(item.runtime)}
+                className="ui-button ui-button-secondary min-h-8 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                aria-disabled={forgetting !== null}
+                aria-label={t('subscription.keptForgetLabel', {
+                  agent: item.agent,
+                  account: item.account,
+                })}
+                onClick={() =>
+                  void forget(item.runtime, (kept[index + 1] ?? kept[index - 1])?.runtime)
+                }
+              >
+                {t('subscription.keptForget')}
+              </button>
+            </SettingsRow>
+          ))}
+        </SettingsGroup>
         {failed ? (
           <ErrorText role="alert" className="mt-3 text-[13px] leading-5">
             {t('subscription.keptForgetFailed')}

@@ -174,6 +174,41 @@ describe('glideAround', () => {
     ]);
   });
 
+  it('draws a row that goes from one list to another as one change of both', () => {
+    document.body.innerHTML = `
+      <main id="page">
+        <ul id="one" class="ui-rows"><li id="goes"></li><li id="stays"></li></ul>
+        <section id="under"><ul id="two"><li id="there"></li></ul></section>
+      </main>`;
+    const [one, two] = ['one', 'two'].map((id) => document.getElementById(id)!);
+    tops.set('stays', 20).set('under', 100).set('two', 100).set('there', 100);
+    for (const list of [one!, two!]) glideAround(list, { rows: [...list.children] });
+    two!.prepend(document.getElementById('goes')!);
+    // The section goes up by the row its list gets, so its other row stays where it was drawn.
+    tops.set('stays', 0).set('under', 80).set('two', 80).set('goes', 80).set('there', 100);
+    layOut();
+    expect(animated).toContainEqual({ id: 'stays', from: 'translateY(20px)' });
+    expect(animated).toContainEqual({ id: 'under', from: 'translateY(20px)' });
+    expect(animated).toContainEqual({ id: 'there', from: 'translateY(-20px)' });
+    // A bordered list does not cut off the row that starts below its new edge.
+    expect(one!.dataset.rowsRising).toBe('');
+    expect(two!.dataset.rowsRising).toBeUndefined();
+  });
+
+  it('moves what is around a box that grows until it scrolls', () => {
+    document.body.innerHTML = `
+      <main id="page">
+        <ul id="list" style="overflow-y: auto; max-height: 100px"><li id="row"></li><li id="next"></li></ul>
+        <p id="after"></p>
+      </main>`;
+    // Every box is drawn 20 px high, so what is in view of the list starts above 20.
+    tops.set('next', 5).set('after', 40);
+    glideAround(document.getElementById('row'));
+    tops.set('next', 15).set('after', 80);
+    layOut();
+    expect(animated.map(({ id }) => id).sort()).toEqual(['after', 'next']);
+  });
+
   it('does nothing with reduced motion', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     glideAround(page());
@@ -199,6 +234,11 @@ describe('clipWhileMoving', () => {
     layOut();
     clipWhileMoving(root, [at(10, 40)]);
     expect(root.dataset.gliding).toBe('');
+    // A scroller cuts its rows itself, and would lose its place.
+    const list = document.getElementById('box')!;
+    list.style.overflowY = 'auto';
+    clipWhileMoving(list, [at(10, 40)]);
+    expect(list.dataset.gliding).toBeUndefined();
   });
 });
 
