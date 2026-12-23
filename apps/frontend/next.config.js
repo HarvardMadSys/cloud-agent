@@ -50,6 +50,12 @@ function sendShellOnce(config) {
   };
 }
 
+/** Has `next/dynamic` send preload links that the Content-Security-Policy allows. */
+const PRELOAD_NONCE_RULE = {
+  test: /[\\/]next[\\/]dist[\\/]shared[\\/]lib[\\/]lazy-dynamic[\\/]preload-chunks\.js$/,
+  loader: require.resolve('./scripts/preload-nonce-loader.js'),
+};
+
 const nextConfig = {
   reactStrictMode: true,
   output: 'standalone',
@@ -66,6 +72,8 @@ const nextConfig = {
   typescript: { ignoreBuildErrors: skipBuildChecks },
   webpack(config, { dev, isServer }) {
     if (!dev && !isServer) sendShellOnce(config);
+    // Only the server writes the links.
+    if (isServer) config.module.rules.push(PRELOAD_NONCE_RULE);
     return config;
   },
   async headers() {

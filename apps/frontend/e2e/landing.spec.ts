@@ -33,6 +33,27 @@ test.beforeEach(async ({ page }) => {
   );
 });
 
+test('the code of the page is fetched with its HTML, and the browser blocks none of it', async ({
+  page,
+}) => {
+  const blocked: string[] = [];
+  page.on('console', (message) => {
+    if (/Content Security Policy/.test(message.text())) blocked.push(message.text());
+  });
+  page.on('requestfailed', (request) => {
+    if (request.failure()?.errorText === 'csp') blocked.push(request.url());
+  });
+  const html = await (await page.goto('/'))!.text();
+  await expect(page.getByRole('group', { name: DEMO, exact: true })).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(blocked).toEqual([]);
+
+  // Next's runtime, and the page itself, which is in a chunk of its own.
+  const links = html.match(/<link[^>]*as="script"[^>]*>/g) ?? [];
+  expect(links.length).toBeGreaterThan(1);
+  for (const link of links) expect(link).toMatch(/ nonce="[^"]+"/);
+});
+
 /** Whether the tab's visible centre, which a pointer would press, hits the tab itself. */
 async function hitsItself(tab: Locator) {
   return tab.evaluate((element) => {
