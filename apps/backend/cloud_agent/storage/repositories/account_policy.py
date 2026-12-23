@@ -15,7 +15,12 @@ from typing import TYPE_CHECKING, Any, override
 from cloud_agent.domain.accounts import PHONE_ACCOUNT_PURPOSES, AccountRecord, IdentifierTaken
 from cloud_agent.ports.accounts import LocalAccountRepository, SignupDomain
 from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
-from cloud_agent.storage._sql.local_accounts import count_hit, read_account, write_audit
+from cloud_agent.storage._sql.local_accounts import (
+    count_hit,
+    delete_login_events,
+    read_account,
+    write_audit,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -241,16 +246,14 @@ class PolicyMixin(LocalAccountRepository):
         self, *, older_than_days: int | None = None, account_id: str | None = None
     ) -> int:
         async with self._pool.acquire() as conn:
-            if older_than_days is not None:
-                status = await conn.execute(
-                    "DELETE FROM agent_local_login_events "
-                    "WHERE created_at < NOW() - make_interval(days => $1)",
-                    int(older_than_days),
-                )
-            else:
-                status = await conn.execute(
-                    "DELETE FROM agent_local_login_events WHERE account_id = $1", account_id
-                )
+            if older_than_days is None:
+                assert account_id is not None
+                return await delete_login_events(conn, account_id)
+            status = await conn.execute(
+                "DELETE FROM agent_local_login_events "
+                "WHERE created_at < NOW() - make_interval(days => $1)",
+                int(older_than_days),
+            )
         return int(status.split()[-1])
 
     @override

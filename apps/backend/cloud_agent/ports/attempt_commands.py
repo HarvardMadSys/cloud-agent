@@ -203,9 +203,9 @@ class AttemptCommands(Protocol):
         patch against *that* commit, so a worker may report the base it used
         but never overwrite the base it was given.
 
-        Raises ``ValueError`` for a ``succeeded`` transition on a turn that
-        never settled its native context: the schema refuses the row, and the
-        caller — not this method — is what has to change.
+        Raises :class:`~cloud_agent.domain.conversation_refusals.TurnNotSettled`
+        for a ``succeeded`` transition on a turn that never settled its native
+        context: the schema refuses the row, and nothing is written.
         """
         ...
 

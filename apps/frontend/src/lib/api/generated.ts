@@ -967,7 +967,7 @@ export interface ApiSchemas {
     goal?: ApiSchemas['GoalInput'] | null;
     /** MCP connections this session may use, with their capabilities. Omitted means none. */
     mcp_bindings?: ApiSchemas['McpBindingInput'][] | null;
-    /** Opaque caller metadata: at most 64 keys and 16 KiB as JSON. */
+    /** Opaque caller metadata: at most 64 keys, 16 levels and 16 KiB as JSON. */
     metadata?: Record<string, unknown> | null;
     /** Model id the runtime should use, one listed on `model_connection_id`. */
     model: string;
@@ -3827,6 +3827,7 @@ export interface ApiSchemas {
   RepoBranchesResponse: {
     branches?: string[];
     default?: string | null;
+    truncated?: boolean;
   };
   /** Everything known about what one model request carried. */
   RequestComposition: {

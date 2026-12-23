@@ -72,6 +72,12 @@ services:
   control-plane:
     image: ${COMPOSE_PROJECT_NAME}-control-plane:${AGENT_DEPLOYMENT_SHA:-unknown}
     pull_policy: never
+    # Docker kills after ten seconds by default. This covers the ten that open
+    # requests get (the Dockerfile's command), then up to sixty for an MCP token
+    # refresh in flight (`drain_refreshes` in mcp/refresh.py): cut short, it can
+    # lose a refresh token its issuer has already replaced. A service with
+    # nothing left to do stops sooner.
+    stop_grace_period: 1m30s
     restart: unless-stopped
     logging: *logging
     # Every open browser tab holds event streams and each host its long polls,
@@ -291,10 +297,14 @@ services:
       - --factory
       # As the Dockerfile's command: see there.
       - --no-proxy-headers
+      - --timeout-graceful-shutdown
+      - "10"
       - --host
       - "0.0.0.0"
       - --port
       - "8001"
+    # As the control plane's: see there.
+    stop_grace_period: 1m30s
     restart: unless-stopped
     logging: *logging
     # As the GitHub relay's: up to 1,000 requests in flight (`_LIMITS` in

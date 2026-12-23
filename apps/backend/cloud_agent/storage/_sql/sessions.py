@@ -6,7 +6,7 @@ import base64
 import binascii
 import hashlib
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 
 from cloud_agent.storage._sql.jobs import (
     MCP_BINDING_COLUMNS,
@@ -94,8 +94,8 @@ def decode_session_cursor(cursor: str | None, scope: str) -> tuple[datetime | No
             or "\x00" in thread_id
         ):
             raise ValueError
-        return sort_at, thread_id
-    except (ValueError, TypeError, KeyError, binascii.Error) as exc:
+        return sort_at.astimezone(UTC), thread_id
+    except (ValueError, TypeError, KeyError, binascii.Error, OverflowError) as exc:
         raise ValueError("Invalid session cursor for these filters") from exc
 
 
@@ -128,10 +128,11 @@ def decode_conversation_cursor(
             pin = datetime.fromisoformat(pin)
             if pin.tzinfo is None:
                 raise ValueError
+            pin = pin.astimezone(UTC)
         if activity.tzinfo is None or not isinstance(thread, str) or not 1 <= len(thread) <= 128:
             raise ValueError
         if "\x00" in thread:
             raise ValueError
-        return pin is not None, pin, activity, thread
+        return pin is not None, pin, activity.astimezone(UTC), thread
     except (ValueError, TypeError, KeyError, binascii.Error, OverflowError, RecursionError) as exc:
         raise ValueError("Invalid conversation cursor for this search") from exc

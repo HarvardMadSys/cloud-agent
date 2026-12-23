@@ -20,6 +20,7 @@ export const newTaskEn = {
     '{repo} is not available to you. Choose another repository, or configure repository access.',
   'composer.chooseRepository': 'Choose a project first',
   'composer.branch': 'Branch',
+  'composer.branchesTruncated': 'This repository has more branches than are listed here.',
   'composer.agent': 'Agent',
   'composer.run': 'Run',
   'composer.starting': 'Starting…',

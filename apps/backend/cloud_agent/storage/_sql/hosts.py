@@ -175,10 +175,11 @@ async def cancel_enroll_tokens(conn: Any, hosts: list[str]) -> None:
     """Delete every enrollment token issued for ``hosts``, spent or not.
 
     Any left in place would let a removed machine enrol itself again under the
-    removed name. Spent ones go too: registration looks for its spent row again
-    under the compute fence (``register_host``), which every removal holds
-    exclusively, so one spent just before a removal committed does not undo it.
-    The caller holds the host rows; the tokens come after them.
+    removed name, or replace a server whose setup has just finished. Spent ones
+    go too: registration looks for its spent row again under the compute fence
+    (``register_host``), which every caller holds exclusively, so one spent just
+    before the caller committed changes nothing.
+    A caller that takes the host rows takes them first; the tokens come after.
     """
     await conn.execute(
         "DELETE FROM agent_host_enroll_tokens "

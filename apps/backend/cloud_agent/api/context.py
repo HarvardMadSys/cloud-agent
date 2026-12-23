@@ -278,6 +278,9 @@ def _conversation(row: dict[str, Any]) -> ConversationContext:
     )
 
 
+_DAY_OUTSIDE = "The day is outside the selected range."
+
+
 def _invalid(message: str) -> HTTPException:
     return typed_error(422, "invalid_filter", message)
 
@@ -288,6 +291,8 @@ def _filters(q: str | None, repo: str | None, temporary: bool, day: date | None)
         raise _invalid("Choose one repository or the temporary workspaces, not both.")
     if repo is not None and not repo.strip():
         raise _invalid("A repository filter needs a repository.")
+    if day == date.max:  # No day follows it, to end it at.
+        raise _invalid(_DAY_OUTSIDE)
     since = datetime.combine(day, time(), tzinfo=UTC) if day is not None else None
     return InsightsFilters(
         q=(q or "").strip(),
@@ -334,7 +339,7 @@ async def read_context_insights(
     else:
         resolved = await resolve_period(context_store, user["user_id"], period)
     if filters.day_since is not None and not (resolved.since <= filters.day_since < resolved.until):
-        raise _invalid("The day is outside the selected range.")
+        raise _invalid(_DAY_OUTSIDE)
     result = await context_store.context_queries.insights_page(
         user_id=user["user_id"],
         since=resolved.since,

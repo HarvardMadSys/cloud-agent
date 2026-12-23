@@ -816,8 +816,12 @@ class FakeStorage(EmptySkillLibrary, EmptyAttachments, NoAccounts, AllCapabiliti
             self.queue_paused.setdefault(thread_id, reason)
 
     def _continue_if_idle(self, thread_id: str) -> None:
+        """Mirrors the store: a turn that is being stopped does not count as running."""
         turns = self._thread_turns(thread_id)
-        if turns and not self._thread_live(thread_id):
+        if turns and not any(
+            turn["state"] in ("queued", "running") and not turn.get("cancel_requested")
+            for turn in turns
+        ):
             self.queue_paused.pop(thread_id, None)
             self.queue_settled[thread_id] = turns[-1]["id"]
 

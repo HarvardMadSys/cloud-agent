@@ -43,6 +43,7 @@ from cloud_agent.storage._sql.local_accounts import (
     REVOKE_SESSIONS_SQL,
     TERMINATION_OPEN_SQL,
     count_hit,
+    delete_login_events,
     locked_account,
     read_account,
     record,
@@ -816,12 +817,13 @@ class PostgresLocalAccountRepository(
             ) from None
 
     async def _erase_identity(self, conn: Any, account_id: str) -> None:
+        # Before the identities, which name the events recorded without the account.
+        await delete_login_events(conn, account_id)
         for table in (
             "agent_local_login_identities",
             "agent_local_password_credentials",
             "agent_local_sessions",
             "agent_local_auth_tokens",
-            "agent_local_login_events",
             "agent_local_broadcast_recipients",
         ):
             await conn.execute(f"DELETE FROM {table} WHERE account_id = $1", account_id)

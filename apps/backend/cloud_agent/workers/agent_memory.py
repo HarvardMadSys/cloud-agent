@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING
 
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.workers.periodic import run_now_and_every
 
 if TYPE_CHECKING:
     from cloud_agent.ports.agent_memory import AgentMemoryRepository
@@ -17,9 +17,8 @@ async def maintain_agent_memories(
     repository: AgentMemoryRepository, *, interval_seconds: float = 3600.0
 ) -> None:
     """Purge expired archives periodically."""
-    while True:
-        try:
-            await repository.purge_memories()
-        except Exception:
-            logger.warning("agent_memory_maintenance_failed")
-        await asyncio.sleep(interval_seconds)
+    await run_now_and_every(
+        interval_seconds,
+        repository.purge_memories,
+        lambda _exc: logger.warning("agent_memory_maintenance_failed"),
+    )

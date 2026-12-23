@@ -119,9 +119,27 @@ async def test_a_pending_experiment_without_its_complete_scope_is_not_released(m
 
     await h.reconciler.execute(h.operation)
 
-    assert h.operation["state"] == "blocked"
-    assert h.operation["result"]["blocked_reasons"][0]["code"] == "resource_identity_changed"
+    assert h.operation["state"] == "waiting"
+    assert h.operation["result"]["blocked_reasons"][0]["code"] == "resource_scope_incomplete"
+    h.repository.set_admission_hold.assert_not_awaited()
     h.repository.commit_release.assert_not_awaited()
+    h.provider.release.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_server_without_its_complete_scope_stops_for_attention(monkeypatch):
+    """A failed experiment never lists its nodes, so waiting for them would hide the refusal."""
+    h = harness(monkeypatch, kind="retire", identified=True)
+    _marks_absent(h)
+    h.provider.inspect.return_value = observed(state="failed").model_copy(
+        update={"nodes": (), "scope_complete": False}
+    )
+
+    await h.reconciler.execute(h.operation)
+
+    assert h.operation["state"] == "blocked"
+    assert h.operation["result"]["blocked_reasons"][0]["code"] == "resource_scope_incomplete"
+    h.repository.set_admission_hold.assert_not_awaited()
     h.provider.release.assert_not_awaited()
 
 

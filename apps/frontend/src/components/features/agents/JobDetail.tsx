@@ -409,6 +409,7 @@ export function JobDetail({
           panels={panels}
           job={job}
           userId={userId}
+          presentation={presentation.mode}
           config={config}
           {...{ events, eventsLoading, eventsFailed }}
           threadJobs={threadJobs}

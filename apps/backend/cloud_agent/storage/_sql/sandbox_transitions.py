@@ -342,13 +342,14 @@ SETTLE_THREAD_SANDBOX_GROUP_SQL = f"""
                     """
 
 #: Whether recorded checkpoint ``c`` ended the last run of group ``g``: the
-#: group is stopped, in the container it was taken from, and no request that may
-#: start that container has been fenced since. A checkpoint without a
+#: group is stopped, in the container it was taken from, no request that may
+#: start that container has been fenced since, and no beat has reported it
+#: started again (``SUPERSEDE_CHECKPOINTS_SQL``). A checkpoint without a
 #: ``start_seq`` never matches.
 CHECKPOINT_ENDED_RUN_SQL = f"""(
     g.id = c.sandbox_id AND g.host = c.host AND g.generation = c.generation
     AND g.container_id = c.container_id AND g.start_seq = c.start_seq
-    AND g.state = {GroupState.STOPPED.sql}
+    AND g.state = {GroupState.STOPPED.sql} AND c.state <> 'superseded'
 )"""
 
 #: Makes checkpoint ``$2`` the restore point of group ``$1``. Only a checkpoint

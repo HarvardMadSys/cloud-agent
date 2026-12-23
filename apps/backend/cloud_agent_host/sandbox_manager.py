@@ -74,6 +74,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager
 
     from cloud_agent_host.container.sandbox import SandboxBackend
+    from cloud_agent_host.sandbox_incidents import SandboxIncidents
 
 logger = get_logger(__name__)
 
@@ -135,7 +136,7 @@ def _local_settings() -> dict[str, float]:
 
 
 def _archive_parts(
-    retained_manager: ChatSandboxManager, *, token: str
+    retained_manager: ChatSandboxManager, *, token: str, incidents: SandboxIncidents
 ) -> tuple[SandboxArchiveController, SandboxCheckpointStore]:
     """The archive controller this app uses, and the checkpoint store it built for it.
 
@@ -161,6 +162,7 @@ def _archive_parts(
         s3_client=PresignedS3ArchiveClient(RelayArchiveSigner(token=token)),
         checkpoint_capture=checkpoint_capture,
         initial_upload_dir=state_dir / INITIAL_UPLOAD_DIRNAME,
+        on_too_large=incidents.observe_archive_too_large,
     )
     return controller, checkpoint_store
 
@@ -321,10 +323,11 @@ def create_app(
     retained_manager = (
         ChatSandboxManager(sandbox) if isinstance(sandbox, ContainerBackend) else None
     )
+    incidents = sandbox_incidents_for(lambda: shared_supervisor, retained_manager)
     archive_controller, checkpoint_store = sandbox_archive_controller, None
     if archive_controller is None and retained_manager is not None:
         archive_controller, checkpoint_store = _archive_parts(
-            retained_manager, token=expected_token
+            retained_manager, token=expected_token, incidents=incidents
         )
     shared_supervisor = _shared_supervisor(
         shared_session_supervisor,
@@ -361,7 +364,7 @@ def create_app(
         ),
         environment_preparation=EnvironmentPreparation(),
         settings=ManagerSettings(local_settings),
-        incidents=sandbox_incidents_for(lambda: shared_supervisor, retained_manager),
+        incidents=incidents,
     )
     # Every route checks the token first, so one added later fails closed. Schema and docs
     # routes would be served outside that dependency.

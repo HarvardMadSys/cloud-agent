@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, override
 
 import asyncpg
 
+from cloud_agent.domain.conversation_refusals import TurnNotSettled
 from cloud_agent.domain.execution import CANCELLED, QUEUED, RUNNING, TERMINAL_STATES
 from cloud_agent.domain.pending_messages import QUEUE_PAUSED_STOPPED
 from cloud_agent.ports.attempt_commands import AttemptCommands
@@ -89,7 +90,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
                 return False
             await lock_conversation_by_job(conn, job_id=job_id)
             # A success without the native turn ordinal settlement assigns is a protocol
-            # violation: the schema refuses it, and it fails loudly.
+            # violation, which the schema refuses.
             try:
                 updated = await self._transition_job(
                     conn,
@@ -104,9 +105,7 @@ class LifecycleMixin(AttemptCommandsBase, AttemptCommands):
             except asyncpg.CheckViolationError as exc:
                 if "native_turn" not in str(exc):
                     raise
-                raise ValueError(
-                    "a succeeded turn must settle its native context before it finishes"
-                ) from exc
+                raise TurnNotSettled from exc
             if updated is None:
                 return False
             if goal_envelope is not None:

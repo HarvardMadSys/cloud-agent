@@ -428,8 +428,11 @@ Bootstrap rejects symlinks, path traversal and private deployment state, and
 adds `.dockerignore` entries that keep tunnel files out of image builds. The
 first installation writes a marker binding `deploy_root` to its allocation, node
 and Host. Retries reuse the marker and the enrollment credential; a different
-marker or an unmarked existing installation is refused. Bootstrap does not adopt
-the files of manually enrolled Hosts.
+marker or an unmarked existing installation is refused. Until the Host's first
+heartbeat, a retry also sends a new enrollment token, in case the credential
+never reached the node. Every enrollment token issued for the Host ends when its
+server becomes ready. Bootstrap does not adopt the files of manually enrolled
+Hosts.
 
 Each live allocation reserves its profile, because the reverse sandbox manager
 endpoint is fixed. Overlapping old and new Hosts need separate profiles with

@@ -703,4 +703,8 @@ async def list_repo_branches(
     except Exception:
         logger.warning("agent_branches_unavailable", extra={"event": "agent_branches_unavailable"})
         return RepoBranchesResponse()
-    return RepoBranchesResponse(default=found.get("default"), branches=found.get("branches", []))
+    return RepoBranchesResponse(
+        default=found.get("default"),
+        branches=found.get("branches", []),
+        truncated=found.get("truncated", False),
+    )

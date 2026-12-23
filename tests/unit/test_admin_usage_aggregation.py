@@ -364,6 +364,8 @@ def test_resolve_usage_window_defaults_bounds_and_rejects_bad_windows():
         # Past the calendar's edges in UTC: no default week before the year 1,
         # no UTC instant for a boundary whose offset crosses an edge.
         (None, datetime(1, 1, 3, tzinfo=UTC)),
+        # Nor days before the first to compare a window with.
+        (datetime(1, 1, 1, tzinfo=UTC), datetime(1, 1, 3, tzinfo=UTC)),
         (datetime(1, 1, 1, tzinfo=timezone_offset(1)), datetime(1, 1, 2, tzinfo=UTC)),
         (
             datetime(9999, 12, 31, tzinfo=UTC),

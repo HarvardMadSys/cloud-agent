@@ -104,6 +104,8 @@ export async function disconnectAgentIntegration(
 export interface RepoBranchesApi {
   default: string | null;
   branches: string[];
+  /** The repository may have branches that `branches` leaves out. */
+  truncated?: boolean;
 }
 
 export async function listRepoBranches(repo: string): Promise<RepoBranchesApi> {

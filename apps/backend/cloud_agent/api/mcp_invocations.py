@@ -24,6 +24,7 @@ from cloud_agent.api.mcp_connections_shared import (
     _require_store,
 )
 from cloud_agent.mcp.models import Capability, CapabilityKind, InvocationStatus
+from cloud_agent_shared.event_payloads import flattened_event_payload
 
 router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"])
 
@@ -192,8 +193,9 @@ async def _invocation_view(
     arguments: dict[str, Any] | None = None
     if row.get("arguments_ciphertext"):
         try:
-            arguments = decode_arguments(
-                mcp_invocation_cipher().decrypt(str(row["arguments_ciphertext"]))
+            # The agent chose how deep they nest, and one call must not hide the others.
+            arguments = flattened_event_payload(
+                decode_arguments(mcp_invocation_cipher().decrypt(str(row["arguments_ciphertext"])))
             )
         except Exception:
             arguments = None
@@ -256,7 +258,9 @@ async def _invocation_view(
             str(capability.get("description") or "") if capability is not None else None
         ),
         capability_annotations=(
-            dict(capability.get("annotations") or {}) if capability is not None else {}
+            flattened_event_payload(capability.get("annotations") or {})
+            if capability is not None
+            else {}
         ),
         status=status.value,
         always_allow_status=row.get("always_allow_status"),
