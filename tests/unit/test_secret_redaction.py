@@ -194,8 +194,9 @@ def _chunks(rng: random.Random, text: str, sizes: tuple[int, ...]) -> list[tuple
     return chunks
 
 
-def test_random_texts_and_streams_mask_exactly_as_the_original_scan() -> None:
-    rng = random.Random(0)
+@pytest.mark.parametrize("seed", range(3))
+def test_random_texts_and_streams_mask_exactly_as_the_original_scan(seed: int) -> None:
+    rng = random.Random(seed)
     for _ in range(100):
         secrets = _secrets(rng)
         for _ in range(5):
@@ -496,9 +497,10 @@ def _payload(rng: random.Random, secrets: Mapping[str, str], depth: int = 0) -> 
     return rng.choice((None, True, False, 0, 17, -2.5, ("tuple", _text(rng, secrets, 2))))
 
 
+@pytest.mark.parametrize("seed", range(3))
 @pytest.mark.parametrize("walk", ["payload", "own-stack"])
-def test_random_payloads_mask_exactly_as_the_recursive_walk(walk: str) -> None:
-    rng = random.Random(0)
+def test_random_payloads_mask_exactly_as_the_recursive_walk(seed: int, walk: str) -> None:
+    rng = random.Random(seed)
     for _ in range(60):
         secrets = _secrets(rng)
         redactor, original = SecretRedactor(secrets), _RecursiveRedactor(secrets)
