@@ -123,6 +123,18 @@ const CASES: Case[] = [
     confirmation: `Permanently delete the stopped sandbox shared by 2 sessions without uploading it to S3? ${DISCARD_TAIL}`,
   },
   {
+    name: 'discard a sandbox whose archive waits to be tried again',
+    sandbox: { state: 'stopped', deletion_state: 'pending' },
+    button: 'Delete without archive',
+    confirmation: `Permanently delete the stopped sandbox shared by 2 sessions without uploading it to S3? ${DISCARD_TAIL}`,
+  },
+  {
+    name: 'discard a sandbox whose archive ran out of retries',
+    sandbox: { state: 'stopped', deletion_state: 'pending', deletion_retry_exhausted_at: longAgo },
+    button: 'Delete without archive',
+    confirmation: `Permanently delete the stopped sandbox shared by 2 sessions without uploading it to S3? ${DISCARD_TAIL}`,
+  },
+  {
     name: 'discard a cold sandbox whose host is gone',
     sandbox: coldHostGone,
     button: 'Delete without archive',

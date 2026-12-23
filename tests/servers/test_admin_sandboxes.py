@@ -1031,7 +1031,7 @@ async def test_inventory_controls_reject_unreviewed_payloads(setup, changes):
 
 @pytest.mark.parametrize(
     ("result", "status"),
-    [("accepted", 202), ("not_found", 404), ("busy", 409)],
+    [("accepted", 202), ("not_found", 404), ("busy", 409), ("archiving", 409)],
 )
 async def test_reviewed_delete_queues_authenticated_atomic_request(setup, result, status):
     from cloud_agent.schemas.admin_sandboxes import AdminSandboxDetail

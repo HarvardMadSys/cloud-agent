@@ -186,13 +186,78 @@ def test_discard_removes_stopped_container_without_export_and_replays(archive_se
     assert manager.removals == 1
 
 
-def test_discard_refuses_a_request_that_already_prepared_an_archive(archive_setup):
+def test_discard_refuses_a_request_whose_archive_was_committed(archive_setup):
     manager, _supervisor, service, identity, spec, _members = archive_setup
-    service.prepare(identity)
+    receipt = service.prepare(identity)
+    _upload(service, identity, receipt)
+    service.commit(identity, sha256=receipt["sha256"], size_bytes=receipt["size_bytes"])
     with pytest.raises(SessionLeaseLost, match="cannot be discarded"):
         service.discard(replace(identity, archive_key=""), sandbox_id=spec.sandbox_id)
-    assert manager.removals == 0
-    assert manager.exports == 1
+    assert manager.removals == 1
+
+
+@pytest.mark.parametrize("before", ["packed", "sent", "aborted", "restarted"])
+def test_discard_takes_over_a_request_that_packed_an_archive(archive_setup, monkeypatch, before):
+    """The administrator gave up the archive: it goes first, then the container."""
+    manager, _supervisor, service, identity, spec, _members = archive_setup
+    receipt = service.prepare(identity)
+    _upload(service, identity, receipt)
+    if before == "packed":
+        (service._directory(identity) / "sent.json").unlink()
+    elif before == "aborted":
+        service.abort(identity)
+    elif before == "restarted":
+        service = _next_manager(archive_setup)
+    remove, left = manager.remove_stopped_archived, []
+
+    def removing(spec, **kwargs):
+        left.extend(service._directory(identity).glob("*.tar"))
+        remove(spec, **kwargs)
+
+    monkeypatch.setattr(manager, "remove_stopped_archived", removing)
+    discard = replace(identity, archive_key="")
+    result = service.discard(discard, sandbox_id=spec.sandbox_id)
+    assert result["deleted"] is True
+    # The control plane drops these: S3 may hold parts of them.
+    assert result.get("upload_ids", []) == ([] if before == "packed" else ["upload-1"])
+    assert service.discard(discard, sandbox_id=spec.sandbox_id) == result
+    assert (manager.removals, left) == (1, [])
+
+
+def test_nothing_of_an_archive_goes_on_after_its_request_became_a_discard(
+    archive_setup, monkeypatch
+):
+    """A worker that lost the request may still ask for it, and a removal may fail once."""
+    manager, supervisor, service, identity, spec, _members = archive_setup
+    receipt = service.prepare(identity)
+    _upload(service, identity, receipt)
+    remove = manager.remove_stopped_archived
+
+    def refused(*_args, **_kwargs):
+        raise SandboxError("docker did not answer")
+
+    monkeypatch.setattr(manager, "remove_stopped_archived", refused)
+    discard = replace(identity, archive_key="")
+    with pytest.raises(SandboxError, match="did not answer"):
+        service.discard(discard, sandbox_id=spec.sandbox_id)
+    for late in (
+        lambda: service.prepare(identity),
+        lambda: _upload(service, identity, receipt),
+        lambda: service.commit(
+            identity, sha256=receipt["sha256"], size_bytes=receipt["size_bytes"]
+        ),
+        lambda: service.abort(identity),
+    ):
+        with pytest.raises(SessionLeaseLost, match="aborted"):
+            late()
+    # Nor does it count as one of the host's packed archives, and the sandbox stays held.
+    monkeypatch.setattr(deletion_backup, "MAX_PENDING_ARCHIVES", 1)
+    with service._archive_slot("another"):
+        group = supervisor._state.groups[spec.sandbox_id]
+        assert group.life.archive_request_id == identity.request_id
+    monkeypatch.setattr(manager, "remove_stopped_archived", remove)
+    assert service.discard(discard, sandbox_id=spec.sandbox_id)["deleted"]
+    assert (manager.exports, manager.removals) == (1, 1)
 
 
 @pytest.mark.parametrize("discard", [False, True])
@@ -784,6 +849,30 @@ def test_an_abort_ends_a_running_export_without_waiting_for_it(tmp_path):
     assert [item.name for item in service._directory(identities[0]).iterdir()] == ["abort.json"]
 
 
+def test_a_discard_ends_a_running_export_of_its_request(tmp_path):
+    """The worker that asked for it lost the request, but the host does not know that."""
+    exporting = threading.Event()
+
+    def export(_container_id, output, check):
+        for _ in range(500):
+            output.write(b"x")
+            exporting.set()
+            check(0)
+            time.sleep(0.01)
+
+    manager, service, identities = _sandboxes(tmp_path, 1, None)
+    manager.export_checked = export
+    with ThreadPoolExecutor(1) as pool:
+        running = pool.submit(service.prepare, identities[0])
+        assert exporting.wait(10)
+        discarded = service.discard(replace(identities[0], archive_key=""), sandbox_id="sandbox-0")
+        with pytest.raises(SessionLeaseLost, match="aborted"):
+            running.result(timeout=10)
+    assert discarded["deleted"]
+    kept = sorted(item.name for item in service._directory(identities[0]).iterdir())
+    assert kept == ["discard.json", "discarded.json"]
+
+
 def test_an_abort_ends_a_running_upload_after_the_parts_in_flight(archive_setup):
     _manager, _supervisor, service, identity, *_ = archive_setup
     service._part_bytes = 256
@@ -980,24 +1069,26 @@ def test_an_ending_manager_begins_no_transfer_that_waited_for_its_turn(archive_s
 
 
 @pytest.mark.parametrize(
-    ("disk", "reserve"),
+    ("disk", "size", "reserve"),
     [
-        (10 * GIB, SCRATCH_DISK_RESERVE_BYTES),
-        (100 * GIB, 5 * GIB),
-        (4_000 * GIB, 20 * GIB),
+        (10 * GIB, 5 * GIB + 1, SCRATCH_DISK_RESERVE_BYTES),
+        (100 * GIB, 5 * GIB + 1, 5 * GIB),
+        (2_048 * GIB, 5 * GIB + 1, 20 * GIB),
+        # A nearly full host can still free itself of what is not large.
+        (2_048 * GIB, 5 * GIB, SCRATCH_DISK_RESERVE_BYTES),
     ],
 )
-def test_an_export_leaves_the_running_sandboxes_their_share_of_the_disk(
-    archive_setup, monkeypatch, disk, reserve
+def test_a_large_export_leaves_the_running_sandboxes_their_share_of_the_disk(
+    archive_setup, monkeypatch, disk, size, reserve
 ):
     manager, _supervisor, service, identity, *_ = archive_setup
     export = manager.export_stopped_archive
 
     def sized(spec, *, check, **kwargs):
-        check(1_000)
+        check(size)
         return export(spec, check=check, **kwargs)
 
-    free = [reserve + 999]
+    free = [reserve + size - 1]
     monkeypatch.setattr(manager, "export_stopped_archive", sized)
     monkeypatch.setattr(
         deletion_backup.shutil,
@@ -1009,6 +1100,43 @@ def test_an_export_leaves_the_running_sandboxes_their_share_of_the_disk(
     assert manager.exports == 0
     free[0] += 1
     assert service.prepare(identity)["size_bytes"] > 0
+
+
+@pytest.mark.parametrize("known", [True, False])
+@pytest.mark.parametrize("large", [True, False])
+def test_a_nearly_full_disk_takes_a_small_archive_and_refuses_a_large_one(
+    archive_setup, monkeypatch, known, large
+):
+    """An export whose size Docker does not say is judged by what it wrote."""
+    manager, _supervisor, service, identity, *_ = archive_setup
+    export, exported = manager.export_stopped_archive, []
+
+    def sized(spec, *, output, check, **kwargs):
+        size = 6 * GIB if large else 100 * 1024**2
+        check(size if known else 0)
+        metadata = export(spec, output=output, check=check, **kwargs)
+        output.flush()
+        exported.append(os.fstat(output.fileno()).st_size)
+        if not known:
+            # The stand-in's export is small, so the limit is.
+            limit = exported[0] - 1 if large else exported[0]
+            monkeypatch.setattr(deletion_backup, "_SMALL_ARCHIVE_BYTES", limit)
+        check(0)
+        return metadata
+
+    monkeypatch.setattr(manager, "export_stopped_archive", sized)
+    monkeypatch.setattr(
+        deletion_backup.shutil,
+        "disk_usage",
+        lambda _path: SimpleNamespace(total=2_048 * GIB, free=15 * GIB),
+    )
+    if not large:
+        assert service.prepare(identity)["size_bytes"] > 0
+        return
+    with pytest.raises(ArchiveNoSpace):
+        service.prepare(identity)
+    assert len(exported) == (not known)
+    assert not (service._directory(identity) / "rootfs.partial").exists()
 
 
 def _free_bytes(monkeypatch, free):

@@ -68,9 +68,14 @@ SET_ADMIN_ARCHIVED_GROUP_SQL = (
     "WHERE id = $1"
 )
 
+#: ``$2`` gives up the archive: the host's discard drops what the request had it pack.
 RESUME_ADMIN_DELETION_SQL = """
                     UPDATE agent_sandboxes
-                    SET deletion_retry_started_at = NOW(),
+                    SET deletion_discard = deletion_discard OR $2,
+                        deletion_cleanup_required = deletion_cleanup_required AND NOT $2,
+                        deletion_cleanup_archive_key =
+                            CASE WHEN NOT $2 THEN deletion_cleanup_archive_key END,
+                        deletion_retry_started_at = NOW(),
                         deletion_retry_count = 0,
                         deletion_retry_exhausted_at = NULL, deletion_retry_at = NOW(),
                         deletion_error = NULL, deletion_claim_token = NULL,
@@ -119,9 +124,11 @@ EXHAUST_SPENT_DELETIONS_SQL = f"""
                       AND deletion_retry_exhausted_at IS NULL
                       AND (
                           deletion_retry_count >= $1
-                          OR deletion_retry_started_at IS NULL
-                          OR deletion_retry_started_at <= clock_timestamp()
-                              - make_interval(secs => $2)
+                          OR deletion_retry_count > 0 AND (
+                              deletion_retry_started_at IS NULL
+                              OR deletion_retry_started_at <= clock_timestamp()
+                                  - make_interval(secs => $2)
+                          )
                       )
                       AND (deletion_claim_expires_at IS NULL
                            OR deletion_claim_expires_at <= clock_timestamp())
@@ -138,14 +145,16 @@ EXHAUST_SPENT_DELETIONS_SQL = f"""
                 RETURNING g.*
                 """
 
+#: The first claim opens the retry window: the request may have waited long behind others.
 CLAIM_DUE_DELETION_SQL = f"""
                 WITH due AS (
                     SELECT id FROM agent_sandboxes
                     WHERE deletion_state IN {sql_list(DeletionState.PENDING, DeletionState.ARCHIVED)}
                       AND deletion_retry_exhausted_at IS NULL
                       AND deletion_retry_count < $3
-                      AND deletion_retry_started_at > clock_timestamp()
-                          - make_interval(secs => $4)
+                      AND (deletion_retry_count = 0
+                           OR deletion_retry_started_at > clock_timestamp()
+                               - make_interval(secs => $4))
                       AND generation = deletion_generation
                       AND container_id = deletion_container_id
                       AND last_activity_at = deletion_last_activity_at
@@ -160,6 +169,8 @@ CLAIM_DUE_DELETION_SQL = f"""
                 UPDATE agent_sandboxes g
                 SET deletion_claim_token = $1,
                     deletion_claim_expires_at = clock_timestamp() + make_interval(secs => $2),
+                    deletion_retry_started_at = CASE WHEN deletion_retry_count = 0
+                        THEN NOW() ELSE deletion_retry_started_at END,
                     deletion_retry_count = deletion_retry_count + 1,
                     updated_at = NOW()
                 FROM due WHERE g.id = due.id

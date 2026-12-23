@@ -101,7 +101,10 @@ class SandboxRepository(Protocol):
         deletes it at once without any host; until then it answers
         ``host_present``, and ``claimed`` when a host is claiming one of its
         turns to restore it. Its ``container_id`` may be ``None``; any other
-        deletion without one answers ``no_container``. Other results:
+        deletion without one answers ``no_container``.
+
+        ``discard`` also takes over a pending request whose archive is not stored yet, and
+        answers ``archiving`` while a worker has that request. Other results:
         ``accepted``, ``not_found``, ``stale``, ``busy`` and ``not_stopped``.
         """
         ...

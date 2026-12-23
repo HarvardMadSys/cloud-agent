@@ -387,9 +387,9 @@ object that is already at the key as it is.
 
 After an error of S3 or the network, the host keeps the packed archive, and the
 next attempt sends it in a new upload. If S3 has stored the object by then, no
-part is sent again. After the last automatic attempt, and after an error that
-another attempt cannot solve, such as a different object at the key, the host
-deletes the packed archive. A failed attempt aborts its upload, and the next
+part is sent again. After the last automatic attempt that the host answers, and
+after an error that another attempt cannot solve, such as a different object at
+the key, the host deletes the packed archive. A failed attempt aborts its upload, and the next
 attempt or the end of the request aborts it again, because S3 may store a part
 that arrived during the first abort. The bucket's
 `AbortIncompleteMultipartUpload` rule removes the parts that are left when
@@ -407,12 +407,14 @@ An archive may have up to **100 GiB**; the container of a larger one is kept.
 Neither the container nor the archive is compressed on the way, so the limit
 bounds the disk space and the time one deletion takes on a host. An hour is the
 most one export may take. The archive stays on the disk under
-`AGENT_SANDBOX_ARCHIVE_STATE_DIR` until it is stored, which can take hours. The
-host therefore leaves 5% of that disk free, at least 1 GiB and at most 20 GiB,
-for the running sandboxes and their own archives. It refuses to pack a sandbox
-that does not fit, and stops when the disk fills up meanwhile. The request is
-then tried again like after an error of S3. So is one that finds four deletions'
-archives on its host already.
+`AGENT_SANDBOX_ARCHIVE_STATE_DIR` until it is stored, which can take hours. An
+archive over 5 GiB therefore leaves 5% of that disk free, at least 1 GiB and at
+most 20 GiB, for the running sandboxes and their own archives. A smaller one
+leaves 1 GiB, so that a nearly full host can still remove small sandboxes. The
+host refuses to pack a sandbox that does not fit, and stops when the disk fills
+up meanwhile. The request then fails: free some disk space and make it again, or
+delete the sandbox without an archive. A request that finds four deletions'
+archives on its host already is tried again, like after an error of S3.
 
 The control plane has one archive packed and sent at a time, so an archive waits
 until the ones before it are stored. **Delete without archive**, the removal of a
@@ -755,8 +757,8 @@ workspace and native session files) has been uploaded to the
 **Sandbox archives** bucket and verified
 ([Sandbox archive storage](#sandbox-archive-storage)). New turns, Fork and
 workspace operations wait while the archive is prepared. An archive over 100 GiB
-is refused. One that the host has no disk space for is tried again, and the
-details say so. A refusal or a failed upload keeps the container. The host
+is refused, and so is one that the host has no disk space for; the details say
+which. A refusal or a failed upload keeps the container. The host
 removes the container only after the object's checksum and length match and the
 receipt is committed; if the host reports the container missing or changed first,
 the request fails for operator review. Once an archive is verified, an uncertain
@@ -772,11 +774,16 @@ and what ends the wait: the host reconnecting, or being enrolled again. The
 exception is a host whose server its provider confirmed `terminated`: after 10
 minutes of silence, the container is taken as gone with the machine and the
 deletion finishes without it (`host_reclaimed` in the trajectory and audit),
-even after automatic retries have stopped. Let a pending or verified archive
-deletion finish or fail before you choose this action. Because the workspace
-files and native session history cannot be recovered, the red button stays
-disabled until you type the phrase shown, such as `delete 1 sandbox`; the
-browser then asks once more before the request is sent.
+even after automatic retries have stopped. Because the workspace files and native
+session history cannot be recovered, the red button stays disabled until you type
+the phrase shown, such as `delete 1 sandbox`; the browser then asks once more
+before the request is sent.
+
+**Delete without archive** also takes over a request for an archive that waits for
+its turn or for its next attempt, or whose retries have stopped. The host first
+deletes what it had packed, and the control plane aborts the uploads. While an
+attempt runs, the action is refused; try it again later. Once an archive is
+verified, the request for it deletes the container, and the archive stays in S3.
 
 A `cold` sandbox lives only in its
 [checkpoint](#restoring-a-removed-hosts-sandboxes), so
@@ -813,14 +820,19 @@ failed or deleted, and a finished one leaves the default inventory
 **How requests run.** The control plane works on two requests at a time: one that
 has its sandbox packed and sent to S3, and one of all others. Each kind is
 handled in order. Only transient failures retry, with backoff from one minute to
-one hour, for up to eight claims or 24 hours. If the last of them reached the
-host but left no verified archive, the request fails, the host deletes what it
-had packed, and you can request either deletion again. Any other stopped request
-stays fenced. After you fix the cause, **Resume deletion** starts a new retry
-window for the same request, keeping its archive or discard choice and any
-verified receipt. The details show each request's attempts (host, last confirmed
-stage, outcome, failure code); this history is best-effort and never holds up a
-deletion.
+one hour, for up to eight attempts or 24 hours after the first one. If the host
+answered the last of them but no archive was verified, the request fails, the
+host deletes what it had packed, and you can request either deletion again. Any
+other stopped request stays fenced. After you fix the cause, **Resume deletion**
+starts a new retry window for the same request, keeping its archive or discard
+choice and any verified receipt. The details show each request's attempts (host,
+last confirmed stage, outcome, failure code); this history is best-effort and
+never holds up a deletion.
+
+When the host did not answer the last attempt, or the control plane was killed
+during it, the host keeps what it had packed. The packed archive takes disk space
+and one of the host's four places for pending archives until you choose
+**Resume deletion** or **Delete without archive**.
 
 ### Removing a stale entry
 

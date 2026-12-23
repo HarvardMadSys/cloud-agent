@@ -536,6 +536,11 @@ async def delete_admin_sandbox(
             else "Stop the sandbox before archiving it to S3 and deleting it.",
         ),
         "busy": (409, "Sandbox has an active turn, operation, or snapshot. Wait until it is idle."),
+        "archiving": (
+            409,
+            "The sandbox is being archived to S3 now. Try again later: it can be deleted without "
+            "an archive if this attempt fails.",
+        ),
         "no_container": (
             409,
             "The retained container identity is unavailable. Refresh details before deleting it.",

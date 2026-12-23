@@ -184,12 +184,14 @@ def test_a_request_that_prepared_an_archive_shows_its_receipt(tmp_path, caplog, 
     )
     prepared = ArchiveIdentity("athr_origin", "delete-1", 2, "container-1", "archives/one.tar")
     service.prepare(prepared)
+    # The removal of the container was authorized, with its archive stored.
+    (service._directory(prepared) / "commit.json").write_text("{}")
 
     with pytest.raises(SessionLeaseLost, match="cannot be discarded"):
         service.discard(replace(prepared, archive_key=""), sandbox_id="asbx_one")
 
     rendered = _as_json(_refusal(caplog))
-    assert rendered["receipts"] == ["prepare"]
+    assert rendered["receipts"] == ["prepare", "commit"]
     assert rendered["archive_request"] == "this"
     # Not the shape of a Docker id: left out rather than logged as given.
     assert rendered["container"] == "invalid"

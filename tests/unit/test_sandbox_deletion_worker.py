@@ -717,7 +717,7 @@ async def test_failure_diagnostics_do_not_change_retry_or_cleanup_policy(monkeyp
         monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS
     )
     sandbox_manager.upload_sandbox_deletion_archive.side_effect = SandboxManagerError(
-        503, "private https://signed.invalid/token"
+        500, "private https://signed.invalid/token"
     )
     store.sandbox.fail_admin_sandbox_deletion.return_value = DeletionFailureDecision(
         recorded=True,
@@ -729,7 +729,7 @@ async def test_failure_diagnostics_do_not_change_retry_or_cleanup_policy(monkeyp
     result = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
     assert result["retain_pending"] is False
     assert result["failure_code"] == "sandbox_manager_unavailable"
-    assert result["sandbox_manager_status"] == 503
+    assert result["sandbox_manager_status"] == 500
     assert result["retry_class"] == "transient"
     assert result["cleanup_outcome"] == "acknowledged"
     assert result["attempt_correlation_id"] == "00000000-0000-0000-0000-000000000001"
@@ -744,6 +744,23 @@ async def test_failure_diagnostics_do_not_change_retry_or_cleanup_policy(monkeyp
     assert warning.retry_at is None
     assert warning.terminal_reason == "retry_budget_exhausted"
     assert warning.failure_transition_recorded is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [502, 503, 504])
+async def test_the_last_attempt_asks_no_absent_host_to_drop_its_archive(monkeypatch, status):
+    """An abort it never got would still be the first thing a resumed request asks for."""
+    store, sandbox_manager, archives, _events = setup(
+        monkeypatch, attempt=DELETION_RETRY_MAX_ATTEMPTS
+    )
+    sandbox_manager.upload_sandbox_deletion_archive.side_effect = SandboxManagerError(
+        status, "away"
+    )
+    assert await run(store, archives)
+    sandbox_manager.abort_sandbox_deletion.assert_not_awaited()
+    store.sandbox.renew_admin_sandbox_deletion_claim.assert_not_awaited()
+    result = store.sandbox.fail_admin_sandbox_deletion.call_args.kwargs
+    assert (result["retain_pending"], result["cleanup_outcome"]) == (True, "not_required")
 
 
 @pytest.mark.asyncio

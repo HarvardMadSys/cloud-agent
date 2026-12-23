@@ -154,6 +154,8 @@ class _Ledger:
         #: Automatic retries stopped until an administrator resumes the request.
         self.stopped = False
         self.cleanup_key: str | None = None
+        #: The administrator gave up the archive.
+        self.discard = False
         self.recover_reclaimed_admin_sandbox_discard = AsyncMock(return_value=False)
         self.update_admin_sandbox_deletion_attempt_stage = AsyncMock()
 
@@ -174,6 +176,7 @@ class _Ledger:
             "deletion_request_id": "delete-1",
             "deletion_claim_token": "claim-token",
             "deletion_state": self.state,
+            "deletion_discard": self.discard,
             "deletion_archive_key": self.archive.get("archive_key"),
             "deletion_sha256": self.archive.get("sha256"),
             "deletion_composite_sha256": self.archive.get("composite_sha256"),
@@ -190,6 +193,11 @@ class _Ledger:
         return True
 
     async def complete_admin_sandbox_deletion(self, **_values):
+        self.state = "deleted"
+        return True
+
+    async def complete_admin_sandbox_discard(self, **_values):
+        assert self.discard
         self.state = "deleted"
         return True
 
@@ -734,6 +742,64 @@ async def test_a_host_that_stays_away_leaves_a_request_that_can_be_resumed(delet
     assert deletion.docker.exports == 1
 
 
+@pytest.mark.parametrize("last", ["/thread-origin", "/prepare", "/upload"])
+async def test_a_host_lost_in_the_last_attempt_keeps_its_archive_for_the_resumption(deletion, last):
+    deletion.bucket.complete_conflicts = DELETION_RETRY_MAX_ATTEMPTS - 1
+    for _ in range(DELETION_RETRY_MAX_ATTEMPTS - 1):
+        assert await deletion.attempt()
+    online, gone = deletion.app_transport, []
+
+    async def drops(request):
+        if gone or request.url.path.endswith(last):
+            gone.append(request.url.path)
+            raise httpx.ConnectError("connection refused")
+        return await online.handle_async_request(request)
+
+    deletion.app_transport = SimpleNamespace(handle_async_request=drops)
+    assert await deletion.attempt()
+    assert (deletion.ledger.state, deletion.ledger.stopped) == ("pending", True)
+    assert not any(path.endswith("abort") for path in gone)
+    deletion.app_transport = online
+    deletion.ledger.resume()
+    assert await deletion.attempt()
+    deletion.check_deleted()
+    assert deletion.docker.exports == 1
+
+
+@pytest.mark.parametrize("available", [True, False])
+async def test_a_discard_takes_over_a_request_whose_archive_is_not_stored(deletion, available):
+    """What the host packed and sent goes, and then the container, with no archive stored."""
+    client = deletion.archives._client
+    abort, dropped = client.abort_multipart_upload, []
+
+    def abort_with_a_part_on_its_way(**request):
+        upload = deletion.bucket.uploads.get(request["UploadId"])
+        answer = abort(**request)
+        if not dropped:
+            deletion.bucket.uploads[request["UploadId"]] = upload
+        dropped.append((request["Key"], request["UploadId"]))
+        return answer
+
+    deletion.monkeypatch.setattr(client, "abort_multipart_upload", abort_with_a_part_on_its_way)
+    deletion.bucket.complete_conflicts = 1
+    assert await deletion.attempt()
+    assert (deletion.directory / "container-rootfs.tar").exists()
+    deletion.ledger.discard = True
+    if not available:
+        deletion.monkeypatch.setattr(
+            worker.S3SandboxArchiveStore,
+            "for_deployment",
+            AsyncMock(return_value=S3SandboxArchiveStore(SandboxArchiveConfiguration())),
+        )
+    assert await deletion.attempt()
+    assert (deletion.ledger.state, deletion.docker.current) == ("deleted", None)
+    assert (deletion.ledger.archive, deletion.bucket.versions) == ({}, {})
+    assert not (deletion.directory / "container-rootfs.tar").exists()
+    assert len(dropped) == (2 if available else 1)
+    assert len(set(dropped)) == 1
+    assert (deletion.bucket.uploads == {}) is available
+
+
 async def test_archives_disabled_after_the_packing_free_the_host(deletion):
     deletion.bucket.complete_conflicts = 1
     assert await deletion.attempt()
@@ -944,8 +1010,13 @@ async def test_a_host_without_room_for_the_archive_refuses_before_it_exports(del
     assert deletion.docker.exports == 0
     [failure] = deletion.ledger.failures
     assert "too little free disk space" in failure["error"]
-    # Another deletion's archive may be what fills the disk.
-    assert (failure["sandbox_manager_status"], failure["retry_class"]) == (507, "transient")
+    # Nothing was packed, so the administrator can ask for either deletion at once.
+    assert (failure["sandbox_manager_status"], failure["retry_class"]) == (507, "operator_action")
+    assert (deletion.ledger.state, failure["cleanup_outcome"]) == ("failed", "acknowledged")
+
+
+async def test_a_host_with_just_enough_room_packs_the_archive(deletion, monkeypatch):
+    deletion.docker.whole_bytes = 50_000
     _free(monkeypatch, SCRATCH_DISK_RESERVE_BYTES + 50_000)
     assert await deletion.attempt()
     deletion.check_deleted()

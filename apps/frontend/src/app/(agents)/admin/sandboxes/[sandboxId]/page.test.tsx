@@ -659,6 +659,33 @@ describe('admin sandbox trajectory', () => {
     expect(screen.getByRole('button', { name: 'Deletion in progress' })).toBeDisabled();
   });
 
+  it.each([
+    ['is waiting to retry', null],
+    ['ran out of retries', '2026-10-10T10:00:00Z'],
+  ])('gives up the archive of a request that %s', async (_name, exhaustedAt) => {
+    vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
+      trajectory({
+        sandbox: sandbox({
+          deletion_state: 'pending',
+          deletion_requested_at: '2026-10-10T09:59:30Z',
+          deletion_error: 'S3 did not answer.',
+          deletion_retry_exhausted_at: exhaustedAt,
+        }),
+      }),
+    );
+    vi.mocked(deleteAdminSandbox).mockRejectedValue(
+      new Error('The sandbox is being archived to S3 now.'),
+    );
+    render(<AdminSandboxTrajectoryPage />);
+
+    deleteWithoutArchive(await screen.findByRole('button', { name: 'Delete without archive' }));
+    await act(async () => {});
+    expect(confirm).toHaveBeenCalledWith(expect.stringMatching(/without uploading it to S3/));
+    expect(vi.mocked(deleteAdminSandbox).mock.calls[0][4]).toBe(true);
+    // What the server says when an attempt runs just then.
+    expect(await screen.findByText('The sandbox is being archived to S3 now.')).toBeVisible();
+  });
+
   it('allows a safely failed archive request to be confirmed and retried', async () => {
     vi.mocked(getAdminSandboxTrajectory).mockResolvedValue(
       trajectory({

@@ -154,7 +154,9 @@ def _deletion_failure_details(stage: str, cause: BaseException) -> tuple[str, in
     """Map a failure to bounded diagnostics without persisting provider text."""
     if isinstance(cause, SandboxManagerError):
         status = cause.status_code
-        if status in {401, 403, 404, 409, 410, 413}:
+        # 507: nothing is packed yet, and only an administrator can free the disk or do without
+        # the archive.
+        if status in {401, 403, 404, 409, 410, 413, 507}:
             return "sandbox_manager_precondition", status, "operator_action"
         if status in {408, 425, 429} or status >= 500:
             return "sandbox_manager_unavailable", status, "transient"
@@ -408,6 +410,12 @@ async def _discard(attempt: _Attempt) -> None:
     )
     if deleted.get("deleted") is not True:
         raise ValueError("The host did not confirm container deletion.")
+    if deleted.get("upload_ids"):
+        # The request began as one for an archive.
+        archives = await S3SandboxArchiveStore.for_deployment(store.host_pool)
+        if archives.available:
+            key = archives.key_for(fence["sandbox_id"], fence["request_id"])
+            await _abort_uploads(archives, key, deleted)
     attempt.request_phase = "complete_discard"
     await attempt.reach("database_finalization")
     completed = await store.sandbox.complete_admin_sandbox_discard(
@@ -703,7 +711,8 @@ async def _released(
 
     While another attempt follows, the host keeps the archive it packed, and that attempt goes on
     with it. So it does when the control plane shuts down, which aborts nothing, and when the last
-    attempt did not reach the host: an administrator can then resume the request.
+    attempt ended because the host did not answer: an administrator can then resume the request.
+    Once an abort was asked for, a resumed request only repeats it, and then fails.
     """
     if attempt.discarding or attempt.archive_verified:
         return False
@@ -711,7 +720,9 @@ async def _released(
     if not (attempt.prepare_started or attempt.retried or attempt.cleaning):
         # Release a permanent precondition for operator review.
         return final
-    ends = final or attempt.cleaning or (attempt.prepare_started and attempt.last)
+    unanswered = isinstance(cause, SandboxManagerError) and cause.status_code in {502, 503, 504}
+    gives_up = attempt.prepare_started and attempt.last and not unanswered
+    ends = final or attempt.cleaning or gives_up
     if (
         not isinstance(cause, Exception)
         or not ends

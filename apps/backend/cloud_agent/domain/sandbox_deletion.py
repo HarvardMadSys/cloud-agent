@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 #: Automatic attempts one deletion request may spend before an administrator
 #: has to resume it.
 DELETION_RETRY_MAX_ATTEMPTS = 8
-#: How long after a request (or its resumption) automatic retries continue.
+#: How long after the first attempt at a request, or at its resumption, automatic retries continue.
 DELETION_RETRY_WINDOW_SECONDS = 24 * 60 * 60
 #: The first retry's delay, doubled for every attempt after it, up to the cap.
 DELETION_RETRY_BASE_SECONDS = 60

@@ -53,6 +53,9 @@ MAX_CONCURRENT_TRANSFERS = 2
 # The most a deletion's archive leaves free: enough for the builds of the other archives, which
 # take up to this much scratch space at once (``DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES``).
 _LARGEST_RESERVE_BYTES = 20 * GIB
+# An archive up to this size is gone from the disk soon. It leaves what the other archives leave, so
+# that a nearly full host can still free itself of small sandboxes.
+_SMALL_ARCHIVE_BYTES = 5 * GIB
 # How long the export's hash waits for more of the export once it has caught up.
 _FOLLOW_POLL_S = 0.05
 # How long a stopped export waits for its hash to end.
@@ -63,6 +66,8 @@ _ABANDONED_WAIT_S = 0.5
 _ROOTFS_MEMBER = "container-rootfs.tar"
 _ARCHIVE_HEAD = "archive.head"
 _ARCHIVE_FILES = ("rootfs.partial", _ROOTFS_MEMBER, _ARCHIVE_HEAD)
+# The receipts after which a request's archive is gone.
+_GIVEN_UP = ("abort.json", "discard.json")
 
 
 @dataclass(frozen=True)
@@ -108,7 +113,7 @@ class SandboxDeletionBackupService:
         self._slots = threading.Lock()
         # The bytes each running export has yet to write, by request.
         self._exporting: dict[str, int] = {}
-        # Requests whose abort waits for a running export or upload to stop.
+        # Requests whose abort or discard waits for a running export or upload to stop.
         self._aborting: set[str] = set()
         self._ending = threading.Event()
         self._transfers = threading.BoundedSemaphore(MAX_CONCURRENT_TRANSFERS)
@@ -168,13 +173,18 @@ class SandboxDeletionBackupService:
             raise SessionLeaseLost("sandbox archive must be prepared before this phase")
         if record.get("identity") != self._identity_dict(identity):
             raise SessionLeaseLost("sandbox archive request identity changed")
-        if (directory / "abort.json").exists():
-            raise SessionLeaseLost("sandbox archive request was aborted")
+        self._refuse_given_up(directory)
         return directory, record
+
+    @staticmethod
+    def _refuse_given_up(directory: Path) -> None:
+        """Refuse a phase of an archive that was aborted, or given up for a discard."""
+        if any((directory / name).exists() for name in _GIVEN_UP):
+            raise SessionLeaseLost("sandbox archive request was aborted")
 
     @contextlib.contextmanager
     def _stopping(self, request_id: str) -> Iterator[None]:
-        """Have the request's running export or upload stop, for its abort to follow."""
+        """Have the request's running export or upload stop, for its abort or discard to follow."""
         self._aborting.add(request_id)
         try:
             yield
@@ -196,16 +206,18 @@ class SandboxDeletionBackupService:
         if request_id in self._aborting:
             raise SessionLeaseLost("sandbox archive request was aborted")
 
-    def _go_on_exporting(self, request_id: str, missing_bytes: int) -> None:
+    def _go_on_exporting(self, request_id: str, missing_bytes: int, written_bytes: int) -> None:
         """Refuse to write ``missing_bytes`` more of an export that has no room or is to stop.
 
-        What the other exports have yet to write counts as taken.
+        What the other exports have yet to write counts as taken. An export whose size Docker does
+        not say is judged by ``written_bytes``.
         """
         self._go_on(request_id)
         with self._slots:
             others = sum(self._exporting.values()) - self._exporting.get(request_id, 0)
             disk = shutil.disk_usage(self._state_dir)
-            free = disk.free - _disk_reserve_bytes(disk.total) - others
+            archive_bytes = written_bytes + missing_bytes
+            free = disk.free - _disk_reserve_bytes(disk.total, archive_bytes) - others
             if free < missing_bytes:
                 raise ArchiveNoSpace(max(0, free), free_bytes=max(0, free))
             self._exporting[request_id] = missing_bytes
@@ -252,6 +264,11 @@ class SandboxDeletionBackupService:
                 outcome.append(exc)
 
         with rootfs.open("wb") as output:
+
+            def go_on(missing_bytes: int) -> None:
+                written_bytes = os.fstat(output.fileno()).st_size
+                self._go_on_exporting(identity.request_id, missing_bytes, written_bytes)
+
             os.chmod(rootfs, 0o600)
             follower = threading.Thread(target=follow, name="sandbox-archive-digest", daemon=True)
             follower.start()
@@ -263,7 +280,7 @@ class SandboxDeletionBackupService:
                     container_id=identity.expected_container_id,
                     output=output,
                     max_bytes=max(0, self._max_bytes - _HASH_CHUNK_BYTES),
-                    check=lambda missing: self._go_on_exporting(identity.request_id, missing),
+                    check=go_on,
                 )
                 # A hash that failed while the export was written is only seen here.
                 if outcome and isinstance(outcome[0], BaseException):
@@ -271,7 +288,7 @@ class SandboxDeletionBackupService:
                 output.flush()
                 written.set()
                 while follower.is_alive():
-                    self._go_on_exporting(identity.request_id, 0)
+                    go_on(0)
                     follower.join(_FOLLOW_POLL_S)
             except BaseException:
                 abandoned.set()
@@ -300,7 +317,7 @@ class SandboxDeletionBackupService:
 
         def chunks() -> Iterator[bytes]:
             for chunk in _archive_chunks(head, rootfs, tail):
-                self._go_on_exporting(request_id, 0)
+                self._go_on_exporting(request_id, 0, rootfs_bytes)
                 yield chunk
 
         sha256, parts = archive_checksums(chunks(), self._part_bytes)
@@ -350,8 +367,7 @@ class SandboxDeletionBackupService:
                 for candidate in self._state_dir.iterdir()
                 if candidate.is_dir()
                 and (candidate / "prepare.json").exists()
-                and not (candidate / "deleted.json").exists()
-                and not (candidate / "abort.json").exists()
+                and not any((candidate / name).exists() for name in ("deleted.json", *_GIVEN_UP))
             )
             if pending >= MAX_PENDING_ARCHIVES:
                 # Not :class:`SessionBusy`, which would end the request: a slot comes free.
@@ -377,8 +393,7 @@ class SandboxDeletionBackupService:
         The caller holds the request's lock.
         """
         directory = self._directory(identity)
-        if (directory / "abort.json").exists():
-            raise SessionLeaseLost("sandbox archive request was aborted")
+        self._refuse_given_up(directory)
         if not (directory / "prepare.json").exists():
             return None
         _directory, record = self._prepared(identity)
@@ -588,6 +603,8 @@ class SandboxDeletionBackupService:
         """
         with self._stopping(identity.request_id), self._requests.hold(identity.request_id):
             directory = self._directory(identity)
+            if any((directory / name).exists() for name in ("commit.json", "discard.json")):
+                raise SessionLeaseLost("sandbox deletion cannot be aborted any more")
             record = self._read(directory / "prepare.json")
             if record is None:
                 # The abort may arrive before a delayed prepare, or after a crash while exporting:
@@ -599,8 +616,6 @@ class SandboxDeletionBackupService:
                 return self._abort_receipt(identity)
             if record.get("identity") != self._identity_dict(identity):
                 raise SessionLeaseLost("sandbox archive request identity changed")
-            if (directory / "commit.json").exists():
-                raise SessionLeaseLost("verified sandbox deletion cannot be aborted")
             self._supervisor.abort_archive(
                 ChatSandboxSpec(**record["spec"]),
                 request_id=identity.request_id,
@@ -613,10 +628,11 @@ class SandboxDeletionBackupService:
     def discard(self, identity: ArchiveIdentity, *, sandbox_id: str) -> dict[str, Any]:
         """Remove the exact stopped container without exporting or uploading it.
 
-        A refusal, or a receipt write the filesystem failed, is logged with the group state the
-        fences read, and raised unchanged.
+        The request may have begun as one for an archive, which is then dropped. A refusal, or a
+        receipt write the filesystem failed, is logged with the group state the fences read, and
+        raised unchanged.
         """
-        with self._requests.hold(identity.request_id):
+        with self._stopping(identity.request_id), self._requests.hold(identity.request_id):
             try:
                 return self._discard(identity, sandbox_id=sandbox_id)
             except (SandboxError, ValueError, OSError) as exc:
@@ -687,22 +703,14 @@ class SandboxDeletionBackupService:
                 if recorded_sandbox_id is not None and recorded_sandbox_id != sandbox_id:
                     raise SessionLeaseLost("sandbox discard request identity changed")
                 return self._discard_receipt(identity)
-            if any(
-                (directory / name).exists()
-                for name in (
-                    "prepare.json",
-                    "upload.json",
-                    "commit.json",
-                    "deleted.json",
-                    "abort.json",
-                )
-            ):
+            if any((directory / name).exists() for name in ("commit.json", "deleted.json")):
                 raise SessionLeaseLost("sandbox archive request cannot be discarded")
             record = self._read(directory / "discard.json")
             if record is None:
                 record = self._authorize_discard_locked(identity, directory, sandbox_id=sandbox_id)
             elif record.get("identity") != self._identity_dict(identity):
                 raise SessionLeaseLost("sandbox discard request identity changed")
+            self._remove_archive(directory)
             discarded: dict[str, Any] = {"identity": self._identity_dict(identity)}
             if record.get("target_absent") is True:
                 if not sandbox_id or record.get("sandbox_id") != sandbox_id:
@@ -724,13 +732,13 @@ class SandboxDeletionBackupService:
             self._append(directory / "discarded.json", discarded)
             return self._discard_receipt(identity)
 
-    @staticmethod
-    def _discard_receipt(identity: ArchiveIdentity) -> dict[str, Any]:
+    def _discard_receipt(self, identity: ArchiveIdentity) -> dict[str, Any]:
+        uploads = list(self._uploads(self._directory(identity)))
         return {
             "request_id": identity.request_id,
             "container_id": identity.expected_container_id,
             "deleted": True,
-        }
+        } | ({"upload_ids": uploads} if uploads else {})
 
 
 class _RequestLocks:
@@ -757,12 +765,14 @@ class _RequestLocks:
                     del self._held[request_id]
 
 
-def _disk_reserve_bytes(total_bytes: int) -> int:
-    """What a deletion's archive leaves free on a disk of ``total_bytes``.
+def _disk_reserve_bytes(total_bytes: int, archive_bytes: int) -> int:
+    """What a deletion's archive of ``archive_bytes`` leaves free on a disk of ``total_bytes``.
 
-    More than the other archives do: it may stay for hours, and the sandboxes that run on the disk,
-    and their own archives, need room meanwhile.
+    A large one leaves more than the other archives do: it may stay for hours, and the sandboxes
+    that run on the disk, and their own archives, need room meanwhile.
     """
+    if archive_bytes <= _SMALL_ARCHIVE_BYTES:
+        return SCRATCH_DISK_RESERVE_BYTES
     return max(SCRATCH_DISK_RESERVE_BYTES, min(total_bytes // 20, _LARGEST_RESERVE_BYTES))
 
 
