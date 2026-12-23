@@ -96,7 +96,7 @@ async def test_claude_receives_github_results_through_the_relay(
     try:
         store = FakeStore(
             connections={7: _connection(7, "GitHub", url=f"http://127.0.0.1:{mcp_port}/mcp")},
-            bindings=[_binding(7, "github", rules={tool: {"policy": "allow", "fingerprint": ""}})],
+            bindings=[_binding(7, "github", rules={tool: {"policy": "allow"}})],
             snapshots={7: _snapshot(7, tool)},
         )
         app = FastAPI()
