@@ -1667,6 +1667,37 @@ async def test_a_round_the_goal_withdraws_lets_the_owners_waiting_message_go_nex
     )
 
 
+async def test_a_stale_round_the_sweep_withdraws_lets_the_owners_waiting_message_go_next(
+    api: Api,
+):
+    """An edit leaves a claimed round alone; its lost runner queues it again, now stale."""
+    job = await api.create(prompt="ship the export", goal={"objective": "the export works"})
+    thread_id = job["thread_id"]
+    await api.run(job)
+    claim = await api.claim((await api.turns(thread_id))[-1]["id"])
+    waiting = await api.send(thread_id, "use CSV, not JSON")
+    assert waiting.json()["pending"] is not None
+    edited = await api.client.put(
+        f"/v1/agent/threads/{thread_id}/goal",
+        json={"goal": {"objective": "the export works", "max_rounds": 9}},
+    )
+    assert edited.status_code == 200, edited.text
+    await api.pool.execute(
+        "UPDATE agent_attempts SET lease_expires_at = NOW() - INTERVAL '1 second' WHERE id = $1",
+        claim["attempt_id"],
+    )
+    await api.store.attempt_commands.reap_expired()
+
+    await api.store.goals.sweep_goal_scheduling(arm_after_seconds=60, stalled_after_seconds=3600)
+    await settle_waiting_queues(api.store, owners=api.owners, github_app=None)
+
+    assert [
+        (turn["turn_source"], turn["state"], turn["task_prompt"])
+        for turn in (await api.turns(thread_id))[2:]
+    ] == [("human", "queued", "use CSV, not JSON")]
+    assert (await api.queue(thread_id))["queue_paused_reason"] is None
+
+
 async def test_an_idle_send_on_a_paused_queue_continues_it_oldest_first(api: Api):
     job = await api.create()
     thread_id = job["thread_id"]

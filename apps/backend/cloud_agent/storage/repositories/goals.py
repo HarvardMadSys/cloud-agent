@@ -420,20 +420,22 @@ class PostgresGoalRepository(GoalRepository):
                 FOR NO KEY UPDATE OF t SKIP LOCKED
                 """
             )
-            cancelled: list[Any] = []
+            withdrawn: list[Any] = []
             if stale:
-                cancelled = await conn.fetch(
+                # Asked again under the lock: a round may have settled while it was taken.
+                withdrawn = await conn.fetch(
                     f"""
-                    UPDATE agent_jobs j
-                    SET state = 'cancelled', cancel_requested = TRUE,
-                        terminal_resume_pending = TRUE, updated_at = NOW()
+                    SELECT t.id AS thread_id, t.goal_state, t.goal_id, t.goal_revision
                     FROM agent_threads t
-                    WHERE {_STALE_ROUND_SQL} AND t.id = ANY($1::text[])
-                    RETURNING j.thread_id, t.goal_state, t.goal_id, t.goal_revision
+                    WHERE t.id = ANY($1::text[])
+                      AND EXISTS (SELECT 1 FROM agent_jobs j WHERE {_STALE_ROUND_SQL})
                     """,
                     [row["id"] for row in stale],
                 )
-            for row in cancelled:
+                await conn.execute(
+                    CANCEL_QUEUED_GOAL_ROUNDS_SQL, [row["thread_id"] for row in withdrawn]
+                )
+            for row in withdrawn:
                 if row["goal_state"] != "active" or row["goal_id"] is None:
                     continue
                 # Only the round was stale: the goal still needs a decision.
