@@ -88,6 +88,7 @@ export interface AdminSessionStatistics {
  */
 export type AdminRunFailureReason =
   | 'agent_error'
+  | 'agent_server_failed'
   | 'agent_exited'
   | 'setup_failed'
   | 'timed_out'
