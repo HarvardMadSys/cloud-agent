@@ -98,8 +98,11 @@ export function RunningDot({ className = 'bg-blue-500' }: { className?: string }
  * The ground a group's steps share, raised in the dark as the reader's own messages are. It reaches
  * past the text's column, so the marks and words on it stay in line with the prose around it.
  */
-export const GROUP_GROUND =
-  '-mx-2.5 mb-2 mt-2.5 rounded-xl bg-surface-muted px-2.5 py-1 dark:bg-surface-raised sm:-mx-3.5 sm:px-3.5';
+const GROUND = '-mx-2.5 bg-surface-muted px-2.5 dark:bg-surface-raised sm:-mx-3.5 sm:px-3.5';
+/** Open at its end while the live line stands there, on `GROUND_END`. */
+export const GROUP_GROUND = `mb-2 mt-2.5 rounded-xl py-1 has-[+[data-ground-end]]:mb-0 has-[+[data-ground-end]]:rounded-b-none has-[+[data-ground-end]]:pb-0 ${GROUND}`;
+/** The end of the ground of the group above, under a line with `data-ground-end`. */
+export const GROUND_END = `mb-2 rounded-b-xl pb-1 ${GROUND}`;
 /** Where a step's evidence stands: under its row, level with the title. */
 export const EVIDENCE_PLACE = 'mb-2.5 min-w-0 sm:ml-[26px]';
 /** The ground of evidence: the page's own, sunk into the group's. */

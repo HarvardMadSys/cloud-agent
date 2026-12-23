@@ -21,6 +21,11 @@ export interface StepGroupProps {
   children: (row: ChatRow) => ReactNode;
 }
 
+/** Reasoning alone is a line of the transcript, as it is before the first step joins it. */
+export function hasGround({ rows }: StepGroupBlock): boolean {
+  return rows.some(({ kind }) => kind !== 'reasoning');
+}
+
 function sum(rows: readonly ChatRow[], count: (row: ChatRow) => number): number {
   return rows.reduce((total, row) => total + count(row), 0);
 }
@@ -84,10 +89,8 @@ export function StepGroup({ group, folds, children }: StepGroupProps) {
   const { open, setOpen, arrive } = useRowDisclosure(group.key, false);
   const drawn = folds ? rowsBeforeFold(group) : rows.length;
   const rest = rows.slice(drawn);
-  // Reasoning alone is a line of the transcript, as it is before the first step joins it.
-  const ground = rows.some(({ kind }) => kind !== 'reasoning');
   return (
-    <div data-step-group="" className={ground ? GROUP_GROUND : undefined}>
+    <div data-step-group="" className={hasGround(group) ? GROUP_GROUND : undefined}>
       {rows.slice(0, drawn).map(children)}
       {rest.length ? (
         <>

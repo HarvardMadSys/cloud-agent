@@ -21,7 +21,7 @@ import { chatBlocks, chatRows, groupedRows, rowsBeforeFold, standardRows } from 
 import { backgroundCaller, callingGroup, drawsLiveCall, liveSpeaker } from './steps/liveSpeaker';
 import { useRowDisclosure } from './steps/rowDisclosure';
 import { ReasoningLine } from './steps/ReasoningLine';
-import { StepGroup } from './steps/StepGroup';
+import { hasGround, StepGroup } from './steps/StepGroup';
 import { StepRow } from './steps/StepRow';
 import { SubagentStep } from './steps/SubagentStep';
 import type {
@@ -153,6 +153,7 @@ export function EventList({
     ...(calling && folds && !unfolded ? calling.rows.slice(rowsBeforeFold(calling)) : []),
   ];
   const speaker = live ? liveSpeaker(blocks, status?.tool, silent) : undefined;
+  const last = blocks.at(-1);
   const lostFocus = useRef<string | null>(null);
   // After the lines, which take the focus of what folds into them in this same draw or not at all.
   useLayoutEffect(() => {
@@ -222,6 +223,7 @@ export function EventList({
           inline
           hidden={speaker?.kind === 'row' && speaker.row.kind === 'event'}
           elsewhere={speaker !== undefined}
+          grounded={last?.kind === 'group' && hasGround(last)}
         />
       ) : null}
     </>
