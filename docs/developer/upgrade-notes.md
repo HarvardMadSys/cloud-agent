@@ -412,6 +412,34 @@ The revision waits at most five seconds for each lock and fails without a
 change when it cannot get one; apply it again. It reads `agent_threads` once
 while holding its lock. The downgrade puts both back, empty.
 
+### Compute operations an internal error stopped are settled
+
+`0171_interrupted_operations` settles the compute operations that an unexpected
+error left `unknown`, where they held back every other operation of their
+server. **Before the upgrade, look for them under Activity**, because most of
+them continue by themselves after it:
+
+- A read, import, extension or Host update continues from its saved step.
+- A release continues too, and **deletes its server**. Do not retry one to
+  cancel it: the retry runs the release. To keep the server, make it
+  observe-only before the upgrade: send `"management_mode": "observe"` and a
+  policy whose `enabled` is `false` to
+  `PATCH /admin/agent/compute-allocations/{allocation_id}/policy`. After the
+  upgrade the release ends as `blocked`; cancel it, then set the mode back to
+  `manage`. Three servers cannot be kept: one that autoscaling manages and one
+  whose release is committed, for which the change is refused, and one whose
+  release has begun to stop its runners, which cannot be cancelled.
+- A node replacement ends as `blocked`, for an administrator to retry or
+  cancel. If its Host had not begun to stop, the Host takes work again.
+- An acquisition stays `unknown`. If it names no resource, its provider may
+  have created one, which an administrator has to identify. If it names one,
+  retry it to finish the server; a release of that server waits until you do.
+
+The revision changes only those rows, which no worker holds, and waits at most
+five seconds for each lock. The control plane being replaced serves on it. If
+that control plane leaves another operation `unknown` before its replacement
+starts, retry it under **Activity**. The downgrade changes nothing.
+
 ### Requests that span the upgrade
 
 The control plane no longer reads the forms of these requests that earlier

@@ -82,14 +82,7 @@ class ComputeResourceWorker:
                 "compute_operation_failed",
                 extra={"operation_id": operation["id"], "error_type": type(exc).__name__},
             )
-            await self.repository.finish_operation(
-                operation_id=operation["id"],
-                generation=operation["generation"],
-                worker_id=operation["worker_id"],
-                state="unknown",
-                step=operation["step"],
-                message="An internal error interrupted the operation. Its checkpoint is preserved for recovery.",
-            )
+            await self.reconciler.interrupted(operation)
         finally:
             execution.cancel()
             heartbeat.cancel()

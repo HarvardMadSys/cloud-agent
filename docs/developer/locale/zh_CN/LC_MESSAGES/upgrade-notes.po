@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent \n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 04:14+0000\n"
+"POT-Creation-Date: 2026-12-23 04:46+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -682,7 +682,9 @@ msgid ""
 "`0170_drop_mcp_sessions` drops the table `agent_mcp_transport_sessions` "
 "and the column `agent_threads.goal_repairs_used`, which nothing reads. "
 "The table's rows and the column's values are deleted for good."
-msgstr "`0170_drop_mcp_sessions` 删除 `agent_mcp_transport_sessions` 表和 `agent_threads.goal_repairs_used` 列，没有代码读取它们。表中的行和列中的值会被永久删除。"
+msgstr ""
+"`0170_drop_mcp_sessions` 删除 `agent_mcp_transport_sessions` 表和 "
+"`agent_threads.goal_repairs_used` 列，没有代码读取它们。表中的行和列中的值会被永久删除。"
 
 #: ../developer/upgrade-notes.md:405
 msgid ""
@@ -692,27 +694,86 @@ msgid ""
 "backwards-compatible](operations.md#applying-migrations-that-are-not-"
 "backwards-compatible) describes. A later one serves on it until its "
 "replacement does."
-msgstr "在提交 `33f8497f7` 之前构建的控制平面仍会使用它们，因此无法在此修订版上提供服务。替换这样的控制平面时，请先停止它的写入方，再应用此修订版，步骤见[应用不向后兼容的迁移](operations.md#applying-migrations-that-are-not-backwards-compatible)。更新的控制平面在被替换之前可以在此修订版上继续提供服务。"
+msgstr ""
+"在提交 `33f8497f7` "
+"之前构建的控制平面仍会使用它们，因此无法在此修订版上提供服务。替换这样的控制平面时，请先停止它的写入方，再应用此修订版，步骤见[应用不向后兼容的迁移](operations.md"
+"#applying-migrations-that-are-not-backwards-"
+"compatible)。更新的控制平面在被替换之前可以在此修订版上继续提供服务。"
 
 #: ../developer/upgrade-notes.md:411
 msgid ""
 "The revision waits at most five seconds for each lock and fails without a"
 " change when it cannot get one; apply it again. It reads `agent_threads` "
 "once while holding its lock. The downgrade puts both back, empty."
-msgstr "此修订版获取每个锁最多等待五秒，拿不到就失败且不做任何更改；重新应用即可。它在持有 `agent_threads` 的锁期间会把该表读取一遍。降级会恢复两者，但内容为空。"
+msgstr ""
+"此修订版获取每个锁最多等待五秒，拿不到就失败且不做任何更改；重新应用即可。它在持有 `agent_threads` "
+"的锁期间会把该表读取一遍。降级会恢复两者，但内容为空。"
 
 #: ../developer/upgrade-notes.md:415
+msgid "Compute operations an internal error stopped are settled"
+msgstr "处理因内部错误停下的计算操作"
+
+#: ../developer/upgrade-notes.md:417
+msgid ""
+"`0171_interrupted_operations` settles the compute operations that an "
+"unexpected error left `unknown`, where they held back every other "
+"operation of their server. **Before the upgrade, look for them under "
+"Activity**, because most of them continue by themselves after it:"
+msgstr "`0171_interrupted_operations` 处理因意外错误而停在 `unknown` 的计算操作，它们一直挡着同一台服务器的所有其他操作。**升级之前，请在 Activity 中查看这些操作**，因为其中大多数会在升级后自行继续："
+
+#: ../developer/upgrade-notes.md:422
+msgid "A read, import, extension or Host update continues from its saved step."
+msgstr "读取、导入、延期和 Host 更新会从已保存的步骤继续。"
+
+#: ../developer/upgrade-notes.md:423
+#, python-brace-format
+msgid ""
+"A release continues too, and **deletes its server**. Do not retry one to "
+"cancel it: the retry runs the release. To keep the server, make it "
+"observe-only before the upgrade: send `\"management_mode\": \"observe\"` "
+"and a policy whose `enabled` is `false` to `PATCH /admin/agent/compute-"
+"allocations/{allocation_id}/policy`. After the upgrade the release ends "
+"as `blocked`; cancel it, then set the mode back to `manage`. Three "
+"servers cannot be kept: one that autoscaling manages and one whose "
+"release is committed, for which the change is refused, and one whose "
+"release has begun to stop its runners, which cannot be cancelled."
+msgstr "释放操作也会继续，并**删除它的服务器**。不要为了取消而重试它：重试就会执行释放。要保留这台服务器，请在升级之前把它设为只观察：向 `PATCH /admin/agent/compute-allocations/{allocation_id}/policy` 发送 `\"management_mode\": \"observe\"` 和 `enabled` 为 `false` 的策略。升级之后，这个释放操作会以 `blocked` 结束；取消它，再把模式改回 `manage`。有三种服务器无法保留：由自动扩缩容管理的，以及释放操作已经提交的，这两种会拒绝这个修改；还有释放操作已经开始停止其 runner 的，这种释放操作不能取消。"
+
+#: ../developer/upgrade-notes.md:432
+msgid ""
+"A node replacement ends as `blocked`, for an administrator to retry or "
+"cancel. If its Host had not begun to stop, the Host takes work again."
+msgstr "节点替换会变为 `blocked`，由管理员重试或取消。如果它的 Host 当时还没有开始停止，这台 Host 会重新接受工作。"
+
+#: ../developer/upgrade-notes.md:434
+msgid ""
+"An acquisition stays `unknown`. If it names no resource, its provider may"
+" have created one, which an administrator has to identify. If it names "
+"one, retry it to finish the server; a release of that server waits until "
+"you do."
+msgstr "获取操作保持 `unknown`。如果它没有写明资源，服务商可能已经创建了一个，需要管理员来确认。如果它写明了资源，请重试它来完成这台服务器；在此之前，这台服务器的释放操作会一直等待。"
+
+#: ../developer/upgrade-notes.md:438
+msgid ""
+"The revision changes only those rows, which no worker holds, and waits at"
+" most five seconds for each lock. The control plane being replaced serves"
+" on it. If that control plane leaves another operation `unknown` before "
+"its replacement starts, retry it under **Activity**. The downgrade "
+"changes nothing."
+msgstr "这个版本只修改这些行，没有 worker 占用它们，每个锁最多等待五秒。正在被替换的控制平面可以在这个版本上继续服务。如果它在新控制平面启动之前又留下了 `unknown` 的操作，请在 **Activity** 中重试。降级不做任何改动。"
+
+#: ../developer/upgrade-notes.md:443
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"
 
-#: ../developer/upgrade-notes.md:417
+#: ../developer/upgrade-notes.md:445
 msgid ""
 "The control plane no longer reads the forms of these requests that "
 "earlier releases sent or issued, so each is refused once around the "
 "upgrade. None of them changes stored data."
 msgstr "早期版本发出或签发的以下几种请求形式，控制平面不再读取，所以升级前后，每种请求都会被拒绝一次。它们都不会改动已存储的数据。"
 
-#: ../developer/upgrade-notes.md:421
+#: ../developer/upgrade-notes.md:449
 msgid ""
 "**Sign-in.** A browser tab that loaded the web app before the upgrade "
 "names the account in a field the control plane no longer reads, so its "
@@ -721,7 +782,7 @@ msgstr ""
 "**登录**。在升级之前加载了 Web 应用的浏览器标签页，会把账号填在控制平面不再读取的字段里，所以在重新加载页面之前，它的登录请求会以 422"
 " 被拒绝。"
 
-#: ../developer/upgrade-notes.md:424
+#: ../developer/upgrade-notes.md:452
 msgid ""
 "**Retries.** A new conversation or message retried with the same "
 "`Idempotency-Key` across the upgrade is refused with 409, the answer to a"
@@ -731,14 +792,14 @@ msgstr ""
 "**重试**。在升级前后用同一个 `Idempotency-Key` 重试的新对话或消息会以 409 "
 "被拒绝，这是同一个键被用于不同内容时的响应。第一次发送已被接受，仍然有效。"
 
-#: ../developer/upgrade-notes.md:427
+#: ../developer/upgrade-notes.md:455
 msgid ""
 "**Next pages.** A next-page cursor of the conversation list or of a "
 "conversation search issued before the upgrade is refused. Loading the "
 "list again starts from its first page."
 msgstr "**下一页**。升级之前签发的对话列表或对话搜索的下一页游标会被拒绝。重新加载列表会从第一页开始。"
 
-#: ../developer/upgrade-notes.md:430
+#: ../developer/upgrade-notes.md:458
 msgid ""
 "**Profiling samples.** While operation profiling collects, each record a "
 "host of the previous release delivers is refused with 422, and the host "
@@ -748,11 +809,11 @@ msgstr ""
 "**性能剖析样本**。操作性能剖析在采集时，上一版本的主机送来的每条记录都会以 422 "
 "被拒绝，主机随即丢弃这个样本。要让样本保持完整，请在上线期间停止采集。"
 
-#: ../developer/upgrade-notes.md:434
+#: ../developer/upgrade-notes.md:462
 msgid "The tunnel firewall on the control-plane machine"
 msgstr "控制平面机器上的隧道防火墙"
 
-#: ../developer/upgrade-notes.md:436
+#: ../developer/upgrade-notes.md:464
 msgid ""
 "Server setup installs the `ip cloud_agent_tunnels` firewall table on the "
 "control-plane machine before it authorizes any tunnel key ([Automatic "
@@ -766,11 +827,11 @@ msgstr ""
 "setup)）。如果一台机器上的设置全都是早期构建准备的，那么在这台机器上重新准备设置之前，它都没有这张表。升级之后，请准备一次设置，再确认 "
 "`sudo nft list table ip cloud_agent_tunnels` 能显示这张表。"
 
-#: ../developer/upgrade-notes.md:443
+#: ../developer/upgrade-notes.md:471
 msgid "Archive reads name an exact object version"
 msgstr "读取归档时指明确切的对象版本"
 
-#: ../developer/upgrade-notes.md:445
+#: ../developer/upgrade-notes.md:473
 msgid ""
 "The control plane now signs a checkpoint restore or an environment "
 "snapshot read only at the object version its receipt recorded, and a "
@@ -782,31 +843,31 @@ msgid ""
 "reported unavailable. To find any, before upgrading:"
 msgstr "控制平面现在只按收据记录的对象版本为检查点恢复或环境快照读取签名，并且只在检查点所属沙箱自己的键下为它签名。主机写入的每个对象都会报告版本，因为只有在存储桶开启版本控制时写入才会被签名，所以现有记录都带有版本。没有记录版本的检查点或快照记录将无法再被读取：检查点的恢复会被拒绝，直到该组被标记为丢失；快照会被报告为不可用。升级前可以这样查找这类记录："
 
-#: ../developer/upgrade-notes.md:460
+#: ../developer/upgrade-notes.md:488
 msgid ""
 "Archive storage requires bucket versioning: as before this release, the "
 "control plane signs no archive write to a bucket without it, and a host "
 "now also refuses a checkpoint upload that returns no version."
 msgstr "归档存储要求存储桶开启版本控制：与此前版本一样，控制平面不会为未开启版本控制的存储桶签名任何归档写入；现在主机也会拒绝没有返回版本的检查点上传。"
 
-#: ../developer/upgrade-notes.md:464
+#: ../developer/upgrade-notes.md:492
 msgid "Records stored by earlier builds"
 msgstr "早期构建存储的记录"
 
-#: ../developer/upgrade-notes.md:466
+#: ../developer/upgrade-notes.md:494
 msgid ""
 "The web app reads only the forms of records that current builds store. "
 "Older records still open, with less detail:"
 msgstr "Web 应用只读取当前构建所存储的记录形式。较早的记录仍然可以打开，只是细节少一些："
 
-#: ../developer/upgrade-notes.md:469
+#: ../developer/upgrade-notes.md:497
 msgid ""
 "**Trajectories.** A Codex event stored without the mark that names its "
 "protocol shows as a raw step, and a Claude progress counter that a run "
 "kept as a diagnostic shows as a step of its own."
 msgstr "**轨迹**。存储时没有标明协议的 Codex 事件显示为原始步骤；运行中作为诊断信息保留下来的 Claude 进度计数器会单独显示为一个步骤。"
 
-#: ../developer/upgrade-notes.md:472
+#: ../developer/upgrade-notes.md:500
 msgid ""
 "**Audit log.** A sandbox archive settings change recorded without the "
 "settings before and after it reads *Changed sandbox archive settings*. A "
@@ -817,31 +878,32 @@ msgstr ""
 "settings*。如果服务器是由更早的构建移除的，与它有关的服务器请求就丢失了结果，显示为 *Outcome no longer "
 "recorded*。"
 
-#: ../developer/upgrade-notes.md:477
+#: ../developer/upgrade-notes.md:505
 msgid "When a change needs a note here"
 msgstr "哪些改动要在这里说明"
 
-#: ../developer/upgrade-notes.md:479
+#: ../developer/upgrade-notes.md:507
 msgid "Describe it here in the same pull request:"
 msgstr "在同一个拉取请求中把它写在这里："
 
-#: ../developer/upgrade-notes.md:481
+#: ../developer/upgrade-notes.md:509
 msgid ""
 "a migration: which existing rows it changes, how long it can lock, "
 "whether the control plane being replaced can serve on it until its "
 "replacement, and whether its downgrade refuses;"
 msgstr "迁移：它改动哪些现有行、可能锁多久、即将被替换的控制平面在被替换之前能否在它上面继续服务，以及降级是否会拒绝；"
 
-#: ../developer/upgrade-notes.md:484
+#: ../developer/upgrade-notes.md:512
 msgid "a `.env` line an upgraded deployment can then delete;"
 msgstr "升级后的部署随之可以删除的 `.env` 行；"
 
-#: ../developer/upgrade-notes.md:485
+#: ../developer/upgrade-notes.md:513
 msgid ""
 "a new pinned Postgres or nginx image, which the next deploy restarts that"
 " service on."
 msgstr "新固定的 Postgres 或 nginx 镜像：下一次部署会重启对应的服务。"
 
-#: ../developer/upgrade-notes.md:488
+#: ../developer/upgrade-notes.md:516
 msgid "A note stays until every deployment has upgraded past it."
 msgstr "一条说明会一直保留，直到每个部署都升级到了它之后的版本。"
+
