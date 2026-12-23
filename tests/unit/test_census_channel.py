@@ -725,8 +725,16 @@ def test_a_census_in_flight_when_the_containers_last_window_closes_starts_no_hel
         run=lambda argv, timeout_s: manager.member_window_request(spec, argv, timeout_s=timeout_s)
     )
     cursor = manager.begin_guest_observation(spec, user_uid=MEMBER_UID_BASE, measurement_id="m")
-    handle = sampler.open(uid=MEMBER_UID_BASE, measurement_id="measurement-1", cursor=cursor)
-    assert handle.baseline_taken and sampler.sample(handle, 1)
+    register = [MEMBER_WINDOW_DRIVER, "register", str(MEMBER_UID_BASE), "measurement-1"]
+    assert manager.member_window_request(spec, register, timeout_s=2.0).returncode == 0
+    handle = MemberWindowHandle(
+        measurement_id="measurement-1",
+        uid=MEMBER_UID_BASE,
+        cursor=cursor,
+        opened_host_mono=time.monotonic(),
+        open_scan_ms=0,
+    )
+    assert sampler.sample(handle, 1)
     # The next census reaches the manager and is held there, before its
     # container's channel, while the turn closes the window and its cursor.
     reached, release = threading.Event(), threading.Event()

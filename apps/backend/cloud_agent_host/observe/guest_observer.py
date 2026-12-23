@@ -20,8 +20,9 @@ from cloud_agent_host.observe.guest_observer_scripts import (
     CLEANUP_SCRIPT,
     DRAIN_SCRIPT,
     SNAPSHOT_SCRIPT,
+    TURN_SCRIPT,
 )
-from cloud_agent_host.observe.member_resources import parse_window_samples
+from cloud_agent_host.observe.member_resources import MEMBER_WINDOW_DRIVER, parse_window_samples
 from cloud_agent_host.observe.tool_windows import TOOL_MARK_HELPER, ToolMark
 
 if TYPE_CHECKING:
@@ -47,6 +48,10 @@ MAX_OBSERVED_PROCESSES = 4096
 MAX_OBSERVED_TOOL_MARKS = 1000
 MAX_COMM_BYTES = 64
 MAX_EXECUTABLE_BYTES = 512
+#: A turn's census line: at most the reaper's 4,096 processes.
+MAX_CENSUS_BYTES = 256 * 1024
+#: How long the guest waits for a member window to open.
+WINDOW_OPEN_TIMEOUT_S = 2.0
 
 # Restart an idle observer before the helper's 64 MiB hard cap; the reserve covers ordinary activity
 # while a later turn is active.
@@ -59,6 +64,10 @@ class GuestObserverProtocolError(ValueError):
 
 class GuestObserverRuntimeError(RuntimeError):
     """The fixed in-guest helper could not be started, fenced, or read."""
+
+
+class MemberCensusError(RuntimeError):
+    """The member's processes could not be named, so no prompt may be sent."""
 
 
 @dataclass(frozen=True)
@@ -101,6 +110,92 @@ class _BeginRead:
     problem: str = ""
     mono_offset_ns: int = 0
     clock_error_ns: int = 0
+
+
+#: A member's processes, as (PID, start time).
+MemberProcesses = tuple[tuple[int, int], ...]
+
+
+@dataclass
+class _TurnOpening:
+    """What the turn script did beside its two reads, over every time a begin ran it."""
+
+    uid: int
+    measurement_id: str
+    #: Validates the reaper's text form of a census; raises for a malformed one.
+    parse_processes: Callable[[bytes], MemberProcesses]
+    #: The last exec's census; ``None`` when it returned none.
+    processes: MemberProcesses | None = None
+    window_opened: bool = False
+    window_open_ms: int = 0
+    #: Whether the observer may hold the window, acknowledged or not.
+    window_requested: bool = False
+    #: The guest's clock as the script began and ended; 0 when it did not say.
+    began_guest_ns: int = 0
+    ended_guest_ns: int = 0
+
+    def argv(self) -> tuple[str, ...]:
+        """The turn script's arguments after the begin script's."""
+        return (
+            str(self.uid),
+            MEMBER_WINDOW_DRIVER,
+            self.measurement_id,
+            str(WINDOW_OPEN_TIMEOUT_S),
+        )
+
+    def take(self, result: subprocess.CompletedProcess[bytes]) -> bytes:
+        """Keep the census and the window's line, and return the begin script's own output."""
+        census, _, rest = result.stdout.partition(b"\n")
+        opening, _, rest = rest.partition(b"\n")
+        fence, _, window = rest.partition(b"\n")
+        self.window_opened = False
+        self.began_guest_ns = self.ended_guest_ns = 0
+        # The window is asked for only after the fence is printed.
+        self.window_requested = self.window_requested or bool(fence)
+        try:
+            self._take_census(census)
+        except MemberCensusError:
+            # A failed exec may have ended before its census, and Docker may print in its place:
+            # the caller then takes one of its own.
+            if result.returncode == 0:
+                raise
+        if window:
+            self._take_window(window)
+        return opening + b"\n" + fence
+
+    def _take_census(self, line: bytes) -> None:
+        try:
+            value = _small_json(line, "member process census", limit=MAX_CENSUS_BYTES)
+            if "error" in value:
+                raise MemberCensusError(str(value["error"])[:300])
+            self.processes = self.parse_processes(value["processes"].encode("ascii"))
+            self.began_guest_ns = int(value["guest_mono_ns"])
+        except MemberCensusError:
+            raise
+        except Exception as exc:
+            raise MemberCensusError(f"the census is malformed: {exc}"[:300]) from exc
+
+    def _take_window(self, line: bytes) -> None:
+        """Read whether the window opened; a line that does not say so is a window not measured."""
+        with contextlib.suppress(ValueError, KeyError, TypeError):
+            value = _small_json(line, "member window opening")
+            ended = int(value["guest_mono_ns"])
+            self.window_open_ms = max(0, (ended - int(value["started_ns"])) // 1_000_000)
+            self.window_opened = value["window_opened"] is True
+            self.ended_guest_ns = ended
+
+
+@dataclass(frozen=True)
+class GuestTurnStart:
+    """What was read and opened in a member's guest before its prompt."""
+
+    cursor: GuestObserverCursor
+    #: The member's processes before the prompt; ``None``, only without a usable cursor, when the
+    #: last exec returned no census.
+    processes: MemberProcesses | None
+    window_opened: bool = False
+    #: How long the observer took to open the window.
+    window_open_ms: int = 0
 
 
 @dataclass(frozen=True)
@@ -234,33 +329,49 @@ class GuestObserverController:
         except GuestObserverProtocolError as exc:
             raise GuestObserverRuntimeError(str(exc)) from exc
 
-    def _opening(self, *, idle: bool) -> _BeginRead:
+    def _opening(self, *, idle: bool, turn: _TurnOpening | None = None) -> _BeginRead:
         """Read the opening fence and the fence after it, starting the helper if it is missing.
 
         A cursor already open on the guest forbids a restart, so that caller waits instead.
         """
         if idle:
             try:
-                return self._begin_read(opening_wait_s=0)
+                return self._begin_read(opening_wait_s=0, turn=turn)
             except GuestObserverRuntimeError:
                 self.ensure()
-        return self._begin_read(opening_wait_s=3.0)
+        return self._begin_read(opening_wait_s=3.0, turn=turn)
 
-    def _begin_read(self, *, opening_wait_s: float) -> _BeginRead:
+    def _begin_read(self, *, opening_wait_s: float, turn: _TurnOpening | None) -> _BeginRead:
         """Run the fixed begin script: the opening read, a full poll, then the fence.
 
         The opening read checks liveness and the trusted binary. It may come from a poll that
         started before it, so the fence crosses the following complete poll too: pre-turn events and
         losses are then the baseline's. Only a failed opening read raises, which a restart answers;
         a failed fence comes back as a read without one.
+
+        For a ``turn`` the same exec first names the member's processes, and last opens its window.
         """
-        argv = _script_argv(BEGIN_SCRIPT, str(opening_wait_s), "3.0", GUEST_BOOT_ID_PATH)
-        host_before = time.monotonic_ns()
         # Both waits, plus the two seconds a single read is allowed.
-        result = self._capture(argv, opening_wait_s + 3.0 + 2.0)
+        timeout_s = opening_wait_s + 3.0 + 2.0
+        script, extra = BEGIN_SCRIPT, tuple[str, ...]()
+        if turn is not None:
+            script, extra = TURN_SCRIPT, turn.argv()
+            # An earlier exec's census is stale once this one is needed.
+            turn.processes = None
+            timeout_s += WINDOW_OPEN_TIMEOUT_S
+        argv = _script_argv(script, str(opening_wait_s), "3.0", GUEST_BOOT_ID_PATH, *extra)
+        host_before = time.monotonic_ns()
+        try:
+            result = self._capture(argv, timeout_s)
+        except Exception:
+            if turn is not None:
+                # It may have been cut off after its window opened.
+                turn.window_requested = True
+            raise
         host_after = time.monotonic_ns()
         failed, stderr = result.returncode != 0, _stderr_tail(result)
-        opening_line, _, fence_line = result.stdout.partition(b"\n")
+        output = result.stdout if turn is None else turn.take(result)
+        opening_line, _, fence_line = output.partition(b"\n")
         try:
             opening = parse_snapshot(opening_line)
         except GuestObserverProtocolError as exc:
@@ -277,7 +388,11 @@ class GuestObserverController:
             or fence.status.poll_seq <= opening.status.poll_seq + 1
         ):
             return _BeginRead(opening, problem="guest observer fence did not cross a full poll")
-        offset, error = _clock_bridge(host_before, host_after, opening, fence)
+        began_ns = (turn.began_guest_ns if turn is not None else 0) or opening.guest_mono_ns
+        ended_ns = (turn.ended_guest_ns if turn is not None else 0) or fence.guest_mono_ns
+        offset, error = _clock_bridge(
+            host_before, host_after, began_ns, fence.guest_mono_ns, ended_ns
+        )
         return _BeginRead(opening, fence, mono_offset_ns=offset, clock_error_ns=error)
 
     def ensure(self) -> None:
@@ -319,14 +434,60 @@ class GuestObserverController:
         started, or one whose journal has grown too long be replaced, since either invalidates every
         older cursor.
         """
+        return self._begin(user_uid=user_uid, idle=idle, measurement_id=measurement_id)
+
+    def begin_turn(
+        self,
+        *,
+        user_uid: int,
+        idle: bool,
+        measurement_id: str,
+        parse_processes: Callable[[bytes], MemberProcesses],
+    ) -> GuestTurnStart:
+        """Name the member's processes, fence the journal and open the member's window.
+
+        One exec while the helper answers, in that order inside the guest (:data:`TURN_SCRIPT`), so
+        the window never opens before its fence. A census the guest could not take raises
+        :class:`MemberCensusError`. No window outlives a begin that returns no usable cursor.
+        """
+        turn = _TurnOpening(user_uid, measurement_id, parse_processes)
+        cursor: GuestObserverCursor | None = None
         try:
-            read = self._opening(idle=idle)
+            cursor = self._begin(
+                user_uid=user_uid, idle=idle, measurement_id=measurement_id, turn=turn
+            )
+        finally:
+            if turn.window_requested and (cursor is None or not cursor.available):
+                with contextlib.suppress(Exception):
+                    self._capture(
+                        [MEMBER_WINDOW_DRIVER, "close", str(user_uid), measurement_id],
+                        WINDOW_OPEN_TIMEOUT_S,
+                    )
+        return GuestTurnStart(
+            cursor=cursor,
+            processes=turn.processes,
+            window_opened=cursor.available and turn.window_opened,
+            window_open_ms=turn.window_open_ms,
+        )
+
+    def _begin(
+        self,
+        *,
+        user_uid: int,
+        idle: bool,
+        measurement_id: str | None,
+        turn: _TurnOpening | None = None,
+    ) -> GuestObserverCursor:
+        try:
+            read = self._opening(idle=idle, turn=turn)
             if idle and read.opening.journal_size >= GUEST_OBSERVER_ROTATE_BYTES:
                 # Decided before the fence is acted on: nothing else replaces a helper that answers
                 # but has stopped publishing. A failed replacement must not reject the turn.
                 with contextlib.suppress(Exception):
                     self.start()
-                read = self._opening(idle=True)
+                read = self._opening(idle=True, turn=turn)
+        except MemberCensusError:
+            raise
         except Exception as exc:
             return GuestObserverCursor.unavailable(user_uid, str(exc))
         snapshot = read.fence
@@ -552,9 +713,9 @@ def parse_status(value: Any) -> GuestObserverStatus:
     )
 
 
-def _small_json(payload: bytes, what: str) -> Any:
+def _small_json(payload: bytes, what: str, *, limit: int = 64 * 1024) -> Any:
     """Decode one bounded JSON document the fixed guest scripts printed."""
-    if len(payload) > 64 * 1024:
+    if len(payload) > limit:
         raise GuestObserverProtocolError(f"{what} is too large")
     try:
         return load_guest_json(payload)
@@ -608,22 +769,22 @@ def parse_drain(payload: bytes) -> tuple[GuestObserverSnapshot, GuestObserverSna
 
 
 def _clock_bridge(
-    host_before: int, host_after: int, opening: GuestObserverSnapshot, fence: GuestObserverSnapshot
+    host_before: int, host_after: int, began_ns: int, fence_ns: int, ended_ns: int
 ) -> tuple[int, int]:
     """The offset from the guest clock to the host's at the fence, and its error.
 
-    The guest read its clock at the opening and at the fence, in one exec the host timed, so the
-    fence was read no sooner than that span after the exec began and no later than its return. The
-    error is half of what is left. A span that does not fit the round trip means the clocks
-    disagree, and only the whole exec brackets the fence.
+    The guest read its clock early in the exec, at the fence and at its last step, and the host
+    timed that exec, so the fence was read no sooner than the first span after the exec began and
+    no later than the second one before its return. The error is half of what is left. Spans that
+    do not fit the round trip mean the clocks disagree, and only the whole exec brackets the fence.
     """
-    span = fence.guest_mono_ns - opening.guest_mono_ns
-    if not 0 <= span <= host_after - host_before:
-        span = 0
-    earliest = host_before + span
-    width = host_after - earliest
+    before, after = fence_ns - began_ns, ended_ns - fence_ns
+    if before < 0 or after < 0 or before + after > host_after - host_before:
+        before = after = 0
+    earliest = host_before + before
+    width = host_after - after - earliest
     # Rounded up, so an odd width's far end is still inside the bound.
-    return earliest + width // 2 - fence.guest_mono_ns, (width + 1) // 2
+    return earliest + width // 2 - fence_ns, (width + 1) // 2
 
 
 def _drain_problem(

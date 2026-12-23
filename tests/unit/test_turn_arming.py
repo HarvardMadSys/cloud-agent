@@ -16,11 +16,11 @@ from tests.unit.test_shared_session_supervisor import (
 )
 
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
+from cloud_agent_host.container.run_beside import run_beside
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
 from cloud_agent_host.runtimes import registered_runtimes
 from cloud_agent_host.runtimes.live import member_launch
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
-from cloud_agent_host.supervisor.turn_arming import run_beside
 
 _CENSUS_THREAD = "turn-member-census"
 

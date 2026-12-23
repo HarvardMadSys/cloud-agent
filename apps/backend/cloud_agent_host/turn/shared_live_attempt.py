@@ -24,6 +24,7 @@ from cloud_agent_host.claimed_job import (
 from cloud_agent_host.container.chat_sandbox import CHAT_WORKDIR, ChatSandboxSpec
 from cloud_agent_host.container.chat_sandbox_models import CHAT_UPLOADS_DIR
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
+from cloud_agent_host.container.run_beside import run_beside
 from cloud_agent_host.container.sandbox import SandboxBackend, SandboxError
 from cloud_agent_host.control_plane_client import ControlPlane, _log_control_failure
 from cloud_agent_host.drivers import DriverError
@@ -342,6 +343,7 @@ class _SharedLiveAttempt:
         self.recovered_initial = False
         self.kept_prepared = False  # found the tree an unadmitted earlier turn prepared
         self.workspace_prepared = False  # prepared one here
+        self.binary_found: bool | None = None  # until the container was asked
 
     def run(self) -> int:
         """Run every stage; whatever ends the attempt leaves the group released or settled."""
@@ -647,8 +649,31 @@ class _SharedLiveAttempt:
             if exit_code is not None:
                 return exit_code
         self.stage = _stage(self.measurement, "workspace_permissions")
-        self.manager.prepare_shared_workspace(spec)
+        if not self._needs_binary():
+            self.manager.prepare_shared_workspace(spec)
+            return None
+        # The preflight's question about PATH, which nothing from here to there changes: asked now,
+        # its exec costs the turn no time of its own.
+        self.binary_found, _ = run_beside(
+            self._has_binary,
+            lambda: self.manager.prepare_shared_workspace(spec),
+            name="turn-binary-check",
+        )
         return None
+
+    def _needs_binary(self) -> bool:
+        """Whether this turn may start a CLI that its container must hold on PATH.
+
+        A release no image carries is on no PATH until its member starts, so its version check is
+        the whole of its preflight.
+        """
+        return (
+            self.lease.get("resident_state") != "live"
+            and self.job.runtime not in release_runtimes()
+        )
+
+    def _has_binary(self) -> bool:
+        return self.retained.has_binary(self.runtime.binary)
 
     def _run_setup_script(self, script: str) -> int | None:
         self.stage = _stage(self.measurement, "setup")
@@ -773,13 +798,9 @@ class _SharedLiveAttempt:
         version_problem = runtime_version_unavailable(self.job, self.retained)
         if version_problem is not None:
             return self._fail(version_problem, lost=False)
-        # A release no image carries is on no PATH until its member starts, so
-        # the version check above is the whole of its preflight.
-        if (
-            self.lease.get("resident_state") != "live"
-            and self.job.runtime not in release_runtimes()
-            and not self.retained.has_binary(self.runtime.binary)
-        ):
+        if self._needs_binary() and self.binary_found is None:
+            self.binary_found = self._has_binary()
+        if self.binary_found is False:
             return self._fail(
                 f"runtime binary {self.runtime.binary!r} is not installed", lost=False, code=2
             )

@@ -139,6 +139,8 @@ class SandboxSpec:
     live_input: bool = False
     #: A terminal that runs ``argv`` as this member slot: a member's own sign-in.
     member_slot: int | None = None
+    #: ``argv`` opens no connection, so it starts without the GitHub relay's trust installed.
+    offline: bool = False
 
 
 class SandboxProcess(ABC):

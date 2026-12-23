@@ -617,6 +617,7 @@ def _sandbox_has_commit(workdir: str, commit: str, backend: SandboxBackend) -> b
             argv=["git", "cat-file", "-e", f"{commit}^{{commit}}"],
             workdir=workdir,
             env=dict(SANDBOX_GIT_ENV),
+            offline=True,
         )
     )
     try:
@@ -763,6 +764,7 @@ def _retained_head(backend: RetainedChatBackend) -> str:
             argv=["git", "rev-parse", "HEAD"],
             workdir=CHAT_WORKDIR,
             env=dict(SANDBOX_GIT_ENV),
+            offline=True,
         )
     )
     return _read_bounded(

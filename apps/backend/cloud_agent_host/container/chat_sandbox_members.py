@@ -176,9 +176,14 @@ class MemberExecMixin(GuestRootExec):
         user_uid: int | None = None,
         user_gid: int | None = None,
         process_pidfile: str | None = None,
+        offline: bool = False,
     ) -> SandboxProcess:
-        """Run an attached command inside the retained container."""
-        current, env = spawn_target(self, spec, env)
+        """Run an attached command inside the retained container.
+
+        ``offline`` skips the GitHub relay's trust, an exec of its own, for a command that opens no
+        connection.
+        """
+        current, env = spawn_target(self, spec, env, offline=offline)
         exec_argv = argv
         if process_pidfile is not None:
             self._validate_member_pidfile(spec, process_pidfile, user_uid=user_uid)

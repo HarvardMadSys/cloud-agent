@@ -147,7 +147,10 @@ def container(tmp_path: Path, monkeypatch) -> Iterator[_Container]:
     monkeypatch.setattr(
         chat_sandbox_members,
         "spawn_target",
-        lambda _manager, _spec, env: (SimpleNamespace(container_id="c1"), dict(env or {})),
+        lambda _manager, _spec, env, **_kwargs: (
+            SimpleNamespace(container_id="c1"),
+            dict(env or {}),
+        ),
     )
     made = _Container(tmp_path)
     yield made

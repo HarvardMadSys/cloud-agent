@@ -585,26 +585,6 @@ class MemberWindowSampler:
         except Exception:
             return False
 
-    def open(
-        self, *, uid: int, measurement_id: str, cursor: GuestObserverCursor
-    ) -> MemberWindowHandle:
-        """Register the member and take the window's opening census.
-
-        The handle is returned even when that failed: the caller still has to close the window so
-        the observer drops its entry.
-        """
-        started = time.monotonic()
-        acknowledged = self._request("register", str(uid), measurement_id)
-        elapsed_ms = max(0, int((time.monotonic() - started) * 1000))
-        return MemberWindowHandle(
-            measurement_id=measurement_id,
-            uid=uid,
-            cursor=cursor,
-            opened_host_mono=started,
-            open_scan_ms=elapsed_ms if acknowledged else 0,
-            baseline_taken=acknowledged,
-        )
-
     def sample(self, handle: MemberWindowHandle, sample_seq: int) -> bool:
         """Take one more census. A failure is a missing cycle, not an error."""
         return self._request("sample", str(handle.uid), handle.measurement_id, str(sample_seq))
