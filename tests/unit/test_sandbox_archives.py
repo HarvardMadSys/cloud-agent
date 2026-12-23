@@ -28,6 +28,7 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
 from cloud_agent_host.archive.sandbox_archives import (
     DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES,
     INITIAL_ARCHIVE_MARKER_FORMAT_VERSION,
+    ArchiveBuildTooSlow,
     SandboxArchiveService,
     SandboxInitialArchiveMarker,
 )
@@ -512,6 +513,20 @@ def test_only_an_urgent_capture_whose_worst_case_fits_spools_beside(
     assert gate.acquire(timeout=0, spool_bytes=4) is not None
 
     assert (gate.acquire(timeout=0, urgent=urgent, spool_bytes=4) is not None) is beside
+
+
+def test_two_captures_spool_together_only_while_the_disk_has_room_for_both() -> None:
+    free = 8
+    gate = CaptureGate(1, spool_budget_bytes=100, free_bytes=lambda: free)
+    # Alone, a capture is not held back: its own streams are bounded by what is free.
+    background = gate.acquire(timeout=0, spool_bytes=5)
+    assert background is not None
+
+    assert gate.acquire(timeout=0, urgent=True, spool_bytes=5) is None
+    free = 10
+    beside = gate.acquire(timeout=0, urgent=True, spool_bytes=5)
+    assert beside is not None
+    assert (gate.reserved_beside(beside), gate.reserved_beside(background)) == (5, 5)
 
 
 def test_a_first_prompt_does_not_wait_for_a_background_capture_that_leaves_room() -> None:
@@ -1452,7 +1467,9 @@ def test_close_is_bounded_and_prevents_a_waiter_from_starting_copy() -> None:
     ("free_gib", "raw_limit_gib"),
     [
         pytest.param(100, 8, id="four-times-the-object-limit"),
-        pytest.param(10, 5, id="half-of-what-the-disk-has-free"),
+        # 1 GiB stays free, and the bundle has room beside the streams.
+        pytest.param(10, 7, id="what-the-disk-has-room-for"),
+        pytest.param(3, 1, id="half-the-room-for-a-bundle-below-its-limit"),
     ],
 )
 def test_the_uncompressed_streams_have_their_own_limit(
@@ -1476,17 +1493,48 @@ def test_the_uncompressed_streams_have_their_own_limit(
     assert {call["max_bytes"] for call in manager.export_calls} == {raw_limit_gib * gib}
 
 
+def test_a_build_beside_another_leaves_what_that_one_may_still_spool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gib = 1024**3
+    monkeypatch.setattr(
+        sandbox_archives.shutil, "disk_usage", lambda _path: SimpleNamespace(free=16 * gib)
+    )
+    gate = CaptureGate(1, spool_budget_bytes=100 * gib)
+    background = gate.acquire(timeout=0, spool_bytes=10 * gib)
+    assert background is not None
+    spec = _spec()
+    manager = _Manager(spec, running=True)
+    service = _service(manager, _Uploader(_config()), capture_slots=gate)
+    service.start()
+    try:
+        service.capture_initial(
+            RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
+            expected_container_id=_CONTAINER_ID,
+            preparation_id=_PREPARATION_ID,
+            base_sha=_BASE_SHA,
+            marker_payload=manager.marker,
+        )
+    finally:
+        service.close()
+        gate.release(background)
+
+    # Of 16 GiB, 1 stays free, the other build may take 10, and the bundle 2.
+    assert [call["max_bytes"] for call in manager.export_calls] == [3 * gib]
+
+
 @pytest.mark.parametrize(
-    ("slot_wait_s", "expected"),
+    ("read_bytes", "slot_wait_s", "expected"),
     [
-        pytest.param(0, ArchiveExportTooLarge, id="with-its-whole-share"),
-        pytest.param(300, SandboxError, id="after-a-long-wait-for-the-slot"),
+        pytest.param(65, 0, ArchiveBuildTooSlow, id="large-with-its-whole-share"),
+        pytest.param(64, 0, SandboxError, id="no-larger-than-the-object-limit"),
+        pytest.param(65, 300, SandboxError, id="after-a-long-wait-for-the-slot"),
     ],
 )
-def test_a_build_is_too_large_only_once_it_had_its_whole_share_of_the_time(
-    slot_wait_s: int, expected: type[SandboxError]
+def test_a_build_is_too_slow_only_for_a_large_workspace_that_had_its_whole_share_of_the_time(
+    read_bytes: int, slot_wait_s: int, expected: type[SandboxError]
 ) -> None:
-    """A stopped container builds no faster next time; a wait for the slot may be shorter."""
+    """Docker or the disk may have stalled: time alone says nothing about the workspace."""
     now = 0.0
 
     class Gate(CaptureGate):
@@ -1496,15 +1544,24 @@ def test_a_build_is_too_large_only_once_it_had_its_whole_share_of_the_time(
             return super().acquire(**kwargs)
 
     class SlowManager(_Manager):
-        def export_archive(self, *args: Any, deadline: float | None = None, **kwargs: Any) -> int:
+        def export_archive(
+            self,
+            _spec: ChatSandboxSpec,
+            _path: str,
+            destination: BinaryIO,
+            *,
+            deadline: float | None = None,
+            **_kwargs: Any,
+        ) -> int:
             nonlocal now
             assert deadline is not None
+            destination.write(b"x" * read_bytes)
             now = deadline
             raise SandboxError("chat sandbox archive export timed out")
 
     spec = _spec()
     manager = SlowManager(spec, running=False)
-    uploader = _Uploader(_config())
+    uploader = _Uploader(replace(_config(), max_archive_bytes=64, multipart_threshold_bytes=64))
     service = _service(manager, uploader, capture_slots=Gate(1), clock=lambda: now)
     service.start()
     try:

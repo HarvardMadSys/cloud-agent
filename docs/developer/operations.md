@@ -1334,9 +1334,11 @@ the sandbox's name.
 
 - **Kinds.** `out_of_memory` (the OOM killer killed a process),
   `container_exited` (a `die` nobody asked for), `memory_high` and `pids_high`
-  (a reading at 90% of the limit), `browser_crashed`, and `mcp_server_failed` (a
+  (a reading at 90% of the limit), `browser_crashed`, `mcp_server_failed` (a
   sandbox MCP program could not start or exited on its own; it names the chat and
-  the server). A stop or deletion the platform made is not an incident.
+  the server), and `archive_too_large` (the workspace was
+  [too large to archive](#sandbox-archives)). A stop or deletion the platform made
+  is not an incident.
 - **Repeats.** Repeats of a kind within a minute become one `.repeated` row with
   a count. A sandbox records at most 60 rows an hour, and one `dropped` row
   counts the rest.
@@ -2214,10 +2216,8 @@ and the chat continues through the ordinary native-resume checks.
 
 **Workspaces too large to archive.** The maximum archive size counts compressed
 bytes. Docker hands the workspace over uncompressed, so a host also limits those
-bytes, to four times the maximum archive size (8 GiB at the default of 2 GiB) and
-to half of what is free on the disk that holds its containers. Building an
-archive may take 8 of the 12 minutes an archive operation has. A workspace over
-one of these limits is not archived, and its chat continues:
+bytes, to four times the maximum archive size (8 GiB at the default of 2 GiB). A
+workspace over either limit is not archived, and its chat continues:
 
 - A new chat's first prompt runs without an initial archive
   (`sandbox_initial_archive_skipped`).
@@ -2225,10 +2225,18 @@ one of these limits is not archived, and its chat continues:
   with `reason: too_large`). It stores no checkpoint either, so the chat cannot
   move to another server until a later stop stores one.
 
-Both events carry the maximum archive size and, in `detail`, what was over its
-limit. Raising the maximum archive size raises the limit on uncompressed bytes
-with it. One build then holds up to five times that size on the host's disk; the
-builds of a host together hold at most 20 GiB.
+The sandbox gets an `archive_too_large` [incident](#sandbox-incidents), and the
+host's log says in `detail` what was over its limit. Raising the maximum archive
+size raises the limit on uncompressed bytes with it.
+
+**Disk space and time for an archive.** A host builds archives on the disk that
+holds its containers. One build takes up to five times the maximum archive size
+there, and the builds of a host together at most 20 GiB. A build that would leave
+less than 1 GiB free fails: a clean stop is tried again until there is space, and
+its chat waits for that, while a first prompt ends with an error. Building may
+take 8 of the 12 minutes an archive operation has. A clean stop that runs out of
+them is tried again too. If its workspace holds more uncompressed bytes than the
+maximum archive size, it counts as too large after three such builds.
 
 **The bucket is set once.** It decides where new archives go, and where
 checkpoints and environment snapshots are read back and deleted: by the exact

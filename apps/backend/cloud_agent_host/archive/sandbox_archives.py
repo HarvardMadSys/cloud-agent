@@ -14,7 +14,7 @@ import shutil
 import tempfile
 import threading
 import time
-from contextlib import contextmanager, suppress
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING, Any, BinaryIO, Final, cast
@@ -69,6 +69,8 @@ RAW_BYTES_PER_ARCHIVE_BYTE: Final = 4
 # Building one bundle holds the uncompressed Docker streams and the compressed object. This is one
 # build at the largest object limit (4 GiB), or two at the default one (2 GiB).
 DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES: Final = 20 * GIB
+# What archives leave free on the disk of their scratch space, which every sandbox shares.
+SCRATCH_DISK_RESERVE_BYTES: Final = GIB
 DEFAULT_ARCHIVE_OPERATION_TIMEOUT_S: Final = 12 * 60.0
 # The share of an operation's time that building its bundle may take. The upload has the rest.
 ARCHIVE_BUILD_TIME_SHARE: Final = 2 / 3
@@ -112,6 +114,22 @@ def names_container(
         and marker.generation == spec.generation
         and marker.container_id == container_id
     )
+
+
+class ArchiveBuildTooSlow(SandboxError):
+    """A workspace over the object limit was not archived in the whole time a build may take.
+
+    The next build may be faster, but nothing says that one ever is.
+    """
+
+
+_NO_SCRATCH_SPACE: Final = "the disk has too little free space to build a sandbox archive"
+
+
+def free_scratch_bytes() -> int:
+    """How much archives may take of the disk their scratch space is on."""
+    free = shutil.disk_usage(tempfile.gettempdir()).free
+    return max(0, free - SCRATCH_DISK_RESERVE_BYTES)
 
 
 def safe_archive_error_type(error: BaseException) -> str:
@@ -158,6 +176,9 @@ class _Capture:
 
     deadline: float
     outcome: bool | None = False
+    slot: CaptureWaiter | None = None
+    #: Uncompressed bytes read from Docker so far.
+    raw_bytes: int = 0
 
 
 def encode_marker(payload: dict[str, object]) -> bytes:
@@ -165,8 +186,10 @@ def encode_marker(payload: dict[str, object]) -> bytes:
     return (json.dumps(payload, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
 
 
-def decode_marker(payload: bytes, *, keys: frozenset[str], what: str) -> dict[str, Any]:
-    """Parse a marker that has exactly ``keys``.
+def decode_marker(
+    payload: bytes, *, keys: frozenset[str], what: str, optional: frozenset[str] = frozenset()
+) -> dict[str, Any]:
+    """Parse a marker that has exactly ``keys``, and any of ``optional``.
 
     The caller refuses the marker it builds unless that encodes back to ``payload``.
     """
@@ -174,7 +197,7 @@ def decode_marker(payload: bytes, *, keys: frozenset[str], what: str) -> dict[st
         value = json.loads(payload.decode("ascii"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise SandboxError(f"{what} is not canonical JSON") from exc
-    if not isinstance(value, dict) or set(value) != keys:
+    if not isinstance(value, dict) or set(value) - optional != keys:
         raise SandboxError(f"{what} has an invalid schema")
     return value
 
@@ -381,17 +404,16 @@ class SandboxArchiveService:
         operation = _Capture(self._new_deadline())
         if phase is not None:
             self._admit_capture(phase)
-        slot = None
         try:
-            slot = self._acquire_capture_slot(
+            operation.slot = self._acquire_capture_slot(
                 operation.deadline,
                 urgent=urgent,
                 raw_ratio=RAW_BYTES_PER_ARCHIVE_BYTE if phase in ("initial", "final") else 1,
             )
             yield operation
         finally:
-            if slot is not None:
-                self._capture_slots.release(slot)
+            if operation.slot is not None:
+                self._capture_slots.release(operation.slot)
             if phase is not None:
                 self._finish_capture(phase, uploaded=operation.outcome)
 
@@ -452,7 +474,7 @@ class SandboxArchiveService:
                     phase="initial",
                     base_sha=base_sha,
                     compression_levels=(INITIAL_ARCHIVE_COMPRESSION_LEVEL,),
-                    deadline=deadline,
+                    operation=operation,
                     stream=None if reservation is None else reservation.stream,
                 )
             except BaseException:
@@ -704,7 +726,7 @@ class SandboxArchiveService:
                 return {"enabled": True, **identity}
             assert marker_payload is not None
             receipt = self._store_marked_initial(
-                backend.spec, inspection, marker_payload, marker, deadline=deadline
+                backend.spec, inspection, marker_payload, marker, operation=operation
             )
             operation.outcome = True
             return {**receipt, **identity}
@@ -740,7 +762,7 @@ class SandboxArchiveService:
         payload: bytes,
         marker: SandboxInitialArchiveMarker,
         *,
-        deadline: float,
+        operation: _Capture,
     ) -> dict[str, object]:
         """Upload the bytes ``marker`` names, which S3 does not hold.
 
@@ -749,6 +771,7 @@ class SandboxArchiveService:
         write can still commit after HEAD returns 404. The rebuild runs under the supervisor's
         writer freeze and may store only the exact bytes the marker names.
         """
+        deadline = operation.deadline
         spool = self._initial_uploads
         entry = None if spool is None else spool.find(self._entry_id(spool, spec), payload)
         if spool is not None and entry is not None:
@@ -759,7 +782,7 @@ class SandboxArchiveService:
         # and a rebuild after the prompt changed the workspace could only fail.
         if spool is not None and self._initial_stored(spec, marker, deadline=deadline):
             return {"enabled": True, "stored": True, "already_exists": True}
-        archive = self._rebuild_initial(spec, inspection, marker, deadline=deadline)
+        archive = self._rebuild_initial(spec, inspection, marker, operation=operation)
         try:
             return self._upload_initial(
                 sandbox_id=spec.sandbox_id,
@@ -787,7 +810,7 @@ class SandboxArchiveService:
                 phase="final",
                 base_sha=None,
                 compression_levels=FINAL_ARCHIVE_COMPRESSION_LEVELS,
-                deadline=operation.deadline,
+                operation=operation,
             )
             try:
                 receipt = self._upload_final(
@@ -970,24 +993,25 @@ class SandboxArchiveService:
         phase: ArchivePhase,
         base_sha: str | None,
         compression_levels: Sequence[int],
-        deadline: float,
+        operation: _Capture,
         stream: BinaryIO | None = None,
     ) -> _BuiltArchive:
         """Spool once, then keep the bundle of the first level that fits the object ceiling.
 
         Each level but the last is a trial in scratch space of its own; only the last is written to
-        ``stream``. A build that had its whole share of the operation's time and did not finish is
-        :class:`ArchiveExportTooLarge`; one that had less, after a wait for its slot, only timed
-        out.
+        ``stream``. A build that ran out of its whole share of the operation's time is
+        :class:`ArchiveBuildTooSlow` when it had read more than the object limit from Docker. A
+        smaller workspace, or one that waited for its slot, only timed out.
         """
         build_deadline = self._clock() + ARCHIVE_BUILD_TIME_SHARE * self._operation_timeout_s
-        ends = min(deadline, build_deadline)
+        ends = min(operation.deadline, build_deadline)
         try:
             with self._spool(
                 spec,
                 inspection,
                 phase=phase,
                 base_sha=base_sha,
+                operation=operation,
                 deadline=ends,
             ) as spooled:
                 write = partial(self._write, spooled, phase=phase, deadline=ends)
@@ -999,9 +1023,15 @@ class SandboxArchiveService:
         except ArchiveExportTooLarge:
             raise
         except SandboxError as exc:
-            if build_deadline < deadline and self._clock() >= build_deadline:
-                raise ArchiveExportTooLarge(
-                    "sandbox archive could not be built in its share of the operation's time"
+            maximum = self._policy.max_archive_bytes
+            if (
+                build_deadline < operation.deadline
+                and self._clock() >= build_deadline
+                and operation.raw_bytes > maximum
+            ):
+                raise ArchiveBuildTooSlow(
+                    f"sandbox archive of more than {maximum} uncompressed bytes was not built in "
+                    f"{ARCHIVE_BUILD_TIME_SHARE * self._operation_timeout_s:.0f} seconds"
                 ) from exc
             raise
 
@@ -1011,14 +1041,16 @@ class SandboxArchiveService:
         inspection: ChatSandboxInspection,
         marker: SandboxInitialArchiveMarker,
         *,
-        deadline: float,
+        operation: _Capture,
     ) -> _BuiltArchive:
         """Rebuild the frozen workspace as exactly the bundle ``marker`` names, or raise."""
+        deadline = operation.deadline
         with self._spool(
             spec,
             inspection,
             phase="initial",
             base_sha=marker.base_sha,
+            operation=operation,
             deadline=deadline,
         ) as spooled:
             try:
@@ -1049,8 +1081,14 @@ class SandboxArchiveService:
         *,
         phase: ArchivePhase,
         base_sha: str | None,
+        operation: _Capture,
         deadline: float,
     ) -> Iterator[SpooledSandboxArchive]:
+        """Spool one lifecycle point's streams within the limit and the disk's free space.
+
+        Streams over the limit raise :class:`ArchiveExportTooLarge`. Streams within it that the
+        disk has no room for raise a plain :class:`SandboxError`: there may be room next time.
+        """
         self._check_deadline(deadline)
         # Immutable sandbox and container facts only, so that the same stopped bytes stay
         # deterministic: membership may not be known yet when a replacement manager retries.
@@ -1085,27 +1123,40 @@ class SandboxArchiveService:
                     deadline=deadline,
                 )
             finally:
+                # ``spool_sandbox_archive`` counts what it is given.
+                operation.raw_bytes += cast("BoundedDigestWriter", destination).size
                 self._check_deadline(deadline)
 
-        raw_limit = self._raw_limit()
-        with spool_sandbox_archive(
-            phase=phase,
-            fetch_archive=fetch_archive,
-            metadata=metadata,
-            max_member_bytes=raw_limit,
-            max_total_bytes=raw_limit,
-        ) as spooled:
+        limit = RAW_BYTES_PER_ARCHIVE_BYTE * self._policy.max_archive_bytes
+        room = self._room_for_streams(operation)
+        with ExitStack() as stack:
+            try:
+                if room <= 0:
+                    raise SandboxError(_NO_SCRATCH_SPACE)
+                spooled = stack.enter_context(
+                    spool_sandbox_archive(
+                        phase=phase,
+                        fetch_archive=fetch_archive,
+                        metadata=metadata,
+                        max_member_bytes=min(limit, room),
+                        max_total_bytes=min(limit, room),
+                    )
+                )
+            except ArchiveExportTooLarge as exc:
+                if room < limit:
+                    raise SandboxError(_NO_SCRATCH_SPACE) from exc
+                raise
             yield spooled
 
-    def _raw_limit(self) -> int:
-        """The most bytes one archive's uncompressed streams may hold.
+    def _room_for_streams(self, operation: _Capture) -> int:
+        """How many uncompressed bytes the disk has room for, with the bundle made from them.
 
-        A sandbox can hold as much as its disk allows, and this scratch space is on the disk every
-        sandbox of the host shares. Streams that take at most half of what is free leave room for
-        their bundle.
+        What the other running captures may spool is taken as used. A bundle is no larger than its
+        streams or the object limit.
         """
-        free = shutil.disk_usage(tempfile.gettempdir()).free
-        return min(RAW_BYTES_PER_ARCHIVE_BYTE * self._policy.max_archive_bytes, max(1, free // 2))
+        assert operation.slot is not None
+        room = free_scratch_bytes() - self._capture_slots.reserved_beside(operation.slot)
+        return max(room // 2, room - self._policy.max_archive_bytes)
 
     def _write(
         self,

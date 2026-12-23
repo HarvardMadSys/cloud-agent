@@ -5,6 +5,10 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 #: How often a waiting capture may be overtaken before it goes next.
 MAX_OVERTAKEN = 2
@@ -18,13 +22,20 @@ class CaptureGate:
     starve a stop's final archive.
 
     One urgent capture may also spool beside the ``capacity`` others while the worst cases of all of
-    them (``spool_bytes`` each) fit ``spool_budget_bytes``. It overtakes nobody waiting for the
-    others.
+    them (``spool_bytes`` each) fit ``spool_budget_bytes``, and what ``free_bytes`` says the disk
+    can take. It overtakes nobody waiting for the others.
     """
 
-    def __init__(self, capacity: int = 1, *, spool_budget_bytes: int = 0) -> None:
+    def __init__(
+        self,
+        capacity: int = 1,
+        *,
+        spool_budget_bytes: int = 0,
+        free_bytes: Callable[[], int] | None = None,
+    ) -> None:
         self._free = capacity
         self._spool_budget_bytes = spool_budget_bytes
+        self._free_bytes = free_bytes
         self._spooling: list[CaptureWaiter] = []
         self._waiting: list[CaptureWaiter] = []
         self._changed = threading.Condition()
@@ -62,6 +73,11 @@ class CaptureGate:
                 self._free += 1
             self._changed.notify_all()
 
+    def reserved_beside(self, slot: CaptureWaiter) -> int:
+        """The most every other running capture can spool."""
+        with self._changed:
+            return sum(held.spool_bytes for held in self._spooling if held is not slot)
+
     def _admit(self, waiter: CaptureWaiter) -> bool:
         if self._free and self._next() is waiter:
             self._free -= 1
@@ -73,12 +89,16 @@ class CaptureGate:
             and waiter.urgent
             and waiter is next(each for each in self._waiting if each.urgent)
             and not any(held.beside for held in self._spooling)
-            and sum(held.spool_bytes for held in self._spooling) + waiter.spool_bytes
-            <= self._spool_budget_bytes
+            and self._fits(sum(held.spool_bytes for held in self._spooling) + waiter.spool_bytes)
         ):
             waiter.beside = True
             return True
         return False
+
+    def _fits(self, spool_bytes: int) -> bool:
+        return spool_bytes <= self._spool_budget_bytes and (
+            self._free_bytes is None or spool_bytes <= self._free_bytes()
+        )
 
     def _next(self) -> CaptureWaiter:
         for waiter in self._waiting:
