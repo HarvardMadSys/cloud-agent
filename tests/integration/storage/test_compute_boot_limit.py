@@ -179,6 +179,38 @@ async def test_the_pool_releases_its_server_that_never_boots_and_adds_another(
     assert (await _timeouts(r))["count"] == 1
 
 
+async def test_a_release_cut_short_after_its_answer_keeps_its_reason_and_is_counted(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    """The provider acknowledged the DELETE, and the run stopped before it recorded the end."""
+    r = await _stuck(host_pool_store, hosts, monkeypatch)
+    await _look(r, host_pool_db)
+    await _pool(r, host_pool_db)
+    save = r.worker.reconciler._save_observation
+
+    async def stopped(operation, allocation, observation):
+        if observation.state == "terminated":
+            raise RuntimeError("the database connection was lost")
+        return await save(operation, allocation, observation)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(r.worker.reconciler, "_save_observation", stopped)
+        cut_short = await _look(r, host_pool_db, waited=BOOT_LIMIT)
+    assert (cut_short["state"], cut_short["step"]) == ("waiting", "releasing_failed")
+
+    ended = await _look(r, host_pool_db)
+
+    assert (ended["state"], _reasons(ended)) == ("failed", ["resource_failed"])
+    assert "did not make this server ready within 2 hours; it was released" in ended["message"]
+    assert ended["result"]["provider_diagnostic"]["provider_reason_code"] == "boot_timeout"
+    # Its answer is replayed; the DELETE is not sent again.
+    assert r.cloud.released == list(r.cloud.experiments)
+    await CloudLabAutoscaler(
+        repository=r.repo, host_pool=host_pool_store.host_pool, expected_deployment_sha=""
+    ).reconcile()
+    assert (await _timeouts(r))["count"] == 1
+
+
 async def test_a_pool_stopped_by_boot_timeouts_goes_on_once_its_settings_are_saved(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):

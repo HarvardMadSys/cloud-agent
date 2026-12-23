@@ -4719,6 +4719,15 @@ msgstr "有操作的结果为 `unknown`，例如创建请求超时的申请：�
 
 #: ../developer/operations.md:2047
 msgid ""
+"on a server that was never created, a `discard` that has not succeeded: "
+"it frees what the acquisition had set aside, such as a public IP. It "
+"normally ends within seconds. Retry one that stopped. If it keeps "
+"waiting or stops again, for example because the provider no longer "
+"answers, use **Force removal**;"
+msgstr "服务器从未创建，而 `discard` 尚未成功：它会释放这次申请事先占用的资源，例如公网 IP。它通常几秒内完成。如果停住了，就重试它。如果它一直等待，或者再次停住（例如服务商不再应答），就使用 **Force removal**；"
+
+#: ../developer/operations.md:2025
+msgid ""
 "on a server that never recorded its provider resource, an operation "
 "suggesting the provider has one: release the server, after checking the "
 "provider for a resource the request created."
@@ -4784,6 +4793,16 @@ msgstr ""
 "Cloud Agent "
 "会记录你的声明，并像服务商亲自答复机器已终止那样结束这台服务器：取消它正在等待的操作；检查点覆盖的已停止沙箱会在另一台服务器上继续；只保存在这台机器上的沙箱会被标记为"
 " `lost`，其对话中排队的消息会失败并附上原因。随后按上面的检查删除记录，审计日志会把这次声明单独记为一条。"
+
+#: ../developer/operations.md:2090
+msgid ""
+"For a server that was never created, **Force removal** is offered while "
+"its `discard` holds the records, whether that is waiting or has stopped."
+" It cancels the `discard` and removes the records. A public IP or a "
+"lease may then stay allocated at the provider, and Cloud Agent keeps no "
+"record of it: check there and delete it yourself. On Chameleon such an "
+"IP carries the description `cloud-agent allocation <server ID>`."
+msgstr "对于从未创建的服务器，只要它的 `discard` 还占着记录，无论是在等待还是已经停住，都会提供 **Force removal**。它会取消 `discard` 并删除记录。此后公网 IP 或租约可能仍在服务商处占用，而 Cloud Agent 不再保留它的记录：请到服务商那里检查并自行删除。在 Chameleon 上，这样的 IP 带有描述 `cloud-agent allocation <server ID>`。"
 
 #: ../developer/operations.md:2082
 msgid ""

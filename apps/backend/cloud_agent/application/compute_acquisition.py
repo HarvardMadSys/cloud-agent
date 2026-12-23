@@ -26,6 +26,7 @@ from cloud_agent.application.compute_creation_progress import (
 from cloud_agent.application.compute_diagnostic_values import (
     provider_receipt_diagnostic_result,
 )
+from cloud_agent.application.compute_release import acknowledged_release
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.domain.compute import OBSERVATION_FRESH_SECONDS, observation_error_blocks
 from cloud_agent.domain.host_pool import hash_secret
@@ -233,7 +234,14 @@ class ComputeAcquisition:
         """
         observation: ResourceObservation | None
         if allocation.get("external_id"):
-            observation = await provider.inspect(self.reconciler._ref(allocation))
+            ref = self.reconciler._ref(allocation)
+            acknowledged = acknowledged_release(operation, ref)
+            if acknowledged is not None:
+                # An earlier run deleted this failed resource and stopped before it recorded
+                # the end. The provider may no longer show it, so it is not read again.
+                await self.release_failed_acquisition(operation, allocation)
+                raise self._released_error(operation, allocation, acknowledged)
+            observation = await provider.inspect(ref)
         elif operation.get("result", {}).get("resource_ref"):
             ref = ResourceRef.model_validate(operation["result"]["resource_ref"])
             if operation.get("step") == "releasing_unplaced":
@@ -750,13 +758,13 @@ class ComputeAcquisition:
             return
         # The caller's copy predates the identity this acquisition just saved.
         allocation = await self.steps.allocation(allocation["id"])
-        await self.steps.checkpoint(operation, "releasing_failed", {"external_pending": True})
-        receipt = await provider.release(
-            self.reconciler._ref(allocation), self.reconciler._intent(operation, allocation)
-        )
-        observation = receipt.observation or await provider.inspect(
-            self.reconciler._ref(allocation)
-        )
+        ref = self.reconciler._ref(allocation)
+        observation = acknowledged_release(operation, ref)
+        if observation is None:
+            await self.steps.checkpoint(operation, "releasing_failed", {"external_pending": True})
+            receipt = await provider.release(ref, self.reconciler._intent(operation, allocation))
+            await self.reconciler.release.keep_receipt(operation, ref, receipt)
+            observation = receipt.observation or await provider.inspect(ref)
         await self.reconciler._save_observation(operation, allocation, observation)
         if observation.state != "terminated":
             raise ProviderError(
