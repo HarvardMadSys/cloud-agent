@@ -12,6 +12,7 @@ import type {
 import { Badge } from '@/components/ui/Badge';
 import type { StatusTone } from '@/components/ui/StatusText';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 const STATES: Record<string, { key: TranslationKey; tone: StatusTone }> = {
   queued: { key: 'environment.state.queued', tone: 'info' },
@@ -191,9 +192,12 @@ export function EnvironmentSteps({ steps }: { steps: EnvironmentStep[] }) {
               <ErrorText className="text-xs">{step.detail}</ErrorText>
             ) : null}
             {step.output ? (
-              <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-muted p-2 font-mono text-xs text-foreground">
+              <CodeBox
+                label={t('environment.outputOf', { name: phase(step.phase) })}
+                className="break-all"
+              >
                 {step.output}
-              </pre>
+              </CodeBox>
             ) : (
               <p className="text-xs text-secondary">{t('environment.noOutput')}</p>
             )}

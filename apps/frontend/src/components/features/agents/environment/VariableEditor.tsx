@@ -9,6 +9,7 @@ import { Select } from '@/components/ui/Select';
 import { CloseIcon, MoreIcon } from '@/components/ui/icons';
 import type { EnvironmentPhase, EnvironmentVariable, VariableEdit } from '@/lib/api/environments';
 import type { Translator } from '@/lib/i18n/translate';
+import { IconButton } from '@/components/ui/IconButton';
 
 export function variableEdits(values: EnvironmentVariable[]): VariableEdit[] {
   return values.map(({ name, secret, phase, value }) => ({
@@ -118,23 +119,20 @@ export function VariableEditor({
                     />
                   )}
                   <div className="flex items-center gap-1 sm:order-last">
-                    <button
-                      type="button"
-                      className="ui-icon-button ui-button-ghost"
-                      aria-label={t('environment.moreOptions', { name: label })}
+                    <IconButton
+                      label={t('environment.moreOptions', { name: label })}
                       aria-expanded={open}
                       onClick={() => toggle(index)}
                     >
                       <MoreIcon />
-                    </button>
-                    <button
-                      type="button"
-                      className="ui-icon-button ui-button-ghost hover:!text-status-error"
-                      aria-label={t('environment.removeVariable', { name: label })}
+                    </IconButton>
+                    <IconButton
+                      label={t('environment.removeVariable', { name: label })}
                       onClick={() => remove(index)}
+                      danger
                     >
                       <CloseIcon />
-                    </button>
+                    </IconButton>
                   </div>
                   <input
                     aria-label={`${t('environment.value')} ${value.name}`}

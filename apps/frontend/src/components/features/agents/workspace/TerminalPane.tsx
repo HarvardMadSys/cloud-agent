@@ -16,6 +16,7 @@ import {
   type OpenedTerminalStream,
 } from '@/lib/api/agents';
 import { PlusIcon, TerminalIcon, TrashIcon } from '@/components/ui/icons';
+import { IconButton } from '@/components/ui/IconButton';
 import { moveBetweenTabs } from '@/components/ui/choiceItems';
 
 // xterm paints to a canvas from a JS palette, which `dark:` classes cannot reach. Theme changes
@@ -502,36 +503,34 @@ export function TerminalPane({
           })}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            aria-label={t('terminal.new')}
+          <IconButton
+            label={t('terminal.new')}
             title={t(canCreate ? 'terminal.new' : 'terminal.maxSessions')}
             onClick={onNew}
             disabled={!canCreate || busy}
-            className="rounded-md p-1.5 text-gray-500 transition-colors dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
+            size="sm"
           >
             <PlusIcon />
-          </button>
-          <button
-            type="button"
-            aria-label={t('terminal.split')}
+          </IconButton>
+          <IconButton
+            label={t('terminal.split')}
             title={t(canSplit ? 'terminal.split' : 'terminal.splitLimit')}
             onClick={onSplit}
             disabled={!canSplit || busy}
-            className="rounded-md p-1.5 text-gray-500 transition-colors dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
+            size="sm"
           >
             <SplitIcon />
-          </button>
-          <button
-            type="button"
-            aria-label={t('terminal.kill', { name: selectedLabel })}
+          </IconButton>
+          <IconButton
+            label={t('terminal.kill', { name: selectedLabel })}
             title={t('terminal.kill', { name: selectedLabel })}
             onClick={onKill}
             disabled={busy}
-            className="rounded-md p-1.5 text-gray-500 transition-colors dark:text-gray-400 hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-35"
+            size="sm"
+            danger
           >
             <TrashIcon />
-          </button>
+          </IconButton>
         </div>
       </header>
       {sessions.map((candidate) => (

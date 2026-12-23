@@ -10,17 +10,17 @@ import {
 import { CloseIcon, FolderIcon, PlusIcon, TerminalIcon } from '@/components/ui/icons';
 import { useChangeCount } from './changeCount';
 import type { SideChatTab, WorkspaceTab } from './useWorkspaceTabs';
+import { IconButton } from '@/components/ui/IconButton';
 import { moveBetweenTabs } from '@/components/ui/choiceItems';
 
 function FullScreenButton({ fullScreen, onToggle }: { fullScreen: boolean; onToggle: () => void }) {
   const t = useT();
   return (
-    <button
-      type="button"
-      aria-label={t(fullScreen ? 'workspace.exitFullScreen' : 'workspace.fullScreen')}
+    <IconButton
+      label={t(fullScreen ? 'workspace.exitFullScreen' : 'workspace.fullScreen')}
       title={t(fullScreen ? 'workspace.exitFullScreenTitle' : 'workspace.fullScreen')}
       onClick={onToggle}
-      className="ui-icon-button ui-button-ghost h-9 w-9 shrink-0"
+      className="h-9 w-9"
     >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path
@@ -35,7 +35,7 @@ function FullScreenButton({ fullScreen, onToggle }: { fullScreen: boolean; onTog
           strokeLinejoin="round"
         />
       </svg>
-    </button>
+    </IconButton>
   );
 }
 
@@ -170,15 +170,14 @@ export function WorkspaceTabBar({
                 ) : null}
               </button>
               {tab.chat ? (
-                <button
-                  type="button"
-                  aria-label={t('sideChat.close', { name: tab.label })}
+                <IconButton
+                  label={t('sideChat.close', { name: tab.label })}
                   title={t('sideChat.close', { name: tab.label })}
                   onClick={() => setFocusTab(onClose(tab.chat!.id))}
-                  className="ui-icon-button ui-button-ghost mr-1 h-9 w-9 shrink-0 p-2"
+                  className="mr-1 h-9 w-9"
                 >
                   <CloseIcon size={14} />
-                </button>
+                </IconButton>
               ) : null}
             </div>
           ))}
@@ -191,28 +190,26 @@ export function WorkspaceTabBar({
           />
         </nav>
         <div className="flex shrink-0 items-center pl-1">
-          <button
-            type="button"
-            aria-label={t('sideChat.new')}
+          <IconButton
+            label={t('sideChat.new')}
             title={t('sideChat.new')}
             onClick={() => setFocusTab(onAdd())}
-            className="ui-icon-button ui-button-ghost h-9 w-9 shrink-0"
+            className="h-9 w-9"
           >
             <PlusIcon />
-          </button>
+          </IconButton>
           {onToggleFullScreen ? (
             <FullScreenButton fullScreen={fullScreen} onToggle={onToggleFullScreen} />
           ) : null}
           {onBack ? (
-            <button
-              type="button"
-              aria-label={t('workspaceTabs.close')}
+            <IconButton
+              label={t('workspaceTabs.close')}
               title={t('workspaceTabs.close')}
               onClick={onBack}
-              className="ui-icon-button ui-button-ghost h-9 w-9 shrink-0"
+              className="h-9 w-9"
             >
               <CloseIcon />
-            </button>
+            </IconButton>
           ) : null}
         </div>
       </div>

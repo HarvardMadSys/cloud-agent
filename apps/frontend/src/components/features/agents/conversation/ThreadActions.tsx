@@ -7,7 +7,6 @@ import { DialogFrame } from '@/components/ui/DialogFrame';
 import { FormField } from '@/components/ui/FormField';
 import { MENU_ACTIONS, MENU_POSITIONED, MENU_ROW, menuRowClass } from '@/components/ui/menuStyles';
 import { usePopupMenu } from '@/components/ui/usePopupMenu';
-import { Tooltip } from '@/components/ui/Tooltip';
 import {
   listAllAgentThreadEvents,
   pinAgentJob,
@@ -21,6 +20,7 @@ import { saveTaskLog } from '../trajectory/taskLog';
 import type { AgentJob } from '../types';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { DownloadIcon, MoreIcon } from '@/components/ui/icons';
+import { IconButton } from '@/components/ui/IconButton';
 
 export function ThreadActions({
   job,
@@ -154,24 +154,21 @@ export function ThreadActions({
   const itemClass = (inactive: boolean) => (inactive ? menuRowClass({ disabled: true }) : MENU_ROW);
   return (
     <div className="relative shrink-0">
-      <Tooltip content={t('taskActions.options')}>
-        <button
-          ref={trigger}
-          type="button"
-          aria-label={t('taskActions.options')}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={open ? id : undefined}
-          onClick={() => {
-            setError(null);
-            setOpen(!open);
-          }}
-          onKeyDown={popup.triggerKeyDown}
-          className="ui-icon-button ui-button-ghost"
-        >
-          <MoreIcon size={20} />
-        </button>
-      </Tooltip>
+      <IconButton
+        ref={trigger}
+        label={t('taskActions.options')}
+        tip={t('taskActions.options')}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => {
+          setError(null);
+          setOpen(!open);
+        }}
+        onKeyDown={popup.triggerKeyDown}
+      >
+        <MoreIcon size={20} />
+      </IconButton>
       {open && (
         <div
           id={id}

@@ -21,7 +21,7 @@ describe('red inks', () => {
   it('reads every red ink at AA on the grounds it is set on, in both themes', () => {
     const expressions = redExpressions();
     // An empty pass means a broken walk.
-    expect(expressions.length).toBeGreaterThan(68);
+    expect(expressions.length).toBeGreaterThan(60);
     const failing = expressions.filter(({ classes }) => underAA(classes).length);
     const listed = (where: string) => ADMIN_PENDING.includes(where);
     expect(

@@ -34,11 +34,11 @@ import { Bone } from '@/components/ui/Bone';
 import { GitHubMark, MoreIcon } from '@/components/ui/icons';
 import '@/lib/i18n/dictionaries/integrations';
 import '@/lib/i18n/dictionaries/settings';
+import { IconButton } from '@/components/ui/IconButton';
 
 const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
 
-const COARSE = '[@media(pointer:coarse)]:min-h-11';
-const ACTION = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
+const ACTION = 'ui-button ui-button-secondary';
 
 /**
  * How long the links of an answer are followed: the authorization each one starts is refused after
@@ -192,20 +192,18 @@ function ProviderActions({
           {t('integrations.configureRepositories')}
         </a>
       ) : null}
-      <button
+      <IconButton
         ref={trigger}
-        type="button"
-        aria-label={manageLabel}
+        label={manageLabel}
         title={manageLabel}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((current) => !current)}
         onKeyDown={popup.triggerKeyDown}
-        className={`ui-icon-button ui-button-ghost min-h-8 min-w-8 ${COARSE} [@media(pointer:coarse)]:min-w-11`}
       >
         <MoreIcon />
-      </button>
+      </IconButton>
       {open ? (
         <div
           ref={menu}

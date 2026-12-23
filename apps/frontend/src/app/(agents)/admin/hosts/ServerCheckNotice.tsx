@@ -1,4 +1,5 @@
 import type { BlockedReason, ServerCheck } from '@/lib/api/compute';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 // What to run, and on which machine, for the reasons a new machine most often
 // fails. Every other reason's own text says what to change. The user, path and
@@ -90,9 +91,9 @@ export function ServerFixes({
             {fix && (
               <>
                 <span className="mt-1 block">{fix.label}</span>
-                <pre className="mt-1 overflow-x-auto rounded-lg bg-surface-muted p-3 font-mono text-xs leading-relaxed text-foreground">
-                  <code>{fix.commands}</code>
-                </pre>
+                <CodeBox label={fix.label} className="mt-1">
+                  {fix.commands}
+                </CodeBox>
               </>
             )}
           </li>

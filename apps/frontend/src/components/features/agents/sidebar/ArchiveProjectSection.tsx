@@ -23,6 +23,7 @@ import { ARCHIVE_FOCUS, ArchiveProjectMenu } from './ArchiveControls';
 import { ARCHIVE_LOAD, ArchiveRowsSkeleton, SKELETON_ROWS } from './ArchiveSkeleton';
 import { SessionReviewBadge } from './SessionReviewBadge';
 import { useSessionReview } from './useSessionReview';
+import { IconButton } from '@/components/ui/IconButton';
 
 const ROWS_PER_PAGE = 5;
 
@@ -102,9 +103,8 @@ function ArchivedRow({
         </div>
       </Link>
       <div className="ml-auto flex shrink-0 items-center gap-1.5">
-        <button
-          type="button"
-          aria-label={t('archive.deleteSession', { title: session.title })}
+        <IconButton
+          label={t('archive.deleteSession', { title: session.title })}
           title={
             session.can_delete
               ? t('archive.deleteSession', { title: session.title })
@@ -112,18 +112,16 @@ function ArchivedRow({
           }
           disabled={disabled || !session.can_delete}
           onClick={onDelete}
-          className={`rounded-md p-2 text-muted ui-press hover:bg-red-50 hover:text-red-600 disabled:cursor-default disabled:opacity-30 dark:hover:bg-red-500/10 dark:hover:text-red-300 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${ARCHIVE_FOCUS}`}
+          danger
         >
           <TrashIcon />
-        </button>
+        </IconButton>
         <button
           type="button"
           aria-label={t('archive.unarchiveSession', { title: session.title })}
           disabled={disabled}
           onClick={onUnarchive}
-          className={
-            'ui-button ui-button-secondary shrink-0 text-[13px] [@media(pointer:coarse)]:min-h-11'
-          }
+          className="ui-button ui-button-secondary shrink-0 text-[13px]"
         >
           {unarchiving ? t('archive.unarchiving') : t('archive.unarchive')}
         </button>

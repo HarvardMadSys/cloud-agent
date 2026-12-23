@@ -88,7 +88,7 @@ function ProjectMemorySelector({ account }: { account: string }) {
             value={repo}
             onValueChange={setRepo}
             disabled={loading || projects.length === 0}
-            className="ui-input min-h-8 w-56 max-w-full text-[13px] [@media(pointer:coarse)]:min-h-11"
+            className="ui-input w-56 max-w-full text-[13px]"
             options={[
               ...(projects.length
                 ? []

@@ -9,11 +9,10 @@ import { AuditActor, TokenOwner } from './AuditActor';
 import { auditChanges, changeField, changeValue, type AuditChange } from './changes';
 import { describeActor } from './describe';
 import { auditHref } from './filters';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 const VALUE = 'text-foreground';
 const CODE = `font-mono ${VALUE}`;
-const PRE =
-  'overflow-x-auto rounded-md bg-surface-muted px-3 py-2 font-mono text-xs text-foreground';
 
 /** Actors the list shows without Include automation. */
 const PEOPLE = new Set(['admin', 'named_token', 'break_glass']);
@@ -126,7 +125,9 @@ export function AuditRowDetails({
               summary="Raw JSON"
               summaryClassName="font-medium text-secondary"
             >
-              <pre className={`mt-1 ${PRE}`}>{JSON.stringify(entry.details, null, 2)}</pre>
+              <CodeBox label="Details" className="mt-1">
+                {JSON.stringify(entry.details, null, 2)}
+              </CodeBox>
             </Disclosure>
           </dd>
         </>
@@ -135,7 +136,7 @@ export function AuditRowDetails({
           <>
             <dt>Details</dt>
             <dd>
-              <pre className={PRE}>{JSON.stringify(entry.details, null, 2)}</pre>
+              <CodeBox label="Details">{JSON.stringify(entry.details, null, 2)}</CodeBox>
             </dd>
           </>
         )

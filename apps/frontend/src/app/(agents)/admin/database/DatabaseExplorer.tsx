@@ -24,7 +24,8 @@ import { useAdminRead } from '../measurements/useAdminRead';
 import { Below, Outlined } from '../outlines';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
-import { accessDenied, BUTTON, ICON_BUTTON } from '../shared';
+import { accessDenied, BUTTON } from '../shared';
+import { IconButton } from '@/components/ui/IconButton';
 
 const INPUT = 'ui-input disabled:opacity-50';
 const QUIET_BUTTON = 'ui-button ui-button-ghost text-secondary';
@@ -544,15 +545,9 @@ function FilterFields({
             )}
           </div>
         )}
-        <button
-          type="button"
-          className={ICON_BUTTON}
-          aria-label={`Remove filter ${index + 1}`}
-          title="Remove filter"
-          onClick={onRemove}
-        >
+        <IconButton label={`Remove filter ${index + 1}`} title="Remove filter" onClick={onRemove}>
           <CloseIcon />
-        </button>
+        </IconButton>
       </div>
     </div>
   );

@@ -33,6 +33,7 @@ import {
   type BarSegment,
 } from './requestPresent';
 import { requestSize } from './requestSize';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 export function Note({ children }: { children: React.ReactNode }) {
   return <p className="mt-2 text-xs text-secondary">{children}</p>;
@@ -361,14 +362,22 @@ export function EntryText({
       </div>
       {open && entry.event_id !== null ? (
         <div data-disclosure-body="">
-          <EntryContent jobId={jobId} eventId={entry.event_id} />
+          <EntryContent jobId={jobId} eventId={entry.event_id} label={entryLabel(entry, t)} />
         </div>
       ) : null}
     </Disclosing>
   );
 }
 
-function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
+function EntryContent({
+  jobId,
+  eventId,
+  label,
+}: {
+  jobId: string;
+  eventId: number;
+  label: string;
+}) {
   const { t, locale } = useLocale();
   const [pages, setPages] = useState<EventContentApi[]>([]);
   const [loading, setLoading] = useState(false);
@@ -411,9 +420,7 @@ function EntryContent({ jobId, eventId }: { jobId: string; eventId: number }) {
   return (
     <div className="mt-1">
       <DisclosedChange on={pages.length} />
-      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded border border-border bg-surface-muted p-2 font-mono text-[12px] text-foreground">
-        {text}
-      </pre>
+      <CodeBox label={label}>{text}</CodeBox>
       {last ? (
         <p className="mt-0.5 text-[12px] text-secondary">
           {t('contextRequest.entry.of', {

@@ -334,9 +334,7 @@ export function ArchivedTasksView() {
             type="button"
             disabled={controlsDisabled || loading || error || filterPending}
             onClick={() => void prepareDelete()}
-            className={
-              'ui-button ui-button-secondary ml-auto text-[13px] text-status-error [@media(pointer:coarse)]:min-h-11'
-            }
+            className="ui-button ui-button-secondary ml-auto text-[13px] text-status-error"
           >
             <TrashIcon />
             {t(filtered ? 'archive.deleteFiltered' : 'archive.deleteAll')}

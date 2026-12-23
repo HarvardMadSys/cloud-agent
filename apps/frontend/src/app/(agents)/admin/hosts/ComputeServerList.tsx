@@ -26,6 +26,7 @@ import {
   serverStatus,
   type ComputeServerGroup,
 } from './serverStatus';
+import { IconButton } from '@/components/ui/IconButton';
 
 export type { ComputeServerGroup } from './serverStatus';
 
@@ -154,15 +155,9 @@ function ServerRow({
       </td>
       <td className={`${DATA_TD} w-px py-0 pr-0 text-right`}>
         {onManage && (
-          <button
-            type="button"
-            aria-label={`Manage ${name}`}
-            title="Server details"
-            className="ui-icon-button ui-button-ghost shrink-0 text-muted"
-            onClick={onManage}
-          >
+          <IconButton label={`Manage ${name}`} title="Server details" onClick={onManage}>
             <MoreIcon size={20} />
-          </button>
+          </IconButton>
         )}
       </td>
     </tr>

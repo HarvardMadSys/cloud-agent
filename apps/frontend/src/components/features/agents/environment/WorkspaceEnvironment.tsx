@@ -39,6 +39,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { useLoadWhen } from '@/lib/onDemand';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { Callout } from '@/components/ui/Callout';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 type Status = 'none' | 'pending' | 'preparing' | 'ready' | 'failed';
 const STATUS: Record<Status, { key: TranslationKey; tone: StatusTone }> = {
@@ -474,9 +475,13 @@ export function WorkspaceEnvironment({
                     {action.command}
                   </code>
                   {run?.output ? (
-                    <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-md bg-surface-muted p-2 font-mono text-xs">
+                    <CodeBox
+                      label={t('environment.outputOf', { name: action.name })}
+                      height="sm"
+                      className="break-all"
+                    >
                       {run.output}
-                    </pre>
+                    </CodeBox>
                   ) : null}
                 </li>
               );
@@ -515,9 +520,9 @@ export function WorkspaceEnvironment({
           bound[key] ? (
             <div key={key}>
               <p className="mb-1 text-xs text-secondary">{t(label)}</p>
-              <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-surface-muted p-2 font-mono text-xs">
+              <CodeBox label={t(label)} height="sm">
                 {bound[key]}
-              </pre>
+              </CodeBox>
             </div>
           ) : null,
         )}

@@ -10,6 +10,7 @@ import { useState, type ComponentProps, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
 import { BackIcon, ForwardIcon } from '@/components/ui/icons';
 import { Disclosure } from '@/components/ui/Disclosure';
+import { IconButton } from '@/components/ui/IconButton';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { ContextPointApi, RequestCompositionApi } from '@/lib/api/agents';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
@@ -229,28 +230,22 @@ function Pager({
   children: ReactNode;
 }) {
   const { t } = useLocale();
-  const button =
-    'ui-icon-button ui-button-ghost [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11';
   return (
     <div className="-ml-2 flex items-center">
-      <button
-        type="button"
-        aria-label={t('dashboard.browser.previous')}
+      <IconButton
+        label={t('dashboard.browser.previous')}
         disabled={at <= 0}
         onClick={() => onSelect(points[at - 1].index)}
-        className={button}
       >
         <BackIcon size={14} />
-      </button>
-      <button
-        type="button"
-        aria-label={t('dashboard.browser.next')}
+      </IconButton>
+      <IconButton
+        label={t('dashboard.browser.next')}
         disabled={at >= points.length - 1}
         onClick={() => onSelect(points[at + 1].index)}
-        className={button}
       >
         <ForwardIcon size={14} />
-      </button>
+      </IconButton>
       <p className="ml-1.5 text-[13px] font-medium tabular-nums text-foreground">{children}</p>
     </div>
   );

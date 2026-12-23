@@ -166,6 +166,22 @@ test.beforeEach(async ({ page }) => {
 });
 test.afterEach(noUnknownCalls);
 
+test.describe('with a finger', () => {
+  test.use({ viewport: { width: 1100, height: 760 }, hasTouch: true });
+
+  test('the filter of a row lies beside the name, which is a link', async ({ page }) => {
+    await page.goto('/admin/activity');
+    const row = page
+      .getByRole('region', { name: 'Sessions table' })
+      .getByRole('row')
+      .filter({ hasText: 'Ada Lovelace' });
+    const filter = (await row.getByRole('button', { name: /^Show only/ }).boundingBox())!;
+    const name = (await row.getByRole('link', { name: /^Ada Lovelace/ }).boundingBox())!;
+    expect(filter.width).toBeGreaterThanOrEqual(44);
+    expect(filter.x - (name.x + name.width)).toBeGreaterThan(-0.01);
+  });
+});
+
 test.describe('beside the task list at 1,100px', () => {
   test.use({ viewport: { width: 1100, height: 760 } });
 

@@ -9,7 +9,7 @@ import { useCallback, useId, useLayoutEffect, useRef, type CSSProperties } from 
 import { useT } from '@/components/providers';
 import { Markdown } from '@/components/ui/Markdown';
 import { Tooltip } from '@/components/ui/Tooltip';
-import { CloseIcon } from '@/components/ui/icons';
+import { PaneHeader } from '@/components/ui/PaneHeader';
 import { SCROLL_AREA, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
 import { PaneResizer } from '../PaneResizer';
 import type { ResizablePane } from '../useResizablePane';
@@ -28,6 +28,7 @@ import { subagentNow } from './subagentNow';
 import { DelegationReplyDetails, Status, activityTitle } from './ToolActivityDetails';
 import type { TranscriptPresentation } from './transcriptPresentation';
 import { formatDuration } from '@/lib/metricFormat';
+import { IconButton } from '@/components/ui/IconButton';
 import { useFollowEnd } from '@/lib/useFollowEnd';
 
 /** The element the pane is, which its toggle and resizer control. */
@@ -120,15 +121,14 @@ function SubagentBox({
             {t('activityWindow.current')}
           </span>
         ) : (
-          <button
-            type="button"
+          <IconButton
             onClick={onOpen}
-            aria-label={t('activityWindow.switch', { title })}
-            title={t('activityWindow.switchTitle')}
-            className="ui-focus-ring ui-press shrink-0 rounded-md p-1 text-muted hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/10 dark:hover:text-gray-200"
+            label={t('activityWindow.switch', { title })}
+            tip={t('activityWindow.switchTitle')}
+            size="row"
           >
             <Chevron />
-          </button>
+          </IconButton>
         )}
       </header>
       <div
@@ -208,25 +208,12 @@ export function SubagentPane({
         style={{ '--job-subagent-width': `${pane.width}px` } as CSSProperties}
         className="flex h-full min-h-0 w-[var(--job-subagent-width)] min-w-0 shrink-0 flex-col overflow-hidden bg-gray-50 dark:bg-gray-950"
       >
-        <header className="flex shrink-0 items-center gap-2 border-b border-gray-200 px-4 py-2.5 dark:border-white/10">
-          <h2 className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-            {t('subagentPane.title')}
-          </h2>
-          <span className="rounded bg-gray-200/70 px-1.5 py-0.5 text-[12px] tabular-nums text-gray-700 dark:bg-white/10 dark:text-gray-300">
-            {records.length}
-          </span>
-          <span className="text-[12px] text-muted">
-            {t('turnNavigation.turn', { turn: turnNo })}
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('subagentPane.close')}
-            className="ui-focus-ring ui-press ml-auto rounded-md p-1 text-muted hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-white/5 dark:hover:text-gray-200"
-          >
-            <CloseIcon />
-          </button>
-        </header>
+        <PaneHeader
+          title={t('subagentPane.title')}
+          count={records.length}
+          meta={t('turnNavigation.turn', { turn: turnNo })}
+          close={{ label: t('subagentPane.close'), onClick: onClose }}
+        />
         <ul
           role="list"
           aria-label={t('subagentPane.list')}

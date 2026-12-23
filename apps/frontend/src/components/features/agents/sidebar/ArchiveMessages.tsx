@@ -6,6 +6,7 @@ import { CheckCircleIcon, CloseIcon, SearchIcon } from '@/components/ui/icons';
 import { FLIP_KEY } from '@/lib/useFlipRows';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { ARCHIVE_FOCUS, ArchiveIcon } from './ArchiveControls';
+import { IconButton } from '@/components/ui/IconButton';
 
 export const TEXT_BUTTON = `ui-press-wide rounded px-1 py-1 text-xs font-medium ui-link disabled:opacity-50 ${ARCHIVE_FOCUS}`;
 
@@ -60,15 +61,9 @@ export function ArchiveNotice({
           </button>
         </>
       ) : null}
-      <button
-        type="button"
-        aria-label={t('archive.dismiss')}
-        disabled={disabled}
-        onClick={onDismiss}
-        className={`ui-press rounded-md p-1.5 text-muted hover:bg-surface-hover hover:text-foreground ${ARCHIVE_FOCUS}`}
-      >
+      <IconButton label={t('archive.dismiss')} disabled={disabled} onClick={onDismiss} size="sm">
         <CloseIcon />
-      </button>
+      </IconButton>
     </div>
   );
 }

@@ -24,6 +24,7 @@ import { getAgentConfig, type AgentConfigApi } from '@/lib/api/agents';
 import { failure, say, type Message } from '@/lib/i18n/translate';
 import { DeferredCreateRepositoryDialog } from '../composer/DeferredCreateRepositoryDialog';
 import { SIDEBAR_ICON_BUTTON } from './sidebarIconButton';
+import { IconButton } from '@/components/ui/IconButton';
 
 function tabStops(panel: HTMLElement): HTMLElement[] {
   return [...panel.querySelectorAll<HTMLElement>('button, input, a[href]')].filter(
@@ -164,14 +165,9 @@ export function AddWorkspace({
           >
             <div className="flex items-center justify-between gap-2 px-1">
               <span className={MENU_HEADING}>{t('sidebar.addWorkspace')}</span>
-              <button
-                type="button"
-                onClick={close}
-                aria-label={t('sidebar.closeWorkspacePicker')}
-                className="ui-focus-ring rounded p-1 text-muted transition-colors hover:bg-surface-hover hover:text-foreground"
-              >
+              <IconButton onClick={close} label={t('sidebar.closeWorkspacePicker')} size="sm">
                 <CloseIcon />
-              </button>
+              </IconButton>
             </div>
             <SearchField
               ref={input}

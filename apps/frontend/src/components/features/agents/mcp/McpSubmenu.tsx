@@ -40,10 +40,7 @@ function NoServers() {
   return (
     <div className="flex flex-col items-center gap-3 px-2.5 py-5 text-center">
       <p className="text-[13px] text-secondary">{t('attach.mcpEmpty')}</p>
-      <Link
-        href="/settings/plugins"
-        className="ui-button ui-button-primary text-[13px] [@media(pointer:coarse)]:min-h-11"
-      >
+      <Link href="/settings/plugins" className="ui-button ui-button-primary text-[13px]">
         {t('attach.mcpAdd')}
       </Link>
     </div>

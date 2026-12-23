@@ -4,7 +4,8 @@ import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { useId, useRef, useState, type MouseEvent } from 'react';
 import { useT } from '@/components/providers';
 import { glideAround } from '@/lib/glide';
-import { CheckCircleIcon, CloseIcon, ForwardIcon } from '@/components/ui/icons';
+import { PaneHeader } from '@/components/ui/PaneHeader';
+import { CheckCircleIcon, ForwardIcon } from '@/components/ui/icons';
 import { ScrollArea } from '@/components/ui/ScrollArea';
 import type { ActivityOverview } from './activityOverview';
 import type { ActivityTask } from './toolActivity';
@@ -15,6 +16,7 @@ import {
   activityTitle,
   statusLabel,
 } from './ToolActivityDetails';
+import { IconButton } from '@/components/ui/IconButton';
 
 export function ActivityIcon() {
   return (
@@ -192,9 +194,6 @@ function TodoProgress({ tasks }: { tasks: readonly ActivityTask[] }) {
 
 const STATUS_TEXT = 'shrink-0 text-[12px] leading-5 text-muted';
 
-const HEADER_BUTTON =
-  'ui-focus-ring ui-press rounded-md p-1.5 text-muted hover:bg-surface-hover hover:text-foreground';
-
 export function ActivityWindow({
   kind,
   overview,
@@ -223,21 +222,15 @@ export function ActivityWindow({
       ? activityTitle(t, overview.taskActivity.title)
       : listTitle;
   const completed = tasks.filter((task) => task.status === 'completed').length;
+  // The bar of what is done stands in the place of the rule.
+  const progress = kind === 'todos' && tasks.length > 0;
 
   return (
     <>
-      <header className="flex shrink-0 items-center gap-2 py-2 pl-4 pr-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-            <h2 className="text-sm font-semibold tracking-tight text-foreground">{title}</h2>
-            <p className="text-[13px] text-muted">
-              {t('turnNavigation.turn', { turn: turnNo })}
-              {attemptNo > 0 ? ` · ${t('turnNavigation.attempt', { attempt: attemptNo })}` : ''}
-            </p>
-          </div>
-        </div>
-        <span className="shrink-0 text-[13px] tabular-nums text-muted">
-          {kind === 'todos' ? (
+      <PaneHeader
+        title={title}
+        count={
+          kind === 'todos' ? (
             <>
               <span aria-hidden="true">
                 {t('toolActivity.tasksProgress', { completed, total: tasks.length })}
@@ -248,24 +241,15 @@ export function ActivityWindow({
             </>
           ) : (
             overview.subagents.length
-          )}
-        </span>
-        <div className="flex shrink-0 items-center">
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('activityWindow.close', { name })}
-            className={HEADER_BUTTON}
-          >
-            <CloseIcon />
-          </button>
-        </div>
-      </header>
-      {kind === 'todos' && tasks.length > 0 ? (
-        <TodoProgress tasks={tasks} />
-      ) : (
-        <div className="mx-4 h-px bg-border" />
-      )}
+          )
+        }
+        meta={`${t('turnNavigation.turn', { turn: turnNo })}${
+          attemptNo > 0 ? ` · ${t('turnNavigation.attempt', { attempt: attemptNo })}` : ''
+        }`}
+        ruled={!progress}
+        close={{ label: t('activityWindow.close', { name }), onClick: onClose }}
+      />
+      {progress ? <TodoProgress tasks={tasks} /> : null}
       <ScrollArea
         label={t('activityWindow.details', { title: listTitle })}
         className="flex-1 overflow-x-hidden"
@@ -313,15 +297,15 @@ export function ActivityWindow({
                       {t('activityWindow.current')}
                     </span>
                   ) : (
-                    <button
-                      type="button"
+                    <IconButton
                       onClick={() => onOpenSubagent(agent.key)}
-                      aria-label={t('activityWindow.switch', { title: agentTitle })}
-                      title={t('activityWindow.switchTitle')}
-                      className={`absolute right-2 top-2 ${HEADER_BUTTON}`}
+                      label={t('activityWindow.switch', { title: agentTitle })}
+                      tip={t('activityWindow.switchTitle')}
+                      size="sm"
+                      className="absolute right-1.5 top-1.5"
                     >
                       <ForwardIcon />
-                    </button>
+                    </IconButton>
                   )}
                   <ToolActivityDetails activity={agent.activity} />
                   {agent.reply ? (

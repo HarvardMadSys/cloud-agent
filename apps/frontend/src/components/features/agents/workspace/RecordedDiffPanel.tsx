@@ -2,15 +2,9 @@
 
 import { useT } from '@/components/providers';
 import type { RecordedFileSelection } from '../conversation/recordedTurnOutputs';
+import { DIFF_LINE } from '../changeInks';
 import { DiffFileFacts } from './DiffFileFacts';
 import { diffDisplay } from './diffDisplay';
-
-const LINE_STYLE = {
-  hunk: 'bg-surface-muted text-muted',
-  ctx: 'text-foreground',
-  add: 'bg-emerald-50 text-status-success dark:bg-emerald-500/10',
-  del: 'bg-red-50 text-status-error dark:bg-red-500/10',
-} as const;
 
 /** A recorded turn's own diff, never the shared workspace's current one. */
 export function RecordedDiffPanel({
@@ -42,12 +36,14 @@ export function RecordedDiffPanel({
         <DiffFileFacts facts={facts} empty={!lines.length} />
         {lines.length ? (
           <pre
-            className="max-h-[34rem] overflow-auto font-mono text-xs leading-relaxed"
             tabIndex={0}
+            role="region"
+            aria-label={t('gitPanel.diffFor', { path: selection.file.path })}
+            className="ui-focus-ring max-h-[34rem] overflow-auto font-mono text-xs leading-relaxed"
           >
             <code>
               {lines.map((line, index) => (
-                <span key={index} className={`block min-w-max px-4 ${LINE_STYLE[line.marker]}`}>
+                <span key={index} className={`block min-w-max px-4 ${DIFF_LINE[line.marker]}`}>
                   {line.text || ' '}
                 </span>
               ))}

@@ -13,6 +13,7 @@ import { Disclosing } from '@/components/ui/Disclosing';
 import { ErrorText } from '@/components/ui/ErrorText';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { OUTPUT_CLIP, clip, statusTone } from './commandsPresent';
+import { CodeBox } from '@/components/ui/CodeBox';
 
 const STATUS_LABEL: Record<CommandExecutionApi['status'], TranslationKey> = {
   running: 'executions.status.running',
@@ -181,9 +182,9 @@ function CommandDetails({
         <div className="min-w-0">
           <dt className="text-[12px] text-secondary">{t('executions.details.command')}</dt>
           <dd className="mt-0.5">
-            <pre className="mt-0.5 max-h-28 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-snug text-foreground">
+            <CodeBox label={t('executions.details.command')} height="sm">
               {execution.command}
-            </pre>
+            </CodeBox>
           </dd>
         </div>
         {execution.cwd ? (
@@ -207,9 +208,9 @@ function CommandDetails({
               })}
             </span>
             {output ? (
-              <pre className="mt-0.5 max-h-32 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px] leading-snug text-foreground">
+              <CodeBox label={t('executions.details.result')} height="sm" className="mt-0.5">
                 {output}
-              </pre>
+              </CodeBox>
             ) : (
               <p className="text-secondary">{t('executions.details.noOutput')}</p>
             )}
@@ -221,7 +222,7 @@ function CommandDetails({
                 type="button"
                 onClick={() => void load(nextOffset ?? 0)}
                 disabled={loading}
-                className="ui-button ui-button-ghost mt-1 min-h-8 px-2 text-[12px]"
+                className="ui-button ui-button-ghost mt-1 px-2 text-[12px]"
               >
                 {loading
                   ? t('executions.details.loading')
@@ -248,14 +249,14 @@ function CommandDetails({
               eventId: execution.event_id,
             })
           }
-          className="ui-button ui-button-secondary min-h-8 px-2 text-[12px]"
+          className="ui-button ui-button-secondary px-2 text-[12px]"
         >
           {t('executions.openStep')}
         </button>
         <button
           type="button"
           onClick={() => onOpenTurn(execution.job_id, execution.turn_no)}
-          className="ui-button ui-button-ghost min-h-8 px-2 text-[12px]"
+          className="ui-button ui-button-ghost px-2 text-[12px]"
         >
           {t('executions.openTurn')}
         </button>

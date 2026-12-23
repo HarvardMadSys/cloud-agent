@@ -32,7 +32,7 @@ import '@/lib/i18n/dictionaries/modelConnections';
 const SECTION_ID = 'settings-connections';
 const BODY_ID = 'settings-connections-body';
 
-const ADD_CLASS = 'ui-button ui-button-secondary [@media(pointer:coarse)]:min-h-11';
+const ADD_CLASS = 'ui-button ui-button-secondary';
 
 /**
  * What `connection` is offered. A model any connection lists is left out, so one just added goes

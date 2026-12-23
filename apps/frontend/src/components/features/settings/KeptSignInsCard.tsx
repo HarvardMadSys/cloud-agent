@@ -100,7 +100,7 @@ export function KeptSignInsCard() {
               <button
                 type="button"
                 data-focus={forgetOf(item.runtime)}
-                className="ui-button ui-button-secondary min-h-8 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+                className="ui-button ui-button-secondary shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
                 aria-disabled={forgetting !== null}
                 aria-label={t('subscription.keptForgetLabel', {
                   agent: item.agent,

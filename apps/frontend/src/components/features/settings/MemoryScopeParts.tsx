@@ -9,16 +9,13 @@ import { useLocale } from '@/components/providers';
 import type { AgentMemory } from '@/lib/api/agentMemory';
 import type { TranslationKey } from '@/lib/i18n/translate';
 import { SettingsGroup, SettingsLoading, SettingsRow } from './layout';
+import { IconButton } from '@/components/ui/IconButton';
 
 const CONTENT_LIMIT = 240;
 
 // Controls are aria-disabled, not disabled, while a change is sent, so the one just pressed keeps
 // focus.
 export const BUSY = 'aria-disabled:cursor-not-allowed aria-disabled:opacity-50';
-
-// Compact with a mouse, a full target under a finger.
-export const ROW_BUTTON = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
-const ROW_ICON_BUTTON = `${ROW_BUTTON} min-w-8 [@media(pointer:coarse)]:min-w-11`;
 
 const ORIGIN_LABEL: Record<AgentMemory['origin'], TranslationKey> = {
   agent: 'settings.memory.originAgent',
@@ -50,7 +47,7 @@ export function ScopeUnread({
           type="button"
           onClick={onRetry}
           disabled={pending}
-          className={`ui-button ui-button-secondary ${ROW_BUTTON}`}
+          className="ui-button ui-button-secondary"
         >
           {t('settings.memory.retry')}
         </button>
@@ -101,12 +98,12 @@ export function AddMemoryForm({
         onChange={(event) => setDraft(event.target.value)}
         placeholder={t('settings.memory.addPlaceholder')}
         readOnly={pending}
-        className={`ui-focus-ring -mx-1.5 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-sm leading-5 text-foreground placeholder:text-muted ${ROW_BUTTON}`}
+        className="ui-focus-ring -mx-1.5 min-h-8 min-w-0 flex-1 rounded-md bg-transparent px-1.5 text-sm leading-5 text-foreground placeholder:text-muted [@media(pointer:coarse)]:min-h-11"
       />
       <button
         type="submit"
         disabled={pending || !draft.trim()}
-        className={`ui-button ui-button-secondary ${ROW_BUTTON}`}
+        className="ui-button ui-button-secondary"
       >
         {t('settings.memory.add')}
       </button>
@@ -190,7 +187,7 @@ export function MemoryRow({
             type="submit"
             disabled={!editing.trim()}
             aria-disabled={pending}
-            className={`ui-button ui-button-secondary ${ROW_BUTTON} ${BUSY}`}
+            className={`ui-button ui-button-secondary ${BUSY}`}
           >
             {t('settings.memory.save')}
           </button>
@@ -198,7 +195,7 @@ export function MemoryRow({
             type="button"
             onClick={() => onEdit(null)}
             aria-disabled={pending}
-            className={`ui-button ui-button-ghost ${ROW_BUTTON} ${BUSY}`}
+            className={`ui-button ui-button-ghost ${BUSY}`}
           >
             {t('settings.memory.cancel')}
           </button>
@@ -235,29 +232,26 @@ export function MemoryRow({
     >
       {editing === null ? (
         <>
-          <button
-            type="button"
+          <IconButton
             data-focus={`edit:${memory.id}`}
             onClick={() => onEdit(memory.content)}
             aria-disabled={pending}
-            aria-label={t('settings.memory.edit')}
+            label={t('settings.memory.edit')}
             title={t('settings.memory.edit')}
-            className={`ui-icon-button ui-button-ghost ${ROW_ICON_BUTTON} ${BUSY}`}
           >
             <PencilIcon />
-          </button>
-          <button
-            type="button"
+          </IconButton>
+          <IconButton
             data-focus={`remove:${memory.id}`}
             onClick={() => onRemove(!removing)}
             aria-disabled={pending}
             aria-expanded={removing}
-            aria-label={t('settings.memory.remove')}
+            label={t('settings.memory.remove')}
             title={t('settings.memory.remove')}
-            className={`ui-icon-button ui-button-ghost ui-ghost-end ${ROW_ICON_BUTTON} ${BUSY}`}
+            className="ui-ghost-end"
           >
             <TrashIcon />
-          </button>
+          </IconButton>
         </>
       ) : null}
     </SettingsRow>

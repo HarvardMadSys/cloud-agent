@@ -38,6 +38,7 @@ import { accountLabel, accountName, signInLabel } from './naming';
 import { FILTERS, STATES, stateLabel } from './options';
 import { AccountName, ListedAccountName } from '../accountNames';
 import { TableOutline } from '../outlines';
+import { IconButton } from '@/components/ui/IconButton';
 
 /**
  * The columns after the user's. One whose value needs explaining says what it
@@ -218,17 +219,16 @@ function Identity({
   const unnamed = t('adminAccounts.unnamed');
   const labelClass = `truncate ${label === account.id ? 'font-mono' : ''}`;
   return (
-    <div className="flex min-w-0 max-w-[10.5rem] items-center gap-1.5 sm:max-w-[16rem] lg:max-w-[22rem]">
-      <button
-        type="button"
+    <div className="-ml-1 flex min-w-0 max-w-[10.75rem] items-center gap-1.5 sm:max-w-[16.25rem] lg:max-w-[22.25rem]">
+      <IconButton
         aria-expanded={open}
         aria-controls={open ? controls : undefined}
-        aria-label={t('adminAccounts.detailsOf', { label: accountLabel(account, t) })}
+        label={t('adminAccounts.detailsOf', { label: accountLabel(account, t) })}
         onClick={onToggle}
-        className="ui-focus-ring -my-0.5 -ml-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:bg-surface-hover hover:text-foreground"
+        size="row"
       >
         <DisclosureChevron open={open} className={open ? 'text-foreground' : ''} />
-      </button>
+      </IconButton>
       <div className="min-w-0">
         <div className="flex min-w-0 items-center gap-1.5">
           {/* The name opens the account's own page; the rest of the row opens it

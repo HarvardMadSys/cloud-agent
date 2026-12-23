@@ -119,7 +119,7 @@ describe('workspace navigation and copying', () => {
       [JOB.id, path],
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Copy path' }));
-    expect(await screen.findByRole('status')).toHaveTextContent('Path copied');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Path copied'));
     expect(writeClipboard).toHaveBeenCalledWith(path);
   });
 
@@ -531,7 +531,9 @@ describe('workspace navigation and copying', () => {
       render(<WorkspaceFiles job={JOB} active requestedPath="notes.txt" />);
       fireEvent.click(await screen.findByRole('button', { name: 'Copy contents' }));
 
-      expect(await screen.findByRole('status')).toHaveTextContent('File contents copied');
+      await waitFor(() =>
+        expect(screen.getByRole('status')).toHaveTextContent('File contents copied'),
+      );
       expect(writeClipboard).toHaveBeenCalledExactlyOnceWith(content);
     },
   );

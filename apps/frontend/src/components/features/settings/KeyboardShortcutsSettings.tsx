@@ -177,7 +177,7 @@ function ShortcutRow({
           onChange(null);
           finish();
         }}
-        className="ui-button ui-button-ghost ui-ghost-end min-h-8 disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11"
+        className="ui-button ui-button-ghost ui-ghost-end disabled:cursor-not-allowed disabled:opacity-40"
       >
         {t('settings.shortcuts.disable')}
       </button>
@@ -212,7 +212,7 @@ export function KeyboardShortcutsSettings() {
               update(DEFAULT_KEYBOARD_SHORTCUTS);
               setSingleKeys(true);
             }}
-            className="ui-button ui-button-ghost ui-ghost-end min-h-8 disabled:opacity-50 [@media(pointer:coarse)]:min-h-11"
+            className="ui-button ui-button-ghost ui-ghost-end disabled:opacity-50"
           >
             {t('settings.shortcuts.reset')}
           </button>
