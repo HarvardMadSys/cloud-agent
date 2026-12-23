@@ -9,7 +9,7 @@ of which may hold a key.
 
 from __future__ import annotations
 
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, get_args
 
 from pydantic import (
     BaseModel,
@@ -24,8 +24,9 @@ from pydantic import (
 from cloud_agent_shared.storable_fields import StorableName
 from cloud_agent_shared.storable_text import storable_json
 
-#: ``memory_high`` and ``pids_high`` are the host's own peaks. ``archive_too_large`` is a workspace
-#: that was not archived because of its size.
+#: Why a workspace was not archived: its size, or a disk without room to build the archive.
+UnarchivedKind = Literal["archive_too_large", "archive_no_space"]
+#: ``memory_high`` and ``pids_high`` are the host's own peaks.
 INCIDENT_KINDS = frozenset(
     {
         "out_of_memory",
@@ -34,7 +35,7 @@ INCIDENT_KINDS = frozenset(
         "pids_high",
         "browser_crashed",
         "mcp_server_failed",
-        "archive_too_large",
+        *get_args(UnarchivedKind),
     }
 )
 REPEATED_SUFFIX = ".repeated"
