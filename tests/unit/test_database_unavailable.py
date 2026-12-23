@@ -220,12 +220,14 @@ def test_these_are_the_database_out_of_reach(exc: BaseException) -> None:
     "exc",
     [
         asyncpg.UniqueViolationError("duplicate key value violates unique constraint"),
+        asyncpg.DeadlockDetectedError("deadlock detected"),
         asyncpg.QueryCanceledError("canceling statement due to statement timeout"),
         asyncpg.IdleInTransactionSessionTimeoutError(
             "terminating connection due to idle-in-transaction timeout"
         ),
         asyncpg.DatabaseDroppedError("terminating connection because database was dropped"),
         asyncpg.ProtocolViolationError("bind message supplies 1 parameters, but requires 2"),
+        asyncpg.UndefinedTableError('relation "agent_jobs" does not exist'),
         asyncpg.InterfaceError("cannot perform operation: another operation is in progress"),
         asyncpg.InterfaceError(
             "cannot call Connection.fetch(): connection has been released back to the pool"
