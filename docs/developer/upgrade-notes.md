@@ -176,6 +176,15 @@ it serves on this revision until its replacement does. The downgrade refuses
 nothing and drops the column with every account's own limit: the setting applies
 to all accounts again, and no running turn stops.
 
+### Each user's running and queued turns are limited by default
+
+One user may now run `4` turns at once and have `20` more waiting, where the
+default was no limit ([Running turns per user](operations.md#running-turns-per-user),
+[Queued turns per user](operations.md#queued-turns-per-user)). An upgraded
+deployment follows the new defaults unless its saved settings already hold a
+value: one that first started on a release with these settings saved `0`, no
+limit, and keeps it. Check both under **Admin → Settings → Operations**.
+
 ### Running turns are indexed by user
 
 `0164_running_turns_index` adds a small index of the running turns, which every

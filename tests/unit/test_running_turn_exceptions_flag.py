@@ -77,3 +77,10 @@ async def test_the_pass_reads_at_once_survives_a_failure_and_forgets_when_it_sto
 
 def test_an_accounts_cap_may_be_as_high_as_the_deployments():
     assert SETTINGS_BY_KEY["turns.max_running_per_user"].maximum == MAX_RUNNING_TURNS
+
+
+def test_the_deployment_runs_four_turns_of_one_user_by_default():
+    setting = SETTINGS_BY_KEY["turns.max_running_per_user"]
+
+    assert setting.default == 4
+    assert setting.minimum == 0
