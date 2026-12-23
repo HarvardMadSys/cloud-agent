@@ -189,16 +189,19 @@ def _store_with_grants(store: FakeStorage) -> FakeStorage:
     store.github_account_lock_attempts = []
 
     @asynccontextmanager
-    async def serialize_github_account(*, user_id):
+    async def try_serialize_github_account(*, user_id):
         lock = store.github_account_locks.setdefault(user_id, asyncio.Lock())
         task = asyncio.current_task()
         store.github_account_lock_attempts.append(
             task.get_name() if task is not None else "unknown"
         )
+        if lock.locked():
+            yield None
+            return
         async with lock:
             yield store
 
-    store.serialize_github_account = serialize_github_account
+    store.try_serialize_github_account = try_serialize_github_account
 
     async def connect_github_account(
         *,

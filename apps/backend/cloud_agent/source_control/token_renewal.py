@@ -32,7 +32,7 @@ logger = get_logger(__name__)
 #: Room after the provider deadline for response parsing, encryption and the
 #: fenced database write.
 _LEASE_DB_MARGIN_S = 30
-#: How often a rotation tries an account lock another session holds.
+#: How often a caller tries an account lock it could not take.
 _LOCK_POLL_INTERVAL_S = 0.1
 _clock = time.monotonic
 
@@ -50,22 +50,23 @@ def refresh_lease_seconds(request_timeout_s: float) -> int:
 
 async def when_unlocked[S, T](
     lock: Callable[[], AbstractAsyncContextManager[S | None]],
-    rotate: Callable[[S], Awaitable[T]],
+    act: Callable[[S], Awaitable[T]],
     *,
-    request_timeout_s: float,
+    wait_s: float,
     busy: Exception,
 ) -> T:
-    """Rotate holding the account lock, or wait for whoever holds it to let go.
+    """Rotate, connect or disconnect holding the account lock, once it is free.
 
-    Each look is one try of the lock, on a connection held only for the try. A
-    wait that outlasts a lease means the lock changed hands or its holder is
-    stuck, so the caller is told to try again.
+    Each look is one try of the lock, on a connection held only for the try.
+    After ``wait_s`` without the lock the caller gets ``busy``, to try again. A
+    rotation waits as long as a lease: a longer wait means the lock changed
+    hands, its holder is stuck, or others took every session there is.
     """
-    give_up_at = _clock() + refresh_lease_seconds(request_timeout_s)
+    give_up_at = _clock() + wait_s
     while True:
         async with lock() as session:
             if session is not None:
-                return await rotate(session)
+                return await act(session)
         if _clock() >= give_up_at:
             raise busy
         await asyncio.sleep(_LOCK_POLL_INTERVAL_S)

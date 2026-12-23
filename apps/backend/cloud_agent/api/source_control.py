@@ -62,8 +62,12 @@ from cloud_agent.source_control.source_control_runtime import (  # noqa: TC001 â
     GitHubAppState,
     LoadStatus,
 )
+from cloud_agent.source_control.token_renewal import when_unlocked
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+    from contextlib import AbstractAsyncContextManager
+
     from cloud_agent.ports import (
         McpConnectionRepository,
         SourceControlRepository as SourceControlPort,
@@ -81,6 +85,34 @@ class _SourceControlStorage(Protocol):
 
     mcp: McpConnectionRepository
     source_control: SourceControlPort
+
+
+#: How long a connection change waits for its turn: under the minute after which a proxy in front
+#: of the service may give up, so that the answer still reaches the owner.
+_TURN_WAIT_S = 30.0
+
+
+async def _in_turn[S, T](
+    lock: Callable[[], AbstractAsyncContextManager[S | None]],
+    change: Callable[[S], Awaitable[T]],
+) -> T:
+    """Make one connection change holding the owner's account lock, or refuse it as busy.
+
+    A request that waits for its turn holds nothing, so one whose client left while it waited
+    keeps nothing from the others.
+    """
+    return await when_unlocked(
+        lock,
+        change,
+        wait_s=_TURN_WAIT_S,
+        busy=typed_error(
+            503,
+            "source_control_busy",
+            "Earlier connection changes are still in progress. Nothing was changed. "
+            "Try again in a minute.",
+            **{"Retry-After": "60"},
+        ),
+    )
 
 
 def _oauth_error(exc: Exception) -> HTTPException:
@@ -211,13 +243,15 @@ async def _connect_github_for_user(
     )
     # GitHub revokes a user's whole App authorization, not one token: serialized before the code
     # is exchanged, so a concurrent disconnect cannot revoke the just-minted grant.
-    async with store.source_control.serialize_github_account(user_id=user_id) as account_store:
-        profile, installations = await _complete_github_connection(
+    profile, installations = await _in_turn(
+        lambda: store.source_control.try_serialize_github_account(user_id=user_id),
+        lambda account_store: _complete_github_connection(
             body=body,
             user_id=user_id,
             account_store=account_store,
             app_credentials=app_credentials,
-        )
+        ),
+    )
     install_url = None
     # Offered whenever the App is not on the user's own account: a member of an organization
     # that has it would otherwise never learn their own repositories need it.
@@ -507,6 +541,8 @@ async def connect_github_integration(
             store=job_store,
             app_credentials=app_credentials,
         )
+    except HTTPException:
+        raise
     except Exception as exc:
         if not isinstance(exc, (OAuthStateError, SourceControlError)):
             logger.warning("agent_github_connect_failed", exc_info=True)
@@ -534,16 +570,18 @@ async def connect_gitlab_integration(
         )
         if verifier is None:
             raise OAuthStateError("The source-control authorization expired or is invalid.")
-        async with job_store.source_control.serialize_gitlab_account(
-            user_id=user["user_id"]
-        ) as account_store:
-            connection_id, profile, projects = await _complete_gitlab_connection(
+        connection_id, profile, projects = await _in_turn(
+            lambda: job_store.source_control.try_serialize_gitlab_account(user_id=user["user_id"]),
+            lambda account_store: _complete_gitlab_connection(
                 code=body.code,
                 verifier=verifier,
                 user_id=user["user_id"],
                 account_store=account_store,
                 gitlab_oauth=gitlab_oauth,
-            )
+            ),
+        )
+    except HTTPException:
+        raise
     except Exception as exc:
         if not isinstance(exc, (OAuthStateError, SourceControlError)):
             logger.warning("agent_gitlab_connect_failed", exc_info=True)
@@ -578,9 +616,8 @@ async def disconnect_gitlab_integration(
 ) -> SourceControlIntegrationsResponse:
     """Conditionally remove the local credential and revoke its original token."""
     job_store = require_store(store)
-    async with job_store.source_control.serialize_gitlab_account(
-        user_id=user["user_id"]
-    ) as account_store:
+
+    async def disconnect(account_store: GitLabAccountSession) -> None:
         connection = await account_store.delete_gitlab_connection(
             user_id=user["user_id"], connection_id=connection_id
         )
@@ -595,6 +632,11 @@ async def disconnect_gitlab_integration(
                 # Reconnect stays behind the lock until the old token's best-effort revocation
                 # completes.
                 logger.warning("agent_gitlab_revoke_failed", exc_info=True)
+
+    await _in_turn(
+        lambda: job_store.source_control.try_serialize_gitlab_account(user_id=user["user_id"]),
+        disconnect,
+    )
     return SourceControlIntegrationsResponse(
         providers=await _source_control_providers(
             user_id=user["user_id"],
@@ -648,9 +690,8 @@ async def disconnect_github_account(
     """
     job_store = require_store(store)
     credentials = github.credentials
-    async with job_store.source_control.serialize_github_account(
-        user_id=user["user_id"]
-    ) as account_store:
+
+    async def disconnect(account_store: GitHubAccountSession) -> None:
         account = await account_store.disconnect_github_account(user_id=user["user_id"])
         if credentials is not None:
             if account is not None and account.get("access_token_ciphertext"):
@@ -663,6 +704,11 @@ async def disconnect_github_account(
                     # mint a grant that this revoke removes.
                     logger.warning("agent_github_revoke_failed", exc_info=True)
             credentials.forget_user(user["user_id"])
+
+    await _in_turn(
+        lambda: job_store.source_control.try_serialize_github_account(user_id=user["user_id"]),
+        disconnect,
+    )
     logger.info("agent_github_disconnected", extra={"event": "agent_github_disconnected"})
     return SourceControlIntegrationsResponse(
         providers=await _source_control_providers(
