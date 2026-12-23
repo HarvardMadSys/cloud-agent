@@ -204,3 +204,40 @@ it('replaces the read under way when the run settles, whose older answer then ch
   await reads[1].answer('10:05');
   expect(screen.getByText('10:06')).toBeInTheDocument();
 });
+
+it('replaces a read left unanswered for 30 seconds, whose answer then changes nothing', async () => {
+  render(<Page state="running" open />);
+  pass(25_000);
+  expect(reads).toHaveLength(1);
+  pass(5_000);
+  expect(reads).toHaveLength(2);
+  expect(reads[0].signal.aborted).toBe(true);
+  await reads[0].answer('10:00');
+  expect(screen.getByText('Reading')).toBeInTheDocument();
+  await reads[1].answer('10:01');
+  expect(screen.getByText('10:01')).toBeInTheDocument();
+});
+
+it('gives up its read while the page is hidden, and reads again on return', async () => {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get');
+  const show = (state: DocumentVisibilityState) => {
+    visibility.mockReturnValue(state);
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  };
+  try {
+    render(<Page open />);
+    show('hidden');
+    expect(reads[0].signal.aborted).toBe(true);
+    pass(60_000);
+    expect(reads).toHaveLength(1);
+    show('visible');
+    expect(reads).toHaveLength(2);
+    await reads[1].answer('10:00');
+    // Nothing was cut short this time.
+    show('hidden');
+    show('visible');
+    expect(reads).toHaveLength(2);
+  } finally {
+    visibility.mockRestore();
+  }
+});

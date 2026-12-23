@@ -106,8 +106,13 @@ export function useSubagentTranscripts({
   return useMemo(() => {
     if (!enabled) return [];
     const turnJob = threadJobs.find((turn) => turn.id === jobId);
-    // Whether a call still waits on its result depends on the turn's state.
-    const turn = JSON.stringify([jobId, turnJob?.state, turnJob?.current_attempt_id]);
+    // Whether a call still waits on its result, or its owner stopped it, depends on the turn.
+    const turn = JSON.stringify([
+      jobId,
+      turnJob?.state,
+      turnJob?.current_attempt_id,
+      turnJob?.cancel_requested,
+    ]);
     const index = eventIndex(events);
     const next = new Map<string, CachedTranscript>();
     const records = subagents.map((agent) => {
