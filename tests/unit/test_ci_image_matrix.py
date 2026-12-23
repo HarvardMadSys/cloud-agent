@@ -88,6 +88,62 @@ def test_each_copied_or_embedded_input_selects_the_image_that_ships_it(
     assert names <= {cell["name"] for cell in image_matrix(selected["image_scope"])}
 
 
+SOURCE_ONLY = [
+    ["apps/frontend/src/app/page.tsx"],
+    ["apps/backend/cloud_agent/api/jobs.py", "tests/unit/test_jobs.py"],
+    ["apps/backend/cloud_agent_host/runner.py", "apps/frontend/e2e/chat.spec.ts"],
+    ["apps/backend/openapi.json", "apps/frontend/eslint-ratchet.json", "docs/feature.md"],
+]
+
+
+@pytest.mark.parametrize("paths", SOURCE_ONLY, ids=lambda paths: paths[0])
+def test_a_source_only_pull_request_leaves_the_images_to_the_push_after_it(
+    paths: list[str],
+) -> None:
+    """The images took most of a pull request's hosted VMs, and the push builds them all.
+
+    `compose` still runs: its container tests are the only ones that run some host source.
+    """
+    pull_request = _classify_paths(paths, event="pull_request")
+    push = _classify_paths(paths)
+    assert (pull_request["images"], push["images"]) == ("false", "true")
+    # Nothing else narrows.
+    assert {**pull_request, "images": "true"} == push
+    jobs = workflow()["jobs"]
+    assert jobs["changes"]["outputs"]["images"] == "${{ steps.classify.outputs.images }}"
+    assert "outputs.images == 'true'" in jobs["artifacts"]["if"]
+    assert "outputs.images == 'true'" in jobs["mcp"]["if"]
+    assert "outputs.images" not in jobs["compose"]["if"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        *sorted(cell["dockerfile"] for cell in cells()),
+        ".dockerignore",
+        "pyproject.toml",
+        "uv.lock",
+        "deploy/host/sandbox_host.sh",
+        "deploy/release/smoke.py",
+        "tests/external/test_resident_mcp_parity.py",
+        "apps/backend/migrations/versions/0001_change.py",
+        "apps/frontend/package.json",
+        "apps/frontend/package-lock.json",
+        "apps/frontend/next.config.js",
+        "apps/frontend/tailwind.config.ts",
+        # Only the image jobs run the real CLIs against these.
+        "apps/backend/cloud_agent/mcp/server.py",
+        "apps/backend/cloud_agent_host/runtime_mcp.py",
+        ".github/workflows/ci.yml",
+        "scripts/ci_image_matrix.py",
+    ],
+)
+def test_a_pull_request_that_changes_a_build_input_or_mcp_still_builds_images(path: str) -> None:
+    """Alone, or beside source."""
+    for paths in ([path], ["apps/backend/cloud_agent/api/jobs.py", path]):
+        assert _classify_paths(paths, event="pull_request")["images"] == "true", paths
+
+
 KATA_DOCKERFILES = (
     "deploy/host/Dockerfile.agent-runner",
     "deploy/sandbox/Dockerfile.agent-sandbox",
@@ -173,7 +229,7 @@ def test_compose_skips_only_a_change_whose_image_inputs_are_all_web_app() -> Non
     A change to any input, beside a web app change or alone, still runs it.
     """
     jobs = workflow()["jobs"]
-    assert jobs["compose"]["if"] == jobs["mcp"]["if"]
+    assert jobs["compose"]["if"] == jobs["mcp"]["if"].replace("outputs.images", "outputs.docker")
     web_only = _classify_paths(["apps/frontend/src/app/page.tsx", "docs/developer/web-app.md"])
     assert (web_only["docker"], web_only["image_scope"]) == ("true", "web")
     inputs = _compose_inputs()

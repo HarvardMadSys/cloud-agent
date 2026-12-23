@@ -140,7 +140,7 @@ def test_every_event_gives_kilo_its_own_vms() -> None:
     assert in_cell["if"] == "matrix.artifact.name == 'sandbox'"
     assert in_cell["env"]["MCP_TEST_SELECTION"] == SANDBOX_CELL_SELECTION
     assert jobs["mcp"]["if"] == (
-        "needs.changes.outputs.docker == 'true' && needs.changes.outputs.image_scope != 'web'"
+        "needs.changes.outputs.images == 'true' && needs.changes.outputs.image_scope != 'web'"
     )
     assert jobs["mcp"]["needs"] == "changes"
     assert jobs["mcp"]["strategy"]["fail-fast"] is False
@@ -221,7 +221,7 @@ def test_the_web_image_ships_the_node_major_ci_checks_the_app_with() -> None:
     assert str(caches["env"]["NODE_VERSION"]) == expected
 
 
-def _classify_paths(paths: list[str]) -> dict[str, str]:
+def _classify_paths(paths: list[str], event: str = "push") -> dict[str, str]:
     """Execute the classifier with changed paths and a local-only Git double."""
     script = str(step("Classify changed paths", job="changes")["run"])
     with tempfile.TemporaryDirectory(prefix="ci-classifier-") as directory:
@@ -242,9 +242,10 @@ def _classify_paths(paths: list[str]) -> dict[str, str]:
         environment = {
             **os.environ,
             "PATH": f"{temporary}{os.pathsep}{os.environ['PATH']}",
-            "GITHUB_EVENT_NAME": "push",
+            "GITHUB_EVENT_NAME": event,
             "GITHUB_SHA": "b" * 40,
             "BEFORE": "a" * 40,
+            "PR_BASE_SHA": "a" * 40,
             "GITHUB_OUTPUT": str(output),
             "CHANGED_PATH": "\n".join(paths),
         }
@@ -433,6 +434,7 @@ SELECTS_NOTHING = {
     "backend": "false",
     "web": "false",
     "docker": "false",
+    "images": "false",
     "docs": "false",
     "kata": "false",
     "image_scope": "all",
@@ -441,6 +443,7 @@ SELECTS_EVERYTHING = {
     "backend": "true",
     "web": "true",
     "docker": "true",
+    "images": "true",
     "docs": "true",
     "kata": "true",
     "image_scope": "all",
