@@ -207,18 +207,21 @@ async def test_the_hosts_next_beat_agrees_with_what_was_left(job_pool, job_store
 
 
 @pytest.mark.parametrize("container_runs", [True, False])
+@pytest.mark.parametrize("abandoned", [True, False], ids=["abandoned", "only-finished"])
 async def test_a_start_that_was_never_reported_is_settled_by_the_next_beat(
-    job_pool, job_store, container_runs
+    job_pool, job_store, abandoned, container_runs
 ):
     """The group was stopped, and only the host knows whether the start took place."""
     job, claim, sandbox = await _second_turn(job_pool, job_store, container_stopped=True)
     assert sandbox["state"] == "starting"
-
-    left = await _abandon(job_store, job, claim, sandbox)
-
-    assert left["state"] == "stopping" and left["idle_deadline"] is None
+    if abandoned:
+        await _abandon(job_store, job, claim, sandbox)
     await _finish(job_store, job, claim, "cancelled")
+    left = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
+    assert left["state"] == "stopping" and left["idle_deadline"] is None
+
     assert await _beat(job_store, job, sandbox, running=container_runs) is None
+
     after = await job_store.sandbox.thread_sandbox(thread_id=job["thread_id"])
     assert after["state"] == ("running" if container_runs else "stopped")
     await _assert_next_message_is_claimed(job_pool, job_store, job)
