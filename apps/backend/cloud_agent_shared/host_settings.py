@@ -58,6 +58,14 @@ MIN_RESIDENT_SLOTS = 2
 MAX_RESIDENT_SLOTS = 128
 #: The largest writable-layer quota a sandbox may have, in MiB (16 TiB).
 MAX_SANDBOX_DISK_MIB = 16777216
+#: What a sandbox record holds for a resource field its writer leaves out: the
+#: settings' defaults for the slots and the disk quota, and the limits every
+#: sandbox had before they were settings.
+DEFAULT_RESIDENT_SLOTS = 8
+DEFAULT_SANDBOX_DISK_MIB = 0
+DEFAULT_SANDBOX_MEMORY_LIMIT = "4g"
+DEFAULT_SANDBOX_CPU_LIMIT = "2"
+DEFAULT_SANDBOX_STOP_TIMEOUT_S = 10
 
 #: In the order the admin pages list them.
 HOST_SETTINGS: tuple[HostSetting, ...] = (
@@ -98,7 +106,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
             "quotas. Existing sandboxes keep their limit."
         ),
         unit="MiB",
-        default=0,
+        default=DEFAULT_SANDBOX_DISK_MIB,
         minimum=0,
         maximum=MAX_SANDBOX_DISK_MIB,
         scope="runner",
@@ -173,7 +181,7 @@ HOST_SETTINGS: tuple[HostSetting, ...] = (
         ),
         guide="configuration.md#sandbox-manager-runtime-and-reporting",
         unit="count",
-        default=8,
+        default=DEFAULT_RESIDENT_SLOTS,
         minimum=MIN_RESIDENT_SLOTS,
         maximum=MAX_RESIDENT_SLOTS,
         scope="runner",

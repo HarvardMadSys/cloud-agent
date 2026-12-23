@@ -3,6 +3,7 @@
 import { Switch } from '@/components/ui/Switch';
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { useConfirm } from '@/components/ui/useConfirm';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { McpAddDialog } from './McpAddDialog';
@@ -169,6 +170,7 @@ export function McpConnectionsSection({
   const [clientSecret, setClientSecret] = useState('');
   const [opened, setOpened] = useState<Set<number>>(new Set());
   const authorizationNoticeChecked = useRef(false);
+  const { confirm, confirmation } = useConfirm({ cancelLabel: 'Cancel', lang: 'en' });
 
   const load = useCallback(async () => {
     const response = await listMcpConnections();
@@ -325,12 +327,13 @@ export function McpConnectionsSection({
   }
 
   async function disconnect(connection: McpConnectionApi) {
-    if (
-      !globalThis.confirm(
-        `Disconnect ${connection.label}? Agents can no longer use it, and its stored credential is cleared.`,
-      )
-    )
-      return;
+    const yes = await confirm({
+      title: 'Disconnect MCP server',
+      danger: true,
+      confirmLabel: 'Disconnect',
+      children: `Disconnect ${connection.label}? Agents can no longer use it, and its stored credential is cleared.`,
+    });
+    if (!yes) return;
     setBusy(new Set([connection.id]));
     setError(null);
     setNotice(null);
@@ -372,6 +375,7 @@ export function McpConnectionsSection({
   const connections = data?.connections ?? [];
   return (
     <div lang="en">
+      {confirmation}
       <SettingsSection
         id="mcp-servers-heading"
         title="MCP servers"

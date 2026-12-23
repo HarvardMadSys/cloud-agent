@@ -220,7 +220,12 @@ export function useTrajectoryScroll({
   const wrote = useRef(false);
   const clamped = useRef(false);
   /** What to keep in place through the change of height a click on a toggle is about to make. */
-  const toggled = useRef<{ node: HTMLElement; offset: number; at: number } | null>(null);
+  const toggled = useRef<{
+    button: Element | null;
+    node: HTMLElement;
+    offset: number;
+    at: number;
+  } | null>(null);
   const gestureAt = useRef(Number.NEGATIVE_INFINITY);
   const latestReached = useRef(reached);
   latestReached.current = reached;
@@ -435,7 +440,8 @@ export function useTrajectoryScroll({
       const node = event.target instanceof Element ? toggledBy(event.target) : null;
       if (!node) return;
       const offset = placeOf(node).top - headerBottom(section, scroller);
-      toggled.current = { node, offset, at: performance.now() };
+      const button = (event.target as Element).closest('[aria-expanded]');
+      toggled.current = { button, node, offset, at: performance.now() };
     };
     // A window the reader leaves keeps its focused element, and focuses it again as they return.
     let kept: EventTarget | null = null;
@@ -448,6 +454,8 @@ export function useTrajectoryScroll({
       kept = null;
       if (returned) return;
       const target = event.target instanceof Element ? event.target : null;
+      // The browser scrolls to what takes the focus: putting the toggle back would undo that.
+      if (toggled.current && toggled.current.button !== target) toggled.current = null;
       const row = target?.closest<HTMLElement>(PLACED);
       // A press that moved its own row away would not be a click on it.
       if (!row || !target?.matches(':focus-visible')) return;

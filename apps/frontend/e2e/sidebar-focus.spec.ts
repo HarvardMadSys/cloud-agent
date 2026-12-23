@@ -78,7 +78,7 @@ test('a delete confirmation opened by a click keeps no focus ring, and keyboard 
     await expect(cancel).toHaveCSS('outline-style', 'none');
   }
 
-  for (const name of ['Permanently delete 1 task', 'Close', 'Cancel']) {
+  for (const name of ['Permanently delete 1 task', 'Cancel']) {
     await page.keyboard.press('Tab');
     const button = dialog.getByRole('button', { name, exact: true });
     await expect(button).toBeFocused();

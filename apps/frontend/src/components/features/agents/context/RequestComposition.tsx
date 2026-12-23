@@ -6,6 +6,7 @@
 import { Disclosure } from '@/components/ui/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
   getEventContent,
   type CompositionEntryApi,
@@ -242,13 +243,17 @@ export function EntryControls({
         placeholder={t('contextRequest.searchPlaceholder')}
         className="ui-input min-h-8 w-full text-xs sm:w-56 [@media(pointer:coarse)]:min-h-11"
       />
-      <div role="group" aria-label={t('contextRequest.order')} className="flex gap-1">
-        {(['largest', 'transcript'] as const).map((value) => (
-          <FilterChip key={value} active={order === value} onClick={() => onOrder(value)}>
-            {t(`contextRequest.order.${value}`)}
-          </FilterChip>
-        ))}
-      </div>
+      <SegmentedControl
+        kind="pressed"
+        size="sm"
+        label={t('contextRequest.order')}
+        items={(['largest', 'transcript'] as const).map((value) => ({
+          value,
+          label: t(`contextRequest.order.${value}`),
+        }))}
+        value={order}
+        onChange={onOrder}
+      />
     </div>
   );
 }
@@ -258,31 +263,6 @@ export function BoundaryNote({ rebuilt }: { rebuilt: ReconstructedCompositionApi
   const boundary = rebuilt.boundary;
   if (!boundary) return null;
   return <Note>{t('contextRequest.reconstructed.boundary', { turn: boundary.turn_no })}</Note>;
-}
-
-function FilterChip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={`ui-focus-ring rounded-md border px-2 py-1 [@media(pointer:coarse)]:min-h-11 ${
-        active
-          ? 'border-accent bg-surface font-medium text-foreground'
-          : 'border-border text-secondary hover:bg-surface-hover'
-      }`}
-    >
-      {children}
-    </button>
-  );
 }
 
 export function EntryRow({

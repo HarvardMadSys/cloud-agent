@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type {
   CommandExecutionApi,
   CommandFilter,
@@ -165,13 +166,15 @@ export function CommandExecutions({
                 aria-label={t('executions.searchLabel')}
                 className="ui-input min-h-7 min-w-0 flex-1 px-2 text-[12px]"
               />
-              <div className="flex shrink-0 gap-1" role="group" aria-label={t('executions.sort')}>
-                {COMMAND_SORTS.map((sort) => (
-                  <Chip key={sort} active={query.sort === sort} onClick={() => update({ sort })}>
-                    {t(SORT_LABEL[sort])}
-                  </Chip>
-                ))}
-              </div>
+              <SegmentedControl
+                kind="pressed"
+                size="sm"
+                className="shrink-0"
+                label={t('executions.sort')}
+                items={COMMAND_SORTS.map((sort) => ({ value: sort, label: t(SORT_LABEL[sort]) }))}
+                value={query.sort}
+                onChange={(sort) => update({ sort })}
+              />
             </div>
             {page && query.program ? (
               <button

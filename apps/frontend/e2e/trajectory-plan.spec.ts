@@ -303,6 +303,36 @@ test('a long last message is cut with a cue, and Tab skips the links below the c
   await expect(outcome.getByRole('link', { name: 'the last note' })).toBeInViewport();
 });
 
+test('focus that leaves a toggle at once is not scrolled away again', async ({ page, request }) => {
+  const lines = Array.from({ length: 60 }, (_, at) => `- Line ${at + 1}`).join('\n');
+  const text = `Done.\n\n${lines}\n\nThen [the last note](https://example.com/2).`;
+  await configure(request, finished, [
+    ...history(1, false),
+    stored('message', { text, usage_id: 'end' }),
+  ]);
+  await openTrajectory(page);
+  const outcome = page.getByRole('region', { name: 'Run outcome' });
+  const more = outcome.getByRole('button', { name: 'Show more' });
+  await expect(more).toBeVisible();
+  // Before the page has measured what the button opened.
+  await outcome.evaluate(async (card) => {
+    const button = [...card.querySelectorAll('button')].find((one) =>
+      one.textContent?.includes('Show more'),
+    )!;
+    const link = [...card.querySelectorAll('a')].at(-1)!;
+    button.click();
+    while (link.closest('[inert]') || document.activeElement !== link) {
+      await Promise.resolve();
+      link.focus();
+    }
+  });
+  // Two frames: the page has measured it now.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  await expect(outcome.getByRole('link', { name: 'the last note' })).toBeInViewport();
+});
+
 test('what the outcome card opens and folds stays where the reader has it', async ({
   page,
   request,

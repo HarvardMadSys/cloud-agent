@@ -180,7 +180,7 @@ function row(name: string): HTMLElement {
 
 function confirmRemoval(name: string) {
   fireEvent.click(screen.getByRole('button', { name: `Remove ${name}` }));
-  const group = screen.getByRole('group', { name: `Remove ${name}?` });
+  const group = screen.getByRole('alertdialog', { name: `Remove ${name}?` });
   const yes = within(group).getByRole('button', { name: `Delete ${name}` });
   yes.focus();
   fireEvent.click(yes);
@@ -545,15 +545,15 @@ describe('SavedConnections', () => {
     remove.focus();
     fireEvent.click(remove);
     expect(remove).toHaveAttribute('aria-expanded', 'true');
-    const group = screen.getByRole('group', { name: 'Remove spare key?' });
-    expect(group).toHaveTextContent(
-      'Remove spare key? Its saved credential is deleted. This cannot be undone.',
+    const group = screen.getByRole('alertdialog', { name: 'Remove spare key?' });
+    expect(group).toHaveAccessibleDescription(
+      'Its saved credential is deleted. This cannot be undone.',
     );
     const cancel = within(group).getByRole('button', { name: 'Cancel' });
     cancel.focus();
     fireEvent.click(cancel);
 
-    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     await waitFor(() => expect(remove).toHaveFocus());
     expect(api.removeComputeConnection).not.toHaveBeenCalled();
   });
@@ -602,7 +602,7 @@ describe('SavedConnections', () => {
     fireEvent.click(sending);
     fireEvent.click(screen.getByRole('button', { name: 'Remove old key' }));
     expect(api.removeComputeConnection).toHaveBeenCalledOnce();
-    expect(screen.queryByRole('group', { name: 'Remove old key?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog', { name: 'Remove old key?' })).not.toBeInTheDocument();
 
     await act(async () => refuse(new APIError('connection_in_use', IN_USE, 409)));
 

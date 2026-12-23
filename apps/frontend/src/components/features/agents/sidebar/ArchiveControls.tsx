@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import {
   MENU_POSITIONED,
   MENU_ROW,
@@ -12,8 +13,6 @@ import { usePopupMenu } from '@/components/ui/usePopupMenu';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
-import { ErrorText } from '@/components/ui/ErrorText';
-import { ExitGhost } from '@/lib/exitGhost';
 
 export const ARCHIVE_FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900';
@@ -167,8 +166,6 @@ export function ArchiveProjectMenu({
   );
 }
 
-const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
-
 /** A count in its string for one, or for any other number: the translator has no plural rules. */
 function counted(t: Translator, count: number, one: TranslationKey, other: TranslationKey) {
   return t(count === 1 ? one : other, { count });
@@ -197,10 +194,7 @@ function ScratchFilesNotice({ count, jobIds }: { count: number; jobIds: string[]
   return <p>{counted(t, jobIds.length, 'archive.deleteScratchOne', 'archive.deleteScratch')}</p>;
 }
 
-/**
- * The confirmation for a permanent delete. Its buttons use `ui-focus-ring`: the sidebar's rule that
- * keeps the ring off a clicked control removes an outline, not a box-shadow ring (pointerFocus.ts).
- */
+/** The confirmation for a permanent delete. */
 export function ArchiveDeleteDialog({
   count,
   skipped = 0,
@@ -224,146 +218,54 @@ export function ArchiveDeleteDialog({
   onConfirm: () => void;
 }) {
   const t = useT();
-  const panel = useRef<HTMLDivElement>(null);
-  const cancel = useRef<HTMLButtonElement>(null);
-  const titleId = useId();
-  const descriptionId = useId();
-
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    cancel.current?.focus();
-    return () => {
-      document.body.style.overflow = overflow;
-      if (previous?.isConnected) previous.focus();
-    };
-  }, []);
-
+  const deleteLabel = t(count === 1 ? 'archive.deleteCountOne' : 'archive.deleteCount', { count });
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center overflow-y-auto p-4"
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') {
-          event.stopPropagation();
-          if (!busy) onCancel();
-        }
-        if (event.key !== 'Tab') return;
-        const items = [...(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
-        if (!items.length) {
-          event.preventDefault();
-          return;
-        }
-        if (event.shiftKey && document.activeElement === items[0]) {
-          event.preventDefault();
-          items[items.length - 1]?.focus();
-        } else if (!event.shiftKey && document.activeElement === items[items.length - 1]) {
-          event.preventDefault();
-          items[0]?.focus();
-        }
-      }}
+    <ConfirmDialog
+      danger
+      icon={<ArchiveIcon name="delete" className="h-5 w-5" />}
+      title={t(
+        count === 0
+          ? 'archive.noDeletableTitle'
+          : count === 1
+            ? 'archive.deleteTitleOne'
+            : 'archive.deleteTitle',
+        { count },
+      )}
+      cancelLabel={t('archive.cancel')}
+      confirmLabel={count === 0 ? undefined : busy ? t('archive.deleting') : deleteLabel}
+      busy={busy}
+      error={error}
+      onCancel={onCancel}
+      onConfirm={onConfirm}
     >
-      <button
-        type="button"
-        aria-label={t('archive.close')}
-        tabIndex={-1}
-        disabled={busy}
-        onClick={onCancel}
-        className="ui-scrim absolute inset-0 cursor-default"
-      />
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-describedby={descriptionId}
-        aria-busy={busy}
-        className="ui-dialog-panel relative max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-gray-200 bg-white p-6 shadow-xl dark:border-white/10 dark:bg-gray-900"
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <span className="rounded-lg bg-red-50 p-2.5 text-red-600 dark:bg-red-500/10 dark:text-red-300">
-            <ArchiveIcon name="delete" className="h-5 w-5" />
-          </span>
-          <button
-            type="button"
-            aria-label={t('archive.close')}
-            disabled={busy}
-            onClick={onCancel}
-            className="ui-focus-ring rounded-md p-2 text-muted transition-colors hover:bg-gray-100 dark:hover:bg-white/5"
-          >
-            <ArchiveIcon name="close" />
-          </button>
-        </div>
-        <h2 id={titleId} className="text-lg font-medium text-gray-900 dark:text-gray-100">
-          {t(
-            count === 0
-              ? 'archive.noDeletableTitle'
-              : count === 1
-                ? 'archive.deleteTitleOne'
-                : 'archive.deleteTitle',
-            { count },
-          )}
-        </h2>
-        <div id={descriptionId} className="mt-3 space-y-3 text-xs leading-relaxed text-secondary">
-          <p>
-            {t(
-              count === 0
-                ? 'archive.noDeletable'
-                : count === 1
-                  ? 'archive.deleteBodyOne'
-                  : 'archive.deleteBody',
-            )}
-          </p>
-          <p className="break-words font-medium text-gray-700 dark:text-gray-200">{scope}</p>
-          {skipped > 0 ? (
-            <p>{counted(t, skipped, 'archive.deleteSkippedOne', 'archive.deleteSkipped')}</p>
+      <p>
+        {t(
+          count === 0
+            ? 'archive.noDeletable'
+            : count === 1
+              ? 'archive.deleteBodyOne'
+              : 'archive.deleteBody',
+        )}
+      </p>
+      <p className="break-words font-medium text-foreground">{scope}</p>
+      {skipped > 0 ? (
+        <p>{counted(t, skipped, 'archive.deleteSkippedOne', 'archive.deleteSkipped')}</p>
+      ) : null}
+      <ScratchFilesNotice count={count} jobIds={scratchJobIds} />
+      {titles.length > 0 ? (
+        <ul className="space-y-1.5 rounded-lg bg-surface-muted p-3 text-xs text-foreground">
+          {titles.map((title, index) => (
+            <li key={index} className="break-words">
+              {title}
+            </li>
+          ))}
+          {count > titles.length ? (
+            <li className="text-secondary">
+              {counted(t, count - titles.length, 'archive.andMoreOne', 'archive.andMore')}
+            </li>
           ) : null}
-          <ScratchFilesNotice count={count} jobIds={scratchJobIds} />
-        </div>
-        {titles.length > 0 ? (
-          <ul className="mt-4 space-y-1.5 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 dark:bg-white/5 dark:text-gray-200">
-            {titles.map((title, index) => (
-              <li key={index} className="break-words">
-                {title}
-              </li>
-            ))}
-            {count > titles.length ? (
-              <li className="text-gray-500 dark:text-gray-400">
-                {counted(t, count - titles.length, 'archive.andMoreOne', 'archive.andMore')}
-              </li>
-            ) : null}
-          </ul>
-        ) : null}
-        {error ? (
-          <ErrorText className="mt-4 text-xs" role="alert">
-            {error}
-          </ErrorText>
-        ) : null}
-        <div className="mt-6 flex flex-wrap justify-end gap-2">
-          <button
-            ref={cancel}
-            type="button"
-            onClick={onCancel}
-            disabled={busy}
-            className="ui-button ui-button-secondary"
-          >
-            {t('archive.cancel')}
-          </button>
-          {count > 0 ? (
-            <button
-              type="button"
-              onClick={onConfirm}
-              disabled={busy}
-              className="ui-button ui-button-danger"
-            >
-              {busy
-                ? t('archive.deleting')
-                : t(count === 1 ? 'archive.deleteCountOne' : 'archive.deleteCount', { count })}
-            </button>
-          ) : null}
-        </div>
-      </div>
-      <ExitGhost />
-    </div>
+        </ul>
+      ) : null}
+    </ConfirmDialog>
   );
 }

@@ -518,26 +518,25 @@ describe('enabling, disabling and deleting', () => {
     render(<ProvidedModelsSettings />);
     const house = await card();
     fireEvent.click(within(house).getByRole('button', { name: 'Disable' }));
-    const confirm = within(house).getByRole('group', { name: 'Confirm' });
+    const confirm = within(house).getByRole('alertdialog');
     expect(confirm).toHaveTextContent(
       'Disable House models? Agent processes running on it stop for every account',
     );
     expect(api.updateOperatorModelConnection).not.toHaveBeenCalled();
     fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
-    expect(within(house).queryByRole('group', { name: 'Confirm' })).not.toBeInTheDocument();
+    expect(within(house).queryByRole('alertdialog')).not.toBeInTheDocument();
 
     fireEvent.click(within(house).getByRole('button', { name: 'Disable' }));
-    const disable = within(within(house).getByRole('group', { name: 'Confirm' })).getByRole(
-      'button',
-      { name: 'Disable House models' },
-    );
+    const disable = within(within(house).getByRole('alertdialog')).getByRole('button', {
+      name: 'Disable House models',
+    });
     expect(disable).toHaveClass('ui-button-danger');
     fireEvent.click(disable);
     expect(await within(house).findByText('Disabled')).toBeInTheDocument();
     expect(api.updateOperatorModelConnection).toHaveBeenCalledExactlyOnceWith(PROVIDED_ID, {
       enabled: false,
     });
-    expect(within(house).queryByRole('group', { name: 'Confirm' })).not.toBeInTheDocument();
+    expect(within(house).queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   it('deletes only after confirmation', async () => {
@@ -545,7 +544,7 @@ describe('enabling, disabling and deleting', () => {
     render(<ProvidedModelsSettings />);
     const house = await card();
     fireEvent.click(within(house).getByRole('button', { name: 'Delete' }));
-    const confirm = within(house).getByRole('group', { name: 'Confirm' });
+    const confirm = within(house).getByRole('alertdialog');
     expect(confirm).toHaveTextContent('Delete House models?');
     expect(confirm).toHaveTextContent('This does not revoke the key at the provider.');
     expect(api.deleteOperatorModelConnection).not.toHaveBeenCalled();
@@ -565,7 +564,7 @@ describe('enabling, disabling and deleting', () => {
     const house = await card();
     fireEvent.click(within(house).getByRole('button', { name: 'Delete' }));
     fireEvent.click(
-      within(within(house).getByRole('group', { name: 'Confirm' })).getByRole('button', {
+      within(within(house).getByRole('alertdialog')).getByRole('button', {
         name: 'Delete House models',
       }),
     );

@@ -15,10 +15,11 @@
 // own first-column padding, so "Capacity · box-a" sits directly under "box-a".
 
 import type { AgentHostCapacityHistory, CapacityRange } from '@/lib/api/admin';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Select } from '@/components/ui/Select';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 
-import { FINE_PRINT, QUICK_VIEW, SECTION_HEADING, Status } from '../console';
+import { FINE_PRINT, SECTION_HEADING, Status } from '../console';
 import CapacityChart from './CapacityChart';
 import { CAPACITY_RANGES, formatUtcTimestamp, rangeLabel } from './capacity';
 import { type SandboxSummary, reasonLabel } from './sandboxCapacity';
@@ -136,19 +137,13 @@ export default function CapacityPanel({
         {/* One control, one selected item. Crimson is the colour of the data on
             this page; the loudest fill on the screen was a time-range button,
             which is a control, not a reading. */}
-        <div role="group" aria-label="Time range" className="flex shrink-0 items-center gap-1">
-          {CAPACITY_RANGES.map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={range === option}
-              onClick={() => onRangeChange(option)}
-              className={`ui-focus-ring ${QUICK_VIEW}`}
-            >
-              {rangeLabel(option)}
-            </button>
-          ))}
-        </div>
+        <SegmentedControl
+          kind="pressed"
+          label="Time range"
+          items={CAPACITY_RANGES.map((option) => ({ value: option, label: rangeLabel(option) }))}
+          value={range}
+          onChange={onRangeChange}
+        />
       </div>
 
       {stale && (
