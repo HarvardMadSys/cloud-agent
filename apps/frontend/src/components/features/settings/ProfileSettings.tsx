@@ -117,7 +117,7 @@ function SaveButton({ ready, saving }: { ready: boolean; saving: boolean }) {
   return (
     <button
       type="submit"
-      className="ui-button ui-button-primary min-h-8 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+      className="ui-button ui-button-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
       disabled={!ready && !focused}
       aria-disabled={!ready && focused}
       onFocus={() => setFocused(true)}
@@ -468,7 +468,7 @@ function ProfileEditor({
           <button
             ref={upload}
             type="button"
-            className="ui-button ui-button-secondary min-h-8 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            className="ui-button ui-button-secondary shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             disabled={disabled}
             // Waiting, not disabled, so it keeps focus.
             aria-disabled={readingImage}
@@ -481,7 +481,7 @@ function ProfileEditor({
           {image ? (
             <button
               type="button"
-              className="ui-button ui-button-ghost ui-ghost-end min-h-8 shrink-0"
+              className="ui-button ui-button-ghost ui-ghost-end shrink-0"
               disabled={disabled || readingImage}
               onClick={() => {
                 setImage(null);

@@ -29,32 +29,38 @@ export function SliceList({
   label: string;
 }) {
   return (
-    <ul aria-label={label} className="mt-3 divide-y divide-border/60 text-[13px]">
+    <ul aria-label={label} className="mt-2 text-[13px]">
       {rows.map((row) => (
         <li
           key={row.key}
           title={row.tip}
           onMouseEnter={() => onHoverKey(row.key)}
           onMouseLeave={() => onHoverKey(null)}
-          className={`flex items-center justify-between gap-3 py-1.5 transition-colors ${
+          className={`-mx-2 rounded-md px-2 transition-colors ${
             hoverKey === row.key ? 'bg-surface-hover' : ''
-          } ${row.pct === null ? 'opacity-60' : ''}`}
+          }`}
         >
-          <span className="flex min-w-0 items-center gap-2.5 text-foreground">
+          <div className="flex min-h-9 items-center gap-2 border-b border-border">
             <span
               aria-hidden="true"
-              className={`h-2 w-2 shrink-0 rounded-sm ${row.pct === null ? 'border border-dashed border-muted bg-transparent' : row.bg}`}
+              className={`h-2 w-2 shrink-0 rounded-sm ${row.pct === null ? 'border border-dashed border-muted' : row.bg}`}
             />
-            <span className={row.tip ? `truncate ${TERM_CLASS}` : 'truncate'}>{row.label}</span>
-          </span>
-          <span className="shrink-0 tabular-nums text-foreground">
-            {row.count}
-            {row.pct !== null ? (
-              <span className="ml-3 inline-block min-w-[2.75rem] text-right text-muted">
+            <span
+              className={`min-w-0 flex-1 truncate ${row.pct === null ? 'text-secondary' : 'text-foreground'}`}
+            >
+              <span className={row.tip ? TERM_CLASS : undefined}>{row.label}</span>
+            </span>
+            <span
+              className={`shrink-0 tabular-nums ${row.pct === null ? 'text-muted' : 'text-foreground'}`}
+            >
+              {row.count}
+            </span>
+            {row.pct === null ? null : (
+              <span className="w-10 shrink-0 text-right tabular-nums text-secondary">
                 {row.pct}
               </span>
-            ) : null}
-          </span>
+            )}
+          </div>
         </li>
       ))}
     </ul>

@@ -4,8 +4,10 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import * as api from '@/lib/api/compute';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
-import { STALLED_READ_MS } from '../pollRead';
+import { STALLED_READ_MS } from '@/lib/usePoll';
 import { deferred } from '@/test/deferred';
+import { fakePollTimers } from '@/test/pollTimers';
+import { setPageHidden } from '@/test/pageVisibility';
 import ComputeResources from './ComputeResources';
 import { PROVIDERS_UNREAD } from './InventoryActions';
 
@@ -62,24 +64,23 @@ const reads = [
   api.getComputeOperations,
 ];
 
-it('reads nothing on its ten-second tick while the page is hidden', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+it('reads nothing while the page is hidden, and each list once when it is shown again', async () => {
+  fakePollTimers();
+  setPageHidden(true);
   render(<ComputeResources onHostsChanged={vi.fn()} />);
   await waitFor(() => expect(api.getComputeOperations).toHaveBeenCalledOnce());
 
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
   for (const read of reads) expect(read).toHaveBeenCalledOnce();
 
-  hidden.mockReturnValue(false);
-  await act(async () => vi.advanceTimersByTimeAsync(10_000));
+  await act(async () => setPageHidden(false));
   for (const read of reads) expect(read).toHaveBeenCalledTimes(2);
-  hidden.mockRestore();
+  await act(async () => vi.advanceTimersByTimeAsync(10_000));
+  for (const read of reads) expect(read).toHaveBeenCalledTimes(3);
 });
 
 it('stops offering Add server when a later read of the providers fails, and says where to retry', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  fakePollTimers();
   vi.mocked(api.getComputeProviders).mockResolvedValueOnce({
     providers: [{ id: 'existing_ssh', label: 'Existing server' } as never],
     deployment_profiles: [],
@@ -96,7 +97,6 @@ it('stops offering Add server when a later read of the providers fails, and says
   // The control the reason names is there, under the button.
   const retry = screen.getByRole('button', { name: 'Refresh resource state' });
   expect(add().compareDocumentPosition(retry) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  hidden.mockRestore();
 });
 
 function snapshot(observedAt: string): ComputeServerSnapshot {
@@ -104,7 +104,7 @@ function snapshot(observedAt: string): ComputeServerSnapshot {
 }
 
 it('waits for a read slower than its tick, and shows its answer', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+  fakePollTimers();
   const slow = deferred<ComputeServerSnapshot>();
   vi.mocked(api.getComputeServers).mockReturnValueOnce(slow.promise);
   const onInventory = vi.fn();
@@ -119,7 +119,7 @@ it('waits for a read slower than its tick, and shows its answer', async () => {
 });
 
 it('replaces a read that has not answered within the limit', async () => {
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] });
+  fakePollTimers();
   vi.mocked(api.getComputeServers)
     .mockReturnValueOnce(deferred<ComputeServerSnapshot>().promise)
     .mockResolvedValueOnce(snapshot('next'));

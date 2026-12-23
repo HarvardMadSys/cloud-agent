@@ -11,6 +11,7 @@ import { Fact, Facts } from '@/components/ui/Facts';
 import { SettingsGroup, SettingsRow } from './layout';
 import { StatusText } from '@/components/ui/StatusText';
 import { agentLines, connectionAgentNames, unavailableLines } from './modelConnectionDisplay';
+import { IconButton } from '@/components/ui/IconButton';
 
 /** Agents offered the same: the same levels, or Auto alone for the same kind of reason. */
 interface OfferGroup {
@@ -193,16 +194,15 @@ function ModelRow({
     >
       <SettingsRow fill mono title={status.model} details={open ? details : undefined}>
         <AgentSummary status={status} />
-        <button
-          type="button"
+        <IconButton
           aria-expanded={open}
           aria-controls={open ? id : undefined}
-          aria-label={t('connections.modelDetails', { model: status.model })}
+          label={t('connections.modelDetails', { model: status.model })}
           onClick={() => onOpen(!open)}
-          className="ui-icon-button ui-button-ghost ui-ghost-end ml-auto min-h-8 min-w-8 [--ui-glyph:0.875rem] [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11"
+          className="ui-ghost-end ml-auto [--ui-glyph:0.875rem]"
         >
           <DisclosureChevron open={open} className="text-muted" />
-        </button>
+        </IconButton>
       </SettingsRow>
     </li>
   );
@@ -229,7 +229,7 @@ export function ModelRows({
 }) {
   if (!statuses.length) return null;
   return (
-    <SettingsGroup as="ul">
+    <SettingsGroup as="ul" rows={statuses.map((status) => status.model)}>
       {statuses.map((status) => (
         <ModelRow
           key={status.model}

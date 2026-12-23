@@ -8,6 +8,7 @@ import { useT } from '@/components/providers/LocaleProvider';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { ModalLayer } from '@/components/ui/DialogFrame';
 import { CheckIcon } from '@/components/ui/icons';
+import { SCROLL_AREA, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
 import { TermsBody, TermsDates, termsLang, type TextTerms } from './TermsDocument';
 import { parseTerms, type ShownTerms } from './termsContent';
 
@@ -176,7 +177,7 @@ function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: 
         onScroll={(event) => {
           scroll.top = event.currentTarget.scrollTop;
         }}
-        className="ui-focus-ring min-h-[3rem] flex-1 overflow-y-auto overscroll-contain px-5 py-5 focus-visible:-outline-offset-2 focus-visible:outline-focus sm:px-8 sm:py-6 [@media(max-height:32rem)]:py-3"
+        className={`min-h-[3rem] flex-1 px-5 py-5 sm:px-8 sm:py-6 [@media(max-height:32rem)]:py-3 ${SCROLL_AREA} ${SCROLL_FOCUS}`}
       >
         {terms.kind === 'text' ? (
           <DialogText terms={terms} />

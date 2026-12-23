@@ -305,7 +305,10 @@ describe('the people table', () => {
     vi.mocked(api.listAccounts).mockResolvedValue({ accounts: [account], total: 120 });
     render(<AccountsPage />);
     expect(await screen.findByText('1–50 of 120')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Previous' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await waitFor(() =>
       expect(api.listAccounts).toHaveBeenLastCalledWith(

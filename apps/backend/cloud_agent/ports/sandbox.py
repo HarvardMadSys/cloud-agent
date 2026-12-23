@@ -101,15 +101,23 @@ class SandboxRepository(Protocol):
         deletes it at once without any host; until then it answers
         ``host_present``, and ``claimed`` when a host is claiming one of its
         turns to restore it. Its ``container_id`` may be ``None``; any other
-        deletion without one answers ``no_container``. Other results:
+        deletion without one answers ``no_container``.
+
+        ``discard`` also takes over a pending request whose archive is not stored yet, and
+        answers ``archiving`` while a worker has that request. A request for an archive answers
+        ``discarding`` while a discard is under way. Other results:
         ``accepted``, ``not_found``, ``stale``, ``busy`` and ``not_stopped``.
         """
         ...
 
     async def claim_due_admin_sandbox_deletion(
-        self, *, ttl_seconds: float
+        self, *, ttl_seconds: float, packing: bool | None = None
     ) -> dict[str, Any] | None:
-        """Lease one pending or archive-verified deletion, within its persisted retry budget."""
+        """Lease one pending or archive-verified deletion, within its persisted retry budget.
+
+        ``packing`` leases only one whose sandbox its host has yet to pack and send, which may take
+        hours, or only one that needs neither.
+        """
         ...
 
     async def update_admin_sandbox_deletion_attempt_stage(
@@ -147,8 +155,12 @@ class SandboxRepository(Protocol):
         sha256: str,
         size_bytes: int,
         archive_version_id: str | None = None,
+        composite_sha256: str | None = None,
     ) -> bool:
-        """Checkpoint an independently verified S3 receipt under the live worker lease."""
+        """Checkpoint an independently verified S3 receipt under the live worker lease.
+
+        ``composite_sha256`` is S3's checksum of an archive stored in parts.
+        """
         ...
 
     async def complete_admin_sandbox_deletion(

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import replace
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -17,34 +16,17 @@ from cloud_agent.api.mcp_connections_shared import (
     _capability_view,
     _McpConnectionsStorage,
     _not_found,
-    _parse_policy,
     _require_store,
 )
+from cloud_agent.application.mcp_binding_selection import prepare_bindings
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.mcp.authorization import binding_from_selection, binding_row
-from cloud_agent.mcp.binding_aliases import binding_aliases, default_alias
 from cloud_agent.mcp.models import ConnectionStatus
 from cloud_agent.mcp.registry import resolve_connection
-from cloud_agent_shared.storable_fields import DbBigint
+from cloud_agent.schemas.mcp import McpBindingInput  # noqa: TC001 — FastAPI resolves it.
 
 logger = get_logger(__name__)
 
 router = APIRouter(prefix="/v1/agent/mcp", tags=["agent-mcp"])
-
-
-class BindingRequest(BaseModel):
-    """One connection's selection for a session."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    connection_id: DbBigint = Field(ge=1)
-    alias: str | None = None
-    enabled: bool = True
-    use_defaults: bool = False
-    #: Tool name to policy. ``deny`` is also what an omitted name means.
-    tools: dict[str, str] = Field(default_factory=dict)
-    resources: dict[str, str] = Field(default_factory=dict)
-    prompts: dict[str, str] = Field(default_factory=dict)
 
 
 class BindingResponse(BaseModel):
@@ -80,7 +62,7 @@ class ReplaceBindingsRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    bindings: list[BindingRequest] = Field(default_factory=list)
+    bindings: list[McpBindingInput] = Field(default_factory=list)
 
 
 async def _require_thread(
@@ -121,7 +103,7 @@ async def replace_thread_bindings(
 async def update_thread_binding(
     thread_id: str,
     connection_id: int,
-    body: BindingRequest,
+    body: McpBindingInput,
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _McpConnectionsStorage | None = Depends(get_storage),
 ) -> BindingsResponse:
@@ -144,58 +126,21 @@ async def _save_thread_bindings(
     """Replace a session's selection."""
     job_store = _require_store(store)
     await _require_thread(job_store, thread_id=thread_id, user_id=user["user_id"])
-    prepared: list[dict[str, Any]] = []
-    aliases: list[tuple[int, str | None, str]] = []
-    for item in body.bindings:
-        row = await job_store.mcp.get_mcp_connection(
-            connection_id=item.connection_id, user_id=user["user_id"]
-        )
-        if row is None:
-            raise _not_found(f"no MCP connection with id {item.connection_id}")
-        resolved = await resolve_connection(job_store.mcp, row=row)
-        connection = resolved.connection
-        snapshot = resolved.snapshot
-        capabilities = snapshot.tools if snapshot else ()
-        rules = {name: _parse_policy(value) for name, value in item.tools.items()}
-        if snapshot is not None:
-            known = {capability.name for capability in capabilities}
-            unknown = sorted(set(rules) - known)
-            if unknown:
-                # A rule for a tool the server does not offer could grant something unexpected
-                # after the next discovery.
-                raise _bad_request(f"{connection.label} does not offer: {', '.join(unknown)}")
-        binding = binding_from_selection(
-            thread_id=thread_id,
-            connection=connection,
-            alias=item.alias or default_alias(row),
-            rules=rules,
-            resources={name: _parse_policy(value) for name, value in item.resources.items()},
-            prompts={name: _parse_policy(value) for name, value in item.prompts.items()},
-        )
-        prepared.append(
-            binding_row(
-                replace(
-                    binding,
-                    enabled=item.enabled and (binding.enabled or item.use_defaults),
-                    selection_pending=item.use_defaults,
-                )
-            )
-        )
-        aliases.append((item.connection_id, item.alias, default_alias(row)))
-    try:
-        reserved = []
-        if merge:
-            changed_ids = {item.connection_id for item in body.bindings}
-            reserved = [
-                (int(row["connection_id"]), str(row["alias"]), str(row["alias"]))
-                for row in await job_store.mcp.list_mcp_bindings(thread_id=thread_id)
-                if int(row["connection_id"]) not in changed_ids
-            ]
-        assigned = binding_aliases([*reserved, *aliases])[len(reserved) :]
-        for stored, alias in zip(prepared, assigned, strict=True):
-            stored["alias"] = alias
-    except ValueError as exc:
-        raise _bad_request(str(exc)) from exc
+    reserved: list[tuple[int, str]] = []
+    if merge:
+        changed = {item.connection_id for item in body.bindings}
+        reserved = [
+            (int(row["connection_id"]), str(row["alias"]))
+            for row in await job_store.mcp.list_mcp_bindings(thread_id=thread_id)
+            if int(row["connection_id"]) not in changed
+        ]
+    prepared = await prepare_bindings(
+        job_store.mcp,
+        body.bindings,
+        user_id=user["user_id"],
+        require_usable=False,
+        reserved=reserved,
+    )
     await job_store.mcp.replace_mcp_bindings(thread_id=thread_id, bindings=prepared, merge=merge)
     logger.info(
         "agent_mcp_bindings_replaced",

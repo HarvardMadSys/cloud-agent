@@ -4,6 +4,7 @@ import type { AgentConfigApi, AgentJobApi } from '@/lib/api/agents';
 import { getThreadQueue, type ThreadQueueApi } from '@/lib/api/pendingMessages';
 import { RUNNING_JOB } from './agentJobs';
 import { agentConfig, offering, TEST_CONNECTION } from './connectionConfig';
+import { soleTurnConversationState } from './conversationState';
 import { terminalListing } from './terminals';
 
 // The API around a task page, for tests that render `JobDetail`: a model to run on, an idle queue,
@@ -158,6 +159,26 @@ export function settledTurn(
     state: 'succeeded',
     conversation_state: 'idle',
     current_attempt_id: turn * 100,
+    ...overrides,
+  };
+}
+
+/** The conversation's second turn, after `ajob_1`, succeeded unless `state` says otherwise. */
+export function laterTurn(overrides: Partial<AgentJobApi> = {}): AgentJobApi {
+  return {
+    ...RUNNING_JOB,
+    id: 'ajob_later',
+    thread_id: 'ajob_1',
+    parent_job_id: 'ajob_1',
+    repo: 'owner/repository',
+    base_sha: 'abcdef1',
+    current_attempt_id: null,
+    turn_no: 2,
+    state: 'succeeded',
+    conversation_state: soleTurnConversationState(overrides.state ?? 'succeeded'),
+    task_prompt: 'Later',
+    model: 'qwen-test',
+    model_connection_id: TEST_CONNECTION,
     ...overrides,
   };
 }

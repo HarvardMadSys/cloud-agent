@@ -1,12 +1,13 @@
 'use client';
 
 import { Switch } from '@/components/ui/Switch';
-import { useEffect, useId, useState } from 'react';
+import { useId } from 'react';
 import { useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
 import { CloseIcon } from '@/components/ui/icons';
 import { SearchField } from '@/components/ui/SearchField';
 import type { ContextInsightsFilters, ContextProject } from '@/lib/api/ownerUsage';
+import { useSearchText } from '@/lib/useSearchText';
 import {
   hasFilters,
   NO_FILTERS,
@@ -15,10 +16,8 @@ import {
   projectFilters,
 } from './contextInsightsPresent';
 import { SettingsRow } from '@/components/features/settings/layout';
-import { compactCount } from './usagePresent';
-
-/** How long typing pauses before the search is sent. */
-export const SEARCH_DEBOUNCE_MS = 300;
+import { compactCount } from '@/lib/metricFormat';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 
 export function ContextInsightsFilterBar({
   filters,
@@ -40,13 +39,7 @@ export function ContextInsightsFilterBar({
 }) {
   const { t, locale } = useLocale();
   const groupedId = useId();
-  const [text, setText] = useState(filters.q);
-  useEffect(() => setText(filters.q), [filters.q]);
-  useEffect(() => {
-    if (text === filters.q) return undefined;
-    const timer = window.setTimeout(() => onChange({ ...filters, q: text }), SEARCH_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
-  }, [text, filters, onChange]);
+  const [text, setText, searchNow] = useSearchText(filters.q, (q) => onChange({ ...filters, q }));
   const name = (project: ContextProject) => project.repo ?? t('contextInsights.project.none');
   const options = [
     { value: '', label: t('contextInsights.project.all') },
@@ -75,14 +68,14 @@ export function ContextInsightsFilterBar({
           maxLength={200}
           onChange={setText}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') onChange({ ...filters, q: text });
+            if (event.key === 'Enter' && !isComposingText(event.nativeEvent)) searchNow();
           }}
           label={t('contextInsights.search')}
           placeholder={t('contextInsights.searchPlaceholder')}
           className="w-full sm:w-auto sm:min-w-[10rem] sm:flex-1"
         />
         <Select
-          id="settings-context-project"
+          id="usage-context-project"
           value={chosen}
           onValueChange={(value) => onChange({ ...filters, ...projectFilters(value) })}
           aria-label={t('contextInsights.project')}
@@ -117,7 +110,11 @@ export function ContextInsightsFilterBar({
           ) : null}
           <button
             type="button"
-            onClick={() => onChange(NO_FILTERS)}
+            onClick={() => {
+              // A search still waiting to settle would otherwise land after the clear.
+              setText('');
+              onChange(NO_FILTERS);
+            }}
             className="ui-button ui-button-ghost min-h-7 px-2 text-[13px] [@media(pointer:coarse)]:min-h-11"
           >
             {t('contextInsights.filters.clear')}
@@ -165,7 +162,7 @@ export function ContextProjectGroups({
             <button
               type="button"
               onClick={() => onOpen(project)}
-              className="ui-button ui-button-secondary min-h-8 [@media(pointer:coarse)]:min-h-11"
+              className="ui-button ui-button-secondary"
             >
               {t('contextInsights.group.open')}
             </button>

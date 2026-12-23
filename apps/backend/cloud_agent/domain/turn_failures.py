@@ -20,6 +20,8 @@ TurnFailureReason = Literal[
     "site_misconfigured",
     "sign_in_required",
     "sandbox_failed",
+    "sandbox_not_prepared",
+    "agent_not_started",
     "agent_missing",
     "dispatch_failed",
     "host_error",
@@ -39,6 +41,8 @@ FAILURE_PATTERNS: tuple[tuple[TurnFailureReason, str], ...] = (
     ("setup_failed", r"^(setup|Environment (setup|update|start)) failed \(-?[0-9]+\)"),
     ("agent_server_failed", r"^agent server failed: "),
     ("sandbox_failed", r"^sandbox failed: "),
+    ("sandbox_not_prepared", r"^sandbox could not be prepared for this message$"),
+    ("agent_not_started", r"^agent could not be started for this message$"),
     ("host_error", r"^shared live chat failed unexpectedly"),
     ("timed_out", r"^shared Agent CLI turn exceeded its execution timeout"),
     ("site_misconfigured", r"^Site misconfigured: "),
@@ -46,7 +50,7 @@ FAILURE_PATTERNS: tuple[tuple[TurnFailureReason, str], ...] = (
     ("dispatch_failed", r"^attempt dispatch failed"),
     (
         "sandbox_not_restored",
-        r"^(not run because the sandbox could not be restored"
+        r"^(sandbox restore failed|not run because the sandbox could not be restored"
         r"|the sandbox could not be restored after)",
     ),
     # Matched after the start, so tried after every pattern above.

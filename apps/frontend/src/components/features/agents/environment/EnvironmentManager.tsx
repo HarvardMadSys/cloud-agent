@@ -3,6 +3,7 @@
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { FormField } from '@/components/ui/FormField';
 import { ErrorText } from '@/components/ui/ErrorText';
+import { MovingRows } from '@/components/ui/MovingRows';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
@@ -30,15 +31,15 @@ import type { EnvironmentConfig, EnvironmentTeam, SavedEnvironment } from '@/lib
 import { listTeams } from '@/lib/api/teams';
 import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
+import { usePoll } from '@/lib/usePoll';
 import { emptyEnvironment, MAX_ENVIRONMENT_NAME } from './emptyEnvironment';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { OwnerSelect } from './OwnerSelect';
 import { ACTIVE_STATES, snapshotStatus, testStatus, variableCount } from './EnvironmentStatus';
 
 // A finger gets the full target.
-const ROW_HEIGHT = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
-const ROW_BUTTON = `ui-button ui-button-secondary ${ROW_HEIGHT}`;
-const ROW_GHOST = `ui-button ui-button-ghost ${ROW_HEIGHT}`;
+const ROW_BUTTON = 'ui-button ui-button-secondary';
+const ROW_GHOST = 'ui-button ui-button-ghost';
 const DETAILS = 'border-t border-border/60 pt-3';
 
 type RowAction = 'copy' | 'default' | 'rebuild' | 'discard' | 'remove';
@@ -203,11 +204,7 @@ export function EnvironmentManager() {
       item.snapshot?.state === 'building' ||
       ACTIVE_STATES.includes(item.latest_test?.state ?? ''),
   );
-  useEffect(() => {
-    if (!building) return;
-    const timer = setInterval(() => document.hidden || void load().catch(() => {}), 10_000);
-    return () => clearInterval(timer);
-  }, [building, load]);
+  usePoll(() => load(), building ? 10_000 : null);
   useEffect(() => {
     let active = true;
     void load({ opening: true }).catch((e) => {
@@ -290,213 +287,221 @@ export function EnvironmentManager() {
           <SettingsLoading>{t('environment.loading')}</SettingsLoading>
         </SettingsSection>
       ) : null}
-      {items?.length === 0 ? (
-        <SettingsSection>
-          <SettingsGroup>
-            <SettingsRow description={t('environment.empty')} />
-          </SettingsGroup>
-        </SettingsSection>
-      ) : null}
-      {sorted.map(([repo, environments]) => (
-        <SettingsSection
-          key={repo}
-          title={
-            <span className="break-all font-mono" title={repo}>
-              {repo}
-            </span>
-          }
-        >
-          <SettingsGroup as="ul">
-            {environments.map((item) => {
-              const editable = item.can_edit !== false;
-              const menu = rowActions(t, item, snapshotsEnabled);
-              const test = testStatus(item, globals.revision);
-              return (
-                <li key={item.id} data-environment-row={item.id}>
-                  <SettingsRow
-                    mono
-                    title={<RowTitle environment={item} />}
-                    description={<RowDescription environment={item} snapshots={snapshotsEnabled} />}
-                    details={
-                      discarding === item.id ? (
-                        <ConfirmInline
-                          className={DETAILS}
-                          title={t('environment.snapshot.deleteConfirm', { name: item.name })}
-                          confirmLabel={t('environment.snapshot.delete')}
-                          cancelLabel={t('environment.cancel')}
-                          busy={busy}
-                          onCancel={() => {
-                            setDiscarding(null);
-                            rowMenu(item.id)?.focus();
-                          }}
-                          onConfirm={() =>
-                            void perform(async () => {
-                              await deleteEnvironmentSnapshot(item.id);
+      <MovingRows rows={items && sorted.map(([repo]) => repo)}>
+        {items?.length === 0 ? (
+          <SettingsSection>
+            <SettingsGroup>
+              <SettingsRow description={t('environment.empty')} />
+            </SettingsGroup>
+          </SettingsSection>
+        ) : null}
+        {sorted.map(([repo, environments]) => (
+          <SettingsSection
+            key={repo}
+            title={
+              <span className="break-all font-mono" title={repo}>
+                {repo}
+              </span>
+            }
+          >
+            <SettingsGroup as="ul" rows={environments.map((item) => item.id)}>
+              {environments.map((item) => {
+                const editable = item.can_edit !== false;
+                const menu = rowActions(t, item, snapshotsEnabled);
+                const test = testStatus(item, globals.revision);
+                return (
+                  <li key={item.id} data-environment-row={item.id}>
+                    <SettingsRow
+                      mono
+                      title={<RowTitle environment={item} />}
+                      description={
+                        <RowDescription environment={item} snapshots={snapshotsEnabled} />
+                      }
+                      details={
+                        discarding === item.id ? (
+                          <ConfirmInline
+                            className={DETAILS}
+                            title={t('environment.snapshot.deleteConfirm', { name: item.name })}
+                            confirmLabel={t('environment.snapshot.delete')}
+                            cancelLabel={t('environment.cancel')}
+                            busy={busy}
+                            onCancel={() => {
                               setDiscarding(null);
                               rowMenu(item.id)?.focus();
-                            })
-                          }
-                        />
-                      ) : removing === item.id ? (
-                        <ConfirmInline
-                          className={DETAILS}
-                          title={t('environment.removeConfirm', { name: item.name })}
-                          confirmLabel={t('environment.remove')}
-                          cancelLabel={t('environment.cancel')}
-                          busy={busy}
-                          onCancel={() => {
-                            setRemoving(null);
-                            rowMenu(item.id)?.focus();
-                          }}
-                          onConfirm={() => {
-                            // The row that takes its place, else the one before, else the heading.
-                            const index = order.indexOf(item.id);
-                            const next = order[index + 1] ?? order[index - 1];
-                            void perform(async () => {
-                              await deleteEnvironment(item.id, item.revision);
-                              setRemoving(null);
-                              (rowControl(next) ?? heading.current)?.focus();
-                            });
-                          }}
-                        />
-                      ) : copying?.id === item.id ? (
-                        <div className={`${DETAILS} space-y-3`}>
-                          <div
-                            className={`grid gap-3 ${teams.length ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
-                          >
-                            <FormField label={t('environment.name')}>
-                              <input
-                                className="ui-input w-full"
-                                value={copyName}
-                                maxLength={MAX_ENVIRONMENT_NAME}
-                                onChange={(e) => setCopyName(e.target.value)}
-                              />
-                            </FormField>
-                            <FormField label={t('environment.repository')}>
-                              <Select
-                                className="ui-input block w-full"
-                                value={copyRepo}
-                                onValueChange={setCopyRepo}
-                                options={[...new Set([copyRepo, ...repos])].map((r) => ({
-                                  value: r,
-                                  label: r,
-                                }))}
-                              />
-                            </FormField>
-                            {teams.length ? (
-                              <OwnerSelect
-                                label={t('environment.copyTo')}
-                                teams={teams}
-                                value={copyTeam}
-                                onChange={setCopyTeam}
-                              />
-                            ) : null}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="mr-auto max-w-lg text-pretty text-[13px] leading-5 text-secondary">
-                              {t('environment.copySecrets')}
-                            </p>
-                            <button
-                              type="button"
-                              className={ROW_GHOST}
-                              onClick={() => {
-                                setCopying(null);
+                            }}
+                            onConfirm={() =>
+                              void perform(async () => {
+                                await deleteEnvironmentSnapshot(item.id);
+                                setDiscarding(null);
                                 rowMenu(item.id)?.focus();
-                              }}
+                              })
+                            }
+                          />
+                        ) : removing === item.id ? (
+                          <ConfirmInline
+                            className={DETAILS}
+                            title={t('environment.removeConfirm', { name: item.name })}
+                            confirmLabel={t('environment.remove')}
+                            cancelLabel={t('environment.cancel')}
+                            busy={busy}
+                            onCancel={() => {
+                              setRemoving(null);
+                              rowMenu(item.id)?.focus();
+                            }}
+                            onConfirm={() => {
+                              // The row that takes its place, else the one before, else the
+                              // heading.
+                              const index = order.indexOf(item.id);
+                              const next = order[index + 1] ?? order[index - 1];
+                              void perform(async () => {
+                                await deleteEnvironment(item.id, item.revision);
+                                setRemoving(null);
+                                (rowControl(next) ?? heading.current)?.focus();
+                              });
+                            }}
+                          />
+                        ) : copying?.id === item.id ? (
+                          <div className={`${DETAILS} space-y-3`}>
+                            <div
+                              className={`grid gap-3 ${teams.length ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
                             >
-                              {t('environment.cancel')}
-                            </button>
-                            <button
-                              type="button"
-                              className={`${ROW_HEIGHT} ui-button ui-button-primary ui-button-held`}
-                              disabled={!copyName.trim()}
-                              aria-disabled={busy}
-                              onClick={() =>
-                                void perform(async () => {
-                                  // One key per distinct request, so a retry after a lost response
-                                  // cannot make a second copy.
-                                  const fingerprint = JSON.stringify([
-                                    copying.id,
-                                    copying.revision,
-                                    copyRepo,
-                                    copyName.trim(),
-                                    copyTeam,
-                                  ]);
-                                  if (copyRequest.current?.fingerprint !== fingerprint)
-                                    copyRequest.current = { fingerprint, key: crypto.randomUUID() };
-                                  const copy = await copyEnvironment(
-                                    copying.id,
-                                    copying.revision,
-                                    copyRepo,
-                                    copyName,
-                                    copyRequest.current.key,
-                                    copyTeam || null,
-                                  );
-                                  copied.current = { from: copying.id, to: copy.id };
+                              <FormField label={t('environment.name')}>
+                                <input
+                                  className="ui-input w-full"
+                                  value={copyName}
+                                  maxLength={MAX_ENVIRONMENT_NAME}
+                                  onChange={(e) => setCopyName(e.target.value)}
+                                />
+                              </FormField>
+                              <FormField label={t('environment.repository')}>
+                                <Select
+                                  className="ui-input block w-full"
+                                  value={copyRepo}
+                                  onValueChange={setCopyRepo}
+                                  options={[...new Set([copyRepo, ...repos])].map((r) => ({
+                                    value: r,
+                                    label: r,
+                                  }))}
+                                />
+                              </FormField>
+                              {teams.length ? (
+                                <OwnerSelect
+                                  label={t('environment.copyTo')}
+                                  teams={teams}
+                                  value={copyTeam}
+                                  onChange={setCopyTeam}
+                                />
+                              ) : null}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="mr-auto max-w-lg text-pretty text-[13px] leading-5 text-secondary">
+                                {t('environment.copySecrets')}
+                              </p>
+                              <button
+                                type="button"
+                                className={ROW_GHOST}
+                                onClick={() => {
                                   setCopying(null);
-                                  setEditing(copy);
-                                })
-                              }
-                            >
-                              {t('environment.copy')}
-                            </button>
+                                  rowMenu(item.id)?.focus();
+                                }}
+                              >
+                                {t('environment.cancel')}
+                              </button>
+                              <button
+                                type="button"
+                                className="ui-button ui-button-primary ui-button-held"
+                                disabled={!copyName.trim()}
+                                aria-disabled={busy}
+                                onClick={() =>
+                                  void perform(async () => {
+                                    // One key per distinct request, so a retry after a lost
+                                    // response cannot make a second copy.
+                                    const fingerprint = JSON.stringify([
+                                      copying.id,
+                                      copying.revision,
+                                      copyRepo,
+                                      copyName.trim(),
+                                      copyTeam,
+                                    ]);
+                                    if (copyRequest.current?.fingerprint !== fingerprint)
+                                      copyRequest.current = {
+                                        fingerprint,
+                                        key: crypto.randomUUID(),
+                                      };
+                                    const copy = await copyEnvironment(
+                                      copying.id,
+                                      copying.revision,
+                                      copyRepo,
+                                      copyName,
+                                      copyRequest.current.key,
+                                      copyTeam || null,
+                                    );
+                                    copied.current = { from: copying.id, to: copy.id };
+                                    setCopying(null);
+                                    setEditing(copy);
+                                  })
+                                }
+                              >
+                                {t('environment.copy')}
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      ) : null
-                    }
-                  >
-                    <StatusText tone={test.tone}>{t(test.key)}</StatusText>
-                    <button
-                      type="button"
-                      className={ROW_BUTTON}
-                      aria-label={t(editable ? 'environment.editItem' : 'environment.viewItem', {
-                        name: item.name,
-                      })}
-                      onClick={() => setEditing(item)}
+                        ) : null
+                      }
                     >
-                      {t(editable ? 'environment.edit' : 'environment.view')}
-                    </button>
-                    <RowMenu
-                      vertical
-                      label={t('environment.manageItem', { name: item.name })}
-                      items={menu.map(({ action, label }) => ({
-                        label,
-                        destructive: action === 'remove',
-                        onSelect: () => {
-                          setRemoving(null);
-                          setDiscarding(null);
-                          setCopying(null);
-                          if (action === 'copy') {
-                            copyRequest.current = null;
-                            setCopying(item);
-                            setCopyName(suggestedCopyName(t, item.name));
-                            setCopyRepo(item.repo ?? '');
-                            setCopyTeam('');
-                          } else if (action === 'default') {
-                            void perform(() =>
-                              setEnvironmentDefault(
-                                item.repo!,
-                                item.id,
-                                item.default_revision ?? 0,
-                              ),
-                            );
-                          } else if (action === 'rebuild') {
-                            void perform(() => rebuildEnvironmentSnapshot(item.id));
-                          } else if (action === 'discard') {
-                            setDiscarding(item.id);
-                          } else {
-                            setRemoving(item.id);
-                          }
-                        },
-                      }))}
-                    />
-                  </SettingsRow>
-                </li>
-              );
-            })}
-          </SettingsGroup>
-        </SettingsSection>
-      ))}
+                      <StatusText tone={test.tone}>{t(test.key)}</StatusText>
+                      <button
+                        type="button"
+                        className={ROW_BUTTON}
+                        aria-label={t(editable ? 'environment.editItem' : 'environment.viewItem', {
+                          name: item.name,
+                        })}
+                        onClick={() => setEditing(item)}
+                      >
+                        {t(editable ? 'environment.edit' : 'environment.view')}
+                      </button>
+                      <RowMenu
+                        vertical
+                        label={t('environment.manageItem', { name: item.name })}
+                        items={menu.map(({ action, label }) => ({
+                          label,
+                          destructive: action === 'remove',
+                          onSelect: () => {
+                            setRemoving(null);
+                            setDiscarding(null);
+                            setCopying(null);
+                            if (action === 'copy') {
+                              copyRequest.current = null;
+                              setCopying(item);
+                              setCopyName(suggestedCopyName(t, item.name));
+                              setCopyRepo(item.repo ?? '');
+                              setCopyTeam('');
+                            } else if (action === 'default') {
+                              void perform(() =>
+                                setEnvironmentDefault(
+                                  item.repo!,
+                                  item.id,
+                                  item.default_revision ?? 0,
+                                ),
+                              );
+                            } else if (action === 'rebuild') {
+                              void perform(() => rebuildEnvironmentSnapshot(item.id));
+                            } else if (action === 'discard') {
+                              setDiscarding(item.id);
+                            } else {
+                              setRemoving(item.id);
+                            }
+                          },
+                        }))}
+                      />
+                    </SettingsRow>
+                  </li>
+                );
+              })}
+            </SettingsGroup>
+          </SettingsSection>
+        ))}
+      </MovingRows>
       {error ? (
         <ErrorText role="alert" className="mt-4 text-[13px] leading-5">
           {say(t, error)}

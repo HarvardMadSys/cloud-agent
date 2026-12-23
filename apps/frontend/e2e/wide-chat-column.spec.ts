@@ -171,6 +171,8 @@ test.describe('at 1440 px', () => {
       const left = (await box(column)).x - (await box(region)).x;
       return Math.abs((await roomIn(region)) - COLUMN - 2 * left);
     };
+    // The column can look centred while it and its blocks still slide there.
+    await settled(page.locator('body'));
     await expect.poll(offCentre).toBeLessThanOrEqual(1);
     expect((await box(column)).width).toBe(COLUMN);
     await expectSharedEdges(parts, TEXT);

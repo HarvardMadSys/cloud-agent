@@ -106,7 +106,7 @@ class EndedSource:
                 scope=None,
                 **self.steps.fence(operation),
             )
-        await self.rotation._alert(
+        await self.steps.alert(
             operation,
             "compute_rotation_failed",
             host=slot["host"] if slot else operation["allocation_id"],
@@ -185,7 +185,7 @@ class EndedSource:
         The old server then holds the last copy of the Host's files, as the move copied them, or
         what is left of it when its deletion had begun. It is neither wiped nor released.
         """
-        await self.rotation._alert(
+        await self.steps.alert(
             operation, "compute_rotation_failed", host=slot["host"], reason="replacement_ended"
         )
         left = (

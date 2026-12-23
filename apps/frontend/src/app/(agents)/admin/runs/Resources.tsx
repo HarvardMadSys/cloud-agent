@@ -2,24 +2,23 @@
 
 import { Disclosure } from '@/components/ui/Disclosure';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
-import { useState } from 'react';
 
-import { formatBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
+import { formatBinaryBytes, formatCpu, formatDuration } from '@/lib/metricFormat';
 import type { AgentAttemptTelemetryApi, AttemptResourcesApi } from '@/lib/api/agents';
-import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING, Section } from '@/components/ui/Section';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
+import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { attemptResources } from '../reads/activity';
-import { countOf } from '../hosts/format';
 import { turnSummaryRows } from './presentTurnResources';
 import { EMPTY_VALUE, FINE_PRINT } from '../console';
-import { useAdminRead } from '../measurements/useAdminRead';
 import { CAVEAT, SECTION_TEXT } from './detail';
+import { countOf } from '../shared';
+import { useAdminRead } from '../useAdminRead';
 
 const UNAVAILABLE = 'Unavailable';
 
@@ -45,28 +44,17 @@ export function Resources({
   refreshKey: number;
   onAccessDenied: () => void;
 }) {
-  const [retries, setRetries] = useState(0);
   const {
     data: telemetry,
     error,
     loading,
     stale,
-  } = useAdminRead(
-    useAdminView(attemptResources, jobId, attemptId),
-    refreshKey + retries,
-    onAccessDenied,
-  );
+    retry,
+  } = useAdminRead(useAdminView(attemptResources, jobId, attemptId), refreshKey, onAccessDenied);
 
   return (
     <Section id="resources-heading" title="Tools and resources">
-      {error && (
-        <RetryNotice
-          className="mb-4 text-sm"
-          message={stale ? `${error} The figures below are from the previous read.` : error}
-          label="Retry"
-          onRetry={() => setRetries((value) => value + 1)}
-        />
-      )}
+      <ReadNotice error={error} stale={stale} what="figures" onRetry={retry} className="mb-4" />
       {loading && !telemetry ? (
         <LoadingLine>Loading resources…</LoadingLine>
       ) : (
@@ -225,13 +213,13 @@ function ToolCalls({ tools }: { tools: NonNullable<AttemptResourcesApi['tool_cal
                 <Figure value={formatCpu(tool.process_cpu_usec)} />
               </td>
               <td className={figure}>
-                <Figure value={formatBytes(tool.process_mem_peak_bytes)} />
+                <Figure value={formatBinaryBytes(tool.process_mem_peak_bytes)} />
               </td>
               <td className={figure}>
-                <Figure value={formatBytes(tool.process_io_read_bytes)} />
+                <Figure value={formatBinaryBytes(tool.process_io_read_bytes)} />
               </td>
               <td className={figure}>
-                <Figure value={formatBytes(tool.process_io_write_bytes)} />
+                <Figure value={formatBinaryBytes(tool.process_io_write_bytes)} />
               </td>
             </tr>
           ))}
@@ -302,11 +290,11 @@ function Processes({
                       <Figure value={formatCpu(process.cpu_usec)} />
                     </td>
                     <td className={figure}>
-                      <Figure value={formatBytes(process.mem_peak_bytes)} />
+                      <Figure value={formatBinaryBytes(process.mem_peak_bytes)} />
                     </td>
                     <td className={figure}>
-                      <Figure value={formatBytes(process.io_read_bytes)} /> /{' '}
-                      <Figure value={formatBytes(process.io_write_bytes)} />
+                      <Figure value={formatBinaryBytes(process.io_read_bytes)} /> /{' '}
+                      <Figure value={formatBinaryBytes(process.io_write_bytes)} />
                     </td>
                     <td className={DATA_TD}>
                       {process.observed_exit ? (
@@ -346,9 +334,9 @@ function WholeTurnSamples({ resources }: { resources: AttemptResourcesApi }) {
             <StatStrip label="Whole-turn samples">
               {[
                 ['CPU', formatCpu(resources.cpu_usec)],
-                ['Peak memory', formatBytes(resources.mem_peak_bytes)],
-                ['Read', formatBytes(resources.io_read_bytes)],
-                ['Write', formatBytes(resources.io_write_bytes)],
+                ['Peak memory', formatBinaryBytes(resources.mem_peak_bytes)],
+                ['Read', formatBinaryBytes(resources.io_read_bytes)],
+                ['Write', formatBinaryBytes(resources.io_write_bytes)],
               ].map(([label, value]) => (
                 <Stat
                   key={label}

@@ -3,6 +3,10 @@
 :func:`db_config` names the database and refuses one not named ``*_test_*``.
 :func:`emptied_database` hands a fixture a pool over it at head, emptied
 before and after; the integration tests' ``db`` fixture is that pool.
+:func:`migrate_to_head` runs Alembic only when the database is not at head
+already, so a worker migrates once and not before every test.
+:func:`database_unreachable` skips a test that cannot reach PostgreSQL, and
+fails it when the run selected the dbtest tier, which needs the database.
 
 :func:`waiting_on` and :func:`wait_for_lock_wait` return once another backend
 waits on a lock, :func:`close_a_cycle` makes a waiting writer a deadlock's
@@ -16,11 +20,11 @@ import contextlib
 import os
 import warnings
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 
 import asyncpg
 import pytest
-from tests.support.migrations import apply_migrations
+from tests.support.migrations import apply_migrations, head_revisions
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Callable
@@ -54,19 +58,54 @@ def db_config() -> dict[str, Any]:
     }
 
 
+def dbtest_tier_selected(request: pytest.FixtureRequest) -> bool:
+    """Whether this run chose the dbtest tier by marker, as ``make test-db`` and CI do.
+
+    A dbtest test runs under an expression that names ``dbtest`` only when the
+    expression selects it, since ``not dbtest`` would have deselected it.
+    """
+    markexpr = request.config.getoption("markexpr", default="") or ""
+    return "dbtest" in markexpr and request.node.get_closest_marker("dbtest") is not None
+
+
+def database_unreachable(request: pytest.FixtureRequest, exc: BaseException) -> NoReturn:
+    """Skip a test without PostgreSQL, or fail it in the tier that exists to run it."""
+    if dbtest_tier_selected(request):
+        pytest.fail(f"PostgreSQL is required for the dbtest tier: {exc}")
+    pytest.skip(f"PostgreSQL not available: {exc}")
+
+
+async def migrate_to_head(pool: asyncpg.Pool, config: dict[str, Any]) -> None:
+    """Run ``alembic upgrade head`` unless the database is at head already.
+
+    A test that walks the schema back leaves another revision recorded, so the
+    next test's fixture migrates again.
+    """
+    async with pool.acquire() as conn:
+        if await conn.fetchval("SELECT to_regclass('alembic_version')") is None:
+            recorded: set[str] = set()
+        else:
+            recorded = {
+                row["version_num"]
+                for row in await conn.fetch("SELECT version_num FROM alembic_version")
+            }
+    if recorded != head_revisions():
+        apply_migrations(config)
+
+
 @contextlib.asynccontextmanager
-async def emptied_database() -> AsyncIterator[asyncpg.Pool]:
+async def emptied_database(request: pytest.FixtureRequest) -> AsyncIterator[asyncpg.Pool]:
     """A pool of ten over this worker's test database at head, emptied before and after.
 
-    The test is skipped when PostgreSQL cannot be reached.
+    Without PostgreSQL the test is skipped, or failed in the dbtest tier.
     """
     config = db_config()
     try:
         pool = await asyncpg.create_pool(**config, min_size=1, max_size=10)
     except Exception as exc:
-        pytest.skip(f"PostgreSQL not available: {exc}")
+        database_unreachable(request, exc)
     try:
-        apply_migrations(config)
+        await migrate_to_head(pool, config)
         async with pool.acquire() as conn:
             await reset_agent_tables(conn)
         try:

@@ -102,9 +102,8 @@ function selectionParams(filters: AdminUsageFilters): URLSearchParams {
   return params;
 }
 
-export function urlFor(pathname: string, filters: AdminUsageFilters): string {
-  // The current pathname keeps a base path, which native history does not add.
-  return `${pathname}?${selectionParams(filters)}`;
+export function usageQuery(filters: AdminUsageFilters): string {
+  return selectionParams(filters).toString();
 }
 
 export function activityHref(filters: AdminUsageFilters): string {

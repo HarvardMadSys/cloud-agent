@@ -481,3 +481,12 @@ describe('Select inside a native modal dialog', () => {
     expect(trigger).toHaveTextContent('Cherry');
   });
 });
+
+it('does not open on a key that is an input method’s', () => {
+  render(<Controlled />);
+  const trigger = screen.getByRole('combobox', { name: 'Fruit' });
+  for (const key of ['ArrowDown', 'a']) {
+    expect(fireEvent.keyDown(trigger, { key, keyCode: 229 })).toBe(true);
+  }
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+});

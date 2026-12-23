@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import type { MeasuredPrefixApi } from '@/lib/api/agents';
-import { PrefixRows } from './PrefixRows';
+import { useState } from 'react';
+import { OtherPrefixes, SystemPromptRow, ToolSchemasRow } from './PrefixRows';
 
 const PREFIX: MeasuredPrefixApi = {
   system_chars: 48_000,
@@ -21,12 +22,31 @@ const PREFIX: MeasuredPrefixApi = {
   other_prefixes: 1,
 };
 
-function rows(prefix: MeasuredPrefixApi | null) {
+function Rows({ prefix, before }: Record<'prefix' | 'before', MeasuredPrefixApi | null>) {
+  const [open, setOpen] = useState<string | null>(null);
+  const row = (key: string) => ({
+    prefix,
+    before,
+    total: 100_000,
+    largest: 20_000,
+    open: open === key,
+    onToggle: () => setOpen(open === key ? null : key),
+  });
+  return (
+    <>
+      <ul>
+        <SystemPromptRow {...row('system_prompt')} />
+        <ToolSchemasRow {...row('tool_schemas')} />
+      </ul>
+      <OtherPrefixes prefix={prefix} />
+    </>
+  );
+}
+
+function rows(prefix: MeasuredPrefixApi | null, before: MeasuredPrefixApi | null = null) {
   return render(
     <LocaleProvider>
-      <ul>
-        <PrefixRows prefix={prefix} total={100_000} />
-      </ul>
+      <Rows prefix={prefix} before={before} />
     </LocaleProvider>,
   );
 }
@@ -55,9 +75,22 @@ describe('PrefixRows', () => {
     expect(screen.getByText('40 smaller tools are not listed.')).toBeVisible();
   });
 
+  it('says how much a row changed since the compared request, and nothing when it did not', () => {
+    rows({ ...PREFIX, tool_tokens: 21_500 }, PREFIX);
+    expect(screen.getByRole('button', { name: /Tool schemas/ })).toHaveTextContent('+1.5K');
+    expect(screen.getByRole('button', { name: /System prompt/ })).not.toHaveTextContent('+');
+  });
+
+  it('opens the system prompt to its measured size, and that its text is not stored', () => {
+    rows(PREFIX);
+    fireEvent.click(screen.getByRole('button', { name: /System prompt/ }));
+    expect(screen.getByText(/48,000 characters/)).toBeVisible();
+  });
+
   it('cannot open a tool list it does not have', () => {
     rows({ ...PREFIX, tools: [], tools_omitted: 42, other_prefixes: 0 });
-    expect(screen.getByRole('button', { name: /Tool schemas/ })).toBeDisabled();
+    expect(screen.getByText('Tool schemas')).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Tool schemas/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/other prefixes/)).not.toBeInTheDocument();
   });
 });

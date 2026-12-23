@@ -44,6 +44,7 @@ from cloud_agent_host.service import attempt_lease
 from cloud_agent_host.session_lifecycle import (
     CONFLICT_HEADER,
     CONTAINER_ACTION_HEADER,
+    OWNER_READABLE_HEADER,
     SessionBusy,
     SessionChanged,
     SessionInTransition,
@@ -93,7 +94,7 @@ def test_every_409_says_which_conflict_it_is(error, kind):
     assert isinstance(refusal, HTTPException)
     assert refusal.status_code == 409
     assert refusal.detail == str(error)
-    assert refusal.headers == {CONFLICT_HEADER: kind}
+    assert refusal.headers == {CONFLICT_HEADER: kind, OWNER_READABLE_HEADER: "1"}
 
 
 def _group_in(**life) -> SimpleNamespace:

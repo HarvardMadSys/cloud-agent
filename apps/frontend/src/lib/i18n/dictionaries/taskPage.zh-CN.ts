@@ -11,6 +11,7 @@ export const taskPageZhCN: Record<keyof typeof taskPageEn, string> = {
   'workspaceFiles.retryFile': '重新加载文件',
   'workspaceFiles.copyPath': '复制路径',
   'workspaceFiles.copyContents': '复制内容',
+  'workspaceFiles.copied': '已复制',
   'workspaceFiles.pathCopied': '路径已复制',
   'workspaceFiles.contentsCopied': '文件内容已复制',
   'workspaceFiles.copyFailed': '无法复制。请选中文本后手动复制。',

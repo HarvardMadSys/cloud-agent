@@ -13,6 +13,7 @@ import json
 import logging
 import secrets
 import shlex
+import threading
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 from typing import TYPE_CHECKING, Generic, TypeVar
@@ -219,6 +220,8 @@ class ResidentTransport(Generic[_RuntimeT]):
     ) -> None:
         self.launch = launch
         self.session = session
+        self._close_lock = threading.Lock()
+        self._closed = False
 
     @property
     def native_session_id(self) -> str | None:
@@ -283,8 +286,17 @@ class ResidentTransport(Generic[_RuntimeT]):
         )
 
     def close(self) -> None:
-        """Flush/terminate this process generation without deleting state."""
-        self.session.close()
+        """Flush/terminate this process generation without deleting state.
+
+        A turn's abort and a stop of its group can both close it. The second one waits for the
+        first: two kills of one process can make each other fail, and a stop whose close fails
+        skips the final archive.
+        """
+        with self._close_lock:
+            if self._closed:
+                return
+            self.session.close()
+            self._closed = True
 
 
 class ResidentTransportFactory:

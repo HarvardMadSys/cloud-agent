@@ -194,7 +194,7 @@ class SharedChatSessionSupervisor:
         # Reconciliation may upload a final archive, so it runs without the metadata lock.
         self._recovery.start()
         self._finals.start()
-        self.reconcile()
+        self.reconcile(background_finals=self._archive.archives_finals)
         with self._state.lock:
             if self._thread is not None and self._thread.is_alive():
                 return
@@ -220,26 +220,39 @@ class SharedChatSessionSupervisor:
                 )
                 self._sampler_thread.start()
 
-    def quiesce(self) -> None:
-        """Stop background admission without detaching live native transports."""
+    def _end_background_threads(self) -> None:
+        """End the sweep, the network guard and the sampler, and wait for what they are doing."""
         self._stop.set()
         threads = (self._thread, self._guard_thread, self._sampler_thread)
         current_thread = threading.current_thread()
         if any(thread is current_thread for thread in threads):
             raise RuntimeError("cannot close the supervisor from its background thread")
-        # Each upload is bounded by the archive service's own deadline, so wait for all of them
-        # instead of closing the service underneath one: the threads first, as the sweep may
-        # still hand the worker a final.
         for thread in threads:
             if thread is not None:
                 thread.join()
         self._windows.quiesce()
-        self._finals.quiesce()
-        self._recovery.quiesce()
         with self._state.lock:
             self._thread = None
             self._guard_thread = None
             self._sampler_thread = None
+
+    def stop_running_for_shutdown(self) -> None:
+        """End the background threads, then stop every running group and upload nothing.
+
+        A sandbox manager that ends does this before :meth:`quiesce`, whose uploads can outlast
+        the time it has. A stopped group's archive survives that; a running group's does not.
+        """
+        self._end_background_threads()
+        self._lifecycle.stop_running_for_shutdown()
+
+    def quiesce(self) -> None:
+        """Stop background admission without detaching live native transports."""
+        # Each upload is bounded by the archive service's own deadline, so wait for all of them
+        # instead of closing the service underneath one: the threads first, as the sweep may
+        # still hand the worker a final.
+        self._end_background_threads()
+        self._finals.quiesce()
+        self._recovery.quiesce()
 
     def close(self) -> None:
         """Stop the supervisor process; leave Docker-owned state intact."""

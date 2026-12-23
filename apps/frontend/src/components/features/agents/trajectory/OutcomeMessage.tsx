@@ -6,8 +6,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { useT } from '@/components/providers';
 import { Markdown } from '@/components/ui/Markdown';
+import { scrollerOf } from '@/lib/geometry';
 import { fadeInPlace } from '@/lib/glide';
-import { scrollerOf } from './listGeometry';
 
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex="0"]';
 

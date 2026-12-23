@@ -25,6 +25,7 @@ import {
   type TranslationKey,
   type Translator,
 } from '@/lib/i18n/translate';
+import { usePoll } from '@/lib/usePoll';
 import { forgetComposerConfig } from './composer/keptComposerConfig';
 import { forgetAgentConfig } from './lastAgentConfig';
 import { SOURCE_CONTROL_RECHECK_MS } from './sourceControlRecovery';
@@ -33,11 +34,11 @@ import { Bone } from '@/components/ui/Bone';
 import { GitHubMark, MoreIcon } from '@/components/ui/icons';
 import '@/lib/i18n/dictionaries/integrations';
 import '@/lib/i18n/dictionaries/settings';
+import { IconButton } from '@/components/ui/IconButton';
 
 const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
 
-const COARSE = '[@media(pointer:coarse)]:min-h-11';
-const ACTION = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
+const ACTION = 'ui-button ui-button-secondary';
 
 /**
  * How long the links of an answer are followed: the authorization each one starts is refused after
@@ -191,20 +192,18 @@ function ProviderActions({
           {t('integrations.configureRepositories')}
         </a>
       ) : null}
-      <button
+      <IconButton
         ref={trigger}
-        type="button"
-        aria-label={manageLabel}
+        label={manageLabel}
         title={manageLabel}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         onClick={() => setOpen((current) => !current)}
         onKeyDown={popup.triggerKeyDown}
-        className={`ui-icon-button ui-button-ghost min-h-8 min-w-8 ${COARSE} [@media(pointer:coarse)]:min-w-11`}
       >
         <MoreIcon />
-      </button>
+      </IconButton>
       {open ? (
         <div
           ref={menu}
@@ -328,14 +327,7 @@ export function IntegrationsView({
   const githubUnavailable = providers.some(
     (provider) => provider.provider === 'github' && provider.load_status === 'unavailable',
   );
-  useEffect(() => {
-    if (!githubUnavailable) return undefined;
-    const timer = window.setInterval(
-      () => document.hidden || void load({ quiet: true }),
-      SOURCE_CONTROL_RECHECK_MS,
-    );
-    return () => window.clearInterval(timer);
-  }, [githubUnavailable, load]);
+  usePoll(() => load({ quiet: true }), githubUnavailable ? SOURCE_CONTROL_RECHECK_MS : null);
 
   async function disconnectGitHub() {
     setDisconnecting(GITHUB_ACCOUNT);

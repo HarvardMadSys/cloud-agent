@@ -257,8 +257,11 @@ def test_a_missing_temporary_base_is_rebuilt_not_cloned(monkeypatch) -> None:
 
     manager.import_base_bundle.side_effect = capture_bundle
 
-    imported = source_preparation._import_retained_base(
-        job=_TEMPORARY_JOB, manager=manager, spec=Mock(), backend=Mock()
+    imported = source_preparation.import_retained_base(
+        request=source_preparation.SourceRequest.for_job(_TEMPORARY_JOB),
+        manager=manager,
+        spec=Mock(),
+        backend=Mock(),
     )
 
     assert imported == TEMPORARY_WORKSPACE_BASE_SHA

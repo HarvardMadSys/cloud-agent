@@ -7,6 +7,7 @@ import { useEffect, useId, useState } from 'react';
 import { useT } from '@/components/providers';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
 import { ModalLayer } from '@/components/ui/DialogFrame';
+import { SCROLL_AREA_BOTH } from '@/components/ui/ScrollArea';
 import {
   listAgentJobArtifactImages,
   type AgentWorkspaceImageApi,
@@ -187,7 +188,7 @@ function ScreenshotDialog({
         </h2>
         <DialogCloseButton label={t('turnScreenshots.close')} data-close onClick={onClose} />
       </div>
-      <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
+      <div className={`flex min-h-0 flex-1 items-center justify-center ${SCROLL_AREA_BOTH}`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={url}

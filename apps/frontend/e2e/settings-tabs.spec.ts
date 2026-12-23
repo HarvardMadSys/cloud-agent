@@ -98,3 +98,21 @@ test('clicks that follow one another quickly end on the last page, with its cont
     page.locator('#agents-workspace').getByRole('heading', { level: 1, name: 'General' }),
   ).toBeVisible();
 });
+
+for (const { pointer, height, use } of [
+  { pointer: 'a mouse', height: 32, use: {} },
+  { pointer: 'a finger', height: 44, use: { hasTouch: true, isMobile: true } },
+]) {
+  test.describe(`with ${pointer}`, () => {
+    test.use(use);
+
+    test(`the field for a new memory is ${height}px high, as Add beside it`, async ({ page }) => {
+      await routeSettings(page);
+      await page.goto('/settings/memory');
+      const field = page.getByRole('textbox', { name: 'New memory' });
+      const add = page.getByRole('button', { name: 'Add', exact: true });
+      expect((await field.boundingBox())!.height).toBe(height);
+      expect((await add.boundingBox())!.height).toBe(height);
+    });
+  });
+}

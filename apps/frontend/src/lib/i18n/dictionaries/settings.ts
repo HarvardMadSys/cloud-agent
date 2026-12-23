@@ -109,6 +109,11 @@ export const settingsEn = english({
   'settings.memory.conflict': 'This memory changed. It has been refreshed; try again.',
   'settings.memory.invalid':
     'A memory must be one lasting rule of at most 240 characters, without credentials.',
+  'settings.memory.invalidLength': 'A memory must be at most 240 characters.',
+  'settings.memory.invalidCredential':
+    'This text looks like it holds credentials. Name a credential without its value, as in: Never commit an API key.',
+  'settings.memory.invalidTemporary':
+    'This rule is limited to one task, branch or moment. Word it so that it holds for every task.',
   'settings.memory.full': 'This scope holds 30 memories you wrote. Delete one first.',
   'settings.memory.exists': 'This rule is already saved here.',
   'settings.projectMemory.hint': 'Only for this project; takes precedence over user memory.',

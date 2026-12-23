@@ -83,6 +83,15 @@ describe('deletionConfirmation', () => {
     );
   });
 
+  it('names what is lost when a delete without archive takes over a stopped archive', () => {
+    const stopped = sandbox({ deletion_state: 'pending' });
+    const options = { ...plain, discard: true, resume: true };
+    expect(deletionConfirmation(stopped, 2, options)).toBe(DISCARD);
+    expect(deletionConfirmation({ ...stopped, deletion_discard: true }, 2, options)).toMatch(
+      /^Resume the existing deletion request/,
+    );
+  });
+
   it('counts one session in the singular and any other number in the plural', () => {
     expect(deletionConfirmation(sandbox(), 1, plain)).toContain(', shared by 1 session?');
     expect(deletionConfirmation(sandbox(), 0, plain)).toContain(', shared by 0 sessions?');
@@ -147,12 +156,20 @@ describe('deletionControls', () => {
       discardBlocked: NO_CONTAINER,
     },
     {
-      name: 'a running sandbox whose archive is in progress, busy before active work',
-      sandbox: sandbox({ state: 'running', deletion_state: 'pending', active_operation_count: 1 }),
+      name: 'a running sandbox whose archive is stored, busy before active work',
+      sandbox: sandbox({ state: 'running', deletion_state: 'archived', active_operation_count: 1 }),
       pending: true,
       forceDelete: false,
       deleteBlocked: ARCHIVING,
       discardBlocked: ARCHIVING,
+    },
+    {
+      name: 'an archive that is not stored yet, which a delete without archive may take over',
+      sandbox: sandbox({ deletion_state: 'pending' }),
+      pending: true,
+      forceDelete: false,
+      deleteBlocked: ARCHIVING,
+      discardBlocked: null,
     },
     {
       name: 'a deletion without archive in progress',

@@ -12,9 +12,13 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from tests.support.sandbox_manager_stand_ins import SharedSupervisor, deliver_archive_policy
+from tests.support.sandbox_manager_stand_ins import (
+    ArchiveController,
+    SharedSupervisor,
+    deliver_archive_policy,
+)
 from tests.support.supervisor_stand_ins import StandInManager
-from tests.unit.test_agent_sandbox_manager import _ArchiveController, _identity
+from tests.unit.test_agent_sandbox_manager import _identity
 from tests.unit.test_sandbox_archives import (
     _BASE_SHA,
     _CONTAINER_ID,
@@ -699,7 +703,7 @@ def test_a_closed_worker_never_starts_and_closes_again_quietly(tmp_path) -> None
     assert len(spool.entries()) == 1
 
 
-class _DeferringArchive(_ArchiveController):
+class _DeferringArchive(ArchiveController):
     def capture_initial(self, _backend: Any, **_kwargs: Any) -> dict[str, object]:
         return {"enabled": True, "stored": False, "upload": "pending"}
 

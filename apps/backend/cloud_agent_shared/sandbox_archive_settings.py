@@ -28,6 +28,10 @@ DEFAULT_MAX_ARCHIVE_BYTES: Final = 2 * GIB
 # times this, and the compressed object at once, so one hostile workspace must
 # not take unbounded scratch space.
 MAX_ARCHIVE_BYTES: Final = 4 * GIB
+# The archive taken before a sandbox is deleted holds its whole filesystem,
+# uncompressed, and the host writes it to its own disk before sending it. A
+# sandbox's disk has no limit by default, so this bounds that disk space and time.
+MAX_DELETION_ARCHIVE_BYTES: Final = 100 * GIB
 DEFAULT_MULTIPART_THRESHOLD_BYTES: Final = 8 * MIB
 DEFAULT_MULTIPART_PART_BYTES: Final = 8 * MIB
 MIN_MULTIPART_PART_BYTES: Final = 5 * MIB

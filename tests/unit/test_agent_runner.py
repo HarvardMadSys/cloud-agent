@@ -19,7 +19,7 @@ from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.support.turn_outcomes import completed_turn
 
 from cloud_agent.schemas.workers import WorkerSandboxAbandonRequest
-from cloud_agent_host import control_plane_client, sandbox_manager_client, session_lifecycle
+from cloud_agent_host import control_plane_client, sandbox_manager_client
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend, SandboxError
@@ -28,6 +28,7 @@ from cloud_agent_host.sandbox_manager_client import SandboxManagerError
 from cloud_agent_host.service import attempt_lease, host_capabilities, host_service, local_settings
 from cloud_agent_host.turn import (
     group_reservation,
+    run_failure,
     shared_live_attempt,
     startup_requests,
     turn_child,
@@ -161,15 +162,6 @@ def test_shared_live_attestation_refuses_a_non_container_backend(monkeypatch):
         )
         == []
     )
-
-
-def test_chat_idle_timeout_has_one_canonical_setting(monkeypatch):
-    monkeypatch.setenv("AGENT_SESSION_IDLE_TIMEOUT_S", "12")
-    monkeypatch.delenv("AGENT_CHAT_IDLE_TIMEOUT_S", raising=False)
-    assert local_settings._chat_idle_timeout_s() == session_lifecycle.DEFAULT_CHAT_IDLE_TIMEOUT_S
-
-    monkeypatch.setenv("AGENT_CHAT_IDLE_TIMEOUT_S", "34")
-    assert local_settings._chat_idle_timeout_s() == 34
 
 
 def test_resume_requires_the_exact_native_session():
@@ -516,7 +508,7 @@ def test_error_upload_failure_does_not_skip_terminal_transition(monkeypatch, fai
     assert result == 2
     finish.assert_called_once()
     assert finish.call_args.args[0] == "failed"
-    assert str(failure) in finish.call_args.args[1]
+    assert str(failure) not in finish.call_args.args[1]
     control.admit_chat_turn.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is False
 
@@ -886,8 +878,7 @@ def test_a_stopped_turn_is_never_reported_failed_because_its_finish_was(
     ("error", "described"),
     [
         (_status_error(503), "the control plane answered HTTP 503"),
-        # A transport error names no address, and its text is what it always was.
-        (httpx.ConnectError("[Errno 111] Connection refused"), "[Errno 111] Connection refused"),
+        (httpx.ConnectError("[Errno 111] Connection refused"), "the control plane did not answer"),
     ],
 )
 def test_a_refused_reservation_reaches_the_owner_without_the_address(monkeypatch, error, described):
@@ -1129,7 +1120,7 @@ def test_shared_runner_never_persists_a_different_session_returned_by_the_sandbo
     )
     assert result == 2
     assert finish.call_args.args[0] == "failed"
-    assert "different native session" in finish.call_args.args[1]
+    assert finish.call_args.args[1] == run_failure.UNEXPECTED
     supervisor.settle_shared.assert_called_once()
     control.settle_chat_sandbox.assert_not_called()
     assert control.abandon_chat_sandbox.call_args.kwargs["lost"] is True
@@ -1161,6 +1152,7 @@ class _Supervisor:
 
 class _Control:
     lease_lost, redactor = False, secret_redaction.SecretRedactor({})
+    job_id = "ajob_1"
 
     def __init__(self):
         self.events = []
@@ -1309,8 +1301,7 @@ def test_a_turn_reports_the_sandboxs_failure_when_the_cli_reported_none():
     )
 
     assert code == 1
-    assert "shared member activation boundary failed" in tail
-    assert reported == "sandbox failed: shared member activation boundary failed: chmod"
+    assert (tail, reported) == ("", run_failure.SANDBOX_FAILED)
 
 
 def test_a_turn_that_reported_no_error_has_no_reason():

@@ -28,7 +28,7 @@ from cloud_agent.application.compute_rotation import (
     newest_upgrade,
 )
 from cloud_agent.application.compute_setup import HostRelease, load_control_plane_host_release
-from cloud_agent.application.compute_steps import OperationSteps
+from cloud_agent.application.compute_steps import OperationSteps, server_name
 from cloud_agent.domain.compute import (
     CONNECTION_REJECTED,
     MOVE_OUT_RENEWAL_LEAD_SECONDS,
@@ -225,9 +225,7 @@ class ComputeReconciler:
     async def schedule(self) -> None:
         """Observe leases and submit renewals even while retirement is blocked."""
         now = _now()
-        observation_seconds = compute_config.current_observation_seconds(
-            self.commands.configuration
-        )
+        observation_seconds = compute_config.observation_seconds()
         snapshot = await self.repository.scheduling_inventory()
         present = {row["id"] for row in snapshot.allocations}
         self._ended_kept = {key: kept for key, kept in self._ended_kept.items() if key in present}
@@ -348,7 +346,7 @@ class ComputeReconciler:
         else:
             return
         self._move_out_blocked_reported.add(key)
-        await self.rotation.notify_server("compute_move_out_blocked", row, reason)
+        await self.steps.notify("compute_move_out_blocked", row, reason)
 
     async def _lose_reclaimed_groups(self, row: dict[str, Any]) -> None:
         """End the chats whose sandboxes went with a machine its provider reclaimed."""
@@ -357,9 +355,7 @@ class ComputeReconciler:
         )
         if not lost:
             return
-        await self.rotation.notify_server(
-            "compute_groups_lost_with_server", row, f"{len(lost)} groups lost"
-        )
+        await self.steps.notify("compute_groups_lost_with_server", row, f"{len(lost)} groups lost")
 
     async def _remove_ended(self, row: dict[str, Any], now: datetime) -> None:
         """Forget a server its provider confirms gone, once its end is behind it.
@@ -415,9 +411,7 @@ class ComputeReconciler:
         if remaining == 0:
             return
         self._move_out_reminded.add(key)
-        await self.rotation.notify_server(
-            "compute_move_out_unfinished", row, f"{remaining} groups not moved"
-        )
+        await self.steps.notify("compute_move_out_unfinished", row, f"{remaining} groups not moved")
 
     async def execute(self, operation: dict[str, Any]) -> None:  # noqa: PLR0912 complexity baseline, #771
         """Execute one claimed operation; public diagnostics contain no remote output."""
@@ -448,10 +442,12 @@ class ComputeReconciler:
                 raise ProviderError("unsupported_operation", "Unknown compute operation")
         except (ProviderError, ComputeRefusal, ComputeSecretError) as exc:
             await self._refused(operation, allocation, exc)
-        except ValueError as exc:
-            if isinstance(exc, StorageConflict) and exc.code is ConflictCode.OPERATION_LEASE_LOST:
+        except StorageConflict as exc:
+            # Any other error, a plain ValueError too, is unexpected: the worker settles it
+            # through ``interrupted``.
+            code = exc.code
+            if code is ConflictCode.OPERATION_LEASE_LOST:
                 return
-            code = exc.code if isinstance(exc, StorageConflict) else None
             if code is ConflictCode.RESOURCE_IDENTITY_CHANGED and operation.get("allocation_id"):
                 await self._hold_changed_identity(operation)
             message = "Resource state changed; inspect the operation before retrying."
@@ -470,7 +466,7 @@ class ComputeReconciler:
                 if not operation.get("result", {}).get("unresolved_creates"):
                     result["external_pending"] = False
             result["blocked_reasons"] = [reason]
-            await self._report_stopped_discard(operation, str(code or reason["code"]))
+            await self._report_stopped_discard(operation, str(code))
             await self.steps.finish(operation, "blocked", operation["step"], message, result=result)
 
     async def interrupted(self, operation: dict[str, Any], exc: Exception) -> None:
@@ -575,12 +571,12 @@ class ComputeReconciler:
             row = await self.repository.get_allocation(operation["allocation_id"])
         except Exception:
             row = None
-        await self.rotation.alert_once(
+        await self.steps.alert(
             operation,
-            self._failing_mark(cause),
             "compute_operation_failing",
-            host=self.rotation.server_name(row or {"name": operation["allocation_id"]}),
+            host=server_name(row or {"name": operation["allocation_id"]}),
             reason=f"{operation['kind']} {outcome}",
+            mark=self._failing_mark(cause),
         )
 
     def untold(self, operation: dict[str, Any], cause: str) -> dict[str, Any]:
@@ -751,7 +747,7 @@ class ComputeReconciler:
         if now - since < _RELEASE_FENCE_ALERT_AFTER or key in self._release_fence_reported:
             return
         self._release_fence_reported.add(key)
-        await self.rotation.notify_server(
+        await self.steps.notify(
             "compute_host_release_blocked", row, "deployment drain fence active"
         )
 
@@ -959,7 +955,7 @@ class ComputeReconciler:
         try:
             observation = await provider.inspect(self.resource_ref(allocation))
         except ProviderError as exc:
-            expired = self._expired_absence(allocation, exc)
+            expired = self.expired_absence(allocation, exc)
             if expired is None:
                 raise
             observation = expired
@@ -1002,7 +998,7 @@ class ComputeReconciler:
                 },
             )
 
-    def _expired_absence(
+    def expired_absence(
         self, allocation: dict[str, Any], exc: ProviderError
     ) -> ResourceObservation | None:
         """Treat a missing resource as ended only once its own recorded lease has run out.

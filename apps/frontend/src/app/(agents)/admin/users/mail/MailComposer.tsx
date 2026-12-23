@@ -7,6 +7,7 @@
 // asks for a new one, and sending is confirmed with the recipient count.
 import { useState } from 'react';
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { DisclosingSlot } from '@/components/ui/Disclosing';
 import { FIELD_LABEL, FIELD_LAYOUT, FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
@@ -458,29 +459,31 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         }}
       />
       {shown && !current && <Notice>{t('adminAccounts.mail.stale')}</Notice>}
-      {current && confirming && (
-        <SendConfirmation
-          count={current.recipient_count}
-          scheduledAt={scheduledAt}
-          busy={busy}
-          onBack={() => setConfirming(false)}
-          onConfirm={() => {
-            // The server measures Send at when the message is created, so the
-            // time spent confirming counts.
-            if (hasPassed(scheduledAt)) return refusePast();
-            void run('send', async () => {
-              const created = await createMail(message, scheduledAt?.toISOString() ?? null);
-              setConfirming(false);
-              setShown(null);
-              onSent();
-              const count = created.recipient_count;
-              const key =
-                count === 1 ? 'adminAccounts.mail.queuedOne' : 'adminAccounts.mail.queued';
-              return { key, vars: { count } };
-            });
-          }}
-        />
-      )}
+      <DisclosingSlot>
+        {current && confirming && (
+          <SendConfirmation
+            count={current.recipient_count}
+            scheduledAt={scheduledAt}
+            busy={busy}
+            onBack={() => setConfirming(false)}
+            onConfirm={() => {
+              // The server measures Send at when the message is created, so the
+              // time spent confirming counts.
+              if (hasPassed(scheduledAt)) return refusePast();
+              void run('send', async () => {
+                const created = await createMail(message, scheduledAt?.toISOString() ?? null);
+                setConfirming(false);
+                setShown(null);
+                onSent();
+                const count = created.recipient_count;
+                const key =
+                  count === 1 ? 'adminAccounts.mail.queuedOne' : 'adminAccounts.mail.queued';
+                return { key, vars: { count } };
+              });
+            }}
+          />
+        )}
+      </DisclosingSlot>
       {current && <PreviewPanel preview={current} />}
     </Section>
   );

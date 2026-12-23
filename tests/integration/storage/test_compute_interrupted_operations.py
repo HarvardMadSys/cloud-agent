@@ -83,7 +83,7 @@ async def test_an_extension_that_keeps_failing_lets_its_server_go_on_and_can_be_
     async def deliver(event, details):
         alerts.append((event, details["reason"]))
 
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
     r = await rig(host_pool_store, hosts, monkeypatch)
     assert (await run_next(r))["state"] == "succeeded"
     allocation = await r.repo.get_allocation(r.op["allocation_id"])

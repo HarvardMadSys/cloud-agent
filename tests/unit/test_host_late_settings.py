@@ -68,12 +68,12 @@ def test_a_handed_over_turn_keeps_the_lease_it_was_claimed_with() -> None:
 @pytest.mark.parametrize("raw", ["500", "eight"])
 def test_an_unusable_local_capacity_is_the_default(monkeypatch, raw) -> None:
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", raw)
-    assert local_settings.local_shared_resident_capacity() == 8
+    assert local_settings.host_setting("shared_resident_capacity", None) == 8
 
 
 def test_a_usable_local_capacity_is_kept(monkeypatch) -> None:
     monkeypatch.setenv("AGENT_SHARED_RESIDENT_CAPACITY", "16")
-    assert local_settings.local_shared_resident_capacity() == 16
+    assert local_settings.host_setting("shared_resident_capacity", None) == 16
 
 
 def test_an_out_of_range_local_capacity_no_longer_withholds_shared_live(monkeypatch) -> None:

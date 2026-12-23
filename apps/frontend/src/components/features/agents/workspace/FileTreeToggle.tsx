@@ -1,16 +1,16 @@
 'use client';
 
 import { useT } from '@/components/providers';
+import { IconButton } from '@/components/ui/IconButton';
 
 export function FileTreeToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
   const t = useT();
   return (
-    <button
-      type="button"
+    <IconButton
       onClick={onToggle}
-      aria-label={t(shown ? 'workspaceFiles.hideTree' : 'workspaceFiles.showTree')}
+      label={t(shown ? 'workspaceFiles.hideTree' : 'workspaceFiles.showTree')}
       aria-pressed={shown}
-      className={`ui-icon-button ui-button-ghost shrink-0 ${shown ? 'bg-surface-hover text-foreground' : ''}`}
+      className={shown ? 'bg-surface-hover text-foreground' : ''}
     >
       <svg
         aria-hidden="true"
@@ -22,6 +22,6 @@ export function FileTreeToggle({ shown, onToggle }: { shown: boolean; onToggle: 
       >
         <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
       </svg>
-    </button>
+    </IconButton>
   );
 }

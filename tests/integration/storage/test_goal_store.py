@@ -19,6 +19,7 @@ from tests.support.goal_wakeups import (
     arm_test_wakeup as _arm_test_wakeup,
     pending_wakeup as _pending_wakeup,
 )
+from tests.support.session_forks import forked, materialized
 
 from cloud_agent.domain.goals import GoalAction, GoalReportEnvelope
 from cloud_agent.goals.models import GoalConflict
@@ -726,6 +727,19 @@ async def test_a_claim_leases_a_wakeup_until_its_lease_expires(job_store, job_po
     reclaimed = await job_store.goal_wakeups.claim_wakeups()
     assert [row["id"] for row in reclaimed] == [wakeup_id]
     assert reclaimed[0]["attempts"] == 2
+
+
+async def test_a_claim_takes_no_more_than_its_limit_whatever_the_plan(job_pool, job_store):
+    """With the statistics of a one-row table, PostgreSQL can run a subquery once per row."""
+    armed = [await _arm_test_wakeup(job_pool, job=await _create_job(job_store))]
+    async with job_pool.acquire() as conn:
+        await conn.execute("ANALYZE agent_goal_wakeups")
+    for _ in range(2):
+        armed.append(await _arm_test_wakeup(job_pool, job=await _create_job(job_store)))
+
+    for wakeup_id in armed:
+        claimed = await job_store.goal_wakeups.claim_wakeups(limit=1)
+        assert [row["id"] for row in claimed] == [wakeup_id]
 
 
 async def test_a_released_wakeup_waits_behind_the_turn_it_yielded_to(job_pool, job_store):
@@ -1732,3 +1746,32 @@ async def test_goal_lease_expiry_uses_current_time_in_an_open_transaction(job_st
             "SELECT state, lease_owner FROM agent_goal_wakeups WHERE id = $1", claimed["id"]
         )
         assert (row["state"], row["lease_owner"]) == ("pending", claimed["lease_owner"])
+
+
+async def test_a_forks_copy_of_a_round_is_still_the_platforms(job_pool, job_store, monkeypatch):
+    """The page tells a round from its owner's message by this record, in a Fork too."""
+    operation, job = await forked(job_store, monkeypatch, target_sorts_first=False)
+    await materialized(job_store, operation)
+    round_record = {
+        "turn_source": "goal",
+        "goal_round": 2,
+        "goal_id": "goal_of_the_source",
+        "goal_report_parse": "valid",
+        "goal_report_outcome": "complete",
+        "goal_report_reason": "the check passes",
+        "goal_report_detail": None,
+    }
+    async with job_pool.acquire() as conn:
+        assigned = ", ".join(f"{name} = ${at}" for at, name in enumerate(round_record, start=2))
+        await conn.execute(
+            f"UPDATE agent_jobs SET {assigned} WHERE id = $1", job["id"], *round_record.values()
+        )
+
+    copy = await job_store.session_fork.finalize_session_fork(operation_id=operation["id"])
+
+    assert copy is not None and copy["fork_source_job_id"] == job["id"]
+    async with job_pool.acquire() as conn:
+        copied = await conn.fetchrow(
+            f"SELECT {', '.join(round_record)} FROM agent_jobs WHERE id = $1", copy["id"]
+        )
+    assert dict(copied) == round_record

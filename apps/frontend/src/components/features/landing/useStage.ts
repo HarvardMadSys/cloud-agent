@@ -1,24 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-
-const REDUCED_MOTION = '(prefers-reduced-motion: reduce)';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 
 /** Whether the visitor asked for less motion; follows the setting while open. */
-export function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(
-    () => window.matchMedia?.(REDUCED_MOTION).matches === true,
-  );
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia(REDUCED_MOTION);
-    const sync = () => setReduced(query.matches);
-    sync();
-    query.addEventListener('change', sync);
-    return () => query.removeEventListener('change', sync);
-  }, []);
-  return reduced;
-}
+export const usePrefersReducedMotion = () => useMediaQuery('(prefers-reduced-motion: reduce)');
 
 const ENTER_MS = 1400;
 const FOLLOW = 0.07;

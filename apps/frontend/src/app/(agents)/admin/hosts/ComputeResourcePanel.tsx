@@ -19,13 +19,13 @@ import {
   type RetirementImpact,
 } from '@/lib/api/compute';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { LiveText } from '@/lib/liveClock';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { Section } from '@/components/ui/Section';
 
 import { EMPTY_VALUE, FINE_PRINT, Notice } from '../console';
-import { LiveText } from '../liveClock';
 import { SUBGROUP_HEADING } from '../settings/settingRows';
-import { Time } from '../shared';
+import { Time, countOf } from '../shared';
 import {
   buttonClass,
   CHECK_ROW,
@@ -37,7 +37,7 @@ import {
   remainingTime,
   WARNING_TEXT,
 } from './compute-ui';
-import { countOf, everyInterval } from './format';
+import { everyInterval } from './format';
 
 export default function ComputeResourcePanel({
   allocation,

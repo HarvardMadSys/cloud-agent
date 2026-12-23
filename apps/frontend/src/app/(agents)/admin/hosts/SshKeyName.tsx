@@ -1,7 +1,7 @@
 import type { ComputeConnection } from '@/lib/api/compute';
+import { LiveText } from '@/lib/liveClock';
 
 import { AuditActor } from '../audit/AuditActor';
-import { LiveText } from '../liveClock';
 import { ago, Time } from '../shared';
 
 const muted = 'text-muted';

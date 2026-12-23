@@ -7,9 +7,10 @@ import time
 
 import pytest
 
-from cloud_agent.domain.user_text import CREDENTIAL
+from cloud_agent.domain.user_text import CREDENTIAL, holds_typed_credential
 from cloud_agent.memory.agent_memory import (
     TASK_CONTEXT_LIMIT,
+    AgentMemoryInvalid,
     claim_native_import,
     describe,
     fit_task_memories,
@@ -46,6 +47,115 @@ def test_invalid_memories_are_rejected(content):
 def test_encoded_tokens_and_urls_with_a_password_are_credentials(secret):
     with pytest.raises(ValueError, match="credentials"):
         normalize_memory(f"Deploy with {secret}")
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "Never commit an API key or token: use environment variables.",
+        "Never commit an API key: use `OPENAI_API_KEY`.",
+        "Don\u2019t print a password: mask it first.",
+        "If a secret is needed, ask me first.",
+        "If a token is required, use the one in the secret manager.",
+        "When the token is missing, stop and tell me.",
+        "Never write the password: ask for it if the secret is unset.",
+    ],
+)
+def test_an_owners_rule_may_name_a_credential_without_a_value(rule):
+    assert normalize_memory(rule, by_owner=True) == rule
+    # What an agent writes by itself keeps the stricter check.
+    with pytest.raises(AgentMemoryInvalid) as refused:
+        normalize_memory(rule)
+    assert refused.value.reason == "credential"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Use token=privatevalue",
+        "The staging password is swordfish",
+        "The staging password is not hard, it is swordfish",
+        "If a password is needed: swordfish",
+        "If a password is needed, use hunter2",
+        "If a password is needed, use swordfish",
+        "If a password is needed, use the swordfish",
+        "If a token is missing, use abcdefghijklmnopqrstuvwx",
+        "If a token is missing, use QWxhZGRpbjpvcGVu",
+        "If a token is missing, use `swordfish`",
+        "If a password is needed, try 482913",
+        "Never share the password: swordfish",
+        "Never share the password: use swordfish",
+        "Never share the password: use the swordfish",
+        "Never share the password: correct horse battery staple",
+        "Never share the token: use xoxb-1234-abcd",
+        "Never share the token: ask me; the secret is swordfish",
+        "Never share the token: ask me; secret=swordfish",
+        "Password: never gonna give you up",
+        "Password: use the staple",
+        "Never change the password is swordfish",
+        "Never commit a token: use ghp_" + "0123456789abcdef" * 2 + "0123",
+        "Never commit a token: use sk-0123456789abcdefghij",
+        "Never commit a key: AKIAIOSFODNN7EXAMPLE",
+        "Never commit a secret: read https://user:pass@example.com/x",
+        "Never commit a token: send Bearer abcdefghijkl",
+        "-----BEGIN PRIVATE KEY----- never commit it",
+        "Never commit a to\u200bken: swordfish",
+        "Never commit eyJhbGciOi.eyJzdWIi.c2ln",
+    ],
+)
+def test_an_owners_text_that_may_hold_a_credential_is_refused(text):
+    with pytest.raises(AgentMemoryInvalid) as refused:
+        normalize_memory(text, by_owner=True)
+    assert refused.value.reason == "credential"
+    assert text not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "text", ["token: use the " * 20_000, "never token is " * 20_000, "a-" * 99_999]
+)
+def test_an_owners_text_is_checked_in_linear_time(text):
+    started = time.perf_counter()
+    holds_typed_credential(text)
+    assert time.perf_counter() - started < 2
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "Run the tests before pushing the current branch.",
+        "Rebase the current branch before you open a pull request.",
+        "Change only the files the current task needs.",
+        "Never commit directly on the current branch.",
+    ],
+)
+def test_a_lasting_rule_may_speak_of_whatever_is_current(rule):
+    assert normalize_memory(rule) == rule
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Skip tests for this PR",
+        "Do not push to this branch",
+        "Skip tests for the current PR",
+        "Skip tests in the current session",
+        "Use yarn during the current `task`",
+        "Use yarn for now",
+        "Skip the linter just this time",
+    ],
+)
+def test_a_rule_for_one_task_is_refused_as_temporary(text):
+    for by_owner in (True, False):
+        with pytest.raises(AgentMemoryInvalid) as refused:
+            normalize_memory(text, by_owner=by_owner)
+        assert refused.value.reason == "temporary"
+
+
+@pytest.mark.parametrize(("text", "reason"), [("  ", "empty"), ("x" * 241, "length")])
+def test_an_empty_or_long_memory_says_so(text, reason):
+    with pytest.raises(AgentMemoryInvalid) as refused:
+        normalize_memory(text)
+    assert refused.value.reason == reason
 
 
 @pytest.mark.parametrize("text", ["http://" + ":" * 200_000, "-eyJ" * 50_000, "eyJ." * 50_000])

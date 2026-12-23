@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import itertools
 import json
+import re
 import time
+from pathlib import Path
+
+import pytest
 
 from cloud_agent.domain.goals import GoalReport, GoalReportEnvelope
 from cloud_agent.goals.models import MAX_REASON_CHARS
@@ -20,6 +24,9 @@ from cloud_agent.goals.report import (
 )
 
 _FENCE = f"```{GOAL_REPORT_FENCE}"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+#: What takes the report out of the message for Chat, by the same rules.
+_PAGE_READER = REPO_ROOT / "apps/frontend/src/components/features/agents/goal/goalReport.ts"
 
 
 def block(document: str, *, tail: str = "") -> str:
@@ -240,3 +247,40 @@ def test_the_closing_fence_is_the_first_one_alone_on_its_line():
             text = "".join(combination)
             for search_from in (0, 2):
                 assert _closing_fence(text, search_from) == by_definition(text, search_from), text
+
+
+_SHARED = json.loads((REPO_ROOT / "tests/fixtures/goal_reports.json").read_text(encoding="utf-8"))
+
+
+def _written_out(value: str) -> str:
+    """``<x*3>`` in the shared cases stands for ``xxx``."""
+    return re.sub(r"<(.)\*(\d+)>", lambda match: match[1] * int(match[2]), value)
+
+
+@pytest.mark.parametrize("case", _SHARED["cases"], ids=lambda case: case["name"])
+def test_the_cases_shared_with_the_page(case):
+    """The page reads the same cases (``goalReport.test.ts``), so Chat hides what counts here."""
+    parsed = parse_goal_report(_written_out(case["text"]))
+
+    if case["report"] is None:
+        assert parsed.report is None
+    else:
+        assert parsed.report == GoalReport(
+            outcome=case["report"]["outcome"],
+            reason=_written_out(case["report"]["reason"]),
+            evidence=tuple(_written_out(item) for item in case["report"]["evidence"]),
+        )
+
+
+def test_the_page_reads_by_the_same_limits():
+    """A limit changed here alone would show the protocol in Chat, or hide what is refused."""
+    source = _PAGE_READER.read_text(encoding="utf-8")
+    for name, value in {
+        "FENCE": repr(_FENCE),
+        "VERSION": REPORT_VERSION,
+        "MAX_BYTES": MAX_REPORT_BYTES,
+        "MAX_REASON": MAX_REASON_CHARS,
+        "MAX_ITEMS": MAX_EVIDENCE_ITEMS,
+        "MAX_ITEM": MAX_EVIDENCE_CHARS,
+    }.items():
+        assert f"const {name} = {value};" in source

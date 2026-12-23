@@ -16,6 +16,8 @@ import {
   type OpenedTerminalStream,
 } from '@/lib/api/agents';
 import { PlusIcon, TerminalIcon, TrashIcon } from '@/components/ui/icons';
+import { IconButton } from '@/components/ui/IconButton';
+import { moveBetweenTabs } from '@/components/ui/choiceItems';
 
 // xterm paints to a canvas from a JS palette, which `dark:` classes cannot reach. Theme changes
 // swap the palette on the live terminal: a rebuild would drop the scrollback.
@@ -464,9 +466,10 @@ export function TerminalPane({
           ref={tabListRef}
           role="tablist"
           aria-label={t('terminal.tabs', { number: paneIndex + 1 })}
+          onKeyDown={(event) => moveBetweenTabs(event)}
           className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {sessions.map((candidate, index) => {
+          {sessions.map((candidate) => {
             const exited = exitedIds?.has(candidate.id) || candidate.state === 'exited';
             const label = `${terminalLabel(candidate, sessions, t)} · ${
               exited ? t('terminal.exited') : candidate.shell
@@ -488,22 +491,6 @@ export function TerminalPane({
                 title={label}
                 disabled={busy}
                 onClick={(event) => onSelect(candidate.id, event.detail === 0 ? 'tab' : 'terminal')}
-                onKeyDown={(event) => {
-                  const target =
-                    event.key === 'ArrowRight'
-                      ? (index + 1) % sessions.length
-                      : event.key === 'ArrowLeft'
-                        ? (index + sessions.length - 1) % sessions.length
-                        : event.key === 'Home'
-                          ? 0
-                          : event.key === 'End'
-                            ? sessions.length - 1
-                            : null;
-                  if (target !== null && !busy) {
-                    event.preventDefault();
-                    onSelect(sessions[target].id, 'tab');
-                  }
-                }}
                 className={`ui-press shrink-0 rounded-md px-2 py-1 text-[13px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-50 ${
                   selected
                     ? 'bg-gray-100 dark:bg-white/5 text-gray-900 dark:text-gray-50'
@@ -516,36 +503,34 @@ export function TerminalPane({
           })}
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            aria-label={t('terminal.new')}
+          <IconButton
+            label={t('terminal.new')}
             title={t(canCreate ? 'terminal.new' : 'terminal.maxSessions')}
             onClick={onNew}
             disabled={!canCreate || busy}
-            className="rounded-md p-1.5 text-gray-500 transition-colors dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
+            size="sm"
           >
             <PlusIcon />
-          </button>
-          <button
-            type="button"
-            aria-label={t('terminal.split')}
+          </IconButton>
+          <IconButton
+            label={t('terminal.split')}
             title={t(canSplit ? 'terminal.split' : 'terminal.splitLimit')}
             onClick={onSplit}
             disabled={!canSplit || busy}
-            className="rounded-md p-1.5 text-gray-500 transition-colors dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-900 dark:hover:text-gray-100 disabled:cursor-not-allowed disabled:opacity-35"
+            size="sm"
           >
             <SplitIcon />
-          </button>
-          <button
-            type="button"
-            aria-label={t('terminal.kill', { name: selectedLabel })}
+          </IconButton>
+          <IconButton
+            label={t('terminal.kill', { name: selectedLabel })}
             title={t('terminal.kill', { name: selectedLabel })}
             onClick={onKill}
             disabled={busy}
-            className="rounded-md p-1.5 text-gray-500 transition-colors dark:text-gray-400 hover:bg-red-50 dark:hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400 disabled:cursor-not-allowed disabled:opacity-35"
+            size="sm"
+            danger
           >
             <TrashIcon />
-          </button>
+          </IconButton>
         </div>
       </header>
       {sessions.map((candidate) => (

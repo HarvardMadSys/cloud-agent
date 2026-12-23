@@ -76,6 +76,38 @@ describe('a drop onto the follow-up box', () => {
     expect(vi.mocked(uploadAttachment).mock.calls[0]![1]).toBe('notes.md');
   });
 
+  it('keeps Send off until every drop has been read', async () => {
+    render(<JobDetail job={RUNNING} />);
+    fireEvent.change(screen.getByLabelText('Add a follow-up'), { target: { value: 'Read these' } });
+    const send = screen.getByRole('button', { name: 'Queue' });
+    expect(send).toBeEnabled();
+
+    let finish = () => {};
+    const slow = {
+      ...droppedFile('/slow.md'),
+      file: (ok: (file: File) => void) => {
+        finish = () => ok(new File(['data'], 'slow.md'));
+      },
+    };
+    await drop(slow);
+    await drop(droppedFile('/quick.md'));
+    await waitFor(() => expect(uploadAttachment).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(send).toBeDisabled();
+
+    await act(async () => finish());
+    await waitFor(() => expect(uploadAttachment).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(send).toBeEnabled());
+  });
+
+  it('leaves a drop of text to the message box', () => {
+    render(<JobDetail job={RUNNING} />);
+    const box = screen.getByLabelText('Add a follow-up');
+    const dataTransfer = { types: ['text/plain'], items: [], files: [] };
+    expect(fireEvent.dragOver(box, { dataTransfer })).toBe(true);
+    expect(fireEvent.drop(box, { dataTransfer })).toBe(true);
+  });
+
   it('says nothing when it attaches everything it was given', async () => {
     render(<JobDetail job={RUNNING} />);
     await drop(droppedFile('/notes.md'));

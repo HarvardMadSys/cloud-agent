@@ -1,10 +1,13 @@
+import { CancelledError, type QueryKey } from '@tanstack/react-query';
+
+import { appQueryClient } from '@/lib/query/appQueryClient';
+
 import type { ThreadHistoryOptions } from './agents/threads';
 import {
   getAgentJob,
   getAgentJobThread,
   listAgentThreadEvents,
   type AgentJobApi,
-  type AgentJobUsageApi,
   type AgentThreadApi,
   type AgentThreadEventsPage,
 } from './agents';
@@ -16,8 +19,6 @@ export interface AgentReadScope {
     jobId: string,
     options?: ThreadHistoryOptions,
   ) => Promise<AgentThreadApi | null>;
-  getUsage: (jobId: string) => AgentJobUsageApi | null | undefined;
-  setUsage: (jobId: string, usage: AgentJobUsageApi | null) => void;
   /** The tasks shown last, for going back to one. */
   shownTasks: ShownTasks;
   /**
@@ -141,42 +142,58 @@ function readAhead<T>(
   return entry;
 }
 
-/** Shares concurrent readers only; a read after settlement goes to the API. */
-function pendingRead<T>(
-  pending: Map<string, Promise<T>>,
-  jobId: string,
-  load: (jobId: string) => Promise<T>,
-): Promise<T> {
-  const held = pending.get(jobId);
-  if (held) return held;
-  const request = load(jobId);
-  pending.set(jobId, request);
-  const clear = () => {
-    // An invalidation may already have installed a newer request for this id.
-    if (pending.get(jobId) === request) pending.delete(jobId);
-  };
-  void request.then(clear, clear);
-  return request;
+const NAME = 'agent-reads';
+
+let scopes = 0;
+
+/**
+ * Shares concurrent readers only, in the app's query cache: a read after settlement goes to the
+ * API. A read whose session ended, which emptied the cache, never answers: nothing of it is shown.
+ */
+async function pendingRead<T>(queryKey: QueryKey, load: () => Promise<T>): Promise<T> {
+  try {
+    return await appQueryClient.query({
+      queryKey,
+      queryFn: load,
+      staleTime: 0,
+      gcTime: 0,
+      // Offline, a read fails at once and is not left waiting.
+      networkMode: 'always',
+    });
+  } catch (cause) {
+    if (cause instanceof CancelledError) return new Promise<never>(() => undefined);
+    throw cause;
+  }
 }
 
 export function createAgentReadScope({
   live = () => false,
 }: AgentReadScopeOptions = {}): AgentReadScope {
-  const jobs = new Map<string, Promise<AgentJobApi>>();
-  const threads = new Map<string, Promise<AgentThreadApi | null>>();
+  const scope = (scopes += 1);
+  /**
+   * Counts invalidations, of all jobs and of each one: a read after one is sent anew, under another
+   * key, while a read under way ends as it would for the readers it has.
+   */
+  let epoch = 0;
+  const changes = new Map<string, number>();
+  const keyOf = (jobId: string, ...read: unknown[]): QueryKey => [
+    NAME,
+    scope,
+    epoch,
+    jobId,
+    changes.get(jobId) ?? 0,
+    ...read,
+  ];
+  const loadJob = (jobId: string) => pendingRead(keyOf(jobId, 'job'), () => getAgentJob(jobId));
+  const loadThread = (jobId: string, options?: ThreadHistoryOptions) =>
+    pendingRead(keyOf(jobId, 'thread', options ?? null), () =>
+      options ? getAgentJobThread(jobId, options) : getAgentJobThread(jobId),
+    );
   const prefetchedJobs = new Map<string, Prefetched<AgentJobApi>>();
   const prefetchedThreads = new Map<string, Prefetched<AgentThreadApi | null>>();
-  const readJob = (jobId: string) =>
-    takeRead(prefetchedJobs, jobId, live) ?? pendingRead(jobs, jobId, getAgentJob);
-  const readThread = (jobId: string, options?: ThreadHistoryOptions) => {
-    const key = threadKey(jobId, options);
-    return (
-      takeRead(prefetchedThreads, key, live) ??
-      pendingRead(threads, key, () =>
-        options ? getAgentJobThread(jobId, options) : getAgentJobThread(jobId),
-      )
-    );
-  };
+  const readJob = (jobId: string) => takeRead(prefetchedJobs, jobId, live) ?? loadJob(jobId);
+  const readThread = (jobId: string, options?: ThreadHistoryOptions) =>
+    takeRead(prefetchedThreads, threadKey(jobId, options), live) ?? loadThread(jobId, options);
   /** The conversation read ahead last; and the one page of events held for an open. */
   let wanted: string | null = null;
   let events: { row: AgentJobApi; after: number; read: Promise<AgentThreadEventsPage> } | null =
@@ -201,16 +218,11 @@ export function createAgentReadScope({
     };
     turn.read.then(start).catch(() => undefined);
   };
-  // Both die with the owner's scope, so that neither reaches another account's session.
+  // It dies with the owner's scope, so that it never reaches another account's session.
   const shownTasks = createShownTasks();
-  const usage = new Map<string, AgentJobUsageApi | null>();
   return {
     getAgentJob: readJob,
     getAgentJobThread: readThread,
-    getUsage: (jobId) => usage.get(jobId),
-    setUsage: (jobId, snapshot) => {
-      usage.set(jobId, snapshot);
-    },
     shownTasks,
     prefetch: (jobId, { opening = false, events: withEvents = true, signal } = {}) => {
       wanted = jobId;
@@ -219,16 +231,8 @@ export function createAgentReadScope({
       const since = shown?.job.id === jobId ? shown.thread.sync_cursor : undefined;
       const page = since ? { after: since } : ANCHORED;
       const key = threadKey(jobId, page);
-      const turn = readAhead(prefetchedJobs, jobId, () => pendingRead(jobs, jobId, getAgentJob), {
-        live,
-        opening,
-      });
-      readAhead(
-        prefetchedThreads,
-        key,
-        () => pendingRead(threads, key, () => getAgentJobThread(jobId, page)),
-        { live, opening },
-      );
+      const turn = readAhead(prefetchedJobs, jobId, () => loadJob(jobId), { live, opening });
+      readAhead(prefetchedThreads, key, () => loadThread(jobId, page), { live, opening });
       if (withEvents) readEventsAhead(jobId, shown?.after ?? 0, turn, signal);
     },
     takeEvents: (row, after) => {
@@ -244,8 +248,13 @@ export function createAgentReadScope({
     invalidate: (jobId) => {
       // Not `shownTasks`: a page that shows one reads the task again behind it.
       if (jobId === undefined || events?.row.id === jobId) events = null;
-      // Usage snapshots stay: their versions decide what a later open shows.
-      for (const held of [jobs, threads, prefetchedJobs, prefetchedThreads]) {
+      if (jobId === undefined) {
+        epoch += 1;
+        changes.clear();
+      } else {
+        changes.set(jobId, (changes.get(jobId) ?? 0) + 1);
+      }
+      for (const held of [prefetchedJobs, prefetchedThreads]) {
         for (const key of held.keys()) {
           if (jobId === undefined || belongsTo(key, jobId)) held.delete(key);
         }

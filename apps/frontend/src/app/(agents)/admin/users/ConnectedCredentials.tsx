@@ -13,10 +13,11 @@ import type { Locale } from '@/lib/i18n/locales';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { accountCredentials } from '../reads/users';
-import { EMPTY_VALUE, Notice } from '../console';
-import { useAdminRead } from '../measurements/useAdminRead';
+import { EMPTY_VALUE } from '../console';
+import { useAdminRead } from '../useAdminRead';
 import { Section } from '@/components/ui/Section';
 
 /** The kinds in the order the page lists them, each under its own heading. */
@@ -126,7 +127,7 @@ export function ConnectedCredentials({
 }) {
   const { t } = useLocale();
   const headingId = useId();
-  const { data, error, stale } = useAdminRead(
+  const { data, error, stale, retry } = useAdminRead(
     useAdminView(accountCredentials, accountId),
     0,
     onDenied,
@@ -146,13 +147,7 @@ export function ConnectedCredentials({
       <p className="text-sm leading-5 text-foreground">
         {t('adminAccounts.credentials.lifecycle')}
       </p>
-      {error && (
-        <div className="mt-3">
-          <Notice error>
-            {error} {stale && t('adminAccounts.previousRead')}
-          </Notice>
-        </div>
-      )}
+      <ReadNotice translated error={error} stale={stale} onRetry={retry} className="mt-3" />
       {!credentials && !error && (
         <LoadingLine className="mt-3 text-sm">{t('adminAccounts.credentials.loading')}</LoadingLine>
       )}

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appQueryClient } from '@/lib/query/appQueryClient';
 import { deferred } from '@/test/deferred';
 import {
   getAgentJob,
   getAgentJobThread,
   listAgentThreadEvents,
   type AgentJobApi,
-  type AgentJobUsageApi,
   type AgentThreadApi,
 } from './agents';
 import { createAgentReadScope, PREFETCH_FRESH_MS } from './agentReadScope';
@@ -59,17 +59,17 @@ describe('owner-scoped pending reads', () => {
     vi.mocked(getAgentJobThread).mockReturnValue(held.promise);
     const reads = createAgentReadScope();
     const anchor = reads.getAgentJobThread('job-a', { anchor: true });
-    expect(reads.getAgentJobThread('job-a', { anchor: true })).toBe(anchor);
+    const joined = reads.getAgentJobThread('job-a', { anchor: true });
     const older = reads.getAgentJobThread('job-a', { cursor: 'older' });
     const other = reads.getAgentJobThread('job-b', { anchor: true });
     expect(getAgentJobThread).toHaveBeenCalledTimes(3);
     reads.invalidate('job-a');
     reads.getAgentJobThread('job-a', { anchor: true });
     reads.getAgentJobThread('job-a', { cursor: 'older' });
-    expect(reads.getAgentJobThread('job-b', { anchor: true })).toBe(other);
+    const otherJoined = reads.getAgentJobThread('job-b', { anchor: true });
     expect(getAgentJobThread).toHaveBeenCalledTimes(5);
     held.resolve(null);
-    await Promise.all([anchor, older, other]);
+    await Promise.all([anchor, joined, older, other, otherJoined]);
   });
 
   it('lets both readers see an error and allows the next read to retry', async () => {
@@ -97,6 +97,20 @@ describe('owner-scoped pending reads', () => {
     await held.promise;
   });
 
+  it('never answers a read whose session ended, and asks again in the next one', async () => {
+    const held = deferred<AgentJobApi>();
+    vi.mocked(getAgentJob).mockReturnValueOnce(held.promise).mockResolvedValue(JOB);
+    const reads = createAgentReadScope();
+    const ended = vi.fn();
+    void reads.getAgentJob('job-a').then(ended, ended);
+    appQueryClient.clear();
+    held.resolve(JOB);
+    await new Promise((done) => setTimeout(done, 0));
+    expect(ended).not.toHaveBeenCalled();
+    expect(await reads.getAgentJob('job-a')).toBe(JOB);
+    expect(getAgentJob).toHaveBeenCalledTimes(2);
+  });
+
   it('starts a fresh read on invalidation and protects it from older cleanup', async () => {
     const old = deferred<AgentJobApi>();
     const fresh = deferred<AgentJobApi>();
@@ -108,10 +122,10 @@ describe('owner-scoped pending reads', () => {
     expect(getAgentJob).toHaveBeenCalledTimes(2);
     old.resolve(JOB);
     await first;
-    expect(reads.getAgentJob('job-a')).toBe(second);
+    const joined = reads.getAgentJob('job-a');
     expect(getAgentJob).toHaveBeenCalledTimes(2);
     fresh.resolve(JOB);
-    await second;
+    await Promise.all([second, joined]);
   });
 });
 
@@ -260,31 +274,6 @@ describe('reads ahead of an opening', () => {
     await alice.getAgentJob('job-a');
     await bob.getAgentJob('job-a');
     expect(getAgentJob).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe('owner-scoped usage snapshots', () => {
-  const USAGE = {
-    runtime: { input_tokens: 1, output_tokens: 1, cache_read_tokens: null },
-  } as AgentJobUsageApi;
-
-  it('keeps one snapshot per job and answers nothing before one is kept', () => {
-    const reads = createAgentReadScope();
-    expect(reads.getUsage('job-a')).toBeUndefined();
-    reads.setUsage('job-a', null);
-    expect(reads.getUsage('job-a')).toBeNull();
-    reads.setUsage('job-a', USAGE);
-    expect(reads.getUsage('job-a')).toBe(USAGE);
-    expect(reads.getUsage('job-b')).toBeUndefined();
-  });
-
-  it('never shares a snapshot across owner scopes', () => {
-    const alice = createAgentReadScope();
-    const bob = createAgentReadScope();
-    alice.setUsage('job-a', USAGE);
-    expect(bob.getUsage('job-a')).toBeUndefined();
-    bob.setUsage('job-a', null);
-    expect(alice.getUsage('job-a')).toBe(USAGE);
   });
 });
 

@@ -8,9 +8,10 @@ import { Bone } from '@/components/ui/Bone';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
+import { ReadNotice } from '../ReadNotice';
 import { useAdminView } from '../adminKept';
 import { profilingSummary } from '../reads/measurements';
-import { FILTER_ROW, FINE_PRINT, Notice } from '../console';
+import { FILTER_ROW, FINE_PRINT } from '../console';
 import { INPUT, number } from '../shared';
 import {
   LISTED_OPERATIONS,
@@ -19,17 +20,7 @@ import {
   type FormattedDuration,
 } from './present';
 import { runLabel } from './runLabel';
-import { useAdminRead } from './useAdminRead';
-
-function ReadFailure({ error, stale }: { error: string | null; stale: boolean }) {
-  if (!error) return null;
-  return (
-    <Notice error>
-      {error}
-      {stale && ' Couldn’t refresh; showing the previous read.'}
-    </Notice>
-  );
-}
+import { useAdminRead } from '../useAdminRead';
 
 /** As tall as the menu of runs, whether or not there is one. */
 const RUN_ROW = `${FILTER_ROW} min-h-8 [@media(pointer:coarse)]:min-h-11`;
@@ -51,7 +42,7 @@ export function TimingsPanel({
   unsettled: boolean;
 }) {
   const view = useAdminView(profilingSummary, runId);
-  const { data, error, loading, stale } = useAdminRead(view, refreshKey, onDenied);
+  const { data, error, loading, stale, retry } = useAdminRead(view, refreshKey, onDenied);
   const rows = data ? timingRows(data) : [];
   const run = runs.find((entry) => entry.run_id === runId) ?? null;
 
@@ -80,7 +71,7 @@ export function TimingsPanel({
         )}
       </div>
 
-      {!unsettled && <ReadFailure error={error} stale={stale} />}
+      {!unsettled && <ReadNotice error={error} stale={stale} what="timings" onRetry={retry} />}
 
       {loading && !data ? (
         <RowsOutline />

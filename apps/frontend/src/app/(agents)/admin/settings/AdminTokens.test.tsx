@@ -276,7 +276,7 @@ describe('Admin tokens', () => {
     list.mockRejectedValueOnce(new Error('Out of reach'));
     render(<AdminTokensSettings />);
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Out of reach The tokens below are from the previous read.',
+      'Out of reach. The tokens below are from the previous read.',
     );
     expect(screen.getByRole('listitem', { name: 'deploy-bot' })).toBeInTheDocument();
   });

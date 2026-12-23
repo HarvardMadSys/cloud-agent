@@ -38,6 +38,7 @@ export const sshServersEn = english({
   'ssh.stepInstall': '1. On the server, run this as {user}',
   'ssh.copy': 'Copy',
   'ssh.copied': 'Copied',
+  'ssh.copyFailed': 'Could not copy. Select the command and copy it.',
   'ssh.stepScan': '2. Read the server’s host key',
   'ssh.scan': 'Read host key',
   'ssh.scanning': 'Reading…',

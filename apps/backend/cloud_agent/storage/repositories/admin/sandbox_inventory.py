@@ -221,9 +221,11 @@ async def _prune(conn: Any) -> None:
     async with conn.transaction(isolation="read_committed"):
         await conn.execute("SET LOCAL statement_timeout = '5s'")
         await conn.execute(
-            """DELETE FROM agent_admin_sandbox_inventory_snapshots WHERE id IN (
+            """WITH expired AS MATERIALIZED (
                SELECT id FROM agent_admin_sandbox_inventory_snapshots WHERE expires_at<=NOW()
-               ORDER BY expires_at LIMIT 20 FOR UPDATE SKIP LOCKED)"""
+               ORDER BY expires_at LIMIT 20 FOR UPDATE SKIP LOCKED)
+               DELETE FROM agent_admin_sandbox_inventory_snapshots
+               WHERE id IN (SELECT id FROM expired)"""
         )
         await conn.execute(
             """WITH expired AS (

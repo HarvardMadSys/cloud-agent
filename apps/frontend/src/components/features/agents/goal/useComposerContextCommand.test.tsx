@@ -83,7 +83,7 @@ it('/context explains there is no context yet, and sends and sets nothing', asyn
   expect(dialog).toHaveTextContent('Context insights on the Usage page');
   expect(screen.getByRole('link', { name: 'Open Context insights' })).toHaveAttribute(
     'href',
-    '/usage#settings-context-insights',
+    '/usage#usage-context-insights',
   );
   expect(send).not.toHaveBeenCalled();
   expect(onApply).not.toHaveBeenCalled();

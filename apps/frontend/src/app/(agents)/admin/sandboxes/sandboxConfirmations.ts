@@ -1,6 +1,11 @@
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
-import { discardConfirmation, type SandboxAction, type sandboxActionState } from './sandboxActions';
+import {
+  discardConfirmation,
+  givesUpArchive,
+  type SandboxAction,
+  type sandboxActionState,
+} from './sandboxActions';
 
 /** The flags of `sandboxActionState` that decide which confirmation an action asks. */
 type ConfirmationFlags = Pick<
@@ -39,7 +44,7 @@ function deleteConfirmation(
 ): string {
   const sessions = sessionCount(sandbox.member_count);
   const stoppedDiscard = `Permanently delete the stopped sandbox shared by ${sessions} without uploading it to S3? Workspace files and native session history on the host will be destroyed and cannot be restored. Live native resume will no longer be available. Chat history remains.`;
-  return deletionRetryExhausted
+  return deletionRetryExhausted && !(kind === 'discard' && givesUpArchive(sandbox))
     ? `Resume the existing deletion request for sandbox ${sandbox.id}, shared by ${sessions}? Its original archive/discard choice and any verified archive receipt will be retained.`
     : kind === 'discard'
       ? sandbox.state === 'running'

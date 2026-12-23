@@ -8,6 +8,7 @@ import {
   deletionBusyReason,
   discardBlockedReason,
   discardConfirmation,
+  givesUpArchive,
   idleBlockedReason,
   reviewedIdentity,
 } from '../sandboxActions';
@@ -22,7 +23,7 @@ export function deletionConfirmation(
   { discard, force, resume }: { discard: boolean; force: boolean; resume: boolean },
 ): string {
   const sessions = `${memberCount} ${memberCount === 1 ? 'session' : 'sessions'}`;
-  if (resume)
+  if (resume && !(discard && givesUpArchive(sandbox)))
     return `Resume the existing deletion request for sandbox ${sandbox.id}, shared by ${sessions}? Its original archive/discard choice and any verified archive receipt will be retained.`;
   const verification = force
     ? `Verify the exact retained container shared by ${sessions} is stopped or dead, and idle. The server refuses if that exact container is still running or has activity; this action does not stop a running container. `
@@ -59,7 +60,13 @@ export function deletionControls(
   const deleteBlocked = !sandbox
     ? 'Load the current sandbox before deleting it.'
     : (deletionBusyReason(sandbox) ?? deleteBlockedReason(sandbox, serverNow));
-  const discardBlocked = discardBlockedReason(sandbox, deleteBlocked, null, idleBlocked, serverNow);
+  const discardBlocked = discardBlockedReason(
+    sandbox,
+    givesUpArchive(sandbox) ? null : deleteBlocked,
+    null,
+    idleBlocked,
+    serverNow,
+  );
   return { forceDelete, deleteBlocked, discardBlocked };
 }
 
@@ -75,7 +82,7 @@ export function deletionRequest(
     moreRequest,
     actionRequest,
     setTrajectory,
-    setLoadingMore,
+    setMoreLoading,
     setDeleting,
     setActionError,
     setDenied,
@@ -85,7 +92,7 @@ export function deletionRequest(
     | 'moreRequest'
     | 'actionRequest'
     | 'setTrajectory'
-    | 'setLoadingMore'
+    | 'setMoreLoading'
     | 'setDeleting'
     | 'setActionError'
     | 'setDenied'
@@ -123,7 +130,7 @@ export function deletionRequest(
     actionRequest.current = controller;
     moreRequest.current?.abort();
     moreRequest.current = null;
-    setLoadingMore(false);
+    setMoreLoading(false);
     setDeleting(true);
     setActionError(null);
     try {

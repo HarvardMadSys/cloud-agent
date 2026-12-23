@@ -14,7 +14,6 @@ from cloud_agent.domain.chameleon import (
     CHAMELEON_SANDBOX_STORAGE_PATH,
     DEFAULT_CHAMELEON_NODE_TYPES,
 )
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import (
     ComputeProviderRegistry,
     build_registry,
@@ -42,9 +41,7 @@ EFFECTIVE = {
 def _with_chameleon(app) -> None:
     """Add the real Chameleon entry, with its form fields, beside the fixture's."""
     commands = app.state.compute_commands
-    chameleon = build_registry(
-        ComputeConfiguration(), resolver=AsyncMock(), transport=AsyncMock()
-    ).get("chameleon")
+    chameleon = build_registry(resolver=AsyncMock(), transport=AsyncMock()).get("chameleon")
     commands.registry = ComputeProviderRegistry([*commands.registry.entries.values(), chameleon])
 
 

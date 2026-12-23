@@ -107,6 +107,13 @@ describe('actionConfirmation', () => {
   it.each<[string, SandboxAction, Partial<AdminSandbox>, boolean, string]>([
     ['resume before a running sandbox is verified', 'delete', {}, true, RESUME],
     ['resume of a discard', 'discard', { state: 'stopped' }, true, RESUME],
+    [
+      'discard that takes over a stopped archive',
+      'discard',
+      { state: 'stopped', deletion_state: 'pending' },
+      true,
+      STOPPED_DISCARD,
+    ],
     ['discard of a running sandbox', 'discard', {}, false, FORCE_DISCARD],
     ['discard of a stopped sandbox', 'discard', { state: 'stopped' }, false, STOPPED_DISCARD],
     ['discard of a cold sandbox', 'discard', { state: 'cold' }, false, COLD_DISCARD],

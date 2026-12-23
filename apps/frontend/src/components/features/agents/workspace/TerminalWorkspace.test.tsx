@@ -167,6 +167,9 @@ describe('TerminalWorkspace', () => {
     }
     first.focus();
     xterm.instances[0].focus.mockClear();
+    // Alt and an arrow are the browser's Back and Forward.
+    expect(fireEvent.keyDown(first, { key: 'ArrowLeft', altKey: true })).toBe(true);
+    expect(first).toHaveFocus();
 
     let mountedTerminals = 1;
     for (const [key, label] of [

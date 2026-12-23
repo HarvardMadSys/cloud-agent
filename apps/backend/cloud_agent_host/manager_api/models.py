@@ -6,7 +6,10 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from cloud_agent_host.archive.sandbox_deletion_backup import MAX_ARCHIVE_BYTES
+from cloud_agent_host.archive.sandbox_archive_presigned import (
+    MAX_SIGNED_EXPIRES_S,
+    MAX_SIGNED_OPERATIONS,
+)
 
 # Pydantic resolves the field types at runtime.
 from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig  # noqa: TC001
@@ -14,6 +17,10 @@ from cloud_agent_shared.environment import BoundEnvironment  # noqa: TC001
 from cloud_agent_shared.environment_snapshots import EnvironmentSnapshotRef  # noqa: TC001
 from cloud_agent_shared.host_settings import SANDBOX_MANAGER_SETTING_KEYS, default_values
 from cloud_agent_shared.kept_logins import DIGEST_PATTERN, MARKER_PATTERN
+from cloud_agent_shared.sandbox_archive_settings import (
+    MAX_DELETION_ARCHIVE_BYTES,
+    MAX_MULTIPART_PARTS,
+)
 from cloud_agent_shared.sandbox_manager_wire import SharedGroupIdentity
 from cloud_agent_shared.sandbox_restore import CheckpointRestore
 from cloud_agent_shared.ssh_access import SshAccess  # noqa: TC001
@@ -188,17 +195,28 @@ class SandboxArchiveCommitRequest(SandboxArchivePrepareRequest):
     """Prepared receipt independently verified by the trusted control plane."""
 
     sha256: str = Field(..., pattern="^[0-9a-f]{64}$")
-    size_bytes: int = Field(..., gt=0, le=MAX_ARCHIVE_BYTES)
+    size_bytes: int = Field(..., gt=0, le=MAX_DELETION_ARCHIVE_BYTES)
+
+
+class SandboxArchivePartRequest(BaseModel):
+    """One part's presigned request, bound to the part's length and SHA-256."""
+
+    number: int = Field(..., ge=1, le=MAX_MULTIPART_PARTS)
+    url: str = Field(..., min_length=1, max_length=16384)
+    headers: dict[
+        Annotated[str, Field(min_length=1, max_length=128)],
+        Annotated[str, Field(max_length=2048)],
+    ] = Field(..., min_length=2, max_length=2)
+    expires_in: int = Field(..., ge=1, le=MAX_SIGNED_EXPIRES_S)
 
 
 class SandboxArchiveUploadRequest(SandboxArchiveCommitRequest):
-    """Checksum-bound single-object upload with no S3 credential on the host."""
+    """Some of an archive's parts to send, with no S3 credential on the host."""
 
-    upload_url: str = Field(..., min_length=1, max_length=16384)
-    upload_headers: dict[
-        Annotated[str, Field(min_length=1, max_length=128)],
-        Annotated[str, Field(max_length=2048)],
-    ] = Field(..., min_length=4, max_length=4)
+    upload_id: str = Field(..., min_length=1, max_length=1024)
+    parts: list[SandboxArchivePartRequest] = Field(
+        ..., min_length=1, max_length=MAX_SIGNED_OPERATIONS
+    )
 
 
 class SharedSandboxRestoreRequest(CheckpointRestore):

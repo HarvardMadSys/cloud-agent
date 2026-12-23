@@ -11,6 +11,7 @@ export const taskPageEn = english({
   'workspaceFiles.retryFile': 'Retry loading file',
   'workspaceFiles.copyPath': 'Copy path',
   'workspaceFiles.copyContents': 'Copy contents',
+  'workspaceFiles.copied': 'Copied',
   'workspaceFiles.pathCopied': 'Path copied',
   'workspaceFiles.contentsCopied': 'File contents copied',
   'workspaceFiles.copyFailed': 'Could not copy. Select the text and copy it manually.',

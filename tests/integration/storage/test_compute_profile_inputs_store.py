@@ -13,7 +13,6 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from cloud_agent.application.compute_resources import ComputeCommands
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
 from cloud_agent.providers.compute.compute_secrets import (
     ComputeSecretResolver,
@@ -53,7 +52,6 @@ async def test_created_profile_reads_back_byte_identical_inputs(host_pool_store)
         repository=repo,
         registry=ComputeProviderRegistry([]),
         secrets=secrets,
-        configuration=ComputeConfiguration(),
     )
     # Generated per run and never printed.
     private_key = (

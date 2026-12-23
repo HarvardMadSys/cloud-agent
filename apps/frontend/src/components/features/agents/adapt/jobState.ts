@@ -90,6 +90,12 @@ export function ownerFailureMessage(detail: string): string {
   if (/^sandbox failed: /.test(detail)) {
     return 'The sandbox failed while running this response.';
   }
+  if (/^sandbox could not be prepared for this message$/.test(detail)) {
+    return 'The sandbox could not be prepared, so the agent did not receive this message.';
+  }
+  if (/^agent could not be started for this message$/.test(detail)) {
+    return 'The agent could not be started, so it did not receive this message.';
+  }
   if (/^agent server failed: /.test(detail)) {
     return 'The agent stopped responding, so this response could not finish.';
   }

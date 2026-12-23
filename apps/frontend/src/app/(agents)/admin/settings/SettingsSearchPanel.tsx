@@ -7,6 +7,7 @@ import { SearchField } from '@/components/ui/SearchField';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 
 import { searchSettingsItems, type SettingsSearchItem } from './settingsSearchIndex';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 
 export function SettingsSearch({
   items,
@@ -44,7 +45,7 @@ export function SettingsSearch({
             setQuery(next);
           }}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (isComposingText(event.nativeEvent)) return;
             if (event.key === 'Escape') {
               event.preventDefault();
               onInteract();

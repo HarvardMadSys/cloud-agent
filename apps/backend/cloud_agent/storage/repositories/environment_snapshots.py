@@ -582,12 +582,13 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 """
-                UPDATE agent_environment_snapshots SET updated_at=NOW(), deletion_host=$1
-                WHERE id IN (
+                WITH due AS MATERIALIZED (
                     SELECT id FROM agent_environment_snapshots WHERE state='deleting'
                     AND (deletion_host IS NULL
                          OR updated_at < NOW() - make_interval(secs => $2))
                     ORDER BY updated_at, id LIMIT $3 FOR UPDATE SKIP LOCKED)
+                UPDATE agent_environment_snapshots SET updated_at=NOW(), deletion_host=$1
+                WHERE id IN (SELECT id FROM due)
                 RETURNING id, user_id, object_key, object_version_id
                 """,
                 host,

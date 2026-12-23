@@ -26,6 +26,7 @@ export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
   'environment.installScript': '安装脚本',
   'environment.startScript': '启动脚本',
   'environment.noOutput': '没有输出。',
+  'environment.outputOf': '{name}的输出',
   'environment.exitCode': '退出码 {code}',
   'environment.state.queued': '排队中',
   'environment.state.starting': '启动中',

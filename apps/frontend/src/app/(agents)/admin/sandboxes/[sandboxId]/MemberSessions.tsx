@@ -9,7 +9,7 @@ import { TableScroll } from '@/components/ui/TableScroll';
 
 import { AccountName } from '../../accountNames';
 import { EMPTY_VALUE } from '../../console';
-import { countOf } from '../../hosts/format';
+import { countOf } from '../../shared';
 
 /** A member's state in one of its three columns; "unknown" where none is recorded. */
 function MemberState({ value }: { value: string | null | undefined }) {

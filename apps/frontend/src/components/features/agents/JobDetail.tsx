@@ -42,6 +42,7 @@ import { useT } from '@/components/providers';
 import { useMountedRef } from '@/lib/useMountedRef';
 
 import type { AgentJobApi } from '@/lib/api/agents';
+import { ScrollArea } from '@/components/ui/ScrollArea';
 import { turnActivityOverview } from './conversation/activityOverview';
 import { codeReviewPrompt } from './conversation/codeReview';
 import { hasLostContext } from './conversationJob';
@@ -117,7 +118,7 @@ export function JobDetail({
   const followUp = useFollowUpState({ job, threadId, threadJobs, t });
   const { parentTurn, settings, attachments, mcp, ssh, followUpBox, goalHint, setGoalHint } =
     followUp;
-  const { selectedSkills, setChosenSkills, submitting, readingFiles, setReadingFiles } = followUp;
+  const { selectedSkills, setChosenSkills, submitting } = followUp;
   const { actionError, setActionError, setActionAcceptedJobId } = followUp;
   const { config } = settings;
   const runActions = useJobRunActions({ job, userId, onReload, onError: setActionError });
@@ -272,14 +273,12 @@ export function JobDetail({
         {/* The rail's positioning layer: a sibling of the scroller, so it never adds to its
             scrollHeight. */}
         <div className="relative flex min-h-0 min-w-0">
-          <div
+          <ScrollArea
             ref={scroll.containerRef}
             data-conversation=""
-            role="region"
-            aria-label={t('conversationPage.progress')}
-            // In the tab order, so a keyboard can scroll the transcript.
-            tabIndex={0}
-            className="flex min-w-0 flex-1 flex-col overflow-y-auto overscroll-y-none [overflow-anchor:none] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+            label={t('conversationPage.progress')}
+            // `useConversationScroll` holds the reader's place, so the browser does not.
+            className="flex min-w-0 flex-1 flex-col [overflow-anchor:none]"
           >
             <div
               className={`flex w-full flex-1 flex-col pb-4 pt-4 ${
@@ -350,8 +349,6 @@ export function JobDetail({
                 setChosenSkills={setChosenSkills}
                 mcpBlockedReason={mcpBlockedReason(config, job.runtime, t)}
                 submitting={submitting}
-                readingFiles={readingFiles}
-                setReadingFiles={setReadingFiles}
                 actionError={actionError}
                 setActionError={setActionError}
                 submitFollowUp={submitFollowUp}
@@ -368,7 +365,7 @@ export function JobDetail({
                 }
               />
             </div>
-          </div>
+          </ScrollArea>
 
           {/* After the transcript, so it paints above it but below the composer and the header. */}
           {showRail ? (

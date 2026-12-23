@@ -6,7 +6,6 @@ import { contrast, NON_TEXT, surfaces, themeColor, THEMES } from '@/styles/color
 import {
   change,
   changeReading,
-  compactCount,
   dayBarClass,
   dayRange,
   isPartialDay,
@@ -65,14 +64,6 @@ describe('metricValue', () => {
 });
 
 describe('number formats', () => {
-  it('shortens only counts too long for a headline', () => {
-    expect(compactCount(9_907)).toBe('9,907');
-    expect(compactCount(22_512)).toBe('22.5K');
-    expect(compactCount(87_297_535)).toBe('87.3M');
-    expect(compactCount(1_027_441_902)).toBe('1.03B');
-    expect(compactCount(null)).toBe('—');
-  });
-
   it('offers the whole count behind a shortened headline', () => {
     expect(metricDisplay(aggregate(), 'tokens_in')).toEqual({ display: '40.1K', exact: '40,086' });
     expect(metricDisplay(aggregate(), 'tokens_out')).toEqual({ display: '413', exact: null });
@@ -147,7 +138,7 @@ describe('the previous window', () => {
       relative: '739×',
     });
     expect(changeReading(5, 0)).toEqual({ text: 'from 0', absolute: true, relative: null });
-    expect(changeReading(2_000_000, 120_400)).toMatchObject({ text: 'from 120K' });
+    expect(changeReading(2_000_000, 120_400)).toMatchObject({ text: 'from 120.4K' });
     expect(changeReading(500, 3, (value) => `$${value}`)).toMatchObject({ text: 'from $3' });
   });
 

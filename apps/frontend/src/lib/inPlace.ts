@@ -1,22 +1,15 @@
 'use client';
 
-import { inertCopy } from '@/lib/exitGhost';
-import {
-  fadeAllowed,
-  motionAllowed,
-  UI_DURATION_ENTER_MS,
-  UI_DURATION_EXIT_MS,
-  UI_DURATION_FAST_MS,
-  UI_DURATION_SMOOTH_MS,
-  UI_EASE,
-  UI_SPRING_SMOOTH,
-} from '@/lib/motion';
+import { exitCopy, inertCopy, placeCopy } from '@/lib/exitGhost';
+import { playExit, playFadeIn } from '@/lib/fade';
+import type { PlaceIn } from '@/lib/geometry';
+import { fadeAllowed, motionAllowed, UI_DURATION_SMOOTH_MS, UI_SPRING_SMOOTH } from '@/lib/motion';
 
 /**
  * Something in the flow of a page that opens and closes: the rows of a project
  * in the task list, the search panel over it. What opens fades in and settles
  * into place (`arriveInPlace`). What closes is gone from the page at once, and
- * a copy that takes no input fades out where it was (`leaveInPlace`), out of
+ * a copy that takes no input fades out where it was (`leaveAsCopy`), out of
  * the flow, so what is below it can close the gap meanwhile.
  *
  * Opened again before the copy has gone, it starts from what is drawn of the
@@ -41,12 +34,6 @@ interface Playing {
   to: Drawn;
   fade: Animation;
   move: Animation | null;
-}
-
-export interface PlaceIn {
-  top: number;
-  left: number;
-  width: number;
 }
 
 const AT_REST: Drawn = { opacity: 1, y: 0 };
@@ -87,12 +74,8 @@ export function arriveInPlace(element: HTMLElement, host: Element, key: string, 
   const copy = leavingCopy(host, key);
   const from = copy ? drawn(copy) : { opacity: 0, y: shift };
   copy?.remove();
-  const moves = motionAllowed(element);
-  const fade = element.animate([{ opacity: from.opacity }, { opacity: 1 }], {
-    duration: moves ? UI_DURATION_ENTER_MS : UI_DURATION_FAST_MS,
-    easing: UI_EASE,
-  });
-  const move = moves && from.y !== 0 ? settle(element, from.y) : null;
+  const fade = playFadeIn(element, { from: from.opacity });
+  const move = motionAllowed(element) && from.y !== 0 ? settle(element, from.y) : null;
   playing.set(element, { from, to: AT_REST, fade, move });
 }
 
@@ -101,7 +84,7 @@ export function arriveInPlace(element: HTMLElement, host: Element, key: string, 
  * `shift` px down (negative: up) as it goes. `element` may already be out of
  * the page.
  */
-export function leaveInPlace(
+export function leaveAsCopy(
   element: HTMLElement,
   host: Element,
   key: string,
@@ -109,51 +92,16 @@ export function leaveInPlace(
 ): HTMLElement | null {
   if (!fadeAllowed(host) || element.querySelectorAll('*').length > MOST_NODES) return null;
   const from = drawn(element);
-  const moves = motionAllowed(host);
-  const to = { opacity: 0, y: moves ? shift : from.y };
+  const to = { opacity: 0, y: motionAllowed(host) ? shift : from.y };
   leavingCopy(host, key)?.remove();
   const copy = inertCopy(element);
   copy.dataset.leaving = key;
-  Object.assign(copy.style, {
-    position: 'absolute',
-    top: `${place.top}px`,
-    left: `${place.left}px`,
-    width: `${place.width}px`,
-    margin: '0',
-  });
+  const { top, left, width } = place;
+  placeCopy(copy, 'absolute', { top, left, width });
   host.append(copy);
-  const duration = moves ? UI_DURATION_EXIT_MS : UI_DURATION_FAST_MS;
-  const fade = copy.animate([{ opacity: from.opacity }, { opacity: 0 }], {
-    duration,
-    easing: UI_EASE,
-    fill: 'forwards',
-  });
-  let move: Animation | null = null;
-  if (from.y !== 0 || to.y !== 0) {
-    move = copy.animate([shifted(from.y), shifted(to.y)], {
-      duration,
-      easing: UI_EASE,
-      fill: 'forwards',
-    });
-  }
+  const fade = exitCopy(copy, { opacity: from.opacity });
+  const still = from.y === 0 && to.y === 0;
+  const move = still ? null : playExit(copy, shifted(from.y), shifted(to.y));
   playing.set(copy, { from, to, fade, move });
-  const remove = () => copy.remove();
-  fade.finished.then(remove, remove);
   return copy;
-}
-
-/**
- * `element`'s place in `host`, from the layout, which a transform does not
- * disturb; null if it has none there.
- */
-export function placeIn(host: HTMLElement, element: HTMLElement): PlaceIn | null {
-  let top = 0;
-  let left = 0;
-  let node: HTMLElement | null = element;
-  while (node && node !== host) {
-    top += node.offsetTop;
-    left += node.offsetLeft;
-    node = node.offsetParent as HTMLElement | null;
-  }
-  return node === host ? { top, left, width: element.offsetWidth } : null;
 }

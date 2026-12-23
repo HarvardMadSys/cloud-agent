@@ -94,6 +94,16 @@ describe('agent memory API client', () => {
     });
   });
 
+  it('keeps why a text was refused, when adding a memory and when editing one', async () => {
+    const error = { type: 'memory_invalid', reason: 'credential', message: 'No.' };
+    vi.mocked(fetchWithAuth).mockImplementation(
+      async () => new Response(JSON.stringify({ detail: { error } }), { status: 422 }),
+    );
+    const refused = { code: 'memory_invalid', details: { reason: 'credential' } };
+    await expect(addMemory(null, 'Password: swordfish')).rejects.toMatchObject(refused);
+    await expect(updateMemory(memory, 'Password: swordfish', null)).rejects.toMatchObject(refused);
+  });
+
   it("switches a repository's note import with its own setting", async () => {
     answer({ repo: 'acme/app', enabled: true, native_import: false, memories: [], archived: [] });
     const scope = await setNativeImport('acme/app', false);

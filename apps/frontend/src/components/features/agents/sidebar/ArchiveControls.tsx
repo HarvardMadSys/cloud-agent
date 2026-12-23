@@ -14,6 +14,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { WorkspaceDownloadButton } from '../workspace/TemporaryWorkspace';
 import { MoreIcon, TrashIcon } from '@/components/ui/icons';
+import { IconButton } from '@/components/ui/IconButton';
 
 export const ARCHIVE_FOCUS =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-900';
@@ -81,20 +82,18 @@ export function ArchiveProjectMenu({
 
   return (
     <div className="relative shrink-0">
-      <button
+      <IconButton
         ref={trigger}
-        type="button"
-        aria-label={t('archive.projectActions', { project })}
+        label={t('archive.projectActions', { project })}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         disabled={disabled}
-        className={`ui-icon-button ui-button-ghost ${ARCHIVE_FOCUS}`}
         onClick={() => setOpen(!open)}
         onKeyDown={popup.triggerKeyDown}
       >
         <MoreIcon />
-      </button>
+      </IconButton>
       {open ? (
         <div
           ref={menu}

@@ -28,7 +28,6 @@ from tests.support.sandbox_restores import (
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.domain.compute import ADMINISTRATOR_STATED_GONE, RECLAIMED_QUIET_SECONDS
 from cloud_agent.ports.errors import ConflictCode
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import ComputeProviderRegistry
 from cloud_agent.providers.compute.compute_secrets import ComputeSecretStore
 
@@ -42,7 +41,6 @@ def _commands(store) -> ComputeCommands:
         repository=repo,
         registry=ComputeProviderRegistry([]),
         secrets=ComputeSecretStore(repo, key="x" * 32),
-        configuration=ComputeConfiguration(),
     )
 
 

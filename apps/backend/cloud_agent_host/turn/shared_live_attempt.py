@@ -47,7 +47,7 @@ from cloud_agent_host.service.attempt_lease import (
     _retry_control_receipt,
     _retry_lifecycle_receipt,
 )
-from cloud_agent_host.service.local_settings import _chat_idle_timeout_s
+from cloud_agent_host.service.local_settings import host_setting
 from cloud_agent_host.service.measurement_sender import enqueue_delivery
 from cloud_agent_host.session_lifecycle import CONFLICT_DISK_FULL
 from cloud_agent_host.setup import run_setup
@@ -63,21 +63,29 @@ from cloud_agent_host.turn.group_reservation import (
     plan_group,
     reserve_group,
 )
+from cloud_agent_host.turn.run_failure import (
+    AGENT_NOT_STARTED,
+    SANDBOX_NOT_PREPARED,
+    UNEXPECTED,
+    control_plane_failure,
+    log_hidden_cause,
+    owner_text,
+    with_reason,
+)
 from cloud_agent_host.turn.source_preparation import (
     GitSourcePrefetch,
     SourceRequest,
     WorktreeError,
     _choose_environment_snapshot,
-    _import_retained_base,
     _resident_base_ready,
     _retained_head,
+    import_retained_base,
 )
 from cloud_agent_host.turn.startup_requests import (
     SNAPSHOT_LOAD_UNANSWERED,
     HandBack,
     ask_control_plane,
     fails_instead,
-    owner_visible_error,
     release_to_queue,
     unanswered_goes_back,
 )
@@ -202,10 +210,6 @@ def _stage(measurement: operation_profiling.Measurement | None, name: str) -> st
     """Record a stage boundary and return the name."""
     operation_profiling.mark(measurement, name)
     return name
-
-
-#: What the owner reads before a failure no stage explains.
-_UNEXPECTED = "shared live chat failed unexpectedly"
 
 
 def _run_shared_live_attempt(
@@ -343,19 +347,15 @@ class _SharedLiveAttempt:
         """Run every stage; whatever ends the attempt leaves the group released or settled."""
         self.stage = _stage(self.measurement, "supervisor_acquire")
         self.context_status = "restored" if self.has_context else "new"
-        self.idle_timeout_s = float(
-            self.settings.get("chat_idle_timeout_s") or _chat_idle_timeout_s()
-        )
+        self.idle_timeout_s = float(host_setting("chat_idle_timeout_s", self.settings))
         try:
             return self._run_stages()
         except LeaseLost:
             return 0 if self._refused_for_a_stop() else self._end_without_lease()
         except HandBack as exc:
             return self._hand_back(exc)
-        except (DriverError, SandboxError, SandboxManagerError, WorktreeError) as exc:
-            return self._fail_unfinished(exc, str(exc))
         except Exception as exc:
-            return self._fail_unfinished(exc, f"{_UNEXPECTED}: {owner_visible_error(exc)}")
+            return self._fail_unfinished(exc, self._owner_detail(exc))
         finally:
             self._close()
 
@@ -391,12 +391,12 @@ class _SharedLiveAttempt:
         if self.turn_admitted:
             self.control.append_event(event)
             return
-        with unanswered_goes_back(_UNEXPECTED):
+        with unanswered_goes_back(UNEXPECTED):
             self.control.append_event(event)
 
     def _ask[Answer](self, operation: str, call: Callable[[], Answer]) -> Answer:
         """Make a control-plane request before the prompt: repeated, or the turn goes back."""
-        return ask_control_plane(operation, self.job, call, heart=self.heart, failure=_UNEXPECTED)
+        return ask_control_plane(operation, self.job, call, heart=self.heart, failure=UNEXPECTED)
 
     def _ask_after_events(self, operation: str, call: Callable[[], None]) -> None:
         """Make a request that writes an event of its own, after the events queued before it.
@@ -404,7 +404,7 @@ class _SharedLiveAttempt:
         They are delivered first, under their own retry: once the sender has given up on
         them, a repeat of ``call`` would go on without them.
         """
-        with unanswered_goes_back(_UNEXPECTED):
+        with unanswered_goes_back(UNEXPECTED):
             self.control.flush()
         self._ask(operation, call)
 
@@ -479,19 +479,23 @@ class _SharedLiveAttempt:
             # The Stop, or the lost lease, ends the turn, not the conflict.
             if self._stopped_before_admission(None):
                 return 0
-            raise HandBack("sandbox_busy", f"sandbox busy: {stopped.refusal}") from stopped
+            raise HandBack(
+                "sandbox_busy", with_reason("sandbox busy", owner_text(stopped.refusal))
+            ) from stopped
         except SandboxManagerError as exc:
             if self.restore is not None and (exc.status_code == 424 or exc.timed_out):
                 raise HandBack(
-                    RESTORE_FAILED_RELEASE_REASON, f"sandbox restore failed: {exc}"
+                    RESTORE_FAILED_RELEASE_REASON,
+                    with_reason("sandbox restore failed", owner_text(exc)),
                 ) from exc
             if self.snapshot is not None and exc.timed_out:
-                raise HandBack(SNAPSHOT_LOAD_UNANSWERED, str(exc)) from exc
+                raise HandBack(SNAPSHOT_LOAD_UNANSWERED, SANDBOX_NOT_PREPARED) from exc
             if exc.status_code == 409:
                 # A conflict that lasts, a stale lease, or one that outlasted the retries.
                 full = exc.conflict == CONFLICT_DISK_FULL
                 raise HandBack(
-                    DISK_FULL_RELEASE_REASON if full else "sandbox_busy", f"sandbox busy: {exc}"
+                    DISK_FULL_RELEASE_REASON if full else "sandbox_busy",
+                    with_reason("sandbox busy", owner_text(exc)),
                 ) from exc
             self.context_invalid = self.has_context and exc.status_code == 410
             raise
@@ -659,6 +663,8 @@ class _SharedLiveAttempt:
         self._lifecycle("setup", ran=setup.ran)
         if self._stopped_before_admission(self.base_sha):
             return 0
+        if setup.quotes_docker():
+            raise SandboxError(setup.detail)
         if setup.exit_code != 0:
             return self._fail(f"setup failed ({setup.exit_code}): {setup.detail}", lost=False)
         return None
@@ -670,8 +676,11 @@ class _SharedLiveAttempt:
             self.context_invalid = True
             raise SandboxError("shared chat has no native Agent CLI session locator")
         if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
-            self.imported_base = _import_retained_base(
-                job=job, manager=self.manager, spec=self.spec, backend=self.retained
+            self.imported_base = import_retained_base(
+                request=SourceRequest.for_job(job),
+                manager=self.manager,
+                spec=self.spec,
+                backend=self.retained,
             )
             if not _resident_base_ready(CHAT_WORKDIR, job, self.retained):
                 self.context_invalid = True
@@ -1028,7 +1037,7 @@ class _SharedLiveAttempt:
         if self._stopped_before_admission(self.base_sha):
             return 0
         self.admission_asked = True
-        with unanswered_goes_back(_UNEXPECTED):
+        with unanswered_goes_back(UNEXPECTED):
             # Not given up on for a Stop: an admission whose answer was lost would end with
             # the chat's context lost, and the turn ends at once when its stream begins.
             _retry_control_receipt(
@@ -1184,9 +1193,28 @@ class _SharedLiveAttempt:
         self._finish_decided("failed", detail, self.base_sha)
         return code
 
+    def _owner_detail(self, exc: Exception) -> str:
+        """The reason recorded for a failure: its own text only if that is written for the owner."""
+        written = owner_text(exc)
+        if written is not None:
+            return written
+        if self.turn_admitted or not isinstance(
+            exc, (DriverError, SandboxError, SandboxManagerError, WorktreeError)
+        ):
+            return with_reason(UNEXPECTED, control_plane_failure(exc))
+        return AGENT_NOT_STARTED if self.stage == "resident_start" else SANDBOX_NOT_PREPARED
+
+    def _log_failure(self, exc: Exception) -> None:
+        """Log which stage failed, and the cause the owner is not told."""
+        _log_control_failure(self.stage, self.job.job_id, exc)
+        cause = (exc.__cause__ or exc) if isinstance(exc, HandBack) else exc
+        log_hidden_cause(
+            cause, stage=self.stage, job_id=self.job.job_id, redactor=self.control.redactor
+        )
+
     def _fail_unfinished(self, exc: Exception, detail: str) -> int:
         self.failure_detail = detail
-        _log_control_failure(self.stage, self.job.job_id, exc)
+        self._log_failure(exc)
         self._abandon_before_finish(lost=self.turn_admitted or self.context_invalid, detail=detail)
         self._report_failure()
         return 2
@@ -1209,7 +1237,7 @@ class _SharedLiveAttempt:
         if fails_instead(self.job, exc):
             return self._fail_unfinished(exc, str(exc))
         self.failure_detail = str(exc)
-        _log_control_failure(self.stage, self.job.job_id, exc)
+        self._log_failure(exc)
         if self.terminals_suspended:
             # Released, this attempt may no longer do it, and the next one may be long in
             # coming.

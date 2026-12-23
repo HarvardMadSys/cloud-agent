@@ -9,10 +9,12 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import timedelta
+from unittest.mock import AsyncMock
 
 import pytest
 from tests.unit.test_compute_reconcile import NODE, NOW, harness
 
+from cloud_agent.application.compute_acquisition import picks_node_type
 from cloud_agent.application.compute_creation_progress import BOOT_LIMIT
 from cloud_agent.ports.external.compute_provider import (
     NodeObservation,
@@ -21,6 +23,8 @@ from cloud_agent.ports.external.compute_provider import (
     ResourceObservation,
     ResourceRef,
 )
+from cloud_agent.providers.compute.chameleon import ChameleonProvider
+from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 
 PREFERRED = {"project": "research", "node_types": ["c6525-25g", "c6620"]}
 UNPLACED_ID = "f47eb2a4-a0ac-4656-80da-8a638d2d263c"
@@ -50,7 +54,26 @@ def _preferring(monkeypatch):
     """A new server whose node type CloudLab picks from a preference list."""
     h = harness(monkeypatch)
     h.allocation["configuration"] = deepcopy(PREFERRED)
+    # As CloudLab's own: it accepts an experiment before it places it.
+    h.provider.capabilities.return_value = h.provider.capabilities.return_value.model_copy(
+        update={"places_after_accepting": True}
+    )
     return h
+
+
+def test_only_a_provider_that_places_after_accepting_picks_from_the_preference_list():
+    """CloudLab accepts an experiment before it places it; Chameleon refuses at once."""
+    allocation = {
+        "mode": "provision",
+        "management_mode": "manage",
+        "configuration": deepcopy(PREFERRED),
+    }
+    cloudlab = CloudLabProvider(api_url=lambda: "", resolver=AsyncMock())
+    chameleon = ChameleonProvider(resolver=AsyncMock())
+    assert picks_node_type(allocation, cloudlab)
+    assert not picks_node_type(allocation, chameleon)
+    chosen = {**allocation, "configuration": _chosen("c6620", PLACED_ID).config}
+    assert not picks_node_type(chosen, cloudlab)
 
 
 @pytest.mark.asyncio

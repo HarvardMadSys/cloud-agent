@@ -20,6 +20,8 @@ import { agentConfig } from '@/test/connectionConfig';
 import { expectWaiting, held, press } from '@/test/heldRequest';
 import { setBrowserLocale } from '@/test/browserLocale';
 import { savedEnvironment } from '@/test/environments';
+import { fakePollTimers } from '@/test/pollTimers';
+import { setPageHidden } from '@/test/pageVisibility';
 /** How a copy is named: by its key, but where a test sets the words. */
 const words = vi.hoisted(() => ({ copyName: null as ((name: string) => string) | null }));
 vi.mock('@/components/providers', () => ({
@@ -156,7 +158,7 @@ it('follows a test the editor left running until it ends', async () => {
   vi.mocked(listEnvironments)
     .mockResolvedValue(tested('succeeded'))
     .mockResolvedValueOnce(tested('running'));
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  fakePollTimers();
   try {
     render(<EnvironmentManager />);
     const web = (await screen.findByText('org/web')).closest('section')!;
@@ -177,8 +179,8 @@ it('follows a running test only while the page is shown', async () => {
     globals,
     environments: [environment({ latest_test })],
   });
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  fakePollTimers();
+  setPageHidden(true);
   try {
     render(<EnvironmentManager />);
     await screen.findByText('org/web');
@@ -187,13 +189,14 @@ it('follows a running test only while the page is shown', async () => {
       vi.advanceTimersByTime(60_000);
     });
     expect(listEnvironments).toHaveBeenCalledTimes(reads);
-    hidden.mockReturnValue(false);
+    await act(async () => setPageHidden(false));
+    expect(listEnvironments).toHaveBeenCalledTimes(reads + 1);
     await act(async () => {
       vi.advanceTimersByTime(10_000);
     });
-    expect(listEnvironments).toHaveBeenCalledTimes(reads + 1);
+    expect(listEnvironments).toHaveBeenCalledTimes(reads + 2);
   } finally {
-    hidden.mockRestore();
+    setPageHidden(false);
     vi.useRealTimers();
   }
 });
@@ -468,7 +471,7 @@ it('keeps a removed environment off the list when an earlier poll answers late',
     .mockImplementationOnce(() => new Promise((resolve) => (answerPoll = resolve)))
     .mockResolvedValueOnce({ ...before, environments: [building] });
   vi.mocked(deleteEnvironment).mockResolvedValue(undefined);
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  fakePollTimers();
   try {
     render(<EnvironmentManager />);
     await screen.findByText('Integration');

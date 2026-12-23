@@ -1,10 +1,11 @@
-"""Sum model usage over any range in bounded batches: one owner's, or every owner's.
+"""Sum model usage over any range: one owner's in bounded batches, or every owner's.
 
 A range over the admin aggregation's run and attempt budgets is read in batches from
 one snapshot, each reduced and merged before the next is read, so memory stays bounded
-and the result equals one unbounded selection's. A read that needs more than one batch
-waits for one of :data:`MULTI_BATCH_SLOTS`, and every read stops at
-:data:`OWNER_USAGE_DEADLINE_S` with an error, never a partial sum.
+and the result equals one unbounded selection's. Every owner's runs are summed by the
+database, and only those whose stored usage is not current are read in such batches. A
+read that needs more than one batch waits for one of :data:`MULTI_BATCH_SLOTS`, and every
+read stops at :data:`OWNER_USAGE_DEADLINE_S` with an error, never a partial sum.
 """
 
 from __future__ import annotations
@@ -51,6 +52,7 @@ class TopUsers:
 
     summary: AdminUsageAggregate
     by_user: AdminUsageBreakdown
+    #: Batches of runs reduced here, because the database could not sum them.
     batches: int = 0
 
 
@@ -104,14 +106,22 @@ def _reduce(
 
 def _reduce_by_user(
     cohort: list[dict[str, Any]], rows: list[dict[str, Any]]
-) -> tuple[dict[Any, AdminUsageAggregate], ...]:
-    """One batch's summary and per-owner aggregates (CPU-bound)."""
-    prepared = _prepared(cohort, rows)
+) -> dict[Any, AdminUsageAggregate]:
+    """One batch's aggregate per owner (CPU-bound)."""
     # Keyed as the Usage page's ``by_user`` breakdown keys its groups.
-    return (
-        grouped_aggregates(prepared, lambda _row: None),
-        grouped_aggregates(prepared, lambda row: row.get("user_id") or UNKNOWN_MODEL_GROUP),
+    return grouped_aggregates(
+        _prepared(cohort, rows), lambda row: row.get("user_id") or UNKNOWN_MODEL_GROUP
     )
+
+
+def _owner_aggregates(sums: list[dict[str, Any]]) -> dict[Any, AdminUsageAggregate]:
+    """The database's row per owner as aggregates, keyed as :func:`_reduce_by_user` keys them."""
+    return {
+        row["user_id"]: AdminUsageAggregate.model_validate(
+            {name: value for name, value in row.items() if name != "user_id"}
+        )
+        for row in sums
+    }
 
 
 def _empty() -> AdminUsageAggregate:
@@ -137,12 +147,12 @@ async def _reduced_batches(
     *,
     since: datetime,
     until: datetime,
-    user_id: str | None,
+    user_id: str,
     thread_ids: list[str] | None,
     max_runs: int,
     deadline_s: float,
 ) -> AsyncIterator[tuple[Any, ...]]:
-    """Each bounded batch of a selection, reduced on a worker thread."""
+    """Each bounded batch of an owner's selection, reduced on a worker thread."""
     deadline = time.monotonic() + deadline_s
     batches = 0
     async with contextlib.AsyncExitStack() as slot:
@@ -229,23 +239,27 @@ async def top_users(
 
         UsageQueryUnavailable: If a statement fails or the deadline passes.
     """
-    summary, per_user = _Merger(), _Merger()
+    per_user = _Merger()
+    deadline = time.monotonic() + deadline_s
     batches = 0
-    async for parts in _reduced_batches(
-        queries,
-        _reduce_by_user,
-        since=since,
-        until=until,
-        user_id=None,
-        thread_ids=None,
-        max_runs=max_runs,
-        deadline_s=deadline_s,
-    ):
-        batches += 1
-        for merger, part in zip((summary, per_user), parts, strict=True):
-            merger.add(part)
+    async with contextlib.AsyncExitStack() as slot:
+        async for sums, cohort, rows in queries.owner_sums(
+            since=since,
+            until=until,
+            max_runs=max_runs,
+            max_attempts=MAX_USAGE_ATTEMPTS,
+            deadline=deadline,
+        ):
+            per_user.add(await asyncio.to_thread(_owner_aggregates, sums))
+            if not cohort:
+                continue
+            if batches == 1:
+                await slot.enter_async_context(_slot(deadline))
+            batches += 1
+            per_user.add(await asyncio.to_thread(_reduce_by_user, cohort, rows))
     return TopUsers(
-        summary=summary.values.get(None) or _empty(),
+        # Every run has one owner, so the owners' sums add up to every run's.
+        summary=merge_aggregates(list(per_user.values.values())),
         by_user=ranked_breakdown(per_user.values, top=top),
         batches=batches,
     )
