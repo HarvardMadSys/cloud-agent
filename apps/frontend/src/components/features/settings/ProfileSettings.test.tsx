@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/utils/errors';
 import { getUserProfile, saveUserProfile, type UserProfile } from '@/lib/api/userProfile';
 import { useUserProfile } from '@/components/features/profile/useUserProfile';
+import { deferred } from '@/test/deferred';
 import { ProfileSettings } from './ProfileSettings';
 
 const auth = vi.hoisted(() => ({
@@ -92,6 +93,58 @@ async function openProfile() {
 }
 
 describe('Profile settings', () => {
+  it('opens with the profile the app has, ready to edit, and takes what changed since', async () => {
+    (await openProfile()).unmount();
+    const read = deferred<UserProfile>();
+    vi.mocked(getUserProfile).mockReturnValueOnce(read.promise);
+    render(<ProfileSettings />);
+    expect(screen.getByLabelText('First name')).toHaveValue('Alice');
+    expect(screen.getByLabelText('First name')).toBeEnabled();
+    expect(screen.getByText('alice@example.com')).toBeInTheDocument();
+    await act(async () => read.resolve({ ...profile, first_name: 'Alicia', revision: 4 }));
+    expect(screen.getByLabelText('First name')).toHaveValue('Alicia');
+  });
+
+  it('keeps what is typed before the profile has been read again', async () => {
+    (await openProfile()).unmount();
+    const read = deferred<UserProfile>();
+    vi.mocked(getUserProfile).mockReturnValueOnce(read.promise);
+    render(<ProfileSettings />);
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Ali' } });
+    await act(async () => read.resolve({ ...profile, first_name: 'Alicia', revision: 4 }));
+    expect(screen.getByLabelText('First name')).toHaveValue('Ali');
+    // The server compares the revision the form started from, and refuses a save over a newer one.
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(saveUserProfile).toHaveBeenCalledWith(
+        expect.objectContaining({ first_name: 'Ali', expected_revision: 3 }),
+        expect.any(AbortSignal),
+      ),
+    );
+  });
+
+  it('does not put back the profile from before a save', async () => {
+    (await openProfile()).unmount();
+    const read = deferred<UserProfile>();
+    vi.mocked(getUserProfile).mockReturnValueOnce(read.promise);
+    render(<ProfileSettings />);
+    fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Ali' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('Profile saved.');
+    await act(async () => read.resolve(profile));
+    expect(screen.getByLabelText('First name')).toHaveValue('Ali');
+  });
+
+  it('goes on with the profile it opened with when reading it again fails', async () => {
+    (await openProfile()).unmount();
+    vi.mocked(getUserProfile).mockRejectedValueOnce(new Error('offline'));
+    render(<ProfileSettings />);
+    await waitFor(() => expect(getUserProfile).toHaveBeenCalledTimes(2));
+    await act(async () => undefined);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('First name')).toBeEnabled();
+  });
+
   it('says the account is shown by its sign-up name until a name is saved here', async () => {
     const HINT =
       'Until you save a name here, you’re shown as “Jason”, the name you signed up with.';

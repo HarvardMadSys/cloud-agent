@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
   createInvitation,
@@ -18,9 +19,11 @@ import {
   setTeamMemberRole,
   transferOwnership,
   type Team,
+  type TeamJoinRequest,
   type TeamMember,
 } from '@/lib/api/teams';
 import { APIError } from '@/lib/utils/errors';
+import { deferred } from '@/test/deferred';
 import { TeamsSettingsView } from './TeamsSettingsView';
 
 vi.mock('@/components/providers/AuthProvider', () => ({
@@ -52,6 +55,16 @@ const owned: Team = {
   role: 'owner',
   revision: 1,
   member_count: 1,
+};
+const bobAsks: TeamJoinRequest = {
+  id: 'atjr_1',
+  user_id: 'bob',
+  display_name: '',
+  email: 'bob@example.com',
+  avatar_data_url: 'data:image/svg+xml,<svg/>',
+  state: 'pending',
+  created_at: '2026-10-15T00:00:00Z',
+  expires_at: '2026-10-16T00:00:00Z',
 };
 const alice: TeamMember = {
   user_id: 'alice',
@@ -96,6 +109,7 @@ describe('TeamsSettingsView', () => {
     expect(sole).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByRole('region', { name: 'Members' })).toBeVisible();
     cleanup();
+    clearAccountResources();
 
     vi.mocked(listTeams).mockResolvedValue([
       owned,
@@ -112,6 +126,37 @@ describe('TeamsSettingsView', () => {
     expect(document.querySelector('.ui-card')).toBeNull();
     fireEvent.click(data);
     expect(screen.queryByRole('region', { name: 'Members' })).not.toBeInTheDocument();
+  });
+
+  it('opens with the last answers, and leaves a team closed that was closed meanwhile', async () => {
+    view();
+    expect(await screen.findByRole('region', { name: 'Members' })).toBeVisible();
+    cleanup();
+
+    const teams = deferred<Team[]>();
+    vi.mocked(listTeams).mockReturnValue(teams.promise);
+    vi.mocked(listMembers).mockReturnValue(new Promise(() => undefined));
+    view();
+    expect(screen.getByRole('region', { name: 'Members' })).toHaveTextContent('Alice');
+    fireEvent.click(screen.getByRole('button', { name: /^Platform/ }));
+
+    await act(async () => teams.resolve([{ ...owned, name: 'Platform tools' }]));
+    expect(screen.getByRole('button', { name: /^Platform tools/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+  });
+
+  it('keeps the last teams on screen when reading them again fails', async () => {
+    view();
+    expect(await screen.findByRole('region', { name: 'Members' })).toBeVisible();
+    cleanup();
+
+    vi.mocked(listTeams).mockRejectedValue(new Error('offline'));
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getByRole('button', { name: /^Platform/ })).toBeVisible();
   });
 
   it('lists your own requests that wait for approval', async () => {
@@ -154,18 +199,7 @@ describe('TeamsSettingsView', () => {
   });
 
   it('lets the owner approve a request and refreshes the roster', async () => {
-    vi.mocked(listJoinRequests).mockResolvedValueOnce([
-      {
-        id: 'atjr_1',
-        user_id: 'bob',
-        display_name: '',
-        email: 'bob@example.com',
-        avatar_data_url: 'data:image/svg+xml,<svg/>',
-        state: 'pending',
-        created_at: '2026-10-15T00:00:00Z',
-        expires_at: '2026-10-16T00:00:00Z',
-      },
-    ]);
+    vi.mocked(listJoinRequests).mockResolvedValueOnce([bobAsks]);
     vi.mocked(decideJoinRequest).mockResolvedValue({} as never);
     view();
     const requests = await screen.findByRole('region', { name: 'Join requests' });
@@ -175,6 +209,26 @@ describe('TeamsSettingsView', () => {
       expect(decideJoinRequest).toHaveBeenCalledExactlyOnceWith('ateam_1', 'atjr_1', true),
     );
     await waitFor(() => expect(listMembers).toHaveBeenCalledTimes(2));
+  });
+
+  it('does not show an answered request again in a team closed before the answer was sent', async () => {
+    vi.mocked(listJoinRequests).mockResolvedValue([bobAsks]);
+    const decided = deferred<Awaited<ReturnType<typeof decideJoinRequest>>>();
+    vi.mocked(decideJoinRequest).mockReturnValue(decided.promise);
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Platform/ }));
+    vi.mocked(listJoinRequests).mockReturnValue(new Promise(() => undefined));
+    await act(async () => decided.resolve({} as never));
+
+    // The change reads the list again, which opens a sole team.
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /^Platform/ })).toHaveAttribute(
+        'aria-expanded',
+        'true',
+      ),
+    );
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
   });
 
   it('shows a member Leave, not Delete, and explains a refusal', async () => {

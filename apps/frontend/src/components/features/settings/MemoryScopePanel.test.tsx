@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocaleProvider } from '@/components/providers/LocaleProvider';
 import {
@@ -19,6 +19,8 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { loadDictionary } from '@/lib/i18n/translate';
 import { APIError } from '@/lib/utils/errors';
 import { MemoryScopePanel } from './MemoryScopePanel';
+import { memoryScope } from './settingsReads';
+import { deferred } from '@/test/deferred';
 import { held, press } from '@/test/heldRequest';
 
 // Chinese loads on demand, and these tests read it synchronously.
@@ -86,6 +88,45 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('one scope of durable memories', () => {
+  it('opens with the last memories, takes a change at once, and drops the read it overtook', async () => {
+    const panel = () => (
+      <LocaleProvider>
+        <MemoryScopePanel account="alice" repo="alice/api" />
+      </LocaleProvider>
+    );
+    vi.mocked(getMemories).mockResolvedValue(scope);
+    const first = render(panel());
+    await screen.findByText(saved.content);
+    first.unmount();
+
+    const behind = deferred<AgentMemoryScope>();
+    vi.mocked(getMemories).mockReturnValueOnce(behind.promise);
+    vi.mocked(setMemoryEnabled).mockResolvedValue({ ...scope, enabled: false });
+    render(panel());
+    expect(screen.getByText(saved.content)).toBeInTheDocument();
+    const [enabled] = screen.getAllByRole('switch');
+    expect(enabled).toBeChecked();
+    fireEvent.click(enabled);
+    await waitFor(() => expect(screen.getAllByRole('switch')[0]).not.toBeChecked());
+    await act(async () => behind.resolve(scope));
+    expect(screen.getAllByRole('switch')[0]).not.toBeChecked();
+    // Nor on the next visit.
+    expect(memoryScope.last('alice', 'alice/api')).toMatchObject({ enabled: false });
+  });
+
+  it('shows no memories from before a change that was under way as the page was left', async () => {
+    memoryScope.keep('alice', scope, 'alice/api');
+    vi.mocked(setMemoryEnabled).mockReturnValue(new Promise(() => undefined));
+    const view = render(
+      <LocaleProvider>
+        <MemoryScopePanel account="alice" repo="alice/api" />
+      </LocaleProvider>,
+    );
+    fireEvent.click(screen.getAllByRole('switch')[0]);
+    view.unmount();
+    expect(memoryScope.last('alice', 'alice/api')).toBeNull();
+  });
+
   it('lists memories with who saved them and when they were last used', async () => {
     render(panel());
     const agentRow = (await screen.findByText(saved.content)).closest('li')!;
