@@ -334,6 +334,55 @@ class TestConfigImport:
         assert name == "old"
         assert "HTTP+SSE" in reason and "Streamable HTTP" in reason
 
+    @pytest.mark.parametrize(
+        ("headers", "lost"),
+        [
+            ({"DD-API-KEY": "${env:A}", "DD-APPLICATION-KEY": "${env:B}"}, "DD-APPLICATION-KEY"),
+            ({"X-Project": "abc", "Authorization": "Bearer t0ken"}, "X-Project"),
+            ({"X-Project": "abc", "X-Region": "eu"}, "X-Project, X-Region"),
+        ],
+        ids=["second-key", "beside-a-key", "no-key"],
+    )
+    def test_an_entry_with_a_header_a_server_cannot_keep_is_rejected(
+        self, headers: dict[str, str], lost: str
+    ) -> None:
+        """A connection carries one header, so the others would be lost without a word."""
+        servers = {
+            "good": {"url": "https://x.example/mcp"},
+            "bad": {"url": "https://y.example/mcp", "headers": headers},
+        }
+        result = config_import.parse_import(json.dumps({"mcpServers": servers}))
+        assert [draft.label for draft in result.drafts] == ["good"]
+        assert result.rejected == (
+            (
+                "bad",
+                "an imported server keeps only one header, the one that carries its key or token; "
+                f"this entry would lose {lost}",
+            ),
+        )
+
+    @pytest.mark.parametrize(
+        ("headers", "secrets"),
+        [
+            ({"X-Api-Key": "${env:KEY}"}, ["X-Api-Key"]),
+            (
+                {"Content-Type": "application/json", "accept": "*/*", "X-Api-Key": "k3y"},
+                ["X-Api-Key"],
+            ),
+            ({}, []),
+        ],
+        ids=["one-to-give", "sent-with-every-request", "none"],
+    )
+    def test_an_entry_that_loses_no_header_is_read_without_a_note_about_headers(
+        self, headers: dict[str, str], secrets: list[str]
+    ) -> None:
+        entry = {"url": "https://x.example/mcp", "headers": headers}
+        result = config_import.parse_import(json.dumps({"mcpServers": {"docs": entry}}))
+        assert result.rejected == ()
+        [draft] = result.drafts
+        assert [secret.name for secret in draft.secrets] == secrets
+        assert not [warning for warning in draft.warnings if "headers" in warning]
+
     def test_refuses_something_that_is_not_a_configuration(self) -> None:
         """A paste with no server map is an error worth naming."""
         with pytest.raises(config_import.ImportError_):

@@ -57,6 +57,7 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
   'jobPage.changes': '更改',
   'jobPage.countingChanges': '正在统计改动文件数…',
   'jobPage.changesUncounted': '无法统计改动文件数',
+  'jobPage.changesNotCounted': '尚未统计改动文件数',
   'jobPage.stop': '停止',
   'jobPage.stopping': '正在停止…',
   'jobPage.stopTitle': '停止运行（Esc）',
@@ -71,6 +72,8 @@ export const composerZhCN: Record<keyof typeof composerEn, string> = {
     '目前没有能运行此任务的服务器在线。任务会继续排队，服务器恢复后即开始。',
   'jobPage.queueStall.notStarting':
     '本服务目前有任务在排队，但没有任何任务在运行。此任务会继续排队，恢复后即开始。',
+  'jobPage.queueStall.diskFull':
+    '服务器目前没有空间保存此对话上次运行后的文件。此任务会继续排队，文件保存后即开始。',
   'jobPage.terminal': '终端',
   'jobPage.files': '文件',
   'jobPage.loading': '正在加载任务…',

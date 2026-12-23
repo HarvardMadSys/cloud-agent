@@ -13,7 +13,8 @@ export interface ContextPointApi {
   seq: number;
   event_id: number | null;
   at: string | null;
-  prompt_tokens: number;
+  /** The request's whole input; null when the endpoint reported no size. */
+  prompt_tokens: number | null;
   cache_read_tokens: number | null;
   cache_write_tokens: number | null;
   uncached_input_tokens: number | null;

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
 from tests.support.model_urls import connection_url
 
+from cloud_agent.context.context_profile import ContextProfileAccumulator
 from cloud_agent.domain.thread_stats import AttemptStatsAccumulator
 from cloud_agent_host.runtimes import (
     MAX_INIT_TOOLS,
@@ -33,6 +35,7 @@ from cloud_agent_shared.event_payloads import (
     MAX_SESSION_TITLE_CHARS,
     TRUNCATION_NOTICE,
 )
+from cloud_agent_shared.protocol_compat.messages_chat import OpenAIToAnthropicStreamTranslator
 from cloud_agent_shared.runtime_catalog import (
     RuntimeDefinition,
     runtime_reasoning_efforts,
@@ -633,6 +636,95 @@ def test_a_call_reporting_its_output_twice_counts_the_later_total():
     assert rollup.finish().output_tokens == 9
 
 
+def _claude_call_usage(start: dict[str, Any], *deltas: dict[str, Any]) -> list[dict[str, Any]]:
+    """The payloads of the ``usage`` events one streamed call gives."""
+    runtime = ClaudeCodeRuntime()
+    stream = [
+        {"type": "message_start", "message": {"id": "msg_1", "usage": start}},
+        *({"type": "message_delta", "usage": usage} for usage in deltas),
+    ]
+    events = [
+        runtime.parse_event(json.dumps({"type": "stream_event", "event": event}))
+        for event in stream
+    ]
+    return [event.payload for event in events if event is not None]
+
+
+def test_a_call_that_began_without_an_input_size_takes_the_one_its_delta_reports():
+    """An endpoint translated from chat completions knows the input only as the answer ends."""
+    empty = {"input_tokens": 0, "output_tokens": 0}
+    counts = {
+        "input_tokens": 100,
+        "cache_read_input_tokens": 48_000,
+        "cache_creation_input_tokens": 0,
+    }
+    size = {"usage": {**counts, "output_tokens": 7}, "usage_id": "msg_1"}
+    assert _claude_call_usage(empty, {**counts, "output_tokens": 7}) == [size]
+    # A size that follows the last output count is still reported, once.
+    assert _claude_call_usage(
+        empty, {"output_tokens": 7}, {**counts, "output_tokens": 7}, {**counts, "output_tokens": 7}
+    ) == [{"usage": {"output_tokens": 7}, "usage_id": "msg_1"}, size]
+    # A request answered wholly from the cache has a size.
+    cached = {"input_tokens": 0, "cache_read_input_tokens": 48_000, "output_tokens": 7}
+    assert _claude_call_usage(empty, cached) == [{"usage": cached, "usage_id": "msg_1"}]
+
+
+def test_the_size_of_a_call_through_our_chat_translator_reaches_the_context_and_the_stats():
+    """Upstream counts arrive last, so ``message_start`` and every block line carry zeros."""
+    translator = OpenAIToAnthropicStreamTranslator(model="m")
+    chunks = [
+        {"choices": [{"index": 0, "delta": {"content": "Done."}}]},
+        {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+        {
+            "choices": [],
+            "usage": {
+                "prompt_tokens": 50_900,
+                "completion_tokens": 7,
+                "prompt_tokens_details": {"cached_tokens": 48_000},
+            },
+        },
+    ]
+    frames = [f for c in chunks for f in translator.feed(f"data: {json.dumps(c)}\n\n".encode())]
+    frames.extend(translator.finalize())
+    stream = [json.loads(frame.split(b"data: ", 1)[1]) for frame in frames]
+    lines = [{"type": "stream_event", "event": event} for event in stream]
+    # The CLI writes a block's whole line as the block ends, with the usage of the start.
+    content = [{"type": "text", "text": "Done."}]
+    block = {"type": "assistant", "message": {**stream[0]["message"], "content": content}}
+    ended = next(i for i, event in enumerate(stream) if event["type"] == "content_block_stop")
+    lines.insert(ended, block)
+
+    runtime = ClaudeCodeRuntime()
+    events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
+    rows = _rows(events)
+    [message] = [e.payload for e in events if e.event_type == "message"]
+    assert message["usage"]["input_tokens"] == 0
+    profile = ContextProfileAccumulator(attempt_id=1, job_id="ajob_1")
+    profile.extend(rows)
+    assert profile.finish()["summary"]["latest_prompt_tokens"] == 50_900
+    stats = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
+    stats.extend(rows)
+    rollup = stats.finish()
+    # Claude Code counts cache reads beside the input.
+    assert (rollup.input_tokens, rollup.cache_read_tokens) == (2_900, 48_000)
+    assert rollup.output_tokens == 7
+
+
+def test_a_call_with_no_input_size_anywhere_reports_its_output_alone():
+    empty = {"input_tokens": 0, "output_tokens": 0}
+    output = {"usage": {"output_tokens": 7}, "usage_id": "msg_1"}
+    assert _claude_call_usage(empty, {"input_tokens": 0, "output_tokens": 7}) == [output]
+    assert _claude_call_usage(empty, {"input_tokens": "many", "output_tokens": 7}) == [output]
+
+
+@pytest.mark.parametrize("start", [{"input_tokens": 3}, {"cache_read_input_tokens": 3}])
+def test_a_call_that_began_with_its_input_size_keeps_it(start):
+    """The delta restates the input, and a gateway may count it another way."""
+    assert _claude_call_usage(start, {"input_tokens": 90, "output_tokens": 7}) == [
+        {"usage": {"output_tokens": 7}, "usage_id": "msg_1"}
+    ]
+
+
 @pytest.mark.parametrize(
     "delta",
     [
@@ -645,6 +737,70 @@ def test_a_delta_without_a_usable_output_count_adds_nothing(delta):
     start = {"type": "message_start", "message": {"id": "msg_1", "usage": {"input_tokens": 3}}}
     assert runtime.parse_event(json.dumps({"type": "stream_event", "event": start})) is None
     assert runtime.parse_event(json.dumps({"type": "stream_event", "event": delta})) is None
+
+
+def _rows(events: list[NormalizedEvent]) -> list[dict[str, Any]]:
+    """``events`` as the ledger's rows of one attempt."""
+    return [
+        {"event_type": event.event_type, "payload": event.payload, "seq": seq, "id": seq}
+        for seq, event in enumerate(events, start=1)
+    ]
+
+
+def _translated_call(message_id: str, *deltas: dict[str, Any]) -> list[dict[str, Any]]:
+    """A streamed call that counts its input only as it ends, with its one block's line."""
+    empty = {"input_tokens": 0, "output_tokens": 0}
+    message = {"id": message_id, "model": "m", "usage": empty}
+    start = {"type": "message_start", "message": message}
+    block = {**message, "content": [{"type": "text", "text": "Working."}]}
+    ends = [{"type": "message_delta", "usage": usage} for usage in deltas]
+    streamed = [{"type": "stream_event", "event": event} for event in (start, *ends)]
+    return [streamed[0], {"type": "assistant", "message": block}, *streamed[1:]]
+
+
+def test_a_stopped_turn_on_a_translated_model_adds_the_input_of_its_finished_calls():
+    """No ``result`` line gives the turn's total, so the calls' own counts are the total."""
+    lines = [
+        *_translated_call("msg_1", {"input_tokens": 100, "output_tokens": 7}),
+        *_translated_call(
+            "msg_2", {"input_tokens": 40, "cache_read_input_tokens": 90, "output_tokens": 5}
+        ),
+        # Stopped while it was answered: the endpoint never counted it.
+        *_translated_call("msg_3"),
+    ]
+    runtime = ClaudeCodeRuntime()
+    events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
+    stats = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
+    stats.extend(_rows(events))
+    rollup = stats.finish()
+    assert (rollup.input_tokens, rollup.cache_read_tokens) == (140, 90)
+    assert rollup.output_tokens == 12
+
+
+def test_a_message_the_claude_cli_wrote_itself_is_no_model_request():
+    """The pinned 2.1.337 gives its own messages the model ``<synthetic>`` and counts of 0."""
+    [own] = [line for line in _rename_turn() if line["type"] == "assistant"]
+    assert (own["message"]["model"], own["message"]["usage"]["input_tokens"]) == ("<synthetic>", 0)
+    call = {
+        "id": "msg_1",
+        "model": "m",
+        "usage": {"input_tokens": 1_210, "output_tokens": 1},
+        "content": [{"type": "text", "text": "Hi."}],
+    }
+    unsized = {**call, "id": "msg_2", "usage": {"input_tokens": 0, "output_tokens": 0}}
+
+    def summary(*lines: dict[str, Any]) -> dict[str, Any]:
+        runtime = ClaudeCodeRuntime()
+        events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
+        profile = ContextProfileAccumulator(attempt_id=1, job_id="ajob_1")
+        profile.extend([*_rows(events), {"event_type": "lifecycle", "payload": {}, "seq": 9}])
+        return profile.finish()["summary"]
+
+    sized = summary({"type": "assistant", "message": call}, own)
+    assert (sized["main_requests"], sized["latest_prompt_tokens"]) == (1, 1_210)
+    # A model's own answer without a size is still a request, of an unknown size.
+    unknown = summary({"type": "assistant", "message": unsized}, own)
+    assert (unknown["main_requests"], unknown["latest_prompt_tokens"]) == (1, None)
 
 
 def _pi_contract_lines() -> list[str]:

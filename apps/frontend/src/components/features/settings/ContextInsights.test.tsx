@@ -14,7 +14,7 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 
 import { deferred } from '@/test/deferred';
 import { ContextInsights, PROFILING_RETRY_MS } from './ContextInsights';
-import { usageInsights } from './settingsReads';
+import { usageInsights } from './usageReads';
 
 vi.mock('@/components/providers/AuthProvider', async (original) => ({
   ...(await original<object>()),
@@ -186,6 +186,35 @@ describe('ContextInsights', () => {
     expect(within(item).getByText('No request sizes recorded')).toBeInTheDocument();
     expect(within(item).getAllByText('—')).toHaveLength(2);
     expect(within(item).queryByText('0')).not.toBeInTheDocument();
+  });
+
+  it('says when the provider reported no size, and keeps the counts it has', async () => {
+    const unsized = { peak_prompt_tokens: null, latest_prompt_tokens: null, main_requests: 6 };
+    vi.mocked(getContextInsights).mockResolvedValue(
+      page({
+        summary: { ...page().summary, peak_prompt_tokens: null },
+        conversations: [
+          row('never', { ...unsized, compactions: 0 }),
+          row('nowhere', { ...unsized, context_window: null }),
+          row('lately', { latest_prompt_tokens: null }),
+        ],
+      }),
+    );
+    show();
+    const item = async (id: string) =>
+      within((await screen.findByRole('link', { name: `Conversation ${id}` })).closest('li')!);
+    const never = await item('never');
+    expect(never.getByText('Size not reported')).toBeInTheDocument();
+    expect(never.getByText('Reported window: 272K')).toBeInTheDocument();
+    expect(never.getByText('6')).toBeInTheDocument();
+    expect(never.getByText('80%')).toBeInTheDocument();
+    const nowhere = await item('nowhere');
+    expect(nowhere.getByText('Size not reported')).toBeInTheDocument();
+    expect(nowhere.getByText('Window not reported')).toBeInTheDocument();
+    const lately = await item('lately');
+    expect(lately.getByText('120K · Not reported')).toBeInTheDocument();
+    const largest = screen.getByText('Largest request', { selector: 'dt' }).parentElement!;
+    expect(largest).toHaveTextContent('Size not reported');
   });
 
   it('says the ranking is incomplete and asks again until it is', async () => {

@@ -178,6 +178,8 @@ export interface DiffLine {
 export interface AgentWorkspaceGitChange {
   code: string;
   path: string;
+  /** The name a renamed file had, where one entry stands for both names. */
+  from?: string;
 }
 
 export interface AgentDiffFile {

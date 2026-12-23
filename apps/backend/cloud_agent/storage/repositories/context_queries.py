@@ -205,8 +205,9 @@ def _per_thread_sql(f: int) -> str:
                COALESCE(SUM(p.main_requests), 0) AS main_requests,
                COALESCE(SUM(p.subagent_requests), 0) AS subagent_requests,
                MAX(p.peak_prompt_tokens) AS peak_prompt_tokens,
+               -- The newest request's, which is NULL when its size was not reported.
                (ARRAY_AGG(p.latest_prompt_tokens ORDER BY p.latest_observed_at DESC)
-                    FILTER (WHERE p.latest_prompt_tokens IS NOT NULL))[1]
+                    FILTER (WHERE p.latest_observed_at IS NOT NULL))[1]
                    AS latest_prompt_tokens,
                MAX(p.context_window) AS context_window,
                COALESCE(SUM(p.compactions), 0) AS compactions

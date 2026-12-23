@@ -236,12 +236,12 @@ describe('sidebar navigation interactions', () => {
     expect(api.projects).toHaveBeenCalledTimes(1);
   });
 
-  it('shows eleven settings destinations without loading or polling chat lists', async () => {
+  it('shows ten settings destinations without loading or polling chat lists', async () => {
     api.pathname = '/settings/plugins';
     vi.useFakeTimers();
     await act(async () => render(<AgentsSidebar settingsNavigation={{ backHref: '/a' }} />));
     const navigation = screen.getByRole('navigation', { name: 'Settings' });
-    expect(within(navigation).getAllByRole('link')).toHaveLength(11);
+    expect(within(navigation).getAllByRole('link')).toHaveLength(10);
     expect(within(navigation).getByRole('link', { name: 'General' })).toHaveAttribute(
       'href',
       '/settings/my-settings',
@@ -254,10 +254,7 @@ describe('sidebar navigation interactions', () => {
       'href',
       '/settings/keyboard-shortcuts',
     );
-    expect(within(navigation).getByRole('link', { name: 'Usage' })).toHaveAttribute(
-      'href',
-      '/settings/usage',
-    );
+    expect(within(navigation).queryByRole('link', { name: 'Usage' })).toBeNull();
     expect(within(navigation).getByRole('link', { name: 'Plugins & MCPs' })).toHaveAttribute(
       'aria-current',
       'page',

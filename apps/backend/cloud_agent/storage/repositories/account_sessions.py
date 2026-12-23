@@ -126,7 +126,11 @@ class SessionsMixin(LocalAccountRepository):
                 f"s.created_at AS session_started_at, {ACCOUNT_COLUMNS} "
                 f"{ACCOUNT_FROM} JOIN agent_local_browser_accounts b ON b.account_id = a.id "
                 "JOIN agent_local_sessions s ON s.id = b.session_id "
-                "WHERE b.browser_id = $1 ORDER BY b.added_at, a.id",
+                # The first condition alone reads every account before the browser's: past
+                # ``join_collapse_limit`` tables PostgreSQL joins in the order written.
+                "WHERE b.browser_id = $1 AND a.id = ANY(ARRAY("
+                "SELECT account_id FROM agent_local_browser_accounts WHERE browser_id = $1)) "
+                "ORDER BY b.added_at, a.id",
                 browser["id"],
             )
         return BrowserState(
