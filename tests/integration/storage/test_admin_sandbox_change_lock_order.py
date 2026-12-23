@@ -24,7 +24,7 @@ _CONTAINER = "container-admin-marker"
 
 # ``fence_sandbox_start``'s two statements, which a workspace request runs to
 # open a file, a terminal or a Git view: it holds the group between them.
-_LOCK_GROUP = "SELECT id, state, host FROM agent_sandboxes WHERE id = $1 FOR UPDATE"
+_LOCK_GROUP = "SELECT id, state, host, generation FROM agent_sandboxes WHERE id = $1 FOR UPDATE"
 _FENCE_GROUP = (
     f"UPDATE agent_sandboxes SET {FENCE_START_SQL}, updated_at = NOW() "
     "WHERE id = $1 RETURNING state, start_seq"

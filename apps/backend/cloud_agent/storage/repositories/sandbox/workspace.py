@@ -100,7 +100,9 @@ class WorkspaceMixin(SandboxRepositoryBase, SandboxRepository):
         return result == "UPDATE 1"
 
     @override
-    async def fence_workspace_start(self, *, thread_id: str) -> tuple[str, int | None] | None:
+    async def fence_workspace_start(
+        self, *, thread_id: str, host: str, generation: int
+    ) -> tuple[str, int | None] | None:
         async with self._pool.acquire() as conn, conn.transaction():
             sandbox_id = await conn.fetchval(
                 "SELECT sandbox_id FROM agent_thread_sandbox_memberships WHERE thread_id = $1",
@@ -108,7 +110,9 @@ class WorkspaceMixin(SandboxRepositoryBase, SandboxRepository):
             )
             if sandbox_id is None:
                 return None
-            return await fence_sandbox_start(conn, str(sandbox_id))
+            return await fence_sandbox_start(
+                conn, str(sandbox_id), host=host, generation=generation
+            )
 
     @override
     async def record_terminal_observation(

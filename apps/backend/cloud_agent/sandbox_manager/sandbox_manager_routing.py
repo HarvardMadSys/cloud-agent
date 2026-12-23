@@ -340,16 +340,11 @@ async def sandbox_manager_for_job(
 async def hydrate_shared_sandbox_manager(
     job: Mapping[str, Any],
     sandbox_manager: SandboxManagerClient | None,
-    *,
-    start_seq: int | None = None,
 ) -> SandboxManagerClient | None:
     """Restore a shared group's aliases before a generic workspace request.
 
-    Forked thread ids are database-owned aliases a restarted manager cannot know.
-
-    ``start_seq`` is the fence the caller took after reading ``job``: a stale one would leave
-
-    the request's run mislabelled, and its checkpoint would never cover the group.
+    Forked thread ids are database-owned aliases a restarted manager cannot know. Registering
+    them never starts the container, so it needs no start fence.
     """
     sandbox = job.get("thread_sandbox")
     if not isinstance(sandbox, dict):
@@ -359,12 +354,7 @@ async def hydrate_shared_sandbox_manager(
         # checkpoint.
         return sandbox_manager
     if sandbox_manager is not None:
-        if start_seq is not None:
-            sandbox = {**sandbox, "start_seq": start_seq}
         await sandbox_manager.register_shared_sandbox(sandbox)
-        if start_seq is not None:
-            # The request that follows names the fence too: only it may count in its run's label.
-            sandbox_manager = sandbox_manager.with_start_seq(start_seq)
     return sandbox_manager
 
 
