@@ -21,6 +21,7 @@ from cloud_agent.usage.owner_usage import (
     OwnerContainerCursor,
     OwnerContainerList,
     OwnerCurrentUse,
+    OwnerResourceDay,
     OwnerResourceHistory,
     OwnerResourceTotals,
 )
@@ -179,6 +180,30 @@ async def test_each_preset_reads_its_utc_days(app, path, preset, count):
     since = datetime.fromisoformat(period["since"])
     assert (since.hour, since.minute, since.tzinfo is not None) == (0, 0, True)
     app.state.queries.first_record_at.assert_not_awaited()
+
+
+async def test_both_histories_name_a_first_week_cut_short_by_the_day_it_starts(app):
+    first = datetime(2024, 3, 9, tzinfo=UTC)
+    app.state.queries.first_record_at.return_value = first
+
+    async def history(_owner, *, buckets):
+        days = [
+            OwnerResourceDay(
+                **ZERO.model_dump(), date=start.date().isoformat(), since=start, until=end
+            )
+            for start, end in buckets
+        ]
+        return OwnerResourceHistory(
+            since=first, until=NOW, generated_at=NOW, totals=ZERO, days=days
+        )
+
+    app.state.queries.resource_history.side_effect = history
+    resources = (await _get(app, "/v1/agent/usage/resources", range="all")).json()
+    tokens = (await _get(app, "/v1/agent/usage/tokens", range="all")).json()
+
+    assert resources["period"]["bucket"] == tokens["period"]["bucket"] == "week"
+    assert resources["days"][0]["date"] == "2024-03-04"
+    assert [day["date"] for day in resources["days"]] == [day["date"] for day in tokens["days"]]
 
 
 async def test_all_starts_at_the_first_record_and_is_not_capped(app):
