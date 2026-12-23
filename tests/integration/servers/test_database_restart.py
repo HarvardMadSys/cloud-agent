@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
-_CLAIM = {"worker_id": "worker-1", "lease_ttl_seconds": 60}
+_CLAIM = {"worker_id": "worker-1", "lease_ttl_seconds": 60, "attestation": {}}
 
 
 @pytest.fixture

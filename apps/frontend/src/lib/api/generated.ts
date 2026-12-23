@@ -4887,8 +4887,8 @@ export interface ApiSchemas {
   };
   /** Worker request to claim the next queued job. */
   WorkerClaimRequest: {
-    /** What this exact runner replica runs; required for every retained claim. */
-    attestation?: ApiSchemas['WorkerClaimAttestation'] | null;
+    /** What this exact runner replica runs; required for every claim. */
+    attestation: ApiSchemas['WorkerClaimAttestation'];
     /** How long the lease is valid without a heartbeat. */
     lease_ttl_seconds?: number;
     /** Stable identifier of the claiming worker. */
