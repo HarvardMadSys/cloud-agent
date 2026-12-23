@@ -57,6 +57,27 @@ describe('personal sidebar preferences', () => {
     rerender({ id: 'alice' });
     await waitFor(() => expect(result.current[0].tasks['repo:owner/repo']).toEqual(['b', 'a']));
   });
+  it('takes up a layout another tab stored, and changes it from there', () => {
+    const { result } = renderHook(() => useSidebarPreferences('alice'));
+    act(() => result.current[1]((old) => ({ ...old, projects: ['b/repo', 'a/repo'] })));
+    const key = sidebarPreferencesKey('alice');
+    const other = JSON.stringify({ ...DEFAULT_PREFERENCES, projects: ['a/repo', 'b/repo'] });
+    localStorage.setItem(key, other);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: sidebarPreferencesKey('bob') }));
+    });
+    expect(result.current[0].projects).toEqual(['b/repo', 'a/repo']);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key, newValue: other }));
+    });
+    expect(result.current[0].projects).toEqual(['a/repo', 'b/repo']);
+
+    act(() => result.current[1]((old) => ({ ...old, expanded: { 'a/repo': true } })));
+    expect(readSidebarPreferences('alice')).toMatchObject({
+      projects: ['a/repo', 'b/repo'],
+      expanded: { 'a/repo': true },
+    });
+  });
   it('tolerates malformed or blocked storage, including writes', () => {
     localStorage.setItem(sidebarPreferencesKey('bad'), '{broken');
     expect(readSidebarPreferences('bad')).toEqual(DEFAULT_PREFERENCES);
