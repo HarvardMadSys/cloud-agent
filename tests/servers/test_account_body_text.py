@@ -218,7 +218,7 @@ def _gated(route: APIRoute) -> bool:
 
 
 def test_the_bodies_name_every_account_route_and_every_field_it_takes():
-    """A route or a field added later is spoiled here as well, or this fails."""
+    """A route or a field added later is listed here as well, or this fails."""
     from cloud_agent.app import create_app
 
     taken: dict[tuple[str, str], set[str]] = {}

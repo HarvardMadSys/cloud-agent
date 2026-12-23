@@ -138,10 +138,10 @@ _HEARTBEAT = JOB_ROUTES[0]
 host_routes = pytest.mark.parametrize(("method", "path"), HOST_ROUTES)
 
 
-def _each_route_once_and_each_case_on_one(first: str, cases: Iterable[str]) -> Any:
-    """``first`` on every job route, and every other case on the heartbeat alone."""
-    pairs = [(route, first) for route in JOB_ROUTES]
-    pairs += [(_HEARTBEAT, case) for case in cases if case != first]
+def _each_route_and_the_heartbeat(everywhere: tuple[str, ...], cases: Iterable[str]) -> Any:
+    """The cases ``everywhere`` on every job route, and every other case on the heartbeat alone."""
+    pairs = [(route, case) for route in JOB_ROUTES for case in everywhere]
+    pairs += [(_HEARTBEAT, case) for case in cases if case not in everywhere]
     return pytest.mark.parametrize(
         ("method", "path", "body", "case"),
         [(*route, case) for route, case in pairs],
@@ -313,7 +313,7 @@ async def test_the_tables_name_every_machine_route(app: FastAPI):
     }
 
 
-@_each_route_once_and_each_case_on_one("no header", NO_BEARER)
+@_each_route_and_the_heartbeat(("no header",), NO_BEARER)
 async def test_a_job_route_needs_a_bearer_credential(send, method, path, body, case):
     response = await send(
         method, _JOBS + path, NO_BEARER[case](_worker_token()), store=_ClosedStore(), body=body
@@ -326,7 +326,7 @@ async def test_a_job_route_needs_a_bearer_credential(send, method, path, body, c
     assert response.headers.get("cache-control") == ("no-store" if path in uncacheable else None)
 
 
-@_each_route_once_and_each_case_on_one("another job's token", WORKER_REFUSALS)
+@_each_route_and_the_heartbeat(("another job's token", "bad signature"), WORKER_REFUSALS)
 async def test_a_job_route_refuses_every_other_credential(send, method, path, body, case):
     credential, status, answer = WORKER_REFUSALS[case]
     response = await send(
@@ -336,8 +336,10 @@ async def test_a_job_route_refuses_every_other_credential(send, method, path, bo
     assert (response.status_code, response.json()) == (status, answer)
 
 
-async def test_a_job_route_says_there_is_no_database_before_it_reads_the_credential(send):
-    method, path, body = _HEARTBEAT
+@job_routes
+async def test_a_job_route_says_there_is_no_database_before_it_reads_the_credential(
+    send, method, path, body
+):
     response = await send(method, _JOBS + path, None, store=None, body=body)
 
     assert (response.status_code, response.json()) == (503, _NO_DATABASE)

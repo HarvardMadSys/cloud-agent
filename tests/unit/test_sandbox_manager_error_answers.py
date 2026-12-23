@@ -277,10 +277,16 @@ ROUTES = (
 
 
 #: One route for each set of failures ``supervised`` translates, for what it does alike on
-#: every route, and each route that keeps a workspace refusal's status, in code of its own.
+#: every route, and each route that handles some of its failures in code of its own.
 _ROUTES_OF_EACH_KIND = (
     *{route.translates: route for route in ROUTES if not route.keeps_workspace_status}.values(),
-    *(route for route in ROUTES if route.keeps_workspace_status),
+    *(
+        route
+        for route in ROUTES
+        if route.keeps_workspace_status
+        or route.fails == "acquire"
+        or (route.method, route.path) == ("GET", f"{_WORKSPACE}/terminals")
+    ),
 )
 
 

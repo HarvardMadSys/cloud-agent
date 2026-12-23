@@ -77,9 +77,10 @@ def test_the_work_of_a_pull_request_speaks_as_the_owner(method, path):
     assert _api(method, path).outcome is Outcome.CREDENTIAL
 
 
-def test_dispatching_a_workflow_is_refused():
+@pytest.mark.parametrize("workflow", ["deploy.yml", "1234"])
+def test_dispatching_a_workflow_is_refused(workflow):
     """A dispatch starts a deploy or a release on any ref, with that workflow's secrets."""
-    rest = "/actions/workflows/deploy.yml/dispatches"
+    rest = f"/actions/workflows/{workflow}/dispatches"
     decision = _api("POST", "/repos/owner/repo" + rest)
     assert decision.outcome is Outcome.REFUSE
     assert decision.reason == f"POST {rest} is not something this session may do to its repository"
