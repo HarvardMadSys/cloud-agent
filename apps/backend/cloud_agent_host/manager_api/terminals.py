@@ -130,13 +130,15 @@ class TerminalRoutes:
                     sign_in=body.sign_in,
                 )
             return call.answer(body_out)
-        except (HTTPException, SandboxError, ValueError) as exc:
+        except Exception as exc:
+            # Whatever failed, no terminal is left to give the token back: kept, it would hold
+            # the group awake until this process ends.
             if terminal_token is not None:
                 with contextlib.suppress(HTTPException, SandboxError):
                     await endpoint_calls.run(owner.terminal_closed, workspace_id, terminal_token)
-            if isinstance(exc, HTTPException):
-                raise
-            raise supervisor_error(exc) from exc
+            if isinstance(exc, (SandboxError, ValueError)):
+                raise supervisor_error(exc) from exc
+            raise
 
     @route("GET", "/workspaces/{workspace_id}/terminals/{terminal_id}/output")
     async def terminal_output(self, workspace_id: str, terminal_id: str) -> dict[str, Any]:

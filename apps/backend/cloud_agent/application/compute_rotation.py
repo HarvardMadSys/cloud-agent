@@ -22,7 +22,11 @@ from typing import TYPE_CHECKING, Any
 from pydantic import SecretStr
 
 from cloud_agent.application.compute_clock import moment as _moment, now as _now
-from cloud_agent.application.compute_release import NEVER_CREATED, release_evidence
+from cloud_agent.application.compute_release import (
+    NEVER_CREATED,
+    recorded_evidence,
+    release_evidence,
+)
 from cloud_agent.application.compute_setup import load_control_plane_host_release
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.deployment.operational_health import deliver_event
@@ -1204,6 +1208,15 @@ class ComputeRotation:
                 )
                 return
             allocation = await self.steps.allocation(allocation["id"])
+        if allocation.get("observed_state") == "terminated":
+            # Its own acquisition deletes a node the provider failed. CloudLab no longer shows
+            # a deleted experiment, and the 404 for reading it again would block this release.
+            await self.reconciler.release.released(
+                operation,
+                recorded_evidence(operation, allocation),
+                "The replacement node had already ended.",
+            )
+            return
         # The cancelled acquisition may hold the only record of the experiment.
         ref = await self.reconciler.release.provider_resource(allocation)
         if ref is None:

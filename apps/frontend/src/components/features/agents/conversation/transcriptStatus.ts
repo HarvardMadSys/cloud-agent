@@ -1,7 +1,7 @@
+import { lifecyclePhaseLabel } from '../adapt/events';
 import { isActiveJobState } from '../conversationJob';
 import { recordedSpan } from '../runState';
 import type { AgentEvent, AgentJob } from '../types';
-import type { TranscriptPresentation } from './transcriptPresentation';
 
 export type LifecycleEvent = Extract<AgentEvent, { kind: 'lifecycle' }>;
 
@@ -22,9 +22,9 @@ const SETUP_PHASES: ReadonlySet<string> = new Set([
  * The agent announcing itself, which its CLI can do again later in a turn, so a run of these alone
  * is not the sandbox's setup.
  */
-const AGENT_START: ReadonlySet<string> = new Set(['init', 'system']);
+export const AGENT_START: ReadonlySet<string> = new Set(['init', 'system']);
 
-const READY_PHASES: ReadonlySet<string> = new Set(['workspace_ready', 'init', 'system']);
+export const READY_PHASES: ReadonlySet<string> = new Set(['workspace_ready', 'init', 'system']);
 
 /** A stop or an interruption: a milestone crossed rather than ticked, and never folded away. */
 export function lifecycleNeedsAttention(text: string): boolean {
@@ -34,6 +34,17 @@ export function lifecycleNeedsAttention(text: string): boolean {
 
 function isSetupPhase(event: AgentEvent | undefined): event is LifecycleEvent {
   return event?.kind === 'lifecycle' && !event.diagnostic && SETUP_PHASES.has(event.text);
+}
+
+/** A milestone of a setup that never got ready, when no setup row stands for it. */
+export function isUnfinishedSetupPhase(event: LifecycleEvent): boolean {
+  return isSetupPhase(event) && !AGENT_START.has(event.text);
+}
+
+/** A stop, or a line that is no milestone, such as the error that ended the run. */
+export function lifecycleStaysInView(event: LifecycleEvent): boolean {
+  if (event.diagnostic) return false;
+  return lifecycleNeedsAttention(event.text) || !lifecyclePhaseLabel(event.text).milestone;
 }
 
 export function isLiveTranscript(
@@ -51,57 +62,19 @@ export function hasEndedTranscript(
   return !(selectedAttemptIsCurrent && isActiveJobState(job.state));
 }
 
-/** The agent's closing record, which reads "Agent finished" in the Detailed view. */
+/** The agent's closing record. */
 function isAgentEnd(event: AgentEvent): boolean {
   return event.kind === 'lifecycle' && !event.diagnostic && event.text === 'result';
 }
 
 /**
- * Rows only the Detailed view lists: diagnostics, and the agent's closing record, since the run's
+ * Rows Chat leaves to the Trajectory: diagnostics, and the agent's closing record, since the run's
  * status already says whether it is finishing or done.
  */
-export function hiddenRows(
-  events: readonly AgentEvent[],
-  presentation?: TranscriptPresentation,
-): number[] {
-  if (presentation === 'detailed') return [];
+export function hiddenRows(events: readonly AgentEvent[]): number[] {
   return events.flatMap((event, index) =>
     isAgentEnd(event) || (event.kind === 'lifecycle' && event.diagnostic) ? [index] : [],
   );
-}
-
-/**
- * Whether a live transcript ends by saying what the agent is doing. Not when its last row, a
- * retried request or a running setup, already says what the run is waiting for.
- */
-export function showsLiveStatus(
-  live: boolean,
-  events: readonly AgentEvent[],
-  presentation?: TranscriptPresentation,
-): boolean {
-  if (!live) return false;
-  const hidden = new Set(hiddenRows(events, presentation));
-  const last = lastDrawnRow(events, hidden);
-  return events[last]?.kind !== 'model_retry' && !endsSettingUp(events, hidden, presentation);
-}
-
-function endsSettingUp(
-  events: readonly AgentEvent[],
-  hidden: ReadonlySet<number>,
-  presentation?: TranscriptPresentation,
-): boolean {
-  // The Detailed view lists each setup phase, with nothing still running.
-  if (presentation === 'detailed') return false;
-  const last = lastDrawnRow(events, hidden);
-  const lastRow = events[last];
-  if (!isSetupPhase(lastRow)) return false;
-  let start = last;
-  for (let index = last - 1; index >= 0; index -= 1) {
-    if (hidden.has(index)) continue;
-    if (!isSetupPhase(events[index]) || events[index].attemptNo !== lastRow.attemptNo) break;
-    start = index;
-  }
-  return setupRun(events, start, hidden, true)?.state === 'running';
 }
 
 export function lastDrawnRow(events: readonly AgentEvent[], hidden: ReadonlySet<number>): number {

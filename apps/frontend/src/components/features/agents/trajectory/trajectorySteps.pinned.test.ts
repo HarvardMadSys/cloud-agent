@@ -184,6 +184,37 @@ const CLAUDE_TURN = [
     inputText: 'Fix the build',
   },
   {
+    key: 'setup:a:1',
+    order:
+      'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label detail at isError status truncated timing diagnostic labelKey listed setup',
+    where: { kind: 'event', jobId: 'a', turnNo: 1, attemptId: 1, stepNo: 0, anchorEventId: 1 },
+    shown: {
+      lane: 'other',
+      actor: 'workspace',
+      label: 'Sandbox setup',
+      labelKey: 'sandboxSetup',
+      at: '2026-08-19T10:00:01.000Z',
+    },
+    state: { status: 'completed', isError: false, truncated: false },
+    detail: '1 stage',
+    timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
+    sourceEvents: [1],
+    diagnostic: true,
+    listed: true,
+    setup: {
+      stages: [
+        {
+          key: 'event:a:1:1',
+          phase: 'started',
+          label: 'trajectory.setup.started',
+          at: '2026-08-19T10:00:01.000Z',
+          scripts: [],
+        },
+      ],
+      state: 'ready',
+    },
+  },
+  {
     key: 'event:a:1:1',
     order:
       'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label detail at isError status truncated timing harness diagnostic',
@@ -556,9 +587,15 @@ const CLAUDE_TURN = [
   {
     key: 'event:a:1:25',
     order:
-      'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label detail at isError status truncated timing harness diagnostic',
+      'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label detail at isError status truncated timing harness diagnostic labelKey listed',
     where: { kind: 'event', jobId: 'a', turnNo: 1, attemptId: 1, stepNo: 0, anchorEventId: 25 },
-    shown: { lane: 'other', actor: 'runtime', label: 'init', at: '2026-08-19T10:00:25.000Z' },
+    shown: {
+      lane: 'other',
+      actor: 'runtime',
+      label: 'Agent ready',
+      labelKey: 'agentReady',
+      at: '2026-08-19T10:00:25.000Z',
+    },
     state: { status: 'recorded', isError: false, truncated: false },
     detail: '',
     timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
@@ -572,18 +609,26 @@ const CLAUDE_TURN = [
       mcpServers: [{ name: 'docs', status: null }],
     },
     diagnostic: true,
+    listed: true,
   },
   {
     key: 'event:a:1:26',
     order:
-      'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label detail at isError status truncated timing diagnostic',
+      'key kind jobId turnNo attemptId stepNo anchorEventId sourceEvents lane actor label detail at isError status truncated timing diagnostic labelKey listed',
     where: { kind: 'event', jobId: 'a', turnNo: 1, attemptId: 1, stepNo: 0, anchorEventId: 26 },
-    shown: { lane: 'other', actor: 'runtime', label: 'init', at: '2026-08-19T10:00:26.000Z' },
+    shown: {
+      lane: 'other',
+      actor: 'runtime',
+      label: 'Agent ready',
+      labelKey: 'agentReady',
+      at: '2026-08-19T10:00:26.000Z',
+    },
     state: { status: 'recorded', isError: false, truncated: false },
     detail: '',
     timing: { source: null, startedAt: null, finishedAt: null, durationMs: null },
     sourceEvents: [26],
     diagnostic: true,
+    listed: true,
   },
   {
     key: 'user:q',

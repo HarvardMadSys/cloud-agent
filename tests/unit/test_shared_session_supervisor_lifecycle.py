@@ -1684,3 +1684,31 @@ def test_a_turns_start_whose_lease_a_stop_cleared_starts_nothing():
 
     assert manager.bridge_connects == [spec.container_name]
     assert manager.items[spec.container_name].running is True
+
+
+def test_a_terminal_that_fails_to_open_for_any_reason_stops_holding_its_group(monkeypatch):
+    """An error nobody expected, such as a full disk, must not keep the group awake for good."""
+    from fastapi.testclient import TestClient
+
+    manager = _Manager()
+    supervisor = SharedChatSessionSupervisor(manager)
+    supervisor.register_manifest(_spec(), _members())
+    app = create_app(
+        backend=ProcessBackend(acknowledged_unsafe=True),
+        token="test-secret",
+        shared_session_supervisor=supervisor,
+    )
+
+    def disk_full(*_args, **_kwargs):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(app.state.terminal_manager, "create", disk_full)
+    http = TestClient(
+        app, headers={"X-Agent-Workspace-Token": "test-secret"}, raise_server_exceptions=False
+    )
+    answer = http.post("/workspaces/athr_source/terminals", json={"rows": 24, "cols": 80})
+
+    assert answer.status_code == 500
+    status = supervisor.status("athr_source")
+    assert (status.running, status.terminal_count) == (True, 0)
+    assert status.idle_deadline_monotonic is not None

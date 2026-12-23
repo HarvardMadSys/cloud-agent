@@ -1,0 +1,24 @@
+# Inside the VM: takes one job, then powers the machine off. The host passes the
+# runner's configuration as the systemd credential `jitconfig`.
+[Unit]
+Description=Take one CI job, then power off
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+
+[Service]
+User=runner
+WorkingDirectory=/home/runner/actions-runner
+LoadCredential=jitconfig
+# The runner reads its arguments from ACTIONS_RUNNER_INPUT_* and unsets them, so
+# the configuration is on no command line.
+ExecStart=/bin/sh -c 'ACTIONS_RUNNER_INPUT_JITCONFIG="$(cat "$CREDENTIALS_DIRECTORY/jitconfig")" exec ./run.sh'
+ExecStopPost=+/usr/bin/systemctl --no-block poweroff
+# The console, which is the host's journal: all that is left of this machine
+# afterwards. setup.sh keeps a login prompt off it.
+StandardOutput=file:/dev/ttyS0
+StandardError=inherit
+KillMode=process
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

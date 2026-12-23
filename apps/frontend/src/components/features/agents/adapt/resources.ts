@@ -1,11 +1,10 @@
 import type {
-  AgentAttemptSummaryApi,
   AgentAttemptTelemetryApi,
   AttemptResourcesApi,
   ProcessObservationApi,
   ToolCallResourcesApi,
 } from '@/lib/api/agents';
-import type { AgentAttempt, ProcessObservation, ToolCallResources, TurnResources } from '../types';
+import type { ProcessObservation, ToolCallResources, TurnResources } from '../types';
 
 /** A call's numbers once its list was truncated: a dropped call may own any of them. */
 const UNATTRIBUTABLE = {
@@ -85,9 +84,11 @@ function toProcessObservation(api: ProcessObservationApi): ProcessObservation {
   };
 }
 
-export function toAttemptTelemetry(
-  api: AgentAttemptSummaryApi & Partial<Pick<AgentAttemptTelemetryApi, 'resources'>>,
-): NonNullable<AgentAttempt['telemetry']> {
+/** One attempt's time and what was measured of it, each absent when the host did not say. */
+export function toAttemptTelemetry(api: AgentAttemptTelemetryApi): {
+  durationMs?: number;
+  resources?: TurnResources;
+} {
   return {
     ...(typeof api.duration_ms === 'number' ? { durationMs: api.duration_ms } : {}),
     ...(api.resources ? { resources: toTurnResources(api.resources) } : {}),

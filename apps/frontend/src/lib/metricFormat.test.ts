@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { formatDuration, formatTokens, rounded, trim } from './metricFormat';
+import {
+  formatBytes,
+  formatCpu,
+  formatDuration,
+  formatTokens,
+  rounded,
+  trim,
+} from './metricFormat';
 
 describe('rounded', () => {
   it('keeps one decimal below 100 and none from 100 up', () => {
@@ -75,5 +82,35 @@ describe('formatTokens', () => {
     expect(formatTokens(undefined)).toBe('—');
     expect(formatTokens(Number.NaN)).toBe('—');
     expect(formatTokens(-1)).toBe('—');
+  });
+});
+
+describe('formatters', () => {
+  it('reads durations the way a person would say them', () => {
+    expect(formatDuration(420)).toBe('420ms');
+    expect(formatDuration(4_200)).toBe('4.2s');
+    expect(formatDuration(42_000)).toBe('42s');
+    expect(formatDuration(125_000)).toBe('2m 5s');
+  });
+
+  it('refuses to render a number it was not given', () => {
+    expect(formatDuration(null)).toBeNull();
+    expect(formatDuration(undefined)).toBeNull();
+    expect(formatBytes(null)).toBeNull();
+    expect(formatCpu(null)).toBeNull();
+  });
+
+  it('scales bytes and cpu time to a readable unit', () => {
+    expect(formatBytes(1024)).toBe('1KB');
+    expect(formatBytes(1_288_490_188)).toBe('1.2GB');
+    expect(formatCpu(18_200_000)).toBe('18.2s');
+  });
+
+  it('carries rounding across the unit boundary rather than printing past it', () => {
+    // Just under a gigabyte, which rounds to 1024MB before it climbs.
+    expect(formatBytes(1_073_741_823)).toBe('1GB');
+    // Just under a minute, which rounds to 60 seconds before it becomes one.
+    expect(formatDuration(59_960)).toBe('1m');
+    expect(formatDuration(119_600)).toBe('2m');
   });
 });

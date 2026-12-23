@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { navigation, pageConfig, threadQueue } from '@/test/jobDetailPage';
 import { deferred } from '@/test/deferred';
+import { stepRow, stepTitles, stepToggle } from '@/test/chatSteps';
 import { displayJob } from '@/test/displayJob';
 import { offering, undeclaredEfforts } from '@/test/connectionConfig';
 import '@testing-library/jest-dom/vitest';
@@ -76,7 +77,7 @@ afterEach(() => {
 });
 
 describe('conversation work details', () => {
-  it('folds completed activity around a pending plan when changing the visible detail setting', async () => {
+  it('draws a finished turn as the chosen level does, with its plan in the to-do bar', async () => {
     render(
       <JobDetail
         userId="alice"
@@ -116,14 +117,23 @@ describe('conversation work details', () => {
       />,
     );
     await waitFor(() => expect(getThreadQueue).toHaveBeenCalledWith('thread-first'));
-    // An account that has chosen no level opens on Compact.
-    const details = screen.getByRole('button', { name: 'Activity: Compact' });
+    // An account that has chosen no level opens on Standard.
+    const details = screen.getByRole('button', { name: 'Activity: Standard' });
     const activity = within(screen.getByLabelText('Agent activity'));
     expect(details).toHaveAttribute('aria-expanded', 'false');
-    expect(activity.getByText('update_plan')).toBeVisible();
-    expect(activity.queryByText('Read')).not.toBeInTheDocument();
-    expect(activity.queryByText('Bash')).not.toBeInTheDocument();
-    expect(activity.getByRole('button', { name: 'Show process (2)' })).toBeVisible();
+    expect(stepTitles()).toEqual(['Read main.ts', 'Run npm test']);
+    fireEvent.click(details);
+    expect(screen.getByRole('menuitemradio', { name: 'Standard' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Compact' }));
+    expect(details).toHaveAccessibleName('Activity: Compact');
+    expect(stepTitles()).toEqual([]);
+    expect(activity.getByRole('button', { name: '2 steps' })).toBeVisible();
+    // The bar above the message box says the plan at every level.
+    expect(activity.queryByText(/update_plan|Review changes/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^To-dos \d/ })).toBeVisible();
     expect(activity.getByText('The change is ready.')).toBeVisible();
 
     fireEvent.click(details);
@@ -133,37 +143,33 @@ describe('conversation work details', () => {
     );
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Standard' }));
     expect(details).toHaveAccessibleName('Activity: Standard');
-    expect(activity.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
-    expect(activity.getByTitle(/^Read: src\/main\.ts · /)).toBeVisible();
-    expect(activity.getByText('src/main.ts')).toBeVisible();
-    expect(activity.getByTitle(/^Bash: npm test · /)).toBeVisible();
-    expect(activity.getByText('npm test')).toBeVisible();
-    expect(activity.queryByText('Checks passed')).not.toBeInTheDocument();
+    expect(activity.queryByRole('button', { name: '2 steps' })).not.toBeInTheDocument();
+    expect(stepTitles()).toEqual(['Read main.ts', 'Run npm test']);
+    expect(stepToggle('Run npm test')).toHaveTextContent('Checks passed');
+    expect(activity.queryByText('Source file contents')).not.toBeInTheDocument();
     expect(activity.getByText('The change is ready.')).toBeVisible();
 
     fireEvent.click(details);
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Detailed' }));
     expect(details).toHaveAccessibleName('Activity: Detailed');
-    expect(activity.getByText('Review changes')).toBeVisible();
     expect(activity.getByText('Source file contents')).toBeVisible();
-    expect(activity.getByText('Checks passed')).toBeVisible();
+    expect(stepRow('Run npm test')).toHaveTextContent('$ npm test');
     expect(activity.getByText('The change is ready.')).toBeVisible();
-    expect(activity.queryByRole('button', { name: /Show process/ })).not.toBeInTheDocument();
   });
 
   it('opens every task of the account at the level last chosen in one, unless it keeps its own', async () => {
     const view = render(<JobDetail job={job('thread-first')} userId="alice" />);
     await waitFor(() => expect(getThreadQueue).toHaveBeenCalledWith('thread-first'));
-    fireEvent.click(screen.getByRole('button', { name: 'Activity: Compact' }));
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Standard' }));
     fireEvent.click(screen.getByRole('button', { name: 'Activity: Standard' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Compact' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Activity: Compact' }));
     fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'This task only' }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Detailed' }));
 
     view.rerender(<JobDetail job={job('thread-second')} userId="alice" />);
-    expect(screen.getByRole('button', { name: 'Activity: Standard' })).toBeVisible();
-    view.rerender(<JobDetail job={job('thread-second')} userId="bob" />);
     expect(screen.getByRole('button', { name: 'Activity: Compact' })).toBeVisible();
+    view.rerender(<JobDetail job={job('thread-second')} userId="bob" />);
+    expect(screen.getByRole('button', { name: 'Activity: Standard' })).toBeVisible();
     view.rerender(<JobDetail job={job('thread-first')} userId="alice" />);
     expect(screen.getByRole('button', { name: 'Activity: Detailed' })).toBeVisible();
   });

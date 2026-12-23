@@ -22,6 +22,7 @@ import {
   type GitReadFailure,
 } from './GitReadState';
 import { ReviewButton, WatchPullRequestButton } from './RunOutcome';
+import { CommitByline } from './CommitByline';
 import { CHANGE_INK } from '@/components/features/agents/changeInks';
 
 /** Rows drawn at once: a lockfile's diff runs to tens of thousands. */
@@ -369,7 +370,7 @@ export function GitPanel({
                           {commit.subject}
                         </p>
                         <p className="mt-1 text-[12px] text-secondary">
-                          {commit.author} · {commit.authored_at}
+                          <CommitByline commit={commit} />
                         </p>
                       </div>
                     </div>

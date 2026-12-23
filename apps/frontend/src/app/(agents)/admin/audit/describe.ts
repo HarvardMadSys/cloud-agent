@@ -99,6 +99,7 @@ export function auditOutcome(
 export function describeResult(entry: AdminAuditLogEntry): string | null {
   if (entry.outcome !== 'requested') return null;
   if (entry.result === null) return 'Still in progress';
+  if (entry.result === 'unrecorded') return 'Outcome no longer recorded';
   const later = entry.result_at ? ` ${after(entry.created_at, entry.result_at)} later` : '';
   if (entry.result === 'applied') return `Completed${later}`;
   if (entry.result === 'failed') return `Failed${later}`;

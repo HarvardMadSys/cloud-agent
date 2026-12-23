@@ -17,8 +17,6 @@ const RULES = {
       'components/ui/Bone.tsx',
       // Control outlines, whose padding is clear so they look smaller than they are.
       'components/features/agents/composer/taskBox.tsx',
-      // Bars within a line of text.
-      'components/features/agents/conversation/FooterFigures.tsx',
     ],
   },
   LoadingLine: {
