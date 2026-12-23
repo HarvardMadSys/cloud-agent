@@ -63,6 +63,9 @@ class ToolWindow:
     #: ``message``: when the event was parsed, which brackets the call from outside. ``exact``: the
     #: sandbox's own hooks marked the boundaries.
     source: Literal["message", "exact"] = "message"
+    #: Whether the CLI said that the call was about to run (``STARTING_CALL``). Such a CLI, Codex,
+    #: also announces the result before its post hook runs.
+    start_announced: bool = False
     #: The exact boundaries on the guest's own clock, which the process journal shares; set only for
     #: marks the trusted guest observer journaled.
     opened_guest_ns: int | None = None
@@ -198,11 +201,13 @@ class ToolWindowTracker:
                 self._dropped += 1
                 return
             self._open[tool_use_id] = len(self._windows)
+            starting_mono = self._starting.pop(tool_use_id, None)
             self._windows.append(
                 ToolWindow(
                     tool_use_id=tool_use_id,
                     tool=(_text(fields.get("name")) or "tool")[:MAX_TOOL_NAME],
-                    opened_mono=self._starting.pop(tool_use_id, mono),
+                    opened_mono=mono if starting_mono is None else starting_mono,
+                    start_announced=starting_mono is not None,
                 )
             )
         elif event_type == "tool_result":
@@ -221,7 +226,9 @@ class ToolWindowTracker:
         is still in the pipe. ``clock_error_s`` bounds the error of its ``host_mono``.
 
         A file mark carries a converted wall clock from an agent-writable file, so both of a pair
-        must land inside the message window. A window that never closed is left alone.
+        must land inside the message window. A CLI that runs its post hook after announcing the
+        result has that mark moved back to the result first. A window that never closed is left
+        alone.
         """
         retained = {window.tool_use_id for window in self._windows if window is not None}
         guest: dict[str, list[ToolMark]] = {}
@@ -268,12 +275,16 @@ def _milliseconds(seconds: float) -> int | None:
 def _no_later_than_announced(post: ToolMark, window: ToolWindow, clock_error_s: float) -> ToolMark:
     """``post``, moved back to when the call's result was announced if it was made after that.
 
-    Codex announces a command's end when its process exits, but runs its post hook only once the
-    model collects the output: minutes later for a command left in the background. A CLI that
-    announces the result after its hook, as Claude Code does, never has a later mark than the
-    clock error allows.
+    Codex announces a command's end when its process exits, and runs its post hook after that:
+    minutes later for a command left in the background, whose output the model collects then. A
+    CLI that announces the result after its hook, as Claude Code does, never has a later guest
+    mark than the clock error allows, and a later file mark of its call stays refused.
     """
-    if post.guest_mono_ns is None or window.closed_mono is None:
+    if window.closed_mono is None:
+        return post
+    if post.guest_mono_ns is None:
+        if window.start_announced and post.host_mono > window.closed_mono:
+            return dataclasses.replace(post, host_mono=window.closed_mono)
         return post
     late_s = post.host_mono - (window.closed_mono + clock_error_s)
     if late_s <= 0:

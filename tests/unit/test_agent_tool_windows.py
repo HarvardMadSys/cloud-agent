@@ -390,6 +390,26 @@ def test_a_post_mark_the_clock_error_explains_is_taken_as_it_is():
     assert (window.closed_mono, window.closed_guest_ns) == (2.625, 1_625_000_000)
 
 
+def test_a_file_mark_after_the_result_is_refused_unless_its_cli_marks_that_late():
+    """Claude Code reports a result after its hook, so a later mark there is a stepped clock."""
+    marks = [ToolMark(1.5, "pre", "t1"), ToolMark(4.0, "post", "t1")]
+    for lines, status, source, duration_ms in (
+        ([], "outside_window", "message", 1500),
+        ([{"starting_tool_use_id": "t1"}], "applied", "exact", 1000),
+    ):
+        tracker = ToolWindowTracker()
+        for payload in lines:
+            tracker.observe("line", payload, mono=1.0)
+        tracker.observe("tool_use", {"id": "t1", "name": "Bash"}, mono=1.0)
+        tracker.observe("tool_result", {"tool_use_id": "t1"}, mono=2.5)
+
+        report = tracker.apply_marks(marks, clock_error_s=9.0)
+
+        (window,) = tracker.windows()
+        assert report.outcomes[0].status == status
+        assert (window.source, window.duration_ms) == (source, duration_ms)
+
+
 def test_a_call_that_ended_before_its_pre_mark_keeps_its_message_window():
     window, outcome = _marked_call(closed=1.25, post=60.0)
     assert (window.source, window.duration_ms) == ("message", 250)

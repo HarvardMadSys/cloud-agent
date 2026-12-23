@@ -13,6 +13,8 @@ image's mark helper, which only the sandbox image has.
 
 from __future__ import annotations
 
+import copy
+import dataclasses
 import json
 import subprocess
 import sys
@@ -27,7 +29,7 @@ from tests.external.test_model_protocol_compat_cli import _pinned
 from cloud_agent_host.container.sandbox import _PopenProcess
 from cloud_agent_host.drivers import LaunchContext, TurnInput
 from cloud_agent_host.observe import tool_windows
-from cloud_agent_host.observe.tool_windows import ToolMark, ToolWindowTracker
+from cloud_agent_host.observe.tool_windows import ToolMarkReader, ToolWindowTracker
 from cloud_agent_host.runtimes import ExactBaseUrl
 from cloud_agent_host.runtimes.codex.adapter import NATIVE_LAUNCHER
 from cloud_agent_host.runtimes.live import get_driver
@@ -40,7 +42,7 @@ pytestmark = pytest.mark.external
 _HELPER = """\
 #!{python}
 import json, sys, time
-now = time.monotonic_ns()
+now = "%d.%09d" % divmod(time.time_ns(), 10**9)
 call = json.load(sys.stdin)["tool_use_id"]
 with open(sys.argv[2], "a") as marks:
     print(now, sys.argv[1], call, file=marks)
@@ -145,6 +147,10 @@ def test_the_pinned_codex_marks_each_command_from_before_it_starts(tmp_path: Pat
         )
     )
     tracker = ToolWindowTracker()
+    marks.touch()
+    reader = ToolMarkReader(
+        size=lambda: marks.stat().st_size, read=lambda at, count: marks.read_bytes()[at:][:count]
+    )
     events = []
     try:
         session.ensure_started(model="gpt-test", reasoning_effort=None)
@@ -167,20 +173,23 @@ def test_the_pinned_codex_marks_each_command_from_before_it_starts(tmp_path: Pat
     assert not [
         event for event in events if event.event_type == "raw" and "hook/" in event.raw_line
     ]
-    recorded = [line.split() for line in marks.read_text().splitlines()]
-    assert [(phase, call) for _at, phase, call in recorded] == [
+    file_marks = reader.read()
+    assert [(mark.phase, mark.tool_use_id) for mark in file_marks] == [
         ("pre", "call_0"),
         ("post", "call_0"),
         ("pre", "call_1"),
         ("post", "call_1"),
     ]
 
-    tracker.apply_marks(
-        ToolMark(int(at) / 1e9, phase, call, guest_mono_ns=int(at)) for at, phase, call in recorded
-    )
-    exact = tracker.windows()
-    assert [window.source for window in exact] == ["exact", "exact"]
-    for window, at in zip(exact, started, strict=True):
-        assert window.closed_mono is not None
-        assert window.opened_mono < at < window.closed_mono
-    assert (exact[1].duration_ms or 0) >= 1000
+    # As a sandbox outside Kata records them, then as Kata's guest observer does.
+    guest_marks = [
+        dataclasses.replace(mark, guest_mono_ns=round(mark.host_mono * 1e9)) for mark in file_marks
+    ]
+    for recorded in (file_marks, guest_marks):
+        exact = copy.deepcopy(tracker)
+        report = exact.apply_marks(recorded)
+        assert [outcome.status for outcome in report.outcomes] == ["applied", "applied"]
+        for window, at in zip(exact.windows(), started, strict=True):
+            assert window.closed_mono is not None
+            assert window.opened_mono < at < window.closed_mono
+        assert (exact.windows()[1].duration_ms or 0) >= 1000

@@ -7,6 +7,7 @@ those of a recorded turn of the pinned release (0.174.0), not of its protocol's 
 from __future__ import annotations
 
 import json
+import time
 import tomllib
 
 import pytest
@@ -14,7 +15,12 @@ from tests.unit.test_guest_observer import _cursor, _event, _snapshot
 from tests.unit.test_live_sessions import _codex_turn
 
 from cloud_agent_host.observe.guest_observer import attribute_processes, finish_observation
-from cloud_agent_host.observe.tool_windows import ToolMark, ToolWindowTracker, hook_command
+from cloud_agent_host.observe.tool_windows import (
+    ToolMark,
+    ToolMarkReader,
+    ToolWindowTracker,
+    hook_command,
+)
 from cloud_agent_host.runtimes import CodexRuntime, ExactBaseUrl
 from cloud_agent_host.runtimes.base import SubscriptionBaseUrl
 
@@ -124,6 +130,41 @@ def test_a_command_collected_long_after_it_exited_ends_when_it_exited(tmp_path):
     (window,) = tracker.windows()
     assert (window.source, window.duration_ms) == ("exact", 1067)
     assert window.closed_guest_ns == 2_070_000_000
+
+
+def _file_marks(turn, tracker, *lines):
+    """The marks file outside Kata, read as a turn reads it: from where it ended at the start."""
+    content = bytearray(b"1.0 pre call_0\n1.0 post call_0\n")
+    reader = ToolMarkReader(size=lambda: len(content), read=lambda at, n: bytes(content[at:][:n]))
+    now, wall = time.monotonic(), time.time()
+    _observe(turn, tracker, _command("call_0", asked=now, announced=now + 0.200, ended=now + 1.0))
+    for offset, phase in lines:
+        content.extend(f"{wall + offset:.9f} {phase} call_0\n".encode())
+    return tracker.apply_marks(reader.read())
+
+
+@pytest.mark.parametrize("collected", [1.031, 60.0])
+def test_file_marks_time_a_command_whose_post_hook_follows_its_result(tmp_path, collected):
+    """Codex reports a command's result first, so its last mark is always the later of the two."""
+    _process, turn = _codex_turn(tmp_path)
+    tracker = ToolWindowTracker()
+
+    report = _file_marks(turn, tracker, (0.100, "pre"), (collected, "post"))
+
+    (window,) = tracker.windows()
+    assert [outcome.status for outcome in report.outcomes] == ["applied"]
+    assert window.source == "exact"
+    assert window.duration_ms == pytest.approx(900, abs=5)
+
+
+def test_a_file_mark_from_before_codex_was_about_to_run_the_command_is_refused(tmp_path):
+    _process, turn = _codex_turn(tmp_path)
+    tracker = ToolWindowTracker()
+
+    report = _file_marks(turn, tracker, (-5.0, "pre"), (1.031, "post"))
+
+    assert [outcome.status for outcome in report.outcomes] == ["outside_window"]
+    assert tracker.windows()[0].source == "message"
 
 
 def test_the_platforms_own_hook_runs_are_not_stored(tmp_path):
