@@ -77,7 +77,6 @@ export const taskPageEn = english({
   'transcript.reasoningLabel': 'Agent reasoning',
   'transcript.reasoningSummary': 'Summary',
   'transcript.reasoningDetailed': 'Detailed reasoning',
-  'transcript.reasoningLive': 'Agent is reasoning',
   'turnResults.region': 'Recorded run results',
   'turnResults.title': 'Recorded changes',
   'turnResults.files': '{count} changed files',
