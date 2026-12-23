@@ -460,8 +460,8 @@ class AcpSession(JsonResidentSession[AcpRuntime]):
         if preview_id:
             turn.preview.finish(preview_id)
         # Taken only once its event is made, so nothing before this loses it.
-        turn.block_kind, turn.block_id, turn.block_text, turn.block_chars = None, None, [], 0
         turn.block_held.clear()
+        turn.block_kind, turn.block_id, turn.block_text, turn.block_chars = None, None, [], 0
         return events
 
     def _tool_events(self, update: dict[str, Any], turn: AcpTurn, line: str) -> list[HarnessEvent]:
