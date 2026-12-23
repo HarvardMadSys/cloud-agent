@@ -70,7 +70,6 @@ export const archiveEn = {
   'archive.deletedOne': '1 task deleted',
   'archive.deleted': '{count} tasks deleted',
   'archive.cancel': 'Cancel',
-  'archive.close': 'Close',
   'archive.loading': 'Loading archived tasks…',
   'archive.loadFailed': 'Could not load archived tasks.',
   'archive.refreshFailed': 'Could not refresh the archive. Displayed counts may be out of date.',
