@@ -34,6 +34,7 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     SandboxCheckpointReceipt,
     SandboxCheckpointStore,
 )
+from cloud_agent_host.container.chat_sandbox_models import CHAT_NAMESPACE_LABEL
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key
 
 _MANIFEST = "application/vnd.oci.image.manifest.v1+json"
@@ -354,18 +355,40 @@ def test_store_reports_an_unreadable_or_unversioned_receipt_as_absent(tmp_path) 
 
 
 class _FakeDocker:
-    """Answer the four Docker commands a capture issues."""
+    """Answer the Docker commands of a capture, and keep the images it commits until removed."""
 
-    def __init__(self, base: _Image, committed: _Image) -> None:
+    def __init__(self, base: _Image, committed: _Image, *, namespace: str = "pool-east") -> None:
         self.base = base
         self.committed = committed
         self.commands: list[list[str]] = []
         self.commit_returncode = 0
+        self.list_returncode = 0
+        self.namespace = namespace
+        #: The namespace label of each checkpoint image, by its name.
+        self.images: dict[str, str] = {}
+        #: The image of each container.
+        self.container_images: list[str] = []
 
     def run(self, argv: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
         self.commands.append(argv)
-        returncode = self.commit_returncode if argv[1:3] == ["container", "commit"] else 0
-        return subprocess.CompletedProcess(argv, returncode, "", "")
+        returncode, lines = 0, []
+        match argv[1:3]:
+            case ["container", "commit"]:
+                returncode = self.commit_returncode
+                if returncode == 0:
+                    self.images[argv[-1]] = self.namespace
+            case ["image", "rm"]:
+                self.images.pop(argv[-1], None)
+            case ["image", "ls"]:
+                returncode = self.list_returncode
+                lines = [
+                    image
+                    for image, namespace in self.images.items()
+                    if f"label={CHAT_NAMESPACE_LABEL}={namespace}" in argv
+                ]
+            case ["container", "ls"]:
+                returncode, lines = self.list_returncode, self.container_images
+        return subprocess.CompletedProcess(argv, returncode, "\n".join(lines), "")
 
     def popen(self, argv: list[str], **_kwargs: Any) -> Any:
         self.commands.append(argv)
@@ -555,6 +578,51 @@ def test_capture_removes_an_image_a_timed_out_commit_may_still_create(tmp_path) 
 
     reference = docker.commands[0][-1]
     assert docker.commands[-1] == ["docker", "image", "rm", reference]
+
+
+def _docker_with_images(images: dict[str, str], *, used: list[str]) -> _FakeDocker:
+    docker = _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
+    docker.images = dict(images)
+    docker.container_images = used
+    return docker
+
+
+def test_only_this_deployments_unused_checkpoint_images_are_removed(tmp_path) -> None:
+    left, restored, foreign = (
+        f"{CHECKPOINT_IMAGE_REPOSITORY}/{name * 32}:{'1' * 32}" for name in "abc"
+    )
+    docker = _docker_with_images(
+        {left: "pool-east", restored: "pool-east", foreign: "pool-west"},
+        used=["python:3.12-slim", restored],
+    )
+
+    _capture(tmp_path, docker).remove_unused_images("pool-east")
+
+    assert set(docker.images) == {restored, foreign}
+    listing = docker.commands[0]
+    assert f"reference={CHECKPOINT_IMAGE_REPOSITORY}/*:*" in listing
+    # Docker refuses to remove an image that a container uses, unless it is forced.
+    assert docker.commands[-1] == ["docker", "image", "rm", left]
+
+
+def test_no_checkpoint_image_is_removed_when_docker_cannot_say_which_are_used(tmp_path) -> None:
+    images = {f"{CHECKPOINT_IMAGE_REPOSITORY}/{'a' * 32}:{'1' * 32}": "pool-east"}
+    docker = _docker_with_images(images, used=[])
+    run = docker.run
+
+    def failing(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        if argv[1:3] == ["container", "ls"]:
+            raise subprocess.TimeoutExpired(argv, 30)
+        return run(argv, **kwargs)
+
+    docker.run = failing  # type: ignore[method-assign]
+    _capture(tmp_path, docker).remove_unused_images("pool-east")
+    assert docker.images == images
+
+    docker.run = run  # type: ignore[method-assign]
+    docker.list_returncode = 1
+    _capture(tmp_path, docker).remove_unused_images("pool-east")
+    assert docker.images == images
 
 
 class _PeakBytes(io.BytesIO):
