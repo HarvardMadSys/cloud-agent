@@ -4,19 +4,27 @@ from __future__ import annotations
 
 import asyncio
 import re
+import socket
 import threading
+import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
+import uvicorn
 import yaml
+from tests.support.sandbox_manager_stand_ins import QuestionlessTurn
 from tests.unit.test_sandbox_checkpoints import BASE, NEW, _FakeDocker, _Image
-from tests.unit.test_shared_session_supervisor import _members
+from tests.unit.test_shared_session_supervisor import _launch, _members
 from tests.unit.test_superseded_archive_lifecycle import (
     _POLICY,
+    _TOKEN,
     _Bucket,
     _BucketUploader,
     _Docker,
@@ -32,9 +40,10 @@ from cloud_agent_host.archive.sandbox_archive_runtime import (
     _FinalArchiveMarker,
 )
 from cloud_agent_host.container.sandbox import SandboxError
+from cloud_agent_host.resident_transport import ResidentTransport
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
     from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
     from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
@@ -58,8 +67,9 @@ class _Containers(_Docker):
         self.client_killed = False
         #: Kill the manager when Docker has stopped this many more containers.
         self.kill_after_stops: int | None = None
-        #: How many of the next stops Docker refuses.
+        #: How many of the next stops Docker refuses, of any container and of each.
         self.refused_stops = 0
+        self.refuses: Counter[str] = Counter()
         self.stopping: threading.Barrier | None = None
 
     def _asked(self) -> None:
@@ -95,6 +105,9 @@ class _Containers(_Docker):
         if self.items[spec.container_name].running:
             if self.refused_stops:
                 self.refused_stops -= 1
+                raise SandboxError("docker stop failed")
+            if self.refuses[spec.container_name]:
+                self.refuses[spec.container_name] -= 1
                 raise SandboxError("docker stop failed")
             if self.kill_after_stops == 0:
                 self.client_killed = True
@@ -171,6 +184,8 @@ class _Machine:
         self.images = _FakeDocker(_Image(list(BASE)), _Image([*BASE, NEW]))
         self.storage = _Storage(self.containers)
         self.policy = _POLICY
+        #: What opens the members' CLIs, for a test that runs a turn.
+        self.transports: Any = None
 
     def groups(self, *names: str) -> list[ChatSandboxSpec]:
         """Groups of one chat each, created earlier and cleanly stopped."""
@@ -187,7 +202,13 @@ class _Machine:
         self.containers.client_killed = False
         self.containers.kill_after_stops = None
         self.storage.kill_at = None
-        host = _host(self.tmp_path, self.containers, self.storage, image_docker=self.images)
+        host = _host(
+            self.tmp_path,
+            self.containers,
+            self.storage,
+            image_docker=self.images,
+            transport_factory=self.transports,
+        )
         host.controller.apply(self.policy.as_dict())
         return host
 
@@ -285,6 +306,10 @@ def _shutting_down(host: _Host) -> Iterator[threading.Thread]:
     ending.join(timeout=_WAIT_S)
     assert not ending.is_alive()
     assert errors == []
+
+
+def _refuse_marker(*_args: Any) -> None:
+    raise SandboxError("the marker could not be cleared")
 
 
 def _wait_until(condition: Any) -> None:
@@ -471,17 +496,120 @@ def test_a_shutdown_stops_several_groups_at_once(machine) -> None:
     assert machine.storage.finals == Counter(spec.sandbox_id for spec in running)
 
 
-def test_a_group_that_would_not_stop_is_tried_again_before_any_archive(machine) -> None:
+def test_a_refused_stop_is_tried_again_while_an_earlier_archive_uploads(machine) -> None:
+    expired = machine.groups("expired")
+    running = machine.groups("running-1", "running-2", "running-3")
+    host = machine.started()
+    machine.storage.open.clear()
+    machine.queued_finals(host, *expired)
+    machine.used(host, *running)
+    assert machine.storage.uploading.wait(timeout=_WAIT_S)
+    machine.containers.refused_stops = 1
+
+    with _shutting_down(host):
+        _wait_until(lambda: not machine.containers.running())
+        assert machine.storage.keys("final") == []
+        machine.storage.open.set()
+
+    assert machine.storage.finals == Counter(spec.sandbox_id for spec in expired + running)
+    assert {machine.state(spec) for spec in running} == {"uploaded"}
+
+
+def test_a_stop_refused_twice_is_tried_again_before_the_archives_of_the_others(machine) -> None:
     running = machine.groups("running-1", "running-2", "running-3")
     host = machine.started()
     machine.used(host, *running)
-    machine.containers.refused_stops = 1
+    refused = running[1]
+    machine.containers.refuses = Counter({refused.container_name: 2})
 
     _shut_down(host)
 
     assert machine.storage.finals == Counter(spec.sandbox_id for spec in running)
     assert {machine.state(spec) for spec in running} == {"uploaded"}
     assert machine.storage.running_meanwhile == [set()] * len(running)
+
+
+def test_a_stop_whose_marker_could_not_be_written_twice_keeps_its_archive(
+    machine, monkeypatch
+) -> None:
+    (spec,) = machine.groups("running")
+    host = machine.started()
+    machine.used(host, spec)
+    prepare = host.controller.prepare_final
+    refusals = iter([True, True])
+
+    def refuse_twice(*args: Any, **kwargs: Any) -> None:
+        if next(refusals, False):
+            raise SandboxError("the marker could not be written")
+        prepare(*args, **kwargs)
+
+    monkeypatch.setattr(host.controller, "prepare_final", refuse_twice)
+
+    _shut_down(host)
+
+    assert next(refusals, None) is None
+    assert machine.containers.running() == set()
+    assert machine.state(spec) == "uploaded"
+    assert machine.storage.finals == {spec.sandbox_id: 1}
+
+
+def test_a_stop_that_docker_let_time_out_is_not_waited_for_again_at_once(
+    machine, monkeypatch
+) -> None:
+    # Every failed stop counts as one that ran into a timeout.
+    monkeypatch.setattr(
+        "cloud_agent_host.supervisor.group_lifecycle_controller.SHUTDOWN_REFUSAL_S", 0.0
+    )
+    (spec,) = machine.groups("running")
+    host = machine.started()
+    machine.used(host, spec)
+    machine.containers.refused_stops = 1
+
+    host.supervisor.stop_running_for_shutdown()
+
+    assert machine.containers.running() == {spec.container_name}
+    assert machine.containers.refused_stops == 0
+
+    _shut_down(host)
+
+    assert machine.state(spec) == "uploaded"
+    assert machine.storage.finals == {spec.sandbox_id: 1}
+
+
+@pytest.mark.parametrize("owed_since", ["a refused stop", "its start"])
+def test_a_running_group_that_owes_an_archive_is_stopped_before_it_is_uploaded(
+    machine, monkeypatch, owed_since: str
+) -> None:
+    owing, other = machine.groups("owing", "other")
+    host = machine.started()
+    if owed_since == "a refused stop":
+        machine.used(host, owing)
+        host.now[0] += 61
+        machine.containers.refused_stops = 1
+        host.supervisor.sweep()
+    else:
+        # The container runs, and the marker its start wrote could not be cleared.
+        with monkeypatch.context() as patch:
+            patch.setattr(host.controller, "complete_start", _refuse_marker)
+            with pytest.raises(SandboxError, match="marker"):
+                machine.used(host, owing)
+    machine.used(host, other)
+    life = host.supervisor.state.groups[owing.sandbox_id].life
+    assert (life.final_archive_pending, life.start_completion_pending) == (
+        owed_since == "a refused stop",
+        owed_since == "its start",
+    )
+    assert machine.containers.running() == {owing.container_name, other.container_name}
+
+    host.supervisor.stop_running_for_shutdown()
+
+    assert machine.containers.running() == set()
+    assert machine.storage.finals == {}
+
+    _shut_down(host)
+
+    assert machine.storage.finals == {owing.sandbox_id: 1, other.sandbox_id: 1}
+    assert {machine.state(spec) for spec in (owing, other)} == {"uploaded"}
 
 
 def test_a_shutdown_tries_the_archive_of_its_own_stop_once_and_reports_the_failure(machine) -> None:
@@ -526,6 +654,157 @@ def test_the_finals_a_killed_manager_left_do_not_hold_up_the_next_ones_start(mac
     machine.storage.open.set()
     following.drain_recovery()
     assert {machine.state(spec) for spec in running} == {"uploaded"}
+    following.close()
+
+
+def test_a_group_left_running_does_not_wait_for_the_finals_a_killed_manager_left(machine) -> None:
+    owing, running = machine.groups("owing", "running")
+    host = machine.started()
+    machine.used(host, owing)
+    machine.storage.kill_at = "final"
+    with pytest.raises(_KilledError):
+        _shut_down(host)
+    following = machine.manager()
+    # The killed manager had started it and written nothing of a stop.
+    machine.containers.start(running)
+    machine.storage.open.clear()
+    machine.storage.uploading.clear()
+
+    following.supervisor.start()
+
+    # The upload of the one goes on, and the chat of the other can too.
+    assert machine.storage.uploading.wait(timeout=_WAIT_S)
+    assert machine.state(owing) == "pending"
+    assert machine.containers.running() == set()
+    assert machine.state(running) == "skipped"
+    machine.used(following, running)
+    machine.storage.open.set()
+    following.drain_recovery()
+    assert machine.state(owing) == "uploaded"
+    following.close()
+
+
+class _Process:
+    """A resident CLI. Two that kill it at once make each other fail, as in its container."""
+
+    def __init__(self, stopping: Callable[[], bool]) -> None:
+        self.runtime = SimpleNamespace(session_id="native-source")
+        self.turn = _WorkingTurn()
+        self.closing = threading.Event()
+        self.closes = 0
+        self._stopping = stopping
+        self._killing = threading.Lock()
+
+    def process_alive(self) -> bool:
+        return not self.closing.is_set()
+
+    def start_turn(self, _turn_input: Any) -> _WorkingTurn:
+        return self.turn
+
+    def close(self) -> None:
+        if not self._killing.acquire(blocking=False):
+            raise SandboxError("resident process cleanup failed")
+        try:
+            self.closing.set()
+            _wait_until(self._stopping)
+            # Time for the stop, once it has begun, to come to its own close.
+            time.sleep(0.2)
+            self.closes += 1
+            self.turn.ended.set()
+        finally:
+            self._killing.release()
+
+
+class _WorkingTurn(QuestionlessTurn):
+    """A turn that says one thing and then works until its CLI has ended."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.ended = threading.Event()
+
+    def lines(self) -> Iterator[Any]:
+        yield SimpleNamespace(event_type="message", payload={"text": "on it"}, raw_line="on it")
+        assert self.ended.wait(timeout=_WAIT_S)
+
+    def interrupt(self) -> None:
+        """The CLI goes on: only its end ends this turn."""
+
+
+@contextmanager
+def _served(host: _Host) -> Iterator[tuple[httpx.Client, uvicorn.Server]]:
+    """The manager's app behind the real server, which has ended after the block."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    config = uvicorn.Config(host.app, log_level="critical", timeout_graceful_shutdown=1)
+    server = uvicorn.Server(config)
+    serving = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+    serving.start()
+    with httpx.Client(
+        base_url=f"http://127.0.0.1:{listener.getsockname()[1]}",
+        headers={"X-Agent-Workspace-Token": _TOKEN},
+        timeout=_WAIT_S,
+    ) as client:
+        yield client, server
+    server.should_exit = True
+    serving.join(timeout=_WAIT_S)
+    assert not serving.is_alive()
+
+
+@pytest.mark.parametrize("aborted_by", ["its stream", "the stop"])
+def test_a_shutdown_archives_the_sandbox_of_a_turn_whose_stream_it_cuts(
+    machine, monkeypatch, aborted_by: str
+) -> None:
+    """While another call is still in progress, the cut stream aborts its turn during the stop."""
+    (spec,) = machine.groups("working")
+    process = _Process(lambda: host.supervisor.state.groups[spec.sandbox_id].life.stop is not None)
+    machine.transports = SimpleNamespace(
+        open=lambda _spec, launch, **_kwargs: ResidentTransport(launch=launch, session=process),
+        fork_native=None,
+    )
+    host = machine.started()
+    lease = host.supervisor.acquire(
+        spec,
+        thread_id=spec.thread_id,
+        owner="attempt:1",
+        activation_generation=1,
+        has_settled_context=True,
+        manifest=[replace(_members()[0], thread_id=spec.thread_id)],
+        start_seq=_START_SEQ,
+    )
+    launch = _launch(spec.thread_id, native_session_id="native-source", slot=0)
+    host.supervisor.ensure_resident(spec.thread_id, lease.token, launch)
+    asked = threading.Event()
+
+    def answer_once_the_turn_is_aborted(_thread_id: str) -> None:
+        asked.set()
+        assert process.closing.wait(timeout=_WAIT_S)
+        raise SandboxError("answered")
+
+    monkeypatch.setattr(host.supervisor, "status", answer_once_the_turn_is_aborted)
+    with (
+        ThreadPoolExecutor(1) as other,
+        _served(host) as (client, server),
+        client.stream(
+            "POST",
+            f"/shared-sandboxes/{spec.thread_id}/turn",
+            json={"token": lease.token, "prompt": "work", "model": "glm-5.1"},
+        ) as stream,
+    ):
+        frames = stream.iter_lines()
+        assert "on it" in next(frames)
+        if aborted_by == "its stream":
+            other.submit(client.get, f"/shared-sandboxes/{spec.thread_id}")
+            assert asked.wait(timeout=_WAIT_S)
+        server.should_exit = True
+        with pytest.raises(httpx.RemoteProtocolError):
+            list(frames)
+
+    assert process.closes == 1
+    assert machine.containers.running() == set()
+    assert machine.state(spec) == "uploaded"
+
+    following = machine.started()
+    following.drain_recovery()
+    machine.assert_everything_is_stored(following, spec)
     following.close()
 
 

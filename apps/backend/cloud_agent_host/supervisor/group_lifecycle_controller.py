@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, replace
 from functools import partial
@@ -81,6 +82,9 @@ logger = logging.getLogger("cloud_agent_host.shared_session_supervisor")
 StopReason = Literal["idle", "orphaned_attempt", "lost", "unguarded"]
 #: How many running groups a shutdown stops at once. Each stop waits on Docker, not on uploads.
 MAX_SHUTDOWN_STOPS = 8
+#: A shutdown's stop that failed within this was refused. One that failed later ran into the
+#: timeout of a Docker command, which is 20 s or more.
+SHUTDOWN_REFUSAL_S = 10.0
 
 
 @dataclass(frozen=True, eq=False)
@@ -139,41 +143,56 @@ class GroupLifecycleController:
             return False
 
     def stop_running_for_shutdown(self) -> None:
-        """Cleanly stop the running groups, several at once, before anything is uploaded.
+        """Cleanly stop the running groups, several at once, uploading none of their archives.
 
-        Each stop's final archive stays owed until :meth:`stop_all_for_shutdown` uploads it. That
-        call also takes the groups left running here: one that another operation holds, that owes
-        an earlier final, or whose stop failed.
+        A group whose stop is refused is tried once more. :meth:`stop_all_for_shutdown` uploads
+        the final archives and takes the groups that still run.
         """
         with self._state.lock:
             running = [
                 (next(iter(group.members)), group.spec.generation)
                 for group in self._state.groups.values()
-                if group.members and group.inspection.running and not _owes_archive_locked(group)
+                if group.members and _may_run_locked(group)
             ]
-        if not running:
-            return
+        self._stop_at_once(self._stop_at_once(running))
+
+    def _stop_at_once(
+        self, groups: builtins.list[tuple[str, int]]
+    ) -> builtins.list[tuple[str, int]]:
+        """Stop the groups on threads of their own, and return those worth another try.
+
+        One that failed only after a long wait is not: Docker does not answer, and another try
+        would wait as long again.
+        """
+        refused: builtins.list[tuple[str, int]] = []
+        if not groups:
+            return refused
 
         def stop(thread_id: str, generation: int) -> None:
-            # A failed stop is tried again, and then reported, by ``stop_all_for_shutdown``.
-            with contextlib.suppress(Exception):
+            began = time.monotonic()
+            try:
                 self.stop_if_idle(
                     thread_id,
                     generation=generation,
                     reason="orphaned_attempt",
                     hand_off=self._shutdown_finals.append,
                 )
+            except Exception:
+                # ``stop_all_for_shutdown`` tries it a last time, and reports what fails then.
+                if time.monotonic() - began < SHUTDOWN_REFUSAL_S:
+                    refused.append((thread_id, generation))
 
         with ThreadPoolExecutor(
             max_workers=MAX_SHUTDOWN_STOPS, thread_name_prefix="shared-sandbox-shutdown-stop"
         ) as stops:
-            for thread_id, generation in running:
+            for thread_id, generation in groups:
                 stops.submit(stop, thread_id, generation)
+        return refused
 
     def stop_all_for_shutdown(self) -> None:
         """Finish every stop and final archive that sandbox manager shutdown still owes.
 
-        It runs after :meth:`stop_running_for_shutdown` and :meth:`quiesce`. A failed archive stays
+        It runs after :meth:`stop_running_for_shutdown` and ``quiesce``. A failed archive stays
         pending and is reported once the other groups have had a chance to stop. What still runs
         comes first and an earlier stop's archive last: a deadline that ends this leaves a stopped
         group as it was, and the next manager finishes its archive.
@@ -188,8 +207,8 @@ class GroupLifecycleController:
                 and group.spec.sandbox_id not in handed
                 and (group.inspection.running or _owes_archive_locked(group))
             ]
-            running = [item for item in owing if item[1].inspection.running]
-            stopped = [item for item in owing if not item[1].inspection.running]
+            running = [item for item in owing if _may_run_locked(item[1])]
+            stopped = [item for item in owing if not _may_run_locked(item[1])]
         steps: builtins.list[Callable[[], object]] = [
             *(partial(self._shut_down_group, *item) for item in running),
             *(partial(self.finish_stopped_final, final) for final in finals),
@@ -317,8 +336,13 @@ class GroupLifecycleController:
             group.life.settle_archive_locked()
         return released
 
-    def retry_stopped_archive(self, group: _Group, *, persist: bool = True) -> None:
-        """Finish a prepared stop, optionally deferring archive persistence."""
+    def retry_stopped_archive(
+        self, group: _Group, *, persist: bool = True, fail_stop: bool = False
+    ) -> None:
+        """Finish a prepared stop, and upload its archive unless ``persist`` is false.
+
+        ``fail_stop`` stops the group even when its marker cannot be written, without an archive.
+        """
         with self._state.lock:
             members = group.life.final_archive_members
             pending = group.life.final_archive_pending
@@ -329,7 +353,7 @@ class GroupLifecycleController:
             try:
                 self._prepare_final(group, inspection, members)
             except Exception:
-                if not persist:
+                if fail_stop:
                     # A network fail-stop cannot leave a group running merely because its
                     # marker is unusable. It must never upload unproven history either.
                     with self._state.lock:
@@ -596,7 +620,8 @@ class GroupLifecycleController:
         With ``hand_off``, a clean stop of a running group gives it the final archive as a
         :class:`StoppedFinal` still holding this stop. Raising
         :class:`FinalArchiveWorkerUnavailable`, it has not taken the final, which is uploaded
-        here; any other error means it took it, and goes on to the caller.
+        here; any other error means it took it, and goes on to the caller. A group that owed an
+        archive before is stopped and goes on owing it.
         """
         with self._state.lock:
             group, requested = self._state.member(thread_id)
@@ -715,7 +740,13 @@ class GroupLifecycleController:
         if plan.blocked:
             return self._finish_blocked_stop(group, current, plan.stop, requested)
         if plan.retry_pending:
-            return self._finish_retried_stop(group, plan.stop, requested, defer_archive)
+            return self._finish_retried_stop(
+                group,
+                plan.stop,
+                requested,
+                persist=not (defer_archive or hand_off),
+                fail_stop=defer_archive,
+            )
         assert detached is not None
         return self._stop_detached_group(
             check,
@@ -848,11 +879,17 @@ class GroupLifecycleController:
             return self._state.descriptor(group, requested)
 
     def _finish_retried_stop(
-        self, group: _Group, stop: Hold | None, requested: _Member, defer_archive: bool
+        self,
+        group: _Group,
+        stop: Hold | None,
+        requested: _Member,
+        *,
+        persist: bool,
+        fail_stop: bool,
     ) -> SharedSessionDescriptor:
         """Retry an owed final archive under this stop, then end the stop."""
         try:
-            self.retry_stopped_archive(group, persist=not defer_archive)
+            self.retry_stopped_archive(group, persist=persist, fail_stop=fail_stop)
         finally:
             self._end_stop(group, stop)
         with self._state.lock:
@@ -1333,6 +1370,11 @@ class GroupLifecycleController:
                     },
                 )
         return stopped
+
+
+def _may_run_locked(group: _Group) -> bool:
+    """Whether the group's container runs, or was started and its start was never accepted."""
+    return group.inspection.running or group.life.start_completion_pending
 
 
 def _owes_archive_locked(group: _Group) -> bool:

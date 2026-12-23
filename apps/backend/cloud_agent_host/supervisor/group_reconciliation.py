@@ -240,7 +240,11 @@ class GroupReconciler:
     def _stopped_with_bridge(
         self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection
     ) -> bool:
-        """Whether a stopped group keeps its bridge, which its stop's archive releases."""
+        """Whether a stopped group keeps its bridge, which its stop's archive releases.
+
+        A group that still runs is left out: behind other groups' archives it would go on running,
+        and its chats would wait, for as long as those uploads take.
+        """
         return not inspection.running and _may_hold_unflushed_history(
             inspection, self._manager.network.network_for(spec)
         )
