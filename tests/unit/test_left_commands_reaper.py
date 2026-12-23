@@ -11,6 +11,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -164,6 +165,42 @@ def test_the_kernel_records_a_command_as_the_reaper_expects():
     )
     assert left == {os.getpid(), command.pid, child}
     assert reaper.read_process(command.pid, os.getuid()) is None
+
+
+#: Its main thread exits, and its second one says when the kernel shows that.
+_THREADED = """
+import ctypes, threading, time
+def outlive():
+    for _ in range(1000):
+        if open("/proc/self/stat", "rb").read().rsplit(b") ", 1)[1].startswith(b"Z"):
+            print("alone", flush=True)
+            time.sleep(60)
+        time.sleep(0.01)
+threading.Thread(target=outlive).start()
+ctypes.CDLL(None).pthread_exit(None)
+"""
+
+
+def test_a_process_is_read_until_its_last_thread_has_ended():
+    """The state the kernel gives is the main thread's, which another thread can outlive."""
+    command = subprocess.Popen(
+        [sys.executable, "-I", "-c", _THREADED], stdout=subprocess.PIPE, start_new_session=True
+    )
+    try:
+        assert command.stdout is not None
+        assert command.stdout.readline() == b"alone\n"
+        running = reaper.read_process(command.pid, os.getuid())
+        command.kill()
+        # Ended, and not collected yet: it is still in /proc.
+        os.waitid(os.P_PID, command.pid, os.WEXITED | os.WNOWAIT)
+        ended = reaper.read_process(command.pid, os.getuid())
+    finally:
+        command.kill()
+        command.communicate()
+
+    assert running is not None
+    assert (running.parent, running.session) == (os.getpid(), command.pid)
+    assert ended is None
 
 
 def _reaper() -> reaper.Reaper:

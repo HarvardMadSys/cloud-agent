@@ -52,7 +52,8 @@ def read_process(pid: int, uid: int) -> Process | None:
         with open(f"/proc/{pid}/stat", "rb") as handle:
             # The command name is in parentheses, and may hold any byte but NUL.
             fields = handle.read().rsplit(b") ", 1)[1].split()
-        if fields[0] in {b"Z", b"X"}:
+        # The state is the main thread's, which other threads can outlive: field 20 counts them all.
+        if fields[0] in {b"Z", b"X"} and int(fields[17]) <= 1:
             return None
         return Process(started=int(fields[19]), parent=int(fields[1]), session=int(fields[3]))
     except (OSError, IndexError, ValueError):
