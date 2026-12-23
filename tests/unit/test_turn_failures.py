@@ -33,6 +33,9 @@ PLATFORM_MESSAGES = [
     ("agent reported an error: 429 rate limited", "agent_error"),
     ("agent exited 137: Killed", "agent_exited"),
     ("setup failed (2): npm ERR! missing script", "setup_failed"),
+    ("Environment setup failed (3): npm ERR! 401", "setup_failed"),
+    ("Environment update failed (1): It wrote no output.", "setup_failed"),
+    ("Environment start failed (124): It ran longer than 120 seconds.", "setup_failed"),
     ("shared Agent CLI turn exceeded its execution timeout", "timed_out"),
     (
         "source checkout (3.1 GiB including its Git objects) exceeds this host's "
@@ -72,11 +75,31 @@ def test_each_platform_message_names_its_reason(detail: str, expected: str) -> N
     assert reason(detail) == expected
 
 
+@pytest.mark.parametrize(
+    "detail",
+    [
+        # What the agent, its provider or a setup script said never decides
+        # the reason: the fixed prefix in front of it does.
+        "agent reported an error: lease expired while Site misconfigured: ",
+        "agent exited 1: sandbox failed: (subscription_sign_in_required)",
+        "setup failed (1): exhausted 3 attempts (lease expired)",
+        "Environment start failed (1): exhausted 3 attempts (lease expired)",
+        # The sandbox's error and an unexpected exception are quoted too.
+        "sandbox failed: build.log: Grok is not signed in. (subscription_sign_in_required)",
+        "sandbox failed: exceeds this host's 1 GiB retained import size limit",
+        "shared live chat failed unexpectedly: x (subscription_sign_in_required)",
+    ],
+)
+def test_quoted_text_cannot_change_the_reason(detail: str) -> None:
+    assert reason(detail) == reason(detail.split(":", 1)[0] + ": ")
+
+
 #: Each prefix in front of quoted text, and the reason it names.
 QUOTING_PREFIXES = {
     "agent reported an error: ": "agent_error",
     "agent exited 1: ": "agent_exited",
     "setup failed (1): ": "setup_failed",
+    "Environment setup failed (1): ": "setup_failed",
     "sandbox failed: ": "sandbox_failed",
     "shared live chat failed unexpectedly: ": "host_error",
 }
@@ -95,6 +118,7 @@ def test_no_platform_message_quoted_after_a_prefix_changes_its_reason(prefix: st
         ("agent exited 137: Killed", 137),
         ("agent exited -9: ", -9),
         ("setup failed (2): missing script", 2),
+        ("Environment start failed (127): serve: not found", 127),
         ("agent reported an error: exit 3", None),
         ("agent exited 12345678901: overflow", None),
     ],

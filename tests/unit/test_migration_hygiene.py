@@ -42,7 +42,6 @@ KNOWN_NUMBER_COLLISIONS: dict[str, tuple[str, ...]] = {}
 #: reason, because "nobody got to it" is how the next one gets added.
 KNOWN_ORPHANS: dict[str, str] = {
     "agent_mcp_invocations": "it held calls for the owner's approval, which agents no longer wait for; dropping it needs a migration",
-    "agent_mcp_transport_sessions": "no code read the sessions it recorded; dropping it needs a migration",
 }
 
 
@@ -258,10 +257,11 @@ def test_no_table_stands_after_the_chain_without_a_reader_or_a_reason() -> None:
     assert "CREATE TABLE" not in (VERSIONS / "0141_schema_baseline.py").read_text(encoding="utf-8")
     live = _live_tables()
     assert live, "the table replay produced nothing; the parser lost its target"
-    assert "agent_mcp_transport_sessions" in live
+    assert "agent_mcp_connections" in live
     retired_in_chain = {
         "agent_identity_namespace",  # the baseline -> dropped by 0142
         "agent_local_identity_namespace",  # the baseline -> dropped by 0142
+        "agent_mcp_transport_sessions",  # the baseline -> dropped by 0170
     }
     assert retired_in_chain <= set(re.findall(r"CREATE TABLE (\w+)", _baseline_text()))
     still_standing = retired_in_chain & live

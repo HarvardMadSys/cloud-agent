@@ -103,7 +103,7 @@ it('counts from the first stage when the claim is not recorded', () => {
   expect(screen.getByText(/Times count from the first recorded stage/)).toBeInTheDocument();
 });
 
-/** The host records no stage for an environment script that failed, only the attempt's error. */
+/** The sandbox manager's answer for a failure that is not a script's own. */
 const FAILURE =
   'sandbox manager failed unexpectedly (SandboxError in POST /workspaces/{workspace_id}/environment/prepare)';
 
@@ -112,6 +112,19 @@ it('says after which stage the setup failed, and the reason the attempt recorded
 
   expect(cells().at(-1)).toEqual([
     `The attempt failed after this stage, before the sandbox was ready.${FAILURE}`,
+  ]);
+});
+
+it('names the script that failed, with the end of its output', () => {
+  const said = 'Environment setup failed (3): npm ci\nnpm ERR! 401';
+  const shown = 'The environment’s setup script failed with exit code 3.\nnpm ci\nnpm ERR! 401';
+  open([...STAGES.slice(0, 2), record(7, 'error', { text: said })], {
+    outcome: 'failed',
+    detail: said,
+  });
+
+  expect(cells().at(-1)).toEqual([
+    `The attempt failed after this stage, before the sandbox was ready.${shown}`,
   ]);
 });
 

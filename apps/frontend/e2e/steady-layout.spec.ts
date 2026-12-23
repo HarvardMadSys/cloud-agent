@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test';
 import { box, configure, emit, noUnknownCalls, outlineGone, overlaps } from './fixture';
+import { settled } from './motion';
 import { expect, test } from './network-change';
 
 const T0 = Date.parse('2026-10-17T00:00:05.000Z');
@@ -75,6 +76,9 @@ async function openTrajectory(page: Page) {
     .getByRole('button', { name: 'trajectory' })
     .click();
   await expect(page.locator('[data-step-key]').first()).toBeVisible();
+  // Playwright scrolls the page to click something that still moves, and the composer slides to
+  // its one line here: the list would leave its top.
+  await settled(page.locator('body'));
 }
 
 async function controls(page: Page) {
