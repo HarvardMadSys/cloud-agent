@@ -9,8 +9,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { clearComposerDrafts } from '@/components/features/agents/composer/useComposerDraft';
 import { clearSideChatDrafts } from '@/components/features/agents/conversation/sideChatStorage';
+import { clearAccountDrafts } from '@/components/features/auth/accountDrafts';
 import { clearAccountResources } from '@/components/features/profile/accountResource';
 import { ACCOUNT_SWITCHED_EVENT, AUTH_EXPIRED_EVENT, pinAccount } from '@/lib/api/client';
 import { announceSession, listenForSession } from '@/lib/auth/sessionSync';
@@ -255,8 +255,7 @@ export function AuthProvider({
     await endSession();
     sessionEpoch.current += 1;
     reading.current = false;
-    clearSideChatDrafts(state.user?.id);
-    clearComposerDrafts(state.user?.id);
+    clearAccountDrafts(state.user?.id);
     clearAccountResources();
     accountId.current = undefined;
     setState(SIGNED_OUT);
