@@ -10,6 +10,9 @@
 #   sudo deploy/ci-runner/provision.sh [--runner-user USER]...  # install (idempotent)
 #   deploy/ci-runner/provision.sh --check [--min-free-gib N]    # report only, never changes the host
 #
+# Either takes --no-kata, for a machine whose jobs start no Kata VM: the image of
+# the throwaway VMs (deploy/ci-runner/vm).
+#
 # The install never restarts Docker or a runner, so it is safe while jobs run.
 # It ends with the --check report, and exits non-zero while anything is missing.
 # It installs:
@@ -97,6 +100,7 @@ HOOK_SETTING=ACTIONS_RUNNER_HOOK_JOB_STARTED
 
 RUNNER_USERS=()
 PROBLEMS=()
+WITH_KATA=1
 
 log() { printf '[ci-runner] %s\n' "$*"; }
 warn() { printf '[ci-runner] WARNING: %s\n' "$*" >&2; }
@@ -489,8 +493,10 @@ cmd_install() {
   install_docker
   grant_docker
   install_hook
-  load_kata_modules
-  install_kata
+  if ((WITH_KATA)); then
+    load_kata_modules
+    install_kata
+  fi
   cmd_check
 }
 
@@ -652,7 +658,9 @@ cmd_check() {
   check_commands
   check_chromium
   check_docker
-  check_kata
+  if ((WITH_KATA)); then
+    check_kata
+  fi
   check_runner_users
   check_hook
   check_disk
@@ -660,7 +668,11 @@ cmd_check() {
     printf '[ci-runner] NOT READY: %d problem(s) above.\n' "${#PROBLEMS[@]}" >&2
     exit 1
   fi
-  log "ready: this machine can take every job of the chameleon fleet"
+  if ((WITH_KATA)); then
+    log "ready: this machine can take every job of the chameleon fleet"
+  else
+    log "ready: this machine can take every job that starts no Kata VM"
+  fi
 }
 
 # ── Arguments ────────────────────────────────────────────────────────────
@@ -672,6 +684,7 @@ MODE=install
 while (($#)); do
   case "$1" in
     --check | check) MODE=check ;;
+    --no-kata) WITH_KATA=0 ;;
     --runner-user)
       [[ $# -ge 2 && -n "$2" ]] || die "--runner-user needs an account name"
       RUNNER_USERS+=("$2")

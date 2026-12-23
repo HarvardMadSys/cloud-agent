@@ -1,0 +1,17 @@
+# Registers the one-job runner that slot %i's next VM will be. The only unit that
+# reads the GitHub App's key; it never runs beside anything a job controls.
+[Unit]
+Description=Register the next CI runner of slot %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# It retries until GitHub answers.
+TimeoutStartSec=infinity
+ExecStart=/usr/local/libexec/ci-vm/ci-vm ticket %i
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run/ci-vm-tickets
+PrivateTmp=yes
+NoNewPrivileges=yes
