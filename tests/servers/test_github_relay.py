@@ -7,10 +7,12 @@ import base64
 import gc
 import gzip
 import json
+import logging
 import os
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
 import httpx
@@ -18,17 +20,25 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from cloud_agent.api import github_relay
+from cloud_agent.api import _github_relay_records, github_relay
 from cloud_agent.api._github_relay_limits import RelayLimits
+from cloud_agent.api._github_relay_records import PullRequestRecords
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
+from cloud_agent.source_control import github_user_token
+from cloud_agent.source_control.github_app import GitHubAppError
+from cloud_agent.source_control.source_control import SourceControlCipher
 from cloud_agent.tokens import mint_residency_github_token
 from cloud_agent_shared.shared_protocol import RESIDENCY_GITHUB_CREDENTIAL_PREFIX
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 pytestmark = pytest.mark.asyncio
 
 _OID = "a" * 40
 _ZERO = "0" * 40
 _OWNER_TOKEN = "ghu_owner_token"
+_GIT_REFS = "https://github.com/owner/repo.git/info/refs?service=git-upload-pack"
 
 
 @pytest.fixture(autouse=True)
@@ -39,10 +49,22 @@ def _secret(monkeypatch):
 
 
 class _Store:
-    """A running turn of ``athr_1`` on ``owner/repo``, owned by ``user_1``."""
+    """A running turn of ``athr_1`` on ``owner/repo``, owned by ``user_1``.
 
-    def __init__(self, *, running: bool = True, connected: bool = True) -> None:
+    The owner's token lives for ``expires_in``. ``record_failures`` are raised by the first
+    writes of a pull request, in order.
+    """
+
+    def __init__(
+        self,
+        *,
+        running: bool = True,
+        connected: bool = True,
+        expires_in: timedelta = timedelta(hours=1),
+        record_failures: Sequence[Exception] = (),
+    ) -> None:
         self.recorded: list[dict[str, Any]] = []
+        self.record_failures = list(record_failures)
         self.cleared: list[str] = []
         store = self
 
@@ -59,15 +81,33 @@ class _Store:
                 }
 
             async def record_pull_request(self, **row):
+                if store.record_failures:
+                    raise store.record_failures.pop(0)
                 store.recorded.append(row)
 
         class SourceControl:
+            leased = False
+
             async def get_github_account(self, *, user_id):
                 if not connected:
                     return None
                 return {
                     "access_token_ciphertext": "ciphertext",
-                    "access_expires_at": datetime.now(UTC) + timedelta(hours=1),
+                    "access_expires_at": datetime.now(UTC) + expires_in,
+                }
+
+            @asynccontextmanager
+            async def try_serialize_github_account(self, *, user_id):
+                yield self
+
+            async def claim_github_token_refresh(self, **_claim):
+                if self.leased:
+                    return None
+                self.leased = True  # a renewal that fails keeps its lease, for longer than a test
+                return {
+                    "refresh_generation": 1,
+                    "refresh_token_ciphertext": "refresh ciphertext",
+                    "access_token_ciphertext": "ciphertext",
                 }
 
             async def clear_github_tokens(self, *, user_id, access_token_ciphertext):
@@ -79,7 +119,10 @@ class _Store:
 
 
 class _GitHub:
-    """GitHub, answering every request with ``status`` and recording what it got."""
+    """GitHub, answering every request with ``status`` and recording what it got.
+
+    As ``api.github.com`` does, it gzips the answer to a request that offers gzip.
+    """
 
     def __init__(
         self, status: int = 200, body: Any = None, headers: dict[str, str] | None = None
@@ -93,12 +136,13 @@ class _GitHub:
     async def handle(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         self.bodies.append(await request.aread())
+        answer = json.dumps(self.body).encode()
+        headers = {"content-type": "application/json", **self.headers}
+        if "gzip" in request.headers.get("accept-encoding", ""):
+            answer = gzip.compress(answer)
+            headers["content-encoding"] = "gzip"
         # A stream, as from the network: the relay streams it back unread.
-        return httpx.Response(
-            self.status,
-            headers={"content-type": "application/json", **self.headers},
-            stream=httpx.ByteStream(json.dumps(self.body).encode()),
-        )
+        return httpx.Response(self.status, headers=headers, stream=httpx.ByteStream(answer))
 
 
 def _upstream(github: _GitHub) -> httpx.AsyncClient:
@@ -107,18 +151,31 @@ def _upstream(github: _GitHub) -> httpx.AsyncClient:
 
 
 def _app(
-    store: _Store, client_for_github: httpx.AsyncClient, limits: RelayLimits | None
+    store: _Store,
+    client_for_github: httpx.AsyncClient,
+    limits: RelayLimits | None,
+    records: PullRequestRecords | None = None,
+    renewal_failure: Exception | None = None,
+    cipher: Any = None,
 ) -> FastAPI:
+    async def refresh_user_token(_refresh_token: str, *, timeout_s: float) -> None:
+        assert renewal_failure is not None
+        raise renewal_failure
+
     app = FastAPI()
     app.include_router(github_relay.router)
     app.dependency_overrides[get_storage] = lambda: store
     app.dependency_overrides[get_agent_app_credentials] = lambda: SimpleNamespace(
-        cipher=SimpleNamespace(decrypt=lambda ciphertext: _OWNER_TOKEN)
+        cipher=cipher or SimpleNamespace(decrypt=lambda ciphertext: _OWNER_TOKEN),
+        request_timeout_s=30.0,
+        refresh_user_token=refresh_user_token,
     )
     app.dependency_overrides[github_relay.get_relay_client] = lambda: client_for_github
     # Each test's own bounds, so no request of another test is counted against it.
     held = limits if limits is not None else RelayLimits()
     app.dependency_overrides[github_relay.get_limits] = lambda: held
+    later = records if records is not None else PullRequestRecords(delays=())
+    app.dependency_overrides[github_relay.get_records] = lambda: later
     return app
 
 
@@ -131,10 +188,13 @@ async def _send(
     auth: str | None = None,
     upstream: httpx.AsyncClient | None = None,
     limits: RelayLimits | None = None,
+    records: PullRequestRecords | None = None,
+    renewal_failure: Exception | None = None,
+    cipher: Any = None,
     **kwargs: Any,
 ) -> httpx.Response:
     client_for_github = upstream if upstream is not None else _upstream(github)
-    app = _app(store, client_for_github, limits)
+    app = _app(store, client_for_github, limits, records, renewal_failure, cipher)
     headers = dict(kwargs.pop("headers", {}))
     if auth is not None:
         headers["Authorization"] = auth
@@ -231,6 +291,49 @@ async def test_a_cookie_one_answer_sets_goes_out_with_no_later_request():
         )
     assert as_owner.status_code == as_nobody.status_code == 200
     assert [request.headers.get("cookie") for request in github.requests] == [None, None]
+
+
+async def _answer_as_received(
+    github: _GitHub, url: str, accept_encoding: str | None, **headers: str
+) -> tuple[httpx.Headers, bytes]:
+    """The answer's headers and its body as sent, for a client that offers ``accept_encoding``."""
+    async with _upstream(github) as upstream:
+        transport = ASGITransport(app=_app(_Store(), upstream, None))
+        async with AsyncClient(transport=transport) as client:
+            request = client.build_request("GET", url, headers=headers)
+            # The test client offers gzip unless told otherwise.
+            del request.headers["accept-encoding"]
+            if accept_encoding is not None:
+                request.headers["accept-encoding"] = accept_encoding
+            answer = await client.send(request, stream=True)
+            return answer.headers, b"".join([chunk async for chunk in answer.aiter_raw()])
+
+
+_RELEASE = "https://api.github.com/repos/cli/cli/releases/latest"
+
+
+@pytest.mark.parametrize("url", [_RELEASE, "https://api.github.com/repos/owner/repo"])
+async def test_a_client_that_offers_no_encoding_gets_a_plain_answer(url):
+    """Plain ``curl`` offers none, and what reads its output cannot decode gzip."""
+    github = _GitHub(body={"tag_name": "v1.2.3"})
+    headers, body = await _answer_as_received(
+        github, url, None, authorization=f"token {_placeholder()}"
+    )
+    assert "content-encoding" not in headers
+    assert json.loads(body) == {"tag_name": "v1.2.3"}
+
+
+# What gh, git and ``curl --compressed`` send, and a client that refuses every encoding.
+@pytest.mark.parametrize("offered", ["gzip", "deflate, gzip, br, zstd", "identity", ""])
+async def test_an_encoding_the_client_names_is_what_github_is_asked_for(offered):
+    github = _GitHub(body={"tag_name": "v1.2.3"})
+    headers, body = await _answer_as_received(github, _RELEASE, offered)
+    (sent,) = github.requests
+    assert sent.headers["accept-encoding"] == offered
+    if "gzip" in offered:
+        assert headers["content-encoding"] == "gzip"
+        body = gzip.decompress(body)
+    assert json.loads(body) == {"tag_name": "v1.2.3"}
 
 
 async def test_another_repository_is_reached_as_nobody():
@@ -395,7 +498,11 @@ async def test_a_created_pull_request_is_recorded_for_the_conversation(html_url)
     ]
 
 
-async def _create_pull_request(store: _Store, html_url: str) -> httpx.Response:
+async def _create_pull_request(
+    store: _Store,
+    html_url: str = "https://github.com/owner/repo/pull/42",
+    records: PullRequestRecords | None = None,
+) -> httpx.Response:
     github = _GitHub(201, {"number": 42, "html_url": html_url, "head": {"ref": "fix"}})
     return await _send(
         store,
@@ -404,6 +511,7 @@ async def _create_pull_request(store: _Store, html_url: str) -> httpx.Response:
         "https://api.github.com/repos/owner/repo/pulls",
         auth=f"token {_placeholder()}",
         json={"title": "Fix", "head": "fix", "base": "dev"},
+        records=records,
     )
 
 
@@ -423,6 +531,165 @@ async def test_an_answer_naming_another_page_records_no_pull_request(html_url):
     assert response.status_code == 201
     assert response.json()["html_url"] == html_url
     assert store.recorded == []
+
+
+def _logged(records: list[logging.LogRecord], event: str) -> list[logging.LogRecord]:
+    return [record for record in records if record.getMessage() == event]
+
+
+async def _written(records: PullRequestRecords) -> None:
+    """Return once no record waits to be written any more."""
+    async with asyncio.timeout(5):
+        while records.count:
+            await asyncio.sleep(0)
+
+
+async def test_a_created_pull_request_is_answered_before_it_can_be_recorded(caplog):
+    """An error here would have the agent create it again, which GitHub refuses."""
+    store = _Store(record_failures=[TimeoutError("no connection"), OSError("the database is away")])
+    records = PullRequestRecords(delays=(0.0,) * 5, answer_wait_s=0.0)
+    with caplog.at_level(logging.INFO, logger="cloud_agent.github_relay"):
+        response = await _create_pull_request(store, records=records)
+        assert response.status_code == 201 and response.json()["number"] == 42
+        await _written(records)
+    assert [row["number"] for row in store.recorded] == [42]
+    assert len(_logged(caplog.records, "agent_github_relay_pull_request_retry")) == 2
+    [recorded] = _logged(caplog.records, "agent_github_relay_pull_request_recorded")
+    assert (recorded.thread_id, recorded.job_id, recorded.pr_number) == ("athr_1", "ajob_1", 42)
+
+
+async def test_a_pull_request_is_recorded_by_the_time_it_is_answered():
+    """The owner's page, told of the answer, reads the record at once."""
+    store = _Store(record_failures=[OSError("the database is away")])
+    records = PullRequestRecords(delays=(0.0,))
+    await _create_pull_request(store, records=records)
+    assert [row["number"] for row in store.recorded] == [42]
+
+
+async def test_a_pull_request_that_is_never_recorded_is_logged(caplog):
+    """Given up within a bound, with what it takes to record it by hand."""
+    store = _Store(record_failures=[OSError("the database is away")] * 10)
+    records = PullRequestRecords(delays=(0.0, 0.0))
+    with caplog.at_level(logging.INFO, logger="cloud_agent.github_relay"):
+        response = await _create_pull_request(store, records=records)
+        await _written(records)
+    assert response.status_code == 201
+    assert store.recorded == [] and len(store.record_failures) == 7  # tried three times
+    [lost] = _logged(caplog.records, "agent_github_relay_pull_request_lost")
+    assert lost.levelno == logging.ERROR
+    assert (lost.thread_id, lost.job_id, lost.pr_number) == ("athr_1", "ajob_1", 42)
+
+
+async def test_a_write_the_database_never_answers_is_ended_and_tried_again(monkeypatch):
+    monkeypatch.setattr(_github_relay_records, "_TRY_S", 0.01)
+    store = _Store()
+    write = store.github_relay.record_pull_request
+    hung = 0
+
+    async def hangs_once(**row: Any) -> None:
+        nonlocal hung
+        if not hung:
+            hung += 1
+            await asyncio.Event().wait()
+        await write(**row)
+
+    store.github_relay.record_pull_request = hangs_once
+    records = PullRequestRecords(delays=(0.0,), answer_wait_s=0.0)
+    assert (await _create_pull_request(store, records=records)).status_code == 201
+    await _written(records)
+    assert [row["number"] for row in store.recorded] == [42]
+
+
+@pytest.mark.parametrize("database_back", [True, False])
+async def test_a_process_that_stops_tries_each_waiting_record_once_more(caplog, database_back):
+    failures = [OSError("the database is away")] * (1 if database_back else 5)
+    store = _Store(record_failures=failures)
+    records = PullRequestRecords(delays=(3600.0, 3600.0), answer_wait_s=0.0)
+    with caplog.at_level(logging.INFO, logger="cloud_agent.github_relay"):
+        await _create_pull_request(store, records=records)
+        async with asyncio.timeout(5):
+            while len(store.record_failures) == len(failures):
+                await asyncio.sleep(0)
+        assert store.recorded == [] and records.count == 1
+        await records.close()
+    assert records.count == 0
+    assert [row["number"] for row in store.recorded] == ([42] if database_back else [])
+    lost = _logged(caplog.records, "agent_github_relay_pull_request_lost")
+    assert len(lost) == (0 if database_back else 1)
+
+
+_RENEWAL_FAILURES = [
+    pytest.param(GitHubAppError("could not refresh (502)", status=502), id="refused"),
+    pytest.param(httpx.ReadTimeout("timed out"), id="timeout"),
+]
+
+
+@pytest.mark.parametrize("failure", _RENEWAL_FAILURES)
+async def test_the_stored_token_is_used_while_it_works_when_its_renewal_fails(failure):
+    """A renewal starts minutes before the token ends, so a passing failure costs nothing."""
+    github, store = _GitHub(), _Store(expires_in=timedelta(minutes=2))
+    response = await _send(
+        store,
+        github,
+        "GET",
+        "https://api.github.com/repos/owner/repo",
+        auth=f"token {_placeholder()}",
+        renewal_failure=failure,
+    )
+    assert response.status_code == 200
+    (sent,) = github.requests
+    assert sent.headers["authorization"] == f"Bearer {_OWNER_TOKEN}"
+    assert store.cleared == []
+
+
+@pytest.mark.parametrize("failure", _RENEWAL_FAILURES)
+@pytest.mark.parametrize("url", ["https://api.github.com/repos/owner/repo", _GIT_REFS])
+async def test_an_ended_token_that_cannot_be_renewed_now_is_refused_for_now(
+    monkeypatch, failure, url
+):
+    monkeypatch.setattr(github_user_token, "_WAIT_INTERVAL_S", 0)
+    github, store = _GitHub(), _Store(expires_in=-timedelta(minutes=1))
+    response = await _send(
+        store,
+        github,
+        "GET",
+        url,
+        auth=f"token {_placeholder()}",
+        renewal_failure=failure,
+    )
+    assert response.status_code == 503
+    assert int(response.headers["retry-after"]) > 0
+    assert "Try again" in response.text
+    assert github.requests == [] and store.cleared == []
+
+
+@pytest.mark.parametrize("expires_in", [timedelta(hours=1), -timedelta(hours=1)])
+async def test_a_stored_token_this_deployment_cannot_read_is_not_said_to_be_renewed(
+    caplog, expires_in
+):
+    """As after the key was replaced: only a new connection ends it, so no retry is offered."""
+    github, store = _GitHub(), _Store(expires_in=expires_in)
+    with caplog.at_level(logging.INFO, logger="cloud_agent.github_relay"):
+        answers = [
+            await _send(
+                store,
+                github,
+                "GET",
+                "https://api.github.com/repos/owner/repo",
+                auth=f"token {_placeholder()}",
+                cipher=SourceControlCipher("the key that replaced the token's own"),
+            )
+            for _ in range(2)
+        ]
+    for answer in answers:
+        assert answer.status_code == 403
+        assert "retry-after" not in answer.headers
+        assert "must disconnect GitHub in Cloud Agent and connect it again" in answer.text
+    assert github.requests == [] and store.cleared == []
+    logged = _logged(caplog.records, "agent_github_relay_token_unreadable")
+    assert [(record.levelno, record.thread_id) for record in logged] == [
+        (logging.ERROR, "athr_1")
+    ] * 2
 
 
 async def test_creating_a_tag_through_the_api_is_refused():

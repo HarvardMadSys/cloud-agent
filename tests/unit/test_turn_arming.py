@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from dataclasses import replace
 
 import pytest
 from tests.unit.test_shared_session_supervisor import (
@@ -16,13 +17,20 @@ from tests.unit.test_shared_session_supervisor import (
 
 from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
+from cloud_agent_host.runtimes import registered_runtimes
+from cloud_agent_host.runtimes.live import member_launch
 from cloud_agent_host.session_lifecycle import SessionLeaseLost
 from cloud_agent_host.supervisor.turn_arming import run_beside
 
 _CENSUS_THREAD = "turn-member-census"
 
 
-def _resident(manager: _Manager, factory: _TransportFactory | None = None):
+def _resident(
+    manager: _Manager,
+    factory: _TransportFactory | None = None,
+    *,
+    runtime_id: str = "claude-code",
+):
     """A supervisor whose source member holds a lease and a live CLI."""
     factory = factory or _TransportFactory()
     supervisor = SharedChatSessionSupervisor(manager, transport_factory=factory)
@@ -37,7 +45,10 @@ def _resident(manager: _Manager, factory: _TransportFactory | None = None):
     supervisor.ensure_resident(
         "athr_source",
         lease.token,
-        _launch("athr_source", native_session_id="native-source", slot=0),
+        replace(
+            _launch("athr_source", native_session_id="native-source", slot=0),
+            runtime_id=runtime_id,
+        ),
     )
     # Window censuses tick on their own thread; none is under test here.
     supervisor._stop.set()
@@ -67,6 +78,19 @@ class _MarkedManager(_Manager):
         self.events.append(("marks-begin",))
         self.marks_fenced.set()
         return object()
+
+
+@pytest.mark.parametrize("runtime_id", registered_runtimes())
+def test_a_turn_outside_kata_reads_the_marks_of_every_cli_that_makes_them(runtime_id):
+    manager = _MarkedManager()
+    supervisor, lease, _ = _resident(manager, runtime_id=runtime_id)
+
+    _start(supervisor, lease.token)
+
+    member = supervisor.state.members["athr_source"].members["athr_source"]
+    marked = member_launch(runtime_id).marks_tool_calls
+    assert (member.tool_mark_reader is not None) == marked
+    assert manager.events.count(("marks-begin",)) == int(marked)
 
 
 def test_a_kata_census_ends_before_the_guest_observer_fence_is_taken():

@@ -693,7 +693,7 @@ _LOCK_MEMBER = (
 
 
 @pytest.mark.parametrize("target_sorts_first", [True, False], ids=["target-first", "source-first"])
-@pytest.mark.parametrize("writer", ["establish", "finalize", "reap", "delete"])
+@pytest.mark.parametrize("writer", ["establish", "finalize", "fail", "reap", "delete"])
 async def test_a_write_to_both_fork_members_takes_them_in_a_heartbeats_order(
     job_pool, job_store: Storage, monkeypatch, writer: str, target_sorts_first: bool
 ):
@@ -703,6 +703,15 @@ async def test_a_write_to_both_fork_members_takes_them_in_a_heartbeats_order(
         await _materialized(job_store, operation)
     if writer == "delete":
         assert await job_store.session_fork.finalize_session_fork(operation_id=operation["id"])
+    if writer == "fail":
+        # Refused before its residencies were minted, with no coordinator at work.
+        async with job_pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_session_forks SET coordinator_token = NULL, "
+                "coordinator_lease_expires_at = NULL, source_residency_generation = NULL "
+                "WHERE id = $1",
+                operation["id"],
+            )
     if writer == "reap":
         # Its coordinator stopped before the host's receipt was recorded.
         async with job_pool.acquire() as conn:
@@ -718,6 +727,9 @@ async def test_a_write_to_both_fork_members_takes_them_in_a_heartbeats_order(
         ),
         "finalize": lambda: job_store.session_fork.finalize_session_fork(
             operation_id=operation["id"]
+        ),
+        "fail": lambda: job_store.session_fork.fail_unstarted_session_fork(
+            operation_id=operation["id"], error="the host is busy"
         ),
         "reap": lambda: job_store.session_fork.reap_stalled_session_forks(stall_seconds=0),
         "delete": lambda: job_store.conversation_commands.delete_sessions(

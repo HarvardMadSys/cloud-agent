@@ -735,8 +735,9 @@ cleared, and hosts delete the snapshots those members built from it.
 
 Erasure removes every row of the account's Agent data and never another
 owner's row; any other row of another owner that refers to the account's data
-blocks it. Goal wakeups and operation measurements of its conversations go too. Identifiers, password, sessions, tokens, codes, sign-in events and mail
-recipients go too. The admin audit trail keeps every row about the account.
+blocks it. The history of its deleted sandboxes, and the goal wakeups and
+operation measurements of its conversations, go too. Identifiers, password,
+sessions, tokens, codes, sign-in events and mail recipients go too. The admin audit trail keeps every row about the account.
 The account row stays as an erased tombstone that every gate denies and that
 can never be reopened. The erasure's own audit row lists what was removed and
 the sandbox deletion archives and environment snapshots left in the bucket,

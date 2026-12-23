@@ -45,6 +45,7 @@ class ClaudeMember(MemberLaunch):
     """Claude Code's steps: its private config, plugins, prompt, attribution and Fork."""
 
     reaps_before_preparation = True
+    marks_tool_calls = True
 
     @override
     def prepare_member(

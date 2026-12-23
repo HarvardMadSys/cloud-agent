@@ -1,16 +1,23 @@
 """Whether text can be stored as it is: Postgres keeps neither NUL nor a surrogate.
 
 ``is_storable_json`` answers for text that is dropped rather than repaired, so
-it has to agree with what the replacing helpers would change.
+it has to agree with what the replacing helpers would change. ``finite_json``
+replaces the numbers that neither ``jsonb`` nor JSON itself has.
 """
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
 
-from cloud_agent_shared.storable_text import is_storable_json, storable_json, storable_text
+from cloud_agent_shared.storable_text import (
+    finite_json,
+    is_storable_json,
+    storable_json,
+    storable_text,
+)
 
 _STORABLE: list[Any] = [
     "plain",
@@ -61,3 +68,14 @@ def test_storable_means_the_replacing_helpers_change_nothing(value: Any) -> None
     assert is_storable_json(value) == (storable_json(value) == value)
     if isinstance(value, str):
         assert is_storable_json(value) == (storable_text(value) == value)
+
+
+def test_a_number_json_cannot_write_becomes_null() -> None:
+    parsed = json.loads('{"a": NaN, "b": [Infinity, -Infinity, 1e999], "c": "NaN", "d": 1.5}')
+    assert finite_json(parsed) == {"a": None, "b": [None, None, None], "c": "NaN", "d": 1.5}
+    assert finite_json(float("inf")) is None
+
+
+@pytest.mark.parametrize("value", _STORABLE + _UNSTORABLE)
+def test_any_other_value_is_returned_as_it_is(value: Any) -> None:
+    assert finite_json(value) is value

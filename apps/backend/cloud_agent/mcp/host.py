@@ -30,6 +30,7 @@ from cloud_agent.mcp.transports import (
     TransportError,
     connect_streamable,
 )
+from cloud_agent_shared.storable_text import encodable_json, finite_json, storable_text
 
 logger = get_logger(__name__)
 
@@ -49,10 +50,14 @@ _MAX_CONTINUATIONS = 3
 
 
 class HostError(RuntimeError):
-    """Raised when a host operation cannot proceed, with a diagnosis kind."""
+    """Raised when a host operation cannot proceed, with a diagnosis kind.
+
+    The message may quote the server. It is stored with the connection, so what Postgres
+    cannot store is replaced.
+    """
 
     def __init__(self, message: str, *, kind: str = "unreachable") -> None:
-        super().__init__(message)
+        super().__init__(storable_text(message))
         self.kind = kind
 
 
@@ -513,7 +518,7 @@ class McpHost:
                     protocol.TOOLS_CALL, params, input_schema=input_schema
                 )
                 if not protocol.input_required(result):
-                    return self.render_result(result)
+                    return self._finished(result)
                 params = {**base, "inputResponses": _input_responses(result.get("inputRequests"))}
                 # Echoed verbatim, never invented: an opaque value of the server's.
                 if state := result.get("requestState"):
@@ -526,7 +531,9 @@ class McpHost:
     async def read_resource(self, session: Session, *, uri: str) -> dict[str, Any]:
         """Read one resource, bounded and honestly rendered."""
         async with session.using():
-            result = await session.transport.request(protocol.RESOURCES_READ, {"uri": uri})
+            result = _writable(
+                await session.transport.request(protocol.RESOURCES_READ, {"uri": uri})
+            )
         if protocol.input_required(result):
             raise HostError(
                 "this resource needs input from the user before it can be read",
@@ -550,7 +557,7 @@ class McpHost:
         if arguments:
             params["arguments"] = dict(arguments)
         async with session.using():
-            result = await session.transport.request(protocol.PROMPTS_GET, params)
+            result = _writable(await session.transport.request(protocol.PROMPTS_GET, params))
         if not isinstance(result, Mapping):
             raise HostError("the server's prompt reply is not an object")
         messages = result.get("messages")
@@ -569,8 +576,32 @@ class McpHost:
             "messages": rendered,
         }
 
+    def _finished(self, result: Any) -> ToolResult:
+        """Render the result of a call that ran; one that cannot be passed on still says it ran.
+
+        An error would read as a call that did not happen, and an agent that repeats a write
+        makes it twice.
+        """
+        try:
+            return self.render_result(result)
+        except Exception as exc:
+            reason = (
+                str(exc) if isinstance(exc, HostError) else "the server's result could not be read"
+            )
+            logger.warning(
+                "agent_mcp_result_left_out",
+                extra={"event": "agent_mcp_result_left_out", "reason": reason},
+                exc_info=exc,
+            )
+        text = f"The tool ran, but its result is left out: {reason}."
+        return ToolResult(
+            content=(ContentBlock(type="text", text=text),),
+            is_error=isinstance(result, Mapping) and bool(result.get("isError")),
+        )
+
     def render_result(self, result: Any) -> ToolResult:
         """Normalize a ``tools/call`` result into the bounded shape runtimes see."""
+        result = _writable(result)
         if not isinstance(result, Mapping):
             return ToolResult(content=(ContentBlock(type="text", text=str(result or "")),))
         raw_content = result.get("content")
@@ -665,6 +696,11 @@ class McpHost:
 
     def _oversized(self, value: str) -> bool:
         return len(value.encode()) > self._limits.max_content_bytes
+
+
+def _writable(result: Any) -> Any:
+    """A server's result as JSON in UTF-8 can carry it: half a surrogate pair or a NaN cannot be."""
+    return finite_json(encodable_json(result))
 
 
 def _only(item: Mapping[str, Any], *keys: str) -> dict[str, Any]:
