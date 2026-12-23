@@ -36,6 +36,9 @@ const PROBLEMS = {
   error: 'settings.memory.error',
   conflict: 'settings.memory.conflict',
   invalid: 'settings.memory.invalid',
+  length: 'settings.memory.invalidLength',
+  credential: 'settings.memory.invalidCredential',
+  temporary: 'settings.memory.invalidTemporary',
   full: 'settings.memory.full',
   exists: 'settings.memory.exists',
 } as const;
@@ -46,6 +49,8 @@ function problemOf(cause: unknown): Problem {
     if (cause.code === 'memory_scope_full') return 'full';
     if (cause.code === 'memory_exists') return 'exists';
     if (cause.statusCode === 409) return 'conflict';
+    const reason = cause.details?.reason;
+    if (reason === 'length' || reason === 'credential' || reason === 'temporary') return reason;
     if (cause.statusCode === 400 || cause.statusCode === 422) return 'invalid';
   }
   return 'error';

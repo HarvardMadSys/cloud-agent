@@ -15,6 +15,7 @@ from cloud_agent.memory.agent_memory import (
     MEMORY_CONTENT_LIMIT,
     AgentMemoryDisabled,
     AgentMemoryFull,
+    AgentMemoryInvalid,
     AgentMemoryNotFound,
     AgentMemoryTaskEnded,
 )
@@ -109,6 +110,10 @@ _INVALID_CONTENT = (
 )
 
 
+#: An agent's text is refused for naming a credential in this form too.
+_CREDENTIAL_WORDING = " Put no ':', '=' or 'is' after the credential's name."
+
+
 def _error(text: str) -> dict[str, Any]:
     return {"content": [{"type": "text", "text": text}], "isError": True}
 
@@ -170,6 +175,9 @@ async def call(
         return _error(
             "This scope is full of memories the owner wrote. Nothing was saved; tell the owner."
         )
+    except AgentMemoryInvalid as exc:
+        wording = _CREDENTIAL_WORDING if exc.reason == "credential" else ""
+        return _error(f"Nothing was saved: {exc}{wording}")
     except ValueError:
         return _error(_INVALID_CONTENT)
     except Exception:

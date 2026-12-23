@@ -337,6 +337,23 @@ describe('one scope of durable memories', () => {
     );
   });
 
+  it.each([
+    ['length', 'at most 240 characters'],
+    ['credential', 'without its value'],
+    ['temporary', 'holds for every task'],
+  ])('says that a memory was refused for its %s', async (reason, words) => {
+    vi.mocked(addMemory).mockRejectedValueOnce(
+      new APIError('memory_invalid', 'Invalid.', 422, { reason }),
+    );
+    render(panel());
+    await screen.findByText(saved.content);
+    fireEvent.change(screen.getByRole('textbox', { name: 'New memory' }), {
+      target: { value: 'A rule' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+  });
+
   it('explains a paused scope and retries a failed load', async () => {
     vi.mocked(getMemories)
       .mockRejectedValueOnce(new Error('offline'))
