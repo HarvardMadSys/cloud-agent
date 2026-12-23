@@ -36,6 +36,22 @@ describe('facts', () => {
     },
   );
 
+  it('sets them one after another in a line, each with one tip over label and value', () => {
+    render(
+      <Facts look="inline" className="flex-col">
+        <Fact label="Blocked by" tip="To-dos to finish first." tone="warning">
+          #1, #2
+        </Fact>
+      </Facts>,
+    );
+    expect(screen.getByRole('term')).toHaveTextContent('Blocked by');
+    const value = screen.getByRole('definition');
+    expect(value).toHaveTextContent('#1, #2');
+    expect(value).toHaveClass('text-status-warning');
+    expect(value.closest('[title]')).toHaveAttribute('title', 'To-dos to finish first.');
+    expect(value.closest('[title]')).toContainElement(screen.getByRole('term'));
+  });
+
   it('sets a figure at the far end, and reads what it covers after it', () => {
     render(
       <Facts>

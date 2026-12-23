@@ -11,6 +11,8 @@ const LISTS = {
   plain: 'grid grid-cols-[minmax(0,8rem)_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-[13px] leading-5',
   /** The same in small print, for a narrow pane. */
   small: 'grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-1 text-[12px]',
+  /** One after another in a line that wraps. `flex-col` gives each a line of its own. */
+  inline: 'flex flex-wrap gap-x-4 gap-y-0.5',
   /** Side by side, each label over its value. */
   tiles: 'grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-x-4 gap-y-2',
 };
@@ -61,7 +63,7 @@ export function Fact({
   label: ReactNode;
   children: ReactNode;
   tone?: keyof typeof INK;
-  /** What the value counts, on hover over its label. */
+  /** What the value counts, on hover over its label; over the whole fact in a line. */
   tip?: string;
   /** A row's value is a measured figure, set at the far end of its label's line. */
   figure?: boolean;
@@ -82,6 +84,16 @@ export function Fact({
         <dt title={tip} className="break-words text-secondary">
           {label}
         </dt>
+        <dd {...value} className={`min-w-0 [overflow-wrap:anywhere] ${INK[tone]}`}>
+          {children}
+        </dd>
+      </div>
+    );
+  }
+  if (look === 'inline') {
+    return (
+      <div title={tip} className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+        <dt className="break-words text-secondary">{label}</dt>
         <dd {...value} className={`min-w-0 [overflow-wrap:anywhere] ${INK[tone]}`}>
           {children}
         </dd>

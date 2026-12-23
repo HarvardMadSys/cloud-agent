@@ -40,8 +40,7 @@ export function Meter({ share, className = 'w-14' }: { share: number; className?
 // rows; then a `Section` each, under a hairline.
 
 /** States under a heading, each with what it is the state of. */
-export const HEAD_STATES = 'flex flex-wrap items-center gap-x-6 gap-y-1 text-sm leading-5';
-export const HEAD_STATE = 'flex min-w-0 items-center gap-2';
+const HEAD_STATES = 'flex flex-wrap items-center gap-x-6 gap-y-1 text-sm leading-5';
 
 /**
  * What a detail page says under its title, as its `PageHeader`'s children, in this order: the

@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge';
 import type { StatusTone } from '@/components/ui/StatusText';
 import { useId, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
+import { Fact, Facts } from '@/components/ui/Facts';
 import { DISCLOSURE_SUMMARY, DisclosureChevron } from '@/components/ui/DisclosureChevron';
 import { Markdown } from '@/components/ui/Markdown';
 import { CheckIcon } from '@/components/ui/icons';
@@ -13,6 +14,7 @@ import {
   recordedAgentStates,
   recordedAgentTargets,
   recordedTasks,
+  type ActivityTask,
   type DelegationReply,
   type ToolActivity,
   type ToolActivityTitle,
@@ -109,12 +111,24 @@ function TaskState({ status }: { status?: string }) {
   return <span className="sr-only">{t(STATUS_LABELS[status])}</span>;
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+/** Who has a to-do, what it waits on and what waits on it. Nothing where none is recorded. */
+export function TaskFacts({ task }: { task: ActivityTask }) {
+  const t = useT();
+  const ids = (list: string[]) => list.map((id) => `#${id}`).join(', ');
+  const facts = [
+    [t('toolActivity.owner'), task.owner],
+    [t('toolActivity.blockedBy'), ids(task.blockedBy)],
+    [t('toolActivity.blocks'), ids(task.blocks)],
+  ].filter(([, value]) => value);
+  if (!facts.length) return null;
   return (
-    <div className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 text-xs">
-      <dt className="text-muted">{label}</dt>
-      <dd className="min-w-0 break-words text-gray-600 dark:text-gray-300">{children}</dd>
-    </div>
+    <Facts look="inline" className="flex-col text-xs leading-5">
+      {facts.map(([label, value]) => (
+        <Fact key={label} label={label}>
+          {value}
+        </Fact>
+      ))}
+    </Facts>
   );
 }
 
@@ -178,23 +192,7 @@ export function ToolActivityDetails({
                       <p className="mt-1 whitespace-pre-wrap break-words">{task.description}</p>
                     </details>
                   ) : null}
-                  {task.owner || task.blockedBy.length || task.blocks.length ? (
-                    <dl className="space-y-0.5">
-                      {task.owner ? (
-                        <Field label={t('toolActivity.owner')}>{task.owner}</Field>
-                      ) : null}
-                      {task.blockedBy.length ? (
-                        <Field label={t('toolActivity.blockedBy')}>
-                          {task.blockedBy.map((id) => `#${id}`).join(', ')}
-                        </Field>
-                      ) : null}
-                      {task.blocks.length ? (
-                        <Field label={t('toolActivity.blocks')}>
-                          {task.blocks.map((id) => `#${id}`).join(', ')}
-                        </Field>
-                      ) : null}
-                    </dl>
-                  ) : null}
+                  <TaskFacts task={task} />
                 </div>
               </li>
             ))}

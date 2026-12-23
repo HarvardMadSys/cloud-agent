@@ -31,7 +31,7 @@ import {
 } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 import { TableDetailRow } from '@/components/ui/TableDetailRow';
-import { EMPTY_VALUE, FINE_PRINT, HEAD_STATE, HEAD_STATES } from '../console';
+import { EMPTY_VALUE, FINE_PRINT } from '../console';
 import { dateTime, Time } from '../shared';
 import type { Density } from './density';
 import { accountLabel, accountName, signInLabel } from './naming';
@@ -484,20 +484,16 @@ export function AccountFacts({ account }: { account: AccountEntry }) {
 export function AccountStates({ account }: { account: AccountEntry }) {
   const t = useT();
   return (
-    <dl className={HEAD_STATES}>
-      <div className={HEAD_STATE}>
-        <dt className="text-secondary">{t('adminAccounts.column.access')}</dt>
-        <dd className="inline-flex items-center gap-2">
+    <Facts look="inline" className="text-sm leading-5">
+      <Fact label={t('adminAccounts.column.access')}>
+        <span className="inline-flex items-center gap-2">
           <AccessState account={account} />
-        </dd>
-      </div>
-      <div className={HEAD_STATE}>
-        <dt className="text-secondary">{t('adminAccounts.column.account')}</dt>
-        <dd>
-          <State tone={STATE_TONES[account.status]} label={stateLabel(STATES, account.status, t)} />
-        </dd>
-      </div>
-    </dl>
+        </span>
+      </Fact>
+      <Fact label={t('adminAccounts.column.account')}>
+        <State tone={STATE_TONES[account.status]} label={stateLabel(STATES, account.status, t)} />
+      </Fact>
+    </Facts>
   );
 }
 

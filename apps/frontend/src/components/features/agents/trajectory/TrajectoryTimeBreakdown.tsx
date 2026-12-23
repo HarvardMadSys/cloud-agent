@@ -1,4 +1,5 @@
 import { Disclosure } from '@/components/ui/Disclosure';
+import { Fact, Facts } from '@/components/ui/Facts';
 import { useT } from '@/components/providers';
 import { formatDuration } from '@/lib/metricFormat';
 import type { AgentJobApi } from '@/lib/api/agents';
@@ -45,22 +46,21 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
         <p className="mt-1 text-[12px] text-secondary">{t('trajectory.time.none')}</p>
       ) : (
         <>
-          <dl className="mt-2 text-[12px]">
-            <div
-              title={tip(
+          <Facts look="inline" className="mt-2 text-[12px]">
+            <Fact
+              label={t('trajectory.time.execution')}
+              tip={tip(
                 t('metric.recordedExecution'),
                 live ? t('trajectory.time.live') : null,
                 executionNote ? t(executionNote) : null,
               )}
-              className="flex items-baseline gap-2"
             >
-              <dt className="text-secondary">{t('trajectory.time.execution')}</dt>
-              <dd className="flex items-center gap-1.5 text-[13px] font-medium tabular-nums text-foreground">
+              <span className="flex items-center gap-1.5 text-[13px] font-medium tabular-nums">
                 {execution}
                 {live ? <LiveDot /> : null}
-              </dd>
-            </div>
-          </dl>
+              </span>
+            </Fact>
+          </Facts>
           {shares ? (
             <div
               aria-hidden="true"
@@ -71,17 +71,25 @@ export function TrajectoryTimeBreakdown({ jobs }: { jobs: AgentJobApi[] }) {
               <span className={TIME_SWATCH.other} style={{ width: `${shares.other * 100}%` }} />
             </div>
           ) : null}
-          <dl className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+          <Facts look="inline" className="mt-1.5 text-[12px] tabular-nums">
             {parts.map(({ label, tip: partTip, value, swatch }) => (
-              <div key={label} title={partTip} className="flex items-center gap-1.5">
-                <dt className="flex items-center gap-1.5 text-secondary">
-                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-[2px] ${swatch}`} />
-                  {label}
-                </dt>
-                <dd className="tabular-nums text-foreground">{value}</dd>
-              </div>
+              <Fact
+                key={label}
+                tip={partTip}
+                label={
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className={`mr-1.5 inline-block h-1.5 w-1.5 rounded-[2px] align-middle ${swatch}`}
+                    />
+                    {label}
+                  </>
+                }
+              >
+                {value}
+              </Fact>
             ))}
-          </dl>
+          </Facts>
           {attempts.length > 1 ? (
             <Disclosure
               className="mt-2 text-[12px] text-secondary"
