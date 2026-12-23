@@ -935,7 +935,9 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   transcript. While a tool call runs, the line names it: a command by its text
   (**Running** `npm test`), another call by its summary. A row and the line of
   **Compact** name it by the step's title instead. Otherwise it reads
-  **Thinking…** or **Receiving LLM response**. Before the sandbox is ready it
+  **Thinking…** or **Receiving LLM response**. A blue dot stands before the
+  words, and the [mark of reasoning](#the-mark-of-reasoning) while it reads
+  **Thinking…**. Before the sandbox is ready it
   reads **Setting up sandbox…**, and the line is hidden while a setup row says
   the same. From there to the agent's first output it names two steps,
   described below. From the agent's closing `result` record until the job ends
@@ -1067,13 +1069,27 @@ opened or closed stays so when the level changes or new steps arrive
 (`steps/rowDisclosure.tsx`).
 
 Reasoning is one line in **Detailed**, which opens in full
-(`steps/ReasoningLine.tsx`). A row carries the reading anchor of each event it
+(`steps/ReasoningLine.tsx`). The [mark of reasoning](#the-mark-of-reasoning)
+stands where a step has its icon. A row carries the reading anchor of each event it
 stands for, so a change of level keeps the reader's place.
 
 Sources: [`transcriptPresentation.tsx`](../../apps/frontend/src/components/features/agents/conversation/transcriptPresentation.tsx),
 [`chatRows.ts`](../../apps/frontend/src/components/features/agents/conversation/steps/chatRows.ts),
 [`StepRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/StepRow.tsx)
 and [`WorkStretch.tsx`](../../apps/frontend/src/components/features/agents/conversation/steps/WorkStretch.tsx).
+
+### The mark of reasoning
+
+An open book, from Harvard's arms, which carry three (`ReasoningMark.tsx`). It
+stands before recorded reasoning, in the ink of its words, and before
+**Thinking…** in Chat, Side chat and the line above the composer, in the accent
+colour. The Trajectory keeps its dot there.
+
+While the agent thinks, the mark plays one loop of 3 seconds. Three leaves turn
+close behind one another over a faint book, and open as a fan. The book then
+fills, which is the mark at rest, and holds before the next loop. Only opacity
+and transforms change, so nothing around it moves. With reduced motion the mark
+at rest is drawn instead.
 
 ### Reading a tool call
 

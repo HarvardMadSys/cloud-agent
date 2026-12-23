@@ -432,12 +432,18 @@ test('the row being read stays where it is when the level changes', async ({ pag
   await expect(workLines(page)).toBeInViewport();
 });
 
-/** Everything on the page that says what the agent does now: its clocks, its pulses, its region. */
+/** The mark of an agent that thinks (`ReasoningMark`). */
+const thinkingMark = (page: Page) => view(page).locator('[data-reasoning-mark="thinking"]');
+
+/**
+ * Everything on the page that says what the agent does now: its clocks, its region, and its marks,
+ * a pulse or reasoning's own.
+ */
 async function expectSaidOnce(page: Page) {
   const transcript = view(page);
   await expect(page.getByRole('status', { name: 'Agent status' })).toHaveCount(1);
   await expect(transcript.locator('[role="timer"]')).toHaveCount(1);
-  await expect(transcript.locator('.ui-pulse')).toHaveCount(1);
+  await expect(transcript.locator('.ui-pulse').or(thinkingMark(page))).toHaveCount(1);
 }
 
 const AGAIN = FINISHED.filter(({ id }) => id === 20);
@@ -461,6 +467,7 @@ for (const level of LEVELS) {
     await expect(status).toHaveText('Running python3 -m pytest -v tests');
     expect(await status.evaluate((region) => region.closest('.sr-only') !== null)).toBe(true);
     await expectSaidOnce(page);
+    await expect(thinkingMark(page)).toHaveCount(0);
 
     // Between two calls no row runs.
     await emitEvents(request, AGAIN_ENDS);
@@ -471,8 +478,100 @@ for (const level of LEVELS) {
       expect((await box(status)).width).toBeGreaterThan(40);
     }
     await expectSaidOnce(page);
+    await expect(thinkingMark(page)).toBeVisible();
   });
 }
+
+test('the mark of reasoning turns while the agent thinks, and is still with reduced motion', async ({
+  page,
+  request,
+}) => {
+  await open(page, request, [...WORK, said(17, LATER_WORDS), ...AGAIN, ...AGAIN_ENDS], RUNNING);
+  await chooseLevel(page, 'Detailed');
+  const mark = thinkingMark(page);
+  const leaves = mark.locator('.ui-reasoning-leaf');
+  const loops = () =>
+    mark.evaluate((element) =>
+      element
+        .getAnimations({ subtree: true })
+        .filter(({ effect }) => effect?.getComputedTiming().iterations === Infinity)
+        .map(({ playState }) => playState),
+    );
+  // The book and the three leaves.
+  await expect.poll(loops).toEqual(Array(4).fill('running'));
+  // The leaves follow one another. The last drawn is on top, and leads.
+  const delays = await leaves.evaluateAll((all) =>
+    all.map((leaf) => getComputedStyle(leaf).animationDelay),
+  );
+  expect(delays).toEqual(['0.34s', '0.17s', '0s']);
+  // Each is paler than the one it follows, which is what makes them a fan.
+  const shades = await leaves.evaluateAll((all) =>
+    all.map((leaf) => {
+      const effect = leaf.getAnimations()[0]?.effect as KeyframeEffect;
+      return Math.max(...effect.getKeyframes().map(({ opacity }) => Number(opacity)));
+    }),
+  );
+  expect(shades).toEqual([0.45, 0.7, 1]);
+  // Once it has grown in, it stands under the marks of the rows over it.
+  await settled(page.locator('body'));
+  const recorded = view(page).locator('[data-reasoning-mark="rest"]').first();
+  const [live, rest] = [await box(mark), await box(recorded)];
+  expect(Math.abs(live.x - rest.x)).toBeLessThanOrEqual(0.5);
+  expect(Math.abs(live.width - rest.width)).toBeLessThanOrEqual(0.5);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect.poll(loops).toEqual([]);
+  await expect(mark.locator('.ui-reasoning-book')).toHaveCSS('opacity', '1');
+  for (const leaf of await leaves.all()) await expect(leaf).toHaveCSS('opacity', '0');
+});
+
+/** Recorded reasoning's row, and the arrow after its words. */
+async function reasoningArrow(page: Page) {
+  const row = view(page).locator('summary', { hasText: REASONING });
+  const arrow = row.locator(':scope > span:last-child');
+  await expect(row).toBeVisible();
+  const [words, after] = [await box(row.getByText(REASONING)), await box(arrow)];
+  expect(after.x).toBeGreaterThanOrEqual(words.x + words.width - 4);
+  return { row, arrow };
+}
+
+test('the arrow of recorded reasoning shows for the pointer, the keyboard, and while open', async ({
+  page,
+  request,
+}) => {
+  await open(page, request, WORK);
+  await chooseLevel(page, 'Detailed');
+  await page.mouse.move(2, 2);
+  const { row, arrow } = await reasoningArrow(page);
+  await expect(arrow).toHaveCSS('opacity', '0');
+
+  await row.hover();
+  await expect(arrow).toHaveCSS('opacity', '1');
+  await page.mouse.move(2, 2);
+  await expect(arrow).toHaveCSS('opacity', '0');
+
+  await row.focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(row).toBeFocused();
+  await expect(arrow).toHaveCSS('opacity', '1');
+
+  await page.keyboard.press('Enter');
+  const opened = view(page).locator('details[open] > summary', { hasText: 'Reasoning' });
+  await opened.evaluate((element: HTMLElement) => element.blur());
+  await expect(opened.locator(':scope > span:last-child')).toHaveCSS('opacity', '1');
+});
+
+test.describe('on a touch screen', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('the arrow of recorded reasoning always shows', async ({ page, request }) => {
+    await open(page, request, WORK);
+    await chooseLevel(page, 'Detailed');
+    const { arrow } = await reasoningArrow(page);
+    await expect(arrow).toHaveCSS('opacity', '1');
+  });
+});
 
 test('a stopped run folds as a finished one does in Compact', async ({ page, request }) => {
   await open(page, request, [...WORK, said(17, LATER_WORDS), ...AGAIN], { state: 'cancelled' });
