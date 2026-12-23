@@ -215,6 +215,23 @@ describe('TeamsSettingsView', () => {
     expect(open).toHaveFocus();
   });
 
+  it('asks for another team when the name changed after a lost response', async () => {
+    vi.mocked(listTeams).mockResolvedValue([]);
+    vi.mocked(createTeam).mockRejectedValueOnce(new Error('network')).mockResolvedValue(owned);
+    view();
+    fireEvent.click(await screen.findByRole('button', { name: 'New team' }));
+    const input = screen.getByLabelText('Team name');
+    fireEvent.change(input, { target: { value: 'Platform' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create team' }));
+    expect(await screen.findByRole('alert')).toBeVisible();
+    fireEvent.change(input, { target: { value: 'Research' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create team' }));
+    await waitFor(() => expect(createTeam).toHaveBeenCalledTimes(2));
+    const [first, second] = vi.mocked(createTeam).mock.calls;
+    expect(second[0]).toBe('Research');
+    expect(second[1]).not.toBe(first[1]);
+  });
+
   it('gives admins daily management but no ownership or role controls', async () => {
     vi.mocked(listTeams).mockResolvedValue([{ ...owned, role: 'admin' }]);
     vi.mocked(listMembers).mockResolvedValue([
