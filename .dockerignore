@@ -16,6 +16,8 @@ node_modules
 apps/frontend/node_modules
 .next
 apps/frontend/.next
+apps/frontend/test-results
+apps/frontend/playwright-report
 out
 *.tsbuildinfo
 

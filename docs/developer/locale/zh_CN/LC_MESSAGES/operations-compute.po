@@ -2640,6 +2640,85 @@ msgstr ""
 "告警，认领保持暂停。停止之前出现的意外错误会受阻并恢复认领。停止开始之前都可以取消。清理失败会重试，但不会打断替换；释放源节点仍然要通过保留状态和分配的检查。"
 
 #: ../developer/operations-compute.md:1048
+msgid ""
+"A source whose provider confirms it gone before the takeover is verified"
+" ends the move, and no other type is tried. Each case sends "
+"`compute_rotation_failed`:"
+msgstr "接管得到验证之前，如果服务商确认源节点已经不存在，这次迁移就此结束，不再尝试其他类型。以下每种情况都会发出 `compute_rotation_failed`："
+
+#: ../developer/operations-compute.md:1052
+msgid ""
+"The replacement holds no copy: it is released and the move ends as "
+"`failed` (`source_ended`)."
+msgstr "替换节点上没有副本：释放它，迁移以 `failed` 结束（`source_ended`）。"
+
+#: ../developer/operations-compute.md:1054
+msgid ""
+"It holds an earlier copy, whole or partial: that may be the last copy of "
+"the Host's files, so it stays leased and the move blocks "
+"(`source_ended_copy_kept`). The Host is never started from an earlier "
+"copy, and its chats without a checkpoint are still marked lost, so take "
+"what you need from the node over SSH. Unless renewal is on, its lease "
+"ends and the copy ends with it. **Cancel** then releases it and deletes "
+"the copy, once you confirm the deletion. A move that had blocked before "
+"the end was seen refuses **Cancel** until **Retry** has checked this."
+msgstr "替换节点上有较早的副本，无论完整与否：这可能是 Host 文件的最后一份副本，所以它继续保留租约，迁移受阻（`source_ended_copy_kept`）。Host 不会从较早的副本启动，没有检查点的对话仍会被标记为丢失，所以请先通过 SSH 从该节点取出需要的内容。除非开启了续期，否则它的租约会到期，副本也随之消失。之后 **Cancel** 会在你确认删除后释放它并删除这份副本。如果迁移在发现源节点结束之前就已受阻，要先用 **Retry** 完成这项检查，之后才接受 **Cancel**。"
+
+#: ../developer/operations-compute.md:1062
+msgid ""
+"It holds the final copy but did not start: the move blocks with the same"
+" code and claims stay paused. **Retry** starts the Host there."
+msgstr "替换节点上有最终副本，但 Host 没有启动：迁移以同样的代码受阻，认领保持暂停。**Retry** 会在替换节点上启动 Host。"
+
+#: ../developer/operations-compute.md:1065
+msgid ""
+"A replacement that failed after its copy began is also kept while the "
+"source Host has been silent for 90 seconds (`source_silent_copy_kept`): "
+"the provider may not have reported the end yet. **Retry** once the Host "
+"answers, or **Cancel**, with the same confirmation, to release the "
+"replacement and delete its copy."
+msgstr "替换节点在开始复制之后失败，而源节点的 Host 已经静默 90 秒时，也会保留替换节点（`source_silent_copy_kept`）：服务商可能还没有报告源节点已结束。等 Host 恢复应答后用 **Retry**，或者用 **Cancel** 并作同样的确认，释放替换节点并删除它的副本。"
+
+#: ../developer/operations-compute.md:1071
+msgid ""
+"For both codes the operation carries the reason as "
+"`cancel_acknowledgement`, and the API accepts a cancel only with that "
+"value as `acknowledged_reason`. A cancel from a page read before the "
+"move blocked is refused with `rotation_copy_unacknowledged`, and the "
+"copy stays. The operation keeps the reason when the move blocks again "
+"with another code. A move that blocks with another code while the source "
+"Host is silent carries it too. The reason goes away when the replacement "
+"is given up, or when the move runs again and the source Host answers."
+msgstr "这两种代码下，操作会在 `cancel_acknowledgement` 中带上原因，API 只接受以该值作为 `acknowledged_reason` 的取消请求。如果页面是在迁移受阻之前读取的，它发出的取消会以 `rotation_copy_unacknowledged` 被拒绝，副本保留。迁移之后以其他代码再次受阻时，操作仍保留这个原因。如果迁移以其他代码受阻，而源节点的 Host 处于静默，操作也会带上这个原因。放弃该替换节点后，或者迁移再次运行且源节点的 Host 恢复应答后，这个原因才会消失。"
+
+#: ../developer/operations-compute.md:1076
+msgid ""
+"A replacement that its provider ends after the takeover, before the old "
+"copy is deleted, leaves the old server with the last copy of the Host's "
+"files. That server is then neither wiped nor released: the move ends as "
+"`failed` (`replacement_ended`) with a `compute_rotation_failed` alert. "
+"If the deletion of the old copy had begun, the move's message says so, "
+"and the files may be gone. Take what you need from the old server. Its "
+"release needs a running Docker and an empty node, and the move stopped "
+"Docker there. Start it with `systemctl start docker`, then remove the "
+"sandbox containers with their networks and volumes, and the Host's files "
+"under `/var/lib/cloud-agent`. Then release the server. The records of "
+"the ended replacement can be removed only after that release has begun."
+msgstr "如果服务商在接管之后、旧副本删除之前结束了替换节点，Host 文件的最后一份副本就在旧服务器上。此时既不会清空也不会释放旧服务器：迁移以 `failed` 结束（`replacement_ended`），并发出 `compute_rotation_failed` 告警。如果旧副本的删除已经开始，迁移的消息会说明这一点，文件可能已经不在了。先从旧服务器取出需要的内容。释放它要求 Docker 正在运行且节点为空，而迁移已经停止了那里的 Docker。用 `systemctl start docker` 启动它，再删除沙箱容器及其网络和卷，以及 `/var/lib/cloud-agent` 下该 Host 的文件，然后释放这台服务器。只有在这次释放开始之后，才能移除已结束的替换节点的记录。"
+
+#: ../developer/operations-compute.md:1082
+msgid ""
+"A move that is still open when its old server has been released cannot "
+"go on, unless only its cleanup is left. Once that release is finished, "
+"**Cancel** ends the move and keeps the replacement as a server of its "
+"own, with the Host if it had already moved. Unless renewal is on, its "
+"lease ends and the files on it end with it. The key that the old server "
+"copied with may still be authorized there: remove the `ca-transfer` line "
+"from `~/.ssh/authorized_keys` of the account that Cloud Agent signs in "
+"with. Release the server like any other when you no longer need it."
+msgstr "旧服务器已经释放、而迁移仍未结束时，除非只剩下清理工作，否则迁移无法继续。等这次释放完成后，**Cancel** 会结束迁移，并把替换节点保留为一台独立的服务器；如果 Host 已经迁过去，也一并保留。除非开启了续期，否则它的租约会到期，上面的文件也随之消失。旧服务器复制时使用的密钥可能仍在那里得到授权：请从 Cloud Agent 登录所用账号的 `~/.ssh/authorized_keys` 中删除 `ca-transfer` 那一行。不再需要时，像释放其他服务器一样释放它。"
+
+#: ../developer/operations-compute.md:1048
 msgid "Acceptance before enabling production traffic"
 msgstr "对生产流量开放之前的验收"
 

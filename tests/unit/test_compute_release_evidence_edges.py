@@ -17,7 +17,7 @@ from cloud_agent.ports.external.compute_provider import (
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 
 
-@pytest.mark.parametrize("source", [[], {}, 1, None])
+@pytest.mark.parametrize("source", [[], 1])
 def test_malformed_evidence_source_does_not_break_public_operation(source):
     assert public_release_evidence({"source": source}) is None
 

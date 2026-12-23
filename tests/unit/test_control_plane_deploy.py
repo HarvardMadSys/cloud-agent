@@ -280,12 +280,14 @@ def _run_control_deploy(
     dotenv: str = "",
     failed_health_match: str = "",
     deploy_protocol: bool | str = True,
+    running_edge_config: str | None = None,
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     """Run the real deploy script against a minimal local git source."""
     source = tmp_path / "source"
     script_target = source / "deploy/control-plane/deploy.sh"
     script_target.parent.mkdir(parents=True)
     shutil.copy2(DEPLOY_SCRIPT_PATH, script_target)
+    (script_target.parent / "edge.nginx.conf").write_text("new rules\n")
     if isinstance(deploy_protocol, str):
         (source / "deploy/DEPLOY_PROTOCOL").write_text(deploy_protocol + "\n")
     elif deploy_protocol:
@@ -323,6 +325,10 @@ def _run_control_deploy(
         '    [ "${CONTROL_RUNNING}" = "1" ] && printf "%s\\n" existing-control ; exit 0 ;;\n'
         "  *' ps --status running -q mcp-relay')\n"
         '    [ "${MCP_RUNNING}" = "1" ] && printf "%s\\n" existing-mcp ; exit 0 ;;\n'
+        "  *' config --services')\n"
+        '    [ -n "${RUNNING_EDGE_CONFIG:-}" ] && printf "%s\\n" edge ; exit 0 ;;\n'
+        "  *' exec -T edge cat '*)\n"
+        '    printf "%s\\n" "${RUNNING_EDGE_CONFIG:-}" ; exit 0 ;;\n'
         "  *' run --rm --no-deps control-plane python -m cloud_agent.deployment.deploy_readiness '*)\n"
         '    exit "${READINESS_EXIT}" ;;\n'
         "esac\n"
@@ -364,6 +370,7 @@ def _run_control_deploy(
             "CONTROL_RUNNING": "1" if control_running else "0",
             "MCP_RUNNING": "1" if mcp_running else "0",
             "FAILED_HEALTH_MATCH": failed_health_match,
+            "RUNNING_EDGE_CONFIG": running_edge_config or "",
         },
         capture_output=True,
         text=True,
@@ -533,6 +540,19 @@ def test_replaced_mcp_relay_must_pass_its_post_gate_health_check(tmp_path: Path)
     assert " up -d --remove-orphans" in docker_calls
     assert "MCP relay health check timed out" in result.stderr
     assert not (tmp_path / "deployed" / ".deployed-sha").exists()
+
+
+@pytest.mark.parametrize(("running", "restarted"), [("old rules", True), ("new rules", False)])
+def test_the_edge_restarts_only_when_its_mounted_configuration_changed(
+    tmp_path: Path, running: str, restarted: bool
+) -> None:
+    """``up`` compares the mount's path, so a changed file alone never reaches the edge."""
+    result, docker_calls = _run_control_deploy(
+        tmp_path, readiness_exit=0, running_edge_config=running
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (" restart edge" in docker_calls) is restarted
 
 
 def test_a_missing_mcp_relay_is_bootstrapped_without_replacing_the_live_api(

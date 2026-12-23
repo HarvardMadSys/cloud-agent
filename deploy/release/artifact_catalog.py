@@ -62,10 +62,7 @@ class Artifact:
     def build_arguments(self) -> tuple[tuple[str, str], ...]:
         if self.role != "web":
             return ()
-        return (
-            ("NEXT_PUBLIC_BASE_PATH", self.base_path or ""),
-            ("NEXT_PUBLIC_AGENT_API_URL", self.api_url or ""),
-        )
+        return (("NEXT_PUBLIC_AGENT_API_URL", self.api_url or ""),)
 
     def matrix_cell(self, *, publish: bool = False) -> dict[str, str]:
         """The cell in CI's image matrix, or in publication's with ``publish``."""
