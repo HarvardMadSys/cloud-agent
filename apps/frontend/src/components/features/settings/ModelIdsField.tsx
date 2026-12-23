@@ -1,7 +1,8 @@
 'use client';
 
-import { ErrorText } from '@/components/ui/ErrorText';
-import { useId, useState, type KeyboardEvent } from 'react';
+import { CloseIcon } from '@/components/ui/icons';
+import { useState, type KeyboardEvent } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { connectionReason, connectionAgentNames } from './modelConnectionDisplay';
 import type { ModelStatus } from '@/lib/api/modelConnections';
@@ -9,16 +10,7 @@ import { isModelId, withModel } from './modelConnectionChanges';
 import { ModelSuggestions } from './ModelSuggestions';
 import type { Suggestions } from './useModelSuggestions';
 
-const inputClass =
-  'ui-input block min-h-9 w-full min-w-0 rounded-lg font-mono text-sm [@media(pointer:coarse)]:min-h-11';
-
-function RemoveIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true" className="h-3.5 w-3.5">
-      <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.6" fill="none" />
-    </svg>
-  );
-}
+const inputClass = 'ui-input w-full min-w-0 font-mono';
 
 /** One model ID as a chip, with the result of the last refused save, if any. */
 function ModelChip({
@@ -55,7 +47,7 @@ function ModelChip({
         onClick={onRemove}
         className="ui-focus-ring -my-1 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded text-muted hover:text-foreground disabled:opacity-50"
       >
-        <RemoveIcon />
+        <CloseIcon size={14} />
       </button>
     </li>
   );
@@ -97,7 +89,6 @@ export function ModelIdsField({
   onDraft: (draft: string) => void;
 }) {
   const t = useT();
-  const id = useId();
   const full = models.length >= max;
   const [malformed, setMalformed] = useState(false);
   const problem = malformed || invalid;
@@ -122,60 +113,54 @@ export function ModelIdsField({
 
   return (
     <div>
-      <label
-        htmlFor={`${id}-model`}
-        className="block text-[13px] font-medium leading-5 text-secondary"
+      <FormField
+        label={t('connections.models')}
+        hint={t('connections.modelsHint', { max })}
+        error={problem ? t('connections.invalid.model') : undefined}
       >
-        {t('connections.models')}
-      </label>
-      {models.length ? (
-        <ul aria-label={t('connections.modelList')} className="mt-1.5 flex flex-wrap gap-1.5">
-          {models.map((model) => (
-            <ModelChip
-              key={model}
-              model={model}
-              result={results[model]}
-              disabled={disabled}
-              onRemove={() => onModels(models.filter((item) => item !== model))}
-            />
-          ))}
-        </ul>
-      ) : null}
-      <div className="mt-1.5 flex gap-2">
-        <input
-          id={`${id}-model`}
-          className={inputClass}
-          value={draft}
-          onChange={(event) => {
-            setMalformed(false);
-            onDraft(event.target.value);
-          }}
-          onKeyDown={onKeyDown}
-          disabled={disabled || full}
-          maxLength={200}
-          placeholder={models.length ? t('connections.anotherModel') : 'gpt-4.1'}
-          spellCheck={false}
-          autoComplete="off"
-          aria-invalid={problem || undefined}
-          aria-describedby={problem ? `${id}-problem ${id}-hint` : `${id}-hint`}
-        />
-        <button
-          type="button"
-          onClick={add}
-          disabled={disabled || full || !draft.trim()}
-          className="ui-button ui-button-secondary min-h-9 shrink-0 [@media(pointer:coarse)]:min-h-11"
-        >
-          {t('connections.addModel')}
-        </button>
-      </div>
-      {problem ? (
-        <ErrorText id={`${id}-problem`} className="mt-1 text-[13px] leading-5">
-          {t('connections.invalid.model')}
-        </ErrorText>
-      ) : null}
-      <p id={`${id}-hint`} className="mt-1 text-[13px] leading-5 text-secondary">
-        {t('connections.modelsHint', { max })}
-      </p>
+        {(control) => (
+          <>
+            {models.length ? (
+              <ul aria-label={t('connections.modelList')} className="flex flex-wrap gap-1.5">
+                {models.map((model) => (
+                  <ModelChip
+                    key={model}
+                    model={model}
+                    result={results[model]}
+                    disabled={disabled}
+                    onRemove={() => onModels(models.filter((item) => item !== model))}
+                  />
+                ))}
+              </ul>
+            ) : null}
+            <div className="flex gap-2">
+              <input
+                {...control}
+                className={inputClass}
+                value={draft}
+                onChange={(event) => {
+                  setMalformed(false);
+                  onDraft(event.target.value);
+                }}
+                onKeyDown={onKeyDown}
+                disabled={disabled || full}
+                maxLength={200}
+                placeholder={models.length ? t('connections.anotherModel') : 'gpt-4.1'}
+                spellCheck={false}
+                autoComplete="off"
+              />
+              <button
+                type="button"
+                onClick={add}
+                disabled={disabled || full || !draft.trim()}
+                className="ui-button ui-button-secondary shrink-0"
+              >
+                {t('connections.addModel')}
+              </button>
+            </div>
+          </>
+        )}
+      </FormField>
       <ModelSuggestions
         {...suggest}
         models={models}

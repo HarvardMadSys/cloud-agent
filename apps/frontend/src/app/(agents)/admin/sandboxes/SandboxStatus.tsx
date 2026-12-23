@@ -1,11 +1,11 @@
+import { StatusText } from '@/components/ui/StatusText';
 import type { AdminSandbox } from '@/lib/api/adminSandboxes';
 
-import { Status } from '../console';
 import { deletionStatus } from './present';
 
 const DELETION_NOTES = {
   pending: { label: 'Deletion pending', tone: 'warning' },
-  failed: { label: 'Deletion failed', tone: 'bad' },
+  failed: { label: 'Deletion failed', tone: 'error' },
 } as const;
 
 /** A row's lifecycle. A finished deletion is shown in place of the lost state it leaves. */
@@ -15,7 +15,7 @@ export function SandboxStatus({ sandbox }: { sandbox: AdminSandbox }) {
   const executing = sandbox.active_attempt_count > 0;
   return (
     <>
-      <Status tone={executing ? 'active' : 'off'}>
+      <StatusText tone={executing ? 'info' : 'neutral'}>
         {deletion === 'deleted'
           ? 'deleted'
           : sandbox.state !== 'running'
@@ -23,10 +23,10 @@ export function SandboxStatus({ sandbox }: { sandbox: AdminSandbox }) {
             : executing
               ? 'Executing'
               : 'Retained'}
-      </Status>
+      </StatusText>
       {note && (
         <span className="block text-xs">
-          <Status tone={note.tone}>{note.label}</Status>
+          <StatusText tone={note.tone}>{note.label}</StatusText>
         </span>
       )}
       {executing && (

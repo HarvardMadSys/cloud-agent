@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import {
@@ -16,7 +17,7 @@ import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { safeReturnTo } from '@/lib/auth/signin';
 import { announceSession } from '@/lib/auth/sessionSync';
-import { AccountField, AccountNotice } from './AccountFrame';
+import { AccountNotice } from './AccountFrame';
 import { AuthFormFrame } from './AuthFormFrame';
 import { EmailCodeForm } from './EmailCodeForm';
 import { PasswordInput } from './PasswordInput';
@@ -154,7 +155,7 @@ function PasswordLogin({
     <>
       <form onSubmit={submit} className="space-y-4">
         {error && <AccountNotice error>{error}</AccountNotice>}
-        <AccountField id="email" label={t('login.identifier')}>
+        <FormField label={t('login.identifier')}>
           <input
             className="ui-input w-full"
             id="email"
@@ -167,12 +168,8 @@ function PasswordLogin({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
-        </AccountField>
-        <AccountField
-          id="password"
-          label={t('account.password')}
-          action={canResetPassword && <ForgotPassword />}
-        >
+        </FormField>
+        <FormField label={t('account.password')} action={canResetPassword && <ForgotPassword />}>
           <PasswordInput
             className="ui-input w-full"
             id="password"
@@ -182,7 +179,7 @@ function PasswordLogin({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-        </AccountField>
+        </FormField>
         <button className="ui-button ui-button-primary w-full" disabled={busy} aria-busy={busy}>
           {busy ? t('account.signingIn') : t('account.login')}
         </button>

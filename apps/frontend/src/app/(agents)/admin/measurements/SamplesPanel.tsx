@@ -1,9 +1,11 @@
 'use client';
 
 import { DisclosureChevron } from '@/components/ui/DisclosureChevron';
+import { StatusText } from '@/components/ui/StatusText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { Select } from '@/components/ui/Select';
+import { CloseIcon } from '@/components/ui/icons';
 import {
   listMeasurements,
   type MeasurementFilters,
@@ -16,7 +18,7 @@ import { SECTION_HEADING } from '@/components/ui/Section';
 import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
-import { Notice, RemoveIcon, Status } from '../console';
+import { Notice } from '../console';
 import { accessDenied, dateTime, LoadMore, timeTitle } from '../shared';
 import { RowsSkeleton } from './RowsSkeleton';
 import { SampleBreakdown } from './SampleBreakdown';
@@ -171,7 +173,7 @@ export function SamplesPanel({
                 aria-label={`Remove filter: ${chip.label}`}
                 onClick={() => update({ ...chip.clear, measurement: null })}
               >
-                <RemoveIcon />
+                <CloseIcon size={14} />
               </button>
             </span>
           ))}
@@ -277,7 +279,7 @@ function SampleResultWords({ row }: { row: MeasurementSummary }) {
   const result = sampleResult(row);
   const words = <span title={result.title}>{result.label}</span>;
   if (result.tone === 'ok') return <span className="text-secondary">{words}</span>;
-  return <Status tone={result.tone === 'warn' ? 'warning' : 'bad'}>{words}</Status>;
+  return <StatusText tone={result.tone === 'warn' ? 'warning' : 'error'}>{words}</StatusText>;
 }
 
 function SampleRow({

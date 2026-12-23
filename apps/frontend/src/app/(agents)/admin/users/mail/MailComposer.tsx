@@ -7,6 +7,7 @@
 // asks for a new one, and sending is confirmed with the recipient count.
 import { useState } from 'react';
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { FIELD_LABEL, FIELD_LAYOUT, FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
 import type { WaitlistStatus } from '@/lib/api/accounts';
@@ -22,7 +23,7 @@ import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { Section } from '@/components/ui/Section';
 import { dateTime } from '../../shared';
-import { FORM_ACTIONS, FORM_LABEL, FORM_ROW, Notice } from '../../console';
+import { FORM_ACTIONS, Notice } from '../../console';
 import { FILTERS, STATES, stateLabel } from '../options';
 
 // A closed account (stored as `deleted`) is never mailed, so it is no audience.
@@ -109,8 +110,8 @@ function Choices<T extends string>({
 }) {
   return (
     // The legend floats, which makes it a cell of the row's grid like any label.
-    <fieldset className={`min-w-0 ${FORM_ROW}`} disabled={disabled}>
-      <legend className={`float-left ${FORM_LABEL} sm:!pt-0`}>{legend}</legend>
+    <fieldset className={`min-w-0 ${FIELD_LAYOUT.row}`} disabled={disabled}>
+      <legend className={`float-left ${FIELD_LABEL}`}>{legend}</legend>
       <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm leading-5 text-foreground">
         {all.map((value) => (
           <label key={value} className="flex items-center gap-1.5">
@@ -141,68 +142,67 @@ function MessageFields({
   const template = message.template_key;
   return (
     <>
-      <div className={FORM_ROW}>
-        <label className={FORM_LABEL} htmlFor="mail-template">
-          {t('adminAccounts.mail.message')}
-        </label>
-        <div className="min-w-0 space-y-2">
-          <Select
-            id="mail-template"
-            disabled={disabled}
-            value={template ?? ''}
-            onValueChange={(value) =>
-              onMessage({
-                template_key: (value || null) as MailMessage['template_key'],
-                template_vars: {},
-              })
-            }
-            options={[
-              { value: '', label: t('adminAccounts.mail.custom') },
-              { value: 'maintenance', label: t('adminAccounts.mail.maintenance') },
-              { value: 'announcement', label: t('adminAccounts.mail.announcement') },
-            ]}
-          />
-          {template ? (
-            TEMPLATE_FIELDS[template].map(({ field, label }) => (
-              <input
-                key={field}
-                className="ui-input w-full"
-                aria-label={t(label)}
-                placeholder={t(label)}
-                value={message.template_vars[field] ?? ''}
-                disabled={disabled}
-                onChange={(e) =>
-                  onMessage({
-                    template_vars: { ...message.template_vars, [field]: e.target.value },
-                  })
-                }
-              />
-            ))
-          ) : (
-            <>
-              <input
-                className="ui-input w-full"
-                aria-label={t('adminAccounts.mail.subject')}
-                placeholder={t('adminAccounts.mail.subject')}
-                maxLength={300}
-                value={message.subject}
-                disabled={disabled}
-                onChange={(e) => onMessage({ subject: e.target.value })}
-              />
-              <textarea
-                className="ui-input w-full font-mono"
-                aria-label={t('adminAccounts.mail.body')}
-                placeholder={t('adminAccounts.mail.bodyPlaceholder')}
-                rows={8}
-                maxLength={100000}
-                value={message.body_markdown}
-                disabled={disabled}
-                onChange={(e) => onMessage({ body_markdown: e.target.value })}
-              />
-            </>
-          )}
-        </div>
-      </div>
+      <FormField layout="row" label={t('adminAccounts.mail.message')}>
+        {(control) => (
+          <div className="min-w-0 space-y-2">
+            <Select
+              {...control}
+              disabled={disabled}
+              value={template ?? ''}
+              onValueChange={(value) =>
+                onMessage({
+                  template_key: (value || null) as MailMessage['template_key'],
+                  template_vars: {},
+                })
+              }
+              options={[
+                { value: '', label: t('adminAccounts.mail.custom') },
+                { value: 'maintenance', label: t('adminAccounts.mail.maintenance') },
+                { value: 'announcement', label: t('adminAccounts.mail.announcement') },
+              ]}
+            />
+            {template ? (
+              TEMPLATE_FIELDS[template].map(({ field, label }) => (
+                <input
+                  key={field}
+                  className="ui-input w-full"
+                  aria-label={t(label)}
+                  placeholder={t(label)}
+                  value={message.template_vars[field] ?? ''}
+                  disabled={disabled}
+                  onChange={(e) =>
+                    onMessage({
+                      template_vars: { ...message.template_vars, [field]: e.target.value },
+                    })
+                  }
+                />
+              ))
+            ) : (
+              <>
+                <input
+                  className="ui-input w-full"
+                  aria-label={t('adminAccounts.mail.subject')}
+                  placeholder={t('adminAccounts.mail.subject')}
+                  maxLength={300}
+                  value={message.subject}
+                  disabled={disabled}
+                  onChange={(e) => onMessage({ subject: e.target.value })}
+                />
+                <textarea
+                  className="ui-input w-full font-mono"
+                  aria-label={t('adminAccounts.mail.body')}
+                  placeholder={t('adminAccounts.mail.bodyPlaceholder')}
+                  rows={8}
+                  maxLength={100000}
+                  value={message.body_markdown}
+                  disabled={disabled}
+                  onChange={(e) => onMessage({ body_markdown: e.target.value })}
+                />
+              </>
+            )}
+          </div>
+        )}
+      </FormField>
       <Choices
         legend={t('adminAccounts.mail.accountState')}
         all={STATUSES}
@@ -393,34 +393,29 @@ export function MailComposer({ onSent }: { onSent: () => void }) {
         onMessage={(change) => setMessage((previous) => ({ ...previous, ...change }))}
         disabled={sending}
       />
-      <div className={FORM_ROW}>
-        <label className={FORM_LABEL} htmlFor="mail-when">
-          {t('adminAccounts.mail.when')}
-        </label>
-        <div>
-          <input
-            id="mail-when"
-            className="ui-input"
-            type="datetime-local"
-            min={localMinute(thisMinute())}
-            max={LATEST}
-            value={when}
-            // Held while the message or a test of it is sent: a time changed then
-            // would close the confirmation, while the message goes ahead at the
-            // time it was sent.
-            disabled={sending}
-            onChange={(e) => {
-              setWhen(e.target.value);
-              // A new time is confirmed afresh, and answers "That time has passed"
-              // or "later than the server can store".
-              setConfirming(false);
-              setError((previous) =>
-                previous === WHEN_PAST || previous === WHEN_LATE ? null : previous,
-              );
-            }}
-          />
-        </div>
-      </div>
+      <FormField layout="row" label={t('adminAccounts.mail.when')}>
+        <input
+          id="mail-when"
+          className="ui-input"
+          type="datetime-local"
+          min={localMinute(thisMinute())}
+          max={LATEST}
+          value={when}
+          // Held while the message or a test of it is sent: a time changed then
+          // would close the confirmation, while the message goes ahead at the
+          // time it was sent.
+          disabled={sending}
+          onChange={(e) => {
+            setWhen(e.target.value);
+            // A new time is confirmed afresh, and answers "That time has passed"
+            // or "later than the server can store".
+            setConfirming(false);
+            setError((previous) =>
+              previous === WHEN_PAST || previous === WHEN_LATE ? null : previous,
+            );
+          }}
+        />
+      </FormField>
       {error && (
         <div className="pb-3">
           <Notice error>{say(t, error)}</Notice>

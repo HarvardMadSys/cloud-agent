@@ -1,5 +1,6 @@
 'use client';
 
+import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useMemo } from 'react';
@@ -13,7 +14,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../adminPage';
-import { DETAIL_COLUMN, Notice, PAGE_STACK, Status, DetailLines } from '../../console';
+import { DETAIL_COLUMN, Notice, PAGE_STACK, DetailLines } from '../../console';
 import { useServerNames } from '../../serverNames';
 import { ADMIN_CONFIRM, AdminRequired, BUTTON } from '../../shared';
 import { isDeletionPending, observedAt } from '../sandboxActions';
@@ -123,9 +124,9 @@ function SandboxTrajectory({ sandboxId }: { sandboxId: string }) {
           <DetailLines
             states={
               sandbox && (
-                <Status tone={sandbox.active_attempt_count > 0 ? 'active' : 'off'}>
+                <StatusText tone={sandbox.active_attempt_count > 0 ? 'info' : 'neutral'}>
                   {deletionComplete ? 'deleted' : sandbox.state.replaceAll('_', ' ')}
-                </Status>
+                </StatusText>
               )
             }
             id={sandbox?.id ?? sandboxId}

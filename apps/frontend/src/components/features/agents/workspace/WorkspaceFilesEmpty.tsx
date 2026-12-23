@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 
 import { useT } from '@/components/providers';
+import { FolderIcon } from '@/components/ui/icons';
 
 import type { WorkspaceDirectory } from './useWorkspaceFiles';
 
@@ -58,15 +59,7 @@ export function WorkspaceFilesEmpty({
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-6 py-10 text-center">
       <span className="mb-3 rounded-lg border border-gray-200 p-2 text-gray-500 dark:border-white/10 dark:text-gray-400">
-        <svg aria-hidden="true" className="h-5 w-5" fill="none" viewBox="0 0 24 24">
-          <path
-            d="M3 7a2 2 0 0 1 2-2h3.6l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.6"
-          />
-        </svg>
+        <FolderIcon size={20} />
       </span>
       <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
         {t('workspaceFiles.emptyTitle')}

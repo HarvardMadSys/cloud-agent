@@ -2,10 +2,11 @@
 // Confirm the address people open this site at: the one required setting the deployment cannot work
 // out itself. Account mail links, CSRF trusted origins and OAuth callbacks use it.
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers/LocaleProvider';
 import { getAgentAdminSettings, setAgentAdminSettings } from '@/lib/api/adminSettings';
 import { getErrorMessage } from '@/lib/utils/errors';
-import { AccountField, AccountFrame, AccountNotice } from './AccountFrame';
+import { AccountFrame, AccountNotice } from './AccountFrame';
 
 const KEY = 'web_base_url';
 
@@ -84,7 +85,7 @@ export function SiteAddressStep({ steps, onDone }: { steps: ReactNode; onDone: (
           </button>
         )}
         {loaded?.saved && <AccountNotice>{t('setup.siteSaved')}</AccountNotice>}
-        <AccountField id="web-base-url" label={t('setup.siteUrl')} hint={t('setup.siteHint')}>
+        <FormField label={t('setup.siteUrl')} hint={t('setup.siteHint')}>
           <input
             id="web-base-url"
             className="ui-input w-full font-mono"
@@ -94,11 +95,10 @@ export function SiteAddressStep({ steps, onDone }: { steps: ReactNode; onDone: (
             autoCapitalize="none"
             spellCheck={false}
             required
-            aria-describedby="web-base-url-hint"
             value={value}
             onChange={(e) => setValue(e.target.value)}
           />
-        </AccountField>
+        </FormField>
         <button className="ui-button ui-button-primary w-full" disabled={busy || !loaded}>
           {busy ? t('account.saving') : loaded ? t('setup.siteSave') : t('setup.siteLoading')}
         </button>

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { BackIcon } from './icons';
 
 const LOOK =
   'ui-focus-ring -my-2.5 inline-flex min-h-11 items-center gap-1 self-start rounded text-sm text-secondary transition-colors hover:text-foreground';
@@ -18,16 +19,7 @@ export function BackLink({
 )) {
   const content = (
     <>
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.6}
-        className="h-3.5 w-3.5 shrink-0"
-      >
-        <path d="m10 4-4 4 4 4" strokeLinecap="round" strokeLinejoin="round" />
-      </svg>
+      <BackIcon size={14} />
       {children}
     </>
   );

@@ -9,6 +9,7 @@
 // the People view. The search and the state shown stay in the address bar, as
 // People's filters do, so Back from a team, a reload or a link keeps them.
 
+import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
@@ -26,15 +27,16 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
+import { SearchField } from '@/components/ui/SearchField';
 
 import { AccountName } from '../../accountNames';
 import { AdminNavigation } from '../../AdminNavigation';
 import { ADMIN_PAGE } from '../../adminPage';
-import { FILTER_ROW, PAGE_STACK, Status } from '../../console';
+import { FILTER_ROW, PAGE_STACK } from '../../console';
 import { useQueryFilters } from '../filters';
 import { UsersTabs } from '../UsersTabs';
 import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
-import { accessDenied, AdminRequired, BUTTON, INPUT, LoadMore, Time } from '../../shared';
+import { accessDenied, AdminRequired, BUTTON, LoadMore, Time } from '../../shared';
 
 const STATES: { value: AdminTeamStateFilter; label: string }[] = [
   { value: 'active', label: 'Active' },
@@ -85,7 +87,7 @@ function Owner({ team }: { team: AdminTeamSummary }) {
       />
       {team.state === 'active' && cannotAct(team.owner_standing) && (
         <span title={OWNER_HINT} className="shrink-0">
-          <Status tone="warning">{STANDING_LABELS[team.owner_standing]}</Status>
+          <StatusText tone="warning">{STANDING_LABELS[team.owner_standing]}</StatusText>
         </span>
       )}
     </div>
@@ -167,17 +169,14 @@ function AdminTeams() {
               setFilters((current) => ({ ...current, q }));
             }}
           >
-            <label className="sr-only" htmlFor="admin-team-search">
-              Search teams
-            </label>
-            <input
-              id="admin-team-search"
-              type="search"
+            <SearchField
+              size="lg"
+              label="Search teams"
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={setDraft}
               placeholder="Team name, team id or member user id"
               maxLength={256}
-              className={`${INPUT} h-9`}
+              className="flex-1"
             />
             <button type="submit" className={`${BUTTON} h-9`}>
               Search
@@ -243,7 +242,7 @@ function AdminTeams() {
                         </Link>
                         {team.state === 'deleted' && (
                           <span className="text-xs">
-                            <Status tone="off">Deleted</Status>
+                            <StatusText tone="neutral">Deleted</StatusText>
                           </span>
                         )}
                       </div>

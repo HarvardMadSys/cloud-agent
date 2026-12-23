@@ -196,8 +196,9 @@ describe('AgentsSidebar layout', () => {
     const options = () => screen.getByRole('button', { name: 'View options' });
     const field = screen.getByRole('textbox', { name: 'Search tasks' });
     expect(header).not.toContainElement(options());
-    expect(field.parentElement!.parentElement).toContainElement(options());
-    expect(field.parentElement).not.toContainElement(options());
+    const frame = field.closest('div')!;
+    expect(frame.parentElement).toContainElement(options());
+    expect(frame).not.toContainElement(options());
     expect(options()).toHaveClass('h-8', 'w-8');
     expect(options().className).not.toMatch(/opacity-0/);
     expect(options()).not.toHaveClass('text-foreground');

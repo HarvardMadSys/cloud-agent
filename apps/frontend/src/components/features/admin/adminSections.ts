@@ -4,6 +4,9 @@ interface AdminSection {
   href: string;
 }
 
+/** The name of the sections' navigation. */
+export const ADMIN_SECTIONS_LABEL = 'Admin sections';
+
 export const ADMIN_SECTION_GROUPS: { name?: string; sections: AdminSection[] }[] = [
   {
     sections: [

@@ -10,6 +10,7 @@ import {
   menuRowClass,
 } from './menuStyles';
 import { usePopupMenu } from './usePopupMenu';
+import { MoreIcon, MoreVerticalIcon } from '@/components/ui/icons';
 
 export interface RowMenuItem {
   label: string;
@@ -79,18 +80,7 @@ export function RowMenu({
         }}
         className={`ui-icon-button ui-button-ghost ${endsRow ? 'ui-ghost-end' : ''} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11`}
       >
-        <svg
-          aria-hidden="true"
-          width="16"
-          height="16"
-          viewBox="0 0 24 24"
-          fill="currentColor"
-          transform={vertical ? 'rotate(90)' : undefined}
-        >
-          <circle cx="5" cy="12" r="1.75" />
-          <circle cx="12" cy="12" r="1.75" />
-          <circle cx="19" cy="12" r="1.75" />
-        </svg>
+        {vertical ? <MoreVerticalIcon /> : <MoreIcon />}
       </button>
       {open ? (
         <div

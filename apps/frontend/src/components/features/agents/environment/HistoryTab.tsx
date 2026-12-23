@@ -1,6 +1,7 @@
 'use client';
 
 import { Disclosure } from '@/components/ui/Disclosure';
+import { Badge } from '@/components/ui/Badge';
 import { useT } from '@/components/providers';
 import { restoreEnvironment } from '@/lib/api/environments';
 import type { EnvironmentConfig } from '@/lib/api/environments';
@@ -52,9 +53,7 @@ export function HistoryTab({
                   {t('environment.versionLabel', { revision: version.revision })}
                 </span>
                 {version.revision === value.revision ? (
-                  <span className="rounded-full bg-accent-subtle px-2 py-0.5 text-xs text-accent">
-                    {t('environment.currentVersion')}
-                  </span>
+                  <Badge tone="accent">{t('environment.currentVersion')}</Badge>
                 ) : null}
                 <span className="text-xs text-muted">
                   {variableCount(t, version.variables.length)}

@@ -1,8 +1,9 @@
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { formatDuration } from '@/lib/metricFormat';
 import type { AdminSessionStatistics } from '@/lib/api/adminRuns';
 import { Section } from '@/components/ui/Section';
 
-import { EMPTY_VALUE, Stat, StatStrip } from '../console';
+import { EMPTY_VALUE } from '../console';
 import { number } from '../shared';
 import { SECTION_TEXT } from './detail';
 

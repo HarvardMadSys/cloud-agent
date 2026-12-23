@@ -1,12 +1,13 @@
 'use client';
 
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { FormField } from '@/components/ui/FormField';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { useId, useRef, useState } from 'react';
+import { PencilIcon, TrashIcon } from '@/components/ui/icons';
+import { useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
 import type { AgentMemory } from '@/lib/api/agentMemory';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { PencilIcon, TrashIcon } from './icons';
 import { SettingsGroup, SettingsLoading, SettingsRow } from './layout';
 
 const CONTENT_LIMIT = 240;
@@ -164,7 +165,6 @@ export function MemoryRow({
   onConfirmRemove: () => void;
 }) {
   const { t } = useLocale();
-  const editorId = useId();
 
   const details =
     editing !== null ? (
@@ -174,19 +174,17 @@ export function MemoryRow({
           onSave();
         }}
       >
-        <label htmlFor={editorId} className="text-[13px] font-medium leading-5 text-secondary">
-          {t('settings.memory.editLabel')}
-        </label>
-        <textarea
-          id={editorId}
-          value={editing}
-          maxLength={CONTENT_LIMIT}
-          rows={2}
-          autoFocus
-          onChange={(event) => onEdit(event.target.value)}
-          disabled={pending}
-          className="ui-input mt-1 block w-full rounded-lg"
-        />
+        <FormField label={t('settings.memory.editLabel')}>
+          <textarea
+            value={editing}
+            maxLength={CONTENT_LIMIT}
+            rows={2}
+            autoFocus
+            onChange={(event) => onEdit(event.target.value)}
+            disabled={pending}
+            className="ui-input w-full"
+          />
+        </FormField>
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
             type="submit"

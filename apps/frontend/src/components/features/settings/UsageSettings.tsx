@@ -15,25 +15,19 @@ import { BelowRead } from './BelowRead';
 import { ContextInsights } from './ContextInsights';
 import { UsageHistory } from './UsageHistory';
 import { ContainersOutline } from './UsageOutlines';
-import {
-  SettingsBadge,
-  SettingsGroup,
-  SettingsRow,
-  SettingsSection,
-  StatusText,
-  type StatusTone,
-} from './layout';
+import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { Badge } from '@/components/ui/Badge';
+import { StatusText, type StatusTone } from '@/components/ui/StatusText';
 import {
   FOOTNOTE,
   LIST_ROW,
   LoadError,
   MORE_ROW,
   RangeSelect,
-  StatStrip,
-  Tile,
   errorKey,
   useFocusAdded,
 } from './UsageParts';
+import { Stat, StatStrip } from '@/components/ui/StatStrip';
 import { STATE_ORDER, decimal, formatMemory, relativeTime } from './usagePresent';
 import '@/lib/i18n/dictionaries/usage';
 import '@/lib/i18n/dictionaries/context';
@@ -245,11 +239,11 @@ function ContainerTiles({ list }: { list: OwnerContainerList | null }) {
   const { t, locale } = useLocale();
   if (!list) {
     return (
-      <StatStrip busy>
+      <StatStrip framed busy>
         {/* An account with containers has a line of states under their number. */}
-        <Tile label={t('settings.usage.total')} value="—" detail={'\u00a0'} />
-        <Tile label={t('settings.usage.cpuNow')} value="—" />
-        <Tile label={t('settings.usage.memoryNow')} value="—" />
+        <Stat label={t('settings.usage.total')} value="—" note={'\u00a0'} />
+        <Stat label={t('settings.usage.cpuNow')} value="—" />
+        <Stat label={t('settings.usage.memoryNow')} value="—" />
       </StatStrip>
     );
   }
@@ -257,20 +251,20 @@ function ContainerTiles({ list }: { list: OwnerContainerList | null }) {
   const states = STATE_ORDER.filter((state) => (counts[state] ?? 0) > 0);
   const [memoryNow, memoryUnit] = formatMemory(current.memory_bytes).split(' ');
   return (
-    <StatStrip busy={false}>
-      <Tile
+    <StatStrip framed busy={false}>
+      <Stat
         label={t('settings.usage.total')}
         value={list.total_count.toLocaleString(locale)}
-        detail={states
+        note={states
           .map((state) => t(STATE_COUNT[state], { count: counts[state] ?? 0 }))
           .join(' · ')}
       />
-      <Tile
+      <Stat
         label={t('settings.usage.cpuNow')}
         value={decimal(current.cpu_cores)}
         unit={t('settings.usage.cores')}
       />
-      <Tile label={t('settings.usage.memoryNow')} value={memoryNow} unit={memoryUnit} />
+      <Stat label={t('settings.usage.memoryNow')} value={memoryNow} unit={memoryUnit} />
     </StatStrip>
   );
 }
@@ -288,7 +282,7 @@ function ContainerRow({ container, nowMs }: { container: OwnerContainer; nowMs: 
         <ContainerPlace container={container} nowMs={nowMs} />
       </div>
       <ContainerFigures container={container} />
-      <StatusText tone={TONE[container.state]} className="min-w-[5.75rem]">
+      <StatusText tone={TONE[container.state]} className="min-w-[5.75rem] text-[13px] leading-5">
         {t(STATE_LABEL[container.state])}
       </StatusText>
     </li>
@@ -315,7 +309,7 @@ function ContainerChats({ container }: { container: OwnerContainer }) {
       ) : (
         <span className={titleClass}>{name(first)}</span>
       )}
-      {first.archived ? <SettingsBadge>{t('settings.usage.archived')}</SettingsBadge> : null}
+      {first.archived ? <Badge>{t('settings.usage.archived')}</Badge> : null}
       {more > 0 ? (
         <span className="text-[13px] leading-5 text-muted" title={rest.map(name).join('\n')}>
           {t('settings.usage.moreChats', { count: more })}

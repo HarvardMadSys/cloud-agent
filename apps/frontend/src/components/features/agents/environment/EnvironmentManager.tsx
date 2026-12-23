@@ -1,18 +1,18 @@
 'use client';
 
 import { ConfirmInline } from '@/components/ui/ConfirmInline';
+import { FormField } from '@/components/ui/FormField';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
 import {
-  SettingsBadge,
   SettingsGroup,
   SettingsLoading,
   SettingsRow,
   SettingsSection,
-  StatusText,
-  type StatusTone,
 } from '@/components/features/settings/layout';
+import { Badge } from '@/components/ui/Badge';
+import { StatusText } from '@/components/ui/StatusText';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
 import { Select } from '@/components/ui/Select';
 import { RowMenu } from '@/components/ui/RowMenu';
@@ -38,15 +38,6 @@ const ROW_HEIGHT = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
 const ROW_BUTTON = `ui-button ui-button-secondary ${ROW_HEIGHT}`;
 const ROW_GHOST = `ui-button ui-button-ghost ${ROW_HEIGHT}`;
 const DETAILS = 'border-t border-border/60 pt-3';
-
-/** A test's tone as the settings pages show it: one still running is not yet a result. */
-const STATUS_TONE: Record<ReturnType<typeof testStatus>['tone'], StatusTone> = {
-  success: 'success',
-  error: 'error',
-  warning: 'warning',
-  progress: 'neutral',
-  neutral: 'neutral',
-};
 
 type RowAction = 'copy' | 'default' | 'rebuild' | 'discard' | 'remove';
 
@@ -89,10 +80,8 @@ function RowTitle({ environment }: { environment: SavedEnvironment }) {
       <span className="min-w-0 break-words">{environment.name}</span>
       {environment.is_default || team ? (
         <span className="flex flex-wrap items-center gap-1.5 font-sans">
-          {environment.is_default ? (
-            <SettingsBadge>{t('environment.default')}</SettingsBadge>
-          ) : null}
-          {team ? <SettingsBadge>{team}</SettingsBadge> : null}
+          {environment.is_default ? <Badge>{t('environment.default')}</Badge> : null}
+          {team ? <Badge>{team}</Badge> : null}
         </span>
       ) : null}
     </span>
@@ -354,16 +343,14 @@ export function EnvironmentManager() {
                           <div
                             className={`grid gap-3 ${teams.length ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}
                           >
-                            <label className="space-y-1 text-sm">
-                              <span className="text-secondary">{t('environment.name')}</span>
+                            <FormField label={t('environment.name')}>
                               <input
                                 className="ui-input w-full"
                                 value={copyName}
                                 onChange={(e) => setCopyName(e.target.value)}
                               />
-                            </label>
-                            <label className="space-y-1 text-sm">
-                              <span className="text-secondary">{t('environment.repository')}</span>
+                            </FormField>
+                            <FormField label={t('environment.repository')}>
                               <Select
                                 className="ui-input block w-full"
                                 value={copyRepo}
@@ -373,7 +360,7 @@ export function EnvironmentManager() {
                                   label: r,
                                 }))}
                               />
-                            </label>
+                            </FormField>
                             {teams.length ? (
                               <OwnerSelect
                                 label={t('environment.copyTo')}
@@ -436,7 +423,7 @@ export function EnvironmentManager() {
                       ) : null
                     }
                   >
-                    <StatusText tone={STATUS_TONE[test.tone]}>{t(test.key)}</StatusText>
+                    <StatusText tone={test.tone}>{t(test.key)}</StatusText>
                     <button
                       type="button"
                       className={ROW_BUTTON}

@@ -131,3 +131,18 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(mark).toHaveAttribute('aria-hidden', 'true');
   });
 }
+
+test('a field in error keeps its red border inside the focus ring', async ({ page }) => {
+  await page.route('**/api/v1/agent/teams', (route) => route.fulfill({ json: { teams: [] } }));
+  await page.goto('/settings/environments');
+  await page.getByRole('button', { name: 'New environment', exact: true }).click();
+  const name = page.getByRole('dialog').getByRole('textbox', { name: 'Name', exact: true });
+  await name.focus();
+  const focus = await token(page, 'focus');
+  const drawn = () => style(name, 'border-top-color', 'box-shadow');
+  const ring = expect.stringContaining(`${focus} 0px 0px 0px 1px`);
+  await expect.poll(drawn).toEqual({ 'border-top-color': focus, 'box-shadow': ring });
+  await name.evaluate((field) => field.setAttribute('aria-invalid', 'true'));
+  const error = await token(page, 'status-error');
+  await expect.poll(drawn).toEqual({ 'border-top-color': error, 'box-shadow': ring });
+});
