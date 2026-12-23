@@ -57,6 +57,16 @@ it('closes on Escape from its own button, where focus stays after opening', () =
   expect(fireEvent.keyDown(trigger, { key: 'Escape' })).toBe(true);
 });
 
+it('closes on Escape after a press on its padding left focus on the page', () => {
+  render(<Options />);
+  const trigger = screen.getByRole('button', { name: 'Prompt options' });
+  fireEvent.click(trigger);
+  // Unclaimed, this press would stop the run.
+  expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(false);
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  expect(trigger).toHaveFocus();
+});
+
 it('stays open while its work is active, and closes again only once it ends', () => {
   render(<Options initiallyActive />);
   const trigger = screen.getByRole('button', { name: 'Prompt options' });

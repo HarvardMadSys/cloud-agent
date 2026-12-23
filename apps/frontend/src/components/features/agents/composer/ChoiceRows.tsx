@@ -2,8 +2,7 @@
 
 import { useId, type KeyboardEvent } from 'react';
 import { CheckIcon } from '@/components/ui/icons';
-
-const STEPS: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+import { stepTarget } from '@/components/ui/listKeys';
 
 /**
  * Manual activation: the arrow keys, Home and End move focus without choosing, and Space (natively)
@@ -18,12 +17,8 @@ function moveWithoutChoosing(event: KeyboardEvent<HTMLDivElement>) {
     radios[at].click();
     return;
   }
-  const step = STEPS[event.key];
-  let next = -1;
-  if (event.key === 'Home') next = 0;
-  else if (event.key === 'End') next = radios.length - 1;
-  else if (step) next = (at + step + radios.length) % radios.length;
-  if (next < 0) return;
+  const next = stepTarget(event, at, radios.length, { wrap: true, arrows: 'both' });
+  if (next === null) return;
   event.preventDefault();
   radios[next].focus();
 }

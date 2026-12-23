@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { SCROLL_AREA } from './ScrollArea';
 import { createPortal } from 'react-dom';
 import { pageLanguage, popoverContainer, useAnchoredPopover } from './anchoredPopover';
+import { useDismissOutside } from './useDismissOutside';
 import { useTopLayerEscape } from './useTopLayerEscape';
 
 /**
@@ -23,19 +24,9 @@ export function InfoPopover({ label, children }: { label: string; children: Reac
     if (placed) panel.current?.focus({ preventScroll: true });
   }, [placed]);
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const outside = (event: Event) => {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      if (panel.current?.contains(target) || trigger.current?.contains(target)) return;
-      setOpen(false);
-    };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [open]);
-
-  useTopLayerEscape(open, () => setOpen(false), trigger);
+  const close = () => setOpen(false);
+  useDismissOutside(open, [panel, trigger], close);
+  useTopLayerEscape(open, close, trigger);
 
   const container = open ? popoverContainer(trigger.current) : null;
   return (

@@ -172,6 +172,32 @@ describe('AgentsSidebar layout', () => {
     expect(sidebar.getAllByRole('link')[0]).toHaveAccessibleName('New task');
   });
 
+  it('moves through search results with the arrows, Home and End, and back to the search field', async () => {
+    mocks.listAgentJobs.mockResolvedValue(
+      ['one', 'two', 'three'].map((name, index) =>
+        apiJob({ id: `job-${index}`, thread_id: `thread-${index}`, task_prompt: `Task ${name}` }),
+      ),
+    );
+    render(<AgentsSidebar />);
+    fireEvent.click(screen.getByRole('button', { name: 'Search and filter tasks' }));
+    const field = screen.getByRole('textbox', { name: 'Search tasks' });
+    fireEvent.change(field, { target: { value: 'Task' } });
+    await waitFor(() => expect(document.querySelectorAll('[data-search-result]')).toHaveLength(3));
+    const results = [...document.querySelectorAll('[data-search-result]')];
+    const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+    field.focus();
+    press('ArrowDown');
+    expect(results[0]).toHaveFocus();
+    press('End');
+    expect(results[2]).toHaveFocus();
+    press('ArrowDown');
+    expect(results[2]).toHaveFocus();
+    press('Home');
+    expect(results[0]).toHaveFocus();
+    press('ArrowUp');
+    expect(field).toHaveFocus();
+  });
+
   it('labels its sections in sentence case and puts the view menu beside the search field', async () => {
     const view = render(<AgentsSidebar />);
     const label = screen.getByText('Projects');

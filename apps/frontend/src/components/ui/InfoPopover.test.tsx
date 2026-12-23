@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { InfoPopover } from './InfoPopover';
 
@@ -11,6 +11,7 @@ function show() {
     <>
       <InfoPopover label="About Token stats">Estimated from stored text.</InfoPopover>
       <p>Elsewhere</p>
+      <button type="button">Next</button>
     </>,
   );
   return screen.getByRole('button', { name: 'About Token stats' });
@@ -46,5 +47,13 @@ describe('InfoPopover', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     fireEvent.pointerDown(screen.getByText('Elsewhere'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('closes when focus goes elsewhere, and leaves it there', () => {
+    fireEvent.click(show());
+    const next = screen.getByRole('button', { name: 'Next' });
+    act(() => next.focus());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(next).toHaveFocus();
   });
 });

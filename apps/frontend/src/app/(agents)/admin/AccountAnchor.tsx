@@ -8,13 +8,13 @@ import {
   useEffect,
   useRef,
   useState,
-  type FocusEvent,
   type PointerEvent,
   type ReactNode,
   type Ref,
   type RefObject,
 } from 'react';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
+import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import type { Translator } from '@/lib/i18n/translate';
 import { AccountCard, Initial, SameNameMark, type SameName, type Shown } from './AccountCard';
 
@@ -30,10 +30,13 @@ type Opener = 'hover' | 'focus' | 'click';
 /** The card on screen; opening another closes it. */
 let shownCard: (() => void) | null = null;
 
-function useDismiss(
+/**
+ * Not `useTopLayerEscape`, which gives the trigger focus: closing a card that hover opened leaves
+ * focus where it is.
+ */
+function useCardEscape(
   open: boolean,
   close: () => void,
-  wrapper: RefObject<HTMLElement | null>,
   card: RefObject<HTMLElement | null>,
   returnFocus: () => void,
 ) {
@@ -49,16 +52,9 @@ function useDismiss(
       close();
       if (inCard) returnFocus();
     };
-    const onPress = (event: globalThis.PointerEvent) => {
-      if (!wrapper.current?.contains(event.target as Node | null)) close();
-    };
     document.addEventListener('keydown', onKey, true);
-    document.addEventListener('pointerdown', onPress, true);
-    return () => {
-      document.removeEventListener('keydown', onKey, true);
-      document.removeEventListener('pointerdown', onPress, true);
-    };
-  }, [open, close, wrapper, card, returnFocus]);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [open, close, card, returnFocus]);
 }
 
 function useCardState() {
@@ -91,7 +87,8 @@ function useCardState() {
     returning.current = true;
     trigger.current?.focus();
   }, []);
-  useDismiss(open, close, wrapper, card, returnFocus);
+  useDismissOutside(open, [wrapper], close);
+  useCardEscape(open, close, card, returnFocus);
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
@@ -135,9 +132,6 @@ function useCardState() {
       pressed.current = false;
       returning.current = false;
       if (!quiet) show('focus');
-    },
-    onBlur(event: FocusEvent) {
-      if (!wrapper.current?.contains(event.relatedTarget as Node | null)) close();
     },
   };
   return { open, toggle, wrapper, trigger, card, handlers };

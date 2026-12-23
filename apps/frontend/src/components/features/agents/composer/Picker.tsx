@@ -1,9 +1,10 @@
 'use client';
 
 import { PopupChevron } from '@/components/ui/PopupChevron';
-import { useEffect, useId, useRef, useState, type RefObject } from 'react';
+import { useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { popoverContainer, useAnchoredPopover } from '@/components/ui/anchoredPopover';
+import { useDismissOutside } from '@/components/ui/useDismissOutside';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { MENU_LABEL, MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
 import { PickerList, type PickerListProps } from './PickerList';
@@ -25,28 +26,6 @@ function pickerClasses(open: boolean, toolbar: boolean) {
     button: `ui-focus-ring ui-press-wide inline-flex max-w-full shrink-0 items-center border text-foreground hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-60 [@media(pointer:coarse)]:min-h-11 ${size} ${open ? (toolbar ? 'border-transparent bg-surface-hover' : 'border-border bg-surface-hover') : 'border-transparent'}`,
     value: 'min-w-0 max-w-[11rem] truncate text-left font-medium',
   };
-}
-
-/** Dismiss on a press or focus anywhere outside the trigger and its panel. */
-export function useDismissOutside(
-  visible: boolean,
-  panel: RefObject<HTMLDivElement>,
-  trigger: RefObject<HTMLButtonElement | null>,
-  setOpen: (open: boolean) => void,
-) {
-  useEffect(() => {
-    if (!visible) return;
-    function dismiss(event: Event) {
-      const target = event.target as Node;
-      if (!panel.current?.contains(target) && !trigger.current?.contains(target)) setOpen(false);
-    }
-    document.addEventListener('pointerdown', dismiss);
-    document.addEventListener('focusin', dismiss);
-    return () => {
-      document.removeEventListener('pointerdown', dismiss);
-      document.removeEventListener('focusin', dismiss);
-    };
-  }, [visible, panel, trigger, setOpen]);
 }
 
 /**
@@ -170,7 +149,7 @@ export function Picker({
   );
   const [container, setContainer] = useState<HTMLElement | null>(null);
 
-  useDismissOutside(visible, panel, trigger, setOpen);
+  useDismissOutside(visible, [panel, trigger], () => setOpen(false));
   useTopLayerEscape(visible, () => close(), trigger);
 
   function show() {

@@ -91,6 +91,9 @@ describe('TurnRail', () => {
     expect(marks[0]).toHaveFocus();
     fireEvent.keyDown(marks[0], { key: 'ArrowUp' });
     expect(marks[0]).toHaveFocus();
+    // Alt and an arrow are the browser's Back and Forward.
+    expect(fireEvent.keyDown(marks[0], { key: 'ArrowRight', altKey: true })).toBe(true);
+    expect(marks[0]).toHaveFocus();
   });
 
   it('leaves the tab stop alone while the rail itself holds focus', () => {

@@ -480,6 +480,9 @@ describe('the signed-out home page', () => {
     expect(tab('Git')).toHaveAttribute('tabindex', '-1');
 
     act(() => tab('Files').focus());
+    // Alt and an arrow are the browser's Back and Forward.
+    expect(fireEvent.keyDown(tab('Files'), { key: 'ArrowLeft', altKey: true })).toBe(true);
+    expect(tab('Files')).toHaveFocus();
     fireEvent.keyDown(tab('Files'), { key: 'ArrowRight' });
     expect(selected()).toHaveTextContent('Git');
     expect(tab('Git')).toHaveFocus();

@@ -1,11 +1,13 @@
 'use client';
 
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useId, useRef, useState, type ReactNode } from 'react';
 import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED } from '@/components/ui/menuStyles';
 import { Tooltip, type TooltipSide } from '@/components/ui/Tooltip';
 import { SCROLL_AREA } from '@/components/ui/ScrollArea';
+import { useDismissOutside } from '@/components/ui/useDismissOutside';
+import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
 import { AroundChange } from '@/lib/aroundChange';
 import { leaveGhost } from '@/lib/exitGhost';
 import { useComposerPlacement } from '../composer/composerFrame';
@@ -27,11 +29,6 @@ export function useComposerOptions(active: boolean) {
     open: chosen || active,
     forced: active,
     toggle: () => setChosen((open) => !open),
-    close: () => {
-      if (active) return;
-      setChosen(false);
-      trigger.current?.focus();
-    },
     dismiss,
   };
 }
@@ -60,13 +57,6 @@ export function ComposerOptionsButton({
         aria-label={t('composer.options')}
         disabled={options.forced}
         onClick={options.toggle}
-        // Focus stays here when the panel opens. Claim Escape here too: on a task page an unclaimed
-        // Escape stops the run.
-        onKeyDown={(event) => {
-          if (event.key !== 'Escape' || event.defaultPrevented || !options.open) return;
-          event.preventDefault();
-          options.close();
-        }}
         className={`ui-focus-ring ui-press inline-flex shrink-0 items-center justify-center disabled:cursor-default ${iconButtonSize(toolbar)} ${iconButtonTone(options.open, toolbar)}`}
       >
         <svg
@@ -115,16 +105,19 @@ export function ComposerOptionsPanel({
     return null;
   };
 
-  useEffect(() => {
-    if (!open || forced) return;
-    function onPointerDown(event: PointerEvent) {
-      const target = event.target as Node;
-      if (panel.current?.contains(target) || trigger.current?.contains(target)) return;
+  // Beside the box rather than over it: the draft can have focus, and keeps it, while this is open.
+  const chosenOpen = open && !forced;
+  useDismissOutside(chosenOpen, [panel, trigger], dismiss, { focus: false });
+  const returnTo = useRef<HTMLElement | null>(null);
+  useTopLayerEscape(
+    chosenOpen,
+    () => {
+      const at = document.activeElement;
+      returnTo.current = at instanceof HTMLTextAreaElement ? at : trigger.current;
       dismiss();
-    }
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [open, forced, trigger, dismiss]);
+    },
+    returnTo,
+  );
 
   return (
     <div
@@ -134,14 +127,14 @@ export function ComposerOptionsPanel({
       aria-label={t('composer.options')}
       hidden={!open}
       style={style}
-      // Nested handlers (a rewrite's own questions) claim Escape first.
+      tabIndex={-1}
+      // While its work holds it open, an Escape nothing in it takes would reach the page, where it
+      // stops the run.
       onKeyDown={(event) => {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        event.preventDefault();
-        options.close();
+        if (event.key === 'Escape') event.preventDefault();
       }}
       // Block, not flex, so `hidden` hides it.
-      className={`${MENU_POSITIONED} ${SCROLL_AREA} rounded-xl border border-border bg-surface-raised py-2 text-foreground shadow-card`}
+      className={`${MENU_POSITIONED} ${SCROLL_AREA} rounded-xl border border-border bg-surface-raised py-2 text-foreground shadow-card outline-none`}
     >
       {children}
       <AroundChange on={open} before={leave} />
