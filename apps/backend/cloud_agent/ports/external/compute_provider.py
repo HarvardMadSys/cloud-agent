@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from datetime import datetime  # noqa: TC003 - Pydantic resolves this annotation at runtime
 from typing import TYPE_CHECKING, Any, Literal, Protocol
@@ -13,6 +14,20 @@ if TYPE_CHECKING:
 
 # One OpenSSH public key: algorithm and base64 body, without a comment.
 HOST_KEY_PATTERN = r"^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa) [A-Za-z0-9+/]+={0,2}$"
+
+_SAFE_DIAGNOSTIC_LABEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_SENSITIVE_DIAGNOSTIC_LABEL = re.compile(
+    r"token|secret|password|credential|bearer|api[_-]?key|jwt", re.IGNORECASE
+)
+
+
+def safe_diagnostic_label(value: str) -> bool:
+    """Reject label-shaped values that look like credentials or opaque tokens."""
+    return bool(
+        _SAFE_DIAGNOSTIC_LABEL.fullmatch(value)
+        and not _SENSITIVE_DIAGNOSTIC_LABEL.search(value)
+        and not (len(value) >= 32 and re.fullmatch(r"[A-Za-z0-9_-]+", value))
+    )
 
 
 class ComputeValue(BaseModel):
@@ -228,6 +243,17 @@ class ComputeProvider(ABC):
     async def inspect(self, ref: ResourceRef) -> ResourceObservation:
         """Observe the exact resource identity and its full known node scope."""
         ...
+
+    @staticmethod
+    def observation_diagnostics(
+        observation: ResourceObservation, *, reason_code: str
+    ) -> dict[str, str | int | bool]:
+        """What a successful read adds when the orchestrator refuses what it shows.
+
+        Only labels that pass ``safe_diagnostic_label`` and fixed values; never
+        provider text. Most providers add nothing.
+        """
+        return {}
 
     async def advance(
         self,

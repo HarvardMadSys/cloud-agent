@@ -33,6 +33,7 @@ from cloud_agent.ports.external.host_bootstrap import (
     HostInventory,
     TransferResult,
 )
+from cloud_agent.providers.compute.cloudlab import CloudLabProvider
 from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent.providers.compute.compute_registry import (
     ComputeProviderRegistration,
@@ -66,6 +67,9 @@ class FakeCloud:
         self.failing_types: set[str] = set()
         self.created: list[str] = []
         self.released: list[str] = []
+
+    # Registered as CloudLab, so a refusal carries CloudLab's diagnostics.
+    observation_diagnostics = staticmethod(CloudLabProvider.observation_diagnostics)
 
     def capabilities(self) -> ProviderCapabilities:
         return ProviderCapabilities(

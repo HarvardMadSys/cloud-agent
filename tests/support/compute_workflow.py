@@ -16,6 +16,7 @@ from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_resources import ComputeCommands
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.external.compute_provider import (
+    ComputeProvider,
     NodeObservation,
     ProviderCapabilities,
     ProviderReceipt,
@@ -81,6 +82,7 @@ async def rig(store, hosts, monkeypatch):
         recover_acquire=AsyncMock(),
         release_unacquired=AsyncMock(),
         release=AsyncMock(),
+        observation_diagnostics=ComputeProvider.observation_diagnostics,
     )
     registry = ComputeProviderRegistry(
         [ComputeProviderRegistration(id="fixture", label="Fixture", provider=provider, fields=())]
