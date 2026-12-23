@@ -86,6 +86,8 @@ def version_at_least(version: str | None, minimum: tuple[int, ...]) -> bool:
     return parts >= minimum
 
 
+#: The model Claude Code names on a message it wrote itself (2.1.337).
+_CLI_MODEL = "<synthetic>"
 #: What a call's usage says of its input, which is the sum of the three.
 _INPUT_COUNTS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
 
@@ -505,10 +507,13 @@ class ClaudeCodeRuntime(AgentRuntime):
         blocks = (message.get("content") or []) if isinstance(message, dict) else None
         if not isinstance(blocks, list):
             return self._raw(line, "assistant message without content blocks")
-        usage = message.get("usage") or {}
+        # A message the CLI wrote itself, such as an API error, is no model call: its counts
+        # are all 0.
+        written_by_cli = message.get("model") == _CLI_MODEL
+        usage = None if written_by_cli else message.get("usage") or None
         # Parallel tools are separate lines of one response, each repeating its usage: the
         # identity counts it once.
-        usage_fields = {"usage": usage or None, "usage_id": message.get("id")}
+        usage_fields = {"usage": usage, "usage_id": message.get("id")}
         parent_tool_use_id = event.get("parent_tool_use_id")
         if isinstance(parent_tool_use_id, str) and parent_tool_use_id:
             # The enclosing Task/Agent call owns these blocks.

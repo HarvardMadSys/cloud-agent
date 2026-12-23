@@ -609,7 +609,9 @@ Some endpoints report no input size, or count it as 0. No request has an empty
 input, so the size is then unknown: the meter says **Not reported**, beside the
 window where one is known, and the Context tab and the insights in Settings say
 the same. An endpoint translated from chat completions counts the input only as
-an answer ends. Until then the meter keeps the size of the request before it.
+an answer ends. Until then the meter keeps the size of the request before it. It
+also keeps that size after a record that is no request: Codex's own estimate of
+the context after compacting, or an error message that Claude Code wrote itself.
 
 Where the header is one row, the meter shows what fits in the room the controls
 leave beside a title of 10rem, so it never sends the header to two rows. With

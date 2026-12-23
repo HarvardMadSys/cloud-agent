@@ -62,10 +62,21 @@ function claudeRequest(payload: Payload): Request | null {
   );
 }
 
+/**
+ * Whether Codex sent its own estimate of the context, as it does after compacting, and no request
+ * (`codex_usage_is_estimate` on the server). A request without counts has no total either.
+ */
+function isEstimate(usage: Payload): boolean {
+  return [usage.last, usage.total].map(asRecord).some((counts) => {
+    const { inputTokens, outputTokens, totalTokens } = counts;
+    return inputTokens === 0 && outputTokens === 0 && Boolean(count(totalTokens));
+  });
+}
+
 function codexRequest(params: Payload): Request | null {
   const usage = asRecord(params.tokenUsage);
   const tokens = count(asRecord(usage.last).inputTokens);
-  if (tokens === null) return null;
+  if (tokens === null || isEstimate(usage)) return null;
   return { tokens: tokens || null, window: count(usage.modelContextWindow) || null };
 }
 
@@ -94,16 +105,6 @@ function rawRequest(event: StoredEvent, payload: Payload): Request | null {
   return splitInput(tokens.input, cache.read, cache.write);
 }
 
-/**
- * pi's request, or the input size that a Claude Code request reported only as its answer ended.
- * Without a size here, the request's own blocks stand for it.
- */
-function usageRequest(payload: Payload): Request | null {
-  const late = claudeRequest(payload);
-  if (late?.tokens) return late;
-  return splitInput(payload.input_tokens, payload.cache_read_tokens, payload.cache_write_tokens);
-}
-
 function isDelegated(payload: Payload): boolean {
   return Boolean(payload.parent_tool_use_id || payload.agent_thread_id);
 }
@@ -112,8 +113,28 @@ function requestOf(event: StoredEvent): Request | null {
   const payload = asRecord(event.payload);
   if (isDelegated(payload)) return null;
   if (CLAUDE_BLOCKS.has(event.event_type)) return claudeRequest(payload);
-  if (event.event_type === 'usage') return usageRequest(payload);
+  if (event.event_type === 'usage') {
+    return splitInput(payload.input_tokens, payload.cache_read_tokens, payload.cache_write_tokens);
+  }
   return event.event_type === 'raw' ? rawRequest(event, payload) : null;
+}
+
+/**
+ * The size a Claude Code request reported only as its answer ended, for a request whose blocks are
+ * held without one (`_claude_size` on the server).
+ */
+function lateRequest(events: readonly StoredEvent[], index: number): Request | null {
+  const event = events[index];
+  const payload = asRecord(event.payload);
+  if (event.event_type !== 'usage' || !payload.usage_id || isDelegated(payload)) return null;
+  const late = claudeRequest(payload);
+  if (!late?.tokens) return null;
+  const isUnsizedBlock = (held: StoredEvent) =>
+    CLAUDE_BLOCKS.has(held.event_type) &&
+    scopeOf(held) === scopeOf(event) &&
+    asRecord(held.payload).usage_id === payload.usage_id &&
+    requestOf(held)?.tokens === null;
+  return events.slice(0, index).some(isUnsizedBlock) ? late : null;
 }
 
 /** What makes two of Codex's usage notifications the same one, or null for another event. */
@@ -285,7 +306,7 @@ export function readLatestRequest(
   let compactedAfter = false;
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index];
-    const request = requestOf(event);
+    const request = requestOf(event) ?? lateRequest(events, index);
     if (!request) {
       compactedAfter ||= isCompaction(event);
       continue;

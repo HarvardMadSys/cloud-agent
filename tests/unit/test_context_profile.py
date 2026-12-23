@@ -289,6 +289,19 @@ def test_codex_token_usage_is_the_last_request_with_its_window():
     assert profile["subagent_requests"] == 1
 
 
+def test_codexs_estimate_after_compacting_leaves_the_last_requests_size():
+    request = _codex_usage(1500, 1200, 1000, 300, 272_000)
+    estimate = _codex_usage(1500, 0, 0, 0, 272_000)
+    estimate["tokenUsage"]["last"]["totalTokens"] = 9_000
+    rows = [("raw", _codex("thread/tokenUsage/updated", usage)) for usage in (request, estimate)]
+    # A subagent's compaction is no request of the subagent either.
+    rows.append(("raw", _codex("thread/tokenUsage/updated", estimate, agent_thread_id="sub-1")))
+    profile = _profile(_events(*rows))
+    assert _sizes(profile) == [1200]
+    assert profile["summary"]["latest_prompt_tokens"] == 1200
+    assert profile["subagent_requests"] == 0
+
+
 def test_codex_input_already_holds_its_cache_writes():
     usage = _codex_usage(1500, 10_000, 8_000, 300, None, write=500)
     profile = _profile(_events(("raw", _codex("thread/tokenUsage/updated", usage))))

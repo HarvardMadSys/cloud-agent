@@ -15,7 +15,8 @@ What each runtime reports:
   block of a response), ``compact_boundary``, and ``context_windows`` on the result. Where
   the call began without its input size, a ``usage`` event of the same id may name it.
 - Codex: ``thread/tokenUsage/updated`` raw events, whose ``last`` is the latest
-  request and which name the window; ``contextCompaction`` items.
+  request and which name the window; ``contextCompaction`` items. Codex's own estimate
+  of the context, sent after compacting, is no request.
 - pi: one ``usage`` event per assistant message, and ``compact_boundary``.
 - OpenCode and Kilo: ``step-finish`` parts and ``session.compacted`` raw events.
 """
@@ -34,6 +35,7 @@ from cloud_agent.context.context_running import (
     RunningTiming,
     event_tokens,
 )
+from cloud_agent_shared.event_payloads import codex_usage_is_estimate
 from cloud_agent_shared.text_tokens import ESTIMATE_BASIS, estimate_from_counts
 
 #: A semantic change bumps this so every stored profile is rebuilt from the ledger.
@@ -425,7 +427,7 @@ class ContextProfileAccumulator:
             return
         self._last_codex = identity
         prompt = _count(last.get("inputTokens"))
-        if prompt is None:
+        if prompt is None or codex_usage_is_estimate(usage):
             return
         self.sources.add("codex_token_usage")
         read = _count(last.get("cachedInputTokens"))

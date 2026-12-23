@@ -696,10 +696,7 @@ def test_the_size_of_a_call_through_our_chat_translator_reaches_the_context_and_
 
     runtime = ClaudeCodeRuntime()
     events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
-    rows = [
-        {"event_type": e.event_type, "payload": e.payload, "seq": seq, "id": seq}
-        for seq, e in enumerate(events, start=1)
-    ]
+    rows = _rows(events)
     [message] = [e.payload for e in events if e.event_type == "message"]
     assert message["usage"]["input_tokens"] == 0
     profile = ContextProfileAccumulator(attempt_id=1, job_id="ajob_1")
@@ -740,6 +737,70 @@ def test_a_delta_without_a_usable_output_count_adds_nothing(delta):
     start = {"type": "message_start", "message": {"id": "msg_1", "usage": {"input_tokens": 3}}}
     assert runtime.parse_event(json.dumps({"type": "stream_event", "event": start})) is None
     assert runtime.parse_event(json.dumps({"type": "stream_event", "event": delta})) is None
+
+
+def _rows(events: list[NormalizedEvent]) -> list[dict[str, Any]]:
+    """``events`` as the ledger's rows of one attempt."""
+    return [
+        {"event_type": event.event_type, "payload": event.payload, "seq": seq, "id": seq}
+        for seq, event in enumerate(events, start=1)
+    ]
+
+
+def _translated_call(message_id: str, *deltas: dict[str, Any]) -> list[dict[str, Any]]:
+    """A streamed call that counts its input only as it ends, with its one block's line."""
+    empty = {"input_tokens": 0, "output_tokens": 0}
+    message = {"id": message_id, "model": "m", "usage": empty}
+    start = {"type": "message_start", "message": message}
+    block = {**message, "content": [{"type": "text", "text": "Working."}]}
+    ends = [{"type": "message_delta", "usage": usage} for usage in deltas]
+    streamed = [{"type": "stream_event", "event": event} for event in (start, *ends)]
+    return [streamed[0], {"type": "assistant", "message": block}, *streamed[1:]]
+
+
+def test_a_stopped_turn_on_a_translated_model_adds_the_input_of_its_finished_calls():
+    """No ``result`` line gives the turn's total, so the calls' own counts are the total."""
+    lines = [
+        *_translated_call("msg_1", {"input_tokens": 100, "output_tokens": 7}),
+        *_translated_call(
+            "msg_2", {"input_tokens": 40, "cache_read_input_tokens": 90, "output_tokens": 5}
+        ),
+        # Stopped while it was answered: the endpoint never counted it.
+        *_translated_call("msg_3"),
+    ]
+    runtime = ClaudeCodeRuntime()
+    events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
+    stats = AttemptStatsAccumulator(attempt_id=1, job_id="ajob_1")
+    stats.extend(_rows(events))
+    rollup = stats.finish()
+    assert (rollup.input_tokens, rollup.cache_read_tokens) == (140, 90)
+    assert rollup.output_tokens == 12
+
+
+def test_a_message_the_claude_cli_wrote_itself_is_no_model_request():
+    """The pinned 2.1.337 gives its own messages the model ``<synthetic>`` and counts of 0."""
+    [own] = [line for line in _rename_turn() if line["type"] == "assistant"]
+    assert (own["message"]["model"], own["message"]["usage"]["input_tokens"]) == ("<synthetic>", 0)
+    call = {
+        "id": "msg_1",
+        "model": "m",
+        "usage": {"input_tokens": 1_210, "output_tokens": 1},
+        "content": [{"type": "text", "text": "Hi."}],
+    }
+    unsized = {**call, "id": "msg_2", "usage": {"input_tokens": 0, "output_tokens": 0}}
+
+    def summary(*lines: dict[str, Any]) -> dict[str, Any]:
+        runtime = ClaudeCodeRuntime()
+        events = [e for line in lines if (e := runtime.parse_event(json.dumps(line))) is not None]
+        profile = ContextProfileAccumulator(attempt_id=1, job_id="ajob_1")
+        profile.extend([*_rows(events), {"event_type": "lifecycle", "payload": {}, "seq": 9}])
+        return profile.finish()["summary"]
+
+    sized = summary({"type": "assistant", "message": call}, own)
+    assert (sized["main_requests"], sized["latest_prompt_tokens"]) == (1, 1_210)
+    # A model's own answer without a size is still a request, of an unknown size.
+    unknown = summary({"type": "assistant", "message": unsized}, own)
+    assert (unknown["main_requests"], unknown["latest_prompt_tokens"]) == (1, None)
 
 
 def _pi_contract_lines() -> list[str]:
