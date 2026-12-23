@@ -2243,6 +2243,29 @@ Sandbox Manager that exited, a `docker stop` behind its back) has no final
 archive. It records a `skipped` final marker (`sandbox_final_archive_skipped`)
 and the chat continues through the ordinary native-resume checks.
 
+**The end of a Sandbox Manager.** A Sandbox Manager that is told to end, as in a
+deploy, works in this order:
+
+1. It cuts the requests that are still open after 5 seconds, such as an open
+   terminal or a running turn. The step that such a request is in is finished, and
+   its later steps are not begun, so a fork or the opening of a terminal can end
+   between two of its steps.
+2. It stops the running sandboxes, up to eight at once, and tries once more those
+   that Docker refused to stop. It uploads no archive of these sandboxes yet; the
+   upload of archives queued earlier goes on meanwhile.
+3. It finishes the archives queued earlier, tries again to stop a sandbox that
+   still runs, and then stores the final archives of its own stops. The deploy
+   script gives it the time that takes.
+4. It leaves the checkpoints that it has not begun to the next Sandbox Manager
+   (`sandbox_checkpoint_left`), which takes them in the background.
+
+When a Sandbox Manager is killed during step 3, as by the shorter window of a
+direct Compose operation, nothing of the sandboxes it had stopped is lost: the
+next one finishes their archives and checkpoints. A sandbox that it had not begun
+to stop gets no clean stop. That can happen when a step that is still being
+finished, such as a deletion's backup or the preparation of an environment, takes
+longer than the window.
+
 **Workspaces too large to archive.** The maximum archive size counts compressed
 bytes. Docker hands the workspace over uncompressed, so a host also limits those
 bytes, to four times the maximum archive size (8 GiB at the default of 2 GiB). A
@@ -2389,14 +2412,18 @@ permissions, and each object is written once.
 
 - A checkpoint never fails a stop: it runs after the final archive, within the
   same deadline, and a failure logs `sandbox_checkpoint_failed`.
-- A Sandbox Manager that is killed during a clean stop leaves a record of the
-  checkpoint. The next one takes it (`sandbox_checkpoint_resumed`), unless the
-  container has started again, and gives up after two more managers were killed
-  during it. One killed in the instant before it writes the record leaves a stop
-  whose checkpoint covers nothing.
-- It takes such checkpoints in the background, one at a time. Each sandbox's chats
-  wait for its own and for those ahead of it, other background recoveries queue
-  behind them, and a final archive can wait for the one being taken.
+- A Sandbox Manager that ends or is killed before it has taken the checkpoint of a
+  clean stop leaves a record of it. The next one takes it
+  (`sandbox_checkpoint_resumed`), unless the container has started again, and
+  gives up after two more managers were killed during it. One killed in the
+  instant before it writes the record leaves a stop whose checkpoint covers
+  nothing.
+- It takes such checkpoints in the background, one at a time, together with the
+  final archives that a killed Sandbox Manager left of stopped sandboxes. Each
+  sandbox's chats wait for its own and for those ahead of it: a new turn goes back
+  to the queue after 30 seconds, and a stop, an archive or a deletion of the
+  sandbox is refused as in progress. Other background recoveries queue behind
+  them, and a final archive can wait for the one being taken.
 - At its start a Sandbox Manager removes the checkpoint images of its deployment
   that no container uses (`sandbox_checkpoint_image_left`). An image that Docker
   finishes for a killed manager after that is removed at the start after.

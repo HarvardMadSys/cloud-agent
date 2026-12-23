@@ -440,7 +440,7 @@ async def test_a_move_whose_types_all_lack_capacity_releases_them_and_stops(
     async def deliver(event, details):
         delivered.append((event, details))
 
-    monkeypatch.setattr("cloud_agent.application.compute_rotation.deliver_event", deliver)
+    monkeypatch.setattr("cloud_agent.application.compute_steps.deliver_event", deliver)
     r = await rig(host_pool_db, host_pool_store, hosts, monkeypatch, node_types=node_types)
     r.cloud.portal.update(dict.fromkeys(refused_types, NO_CAPACITY))
     await move(r)

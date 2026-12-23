@@ -302,7 +302,7 @@ class ComputeRelease:
         try:
             return await provider.inspect(ref)
         except ProviderError as exc:
-            expired = self.reconciler._expired_absence(allocation, exc)
+            expired = self.reconciler.expired_absence(allocation, exc)
             if expired is None:
                 raise
             return expired

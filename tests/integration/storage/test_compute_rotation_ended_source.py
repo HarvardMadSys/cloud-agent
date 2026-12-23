@@ -18,7 +18,7 @@ import pytest
 from pydantic import SecretStr
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all, successor_of
 
-from cloud_agent.application import compute_rotation
+from cloud_agent.application import compute_rotation, compute_steps
 from cloud_agent.domain.compute import public_operation
 from cloud_agent.domain.host_pool import hash_secret
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
@@ -53,7 +53,7 @@ class Move:
         async def deliver(event, details):
             move.alerts.append((event, details["reason"]))
 
-        monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+        monkeypatch.setattr(compute_steps, "deliver_event", deliver)
         # A restart over a lost connection is given up at once.
         monkeypatch.setattr(compute_rotation, "_VERIFY_TIMEOUT", timedelta(0))
         await r.commands.rotate(

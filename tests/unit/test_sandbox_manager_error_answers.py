@@ -8,8 +8,12 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import pytest
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
-from tests.support.sandbox_manager_stand_ins import SharedSupervisor, deliver_archive_policy
-from tests.unit.test_agent_sandbox_manager import _ArchiveController, _identity, _launch
+from tests.support.sandbox_manager_stand_ins import (
+    ArchiveController,
+    SharedSupervisor,
+    deliver_archive_policy,
+)
+from tests.unit.test_agent_sandbox_manager import _identity, _launch
 
 from cloud_agent_host.container.chat_sandbox import RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -347,7 +351,7 @@ async def _answer(monkeypatch: pytest.MonkeyPatch, route: Route, error: Exceptio
     def fail(*_args: object, **_kwargs: object) -> None:
         raise error
 
-    archive = _ArchiveController([])
+    archive = ArchiveController([])
     supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     app = create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),

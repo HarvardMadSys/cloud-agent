@@ -50,6 +50,15 @@ describe('TurnRail', () => {
     expect(onNavigate).toHaveBeenCalledWith('t3');
   });
 
+  it('names an automatic goal round in place of the platform’s prompt', () => {
+    const round = entry('t2', 2, { goalRound: 4, promptPreview: '<goal_round kind="work"' });
+    render(<TurnRail entries={[ENTRIES[0], round]} activeKey="t1" onNavigate={vi.fn()} />);
+    fireEvent.focus(screen.getByRole('button', { name: 'Go to run 2' }));
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Goal round 4 · automatic');
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Answer 2');
+    expect(screen.getByRole('tooltip')).not.toHaveTextContent('goal_round');
+  });
+
   it('associates a focused turn with its preview without moving the transcript', () => {
     const onNavigate = vi.fn();
     render(<TurnRail entries={ENTRIES} activeKey="t1" onNavigate={onNavigate} />);

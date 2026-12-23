@@ -53,7 +53,7 @@ logger = logging.getLogger(__name__)
 _COMPLETED_FINAL_STATES = frozenset({"uploaded", "skipped"})
 # How many times a final whose build ran out of time is built before it counts as too large.
 MAX_SLOW_FINAL_BUILDS = 3
-# How many restarted managers try a checkpoint that an earlier one was killed during.
+# How many managers begin a checkpoint that an earlier one was killed during or left to them.
 MAX_CHECKPOINT_RECOVERIES = 2
 _FINAL_MARKER_KEYS = frozenset(
     {
@@ -333,6 +333,7 @@ class SandboxArchiveController:
         self._final_receipts: dict[_LifecycleKey, SandboxArchiveReceipt] = {}
         self._started = False
         self._closed = False
+        self._leaves_checkpoints = False
 
     def _new_service(self, policy: SandboxArchivePolicy) -> SandboxArchiveService:
         return SandboxArchiveService(
@@ -414,6 +415,14 @@ class SandboxArchiveController:
         finally:
             self._release(slot)
         return True
+
+    def leave_checkpoints(self) -> None:
+        """Begin no more checkpoints of stops: this manager ends, and the next one takes them.
+
+        Its records say what is owed. A stop without such a record still gets its checkpoint here,
+        and one that has begun is finished.
+        """
+        self._leaves_checkpoints = True
 
     def close(self) -> None:
         """Stop policy changes after lifecycle callers have drained.
@@ -913,7 +922,7 @@ class SandboxArchiveController:
                 uploaded_marker.encode(),
                 expected_container_id=inspection.container_id,
             )
-            if run is not None:
+            if run is not None and not self._left_to_next_manager(spec, inspection, run):
                 self._capture_checkpoint(slot, spec, inspection, run)
             succeeded = True
         finally:
@@ -1003,10 +1012,24 @@ class SandboxArchiveController:
             store.owe(spec, inspection, members, start_seq=start_seq)
         return _CheckpointedRun(members, start_seq)
 
-    def _resume_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
-        """Take the checkpoint of a completed stop whose manager was killed before it ended.
+    def _left_to_next_manager(
+        self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection, run: _CheckpointedRun
+    ) -> bool:
+        """Whether this manager ends and the next one finds this checkpoint in its record."""
+        if not self._leaves_checkpoints or self._checkpoint_capture is None:
+            return False
+        # Read back: a record that could not be written leaves the next manager nothing.
+        owed = self._checkpoint_capture.store.owed(spec, inspection)
+        if owed is None or owed.start_seq != run.start_seq:
+            return False
+        _log_checkpoint_left(spec)
+        return True
 
-        One that ``MAX_CHECKPOINT_RECOVERIES`` more managers did not finish is given up.
+    def _resume_checkpoint(self, spec: ChatSandboxSpec, inspection: ChatSandboxInspection) -> None:
+        """Take the checkpoint of a completed stop whose manager ended before it was stored.
+
+        One that ``MAX_CHECKPOINT_RECOVERIES`` more managers began and did not finish is given up.
+        One that this manager leaves in its turn does not count as begun.
         """
         capture = self._checkpoint_capture
         owed = None if capture is None else capture.store.owed(spec, inspection)
@@ -1023,6 +1046,9 @@ class SandboxArchiveController:
         if owed.recoveries >= MAX_CHECKPOINT_RECOVERIES:
             _log_checkpoint_failed(spec, "ManagerKilled")
             capture.store.settle(spec.sandbox_id)
+            return
+        if self._leaves_checkpoints:
+            _log_checkpoint_left(spec)
             return
         if not capture.store.owe(
             spec,
@@ -1342,6 +1368,17 @@ def _too_large_fields(policy: SandboxArchivePolicy, error: SandboxError) -> dict
         "detail": str(error),
         "max_archive_bytes": policy.max_archive_bytes,
     }
+
+
+def _log_checkpoint_left(spec: ChatSandboxSpec) -> None:
+    logger.info(
+        "sandbox checkpoint left to the next sandbox manager",
+        extra={
+            "event": "sandbox_checkpoint_left",
+            "sandbox_id": spec.sandbox_id,
+            "generation": spec.generation,
+        },
+    )
 
 
 def _log_checkpoint_failed(spec: ChatSandboxSpec, error_type: str) -> None:

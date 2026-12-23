@@ -182,7 +182,8 @@ services:
       context: ../..
       dockerfile: deploy/host/Dockerfile.agent-runner
     restart: unless-stopped
-    # Fallback for direct Compose operations. sandbox_host.sh stops this
+    # Fallback for direct Compose operations: time to stop the running sandboxes,
+    # whose archives the next sandbox manager finishes. sandbox_host.sh stops this
     # container without a deadline, so archive finalizers can finish.
     stop_grace_period: ${AGENT_SANDBOX_MANAGER_STOP_GRACE:-30s}
     environment:

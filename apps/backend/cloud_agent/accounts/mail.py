@@ -17,7 +17,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from cloud_agent.logging_utils import get_logger
-from cloud_agent.settings import application_name, setting_env
+from cloud_agent.settings import application_name, integer_setting, setting_env
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 ENV_SMTP_HOST = "AGENT_SMTP_HOST"
-ENV_SMTP_PORT = "AGENT_SMTP_PORT"
 ENV_SMTP_USERNAME = "AGENT_SMTP_USERNAME"
 ENV_SMTP_PASSWORD = "AGENT_SMTP_PASSWORD"
 ENV_SMTP_FROM = "AGENT_SMTP_FROM"
@@ -268,7 +267,7 @@ class SmtpAccountMailer:
         security = _security()
         if security is None:
             raise ValueError("AGENT_SMTP_SECURITY must be starttls, tls or none")
-        port = int(_env(ENV_SMTP_PORT) or "0") or (465 if security == "tls" else 587)
+        port = integer_setting("accounts.smtp_port") or (465 if security == "tls" else 587)
         context = ssl.create_default_context()
         smtp: smtplib.SMTP
         if security == "tls":

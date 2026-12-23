@@ -26,6 +26,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.support.owners import launch_connection
 from tests.support.sandbox_checkpoints import checkpoint
 from tests.support.sandbox_manager_stand_ins import (
+    ArchiveController,
     QuestionlessTurn,
     RecordingTerminalProcess,
     RunningTerminalProcess,
@@ -284,51 +285,7 @@ async def test_sandbox_manager_serves_no_schema_or_docs_route(path):
     assert response.status_code == 404
 
 
-class _ArchiveController:
-    def __init__(self, events: list[str]) -> None:
-        self.events = events
-        self.enabled = False
-        self.revision: int | None = None
-
-    def start(self) -> None:
-        self.events.append("archive.start")
-
-    def close(self) -> None:
-        self.events.append("archive.close")
-
-    def queue_final(self, *_args, **_kwargs) -> None:
-        self.events.append("archive.final")
-
-    def apply(self, settings):
-        self.enabled = bool(settings["enabled"])
-        self.revision = int(settings["revision"])
-        return self.status()
-
-    def status(self):
-        return {
-            "configured": self.revision is not None,
-            "enabled": self.enabled,
-            "running": True,
-            "applied_revision": self.revision,
-        }
-
-    def prepare_final(self, *_args, **_kwargs) -> None:
-        return
-
-    def invalidate_final(self, *_args, **_kwargs) -> None:
-        return
-
-    def prepare_start(self, *_args, **_kwargs) -> None:
-        return
-
-    def complete_start(self, *_args, **_kwargs) -> None:
-        return
-
-    def prepare_markerless_final(self, *_args, **_kwargs) -> bool:
-        return self.revision is not None and not self.enabled
-
-
-class _SnapshotController(_ArchiveController):
+class _SnapshotController(ArchiveController):
     def __init__(self, events: list[str]) -> None:
         super().__init__(events)
         self.captured: list[str] = []
@@ -464,7 +421,7 @@ async def test_initial_archive_routes_return_only_sanitized_failure_diagnostics(
     path: str,
     extra: dict[str, object],
 ) -> None:
-    archive = _ArchiveController([])
+    archive = ArchiveController([])
     supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     unsafe = "https://s3.invalid/private-object?credential=secret s3://private-bucket/private-key"
     failure = SandboxError(unsafe)
@@ -537,7 +494,7 @@ async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_s
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     events: list[str] = []
-    archive = _ArchiveController(events)
+    archive = ArchiveController(events)
     supervisor = SharedSupervisor(events=events, archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     unsafe = "https://user:secret@example.com/private-final?token=leaked"
     provider_error = RuntimeError(unsafe)
@@ -560,7 +517,9 @@ async def test_archive_shutdown_surfaces_sanitized_stop_failure_before_closing_s
         ):
             await deliver_archive_policy(client, "sandbox-manager-secret")
 
-    assert events[-4:] == [
+    assert events[-6:] == [
+        "archive.leave_checkpoints",
+        "supervisor.stop_running",
         "supervisor.quiesce",
         "supervisor.stop_all",
         "supervisor.close",
@@ -590,7 +549,7 @@ async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_man
     None
 ):
     events: list[str] = []
-    controller = _ArchiveController(events)
+    controller = ArchiveController(events)
     supervisor = SharedSupervisor(events=events, archive_policy=ControllerArchivePolicy(controller))  # type: ignore[arg-type]
     app = create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
@@ -610,7 +569,9 @@ async def test_disabled_dynamic_policy_still_strictly_stops_on_clean_sandbox_man
         assert supervisor.archive_markerless_prepare_hook(None, None) is True
 
     assert supervisor.shutdown_stopped is True
-    assert events[-4:] == [
+    assert events[-6:] == [
+        "archive.leave_checkpoints",
+        "supervisor.stop_running",
         "supervisor.quiesce",
         "supervisor.stop_all",
         "supervisor.close",

@@ -9,7 +9,7 @@ import asyncpg
 import pytest
 from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all, successor_of
 
-from cloud_agent.application import compute_rotation
+from cloud_agent.application import compute_rotation, compute_steps
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, ProviderReceipt
@@ -171,7 +171,7 @@ async def test_an_original_node_that_cannot_restart_alerts_and_keeps_claims_paus
     async def deliver(event, details):
         alerts.append((event, details["reason"]))
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     real_now = compute_rotation._now
     attempts = 0
 
@@ -352,7 +352,7 @@ async def test_a_database_error_after_claims_paused_resumes_them_and_alerts(
     async def deliver(event, details):
         alerts.append((event, details["reason"]))
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     original = getattr(r.repo, failing)
     failed = False
 
@@ -446,7 +446,7 @@ async def test_a_database_error_after_the_stop_alerts_urgently_and_keeps_claims_
     async def deliver(event, details):
         alerts.append((event, details["reason"]))
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     original = r.repo.rebind_slot_host
     failed = False
 
@@ -562,7 +562,7 @@ async def test_a_move_whose_last_write_fails_alerts_once(
             raise asyncpg.DeadlockDetectedError("deadlock detected")
         return await finish(**kwargs)
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     monkeypatch.setattr(r.worker.reconciler.rotation, "_free_profile", none_spare)
     monkeypatch.setattr(r.repo, "finish_operation", fail_once)
     await queue_move(r, source)
@@ -593,7 +593,7 @@ async def test_an_error_after_a_rollback_is_not_taken_for_a_stopped_host(
             raise asyncpg.DeadlockDetectedError("deadlock detected")
         return await checkpoint(**kwargs)
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     monkeypatch.setattr(r.repo, "checkpoint_operation", fail_once_undone)
     await queue_move(r, source)
     await run_all(r, host_pool_db)
@@ -624,7 +624,7 @@ async def test_an_error_outside_the_move_repeats_it_and_then_stops_it_for_attent
     async def deliver(event, details):
         alerts.append((event, details["reason"]))
 
-    monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+    monkeypatch.setattr(compute_steps, "deliver_event", deliver)
     rotate = r.worker.reconciler.rotation.rotate
     raised = 0
 

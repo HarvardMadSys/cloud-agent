@@ -9,9 +9,12 @@ from typing import Any
 import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
-from tests.support.sandbox_manager_stand_ins import SharedSupervisor, deliver_archive_policy
+from tests.support.sandbox_manager_stand_ins import (
+    ArchiveController,
+    SharedSupervisor,
+    deliver_archive_policy,
+)
 from tests.unit.test_agent_runner import _run_shared_boundary_case
-from tests.unit.test_agent_sandbox_manager import _ArchiveController
 
 from cloud_agent_host import environment_preparation
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
@@ -195,7 +198,7 @@ async def _refused(
     def fail(*_args: object, **_kwargs: object) -> None:
         raise error
 
-    archive = _ArchiveController([])
+    archive = ArchiveController([])
     supervisor = SharedSupervisor(archive_policy=ControllerArchivePolicy(archive))  # type: ignore[arg-type]
     app = create_app(
         backend=ProcessBackend(acknowledged_unsafe=True),
