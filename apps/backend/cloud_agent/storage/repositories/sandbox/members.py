@@ -392,7 +392,8 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
             if locked_job is None:
                 return None
             # A committed settlement can lose its HTTP acknowledgement: answer the same boundary
-            # without advancing it. Read-only, so the attempt's lease may have lapsed since.
+            # without advancing it. Read-only, so the attempt's lease may have lapsed since, and a
+            # beat may have ended the residency of a conversation archived meanwhile.
             replay = await conn.fetchval(
                 """
                 SELECT m.thread_id
@@ -402,7 +403,10 @@ class MemberLifecycleMixin(SandboxRepositoryBase, SandboxRepository):
                 JOIN agent_jobs j ON j.id = a.job_id
                 WHERE m.thread_id = $1
                   AND g.generation = $4 AND m.activation_generation = $5
-                  AND m.residency_generation = $6
+                  AND (
+                        m.residency_generation = $6
+                        OR (m.residency_generation = $6 + 1 AND m.residency_status = 'none')
+                  )
                   AND m.active_attempt_id IS NULL
                   AND m.admitted_job_id = $7 AND m.last_settled_job_id = $7
                   AND m.native_state = 'ready' AND m.context_status = $8
