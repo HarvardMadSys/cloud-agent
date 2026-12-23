@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { translate } from '@/lib/i18n/translate';
 import { stored, storedOnClock as record } from '@/test/storedEvents';
+import { turnContextFromJobs } from './conversationSteps';
 import type { RunOutcome } from './runOutcome';
 import { stageTimes } from './sandboxSetup';
 import { buildTrajectorySteps, type StoredEvent, type TurnContext } from './trajectorySteps';
+import { nextError } from './trajectoryNavigation';
 import { executionSteps, filterSteps, listedSteps, stepDetail } from './trajectoryStepText';
 
 const t = (key: Parameters<typeof translate>[1], vars?: Parameters<typeof translate>[2]) =>
@@ -104,13 +106,57 @@ describe('the sandbox setup', () => {
     expect(stepDetail(t, setup)).toBe(detail);
   });
 
-  it('names the stage whose own record says it failed', () => {
-    const failed = phase(7, 'environment_prepared', {
-      steps: [{ phase: 'setup', state: 'failed', duration_seconds: 4, detail: 'exit 1' }],
+  describe('of an attempt that a later one replaced', () => {
+    const jobs = [{ id: 'job-1', state: 'running', turn_no: 1, current_attempt_id: 2 }];
+    const died = SETUP.slice(0, 3);
+    const next = phase(20, 'started', {}, { attempt_id: 2 });
+    const read = (...ending: StoredEvent[]) =>
+      listedSteps(buildTrajectorySteps([...died, ...ending, next], turnContextFromJobs(jobs)));
+
+    it('failed when its own error record says so', () => {
+      const reason = 'Environment preparation failed: HTTP 502 Bad Gateway';
+      const listed = read(record(8, 'error', { text: reason }));
+      expect(listed[0]).toMatchObject({ status: 'failed', isError: true, setup: { reason } });
+      expect(stepDetail(t, listed[0])).toBe('Failed after: Repository ready');
+      expect(nextError(listed, listed, null)?.key).toBe('setup:job-1:1');
     });
-    const [setup] = build([...SETUP.slice(0, 3), failed], 'failed');
-    expect(setup.detail).toBe('Environment scripts failed');
-    expect(setup.setup?.stages.map((stage) => stage.failed)).toEqual([false, false, false, true]);
+
+    it('did not finish when the platform ended it', () => {
+      const [setup] = read(record(8, 'attempt_superseded', { reason: 'lease_expired' }));
+      expect(setup).toMatchObject({ isError: false, setup: { leaseExpired: true } });
+      expect(stepDetail(t, setup)).toBe('Did not finish. Last stage: Repository ready');
+    });
+
+    it('did not finish when nothing says why', () => {
+      const [setup] = read();
+      expect(setup).toMatchObject({ isError: false, setup: { state: 'unfinished' } });
+      expect(stepDetail(t, setup)).toBe('Did not finish. Last stage: Repository ready');
+    });
+
+    it('is read again when the turn’s row names the later one', () => {
+      const first = buildTrajectorySteps(
+        died,
+        turnContextFromJobs([{ ...jobs[0], current_attempt_id: 1 }]),
+      );
+      expect(first[0].setup?.state).toBe('running');
+      expect(buildTrajectorySteps(died, turnContextFromJobs(jobs))[0].setup?.state).toBe(
+        'unfinished',
+      );
+    });
+  });
+
+  it('did not finish while the turn waits for its next attempt', () => {
+    // The row still names the attempt that ended.
+    const jobs = [{ id: 'job-1', state: 'queued', turn_no: 1, current_attempt_id: 1 }];
+    const ended = record(8, 'attempt_superseded', { reason: 'lease_expired' });
+    const [setup] = buildTrajectorySteps([...SETUP.slice(0, 3), ended], turnContextFromJobs(jobs));
+    expect(setup.setup?.state).toBe('unfinished');
+  });
+
+  it('takes no error of the agent’s for its own', () => {
+    const [setup] = build([...SETUP, ANSWER, record(11, 'error', { text: 'overloaded' })], null);
+    expect(setup.setup).toMatchObject({ state: 'ready' });
+    expect(setup.setup).not.toHaveProperty('reason');
   });
 
   it('keeps one row for each attempt', () => {

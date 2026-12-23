@@ -29,8 +29,8 @@ const STAGES = [phase(3, 'started'), phase(5, 'checked_out'), phase(9, 'workspac
 const ANSWER = record(12, 'message', { text: 'Done.' });
 const CLAIMED = '2026-08-19T10:00:01.000Z';
 
-const job = (started_at: string | null): AgentJobApi => ({
-  ...jobRow({ id: 'job-1' }),
+const job = (started_at: string | null, fields: Partial<AgentJobApi> = {}): AgentJobApi => ({
+  ...jobRow({ id: 'job-1', repo: 'acme/widgets', ...fields }),
   turn_no: 1,
   started_at,
 });
@@ -41,7 +41,13 @@ function open(
     tab = 'summary',
     outcome = 'completed',
     startedAt = CLAIMED,
-  }: { tab?: 'summary' | 'raw'; outcome?: RunOutcome; startedAt?: string | null } = {},
+    detail = null,
+  }: {
+    tab?: 'summary' | 'raw';
+    outcome?: RunOutcome | null;
+    startedAt?: string | null;
+    detail?: string | null;
+  } = {},
 ) {
   const steps = buildTrajectorySteps(events, {
     isAttemptActive: () => false,
@@ -52,7 +58,7 @@ function open(
   render(
     <TrajectoryInspector
       {...{ selection, steps, events }}
-      jobs={[job(startedAt)]}
+      jobs={[job(startedAt, { state: outcome === 'failed' ? 'failed' : 'succeeded', detail })]}
       currentJob={{ id: 'job-1', turnNo: 1 } as AgentJob}
       query=""
       onClearQuery={none}
@@ -97,27 +103,33 @@ it('counts from the first stage when the claim is not recorded', () => {
   expect(screen.getByText(/Times count from the first recorded stage/)).toBeInTheDocument();
 });
 
-it('marks the environment script that failed', () => {
-  const failed = phase(7, 'environment_prepared', {
-    steps: [
-      { phase: 'setup', state: 'succeeded', duration_seconds: 0, ran: false, detail: 'Installed' },
-      { phase: 'start', state: 'failed', duration_seconds: 1.5, detail: 'exit 1' },
-    ],
-  });
-  open([...STAGES.slice(0, 2), failed], { outcome: 'failed' });
+/** The host records no stage for an environment script that failed, only the attempt's error. */
+const FAILURE =
+  'sandbox manager failed unexpectedly (SandboxError in POST /workspaces/{workspace_id}/environment/prepare)';
 
-  expect(cells().slice(2)).toEqual([
-    ['Environment scriptsFailed', '+6s', '2s'],
-    ['Setup scriptCompletedInstalled', '—'],
-    ['Start scriptFailedexit 1', '1.5s'],
+it('says after which stage the setup failed, and the reason the attempt recorded', () => {
+  open([...STAGES.slice(0, 2), record(7, 'error', { text: FAILURE })], { outcome: 'failed' });
+
+  expect(cells().at(-1)).toEqual([
+    `The attempt failed after this stage, before the sandbox was ready.${FAILURE}`,
   ]);
 });
 
-it('says after which stage a run failed that recorded no failure of its own', () => {
-  open(STAGES.slice(0, 2), { outcome: 'failed' });
+it('gives the run’s own reason when the attempt recorded none', () => {
+  open(STAGES.slice(0, 2), { outcome: 'failed', detail: 'The disk is full.' });
 
   expect(cells().at(-1)).toEqual([
-    'The run failed after this stage, before the sandbox was ready.',
+    'The attempt failed after this stage, before the sandbox was ready.The disk is full.',
+  ]);
+});
+
+it('says plainly that an attempt did not finish', () => {
+  const ended = record(7, 'attempt_superseded', { reason: 'lease_expired' });
+  open([...STAGES.slice(0, 2), ended], { outcome: null });
+
+  expect(screen.getByText('Did not finish')).toBeInTheDocument();
+  expect(cells().at(-1)).toEqual([
+    'The attempt did not finish. No later stage was recorded.The platform ended it because its host stopped renewing the lease.',
   ]);
 });
 

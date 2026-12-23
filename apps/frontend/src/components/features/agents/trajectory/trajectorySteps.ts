@@ -172,6 +172,8 @@ export interface TurnContext {
    * row's last, and when no row says.
    */
   attemptOutcome?: (jobId: string, attemptId: number) => RunOutcome | null;
+  /** The row names another attempt, or none: the turn went on without this one. */
+  attemptReplaced?: (jobId: string, attemptId: number) => boolean;
   inputs?: Array<{ jobId: string; turnNo: number; text: string; at: string | null }>;
 }
 

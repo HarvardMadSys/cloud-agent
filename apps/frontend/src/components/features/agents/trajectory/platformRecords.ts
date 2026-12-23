@@ -15,6 +15,7 @@ import {
   type SetupStage,
   type SetupState,
 } from './sandboxSetup';
+import type { RunOutcome } from './runOutcome';
 import type { StepStatus, TrajectoryStep, TurnContext } from './trajectorySteps';
 import { stepName, type StepLabel } from './trajectoryStepText';
 
@@ -30,6 +31,14 @@ const STATUS: Record<SetupState, StepStatus> = {
   failed: 'failed',
   stopped: 'cancelled',
   unfinished: 'unknown',
+  unknown: 'unknown',
+};
+
+const BY_OUTCOME: Record<RunOutcome, SetupState> = {
+  completed: 'ready',
+  failed: 'failed',
+  stopped: 'stopped',
+  cancelled: 'stopped',
 };
 
 /** The phase of a main agent's lifecycle record, or null for any other step. */
@@ -46,16 +55,34 @@ interface SetupRecords {
   stages: SetupStage[];
   /** The agent took a step after them. */
   acted: boolean;
+  /** What the attempt's last error record before then says. */
+  error?: string;
+  /** The record that the platform ended the attempt, and why. */
+  superseded?: { reason: string };
 }
 
-function setupState({ records, stages, acted }: SetupRecords, context: TurnContext): SetupState {
+function setupState(setup: SetupRecords, context: TurnContext): SetupState {
+  const { records, stages, acted, error, superseded } = setup;
   if (acted || stages.some((stage) => READY_PHASES.has(stage.phase))) return 'ready';
   const { jobId, attemptId } = records[0];
-  if (context.isAttemptActive(jobId, attemptId)) return 'running';
   const outcome = context.attemptOutcome?.(jobId, attemptId) ?? null;
-  if (outcome === 'completed') return 'ready';
-  if (outcome === 'failed' || stages.some((stage) => stage.failed)) return 'failed';
-  return outcome === 'stopped' || outcome === 'cancelled' ? 'stopped' : 'unfinished';
+  if (outcome) return BY_OUTCOME[outcome];
+  if (error !== undefined) return 'failed';
+  if (superseded) return 'unfinished';
+  if (context.isAttemptActive(jobId, attemptId)) return 'running';
+  return context.attemptReplaced?.(jobId, attemptId) ? 'unfinished' : 'unknown';
+}
+
+/** What a record that is no stage says about the end of the attempt's setup. */
+function readEnd(setup: SetupRecords, step: TrajectoryStep): void {
+  const event = step.sourceEvents[0];
+  const payload = asRecord(event?.payload);
+  if (event?.event_type === 'attempt_superseded') {
+    setup.superseded = { reason: asText(payload.reason) };
+  }
+  // The host's count of failed calls (`runOutcome.ts`) is no reason.
+  if (setup.acted || event?.event_type !== 'error' || step.runOutcome) return;
+  setup.error = asText(payload.detail || payload.text);
 }
 
 function setupStep(setup: SetupRecords, context: TurnContext): TrajectoryStep {
@@ -63,7 +90,12 @@ function setupStep(setup: SetupRecords, context: TurnContext): TrajectoryStep {
   // What the agent reported of itself stays with its own record.
   const { harness: _harness, ...first } = records[0];
   const state = setupState(setup, context);
-  const read: SandboxSetup = { stages, state };
+  const read: SandboxSetup = {
+    stages,
+    state,
+    ...(state === 'failed' && setup.error !== undefined ? { reason: setup.error } : {}),
+    ...(setup.superseded?.reason === 'lease_expired' ? { leaseExpired: true } : {}),
+  };
   return {
     ...first,
     key: `setup:${first.jobId}:${first.attemptId}`,
@@ -98,6 +130,7 @@ function readSetups(steps: TrajectoryStep[]): SetupRecords[] {
     if (phase === null) {
       const agents = step.kind === 'assistant' || step.kind === 'tool';
       if (setup && agents && !step.diagnostic) setup.acted = true;
+      if (setup) readEnd(setup, step);
     } else if (isStagePhase(phase) && !setup?.acted) {
       const group = setup ?? { records: [], stages: [], acted: false };
       group.records.push(step);

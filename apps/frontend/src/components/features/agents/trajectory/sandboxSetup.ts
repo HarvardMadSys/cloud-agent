@@ -43,19 +43,24 @@ export interface SetupStage {
   phase: StagePhase;
   label: TranslationKey;
   at: string | null;
-  /** Its own record says it failed. */
-  failed: boolean;
   /** A setup script's record says whether it ran. */
   ran?: boolean;
   scripts: SetupScript[];
 }
 
-/** `unfinished`: the records do not say how the attempt ended. */
-export type SetupState = 'running' | 'ready' | 'failed' | 'stopped' | 'unfinished';
+/**
+ * `unfinished`: the attempt ended or was replaced before the sandbox was ready, and nothing says
+ * that it failed. `unknown`: the records do not say how it ended.
+ */
+export type SetupState = 'running' | 'ready' | 'failed' | 'stopped' | 'unfinished' | 'unknown';
 
 export interface SandboxSetup {
   stages: SetupStage[];
   state: SetupState;
+  /** Why it failed, as the attempt's own error record says. No stage records its own failure. */
+  reason?: string;
+  /** The platform ended the attempt because its host stopped renewing the lease. */
+  leaseExpired?: boolean;
 }
 
 export function isStagePhase(phase: string | null): phase is StagePhase {
@@ -88,22 +93,23 @@ function scriptsOf(payload: Record<string, unknown>): SetupScript[] {
 
 export function stageOf(step: TrajectoryStep, phase: StagePhase): SetupStage {
   const payload = asRecord(step.sourceEvents[0]?.payload);
-  const scripts = scriptsOf(payload);
   return {
     key: step.key,
     phase,
     label: stageLabel(phase, payload),
     at: step.at,
-    failed: step.status === 'failed' || scripts.some((script) => script.state === 'failed'),
     ...(typeof payload.ran === 'boolean' ? { ran: payload.ran } : {}),
-    scripts,
+    scripts: scriptsOf(payload),
   };
 }
 
-/** The stage the setup ended at: the one that failed, else the last one recorded. */
-export function endStage({ stages }: SandboxSetup): SetupStage {
-  return stages.find((stage) => stage.failed) ?? stages[stages.length - 1];
-}
+/** What a setup's line says before the last stage it recorded, unless it is ready. */
+const LINE = {
+  failed: 'trajectory.setup.failedAfter',
+  stopped: 'trajectory.setup.stoppedAfter',
+  unfinished: 'trajectory.setup.unfinishedAfter',
+  unknown: 'trajectory.setup.lastStage',
+} as const satisfies Partial<Record<SetupState, TranslationKey>>;
 
 /** A setup's line: how many stages it had, or how far it got. */
 export function setupDetail(t: Translator, setup: SandboxSetup): string {
@@ -114,14 +120,8 @@ export function setupDetail(t: Translator, setup: SandboxSetup): string {
       count: stages.length,
     });
   }
-  const end = endStage(setup);
-  const stage = t(end.label);
-  if (state === 'running') return stage;
-  if (end.failed) return t('trajectory.setup.failedAt', { stage });
-  if (state === 'failed') return t('trajectory.setup.failedAfter', { stage });
-  return t(state === 'stopped' ? 'trajectory.setup.stoppedAfter' : 'trajectory.setup.lastStage', {
-    stage,
-  });
+  const stage = t(stages[stages.length - 1].label);
+  return state === 'running' ? stage : t(LINE[state], { stage });
 }
 
 /** Each stage's name, for the search. */

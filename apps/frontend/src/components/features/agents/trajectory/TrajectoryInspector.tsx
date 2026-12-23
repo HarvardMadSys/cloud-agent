@@ -23,6 +23,7 @@ import {
   ValueBlock,
   recordedAt,
 } from './StepDetailParts';
+import { useAttemptNumbers } from '../job-detail/attemptNumbers';
 import { RunDetails, turnAttemptNumbers } from './RunDetails';
 import { isSetupStep, SetupStepDetails } from './SetupStepDetails';
 import { StepLinkButton } from './StepLinkButton';
@@ -39,6 +40,7 @@ import {
   type StepTab,
   type ToolTab,
 } from './trajectoryInspectorTabs';
+import { runFacts } from './runFacts';
 import { runStart } from './sandboxSetup';
 import type { StoredEvent, TrajectoryStep } from './trajectorySteps';
 import { stepLabel } from './trajectoryStepText';
@@ -94,15 +96,31 @@ function useToolCallTelemetry(
   return loaded?.key === key ? loaded.value : null;
 }
 
-/** The number the attempt that recorded `step` has within its turn, when the page knows it. */
-function stepAttemptNo(
-  step: TrajectoryStep,
+/** What the page knows of the run that recorded an event step. */
+interface StepRun {
+  /** The attempt's number within its turn. Without one, the attempt is called by its id. */
+  attemptNo?: number;
+  /** When the turn's newest run started. */
+  startedAt?: string | null;
+  /** Why the turn's run failed or was stopped. */
+  failureNote?: string;
+}
+
+function useStepRun(
+  step: TrajectoryStep | undefined,
   jobs: AgentJobApi[],
   currentJob: AgentJob,
-): number | undefined {
+): StepRun {
+  const t = useT();
+  const numbers = useAttemptNumbers();
+  if (!step) return {};
   const record = jobs.find((job) => job.id === step.jobId);
   const loaded = currentJob.id === step.jobId ? currentJob : null;
-  return turnAttemptNumbers(record, loaded).get(step.attemptId);
+  return {
+    attemptNo: turnAttemptNumbers(record, loaded, numbers.get(step.jobId)).get(step.attemptId),
+    startedAt: runStart(step.jobId, jobs, currentJob),
+    failureNote: runFacts(record, loaded, t).failureNote,
+  };
 }
 
 /** What the step is and where: a record listed without a number says only its run. */
@@ -127,16 +145,12 @@ function EventStepDetails({
   step,
   tab,
   idPrefix,
-  attemptNo,
-  startedAt,
+  run,
 }: {
   step: TrajectoryStep;
   tab: EventTab;
   idPrefix: string;
-  /** Without one, the attempt is called by its id. */
-  attemptNo?: number;
-  /** When the turn's newest run started. */
-  startedAt?: string | null;
+  run: StepRun;
 }) {
   const t = useT();
   const payload = step.sourceEvents[0]?.payload ?? {};
@@ -166,7 +180,7 @@ function EventStepDetails({
     );
   }
   if (isSetupStep(step)) {
-    return <SetupStepDetails {...{ step, idPrefix, attemptNo, startedAt }} />;
+    return <SetupStepDetails {...{ step, idPrefix, ...run }} />;
   }
   return (
     <TabPanel idPrefix={idPrefix} tab="summary">
@@ -190,10 +204,10 @@ function EventStepDetails({
             <DetailRow label={t('stepDetails.seq')}>
               {step.sourceEvents[0]?.seq ?? t('stepDetails.notRecorded')}
             </DetailRow>
-            {attemptNo === undefined ? (
+            {run.attemptNo === undefined ? (
               <DetailRow label={t('stepDetails.attemptId')}>{step.attemptId}</DetailRow>
             ) : (
-              <DetailRow label={t('stepDetails.attempt')}>{attemptNo}</DetailRow>
+              <DetailRow label={t('stepDetails.attempt')}>{run.attemptNo}</DetailRow>
             )}
           </>
         ) : null}
@@ -215,6 +229,8 @@ export function TrajectoryInspector({
   selection,
   steps,
   events,
+  eventsLoading,
+  eventsFailed,
   jobs,
   currentJob,
   query,
@@ -229,6 +245,9 @@ export function TrajectoryInspector({
   selection: InspectorSelection;
   steps: TrajectoryStep[];
   events: StoredEvent[];
+  /** The page is still reading the events, or could not read them all. */
+  eventsLoading?: boolean;
+  eventsFailed?: boolean;
   jobs: AgentJobApi[];
   currentJob: AgentJob;
   /** The live search, so the panel can say when it hides the selected step. */
@@ -248,6 +267,7 @@ export function TrajectoryInspector({
 
   const byKey = useMemo(() => new Map(steps.map((step) => [step.key, step])), [steps]);
   const step = selection.kind === 'step' ? byKey.get(selection.stepKey) : undefined;
+  const stepRun = useStepRun(step, jobs, currentJob);
   const toolStep = step?.kind === 'tool' ? step : undefined;
   const telemetry = useToolCallTelemetry(
     toolStep?.jobId ?? '',
@@ -284,7 +304,7 @@ export function TrajectoryInspector({
           tab={selection.tab}
           job={threadJob}
           fallback={currentJob}
-          events={events}
+          {...{ events, eventsLoading, eventsFailed }}
           onOpenGitDiff={onOpenGitDiff}
         />
       </div>
@@ -386,8 +406,7 @@ export function TrajectoryInspector({
           step={step}
           tab={activeTab as EventTab}
           idPrefix={idPrefix}
-          attemptNo={stepAttemptNo(step, jobs, currentJob)}
-          startedAt={runStart(step.jobId, jobs, currentJob)}
+          run={stepRun}
         />
       )}
     </div>

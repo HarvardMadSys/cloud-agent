@@ -121,10 +121,15 @@ export const trajectoryEn = english({
   'stepDetails.setup.workspace': 'Workspace',
   'stepDetails.setup.notRun': 'did not run',
   'stepDetails.setup.running': 'Still setting up',
-  'stepDetails.setup.failedHere': 'The run failed after this stage, before the sandbox was ready.',
+  'stepDetails.setup.failedHere':
+    'The attempt failed after this stage, before the sandbox was ready.',
   'stepDetails.setup.stoppedHere':
     'The run was stopped after this stage, before the sandbox was ready.',
-  'stepDetails.setup.unfinishedHere': 'No later stage was recorded.',
+  'stepDetails.setup.unfinishedHere': 'The attempt did not finish. No later stage was recorded.',
+  'stepDetails.setup.unknownHere': 'No later stage was recorded.',
+  'stepDetails.setup.unfinished': 'Did not finish',
+  'stepDetails.setup.leaseExpired':
+    'The platform ended it because its host stopped renewing the lease.',
   'stepDetails.setup.fromClaim': 'Times count from the host taking the run.',
   'stepDetails.setup.fromFirst': 'Times count from the first recorded stage.',
   'stepDetails.setup.scriptsNote':
@@ -132,7 +137,6 @@ export const trajectoryEn = english({
   'stepDetails.setup.script.setup': 'Setup script',
   'stepDetails.setup.script.update': 'Update script',
   'stepDetails.setup.script.start': 'Start script',
-  'stepDetails.setup.scriptRunning': 'Running',
   'stepDetails.kind.user': 'User',
   'stepDetails.kind.assistant': 'Assistant',
   'stepDetails.kind.tool': 'Tool',
@@ -295,6 +299,9 @@ export const trajectoryEn = english({
     'This export covers Run {number} only. The Download log button above the trajectory list exports the whole task.',
   'runDetails.measurementsTitle': 'Run {number} measurements',
   'runDetails.notMeasured': 'CPU, memory and network were not measured.',
+  'runDetails.measuredAtEnd': 'CPU, memory and network are reported when the run ends.',
+  'runDetails.eventsUnread':
+    'The run’s records could not all be read, so tool calls may be missing here.',
   'runDetails.noToolCalls': 'No tool calls were recorded.',
   'runDetails.noAttempts': 'This run has no recorded attempts.',
   'runDetails.runtime': 'Runtime',

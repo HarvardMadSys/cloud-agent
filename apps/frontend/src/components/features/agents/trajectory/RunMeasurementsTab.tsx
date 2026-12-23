@@ -18,61 +18,108 @@ import {
   partialCoverage,
 } from '../measurements/AttemptMeasurements';
 import { toolTimings } from '../measurements/toolTimings';
-import { useAttemptTelemetry } from '../measurements/useAttemptTelemetry';
+import {
+  useAttemptTelemetry,
+  type AttemptTelemetryRead,
+} from '../measurements/useAttemptTelemetry';
 import { DetailSection, EmptyNote } from './StepDetailParts';
 
 const NO_EVENTS: AgentThreadEventApi[] = [];
 
-function AttemptFigures({
-  jobId,
-  job,
-  state,
-  attemptId,
-  events,
+/** How far the page has read the turn's events, which say the calls that were made. */
+interface EventsReading {
+  eventsLoading: boolean;
+  eventsFailed: boolean;
+}
+
+function Loading() {
+  const t = useT();
+  return (
+    <p role="status" className="text-[12px] text-secondary">
+      {t('turnFooter.loadingAttempt')}
+    </p>
+  );
+}
+
+/** Says that something is missing from the turn's events only once they have been read. */
+function NoneRecorded({ eventsLoading, eventsFailed, note }: EventsReading & { note: string }) {
+  const t = useT();
+  if (eventsLoading) return <Loading />;
+  return <EmptyNote>{eventsFailed ? t('runDetails.eventsUnread') : note}</EmptyNote>;
+}
+
+/** An attempt's CPU, memory and network, or why there are none to show. */
+function AttemptUsage({
+  read: { latest, failed, loading, retry },
+  running,
 }: {
-  jobId: string;
-  job?: AgentJobApi | null;
-  state?: string;
-  attemptId: number;
-  events: AgentThreadEventApi[];
+  read: AttemptTelemetryRead;
+  running: boolean;
 }) {
   const t = useT();
-  const { data, failed, loading, retry } = useAttemptTelemetry(jobId, attemptId, state);
-  const timings = useMemo(
-    () => toolTimings(displayEvents(events, job ?? undefined)),
-    [events, job],
-  );
-  if (loading) {
+  const { resources } = latest ? toAttemptTelemetry(latest) : {};
+  const stats = resources ? resourceStats(resources, t) : [];
+  const notice = failed ? (
+    <RetryNotice
+      message={t('turnFooter.attemptUnavailable')}
+      onRetry={retry}
+      className="text-[12px]"
+    />
+  ) : null;
+  if (stats.length === 0) {
+    if (loading) return <Loading />;
+    if (notice) return notice;
     return (
-      <p role="status" className="text-[12px] text-secondary">
-        {t('turnFooter.loadingAttempt')}
-      </p>
+      <EmptyNote>{t(running ? 'runDetails.measuredAtEnd' : 'runDetails.notMeasured')}</EmptyNote>
     );
   }
-  const { durationMs, resources } = data ? toAttemptTelemetry(data) : {};
-  const stats = resources ? resourceStats(resources, t) : [];
   return (
-    <div className="space-y-2">
-      {failed ? (
-        <RetryNotice
-          message={t('turnFooter.attemptUnavailable')}
-          onRetry={retry}
-          className="text-[12px]"
-        />
-      ) : stats.length > 0 ? (
-        <p>
-          <RunFigures figures={usageFigures(stats, t)} />
-        </p>
-      ) : (
-        <EmptyNote>{t('runDetails.notMeasured')}</EmptyNote>
-      )}
+    <>
+      {notice}
+      <p>
+        <RunFigures figures={usageFigures(stats, t)} />
+      </p>
       {partialCoverage(resources, stats.length) ? (
         <p role="note" className="text-[12px] text-amber-700 dark:text-amber-400">
           {t('turnFooter.partialDetail', { percent: coveredPercent(resources) })}
         </p>
       ) : null}
-      {timings.length === 0 && !resources?.toolCalls.length ? (
-        <EmptyNote>{t('runDetails.noToolCalls')}</EmptyNote>
+    </>
+  );
+}
+
+/**
+ * One attempt's figures above its calls. The calls come from the events, so they are listed while
+ * the figures are read, and stay when those are read again at the attempt's end.
+ */
+function AttemptFigures({
+  jobId,
+  job,
+  running,
+  attemptId,
+  events,
+  ...reading
+}: EventsReading & {
+  jobId: string;
+  job?: AgentJobApi | null;
+  running: boolean;
+  attemptId: number;
+  events: AgentThreadEventApi[];
+}) {
+  const t = useT();
+  // The host reports the figures as the attempt ends; those of one that has ended do not change.
+  const read = useAttemptTelemetry(jobId, attemptId, running ? 'running' : 'ended');
+  const timings = useMemo(
+    () => toolTimings(displayEvents(events, job ?? undefined)),
+    [events, job],
+  );
+  const { durationMs, resources } = read.latest ? toAttemptTelemetry(read.latest) : {};
+  const noCalls = timings.length === 0 && !resources?.toolCalls.length;
+  return (
+    <div className="space-y-2">
+      <AttemptUsage {...{ read, running }} />
+      {noCalls && !read.loading ? (
+        <NoneRecorded note={t('runDetails.noToolCalls')} {...reading} />
       ) : null}
       <AttemptMeasurements timings={timings} durationMs={durationMs} resources={resources} />
     </div>
@@ -83,16 +130,17 @@ export function RunMeasurementsTab({
   turnNo,
   jobId,
   job,
-  state,
+  runningAttemptId,
   attempts,
   attemptNumbers,
-}: {
+  ...reading
+}: EventsReading & {
   turnNo: number;
   jobId: string;
   /** The turn's row, when the page has it. */
   job?: AgentJobApi | null;
-  /** The turn's state: the figures are read again when it changes. */
-  state?: string;
+  /** The attempt a host is running now: its figures are read again when it ends. */
+  runningAttemptId: number | null;
   /** The turn's events by attempt id. */
   attempts: Array<[number, AgentThreadEventApi[]]>;
   /** Each attempt's number within the turn, by its id, where the page knows it. */
@@ -102,36 +150,29 @@ export function RunMeasurementsTab({
   const events = new Map(attempts);
   // An attempt that stored no event can still have been measured.
   const ids = [...new Set([...attemptNumbers.keys(), ...events.keys()])].sort((a, b) => a - b);
+  const title = (id: number) => {
+    const attempt = attemptNumbers.get(id);
+    return attempt === undefined
+      ? `${t('stepDetails.attemptId')} ${id}`
+      : t('turnNavigation.attempt', { attempt });
+  };
   return (
     <>
       <h4 className="text-[12px] font-medium text-secondary">
         {t('runDetails.measurementsTitle', { number: turnNo })}
       </h4>
-      {ids.length === 0 ? <EmptyNote>{t('runDetails.noAttempts')}</EmptyNote> : null}
-      {ids.map((id) => {
-        const attempt = attemptNumbers.get(id);
-        const figures = (
+      {ids.length === 0 ? <NoneRecorded note={t('runDetails.noAttempts')} {...reading} /> : null}
+      {ids.map((id) => (
+        // The same element for one attempt or many, so a retry keeps what is open in the first.
+        <DetailSection key={id} title={ids.length === 1 ? undefined : title(id)}>
           <AttemptFigures
-            key={id}
             attemptId={id}
+            running={id === runningAttemptId}
             events={events.get(id) ?? NO_EVENTS}
-            {...{ jobId, job, state }}
+            {...{ jobId, job, ...reading }}
           />
-        );
-        if (ids.length === 1) return figures;
-        return (
-          <DetailSection
-            key={id}
-            title={
-              attempt === undefined
-                ? `${t('stepDetails.attemptId')} ${id}`
-                : t('turnNavigation.attempt', { attempt })
-            }
-          >
-            {figures}
-          </DetailSection>
-        );
-      })}
+        </DetailSection>
+      ))}
     </>
   );
 }

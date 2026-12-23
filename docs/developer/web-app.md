@@ -1161,9 +1161,16 @@ The same figures are in the Trajectory, under **Measurements** in a run's
 details. There every attempt of the run has them, one after another: CPU, peak
 memory and network, the time split, the table of calls and the table of the
 programs they ran. What the line opens on a click, such as the share of the run
-that was sampled, stands there as text. If an attempt's figures can't be read,
-the tab says so with **Retry** and still lists the calls with the times their
-records give. Both places draw one set of tables (`measurements/`) and read an
+that was sampled, stands there as text. The attempts and their numbers come
+from the attempts' timing (`attemptNumbers.tsx`), because only the loaded
+turn's row lists its attempts. An attempt that stored no event is listed too.
+
+The host reports an attempt's figures when it ends. While it runs, the tab says
+that they come then, and lists its calls from the events. Only the attempt that
+ran is read again when it ends, and what the tab shows stays while it is read.
+If an attempt's figures can't be read, the tab says so with **Retry** and still
+lists the calls with the times their records give. It says that no call was
+recorded only once the turn's events have been read. Both places draw one set of tables (`measurements/`) and read an
 attempt with one hook (`useAttemptTelemetry.ts`). A run's token counts are in
 the **Usage** tab beside it, and one call's own timing is in its step.
 
@@ -1615,10 +1622,18 @@ with two times. **At** counts from the host claiming the run, or from the first
 stage when the claim is not recorded. **Took** is the time since the stage
 above it, because most stages are recorded when they end. The scripts of the
 task's environment are below the stage that ran them, each with its result and
-its own time; a script that ran in an earlier run keeps both from then. A stage
-or script whose own record says that it failed is marked **Failed**. A setup
-that failed without such a record says after which stage the run failed; the
-reason is in the run's details. **Raw** has the stored records of all stages.
+its own time; a script that ran in an earlier run keeps both from then. **Raw**
+has the stored records of all stages.
+
+No stage records its own failure. The host records the environment's scripts
+only after all of them succeeded or were skipped, so no stored record names the
+script that failed. A setup that failed therefore says after which stage it
+did, with the reason in the attempt's own `error` record, or the run's recorded
+reason when the attempt has none. An attempt that a later one replaced is
+**Failed** when it has such an `error` record, and **Errors** then keeps its
+row. Without one the row says that the attempt did not finish. When the record
+of its end (`attempt_superseded`) gives an expired lease as the cause, the
+details say so.
 
 What the host and the agent say about a failure are steps with a number: the
 reason a runtime reports, such as Claude Code's `[ede_diagnostic]` line, and the

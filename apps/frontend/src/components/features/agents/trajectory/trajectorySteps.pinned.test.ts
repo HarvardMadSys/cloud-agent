@@ -208,7 +208,6 @@ const CLAUDE_TURN = [
           phase: 'started',
           label: 'trajectory.setup.started',
           at: '2026-08-19T10:00:01.000Z',
-          failed: false,
           scripts: [],
         },
       ],
