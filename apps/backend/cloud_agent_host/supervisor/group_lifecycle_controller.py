@@ -176,6 +176,7 @@ class GroupLifecycleController:
                     generation=generation,
                     reason="orphaned_attempt",
                     hand_off=self._shutdown_finals.append,
+                    leave_owed=True,
                 )
             except Exception:
                 # ``stop_all_for_shutdown`` tries it a last time, and reports what fails then.
@@ -207,8 +208,10 @@ class GroupLifecycleController:
                 and group.spec.sandbox_id not in handed
                 and (group.inspection.running or _owes_archive_locked(group))
             ]
-            running = [item for item in owing if _may_run_locked(item[1])]
-            stopped = [item for item in owing if not _may_run_locked(item[1])]
+        running: builtins.list[tuple[str, _Group]] = []
+        stopped: builtins.list[tuple[str, _Group]] = []
+        for item in owing:
+            (running if self._runs(item[1]) else stopped).append(item)
         steps: builtins.list[Callable[[], object]] = [
             *(partial(self._shut_down_group, *item) for item in running),
             *(partial(self.finish_stopped_final, final) for final in finals),
@@ -224,6 +227,18 @@ class GroupLifecycleController:
             raise SandboxError(
                 f"{len(failures)} shared sandbox shutdown stop/archive operation(s) failed"
             ) from failures[0]
+
+    def _runs(self, group: _Group) -> bool:
+        """Whether the group's container runs, asking Docker when the last inspection may be old."""
+        with self._state.lock:
+            if group.inspection.running or not _may_run_locked(group):
+                return group.inspection.running
+        try:
+            current = self._manager.inspect(group.spec.container_name)
+        except Exception:
+            # Docker did not say. It is tried with those that run, so that none runs on.
+            return True
+        return current is not None and current.running
 
     def _shut_down_group(self, thread_id: str, group: _Group) -> None:
         """Stop and archive one group, or finish the final archive an earlier stop owes."""
@@ -609,6 +624,7 @@ class GroupLifecycleController:
         require_expired_deadline: bool = False,
         defer_archive: bool = False,
         hand_off: Callable[[StoppedFinal], None] | None = None,
+        leave_owed: bool = False,
     ) -> SharedSessionDescriptor:
         """Close all member transports, then stop the group exactly once.
 
@@ -620,8 +636,10 @@ class GroupLifecycleController:
         With ``hand_off``, a clean stop of a running group gives it the final archive as a
         :class:`StoppedFinal` still holding this stop. Raising
         :class:`FinalArchiveWorkerUnavailable`, it has not taken the final, which is uploaded
-        here; any other error means it took it, and goes on to the caller. A group that owed an
-        archive before is stopped and goes on owing it.
+        here; any other error means it took it, and goes on to the caller.
+
+        A group that owed an archive before gets it uploaded here. With ``leave_owed`` it is only
+        stopped, and goes on owing it.
         """
         with self._state.lock:
             group, requested = self._state.member(thread_id)
@@ -659,6 +677,7 @@ class GroupLifecycleController:
                 reason=reason,
                 defer_archive=defer_archive,
                 hand_off=hand_off is not None,
+                leave_owed=leave_owed,
             )
         except BaseException:
             with self._state.lock:
@@ -694,6 +713,7 @@ class GroupLifecycleController:
         reason: StopReason,
         defer_archive: bool,
         hand_off: bool,
+        leave_owed: bool,
     ) -> SharedSessionDescriptor | StoppedFinal:
         """Inspect and classify a reserved group, then stop it as its state asks."""
         group = check.group
@@ -744,7 +764,7 @@ class GroupLifecycleController:
                 group,
                 plan.stop,
                 requested,
-                persist=not (defer_archive or hand_off),
+                persist=not (defer_archive or leave_owed),
                 fail_stop=defer_archive,
             )
         assert detached is not None

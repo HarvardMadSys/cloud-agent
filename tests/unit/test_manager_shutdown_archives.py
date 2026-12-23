@@ -70,6 +70,8 @@ class _Containers(_Docker):
         #: How many of the next stops Docker refuses, of any container and of each.
         self.refused_stops = 0
         self.refuses: Counter[str] = Counter()
+        #: How many of the next inspections of each container Docker does not answer.
+        self.silent: Counter[str] = Counter()
         self.stopping: threading.Barrier | None = None
 
     def _asked(self) -> None:
@@ -78,6 +80,9 @@ class _Containers(_Docker):
 
     def inspect(self, container_name: str) -> Any:
         self._asked()
+        if self.silent[container_name]:
+            self.silent[container_name] -= 1
+            raise SandboxError("docker inspect failed")
         return super().inspect(container_name)
 
     def read_running_final_archive_marker(self, spec: ChatSandboxSpec, **_kwargs: Any):
@@ -310,6 +315,16 @@ def _shutting_down(host: _Host) -> Iterator[threading.Thread]:
 
 def _refuse_marker(*_args: Any) -> None:
     raise SandboxError("the marker could not be cleared")
+
+
+def _used_without_accepting_its_start(
+    machine: _Machine, host: _Host, spec: ChatSandboxSpec, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The container runs, and the marker its start wrote could not be cleared."""
+    with monkeypatch.context() as patch:
+        patch.setattr(host.controller, "complete_start", _refuse_marker)
+        with pytest.raises(SandboxError, match="marker"):
+            machine.used(host, spec)
 
 
 def _wait_until(condition: Any) -> None:
@@ -588,11 +603,7 @@ def test_a_running_group_that_owes_an_archive_is_stopped_before_it_is_uploaded(
         machine.containers.refused_stops = 1
         host.supervisor.sweep()
     else:
-        # The container runs, and the marker its start wrote could not be cleared.
-        with monkeypatch.context() as patch:
-            patch.setattr(host.controller, "complete_start", _refuse_marker)
-            with pytest.raises(SandboxError, match="marker"):
-                machine.used(host, owing)
+        _used_without_accepting_its_start(machine, host, owing, monkeypatch)
     machine.used(host, other)
     life = host.supervisor.state.groups[owing.sandbox_id].life
     assert (life.final_archive_pending, life.start_completion_pending) == (
@@ -610,6 +621,63 @@ def test_a_running_group_that_owes_an_archive_is_stopped_before_it_is_uploaded(
 
     assert machine.storage.finals == {owing.sandbox_id: 1, other.sandbox_id: 1}
     assert {machine.state(spec) for spec in (owing, other)} == {"uploaded"}
+
+
+def test_a_group_stopped_after_an_unaccepted_start_is_archived_after_what_still_runs(
+    machine, monkeypatch
+) -> None:
+    started, refused = machine.groups("started", "refused")
+    host = machine.started()
+    _used_without_accepting_its_start(machine, host, started, monkeypatch)
+    machine.used(host, refused)
+    machine.containers.refuses = Counter({refused.container_name: 2})
+    host.supervisor.stop_running_for_shutdown()
+    assert machine.containers.running() == {refused.container_name}
+
+    host.supervisor.stop_all_for_shutdown()
+
+    assert set().union(*machine.storage.running_meanwhile) == set()
+    assert machine.storage.finals == {started.sandbox_id: 1, refused.sandbox_id: 1}
+
+
+@pytest.mark.parametrize("silent_for", [2, 3])
+def test_a_group_with_an_unaccepted_start_is_stopped_first_when_docker_answers_again(
+    machine, monkeypatch, silent_for: int
+) -> None:
+    """Docker does not say that it runs in either of the first stops, nor in one case after."""
+    started, other = machine.groups("started", "other")
+    host = machine.started()
+    _used_without_accepting_its_start(machine, host, started, monkeypatch)
+    machine.used(host, other)
+    machine.containers.silent = Counter({started.container_name: silent_for})
+    host.supervisor.stop_running_for_shutdown()
+    assert machine.containers.running() == {started.container_name}
+
+    host.supervisor.stop_all_for_shutdown()
+
+    assert machine.containers.silent[started.container_name] == 0
+    assert set().union(*machine.storage.running_meanwhile) == set()
+    assert machine.storage.finals == {started.sandbox_id: 1, other.sandbox_id: 1}
+
+
+def test_a_sweep_finishes_the_stop_of_a_container_that_had_exited_by_itself(machine) -> None:
+    """Only a shutdown leaves an owed archive for later. Here the chat goes on."""
+    (spec,) = machine.groups("exited")
+    host = machine.started()
+    machine.used(host, spec)
+    # The supervisor last saw it running.
+    items = machine.containers.items
+    items[spec.container_name] = replace(items[spec.container_name], running=False)
+    host.now[0] += 61
+
+    host.supervisor.sweep(background=True)
+
+    assert not host.supervisor.state.groups[spec.sandbox_id].life.final_archive_pending
+    assert machine.state(spec) == "skipped"
+    assert items[spec.container_name].networks == ()
+    token, _ = host.supervisor.operation_opened(spec.thread_id, start_seq=_START_SEQ + 1)
+    host.supervisor.operation_closed(spec.thread_id, token)
+    host.close()
 
 
 def test_a_shutdown_tries_the_archive_of_its_own_stop_once_and_reports_the_failure(machine) -> None:
