@@ -10,6 +10,7 @@ from cloud_agent.application.release_inventory import quiesce_and_scan
 from cloud_agent.application.superseded_removal import superseded_refusal
 from cloud_agent.domain.compute import provider_resource_absent, retirement_cancellable
 from cloud_agent.logging_utils import get_logger
+from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerError
@@ -297,4 +298,4 @@ class ComputeRetirement:
             **self.steps.fence(operation),
         )
         if not recorded:
-            raise ValueError("inventory_changed")
+            raise StorageConflict(ConflictCode.INVENTORY_CHANGED)
