@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, override
 from cloud_agent.domain.host_pool import HOST_DISABLED, HOST_ENROLLING, normalize_capabilities
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.host_pool import HostPoolRepository
+from cloud_agent.storage._sql.advisory import LOCK_KEY_SQL
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
 from cloud_agent.storage._sql.hosts import (
     HOST_COLUMNS,
@@ -18,6 +19,10 @@ from cloud_agent.storage.repositories.host_pool._common import HostPoolBase
 
 if TYPE_CHECKING:
     from typing import Any
+
+
+#: The transaction lock one registration of a host name holds, by name.
+_REGISTRATION_LOCK_KEY = "cloud-agent:host-registration:"
 
 
 class EnrollmentMixin(HostPoolBase, HostPoolRepository):
@@ -108,6 +113,11 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                     # A removal may have invalidated the consumed token since.
                     raise StorageConflict(ConflictCode.ENROLLMENT_TOKEN_REMOVED)
                 owner_user_id = token["owner_user_id"]
+            # One registration of a name at a time, also before its row exists, so two owners'
+            # tokens for a new name cannot both find it free.
+            await conn.execute(
+                f"SELECT pg_advisory_xact_lock({LOCK_KEY_SQL})", _REGISTRATION_LOCK_KEY + host
+            )
             # In the order every writer that ends an attempt takes them, the host row last.
             await lock_hosts_for_revocation(conn, [host])
             existing = await conn.fetchrow(
@@ -169,6 +179,8 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                         SELECT count(*) FROM agent_attempts
                         WHERE host_id = EXCLUDED.host AND status = 'running'
                     )
+                -- Also here, for a row another writer made since: the owner never changes.
+                WHERE agent_runner_hosts.owner_user_id IS NOT DISTINCT FROM EXCLUDED.owner_user_id
                 RETURNING {HOST_COLUMNS}
                 """,
                 host,
@@ -180,6 +192,8 @@ class EnrollmentMixin(HostPoolBase, HostPoolRepository):
                 credential_hash,
                 owner_user_id,
             )
+            if row is None:
+                raise StorageConflict(ConflictCode.HOST_IDENTITY_CONFLICT)
             if existing is not None:
                 await end_host_leases(conn, [host])
         return self._host_row_to_dict(row)

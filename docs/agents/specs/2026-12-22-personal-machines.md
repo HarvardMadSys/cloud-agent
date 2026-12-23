@@ -15,7 +15,9 @@ its own side. It is off by default, behind the administrator setting
   (`agent_host_enroll_tokens.owner_user_id`). It never changes: enrolling a
   name again under another owner's token, the managed pool's, or none is
   refused (`HOST_IDENTITY_CONFLICT`, 409 at `/register`) before the existing
-  credential or any lease is touched.
+  credential or any lease is touched. Registrations of one name are
+  serialized, also before its row exists, and the upsert checks the owner
+  again.
 - `agent_threads.personal_host` names the owner's machine a chat runs on.
   Empty is the managed pool. `create_job` writes it once, only for an enrolled
   machine of the chat's owner that is not disabled; a Fork or side chat copies
@@ -31,7 +33,9 @@ group, a `cold` group's restore, a silent Host's stopped group):
 - a personal machine claims only while the setting is on, and then only turns
   whose chat names it and whose chat and turn belong to its owner;
 - a group a personal machine holds moves to no other host, whatever its chat
-  names;
+  names. Its checkpoint does not count as covering it, so revoking or removing
+  the machine leaves it `stopped` and bound to the name (a removal needs
+  "leave unmoved"), and the owner's machine, enrolled again, continues it;
 - the operator's pin for new groups (`active_host`) applies to the managed
   pool only;
 - a personal machine takes no environment test or prebuild.

@@ -7,6 +7,7 @@ same holds for a group's restore and for a silent Host's stopped group.
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING
 
 import pytest
@@ -226,20 +227,59 @@ async def test_a_group_a_machine_holds_moves_to_no_managed_host(job_pool, job_st
     assert (await state(job_pool))["state"] == "stopped"
 
 
-async def test_a_removed_machines_cold_group_is_restored_nowhere_else(job_pool, job_store: Storage):
-    job, _ = await covered(job_pool, job_store)
+async def test_a_removed_machines_group_stays_with_it_and_continues_when_it_returns(
+    job_pool, job_store: Storage
+):
+    """Its checkpoint moves it nowhere: no other host may run its chats, so it stays bound."""
+    job, group = await covered(job_pool, job_store)
     await _make_personal(job_pool, "runner-a", "user-1", thread_id=job["thread_id"])
-    assert await append_follow_up(
+    follow_up = await append_follow_up(
         job_pool, parent_job_id=job["id"], user_id="user-1", prompt="continue"
     )
-    assert await job_store.host_pool.remove_host(host="runner-a") == "ok"
-    assert (await state(job_pool))["state"] == "cold"
+    assert follow_up is not None
     await enrol_host(job_store, "runner-m", ARCHIVE_HOST)
     await _enrol(job_store, "laptop-2", "user-1")
 
+    assert await job_store.host_pool.remove_host(host="runner-a") == "cannot_move"
+    assert (await job_store.host_pool.remove_host(host="runner-a", allow_unmoved=True)) == "ok"
+    assert (await state(job_pool))["state"] == "stopped"
     assert await _claim(job_store, "runner-m") is None
     assert await _claim(job_store, "laptop-2") is None
-    assert (await state(job_pool))["state"] == "cold"
+
+    # Its owner enrolls it again, and it continues the group it still holds.
+    await _enrol(job_store, "runner-a", "user-1", token="returned")
+    claimed = await _claim(job_store, "runner-a")
+    assert claimed is not None and claimed["id"] == follow_up["id"]
+    assert (await state(job_pool))["container_id"] == group["container_id"]
+
+
+async def test_two_owners_registering_one_new_name_at_once_get_it_once(job_store: Storage):
+    async def register(owner: str) -> str | None:
+        token_hash = hash_secret(f"race-{owner}")
+        await job_store.host_pool.issue_enroll_token(
+            token_hash=token_hash, host="laptop-new", ttl_seconds=900, owner_user_id=owner
+        )
+        assert await job_store.host_pool.consume_enroll_token(
+            token_hash=token_hash, host="laptop-new"
+        )
+        try:
+            await job_store.host_pool.register_host(
+                host="laptop-new",
+                credential_hash=f"{owner}-hash",
+                enrollment_token_hash=token_hash,
+            )
+        except StorageConflict as refused:
+            assert refused.code is ConflictCode.HOST_IDENTITY_CONFLICT
+            return None
+        return owner
+
+    winners = await asyncio.gather(register("user-1"), register("user-2"))
+    registered = [owner for owner in winners if owner is not None]
+    assert len(registered) == 1
+    kept = await job_store.host_pool.authenticate_host(
+        host="laptop-new", credential_hash=f"{registered[0]}-hash"
+    )
+    assert kept is not None and kept["owner_user_id"] == registered[0]
 
 
 async def test_a_fork_runs_on_its_sources_machine(job_pool, job_store: Storage):
