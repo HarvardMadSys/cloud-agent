@@ -24,10 +24,11 @@ import contextlib
 import ipaddress
 import json
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 
@@ -70,7 +71,7 @@ from cloud_agent_shared.model_connections import (
 from cloud_agent_shared.ssh_access import SshAccessError, require_public_ipv4
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
+    from collections.abc import Awaitable, Coroutine, Iterable, Sequence
 
 logger = get_logger(__name__)
 
@@ -361,6 +362,10 @@ class _Pace:
                 self._running.remove(task)
                 async with self._turn:
                     self._turn.notify_all()
+
+    def puts_back(self) -> bool:
+        """Whether the model of the current task is being put back in the queue."""
+        return asyncio.current_task() in self._put_back
 
     async def ready(self) -> None:
         """Wait out a hold another check's rate limit started, with a random part of its own."""
@@ -817,34 +822,75 @@ async def verify_model(
     }
 
 
+#: How far a save is with one model. ``checked`` says that its check ended, not what it found.
+CheckState = Literal["waiting", "checking", "checked"]
+
+#: Takes a save's progress as the owner's browser may see it: each model with its ``CheckState``.
+ReportProgress = Callable[[dict[str, Any]], None]
+
+
 async def verify_models(
     *,
     base_url: str,
     api_key: str,
     models: list[str],
+    report: ReportProgress | None = None,
 ) -> dict[str, dict[str, Any]]:
     """``verify_model`` for each of ``models``, all sharing one ``_Pace``.
 
     A save that went faster than ``VERIFY_CONCURRENCY`` may have used up what the provider allows
     in a minute. Its rate-limited checks are asked again, a few at a time, first at once and then
     after that minute, while time is left.
+
+    ``report`` is given every model's state at the start and at each change, never what a
+    check found. A model with a check to repeat is not ``checked`` yet, so none goes back.
     """
     repeat_by = _now() + _REPEAT_BY_S
     pace = _Pace()
+    states: dict[str, CheckState] = dict.fromkeys(models, "waiting")
+
+    def tell() -> None:
+        if report is not None:
+            report(
+                {"models": [{"model": model, "state": state} for model, state in states.items()]}
+            )
+
+    def mark(model: str, state: CheckState) -> None:
+        states[model] = state
+        tell()
 
     async def one(model: str) -> dict[str, Any]:
-        return await pace.verify(
-            lambda: verify_model(base_url=base_url, api_key=api_key, model=model, pace=pace)
-        )
+        async def check() -> dict[str, Any]:
+            mark(model, "checking")
+            try:
+                facts = await verify_model(
+                    base_url=base_url, api_key=api_key, model=model, pace=pace
+                )
+            except asyncio.CancelledError:
+                if pace.puts_back():
+                    mark(model, "waiting")
+                raise
+            again = pace.widened and bool(_rate_limited_apis({model: facts}))
+            mark(model, "waiting" if again else "checked")
+            return facts
+
+        return await pace.verify(check)
+
+    tell()
 
     results = dict(zip(models, await asyncio.gather(*(one(m) for m in models)), strict=True))
     if pace.widened:
         with contextlib.suppress(TimeoutError):
             async with asyncio.timeout(max(0.0, repeat_by - _now())):
-                await _repeat_rate_limited(results, base_url=base_url, api_key=api_key)
+                await _repeat_rate_limited(results, base_url=base_url, api_key=api_key, mark=mark)
                 if _rate_limited_apis(results):
                     await _pause(pace.accepted_at + _RATE_LIMIT_PERIOD_S - _now())
-                    await _repeat_rate_limited(results, base_url=base_url, api_key=api_key)
+                    await _repeat_rate_limited(
+                        results, base_url=base_url, api_key=api_key, mark=mark
+                    )
+        # What is still rate limited is not asked again.
+        for model in [model for model, state in states.items() if state != "checked"]:
+            mark(model, "checked")
     return results
 
 
@@ -860,18 +906,25 @@ def _rate_limited_apis(results: dict[str, dict[str, Any]]) -> dict[str, list[str
 
 
 async def _repeat_rate_limited(
-    results: dict[str, dict[str, Any]], *, base_url: str, api_key: str
+    results: dict[str, dict[str, Any]],
+    *,
+    base_url: str,
+    api_key: str,
+    mark: Callable[[str, CheckState], None],
 ) -> None:
     """Check each rate-limited API in ``results`` again, and store what it finds there."""
     pace = _Pace(careful=True)
 
     async def again(model: str, protocols: list[str]) -> None:
-        fresh = await pace.verify(
-            lambda: verify_model(
+        async def check() -> dict[str, Any]:
+            mark(model, "checking")
+            return await verify_model(
                 base_url=base_url, api_key=api_key, model=model, pace=pace, protocols=protocols
             )
-        )
+
+        fresh = await pace.verify(check)
         results[model]["protocols"].update(fresh["protocols"])
+        mark(model, "waiting" if _rate_limited_apis({model: results[model]}) else "checked")
 
     await asyncio.gather(*(again(m, names) for m, names in _rate_limited_apis(results).items()))
 

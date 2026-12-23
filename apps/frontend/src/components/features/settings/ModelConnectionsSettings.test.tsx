@@ -187,12 +187,15 @@ describe('adding a connection', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
     await waitFor(() =>
-      expect(api.createModelConnection).toHaveBeenCalledWith({
-        name: 'Second provider',
-        base_url: connection.base_url,
-        api_key: 'private-provider-key',
-        models: ['shared-model', 'another-model'],
-      }),
+      expect(api.createModelConnection).toHaveBeenCalledWith(
+        {
+          name: 'Second provider',
+          base_url: connection.base_url,
+          api_key: 'private-provider-key',
+          models: ['shared-model', 'another-model'],
+        },
+        expect.any(Function),
+      ),
     );
     const card = await screen.findByRole('article', { name: 'Second provider' });
     expect(within(card).getAllByText(AGENT_NAMES)).toHaveLength(2);
@@ -234,6 +237,7 @@ describe('adding a connection', () => {
     await waitFor(() =>
       expect(api.createModelConnection).toHaveBeenLastCalledWith(
         expect.objectContaining({ models: ['good-model'], api_key: 'private-provider-key' }),
+        expect.any(Function),
       ),
     );
     expect(await screen.findByRole('article', { name: 'Second provider' })).toBeVisible();
@@ -308,7 +312,11 @@ describe('editing a connection', () => {
     expect(screen.queryByText(/may bill/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, { name: 'Renamed' }),
+      expect(api.updateModelConnection).toHaveBeenCalledWith(
+        connection.id,
+        { name: 'Renamed' },
+        undefined,
+      ),
     );
     expect(await screen.findByRole('article', { name: 'Renamed' })).toBeVisible();
   });
@@ -352,9 +360,13 @@ describe('editing a connection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove another-model' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, {
-        models: ['shared-model'],
-      }),
+      expect(api.updateModelConnection).toHaveBeenCalledWith(
+        connection.id,
+        {
+          models: ['shared-model'],
+        },
+        undefined,
+      ),
     );
   });
 
@@ -373,9 +385,13 @@ describe('editing a connection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
 
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, {
-        api_key: 'replacement-key',
-      }),
+      expect(api.updateModelConnection).toHaveBeenCalledWith(
+        connection.id,
+        {
+          api_key: 'replacement-key',
+        },
+        expect.any(Function),
+      ),
     );
     expect(await screen.findByRole('alert')).toHaveTextContent(/Not saved/);
     expect(screen.getByLabelText('API key')).toHaveValue('replacement-key');
@@ -423,10 +439,14 @@ describe('editing a connection', () => {
     expect(save).toBeEnabled();
     fireEvent.click(save);
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, {
-        base_url: moved,
-        api_key: 'key-for-elsewhere',
-      }),
+      expect(api.updateModelConnection).toHaveBeenCalledWith(
+        connection.id,
+        {
+          base_url: moved,
+          api_key: 'key-for-elsewhere',
+        },
+        expect.any(Function),
+      ),
     );
     expect(await screen.findByText(moved, { exact: true })).toBeVisible();
   });
@@ -523,9 +543,13 @@ describe('a saved connection', () => {
     expect(api.updateModelConnection).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
     await waitFor(() =>
-      expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, {
-        models: [...connection.models, 'third-model'],
-      }),
+      expect(api.updateModelConnection).toHaveBeenCalledWith(
+        connection.id,
+        {
+          models: [...connection.models, 'third-model'],
+        },
+        expect.any(Function),
+      ),
     );
     expect(
       await screen.findByText(

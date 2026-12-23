@@ -104,9 +104,13 @@ describe('an edit begun on the last list', () => {
     expect(toSave()).not.toHaveTextContent('m2');
     vi.mocked(api.updateModelConnection).mockResolvedValue({ ...added, updated_at: 'third' });
     await act(async () => fireEvent.click(button('Verify and save')));
-    expect(api.updateModelConnection).toHaveBeenCalledWith(one.id, {
-      models: ['m1', 'theirs', 'mine'],
-    });
+    expect(api.updateModelConnection).toHaveBeenCalledWith(
+      one.id,
+      {
+        models: ['m1', 'theirs', 'mine'],
+      },
+      expect.any(Function),
+    );
   });
 
   it('waits to be saved until the list is read, and is then sent', async () => {
@@ -119,7 +123,7 @@ describe('an edit begun on the last list', () => {
     expect(button('Working…')).toHaveFocus();
 
     await read.answer(connectionList([one, two]));
-    expect(api.updateModelConnection).toHaveBeenCalledWith(one.id, { name: 'Mine' });
+    expect(api.updateModelConnection).toHaveBeenCalledWith(one.id, { name: 'Mine' }, undefined);
     expect(await screen.findByRole('article', { name: 'Mine' })).toBeInTheDocument();
   });
 
@@ -135,9 +139,13 @@ describe('an edit begun on the last list', () => {
     expect(toSave()).toHaveTextContent('theirs');
     vi.mocked(api.updateModelConnection).mockResolvedValue({ ...added, updated_at: 'third' });
     await act(async () => fireEvent.click(button('Verify and save')));
-    expect(api.updateModelConnection).toHaveBeenCalledWith(one.id, {
-      models: ['m1', 'm2', 'theirs', 'mine'],
-    });
+    expect(api.updateModelConnection).toHaveBeenCalledWith(
+      one.id,
+      {
+        models: ['m1', 'm2', 'theirs', 'mine'],
+      },
+      expect.any(Function),
+    );
   });
 
   it('says that a key typed for the Base URL before has to be typed again, and stays open', async () => {
@@ -166,10 +174,14 @@ describe('an edit begun on the last list', () => {
     expect(key).not.toHaveAccessibleDescription(/Type the key for this Base URL/);
     vi.mocked(api.updateModelConnection).mockResolvedValue({ ...moved, name: 'Mine' });
     await act(async () => fireEvent.click(button('Verify and save')));
-    expect(api.updateModelConnection).toHaveBeenCalledWith(one.id, {
-      name: 'Mine',
-      api_key: 'new-key',
-    });
+    expect(api.updateModelConnection).toHaveBeenCalledWith(
+      one.id,
+      {
+        name: 'Mine',
+        api_key: 'new-key',
+      },
+      expect.any(Function),
+    );
     expect(field()).not.toBeInTheDocument();
   });
 
@@ -504,8 +516,12 @@ describe('a save whose end is not known', () => {
 
     vi.mocked(api.updateModelConnection).mockResolvedValue({ ...added, updated_at: 'third' });
     await act(async () => fireEvent.click(button('Verify and save')));
-    expect(api.updateModelConnection).toHaveBeenLastCalledWith(one.id, {
-      models: ['m1', 'm2', 'theirs', 'mine'],
-    });
+    expect(api.updateModelConnection).toHaveBeenLastCalledWith(
+      one.id,
+      {
+        models: ['m1', 'm2', 'theirs', 'mine'],
+      },
+      expect.any(Function),
+    );
   });
 });

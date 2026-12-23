@@ -1,11 +1,13 @@
 'use client';
 
-import { CloseIcon } from '@/components/ui/icons';
-import { useState, type KeyboardEvent } from 'react';
+import { CrossfadeLabel } from '@/components/ui/CrossfadeLabel';
+import { CheckIcon, CloseIcon } from '@/components/ui/icons';
+import { Spinner } from '@/components/ui/Spinner';
+import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { useT } from '@/components/providers';
 import { connectionReason, connectionAgentNames } from './modelConnectionDisplay';
-import type { ModelStatus } from '@/lib/api/modelConnections';
+import type { ModelChecks, ModelCheckState, ModelStatus } from '@/lib/api/modelConnections';
 import { isModelId, withModel } from './modelConnectionChanges';
 import { ModelSuggestions } from './ModelSuggestions';
 import type { Suggestions } from './useModelSuggestions';
@@ -14,15 +16,58 @@ import { isComposingText } from '@/lib/keyboardShortcuts';
 
 const inputClass = 'ui-input w-full min-w-0 font-mono';
 
-/** One model ID as a chip, with the result of the last refused save, if any. */
+const CHECK_KEYS = {
+  waiting: 'connections.check.waiting',
+  checking: 'connections.check.checking',
+  checked: 'connections.check.checked',
+} as const satisfies Record<ModelCheckState, string>;
+
+const CHECK_MARKS: Record<ModelCheckState, ReactNode> = {
+  waiting: <span className="h-1.5 w-1.5 rounded-full bg-border-strong" />,
+  checking: <Spinner />,
+  checked: <CheckIcon size={12} />,
+};
+
+/**
+ * How far the save is with a model. It keeps the width of the longest state, so the chips after it
+ * stay where they are.
+ */
+function CheckState({ state }: { state: ModelCheckState }) {
+  const t = useT();
+  return (
+    <span className="flex items-center gap-1 text-[12px] text-secondary">
+      <span aria-hidden="true" className="grid h-3 w-3 shrink-0 place-items-center">
+        {CHECK_MARKS[state]}
+      </span>
+      <span className="inline-grid [&>*]:col-start-1 [&>*]:row-start-1">
+        {Object.values(CHECK_KEYS).map((key) => (
+          <span
+            key={key}
+            aria-hidden="true"
+            data-words={t(key)}
+            className="invisible before:content-[attr(data-words)]"
+          />
+        ))}
+        <CrossfadeLabel id={state}>{t(CHECK_KEYS[state])}</CrossfadeLabel>
+      </span>
+    </span>
+  );
+}
+
+/**
+ * One model ID as a chip, with how far a save in flight is with it, or the result of the last
+ * refused save.
+ */
 function ModelChip({
   model,
   result,
+  check,
   disabled,
   onRemove,
 }: {
   model: string;
   result: ModelStatus | undefined;
+  check: ModelCheckState | undefined;
   disabled: boolean;
   onRemove: () => void;
 }) {
@@ -32,6 +77,7 @@ function ModelChip({
     <li className="flex max-w-full min-w-0 items-center gap-1 rounded-md bg-surface-hover py-1 pl-2">
       <span className="min-w-0">
         <span className="block break-all font-mono text-[12px] text-foreground">{model}</span>
+        {check ? <CheckState state={check} /> : null}
         {result ? (
           <span
             className={`block text-[12px] ${refused ? 'text-status-warning' : 'text-status-success'}`}
@@ -71,6 +117,7 @@ export function ModelIdsField({
   draft,
   max,
   results,
+  checks = {},
   invalid,
   disabled,
   suggest,
@@ -82,6 +129,8 @@ export function ModelIdsField({
   max: number;
   /** Each model's result from the last refused save, by model ID. */
   results: Record<string, ModelStatus>;
+  /** How far a save in flight is with each model it verifies, by model ID. */
+  checks?: ModelChecks;
   /** A model ID the form or the server found malformed. */
   invalid: boolean;
   disabled: boolean;
@@ -128,6 +177,7 @@ export function ModelIdsField({
                     key={model}
                     model={model}
                     result={results[model]}
+                    check={checks[model]}
                     disabled={disabled}
                     onRemove={() => onModels(models.filter((item) => item !== model))}
                   />

@@ -122,12 +122,15 @@ describe('a new connection', () => {
     expect(screen.getByText(/No listed model matches/)).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Verify and save' }));
     await waitFor(() =>
-      expect(api.createModelConnection).toHaveBeenCalledWith({
-        name: 'New provider',
-        base_url: `${URL}/`,
-        api_key: KEY,
-        models: ['gpt-4.1-mini', 'my-private-model'],
-      }),
+      expect(api.createModelConnection).toHaveBeenCalledWith(
+        {
+          name: 'New provider',
+          base_url: `${URL}/`,
+          api_key: KEY,
+          models: ['gpt-4.1-mini', 'my-private-model'],
+        },
+        expect.any(Function),
+      ),
     );
     expect(api.discoverModels).toHaveBeenCalledTimes(1);
   });
@@ -350,8 +353,12 @@ describe('late answers', () => {
     expect(screen.getByRole('list', { name: 'Models to save' })).toHaveTextContent(
       'saved-modeltyped-model',
     );
-    expect(api.updateModelConnection).toHaveBeenCalledWith(connection.id, {
-      models: ['saved-model', 'typed-model'],
-    });
+    expect(api.updateModelConnection).toHaveBeenCalledWith(
+      connection.id,
+      {
+        models: ['saved-model', 'typed-model'],
+      },
+      expect.any(Function),
+    );
   });
 });

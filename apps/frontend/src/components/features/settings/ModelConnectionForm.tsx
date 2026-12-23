@@ -11,6 +11,7 @@ import {
   refusedModels,
   takenModel,
   updateModelConnection,
+  type ModelChecks,
   type ModelConnection,
   type ModelStatus,
 } from '@/lib/api/modelConnections';
@@ -25,6 +26,7 @@ import {
   fieldProblems,
   keyRequired,
   modelListSource,
+  modelsToVerify,
   needsVerification,
   newConnection,
   rebased,
@@ -95,18 +97,23 @@ function keyPlaceholder(editing: boolean, needed: boolean, t: Translate): string
   return t(needed ? 'connections.keyForChangedUrl' : 'connections.keyKept');
 }
 
-/** An edit runs through `operate`: an answer another change overtook is `undefined`. */
+/**
+ * An edit runs through `operate`: an answer another change overtook is `undefined`. `onChecks` is
+ * for a save that verifies.
+ */
 async function submit(
   connection: ModelConnection | undefined,
   fields: ConnectionFields,
   operate: Operate,
+  onChecks?: (checks: ModelChecks) => void,
 ): Promise<ModelConnection | undefined> {
-  if (!connection) return operate(null, () => createModelConnection(newConnection(fields)));
+  if (!connection)
+    return operate(null, () => createModelConnection(newConnection(fields), onChecks));
   const changes = connectionChanges(connection, fields);
   // Closing an unchanged editor must not replay its old snapshot over an update that completed
   // while it was open.
   if (!Object.keys(changes).length) return undefined;
-  return operate(connection, () => updateModelConnection(connection.id, changes));
+  return operate(connection, () => updateModelConnection(connection.id, changes, onChecks));
 }
 
 /**
@@ -123,12 +130,28 @@ function KeyHint({ retype }: { retype: boolean }) {
   );
 }
 
+/** That the provider is being asked, how long it may take, and how many models are done. */
+function Verifying({ checks }: { checks: ModelChecks }) {
+  const t = useT();
+  const states = Object.values(checks);
+  const checked = states.filter((state) => state === 'checked').length;
+  return (
+    <div className="text-[13px] leading-5 text-secondary">
+      <p>{t('connections.verifying')}</p>
+      <p className="tabular-nums">
+        {t('connections.checkedCount', { checked, total: states.length })}
+      </p>
+    </div>
+  );
+}
+
 /**
  * Add or edit a connection. **Verify and save** verifies before anything is stored; a refusal
- * keeps every input, with each model's result on its chip. A save in flight cannot be cancelled:
- * the server may still commit it. The saved key is never sent to another Base URL, so changing the
- * URL needs a key typed here. A newer `connection` changes the fields the owner left alone; where
- * it takes a typed key, the form says so and is not saved until the key field is filled or edited.
+ * keeps every input, with each model's result on its chip, where its progress was. A save in flight
+ * cannot be cancelled: the server may still commit it. The saved key is never sent to another Base
+ * URL, so changing the URL needs a key typed here. A newer `connection` changes the fields the
+ * owner left alone; where it takes a typed key, the form says so and is not saved until the key
+ * field is filled or edited.
  */
 export function ModelConnectionForm({
   connection,
@@ -157,6 +180,7 @@ export function ModelConnectionForm({
   const [error, setError] = useState('');
   const [problems, setProblems] = useState<Problems>({});
   const [results, setResults] = useState<Record<string, ModelStatus>>({});
+  const [checks, setChecks] = useState<ModelChecks>({});
   const mounted = useMountedRef();
   const [base, setBase] = useState(connection);
   // The Base URL changed elsewhere, and the key typed for the one before went with it.
@@ -206,9 +230,18 @@ export function ModelConnectionForm({
     setError(invalid ? t('connections.invalid') : '');
     if (invalid) return;
     stop();
+    // A model still in the line gets its chip now, to show its progress like the others.
+    setModels(fields.models);
+    setDraft('');
+    // As the server will report them, so the chips take their height once.
+    const waiting = modelsToVerify(connection, fields).map((model) => [model, 'waiting']);
+    setChecks(Object.fromEntries(waiting));
     setBusy(true);
     try {
-      const saved = await submit(connection, fields, operate);
+      const onChecks = (now: ModelChecks) => {
+        if (mounted.current) setChecks(now);
+      };
+      const saved = await submit(connection, fields, operate, verify ? onChecks : undefined);
       if (!mounted.current) return;
       setKey('');
       onSaved(saved ?? null);
@@ -218,14 +251,14 @@ export function ModelConnectionForm({
         return;
       }
       const refused = refusedModels(cause) ?? [];
-      // On the list as it is now: a newer version may have come meanwhile.
-      setModels((current) => withModel(current, draft));
-      setDraft('');
       setResults(Object.fromEntries(refused.map((status) => [status.model, status])));
       setProblems(serverProblems(cause));
       setError(failureMessage(cause, t));
     } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setChecks({});
+        setBusy(false);
+      }
     }
   }
 
@@ -290,6 +323,7 @@ export function ModelConnectionForm({
             draft={draft}
             max={maxModels}
             results={results}
+            checks={checks}
             invalid={Boolean(problems.models)}
             disabled={busy}
             suggest={{
@@ -301,10 +335,9 @@ export function ModelConnectionForm({
             onDraft={edited(setDraft)}
           />
         </fieldset>
-        <div role="status" aria-live="polite">
-          {busy && verify ? (
-            <p className="text-[13px] leading-5 text-secondary">{t('connections.verifying')}</p>
-          ) : null}
+        {/* Not atomic: a new count is read by itself. */}
+        <div role="status" aria-live="polite" aria-atomic="false">
+          {busy && verify ? <Verifying checks={checks} /> : null}
         </div>
         {error ? (
           <ErrorText role="alert" className="text-[13px] leading-5">

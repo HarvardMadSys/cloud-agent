@@ -78,7 +78,7 @@ afterEach(cleanup);
 describe('a change that waits when its page is left', () => {
   it.each([
     ['a confirmed Delete', confirmDelete, api.deleteModelConnection, [one.id]],
-    ['a Save', rename, api.updateModelConnection, [one.id, { name: 'Mine' }]],
+    ['a Save', rename, api.updateModelConnection, [one.id, { name: 'Mine' }, undefined]],
   ])('is sent once the list is read: %s', async (_, change, sent, request) => {
     const { read, page } = await revisit();
     change();
