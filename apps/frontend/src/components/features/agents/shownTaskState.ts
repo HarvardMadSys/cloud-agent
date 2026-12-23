@@ -139,14 +139,19 @@ interface TaskOnScreen {
 
 /** With `keep`, keeps the task on screen in the owner's scope when the page leaves it. */
 export function useKeepShownTask(keep: boolean, loaded: LoadedTask, shown: TaskOnScreen): void {
-  const latest = useRef<{ reads: AgentReadScope; task: ShownTask | null } | null>(null);
+  const latest = useRef<{
+    reads: AgentReadScope;
+    task: ShownTask | null;
+    unread: boolean;
+  } | null>(null);
   useEffect(() => {
-    latest.current = keep ? { reads: loaded.reads, task: keepable(loaded, shown) } : null;
+    const unread = shown.standing === 'kept';
+    latest.current = keep ? { reads: loaded.reads, task: keepable(loaded, shown), unread } : null;
   });
   useEffect(
     () => () => {
       const left = latest.current;
-      if (left?.task) left.reads.shownTasks.keep(left.task);
+      if (left?.task) left.reads.shownTasks.keep(left.task, { unread: left.unread });
     },
     [],
   );

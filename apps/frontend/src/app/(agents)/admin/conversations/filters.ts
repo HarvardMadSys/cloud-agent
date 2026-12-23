@@ -71,6 +71,23 @@ export function windowFilters(
   return windowOfLength(days * 86_400_000, keep, now);
 }
 
+const DEFAULT_WINDOW_MS = DEFAULT_DAYS * 86_400_000;
+
+/** How long the applied window is, read from the window itself. */
+function windowLength(filters: AdminRunFilters): number {
+  const span = Date.parse(filters.until ?? '') - Date.parse(filters.since ?? '');
+  return Number.isFinite(span) && span > 0 ? span : DEFAULT_WINDOW_MS;
+}
+
+/**
+ * The selection a Refresh reads. A linked window is absolute and stays as linked. Any other window
+ * keeps its own length and re-anchors at now, which is what refreshing a list is for.
+ */
+export function refreshedWindow(current: ActivitySelection): ActivitySelection {
+  if (current.days === null) return current;
+  return { ...current, filters: windowOfLength(windowLength(current.filters), current.filters) };
+}
+
 /**
  * What Activity shows, as its address bar keeps it, so Back from a session or
  * a turn, a reload or a shared link opens the same rows.

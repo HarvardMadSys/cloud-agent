@@ -4,7 +4,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: HybridInference Cloud Agent\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-23 03:22+0000\n"
+"POT-Creation-Date: 2026-12-23 05:59+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: The HybridInference contributors\n"
 "Language: zh_CN\n"
@@ -1143,6 +1143,16 @@ msgstr ""
 
 #: ../developer/code-structure.md:322
 msgid ""
+"The shell's modules are in one file, which every page under `(agents)` "
+"loads. `sendShellOnce` in `next.config.js` puts them there. Without it, "
+"Next.js sends a module that the shell shares with a page in the files of "
+"both."
+msgstr ""
+"外壳的模块都在同一个文件里，`(agents)` 下的每个页面都会加载它。这是由 `next.config.js` 中的 "
+"`sendShellOnce` 安排的。没有它，外壳与某个页面共用的模块会在两者的文件里各发送一次。"
+
+#: ../developer/code-structure.md:326
+msgid ""
 "The English strings are in `lib/i18n/dictionaries/`. `shell.ts` lists the"
 " dictionaries that every page needs. Each of the others wraps its strings"
 " in `english()` and ships with the code that says them, which imports it,"
@@ -1155,33 +1165,33 @@ msgstr ""
 "'@/lib/i18n/dictionaries/teams'`。页面可能显示、却没有导入其字典的每个字符串，`englishStrings.test.ts`"
 " 都会指出。中文是单独一个 chunk，只有中文读者才下载。"
 
-#: ../developer/code-structure.md:329
+#: ../developer/code-structure.md:333
 msgid "Add a feature without losing the structure"
 msgstr "加功能时别把结构弄乱"
 
-#: ../developer/code-structure.md:331
+#: ../developer/code-structure.md:335
 msgid "Find the service and concern that own the behavior in the maps above."
 msgstr "借助上面的各张图，找到负责这项行为的服务和关注点。"
 
-#: ../developer/code-structure.md:332
+#: ../developer/code-structure.md:336
 msgid ""
 "Add a domain rule, wire model or port only where the behavior needs one, "
 "and implement durable operations inside storage."
 msgstr "只在行为确实需要时才添加领域规则、线上模型或 port，持久化操作在存储层内实现。"
 
-#: ../developer/code-structure.md:334
+#: ../developer/code-structure.md:338
 msgid ""
 "Put orchestration in an application flow or owning service, call it from "
 "the HTTP adapter or worker, and wire new resources through bootstrap."
 msgstr "把编排放进应用流程或负责的服务，从 HTTP 适配器或 worker 调用它，并通过 bootstrap 接入新资源。"
 
-#: ../developer/code-structure.md:336
+#: ../developer/code-structure.md:340
 msgid ""
 "Export from a public facade on purpose; inside a package, import "
 "implementation modules directly."
 msgstr "从公开门面导出要有意为之；包内部直接导入实现模块。"
 
-#: ../developer/code-structure.md:338
+#: ../developer/code-structure.md:342
 msgid ""
 "Test the observable behavior and the boundaries it crosses, run the "
 "gates, and update the guide that owns any changed ownership, command or "

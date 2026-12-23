@@ -48,6 +48,7 @@ import { ActiveRowSlide, ROW_VIEW } from './ActiveRowBar';
 import { useRowGuard } from './useRowGuard';
 import { ARCHIVED_ROW, markedRow, useActiveRowKey } from './useActiveRowKey';
 import { useConversationReadState } from './useConversationReadState';
+import { useTasksAhead } from './useTasksAhead';
 import { useConversationList, type SidebarConversation } from './useConversationList';
 import {
   TaskRow,
@@ -201,6 +202,7 @@ export function AgentsSidebar({
   });
   const activeKey = useActiveRowKey(current?.key ?? null, pathname, knownRows);
   const marked = markedRow(activeKey, sectionPath);
+  const readTasksAhead = useTasksAhead(shown, knownRows, activeKey);
   const activeRepo = pathname === '/' ? params.get('repo') : (current?.job.repo ?? null);
   const search = useSearchResults(searchState, {
     active,
@@ -309,8 +311,9 @@ export function AgentsSidebar({
         };
       });
       updatePreferences((old) => withNewTasks(old, rows));
+      readTasksAhead();
     },
-    [updatePreferences, knownRows, pinUpdates],
+    [updatePreferences, knownRows, pinUpdates, readTasksAhead],
   );
   useEffect(() => {
     registerRows(list.rows, list.loadedRefresh);

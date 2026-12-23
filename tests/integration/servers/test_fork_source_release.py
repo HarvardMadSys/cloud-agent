@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -24,6 +25,8 @@ from tests.integration.servers.test_pending_message_queue import (
 )
 from tests.support.model_connections import verified_connection
 
+from cloud_agent.application import session_fork
+from cloud_agent.domain.model_connections import ModelConnectionUnusable
 from cloud_agent.sandbox_manager import sandbox_manager_routing
 from cloud_agent.sandbox_manager.sandbox_manager_client import SandboxManagerClient
 from cloud_agent_shared.sandbox_restore import START_FENCE_HEADER
@@ -48,6 +51,7 @@ class _Host:
             "register": httpx.Response(200, json={"ok": True}),
             "prepare": httpx.Response(409, json={"detail": _BUSY}),
             "fork": httpx.Response(502, json={"detail": "the CLI could not fork this session"}),
+            "end": httpx.Response(200, json={"ended": False}),
         }
         self.http = httpx.AsyncClient(transport=httpx.MockTransport(self._answer))
         self.known = True
@@ -61,7 +65,7 @@ class _Host:
         action = request.url.path.rpartition("/")[2]
         if action == "health":
             return httpx.Response(200, json={"ok": True})
-        if action != "register":
+        if action not in {"register", "end"}:
             # A preparation names its start fence in a header, a Fork in its body.
             fence = request.headers.get(START_FENCE_HEADER)
             if action == "fork":
@@ -240,9 +244,21 @@ async def test_a_repeated_fork_names_a_start_of_its_own(api: Api, host: _Host) -
     assert host.requests[2:] == [("prepare", str(repeated)), ("fork", str(repeated))]
 
 
-async def test_a_fork_its_host_failed_stays_for_a_retry_to_recover(api: Api, host: _Host) -> None:
-    """The CLI may have made the child before the failure; only the same Fork can find it."""
+@pytest.mark.parametrize(
+    "end",
+    [
+        httpx.Response(200, json={"ended": False}),
+        httpx.Response(404, json={"detail": "Not Found"}),
+        httpx.ReadTimeout("the answer was lost"),
+    ],
+    ids=["still running", "refused", "lost"],
+)
+async def test_a_fork_its_host_failed_stays_for_a_retry_to_recover(
+    api: Api, host: _Host, end: httpx.Response | Exception
+) -> None:
+    """The host has not ended it, so an earlier request may still make the child."""
     job = await _settled_chat(api)
+    host.answers["end"] = end
 
     refused = await _fork(api, job, "one")
 
@@ -253,3 +269,22 @@ async def test_a_fork_its_host_failed_stays_for_a_retry_to_recover(api: Api, hos
     host.known = False
     assert (await _fork(api, job, "one"))["type"] == "sandbox_host_unavailable"
     assert await api.pool.fetchval("SELECT state FROM agent_session_forks") == "preparing"
+
+
+async def test_a_refused_credential_gives_up_the_claim_of_a_fork_its_host_has_not_ended(
+    api: Api, host: _Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This request asked the host for no Fork, so a repeated one need not wait for it."""
+    job = await _settled_chat(api)
+    refused = AsyncMock(side_effect=ModelConnectionUnusable("changed"))
+    with monkeypatch.context() as changed:
+        changed.setattr(session_fork, "connection_residency_credential", refused)
+        first = await _fork(api, job, "one")
+
+    assert first["type"] not in {"native_fork_failed", "fork_in_progress"}
+    assert await api.pool.fetchval("SELECT state FROM agent_session_forks") == "preparing"
+    assert not await api.pool.fetchval(
+        "SELECT count(*) FROM agent_thread_sandbox_memberships WHERE residency_status <> 'none'"
+    )
+    await _fork(api, job, "one")
+    assert [action for action, _fence in host.requests] == ["fork"]

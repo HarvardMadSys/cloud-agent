@@ -9,6 +9,7 @@ import { pollWhileVisible } from '@/lib/visiblePolling';
 import { useT } from '@/components/providers';
 import type { AgentJob } from '../types';
 import { isActiveJobState } from '../conversationJob';
+import { restLeft } from '../taskOpening';
 import { usageSourceKey } from '../composer/providedModels';
 import { counted, reportedInput } from './reportedInput';
 import {
@@ -93,7 +94,7 @@ export function useLedgerUsage(job: AgentJob): LoadedUsage | null {
         failures = Math.min(failures + 1, 3);
         return Math.min(POLL_INTERVAL_MS * 2 ** (failures - 1), MAX_RETRY_INTERVAL_MS);
       }
-    });
+    }, restLeft());
     const unsubscribe = onAgentRecordsChanged((change) => {
       // A changed job may have ended: its usage is read again.
       const reread = change.resync || change.jobs.some((pushed) => pushed.id === job.id);

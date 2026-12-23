@@ -320,6 +320,10 @@ and load its code when the control that opens it appears.
 `e2e/first-load.spec.ts` fails when the scripts of New task or of a task page
 grow past their limit.
 
+The shell's modules are in one file, which every page under `(agents)` loads.
+`sendShellOnce` in `next.config.js` puts them there. Without it, Next.js sends a
+module that the shell shares with a page in the files of both.
+
 The English strings are in `lib/i18n/dictionaries/`. `shell.ts` lists the
 dictionaries that every page needs. Each of the others wraps its strings in
 `english()` and ships with the code that says them, which imports it, as in

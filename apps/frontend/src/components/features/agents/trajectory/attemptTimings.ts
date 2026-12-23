@@ -12,6 +12,7 @@ import {
   type AttemptResourcesApi,
 } from '@/lib/api/agents';
 import { formatDuration } from '@/lib/metricFormat';
+import { onceRested } from '../taskOpening';
 
 const LOAD_CONCURRENCY = 4;
 
@@ -245,8 +246,11 @@ export function useAttemptTimings(jobs: AgentJobApi[]): AttemptTiming[] {
       }
       setLoaded({ source: jobs, trajectory });
     }
-    void load();
-    return () => controller.abort();
+    const cancel = onceRested(() => void load());
+    return () => {
+      cancel();
+      controller.abort();
+    };
   }, [jobs]);
 
   return useMemo(
