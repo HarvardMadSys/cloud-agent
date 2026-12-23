@@ -506,14 +506,16 @@ async def preview_import(
 ) -> dict[str, Any]:
     """Parse input atomically without returning submitted values."""
     repository = require_store(store).environments
+    global_view = await repository.get_global_environment(user["user_id"])
     current = (
         await repository.get_environment(user["user_id"], body.environment_id)
         if body.environment_id
-        else await repository.get_global_environment(user["user_id"])
+        else global_view
     )
     names = {v["name"] for v in current["variables"]}
     return {
         "revision": current["revision"],
+        "global_revision": global_view["revision"],
         "variables": [
             {
                 "name": v.name,
