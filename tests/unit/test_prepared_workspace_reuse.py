@@ -240,6 +240,29 @@ def test_where_an_initial_archive_is_kept_no_marker_is_left(monkeypatch):
     assert not turn.manager.write_prepared_workspace_marker.called
 
 
+def test_a_workspace_too_large_to_archive_takes_the_turn_and_leaves_its_marker(monkeypatch):
+    """No archive holds the tree, so the marker is what keeps it for the next turn."""
+    refuse = _refuse_resident(monkeypatch)
+
+    def skipped(manager: Any, supervisor: Any) -> None:
+        refuse(manager, supervisor)
+        supervisor.capture_initial_archive.return_value = {
+            "enabled": True,
+            "stored": False,
+            "upload": "skipped",
+        }
+
+    turn = _run_turn(
+        monkeypatch, Source(), container_action="create", job_changes=_PINNED, configure=skipped
+    )
+
+    # The turn went past the archive, to the sign-in this one stops at.
+    assert "subscription_sign_in_required" in turn.finish.call_args.args[1]
+    [archive] = _phases(turn, "initial_archive")
+    assert (archive["enabled"], archive["stored"], archive["upload"]) == (True, False, "skipped")
+    turn.manager.write_prepared_workspace_marker.assert_called_once()
+
+
 def test_a_kept_tree_is_left_again_when_that_turn_also_ends_unadmitted(monkeypatch):
     """Taken, still not signed in, so left once more for the turn after."""
     refuse = _refuse_resident(monkeypatch)

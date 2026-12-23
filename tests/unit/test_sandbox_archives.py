@@ -26,7 +26,9 @@ from cloud_agent_host.archive.sandbox_archive_s3 import (
     archive_destination,
 )
 from cloud_agent_host.archive.sandbox_archives import (
+    DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES,
     INITIAL_ARCHIVE_MARKER_FORMAT_VERSION,
+    ArchiveBuildTooSlow,
     SandboxArchiveService,
     SandboxInitialArchiveMarker,
 )
@@ -37,6 +39,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
     ChatSandboxStatus,
 )
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.retained_backend import RetainedChatBackend
 from cloud_agent_host.supervisor.shared_session_state import SharedMemberManifest
 from cloud_agent_shared.errors import SandboxError
@@ -147,6 +150,8 @@ class _Manager:
         if path not in self.payloads:
             raise FileNotFoundError(path)
         payload = self.payloads[path]
+        if len(payload) > max_bytes:
+            raise ArchiveExportTooLarge(f"chat sandbox archive for {path!r} exceeds its byte limit")
         written = destination.write(payload)
         assert written == len(payload)
         return written
@@ -347,7 +352,8 @@ def test_initial_capture_is_synchronous_workspace_only_and_returns_safe_receipt(
 
     assert [call["path"] for call in manager.export_calls] == ["/workspace"]
     assert all(call["expected_container_id"] == _CONTAINER_ID for call in manager.export_calls)
-    assert [call["deadline"] for call in manager.export_calls] == [12 * 60.0]
+    # The build has two thirds of the operation's time.
+    assert [call["deadline"] for call in manager.export_calls] == [8 * 60.0]
     assert len(uploader.calls) == 1
     upload = uploader.calls[0]
     assert {
@@ -509,11 +515,26 @@ def test_only_an_urgent_capture_whose_worst_case_fits_spools_beside(
     assert (gate.acquire(timeout=0, urgent=urgent, spool_bytes=4) is not None) is beside
 
 
+def test_two_captures_spool_together_only_while_the_disk_has_room_for_both() -> None:
+    free = 8
+    gate = CaptureGate(1, spool_budget_bytes=100, free_bytes=lambda: free)
+    # Alone, a capture is not held back: its own streams are bounded by what is free.
+    background = gate.acquire(timeout=0, spool_bytes=5)
+    assert background is not None
+
+    assert gate.acquire(timeout=0, urgent=True, spool_bytes=5) is None
+    free = 10
+    beside = gate.acquire(timeout=0, urgent=True, spool_bytes=5)
+    assert beside is not None
+    assert (gate.reserved_beside(beside), gate.reserved_beside(background)) == (5, 5)
+
+
 def test_a_first_prompt_does_not_wait_for_a_background_capture_that_leaves_room() -> None:
     """The place beside the shared slot, with the bound the runtime gives every service."""
     config = _config()
-    gate = CaptureGate(1, spool_budget_bytes=4 * config.max_archive_bytes)
-    background = gate.acquire(timeout=0, spool_bytes=2 * config.max_archive_bytes)
+    gate = CaptureGate(1, spool_budget_bytes=DEFAULT_ARCHIVE_SPOOL_BUDGET_BYTES)
+    # Four times the object limit for its uncompressed streams, and once for its bundle.
+    background = gate.acquire(timeout=0, spool_bytes=5 * config.max_archive_bytes)
     assert background is not None, "a stopped chat's final archive is spooling"
     spec = _spec()
     manager = _Manager(spec, running=True)
@@ -1034,10 +1055,10 @@ def test_a_rebuild_failure_other_than_size_is_not_a_mismatch(
     assert len(uploader.calls) == 1
 
 
-def test_a_capture_over_the_object_ceiling_still_fails_as_a_sandbox_error(
+def test_a_capture_over_the_object_ceiling_is_too_large_and_marks_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Archive failure diagnostics name the exception class, so it must not change."""
+    """The class tells the controller to go on without an archive rather than try again."""
     ceiling = 64 * 1024
     config = archive_destination(
         replace(_config(), max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
@@ -1056,9 +1077,7 @@ def test_a_capture_over_the_object_ceiling_still_fails_as_a_sandbox_error(
 
     monkeypatch.setattr(SpooledSandboxArchive, "write", oversized)
     try:
-        with pytest.raises(
-            SandboxError, match=f"exceeds the {ceiling}-byte object limit"
-        ) as caught:
+        with pytest.raises(ArchiveExportTooLarge, match=f"exceeds the {ceiling}-byte object limit"):
             service.capture_initial(
                 RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
                 expected_container_id=_CONTAINER_ID,
@@ -1069,7 +1088,6 @@ def test_a_capture_over_the_object_ceiling_still_fails_as_a_sandbox_error(
     finally:
         service.close()
 
-    assert type(caught.value) is SandboxError
     assert manager.marker is None
     assert uploader.calls == []
 
@@ -1124,10 +1142,10 @@ def test_a_final_that_outgrows_the_ceiling_at_level_1_is_written_again_at_6(
     assert service.status()["phases"]["final"] == {"pending": 0, "uploaded": 1, "failed": 0}
 
 
-def test_a_final_that_outgrows_the_ceiling_at_level_6_too_fails_as_before(
+def test_a_final_that_outgrows_the_ceiling_at_level_6_too_is_too_large(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Only level 6's overflow fails the final, with the class and message it always had."""
+    """Only level 6's overflow ends the final, with the class that makes it a skipped one."""
     ceiling = 64 * 1024
     config = archive_destination(
         replace(_config(), max_archive_bytes=ceiling, multipart_threshold_bytes=ceiling)
@@ -1148,14 +1166,11 @@ def test_a_final_that_outgrows_the_ceiling_at_level_6_too_fails_as_before(
     monkeypatch.setattr(SpooledSandboxArchive, "write", oversized)
     service.start()
     try:
-        with pytest.raises(
-            SandboxError, match=f"exceeds the {ceiling}-byte object limit"
-        ) as caught:
+        with pytest.raises(ArchiveExportTooLarge, match=f"exceeds the {ceiling}-byte object limit"):
             service.queue_final(spec, manager.current)
     finally:
         service.close()
 
-    assert type(caught.value) is SandboxError
     assert attempted == [1, 6]
     assert uploader.calls == []
     assert service.status()["phases"]["final"] == {"pending": 0, "uploaded": 0, "failed": 1}
@@ -1446,6 +1461,117 @@ def test_close_is_bounded_and_prevents_a_waiter_from_starting_copy() -> None:
             "final": {"pending": 0, "uploaded": 1, "failed": 1},
         },
     }
+
+
+@pytest.mark.parametrize(
+    ("free_gib", "raw_limit_gib"),
+    [
+        pytest.param(100, 8, id="four-times-the-object-limit"),
+        # 1 GiB stays free, and the bundle has room beside the streams.
+        pytest.param(10, 7, id="what-the-disk-has-room-for"),
+        pytest.param(3, 1, id="half-the-room-for-a-bundle-below-its-limit"),
+    ],
+)
+def test_the_uncompressed_streams_have_their_own_limit(
+    monkeypatch: pytest.MonkeyPatch, free_gib: int, raw_limit_gib: int
+) -> None:
+    gib = 1024**3
+    monkeypatch.setattr(
+        sandbox_archives.shutil, "disk_usage", lambda _path: SimpleNamespace(free=free_gib * gib)
+    )
+    config = _config()
+    assert config.max_archive_bytes == 2 * gib
+    spec = _spec()
+    manager = _Manager(spec, running=False)
+    service = _service(manager, _Uploader(config))
+    service.start()
+    try:
+        service.queue_final(spec, manager.current)
+    finally:
+        service.close()
+
+    assert {call["max_bytes"] for call in manager.export_calls} == {raw_limit_gib * gib}
+
+
+def test_a_build_beside_another_leaves_what_that_one_may_still_spool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gib = 1024**3
+    monkeypatch.setattr(
+        sandbox_archives.shutil, "disk_usage", lambda _path: SimpleNamespace(free=16 * gib)
+    )
+    gate = CaptureGate(1, spool_budget_bytes=100 * gib)
+    background = gate.acquire(timeout=0, spool_bytes=10 * gib)
+    assert background is not None
+    spec = _spec()
+    manager = _Manager(spec, running=True)
+    service = _service(manager, _Uploader(_config()), capture_slots=gate)
+    service.start()
+    try:
+        service.capture_initial(
+            RetainedChatBackend(manager, spec),  # type: ignore[arg-type]
+            expected_container_id=_CONTAINER_ID,
+            preparation_id=_PREPARATION_ID,
+            base_sha=_BASE_SHA,
+            marker_payload=manager.marker,
+        )
+    finally:
+        service.close()
+        gate.release(background)
+
+    # Of 16 GiB, 1 stays free, the other build may take 10, and the bundle 2.
+    assert [call["max_bytes"] for call in manager.export_calls] == [3 * gib]
+
+
+@pytest.mark.parametrize(
+    ("read_bytes", "slot_wait_s", "expected"),
+    [
+        pytest.param(65, 0, ArchiveBuildTooSlow, id="large-with-its-whole-share"),
+        pytest.param(64, 0, SandboxError, id="no-larger-than-the-object-limit"),
+        pytest.param(65, 300, SandboxError, id="after-a-long-wait-for-the-slot"),
+    ],
+)
+def test_a_build_is_too_slow_only_for_a_large_workspace_that_had_its_whole_share_of_the_time(
+    read_bytes: int, slot_wait_s: int, expected: type[SandboxError]
+) -> None:
+    """Docker or the disk may have stalled: time alone says nothing about the workspace."""
+    now = 0.0
+
+    class Gate(CaptureGate):
+        def acquire(self, **kwargs: Any) -> CaptureWaiter | None:
+            nonlocal now
+            now += slot_wait_s
+            return super().acquire(**kwargs)
+
+    class SlowManager(_Manager):
+        def export_archive(
+            self,
+            _spec: ChatSandboxSpec,
+            _path: str,
+            destination: BinaryIO,
+            *,
+            deadline: float | None = None,
+            **_kwargs: Any,
+        ) -> int:
+            nonlocal now
+            assert deadline is not None
+            destination.write(b"x" * read_bytes)
+            now = deadline
+            raise SandboxError("chat sandbox archive export timed out")
+
+    spec = _spec()
+    manager = SlowManager(spec, running=False)
+    uploader = _Uploader(replace(_config(), max_archive_bytes=64, multipart_threshold_bytes=64))
+    service = _service(manager, uploader, capture_slots=Gate(1), clock=lambda: now)
+    service.start()
+    try:
+        with pytest.raises(SandboxError) as caught:
+            service.queue_final(spec, manager.current)
+    finally:
+        service.close()
+
+    assert type(caught.value) is expected
+    assert uploader.calls == []
 
 
 def test_operation_deadline_expires_before_copy_when_capture_admission_consumes_budget() -> None:
