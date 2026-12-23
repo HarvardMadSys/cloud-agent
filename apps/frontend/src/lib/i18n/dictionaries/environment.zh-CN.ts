@@ -45,6 +45,7 @@ export const environmentZhCN: Record<keyof typeof environmentEn, string> = {
   'environment.phase.update': '更新',
   'environment.fromSnapshot': '使用安装快照',
   'environment.keptAfterRestore': '恢复后无需重装',
+  'environment.nothingToRun': '无需运行',
   'environment.snapshot.none': '未预构建',
   'environment.snapshot.ready': '已预构建',
   'environment.snapshot.building': '预构建中',
