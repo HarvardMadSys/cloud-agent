@@ -6,6 +6,9 @@ while the workspace is checked out. Each install is the launch's own, under the 
 lock, so a launch that comes early waits for it and never repeats it. A failure is only logged: the
 launch then does the work itself, and reports its own error.
 
+A runtime version downloaded after the image was built is left to the launch: Docker holds the
+container's lock while it copies those hundreds of MB, which would stall the checkout's own calls.
+
 Everything here runs as root and writes nothing to the workspace, so the archive's census of
 workspace writers neither stops it nor counts it.
 """
@@ -65,7 +68,6 @@ def _warm(manager: ChatSandboxManager, spec: ChatSandboxSpec, container_id: str)
         ("github_relay_trust", lambda: ensure_github_relay_trust(manager, spec)),
         ("member_process_reaper", lambda: manager.ensure_member_process_reaper(spec)),
         ("member_loopback_service", lambda: install_compat_helper(manager, spec)),
-        ("runtime", lambda: _install_runtime(manager, spec)),
         ("runtime_binary", lambda: _read_binary(manager, spec)),
     )
     for name, step in steps:
@@ -77,11 +79,6 @@ def _warm(manager: ChatSandboxManager, spec: ChatSandboxSpec, container_id: str)
             step()
         except Exception as exc:
             _left_to_the_launch(spec, name, exc)
-
-
-def _install_runtime(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:
-    if spec.runtime_version:
-        manager.ensure_downloaded_runtime(spec, spec.runtime_id, spec.runtime_version)
 
 
 def _read_binary(manager: ChatSandboxManager, spec: ChatSandboxSpec) -> None:

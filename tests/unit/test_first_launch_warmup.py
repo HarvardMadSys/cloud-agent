@@ -28,11 +28,15 @@ def guest(monkeypatch):
 
     monkeypatch.setattr(manager, "exec_capture", capture)
     monkeypatch.setattr(manager.exact, "require", lambda _spec: manager.exact.proven.get(_spec))
-    monkeypatch.setattr(manager, "ensure_downloaded_runtime", lambda *_args: None)
+
+    def refuse(*_args):
+        raise AssertionError("a large copy would hold the container's lock during the checkout")
+
+    monkeypatch.setattr(manager, "ensure_downloaded_runtime", refuse)
     return manager, execs
 
 
-def test_the_first_launch_finds_its_files_and_binary_ready(guest):
+def test_the_first_launch_finds_its_files_and_binary_ready(guest, caplog):
     manager, execs = guest
     spec = replace(_spec(), runtime_version="2.1.337")
     manager.exact.proven.record(spec, manager.exact.proven.get(_spec()))
@@ -43,6 +47,7 @@ def test_the_first_launch_finds_its_files_and_binary_ready(guest):
     assert manager.exact.proven.holds_helper(proven, MEMBER_REAPER_TARGET)
     assert manager.exact.proven.holds_helper(proven, helper_key())
     assert execs[-1][0][-1] == "/opt/runtimes/claude-code/2.1.337/bin/claude"
+    assert caplog.records == []
     # Root only: the archive's census of workspace writers must neither stop nor count it.
     assert {uid for _argv, uid in execs} == {0}
     before = len(execs)
