@@ -231,7 +231,7 @@ export function SandboxSetupRow({
       <OverlaidAnchors anchors={anchors.slice(1)} />
       <div className={ROW} title={running ? undefined : setupParts(spans, t)}>
         <StatusMark mark={running ? 'working' : 'done'} />
-        <span className="min-w-0 flex-1 font-medium text-foreground">
+        <span className="min-w-0 flex-1 text-foreground">
           {t(running ? 'runStatus.settingUp' : 'runStatus.sandboxReady')}
         </span>
         {running ? <SetupClock {...{ claimedAt, milestone }} /> : null}

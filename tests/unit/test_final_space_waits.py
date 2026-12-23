@@ -1,0 +1,167 @@
+"""Which finals wait for disk space, and which one is built next."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+from cloud_agent_host.archive.final_space_waits import (
+    NO_SPACE_RETRY_GROWTH_BYTES as _GROWTH,
+    FinalSpaceWaits,
+)
+
+_HOST = {"a", "b", "c", "other"}
+
+
+def _waits(waiting: str = "abc") -> tuple[FinalSpaceWaits, SimpleNamespace]:
+    """Finals that found no byte free at the start, on a host whose clock and disk can be set."""
+    host = SimpleNamespace(s=0.0, free=0)
+    waits = FinalSpaceWaits(clock=lambda: host.s, free_bytes=lambda: host.free)
+    for container_id in waiting:
+        assert waits.failed(container_id, host.free)
+    return waits, host
+
+
+def test_the_host_builds_one_waiting_final_at_a_time_in_turn() -> None:
+    waits, host = _waits()
+    assert waits.held(_HOST) == {"a", "b", "c"}
+
+    built = []
+    for host.s in range(30, 3_000, 30):
+        for turn in {"a", "b", "c"} - waits.held(_HOST):
+            built.append((host.s, turn))
+            waits.failed(turn, host.free)
+
+    assert built == [(60, "a"), (360, "b"), (960, "c"), (1_560, "a"), (2_160, "b"), (2_760, "c")]
+
+
+def test_a_turn_that_never_ends_does_not_keep_the_others_from_theirs() -> None:
+    waits, host = _waits()
+    host.s = 60
+    assert waits.held(_HOST) == {"b", "c"}
+    host.s = 119
+    assert waits.held(_HOST) == {"a", "b", "c"}
+    host.s = 120
+    assert waits.held(_HOST) == {"a", "c"}
+
+
+def test_other_stops_that_find_the_disk_full_do_not_move_the_next_turn() -> None:
+    waits, host = _waits()
+    turns = []
+    for host.s in range(30, 3_000, 30):
+        others = {f"stop-{at}" for at in range(30, int(host.s) + 1, 30)}
+        waits.failed(f"stop-{int(host.s)}", host.free)
+        # So does one that waits and is asked for: it tries at once, without its turn.
+        waits.failed("c", host.free)
+        for turn in {"a", "b", "c"} - waits.held(_HOST | others):
+            turns.append((host.s, turn))
+            waits.failed(turn, host.free)
+
+    assert turns[:3] == [(60, "a"), (360, "b"), (960, "c")]
+
+
+def test_more_free_space_gives_each_one_a_turn_without_the_delay() -> None:
+    waiting = [f"chat-{number}" for number in range(50)]
+    waits, host = _waits(waiting)
+    host.free = _GROWTH - 1
+    host.s = 30
+    assert waits.held(waiting) == set(waiting)
+
+    # Only the last of them fits into the space there is now.
+    host.free = _GROWTH
+    built = []
+    for host.s in range(60, 7_200, 30):
+        for turn in set(waiting) - waits.held(waiting):
+            built.append(turn)
+            if turn == waiting[-1]:
+                waits.finished(turn)
+                break
+            waits.failed(turn, host.free)
+        if waiting[-1] in built:
+            break
+
+    assert built == waiting
+    assert host.s == 60 + 49 * 30
+
+
+def test_no_other_is_built_while_one_has_its_turn() -> None:
+    waits, host = _waits()
+    host.free = _GROWTH
+    assert waits.held(_HOST) == {"b", "c"}
+    assert waits.held(_HOST) == {"a", "b", "c"}
+    waits.failed("a", host.free)
+    assert waits.held(_HOST) == {"a", "c"}
+
+
+def test_one_that_failed_with_this_much_space_goes_after_one_that_did_not() -> None:
+    waits, host = _waits()
+    host.free = 10
+    waits.failed("a", host.free)
+    host.s = 60
+    assert waits.held(_HOST) == {"a", "c"}
+    waits.failed("b", host.free)
+    host.s = 360
+    assert waits.held(_HOST) == {"a", "b"}
+    waits.failed("c", host.free)
+    # Less space than each has failed with, so they are equal again.
+    host.free = 5
+    host.s = 960
+    assert waits.held(_HOST) == {"b", "c"}
+
+
+def test_a_failure_with_less_space_does_not_make_a_final_look_smaller() -> None:
+    waits, host = _waits("ab")
+    host.free = 10 * _GROWTH
+    waits.failed("a", host.free)
+    waits.failed("b", host.free)
+    waits.failed("a", 0)
+    assert waits.held(_HOST) == {"a", "b"}
+
+
+def test_once_one_was_stored_the_next_follows_without_a_delay() -> None:
+    waits, host = _waits()
+    host.s = 60
+    assert waits.held(_HOST) == {"b", "c"}
+    waits.finished("a")
+    assert waits.held(_HOST) == {"c"}
+    # The disk is full again: the delays start over.
+    waits.failed("b", host.free)
+    host.s = 119
+    assert waits.held(_HOST) == {"b", "c"}
+    host.s = 120
+    assert waits.held(_HOST) == {"b"}
+
+
+def test_the_delays_start_over_after_all_that_waited_are_gone() -> None:
+    waits, host = _waits("a")
+    host.s = 60
+    assert waits.held(_HOST) == set()
+    waits.failed("a", host.free)
+    assert waits.held({"other"}) == set()
+    waits.failed("b", host.free)
+    host.s = 119
+    assert waits.held(_HOST) == {"b"}
+    host.s = 120
+    assert waits.held(_HOST) == set()
+
+
+def test_a_final_that_never_waited_ends_no_wait() -> None:
+    waits, _host = _waits()
+    waits.finished("other")
+    assert waits.held(_HOST) == {"a", "b", "c"}
+
+
+def test_a_removed_container_takes_no_turn() -> None:
+    waits, host = _waits()
+    host.s = 60
+    assert waits.held({"b", "c"}) == {"c"}
+
+
+def test_each_sandbox_is_reported_at_first_and_then_once_an_hour() -> None:
+    waits, host = _waits()
+    host.s = 3_599
+    assert not waits.failed("a", host.free)
+    host.s = 3_600
+    assert waits.failed("a", host.free)
+    host.s = 3_700
+    assert not waits.failed("a", host.free)
+    assert waits.failed("b", host.free)

@@ -13,8 +13,11 @@ import { clampScrollTop } from './readingPosition';
 const HOLD_MS = 500;
 
 export interface HeldDisclosure {
+  /** What the reader pressed. */
+  toggle: Element;
+  /** What stays where it is: the toggle, or the start of what it opens above itself. */
   element: Element;
-  /** The toggle's top less the scroller's top, in CSS pixels. */
+  /** The element's top less the scroller's top, in CSS pixels. */
   offset: number;
   /** The scroll hook's intent generation at the press; a later intent ends the hold. */
   generation: number;
@@ -32,6 +35,9 @@ export interface HeldDisclosure {
  */
 const DISCLOSURE_SELECTOR = '[aria-expanded]:not([aria-haspopup]), summary';
 
+/** Marks a toggle that stands after what it opens. */
+const OPENS_ABOVE = 'data-opens-above';
+
 /**
  * The toggle a press on `target` toggles inside a turn, or null. The composer is not held: it does
  * not move with the page.
@@ -45,17 +51,30 @@ export function holdDisclosure(
   const toggle = target.closest(DISCLOSURE_SELECTOR);
   if (toggle === null || !container.contains(toggle)) return null;
   if (toggle.closest('[data-turn-key]') === null) return null;
-  const offset =
-    toggle.getBoundingClientRect().top - glideShift(toggle) - container.getBoundingClientRect().top;
   const controls = toggle.getAttribute('aria-controls');
+  const region = regionOf(toggle, controls);
+  const element = opensAbove(toggle) && region ? region : toggle;
+  const offset =
+    element.getBoundingClientRect().top -
+    glideShift(element) -
+    container.getBoundingClientRect().top;
   return {
-    element: toggle,
+    toggle,
+    element,
     offset,
     generation,
     until: performance.now() + HOLD_MS,
     controls,
-    height: heightOf(regionOf(toggle, controls)),
+    height: heightOf(region),
   };
+}
+
+/**
+ * The last line of a list, about to open the rest of it. The first of those rows takes its place,
+ * and it goes to the end. Its region is there while closed, empty, just above it.
+ */
+function opensAbove(toggle: Element): boolean {
+  return toggle.hasAttribute(OPENS_ABOVE) && toggle.getAttribute('aria-expanded') === 'false';
 }
 
 /**
@@ -87,8 +106,8 @@ function heightOf(region: Element | null): number {
 
 /** How much taller that is than at the press; below 0 once closed. */
 export function openedHeight(held: HeldDisclosure): number {
-  const controls = held.element.getAttribute('aria-controls') ?? held.controls;
-  const now = heightOf(regionOf(held.element, controls));
+  const controls = held.toggle.getAttribute('aria-controls') ?? held.controls;
+  const now = heightOf(regionOf(held.toggle, controls));
   // A toggle that names what it controls only while open had none of it at the press.
   return now - (controls === held.controls ? held.height : 0);
 }

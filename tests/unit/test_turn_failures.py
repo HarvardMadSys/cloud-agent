@@ -12,6 +12,7 @@ import re
 import pytest
 
 from cloud_agent.domain.turn_failures import EXIT_CODE_PATTERN, FAILURE_PATTERNS
+from cloud_agent_host.runtimes import SERVER_FAILED_PREFIX
 from cloud_agent_host.turn.group_reservation import SITE_MISCONFIGURED_MCP
 from cloud_agent_shared.subscriptions import SIGN_IN_REQUIRED
 
@@ -32,6 +33,7 @@ def exit_code(detail: str) -> int | None:
 PLATFORM_MESSAGES = [
     ("agent reported an error: 429 rate limited", "agent_error"),
     ("agent exited 137: Killed", "agent_exited"),
+    (f"{SERVER_FAILED_PREFIX}event stream lost: timed out", "agent_server_failed"),
     ("setup failed (2): npm ERR! missing script", "setup_failed"),
     ("Environment setup failed (3): npm ERR! 401", "setup_failed"),
     ("Environment update failed (1): It wrote no output.", "setup_failed"),
@@ -98,6 +100,7 @@ def test_quoted_text_cannot_change_the_reason(detail: str) -> None:
 QUOTING_PREFIXES = {
     "agent reported an error: ": "agent_error",
     "agent exited 1: ": "agent_exited",
+    SERVER_FAILED_PREFIX: "agent_server_failed",
     "setup failed (1): ": "setup_failed",
     "Environment setup failed (1): ": "setup_failed",
     "sandbox failed: ": "sandbox_failed",

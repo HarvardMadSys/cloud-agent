@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import errno
 import io
 import json
 import logging
@@ -15,7 +16,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from cloud_agent_host.container.chat_sandbox_members import MemberExecMixin
 from cloud_agent_host.container.chat_sandbox_models import (
@@ -236,6 +237,22 @@ def _copy_writable_uploads(archive: BinaryIO, writable: BinaryIO, *, skipped: li
         for member in uploads:
             if not upload_name_too_long(member.name):
                 kept.addfile(member, uploads.extractfile(member))
+
+
+#: What Docker's own output says when a write of the daemon or the client found the disk full.
+_DISK_FULL_TEXTS: Final = {
+    "no space left on device": errno.ENOSPC,
+    "disk quota exceeded": errno.EDQUOT,
+}
+
+
+def _disk_full_error(output: str) -> OSError | None:
+    """The error under a Docker command that a full disk or quota ended, or ``None``."""
+    text = output.lower()
+    for phrase, number in _DISK_FULL_TEXTS.items():
+        if phrase in text:
+            return OSError(number, os.strerror(number))
+    return None
 
 
 def _pump_archive_export(
@@ -569,7 +586,7 @@ class WorkspaceFilesMixin(MemberExecMixin):
                     raise FileNotFoundError(path)
                 raise SandboxError(
                     "chat sandbox archive export failed: " + (detail[:300] or "Docker cp failed")
-                )
+                ) from _disk_full_error(detail)
         return total
 
     @staticmethod

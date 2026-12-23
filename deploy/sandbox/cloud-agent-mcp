@@ -114,7 +114,12 @@ class GatewayError(Exception):
 
 
 def _log(line: str) -> None:
-    print(f"cloud-agent-mcp: {line}", file=sys.stderr, flush=True)
+    """Add a line to the process's log, its stderr, if the disk takes it.
+
+    Every request is logged, so a full disk must not fail what logs.
+    """
+    with contextlib.suppress(OSError):
+        print(f"cloud-agent-mcp: {line}", file=sys.stderr, flush=True)
 
 
 #: The most an incident journal holds; its oldest lines go first.
@@ -239,14 +244,41 @@ def ensure_private_dir(path: str, mode: int = 0o700) -> None:
 
 
 def write_file(path: str, data: str, mode: int = 0o600) -> None:
+    """Replace ``path`` atomically.
+
+    Raises, and leaves the old file, when the disk has no room for all of it.
+    """
     tmp = f"{path}.{os.getpid()}.tmp"
+    # From a process with this pid that was killed while it wrote.
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(tmp)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
     try:
-        os.fchmod(fd, mode)
-        os.write(fd, data.encode())
-    finally:
-        os.close(fd)
-    os.replace(tmp, path)
+        try:
+            os.fchmod(fd, mode)
+            rest = data.encode()
+            while rest:  # a nearly full disk takes a part, and says so only by the count
+                rest = rest[os.write(fd, rest) :]
+        finally:
+            os.close(fd)
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def replace_grant(path: str, data: str, mode: int) -> None:
+    """``write_file`` for a slot's admission or secrets; when it fails, the old file goes too.
+
+    That one is from an earlier launch, maybe another member's.
+    """
+    try:
+        write_file(path, data, mode)
+    except OSError as exc:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path)
+        raise GatewayError(f"cannot write {path}: {exc}") from exc
 
 
 def container_started_at() -> float:
@@ -1010,10 +1042,16 @@ class Runner:
         except OSError as exc:
             _report(ready_fd, f"error cannot listen on {sock_path}: {exc}\n")
             return 1
-        write_file(
-            self.paths.runner_record(self.slot),
-            json.dumps({"pid": os.getpid(), "slot": self.slot, "started_at": int(time.time())}),
-        )
+        record = self.paths.runner_record(self.slot)
+        started = {"pid": os.getpid(), "slot": self.slot, "started_at": int(time.time())}
+        try:
+            write_file(record, json.dumps(started))
+        except OSError as exc:
+            server.close()
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(sock_path)
+            _report(ready_fd, f"error cannot write {record}: {exc}\n")
+            return 1
         watcher = loop.create_task(self._watch())
         _report(ready_fd, "ok\n")
         _log(f"runner serving slot {self.slot}")
@@ -1028,7 +1066,7 @@ class Runner:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(sock_path)
             with contextlib.suppress(FileNotFoundError):
-                os.unlink(self.paths.runner_record(self.slot))
+                os.unlink(record)
 
 
 async def ask_runner(paths: Paths, slot: int, request: dict[str, Any], timeout: float) -> Any:
@@ -1262,10 +1300,13 @@ class Gateway:
         except OSError as exc:
             _report(ready_fd, f"error cannot listen on {HOST}:{PORT}: {exc}\n")
             return 1
-        write_file(
-            self.paths.record,
-            json.dumps({"pid": os.getpid(), "endpoint": ENDPOINT, "started_at": int(time.time())}),
-        )
+        started = {"pid": os.getpid(), "endpoint": ENDPOINT, "started_at": int(time.time())}
+        try:
+            write_file(self.paths.record, json.dumps(started))
+        except OSError as exc:
+            server.close()
+            _report(ready_fd, f"error cannot write {self.paths.record}: {exc}\n")
+            return 1
         _report(ready_fd, f"ok {ENDPOINT}\n")
         _log(f"serving {ENDPOINT}")
         try:
@@ -1550,7 +1591,7 @@ def runner_start(paths: Paths, slot: int, *, idle_s: float, secrets: Any = None)
     try:
         if secrets is not None:
             given = parse_secrets(secrets)
-            write_file(paths.runner_secrets(slot), json.dumps({"secrets": given}), 0o600)
+            replace_grant(paths.runner_secrets(slot), json.dumps({"secrets": given}), 0o600)
         record = _running(paths.runner_record(slot), b"_runner")
         if record is None:
             _spawn(["_runner", str(slot), str(idle_s)], paths.runner_log(slot))
@@ -1574,7 +1615,7 @@ def admit(paths: Paths, slot: int, document: Any) -> Admission:
     info = os.lstat(paths.admissions)
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
         raise GatewayError(f"{paths.admissions} is not a directory only this user writes")
-    write_file(paths.admission(slot), json.dumps(admission_document(admission)), 0o644)
+    replace_grant(paths.admission(slot), json.dumps(admission_document(admission)), 0o644)
     return admission
 
 

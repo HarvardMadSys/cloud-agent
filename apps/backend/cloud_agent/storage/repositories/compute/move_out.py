@@ -7,7 +7,10 @@ from typing import Any, override
 
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.storage._sql.hosts import GROUP_TURN_CLAIMED_SQL, authorize_superseded_removals
-from cloud_agent.storage._sql.jobs import fail_unrunnable_follow_ups
+from cloud_agent.storage._sql.jobs import (
+    fail_unrunnable_follow_ups,
+    try_lock_queued_turns,
+)
 from cloud_agent.storage._sql.move_out import (
     UNMOVABLE_GROUP_SQL,
     UNMOVED_GROUP_SQL,
@@ -196,7 +199,11 @@ class MoveOutMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 quiet_seconds,
                 allocation_id,
             )
-            if group is None:
+            # A group its checkpoint still covers may be claimed by another Host, which then
+            # restores it. The next pass looks again.
+            if group is None or not await try_lock_queued_turns(
+                conn, [member["thread_id"] for member in members]
+            ):
                 return False
             await conn.execute(
                 LOSE_RECLAIMED_GROUP_SQL,

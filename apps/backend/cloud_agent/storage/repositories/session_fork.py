@@ -224,10 +224,6 @@ class PostgresSessionForkRepository(SessionForkRepository):
     ) -> dict[str, Any] | None:
         """Answer an idempotent retry with the Fork its key already made."""
         result = await self._session_fork_details(conn, str(existing["id"]))
-        if result is not None:
-            # Only the request that created the Fork knows the fence it took. A replay names
-            # none, so its run's checkpoint never covers the group, which only costs a move.
-            result["start_seq"] = None
         if result is not None and existing["source_job_id"] != source_job_id:
             raise ForkRefused("idempotency_conflict")
         return result
