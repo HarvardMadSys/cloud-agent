@@ -4342,6 +4342,16 @@ sandbox manager restarts:
   result is reported as `unknown` and never replayed automatically; check its
   external effects before starting a new run with a different idempotency key.
 
+**A failed script.** When an environment's setup, update or start script fails
+or runs out of time, the run's recorded reason is
+`Environment <phase> failed (<exit code>):` and the last 800 characters of the
+script's output, as plain text with known Secrets masked. A script out of time
+has exit code 124. Chat and the run's details in the Trajectory show it; admin
+pages show only that the script failed, and its exit code. Any other failure of
+a preparation, such as one of Docker's, records only
+`sandbox manager failed unexpectedly` with the error's type and the route. Its
+message stays in the sandbox manager's log.
+
 The output of tests, preparation and actions is stored masked and bounded, with
 each NUL and unpaired surrogate replaced by U+FFFD, because Postgres stores
 neither. Archived, unreferenced environment versions are collected after 30

@@ -366,7 +366,9 @@ function StoppedCard({
         {t(job.state === 'failed' ? 'outcome.failed' : 'outcome.stopped')}
       </p>
       {runNote ? (
-        <p className="mt-0.5 text-xs text-secondary [overflow-wrap:anywhere]">{runNote}</p>
+        <p className="mt-0.5 text-xs whitespace-pre-wrap text-secondary [overflow-wrap:anywhere]">
+          {runNote}
+        </p>
       ) : null}
       <RunGuidance job={job} laterTurn={laterTurn} started={started} />
       {left && mayKeepEdits(job, laterTurn) ? <SavedEditsNote events={left.events} /> : null}
