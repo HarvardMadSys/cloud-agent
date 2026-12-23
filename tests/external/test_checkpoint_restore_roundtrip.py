@@ -28,7 +28,10 @@ from cloud_agent_host.archive.sandbox_checkpoints import (
     checkpoint_image_reference,
 )
 from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSandboxSpec
-from cloud_agent_host.container.chat_sandbox_models import CHAT_CHECKPOINT_LABEL
+from cloud_agent_host.container.chat_sandbox_models import (
+    CHAT_CHECKPOINT_LABEL,
+    CHAT_NAMESPACE_LABEL,
+)
 from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 from cloud_agent_shared.sandbox_archive_settings import SandboxArchivePolicy
 
@@ -286,3 +289,33 @@ def test_a_marker_of_another_group_still_refuses_the_restored_start(docker_ready
     with pytest.raises(SandboxError, match="does not match the sandbox"):
         controller.prepare_start(target, created)
     controller.close()
+
+
+def test_a_start_removes_the_images_that_killed_checkpoints_left(docker_ready, cleanup, tmp_path):
+    """Docker finishes a commit whose Sandbox Manager is gone, and nothing else removes it."""
+    containers, images = cleanup
+
+    def commit(namespace: str) -> str:
+        container = f"checkpoint-source-{secrets.token_hex(4)}"
+        containers.append(container)
+        _docker("create", "--name", container, f"--label={CHAT_NAMESPACE_LABEL}={namespace}", BASE)
+        reference = checkpoint_image_reference(container, secrets.token_hex(16))
+        images.append(reference)
+        _docker("container", "commit", "--pause=false", container, reference)
+        return reference
+
+    left, restored, foreign = commit(LEAVING), commit(LEAVING), commit(ARRIVING)
+    running = f"checkpoint-restored-{secrets.token_hex(4)}"
+    containers.append(running)
+    _docker("create", "--name", running, restored, "sleep", "600")
+
+    SandboxCheckpointCapture(
+        docker_binary="docker",
+        spool_dir=tmp_path / "spool",
+        store=SandboxCheckpointStore(tmp_path / "receipts"),
+    ).remove_unused_images(LEAVING)
+
+    def present(reference: str) -> bool:
+        return _docker("image", "inspect", reference, check=False).returncode == 0
+
+    assert [present(each) for each in (left, restored, foreign)] == [False, True, True]

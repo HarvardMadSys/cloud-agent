@@ -12,18 +12,23 @@ from typing import TYPE_CHECKING
 
 import httpx
 
+from cloud_agent_host.control_plane_client import _log_control_failure
 from cloud_agent_host.service.attempt_lease import _RECEIPT_RETRY_STATUSES, _retry_control_receipt
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
     from cloud_agent_host.claimed_job import ClaimedJob
+    from cloud_agent_host.control_plane_client import ControlPlane
     from cloud_agent_host.service.attempt_lease import Heartbeater
 
 #: The release reason of a turn whose request the control plane never answered.
 CONTROL_PLANE_UNAVAILABLE = "control_plane_unavailable"
-#: The attempt that fails such a turn instead. A hand-back spends no attempt, so without this
-#: a request that can never be answered would return its turn to the queue for ever.
+#: The release reason of a turn whose installation snapshot was asked for and never answered.
+SNAPSHOT_LOAD_UNANSWERED = "sandbox_manager_timeout"
+#: The attempt that fails a turn released for either reason instead. A hand-back spends no
+#: attempt, so without this a request that can never be answered would return its turn to the
+#: queue for ever. A claim does not say how earlier attempts ended, so all of them count.
 LAST_UNANSWERED_ATTEMPT = 3
 
 
@@ -52,9 +57,27 @@ class HandBack(Exception):
 def fails_instead(job: ClaimedJob, handed_back: HandBack) -> bool:
     """Whether this hand-back would be one too many, so the turn fails with its reason."""
     return (
-        handed_back.reason == CONTROL_PLANE_UNAVAILABLE
+        handed_back.reason in {CONTROL_PLANE_UNAVAILABLE, SNAPSHOT_LOAD_UNANSWERED}
         and job.attempt_no >= LAST_UNANSWERED_ATTEMPT
     )
+
+
+def release_to_queue(
+    control: ControlPlane, job: ClaimedJob, reason: str, *, heart: Heartbeater
+) -> bool:
+    """Release the turn to the queue, asking again while the lease holds; whether it was taken.
+
+    A reservation nobody releases costs the chat its context once the lease expires. After
+    ``False`` the lease decides: a repeat is also refused when the first request was carried out.
+    """
+    try:
+        _retry_control_receipt(
+            "release_retry", job.job_id, lambda: control.release_turn(reason), heart=heart
+        )
+    except Exception as exc:
+        _log_control_failure("release", job.job_id, exc)
+        return False
+    return True
 
 
 @contextlib.contextmanager

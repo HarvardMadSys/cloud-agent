@@ -5,8 +5,10 @@ import {
   MEMORY_RULE,
   RULE_COMMAND,
   STAGES,
+  changedFiles,
   frameAfter,
   initialFrame,
+  isLive,
   stageBeats,
   stageDuration,
   visibleTerminal,
@@ -47,9 +49,9 @@ describe('the home page demo script', () => {
         worked: 'done',
         stepsStarted: example.steps.length,
         stepsDone: example.steps.length,
-        dot: 'review',
         row: 'hidden',
       });
+      expect(isLive(worked)).toBe(false);
       expect(visibleTerminal(example, worked)).toEqual(
         example.steps.flatMap((step) => step.terminal ?? []),
       );
@@ -77,6 +79,35 @@ describe('the home page demo script', () => {
       'bad',
       'dim',
     ]);
+  });
+
+  it('has the agent at work from the send to its last call, and again on the pull request', () => {
+    const example = EXAMPLES[0];
+    expect(isLive(frameAfter(example, 0, 'kilo'))).toBe(false);
+    let frame = frameAfter(example, 0, 'kilo');
+    const working: boolean[] = [];
+    for (const stage of [1, 2] as const) {
+      for (const beat of stageBeats(example, stage)) {
+        frame = { ...frame, ...beat.patch };
+        working.push(isLive(frame));
+      }
+    }
+    // One run of beats for the task, and one for the pull request.
+    const turns = working.filter((live, index) => live && !working[index - 1]);
+    expect(turns).toHaveLength(2);
+    expect(working[0]).toBe(true);
+    expect(working.at(-1)).toBe(false);
+  });
+
+  it('counts the changed files as the edits finish, up to those of the pull request', () => {
+    for (const example of EXAMPLES) {
+      const counts = example.steps.map((_, index) =>
+        changedFiles(example, { ...initialFrame('claude'), stepsDone: index + 1 }),
+      );
+      expect(changedFiles(example, initialFrame('claude'))).toBe(0);
+      expect(counts).toEqual([...counts].sort((a, b) => a - b));
+      expect(counts.at(-1)).toBe(example.pr.files);
+    }
   });
 
   it('gives each stage a positive duration that is the sum of its beats', () => {
@@ -137,8 +168,11 @@ describe('the home page demo script', () => {
     expect(first.prompt).toContain(RULE_COMMAND);
     expect(first.steps[0]).toMatchObject({ kind: 'tool', path: 'memory_save', note: MEMORY_RULE });
     expect(MEMORY_RULE).toContain(RULE_COMMAND);
-    for (const example of [first, ...later])
-      expect(example.steps.at(-1)).toMatchObject({ kind: 'run', path: RULE_COMMAND, tone: 'ok' });
+    for (const example of [first, ...later]) {
+      expect(example.steps.at(-1)).toMatchObject({ kind: 'run', path: RULE_COMMAND });
+      expect(example.steps.at(-1)?.result).toMatch(/passed$/);
+      expect(example.steps.at(-1)?.failed).toBeUndefined();
+    }
     // A later draft or prompt never repeats the rule: the memory carries it.
     for (const example of later) {
       expect(example.prompt).not.toContain(RULE_COMMAND);

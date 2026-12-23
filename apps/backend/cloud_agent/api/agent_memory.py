@@ -22,6 +22,7 @@ from cloud_agent.memory.agent_memory import (
     AgentMemoryView,
     normalize_memory,
 )
+from cloud_agent_shared.storable_fields import DbBigint
 
 if TYPE_CHECKING:
     from cloud_agent.ports.agent_memory import AgentMemoryRepository
@@ -70,14 +71,14 @@ class AddMemory(_Repo):
 class UpdateMemory(AddMemory):
     """New text and scope for a memory, at the version the owner examined."""
 
-    expected_version: int = Field(ge=0)
+    expected_version: DbBigint = Field(ge=0)
 
 
 class MemoryVersion(BaseModel):
     """The version the owner examined before removing, restoring or approving a memory."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    expected_version: int = Field(ge=0)
+    expected_version: DbBigint = Field(ge=0)
 
 
 def _content(content: str) -> str:

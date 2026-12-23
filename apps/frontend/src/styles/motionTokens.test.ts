@@ -106,6 +106,7 @@ const PACED_RULES: {
     drawnBy: [
       `${DEMO}/ProductWindow.tsx`,
       `${DEMO}/ProductWindowParts.tsx`,
+      `${DEMO}/ProductWindowThread.tsx`,
       `${DEMO}/ProductWindowWorkspace.tsx`,
     ],
     classes: ['scene', 'floor', 'rig'],

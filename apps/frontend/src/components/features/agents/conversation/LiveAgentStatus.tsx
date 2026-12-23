@@ -11,6 +11,7 @@ import type { RunState } from '../runState';
 import { REPORTS_OUTPUT, type LiveNote, type LiveTool } from '../trajectory/agentLiveStatus';
 import { LatestOutputLine } from './LatestOutputLine';
 import { latestOutputLines } from './latestOutputLines';
+import { LiveMark } from './LiveMark';
 import { toolKind, toolSummary } from './toolSummary';
 
 const NOTES: Record<LiveNote, TranslationKey> = {
@@ -225,9 +226,10 @@ function StatusLine({
         {shown ? (
           <span
             aria-hidden="true"
-            className={`flex h-5 shrink-0 items-center justify-center ${inline ? 'w-4' : ''}`}
+            // As wide for either mark, so the words stay where they are.
+            className={`flex h-5 shrink-0 items-center justify-center ${inline ? 'w-4' : 'w-2'}`}
           >
-            <span className="h-2 w-2 ui-pulse rounded-full bg-blue-500 motion-reduce:animate-none" />
+            <LiveMark said={said} />
           </span>
         ) : null}
         <div className="flex min-w-0 flex-1 items-baseline gap-1.5">

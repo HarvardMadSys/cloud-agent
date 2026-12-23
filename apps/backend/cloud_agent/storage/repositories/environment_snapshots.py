@@ -12,6 +12,8 @@ import re
 import secrets
 from typing import TYPE_CHECKING, Any, override
 
+from pydantic import ValidationError
+
 from cloud_agent.domain.execution_profiles import default_execution_profile
 from cloud_agent.ports.environment_snapshots import EnvironmentSnapshotRepository
 from cloud_agent.sandbox_archive.sandbox_archive_credentials import stored_archive_policy
@@ -30,6 +32,7 @@ from cloud_agent_shared.environment_snapshots import (
     SNAPSHOT_OWNER_QUOTA_BYTES,
     SNAPSHOT_SUPERSEDED_GRACE_HOURS,
     SNAPSHOT_UNUSED_DAYS,
+    SnapshotArchiveReceipt,
     owner_hash,
     snapshot_object_key,
     valid_lockfiles,
@@ -286,6 +289,10 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
             r"(?:[0-9a-f]{40}|[0-9a-f]{64})", receipt["source_sha"]
         ):
             return False
+        try:
+            archive = SnapshotArchiveReceipt.model_validate(dict(receipt))
+        except ValidationError:
+            return False
         async with self._pool.acquire() as conn, conn.transaction():
             built = await conn.fetchrow(
                 "SELECT s.user_id, s.environment_id, e.team_id FROM agent_environment_snapshots s "
@@ -329,12 +336,10 @@ class PostgresEnvironmentSnapshotRepository(EnvironmentSnapshotRepository):
                 json.dumps(lockfiles),
                 receipt["object_key"],
                 receipt["version_id"],
-                receipt["sha256"],
-                int(receipt["size_bytes"]),
-                int(receipt.get("new_layer_bytes") or 0),
-                json.dumps(
-                    {str(k): int(v) for k, v in (receipt.get("durations_ms") or {}).items()}
-                ),
+                archive.sha256,
+                archive.size_bytes,
+                archive.new_layer_bytes or 0,
+                json.dumps(archive.durations_ms or {}),
                 host,
             )
             # Replaces older builds on the same image, after a grace for workspaces using them.

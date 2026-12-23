@@ -28,6 +28,7 @@ from cloud_agent.schemas.teams import (
     AdminTeamDetailResponse,
     AdminTeamListResponse,
 )
+from cloud_agent_shared.storable_fields import DbBigint
 
 MAX_QUERY_CHARS = 256
 MAX_TEAM_ID_CHARS = 64
@@ -103,7 +104,7 @@ async def get_team(
 @router.get("/{team_id}/audit-events", response_model=AdminTeamAuditListResponse)
 async def list_team_audit_events(
     team_id: str,
-    before: int | None = Query(None, ge=1),
+    before: DbBigint | None = Query(None, ge=1),
     limit: int = Query(50, ge=1, le=AUDIT_PAGE_LIMIT),
     teams: TeamAdminQueries = Depends(get_team_admin_queries),
     owners: Any = Depends(get_owner_directory),

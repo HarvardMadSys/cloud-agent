@@ -12,6 +12,7 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from cloud_agent.schemas.user_profile import ProfileView
+from cloud_agent_shared.storable_fields import DbBigint
 
 MAX_PROFILE_IMAGE_BYTES = 2 * 1024 * 1024
 MAX_PROFILE_IMAGE_DATA_URL = 4 * ((MAX_PROFILE_IMAGE_BYTES + 2) // 3) + 32
@@ -44,7 +45,7 @@ class UpdateProfile(BaseModel):
 
     first_name: str = Field(max_length=100)
     last_name: str = Field(max_length=100)
-    expected_revision: int = Field(ge=0)
+    expected_revision: DbBigint = Field(ge=0)
     # Omitted keeps the saved image; null removes it.
     image_data_url: str | None = Field(default=None, max_length=MAX_PROFILE_IMAGE_DATA_URL)
 

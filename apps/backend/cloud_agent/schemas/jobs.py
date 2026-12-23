@@ -37,6 +37,7 @@ from cloud_agent.skills.models import (
 from cloud_agent_shared.event_payloads import nested_past
 from cloud_agent_shared.model_connections import MODEL_SOURCE_ID_PATTERN
 from cloud_agent_shared.plugins import MAX_SANDBOX_PLUGINS, SandboxPlugin
+from cloud_agent_shared.storable_fields import DbBigint, RowId
 
 # The metadata key for the branch the owner picked, since the column stores only the
 # resolved commit. Reserved: creation drops a caller's copy, which could forge it.
@@ -86,8 +87,8 @@ class AgentJobCreate(BaseModel):
         description="Null is Auto. A value the runtime and model do not both accept is a 400.",
     )
     environment_id: str | None = Field(None, max_length=80)
-    environment_revision: int | None = Field(None, ge=0)
-    global_revision: int | None = Field(None, ge=0)
+    environment_revision: DbBigint | None = Field(None, ge=0)
+    global_revision: DbBigint | None = Field(None, ge=0)
     setup_script: str | None = Field(
         None,
         max_length=8000,
@@ -104,7 +105,7 @@ class AgentJobCreate(BaseModel):
         pattern=r"^[0-9a-fA-F]{7,64}$",
         description="Commit SHA to work from.",
     )
-    skill_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(
+    skill_ids: list[RowId] | None = Field(
         None,
         max_length=16,
         description="Owned skills for this chat. Omitted uses library defaults; [] selects none.",
@@ -124,7 +125,7 @@ class AgentJobCreate(BaseModel):
         max_length=1024,
         description="The owner's checked SSH servers this chat can reach. Omitted means none.",
     )
-    attachment_ids: list[Annotated[int, Field(gt=0, strict=True)]] | None = Field(
+    attachment_ids: list[RowId] | None = Field(
         None,
         max_length=50,
         description="Staged uploads to place under /uploads. Omitted attaches nothing.",

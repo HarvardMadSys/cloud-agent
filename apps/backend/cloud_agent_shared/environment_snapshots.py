@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from cloud_agent_shared.sandbox_archive_settings import SANDBOX_ARCHIVE_PREFIX
 from cloud_agent_shared.sandbox_restore import pullable_image
+from cloud_agent_shared.storable_fields import DbBigint
 
 #: Dependencies drift, and the bucket's lifecycle rule (30 days) must never
 #: remove one still in use.
@@ -107,6 +108,15 @@ def snapshot_image_reference(owner: str, snapshot_id: str) -> str:
     if _DIGEST_RE.fullmatch(owner or "") is None or not valid_snapshot_id(snapshot_id):
         raise ValueError("snapshot image needs an owner hash and a snapshot id")
     return f"{SNAPSHOT_IMAGE_REPOSITORY}/{owner[:32]}:{snapshot_id}"
+
+
+class SnapshotArchiveReceipt(BaseModel):
+    """The archive a build's receipt says it stored."""
+
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    size_bytes: DbBigint = Field(gt=0)
+    new_layer_bytes: DbBigint | None = Field(None, ge=0)
+    durations_ms: dict[str, DbBigint] | None = None
 
 
 class EnvironmentSnapshotRef(BaseModel):

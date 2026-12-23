@@ -8,7 +8,7 @@ next turn in the same request; busy, it waits in the thread's queue
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Annotated, Any, Protocol
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import ValidationError
@@ -66,6 +66,7 @@ from cloud_agent.source_control.source_control_runtime import (
 from cloud_agent.workers.job_event_signal import (  # noqa: TC001 — FastAPI resolves it.
     JobEventSignal,
 )
+from cloud_agent_shared.storable_fields import DbInteger
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Iterator
@@ -543,7 +544,7 @@ async def edit_thread_message(
 async def delete_thread_message(
     thread_id: str,
     message_id: str,
-    revision: int = Query(..., ge=1),
+    revision: Annotated[DbInteger, Query(ge=1)],
     user: dict[str, Any] = Depends(require_agent_owner),
     store: _TurnsStorage | None = Depends(get_storage),
     source_control: SourceControlRuntime | None = Depends(get_source_control),

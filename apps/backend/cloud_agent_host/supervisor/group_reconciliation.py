@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from cloud_agent_host.archive.archive_failure_diagnostics import (
     _archive_failure_diagnostic,
 )
+from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxInspection,
     ChatSandboxSpec,
@@ -87,6 +88,25 @@ def _may_hold_unflushed_history(inspection: ChatSandboxInspection, bridge: str) 
     )
 
 
+def _log_finalization_pending(spec: ChatSandboxSpec, exc: Exception) -> None:
+    """Log an archive that is still owed, unless the archive itself logged the full disk."""
+    if isinstance(exc, ArchiveNoSpace):
+        return
+    detail = _archive_failure_diagnostic("fail_stop_final", exc).render()
+    logger.error(
+        "shared sandbox archive finalization remains pending: sandbox_id=%s generation=%s %s",
+        spec.sandbox_id,
+        spec.generation,
+        detail,
+        extra={
+            "event": "sandbox_archive_finalization_pending",
+            "sandbox_id": spec.sandbox_id,
+            "generation": spec.generation,
+            "detail": detail,
+        },
+    )
+
+
 class GroupReconciler:
     """Discover, recover and observe groups, each under its own reservation."""
 
@@ -108,7 +128,9 @@ class GroupReconciler:
             }
         found: builtins.list[SharedSessionDescriptor] = []
         specs: builtins.list[ChatSandboxSpec] = []
-        for inspection in (listed := self._manager.list()):
+        listed = self._manager.list()
+        waiting = self._archive.finals_waiting_for_space({item.container_id for item in listed})
+        for inspection in listed:
             if inspection.labels.get(CHAT_SHARED_LABEL) != "true":
                 continue
             spec = sandbox_spec_from_inspection(inspection)
@@ -174,7 +196,8 @@ class GroupReconciler:
                         and not group.life.final_archive_pending
                     )
                 )
-                if not (
+                waits = inspection.container_id in waiting and not inspection.running
+                if waits or not (
                     read_marker
                     or group.life.final_archive_blocked
                     or group.life.orphan is not None
@@ -188,7 +211,10 @@ class GroupReconciler:
                 inspection,
                 discovered=discovered,
                 read_marker=read_marker,
-                background=background_recovery,
+                # Startup reconciles before the manager serves anything, and an owed checkpoint
+                # takes as long as the container is large.
+                background=background_recovery
+                or (discovered and self._archive.owes_checkpoint(spec, inspection)),
             )
             with self._state.lock:
                 if reconciled is None:
@@ -490,7 +516,8 @@ class GroupReconciler:
                 self._lifecycle.retry_stopped_archive(group)
             else:
                 if inspection.running:
-                    self._archive.prepare_final(spec, inspection)
+                    # The manager that began this stop recorded the run it ends.
+                    self._archive.prepare_final(spec, inspection, members, start_seq=None)
                 inspection = self._manager.stop(
                     spec,
                     expected_container_id=inspection.container_id,
@@ -545,20 +572,7 @@ class GroupReconciler:
                 else:
                     with self._state.lock:
                         self._state.accept_inspection_locked(group, inspection)
-            detail = _archive_failure_diagnostic("fail_stop_final", exc).render()
-            logger.error(
-                "shared sandbox archive finalization remains pending: sandbox_id=%s "
-                "generation=%s %s",
-                spec.sandbox_id,
-                spec.generation,
-                detail,
-                extra={
-                    "event": "sandbox_archive_finalization_pending",
-                    "sandbox_id": spec.sandbox_id,
-                    "generation": spec.generation,
-                    "detail": detail,
-                },
-            )
+            _log_finalization_pending(spec, exc)
         finally:
             with self._state.lock:
                 group.life.end_stop_locked(plan.stop)

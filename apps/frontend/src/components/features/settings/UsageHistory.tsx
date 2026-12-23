@@ -2,19 +2,15 @@
 
 import { useEffect, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import {
-  getOwnerResources,
-  getOwnerTokens,
-  type OwnerResourceHistory,
-  type OwnerTokenUsage,
-  type UsageRangePreset,
-} from '@/lib/api/ownerUsage';
+import type { OwnerResourceHistory, OwnerTokenUsage, UsageRangePreset } from '@/lib/api/ownerUsage';
 import type { AdminUsageAggregate } from '@/lib/api/adminUsage';
 import { UsageChart } from './UsageChart';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { usageResources, usageTokens } from './settingsReads';
 import { ByModelOutline } from './UsageOutlines';
 import { FOOTNOTE, LoadError, RangeNote, errorKey } from './UsageParts';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
@@ -39,46 +35,55 @@ const DURATION_UNIT: Record<'hours' | 'minutes', TranslationKey> = {
 };
 
 /**
- * Both halves of the range's history; each one fails on its own. `settled` once both have answered
- * or failed for the first time.
+ * Both halves of the range's history; each one fails on its own. A range read before shows its last
+ * answers while it is read again. `settled` once both have answered or failed for the first time.
  */
 function useHistory(range: UsageRangePreset, attempt: number) {
-  const [tokens, setTokens] = useState<OwnerTokenUsage | null>(null);
-  const [resources, setResources] = useState<OwnerResourceHistory | null>(null);
+  const account = useSignedInAccount();
+  const [tokens, setTokens] = useState(() => usageTokens.last(account, range));
+  const [resources, setResources] = useState(() => usageResources.last(account, range));
   const [tokenError, setTokenError] = useState<TranslationKey | null>(null);
   const [resourceError, setResourceError] = useState<TranslationKey | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [settled, setSettled] = useState(false);
+  const [loading, setLoading] = useState(tokens === null || resources === null);
+  const [settled, setSettled] = useState(!loading);
 
   useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
+    let current = true;
+    const lastTokens = usageTokens.last(account, range);
+    const lastResources = usageResources.last(account, range);
+    if (lastTokens && lastResources) {
+      setTokens(lastTokens);
+      setResources(lastResources);
+      setLoading(false);
+    } else setLoading(true);
     setTokenError(null);
     setResourceError(null);
     // Model usage can be refused while container history still reads.
     const failed =
       (clear: () => void, report: (error: TranslationKey) => void) => (cause: unknown) => {
-        if (controller.signal.aborted) return;
+        if (!current) return;
         clear();
         report(errorKey(cause));
       };
     const reads = [
-      getOwnerTokens(range, controller.signal).then(
-        setTokens,
+      usageTokens.read(account, range).then(
+        (answer) => current && setTokens(answer),
         failed(() => setTokens(null), setTokenError),
       ),
-      getOwnerResources(range, controller.signal).then(
-        setResources,
+      usageResources.read(account, range).then(
+        (answer) => current && setResources(answer),
         failed(() => setResources(null), setResourceError),
       ),
     ];
     void Promise.all(reads).then(() => {
-      if (controller.signal.aborted) return;
+      if (!current) return;
       setLoading(false);
       setSettled(true);
     });
-    return () => controller.abort();
-  }, [range, attempt]);
+    return () => {
+      current = false;
+    };
+  }, [account, range, attempt]);
   return { tokens, resources, tokenError, resourceError, loading, settled };
 }
 
