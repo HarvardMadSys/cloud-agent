@@ -31,7 +31,7 @@ describe('OfferedModels', () => {
     const onAdded = vi.fn();
     render(<OfferedModels offer={offer()} add={add} onAdded={onAdded} />);
     const group = screen.getByRole('group', { name: 'Also available on Example Inference' });
-    expect(group).toHaveTextContent('Your provider keeps these models for this service.');
+    expect(group.textContent).toBe('Also available on Example Inferencekept-bAddkept-cAdd');
     expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
 
@@ -125,7 +125,7 @@ describe('OfferedModels', () => {
     // Read again: kept-b is listed now, and the offer's room counts it.
     rerender(<OfferedModels offer={offer({ models: ['kept-c'], room: 1 })} add={add} />);
     expect(screen.getByRole('button', { name: 'Add kept-c' })).toBeEnabled();
-    expect(screen.getByRole('group')).toHaveTextContent('Your provider keeps these models');
+    expect(screen.getByRole('group')).not.toHaveTextContent('lists as many models as it can');
 
     rerender(<OfferedModels offer={offer({ models: ['kept-b', 'kept-c'], room: 2 })} add={add} />);
     expect(screen.getByRole('button', { name: 'Add kept-b' })).toBeEnabled();

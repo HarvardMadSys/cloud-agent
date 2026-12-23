@@ -3946,9 +3946,9 @@ model with the connection's saved key, as saving the connection does. It uses
 one of the owner's hourly checks, and the provider may bill the few requests.
 Nothing is added, and no model runs, until the owner clicks. In the new-task
 composer, a dot on the run settings chip says that some of these models are
-new, and its panel lists them under the models, each with an **Add** and the
-same note on what adding costs, with a link to **Settings → Models**, where
-they are marked **New** until the owner has seen them in the panel.
+new, and its panel lists them under the models, each with an **Add**, and a
+link to **Settings → Models**, where they are marked **New** until the owner
+has seen them in the panel. Neither place says what adding a model costs.
 
 Reading the offer runs no model, spends no check and writes nothing. It lists
 the provider's models twice with the saved key, with and without the secret,

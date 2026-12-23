@@ -175,8 +175,9 @@ describe('new models in the run settings', () => {
         /^Add$/,
       );
     }
-    expect(within(section).getByRole('group', { name: 'Example Inference' })).toHaveTextContent(
-      'Adding one first checks it with this connection’s key, which uses one of your hourly checks; your provider may bill those few requests.',
+    // The models and their Adds, with no note on how they are added.
+    expect(within(section).getByRole('group', { name: 'Example Inference' }).textContent).toBe(
+      'kept-bNewAddkept-cNewAddkept-dNewAdd',
     );
     expect(section).not.toHaveTextContent('Also available on');
     expect(within(section).getByRole('link', { name: 'Open Settings → Models' })).toHaveAttribute(

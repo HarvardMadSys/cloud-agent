@@ -94,7 +94,7 @@ const CHIP = 'Agent, model and reasoning';
 async function arrive(page: Page) {
   await page.goto('/');
   const chip = page.getByRole('button', { name: CHIP });
-  await expect(chip).toHaveAccessibleDescription(/ \d new models available$/);
+  await expect(chip).toHaveAccessibleDescription(/ \d+ new models available$/);
   await expect(chip.locator('[data-new-models]')).toBeVisible();
   return chip;
 }
@@ -142,7 +142,8 @@ for (const [name, viewport] of [
       ).toBeVisible();
     }
     await expect(section.getByText('New', { exact: true })).toHaveCount(3);
-    await expect(section).toContainText('uses one of your hourly checks');
+    // The heading, the link and the models: no note on how they are added.
+    await expect(section.getByRole('paragraph')).toHaveCount(0);
     const models = panel.getByRole('listbox', { name: 'Model', exact: true });
     await expect(models).toBeFocused();
     await expect(models.getByRole('option', { name: 'fixture-model' })).toBeInViewport({
@@ -219,7 +220,7 @@ test('a keyboard opens the panel, adds a model, and goes on to the next', async 
 test('rows out of view stay new until they are scrolled into view', async ({ page }) => {
   await page.setViewportSize(LAPTOP);
   // Enough that the list never shows the middle one from either end, however tall it is.
-  const many = [...'abcdefghi'].map((letter) => `kept-${letter}`);
+  const many = [...'abcdefghijk'].map((letter) => `kept-${letter}`);
   // Registered last, so it answers before the one every test shares.
   await page.route('**/api/v1/agent/model-connections/kept-models', (route) =>
     route.fulfill({
@@ -229,7 +230,7 @@ test('rows out of view stay new until they are scrolled into view', async ({ pag
             connection_id: CONNECTION_ID,
             connection_name: 'Fixture provider',
             models: many,
-            room: 11,
+            room: 13,
           },
         ],
       },
@@ -245,12 +246,12 @@ test('rows out of view stay new until they are scrolled into view', async ({ pag
   const panel = page.getByRole('dialog', { name: CHIP });
   const section = panel.getByRole('region', { name: 'New models' });
   await expect(
-    section.getByRole('button', { name: 'Add kept-i', exact: true }),
+    section.getByRole('button', { name: 'Add kept-k', exact: true }),
   ).not.toBeInViewport();
-  await panel.getByRole('button', { name: /^\d new models available$/ }).click();
+  await panel.getByRole('button', { name: /^\d+ new models available$/ }).click();
   await expect(section.getByRole('button', { name: 'Add kept-a', exact: true })).toBeInViewport();
   await expect.poll(remembered).toContain('kept-a');
-  expect(await remembered()).not.toContain('kept-i');
+  expect(await remembered()).not.toContain('kept-k');
   await expect(chip.locator('[data-new-models]')).toHaveCount(1);
 
   // A jump to the end passes rows it never shows: those stay new.
@@ -259,8 +260,8 @@ test('rows out of view stay new until they are scrolled into view', async ({ pag
     list.scrollTop = list.scrollHeight;
   });
   await page.waitForTimeout(200);
-  expect(await remembered()).toContain('kept-i');
-  expect(await remembered()).not.toContain('kept-e');
+  expect(await remembered()).toContain('kept-k');
+  expect(await remembered()).not.toContain('kept-f');
   await expect(chip.locator('[data-new-models]')).toHaveCount(1);
   await seeEach(page, many);
   await expect(chip.locator('[data-new-models]')).toHaveCount(0);
