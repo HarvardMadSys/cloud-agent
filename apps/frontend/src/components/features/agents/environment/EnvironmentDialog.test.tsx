@@ -389,6 +389,20 @@ describe('typing while a request is out', () => {
     ]);
   });
 
+  it('keeps a value typed back to what it was before the save', async () => {
+    const answer = held<SavedEnvironment>();
+    vi.mocked(saveEnvironment).mockReturnValueOnce(answer.promise);
+    open({ ...config, variables: [plain('MODE', 'old')] });
+    fireEvent.change(valueOf('MODE')!, { target: { value: 'new' } });
+    press('save');
+    fireEvent.change(valueOf('MODE')!, { target: { value: 'old' } });
+    await answer.answer({ ...config, revision: 2, variables: [plain('MODE', 'new')] });
+    expect(valueOf('MODE')).toHaveValue('old');
+    expect((await savedNext()).variables).toMatchObject([
+      { name: 'MODE', operation: 'replace', value: 'old' },
+    ]);
+  });
+
   it('keeps the text over the save before a test, which runs the saved version', async () => {
     const answer = held<SavedEnvironment>();
     vi.mocked(saveEnvironment).mockReturnValueOnce(answer.promise);
