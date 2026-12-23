@@ -20,6 +20,7 @@ from cloud_agent_host.manager_api.context import (
     TERMINAL_UNAVAILABLE,
     WORKSPACE_UNAVAILABLE,
 )
+from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
@@ -33,6 +34,7 @@ from cloud_agent_host.session_lifecycle import (
 )
 from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
+from cloud_agent_shared.kept_logins import encode_login, login_digest
 from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
@@ -432,6 +434,22 @@ async def test_a_fork_still_tells_the_owner_to_sign_in(monkeypatch, caplog):
 
     assert (response.status_code, response.json()) == (503, {"detail": str(error)[:300]})
     assert not [r for r in caplog.records if getattr(r, "event", None) == "fork_request_failed"]
+
+
+def test_a_launchs_secrets_include_its_local_token_and_each_token_of_a_kept_login():
+    token = "kept-login-access-token-0123456789"
+    login = f'{{"accessToken": "{token}"}}'.encode()
+    kept = {
+        "runtime": "claude-code",
+        "state": "kept",
+        "content": encode_login(login),
+        "digest": login_digest(login),
+    }
+    launch = SharedResidentLaunchConfig.model_validate(
+        {**_launch(), "inference_local_token": "ab" * 32, "kept_login": kept}
+    )
+
+    assert {token, encode_login(login), "ab" * 32, "provider-key"} <= set(launch.secrets().values())
 
 
 @pytest.mark.asyncio

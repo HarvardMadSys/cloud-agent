@@ -4433,10 +4433,10 @@ or `git workspace inspection failed`, and the sandbox manager logs the cause as
 `workspace is unavailable`, because the control plane registers the chat with
 its host first.
 
-A failed Fork is answered with `chat could not be forked` in the same way. The
-sandbox manager logs the cause as `fork request failed`, with the credentials
-and Secrets of both chats masked. An owner whose agent is not signed in is still
-told so.
+When the host cannot copy the chat for a Fork, a failure whose text could quote
+Docker, the host or the agent's CLI is answered with `chat could not be forked`.
+The sandbox manager logs the cause as `fork request failed`, with the
+credentials and Secrets of both chats masked.
 
 The output of tests, preparation and actions is stored masked and bounded, with
 each NUL and unpaired surrogate replaced by U+FFFD, because Postgres stores

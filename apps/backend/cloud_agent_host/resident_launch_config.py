@@ -89,11 +89,11 @@ class SharedResidentLaunchConfig(BaseModel):
             "mcp_credential": self.mcp_credential,
             "github_credential": self.github_credential,
             "inference_local_token": self.inference_local_token,
-            "kept_login": "" if self.kept_login is None else self.kept_login.content,
         }
         return merged_secrets(
             {} if self.environment is None else self.environment.secrets(),
             *(server.secret_env for server in self.sandbox_mcp_servers),
+            {} if self.kept_login is None else self.kept_login.secrets(),
             own,
         )
 
