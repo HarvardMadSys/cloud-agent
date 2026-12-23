@@ -93,3 +93,38 @@ test('the account menu stays open while the conversation behind it scrolls', asy
   await expect(menu).toBeVisible();
   expect(await box(menu)).toEqual(at);
 });
+
+test('Prompt options left open takes no Escape meant for a dialog or the command list', async ({
+  page,
+  request,
+}) => {
+  const stops = await openRunningTask(page, request);
+  const options = page.getByRole('button', { name: 'Prompt options' });
+  await options.focus();
+  await page.keyboard.press('Enter');
+  const panel = page.getByRole('dialog', { name: 'Prompt options' });
+  await expect(panel).toBeVisible();
+
+  const plus = page.getByRole('button', { name: 'Add to message' });
+  await page.keyboard.press('Shift+Tab');
+  await expect(plus).toBeFocused();
+  await page.keyboard.press('Enter');
+  await page.getByRole('menuitem', { name: /^Skills/ }).press('Enter');
+  const skills = page.getByRole('dialog', { name: 'Skills' });
+  await expect(skills).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(skills).toBeHidden();
+  await expect(panel).toBeVisible();
+
+  const message = page.getByLabel('Add a follow-up', { exact: true });
+  await message.focus();
+  await page.keyboard.press('/');
+  const commands = page.getByRole('listbox', { name: 'Commands' });
+  await expect(commands).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(commands).toBeHidden();
+  await expect(panel).toBeVisible();
+  await expect(message).toHaveValue('/');
+
+  expect(stops).toEqual([]);
+});
