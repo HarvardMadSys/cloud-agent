@@ -298,7 +298,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
     Boolean(repo && runtime && model);
   useFocusOnArrival(taskBox, locked);
   const drop = useFileDrop({
-    disabled: locked,
+    disabled: locked || busy,
     onDrop: (files) => void attachments.addDropped(files, setError),
   });
 
@@ -467,7 +467,7 @@ function TaskComposerContent({ initialRepo, userId }: { initialRepo?: string; us
         aria-disabled={locked || undefined}
         {...drop.handlers}
         style={{ '--ui-welcome-order': 1 } as CSSProperties}
-        className={`${taskBoxClass(still)} ${drop.dropping ? 'ui-composer-dropping' : ''} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
+        className={`${taskBoxClass(still)} ${drop.className} ${locked || noRepositories ? 'mt-3' : 'mt-8'} ${locked ? 'bg-surface-muted' : ''}`}
       >
         <ComposerFrame.Provider value={composerFrame}>
           <ComposerCommandMenu

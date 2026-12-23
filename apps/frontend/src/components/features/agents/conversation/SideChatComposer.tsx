@@ -78,7 +78,7 @@ export function SideChatComposer({
     <form
       onSubmit={(event) => void send(event)}
       {...drop.handlers}
-      className={`rounded-xl border border-gray-200 bg-white focus-within:border-focus focus-within:ring-1 focus-within:ring-focus dark:border-white/10 dark:bg-gray-900 ${drop.dropping ? 'ui-composer-dropping' : ''}`}
+      className={`rounded-xl border border-gray-200 bg-white focus-within:border-focus focus-within:ring-1 focus-within:ring-focus dark:border-white/10 dark:bg-gray-900 ${drop.className}`}
     >
       <AttachmentStrip
         entries={attachments.entries}

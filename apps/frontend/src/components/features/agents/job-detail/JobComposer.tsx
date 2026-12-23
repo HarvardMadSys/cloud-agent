@@ -285,11 +285,7 @@ export function JobComposer({
         <ComposerStatusLine todo={todo} run={run} attached={!closed} />
         <div
           ref={composerFrame}
-          className={
-            closed
-              ? undefined
-              : `ui-composer rounded-2xl ${drop.dropping ? 'ui-composer-dropping' : ''}`
-          }
+          className={closed ? undefined : `ui-composer rounded-2xl ${drop.className}`}
           onFocus={rest.onFocus}
           onBlur={rest.onBlur}
         >

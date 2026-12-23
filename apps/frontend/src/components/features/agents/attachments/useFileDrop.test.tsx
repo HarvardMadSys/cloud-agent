@@ -9,7 +9,7 @@ afterEach(cleanup);
 function Box({ onDrop, disabled = false }: { onDrop: () => void; disabled?: boolean }) {
   const drop = useFileDrop({ disabled, onDrop });
   return (
-    <div data-testid="box" data-dropping={drop.dropping} {...drop.handlers}>
+    <div data-testid="box" className={drop.className} {...drop.handlers}>
       <input />
     </div>
   );
@@ -37,14 +37,14 @@ it('takes files, and shows them over the box until they leave it or land', () =>
   const onDrop = vi.fn();
   render(<Box onDrop={onDrop} />);
   expect(drag('dragOver', ['Files'])).toEqual({ prevented: true, dropEffect: 'copy' });
-  expect(box()).toHaveAttribute('data-dropping', 'true');
+  expect(box()).toHaveClass('ui-composer-dropping');
   drag('dragLeave', ['Files'], screen.getByRole('textbox'));
-  expect(box()).toHaveAttribute('data-dropping', 'true');
+  expect(box()).toHaveClass('ui-composer-dropping');
   drag('dragLeave', ['Files'], document.body);
-  expect(box()).toHaveAttribute('data-dropping', 'false');
+  expect(box()).not.toHaveClass('ui-composer-dropping');
   drag('dragOver', ['Files']);
   expect(drag('drop', ['Files']).prevented).toBe(true);
-  expect(box()).toHaveAttribute('data-dropping', 'false');
+  expect(box()).not.toHaveClass('ui-composer-dropping');
   expect(onDrop).toHaveBeenCalledTimes(1);
 });
 
@@ -53,7 +53,7 @@ it('leaves a drag of text to the browser', () => {
   render(<Box onDrop={onDrop} />);
   expect(drag('dragOver', ['text/plain']).prevented).toBe(false);
   expect(drag('drop', ['text/plain']).prevented).toBe(false);
-  expect(box()).toHaveAttribute('data-dropping', 'false');
+  expect(box()).not.toHaveClass('ui-composer-dropping');
   expect(onDrop).not.toHaveBeenCalled();
 });
 
@@ -61,7 +61,7 @@ it('refuses files while it is disabled, so the browser does not open one in plac
   const onDrop = vi.fn();
   render(<Box onDrop={onDrop} disabled />);
   expect(drag('dragOver', ['Files'])).toEqual({ prevented: true, dropEffect: 'none' });
-  expect(box()).toHaveAttribute('data-dropping', 'false');
+  expect(box()).not.toHaveClass('ui-composer-dropping');
   expect(drag('drop', ['Files']).prevented).toBe(true);
   expect(onDrop).not.toHaveBeenCalled();
 });

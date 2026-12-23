@@ -6,6 +6,7 @@ import { isSafeUploadPath, isUploadNameTooLong, uploadPathFor } from '@/lib/atta
 import { imagesFromClipboard } from '@/lib/clipboardImages';
 import { filesFromDataTransfer } from '@/lib/dataTransferFiles';
 import { deleteAttachment, uploadAttachment } from '@/lib/api/attachments';
+import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 import type { Translator } from '@/lib/i18n/translate';
 import { droppedFiles } from './droppedFiles';
@@ -45,6 +46,7 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
   const [entries, setEntries] = useState<AttachmentEntry[]>([]);
   /** Drops whose folders are still being walked. */
   const [reading, setReading] = useState(0);
+  const mounted = useMountedRef();
   const nextKey = useRef(0);
   // A running tally rather than `entries`: a multi-file pick is admitted before any of it is in
   // state.
@@ -204,15 +206,18 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
     async (transfer: DataTransfer, notify: (notice: string) => void) => {
       setReading((count) => count + 1);
       try {
-        add(droppedFiles(await filesFromDataTransfer(transfer), notify, t));
+        const found = await filesFromDataTransfer(transfer);
+        // Added after the composer has gone, they would be uploaded with nothing left to discard
+        // them.
+        if (mounted.current) add(droppedFiles(found, notify, t));
       } catch {
         // The browser's own words for this are not in the reader's language.
-        notify(t('attach.dropFailed'));
+        if (mounted.current) notify(t('attach.dropFailed'));
       } finally {
         setReading((count) => count - 1);
       }
     },
-    [add, t],
+    [add, mounted, t],
   );
 
   const remove = useCallback(

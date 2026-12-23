@@ -3,8 +3,9 @@
 import { useState, type DragEvent } from 'react';
 
 /**
- * Files dropped on an element, which spreads `handlers` and draws `dropping` while they are over
- * it. A drag of anything else, such as text into the message box, stays the browser's.
+ * Files dropped on a composer's box, which spreads `handlers` and takes `className`, its outline
+ * while they are over it. A drag of anything else, such as text into the message box, stays the
+ * browser's.
  */
 export function useFileDrop({
   disabled,
@@ -16,7 +17,7 @@ export function useFileDrop({
   const [over, setOver] = useState(false);
   const holdsFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files');
   return {
-    dropping: over && !disabled,
+    className: over && !disabled ? 'ui-composer-dropping' : '',
     handlers: {
       onDragOver(event: DragEvent) {
         if (!holdsFiles(event)) return;
