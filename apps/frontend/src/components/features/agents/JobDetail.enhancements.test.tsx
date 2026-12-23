@@ -131,6 +131,7 @@ describe('conversation work details', () => {
     expect(details).toHaveAccessibleName('Activity: Compact');
     expect(stepTitles()).toEqual([]);
     expect(activity.getByRole('button', { name: '2 steps' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Measurements' })).toBeNull();
     // The bar above the message box says the plan at every level.
     expect(activity.queryByText(/update_plan|Review changes/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^To-dos \d/ })).toBeVisible();
@@ -155,6 +156,13 @@ describe('conversation work details', () => {
     expect(activity.getByText('Source file contents')).toBeVisible();
     expect(stepRow('Run npm test')).toHaveTextContent('$ npm test');
     expect(activity.getByText('The change is ready.')).toBeVisible();
+
+    // Detailed adds a way straight to the run's figures.
+    fireEvent.click(screen.getByRole('button', { name: 'Measurements' }));
+    expect(await screen.findByRole('tab', { name: 'Measurements' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
   });
 
   it('opens every task of the account at the level last chosen in one, unless it keeps its own', async () => {
