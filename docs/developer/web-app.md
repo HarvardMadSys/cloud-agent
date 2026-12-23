@@ -922,7 +922,8 @@ row each (`StatusRows.tsx`, `transcriptStatus.ts`):
   own row, which counts its time; in **Compact**, on the line of the current
   stretch of work; and otherwise on a line of its own, the last of the
   transcript. While a tool call runs, the line names it: a command by its text
-  (**Running** `npm test`), another call by its summary. Otherwise it reads
+  (**Running** `npm test`), another call by its summary. A row and the line of
+  **Compact** name it by the step's title instead. Otherwise it reads
   **Thinking…** or **Receiving LLM response**. Before the sandbox is ready it
   reads **Setting up sandbox…**, and the line is hidden while a setup row says
   the same. From there to the agent's first output it names two steps,
@@ -1000,7 +1001,7 @@ the agent runs.
 | Steps | One line for each stretch of work | One row each, with its result | The same rows, open |
 | Steps that failed | Counted in the line | A red row with the reason | The end of the output too |
 | What the agent says as it works | In the line | Shown | Shown |
-| Sandbox setup | In the line, unless it failed | One row | One row |
+| Sandbox setup | In the line once ready, else a row | One row | One row |
 | Reasoning | Not shown | Not shown | Its first line, which opens in full |
 
 Going up a level only adds: what one level draws is at every level above it, in

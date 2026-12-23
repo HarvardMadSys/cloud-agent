@@ -140,6 +140,9 @@ describe('SubagentPane', () => {
 
     rerender(compact({ agent: subagent(replied) }));
     expect(line()).toHaveTextContent(/^1 step$/);
+    // It ended without a result for its last call.
+    rerender(compact({ agent: subagent(replied), events: [...own, pending as ToolUse] }));
+    expect(line()).toHaveTextContent(/^2 steps$/);
     // The state recorded in a run that is over, or in another turn, is past.
     rerender(compact({ job: { ...job, state: 'done' } }));
     expect(line()).toHaveTextContent(/^1 step$/);

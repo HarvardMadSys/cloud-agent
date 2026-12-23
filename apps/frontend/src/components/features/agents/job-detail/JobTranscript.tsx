@@ -143,6 +143,10 @@ function lastPlace(
   return <TranscriptTurn key={displayNo} section={section} />;
 }
 
+/** Whether the shown attempt is the one that completed the turn, not one it replaced. */
+const completedTranscript = (job: AgentJob, selectedAttemptIsCurrent: boolean) =>
+  selectedAttemptIsCurrent && isSuccessfulState(job.state);
+
 /**
  * The shown attempt's measurements. While it runs they are a line of the turn's footer; once it
  * settles they sit above its results. The disclosure is kept here so it stays open when they move.
@@ -518,7 +522,7 @@ export function JobTranscript({
         <EventList
           events={visibleEvents}
           presentation={presentation}
-          completed={isSuccessfulState(job.state)}
+          completed={completedTranscript(job, selectedAttemptIsCurrent)}
           live={live}
           running={{ job, run }}
           startedAt={job.startedAt}

@@ -1,6 +1,6 @@
 import { connectionAgentName } from '@/components/features/settings/modelConnectionDisplay';
 import type { AgentEvent, AgentJob } from '../types';
-import { subagentAtWork, type OverviewSubagent } from './activityOverview';
+import { subagentAtWork, subagentStatus, type OverviewSubagent } from './activityOverview';
 import type { LiveStatus } from './LiveAgentStatus';
 import { isLiveCall } from './steps/liveSpeaker';
 
@@ -17,6 +17,9 @@ export function subagentNow(
 ): LiveStatus | null {
   if (job?.state !== 'running' || job.id !== jobId) return null;
   if (agent.sourceEvent.attemptNo !== job.attempts.at(-1)?.no) return null;
+  const atWork = subagentAtWork(agent);
+  // One that ended may have left a call without a result.
+  if (!atWork && subagentStatus(agent) !== undefined) return null;
   const waiting = events.flatMap((event) =>
     event.kind === 'tool_use' && event.resultState === 'waiting' ? [event] : [],
   );
@@ -24,7 +27,7 @@ export function subagentNow(
   const live = waiting.some((event) => isLiveCall(event, liveTool)) ? liveTool : undefined;
   const newest = waiting.at(-1);
   const tool = live ?? (newest && { call: newest });
-  if (!tool && !subagentAtWork(agent)) return null;
+  if (!tool && !atWork) return null;
   const startedAt = (tool?.call ?? agent.sourceEvent).at ?? undefined;
   return {
     said: tool ? 'liveStatus.runningTool' : 'step.running',
