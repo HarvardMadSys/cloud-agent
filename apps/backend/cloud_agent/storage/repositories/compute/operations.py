@@ -431,28 +431,41 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         if result.get("source_stopping") or result.get("source_stopped") or result.get("rebound"):
             # Only the worker's own rollback can bring the Host back.
             raise StorageConflict(ConflictCode.ROTATION_SWITCHING)
-        candidate = (result.get("candidate") or {}).get("id")
-        if candidate and await conn.fetchval(
+        # Read from the servers themselves: a replacement exists before the move records it.
+        candidates = [
+            candidate["id"]
+            for candidate in await conn.fetch(
+                """SELECT a.id FROM agent_compute_allocations a
+                WHERE a.release_committed_at IS NULL AND EXISTS (
+                    SELECT 1 FROM agent_compute_operations o
+                    WHERE o.allocation_id=a.id AND o.kind='acquire'
+                      AND o.parameters->>'rotation_operation_id'=$1)
+                ORDER BY a.id FOR UPDATE OF a""",
+                row["id"],
+            )
+        ]
+        if await conn.fetchval(
             """SELECT 1 FROM agent_compute_operations
-            WHERE allocation_id=$1 AND state IN ('running','unknown') LIMIT 1""",
-            candidate,
+            WHERE allocation_id=ANY($1::text[]) AND state IN ('running','unknown') LIMIT 1""",
+            candidates,
         ):
             raise StorageConflict(ConflictCode.OPERATION_IN_FLIGHT)
         await conn.execute(
             "DELETE FROM agent_host_admission_holds WHERE purpose='rotation' AND source_id=$1",
             row["id"],
         )
-        if candidate and not await conn.fetchval(
-            "SELECT release_committed_at FROM agent_compute_allocations WHERE id=$1", candidate
-        ):
+        for candidate in candidates:
+            parameters = {"allocation_id": candidate}
+            request_id = discard_request_id(candidate)
+            # A release already queued goes on.
             await conn.execute(
                 """UPDATE agent_compute_operations
                 SET state='cancelled',message='candidate_abandoned',completed_at=NOW(),updated_at=NOW()
-                WHERE allocation_id=$1 AND state IN ('pending','waiting','blocked')""",
+                WHERE allocation_id=$1 AND request_id<>$2
+                  AND state IN ('pending','waiting','blocked')""",
                 candidate,
+                request_id,
             )
-            parameters = {"allocation_id": candidate}
-            request_id = discard_request_id(candidate)
             if not await conn.fetchval(
                 "SELECT 1 FROM agent_compute_operations WHERE request_id=$1", request_id
             ):
