@@ -41,7 +41,6 @@ if TYPE_CHECKING:
     from cloud_agent.ports.accounts import BrowserState, SessionOwner
     from cloud_agent.storage.assembly import Storage
     from cloud_agent.workers.job_event_signal import JobEventSignal
-    from cloud_agent.workers.mcp_decision_signal import McpDecisionSignal
     from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
     from cloud_agent.workers.work_signal import WorkSignal
 
@@ -113,11 +112,6 @@ async def get_job_event_signal(request: Request) -> JobEventSignal | None:
 async def get_owner_change_signal(request: Request) -> OwnerChangeSignal | None:
     """The per-owner change sets tabs' change streams read; ``None`` where nothing listens."""
     return getattr(request.app.state, "owner_change_signal", None)
-
-
-def get_mcp_decision_signal(request: Request) -> McpDecisionSignal | None:
-    """The wake-ups for held MCP tool calls; ``None`` where nothing listens for decisions."""
-    return getattr(request.app.state, "mcp_decision_signal", None)
 
 
 async def get_source_control(request: Request) -> SourceControlRuntime | None:

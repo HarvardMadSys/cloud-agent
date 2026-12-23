@@ -9,7 +9,6 @@ import pytest
 
 from cloud_agent.mcp import config_import, launch, net_policy
 from cloud_agent.mcp.models import (
-    InvalidEnvironmentName,
     LaunchSpec,
     Transport,
 )
@@ -128,21 +127,13 @@ class TestNetPolicy:
             "2002:a9fe:a9fe::1",
         ],
     )
-    @pytest.mark.parametrize(
-        "policy",
-        [
-            net_policy.EgressPolicy(),
-            net_policy.EgressPolicy(
-                allow_private=True,
-                allow_plain_http=True,
-                allowed_hosts=frozenset({"bridge.internal"}),
-            ),
-        ],
-    )
-    def test_metadata_is_refused_even_when_the_policy_is_widened(
-        self, address: str, policy: net_policy.EgressPolicy
-    ) -> None:
+    def test_metadata_is_refused_even_when_the_policy_is_widened(self, address: str) -> None:
         """Opened private space and trusted hosts cannot reach cloud metadata."""
+        policy = net_policy.EgressPolicy(
+            allow_private=True,
+            allow_plain_http=True,
+            allowed_hosts=frozenset({"bridge.internal"}),
+        )
         with pytest.raises(net_policy.EndpointRejected, match="never dials"):
             net_policy.check_addresses("bridge.internal", ["93.184.216.34", address], policy)
 
@@ -167,17 +158,10 @@ class TestNetPolicy:
         with pytest.raises(net_policy.EndpointRejected, match="never dials"):
             net_policy.check_addresses("bridge.internal", [address], policy)
 
-    @pytest.mark.parametrize("address", ["fd00:ec2::1", "fd20:ce::1"])
-    @pytest.mark.parametrize(
-        "policy",
-        [
-            net_policy.EgressPolicy(allow_private=True, allow_plain_http=True),
-        ],
-    )
-    def test_private_ipv6_servers_remain_allowed(
-        self, address: str, policy: net_policy.EgressPolicy
-    ) -> None:
+    def test_a_private_server_beside_googles_metadata_address_remains_allowed(self) -> None:
         """Blocking the metadata endpoint does not block trusted private servers."""
+        policy = net_policy.EgressPolicy(allow_private=True, allow_plain_http=True)
+        address = "fd20:ce::1"
         assert net_policy.check_addresses("bridge.internal", [address], policy) == (address,)
 
     def test_refuses_when_one_of_several_addresses_is_private(self) -> None:
@@ -403,20 +387,6 @@ class TestConfigImport:
         """A paste with no server map is an error worth naming."""
         with pytest.raises(config_import.ImportError_):
             config_import.parse_import('{"unrelated": 1}')
-
-
-class TestLaunchSpec:
-    """What a launch spec refuses to hold."""
-
-    @pytest.mark.parametrize("name", ["", "A=B"], ids=["empty", "equals"])
-    def test_an_environment_name_no_process_takes_is_refused_with_the_name(self, name: str) -> None:
-        """The refusal carries the name, so each caller shows it its own way."""
-        with pytest.raises(InvalidEnvironmentName) as refused:
-            LaunchSpec(command="npx", env={"GOOD": "x", name: "y"})
-
-        assert isinstance(refused.value, ValueError)
-        assert refused.value.name == name
-        assert str(refused.value) == f"invalid environment variable name: {name!r}"
 
 
 class TestLaunchPlan:

@@ -27,16 +27,6 @@ export type McpCapabilityKind = 'tool' | 'resource' | 'resource_template' | 'pro
 
 export type McpPolicy = 'deny' | 'confirm' | 'allow';
 
-export type McpInvocationStatus =
-  | 'pending'
-  | 'approved'
-  | 'denied'
-  | 'expired'
-  | 'dispatching'
-  | 'completed'
-  | 'failed'
-  | 'outcome_unknown';
-
 /** Fills in a well-known server; never a gate on adding one. */
 export interface McpTemplateApi {
   name: string;
@@ -198,12 +188,12 @@ export function validateMcpAuthorizationUrl(value: string): string {
 
 export interface McpBindingApi {
   connection_id: number;
-  /** `sandbox`: its calls are not held for approval. */
+  /** `sandbox`: its calls do not pass the relay, so no policy applies. */
   location: McpLocation;
   connection_label: string;
   alias: string;
   enabled: boolean;
-  /** The platform mapped this binding without its owner choosing; every capability asks first. */
+  /** The platform mapped this binding without its owner choosing; every capability is allowed. */
   selection_pending: boolean;
   available: boolean;
   error: string | null;
@@ -227,33 +217,6 @@ export interface McpBindingRequest {
   prompts: Record<string, McpPolicy>;
 }
 
-export interface McpInvocationApi {
-  id: number;
-  connection_id: number;
-  connection_label: string | null;
-  capability_name: string;
-  capability_kind: McpCapabilityKind;
-  /** Null once a newer discovery replaced the catalogue the call was held under. */
-  capability_description: string | null;
-  /** Server-supplied hints: untrusted, display only. */
-  capability_annotations: Record<string, unknown>;
-  status: McpInvocationStatus;
-  /** Saved by the server, whether or not this page stays open. */
-  always_allow_status: 'pending' | 'applied' | 'discarded' | null;
-  /** Null when the platform could not decode the stored body. */
-  arguments: Record<string, unknown> | null;
-  created_at: string | null;
-  expires_at: string | null;
-  /** For a state that can no longer be decided. */
-  guidance: string;
-}
-
-export interface McpInvocationsApi {
-  invocations: McpInvocationApi[];
-  has_more: boolean;
-  next_before_id: number | null;
-}
-
 export interface CreateMcpConnectionRequest {
   label: string;
   transport: McpTransport;
@@ -274,16 +237,6 @@ interface McpLaunchRequest {
   args: string[];
   env: Record<string, string>;
   cwd?: string | null;
-}
-
-interface McpInvocationQuery {
-  jobId?: string;
-  threadId?: string;
-  /** Only calls still waiting on the owner. */
-  pendingOnly?: boolean;
-  limit?: number;
-  beforeId?: number;
-  signal?: AbortSignal;
 }
 
 export async function listMcpConnections(): Promise<McpConnectionsApi> {
@@ -392,28 +345,5 @@ export async function updateMcpThreadBinding(
   return requestJson(
     `/v1/agent/mcp/threads/${encodeURIComponent(threadId)}/bindings/${binding.connection_id}`,
     jsonRequest('PUT', binding),
-  );
-}
-
-export async function listMcpInvocations(query: McpInvocationQuery): Promise<McpInvocationsApi> {
-  const path = withQuery('/v1/agent/mcp/invocations', {
-    job_id: query.jobId,
-    thread_id: query.threadId,
-    pending_only: query.pendingOnly || undefined,
-    limit: query.limit,
-    before_id: query.beforeId,
-  });
-  return requestJson(path, { signal: query.signal });
-}
-
-/** A 409 means too late, not retry: the call's deadline won. */
-export async function decideMcpInvocation(
-  invocationId: number,
-  approve: boolean,
-  alwaysAllow = false,
-): Promise<McpInvocationApi> {
-  return requestJson(
-    `/v1/agent/mcp/invocations/${invocationId}/decision`,
-    jsonRequest('POST', alwaysAllow ? { approve, always_allow: true } : { approve }),
   );
 }

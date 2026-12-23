@@ -1202,8 +1202,6 @@ def test_mcp_config_fails_closed_without_an_isolated_relay(runtime):
 
 def test_a_sandbox_managered_runtime_emits_only_relay_endpoints_and_no_credential():
     """The same rule, for the adapter that does resolve servers."""
-    from cloud_agent.mcp.invocations import DEFAULT_DECISION_WINDOW
-
     argv, env = ClaudeCodeRuntime().prepare_live(
         workdir="/tmp/x",
         model="glm-5.1",
@@ -1226,10 +1224,9 @@ def test_a_sandbox_managered_runtime_emits_only_relay_endpoints_and_no_credentia
     assert server["url"] == "http://agent-mcp:8000/v1/agent/mcp"
     assert "--strict-mcp-config" in argv
 
-    # The remote idle timer must not cancel a call before the owner's approval
-    # window, so the CLI receives the approval outcome.
+    # The remote idle timer, five minutes by default, must not cancel a slow tool.
     idle_ms = int(env["CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT"])
-    assert idle_ms > DEFAULT_DECISION_WINDOW.total_seconds() * 1000
+    assert idle_ms > 10 * 60 * 1000
     assert idle_ms <= int(env["MCP_TOOL_TIMEOUT"])
     assert server["timeout"] >= idle_ms
 

@@ -261,7 +261,7 @@ def edited_launch_spec(
     """The launch an edit stores: the submitted one, or the stored one, with its keys.
 
     ``None`` when it equals the stored launch, so an edit that changes nothing does not
-    count as a new target that every chat must approve again.
+    count as a new target.
     """
     launch_spec = None
     if submitted is not None:

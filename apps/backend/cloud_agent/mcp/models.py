@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from datetime import datetime
 
 
 class Transport(StrEnum):
@@ -80,20 +79,6 @@ class ToolPolicy(StrEnum):
     #: Stored before calls stopped waiting for approval; runs as ``allow``.
     CONFIRM = "confirm"
     ALLOW = "allow"
-
-
-class InvocationStatus(StrEnum):
-    """The persisted state of one tool call that may need a decision."""
-
-    PENDING = "pending"
-    APPROVED = "approved"
-    DENIED = "denied"
-    EXPIRED = "expired"
-    DISPATCHING = "dispatching"
-    COMPLETED = "completed"
-    FAILED = "failed"
-    #: Dispatch began and the outcome is unknown. Never retried: it may have landed.
-    OUTCOME_UNKNOWN = "outcome_unknown"
 
 
 class CapabilityKind(StrEnum):
@@ -334,34 +319,3 @@ class ThreadBinding:
             policy = self.prompt_rules.get(name)
             return ToolRule(name=name, policy=policy) if policy is not None else None
         return self.rules.get(name)
-
-
-@dataclass(frozen=True)
-class Invocation:
-    """One tool call held for a decision."""
-
-    invocation_id: str
-    job_id: str
-    attempt_id: str
-    lease_generation: int
-    thread_id: str
-    connection_id: str
-    capability_name: str
-    arguments_digest: str
-    status: InvocationStatus = InvocationStatus.PENDING
-    config_revision: int = 1
-    authorization_epoch: int = 1
-    capability_revision: int = 1
-    policy_revision: int = 1
-    #: Bumped when the dispatcher claims the call, so a superseded worker cannot send it.
-    dispatch_generation: int = 0
-    created_at: datetime | None = None
-    expires_at: datetime | None = None
-    decided_at: datetime | None = None
-    decided_by: str | None = None
-    result_summary: str | None = None
-
-    @property
-    def open(self) -> bool:
-        """Whether the call is still waiting for its owner."""
-        return self.status is InvocationStatus.PENDING

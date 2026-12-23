@@ -122,7 +122,7 @@ def _mcp_case_step() -> dict[str, Any]:
     return next(
         candidate
         for candidate in workflow()["jobs"]["mcp"]["steps"]
-        if "retains MCP through approval" in str(candidate.get("name", ""))
+        if "retains MCP through resume" in str(candidate.get("name", ""))
     )
 
 
@@ -130,7 +130,7 @@ SANDBOX_CELL_SELECTION = "not kilo]"
 
 
 def test_every_event_gives_kilo_its_own_vms() -> None:
-    """Every event runs all fifteen cases: twelve in the sandbox cell, Kilo's apart.
+    """Every event runs all ten cases: eight in the sandbox cell, Kilo's apart.
 
     Each Kilo case needs most of the test's 180s turn timeout by itself, and
     beside another one it runs past it.
@@ -170,7 +170,7 @@ def test_the_mcp_cells_partition_the_parity_suite() -> None:
         check=True,
     ).stdout
     cases = {line for line in collected.splitlines() if line.startswith(f"{PARITY}::")}
-    assert len(cases) == 15
+    assert len(cases) == 10
     template = _mcp_case_step()["env"]["MCP_TEST_SELECTION"]
     assert template == "${{ matrix.case }}-kilo]"
     selections = ["not kilo]"] + [
@@ -183,7 +183,7 @@ def test_the_mcp_cells_partition_the_parity_suite() -> None:
         assert mine, f"{selection} selects nothing"
         selected.extend(mine)
     assert sorted(selected) == sorted(cases), "the cells overlap or leave a case out"
-    assert len([case for case in cases if _selects("not kilo]", case)]) == 12
+    assert len([case for case in cases if _selects("not kilo]", case)]) == 8
 
 
 def test_the_mcp_cells_build_and_clean_up_exactly_like_the_sandbox_cell() -> None:
