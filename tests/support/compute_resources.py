@@ -4,7 +4,8 @@ Each helper writes through the compute repository the way its worker would,
 with no provider call: a resource observed ready (with a Host enrolled on it
 when given the host repository), an operation a worker has claimed and the
 fence it holds, a later observation of a machine's nodes, an owned autoscaling
-member with its slots applied, and an owned autoscale acquisition.
+member with its slots applied, and an owned autoscale acquisition. Two more
+record a request in the audit trail and read back what came of each.
 """
 
 from __future__ import annotations
@@ -202,3 +203,21 @@ async def autoscale_acquisition(
             result=result or {},
         )
     return created["operation"]["allocation_id"], claimed
+
+
+async def record_request(store, action, operation_id):
+    """Record a server request as its admin route does once the operation is queued."""
+    return await store.audit.record_admin_action(
+        action=f"agent.compute.{action}",
+        actor_id="admin:u-1",
+        admin_ip="203.0.113.9",
+        details={"operation_id": operation_id},
+    )
+
+
+async def audit_results(store):
+    """Each recorded row's final result and when it came, by the row's id."""
+    return {
+        row["id"]: (row["result"], row["result_at"])
+        for row in await store.audit_log.list_admin_actions(limit=50)
+    }

@@ -509,6 +509,9 @@ describe('describeResult', () => {
       describeResult({ ...requested, result: 'failed', result_at: '2026-10-09T15:00:00Z' }),
     ).toBe('Failed 3 h later');
     expect(describeResult({ ...requested, result: 'cancelled' })).toBe('Cancelled');
+    expect(describeResult({ ...requested, result: 'unrecorded' })).toBe(
+      'Outcome no longer recorded',
+    );
     expect(describeResult(entry('agent.runner_host.drain'))).toBeNull();
   });
 });
@@ -538,6 +541,7 @@ describe('describeStale', () => {
   it('never marks a finished request or an action that ran at once', () => {
     const later = at('2026-10-12T00:00:00Z');
     expect(describeStale({ ...requested, result: 'failed' }, later)).toBeNull();
+    expect(describeStale({ ...requested, result: 'unrecorded' }, later)).toBeNull();
     expect(describeStale(entry('agent.runner_host.drain'), later)).toBeNull();
   });
 });
