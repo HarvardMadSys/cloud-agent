@@ -1,7 +1,7 @@
-"""The control plane's generic MCP surface: connections, discovery and decisions.
+"""The control plane's generic MCP surface: connections, discovery and selections.
 
-Mounted on the control plane only: a sandbox must not be able to add a connection or approve a
-call, so the relay's listener does not contain it. Secrets are write-only: no response model has
+Mounted on the control plane only: a sandbox must not be able to add a connection or allow
+itself a tool, so the relay's listener does not contain it. Secrets are write-only: no response model has
 a field for one. Every state change takes the revision it was made against and fails with a
 conflict when it has moved.
 """
@@ -30,7 +30,6 @@ from cloud_agent.api.mcp_connections_shared import (
     _policy,
     _require_store,
 )
-from cloud_agent.api.mcp_invocations import router as invocations_router
 from cloud_agent.api.mcp_thread_bindings import (
     router as thread_bindings_router,
 )
@@ -271,7 +270,7 @@ class SecretRequest(BaseModel):
     secret: str = Field(min_length=1)
     header_name: str | None = None
     header_scheme: str | None = None
-    #: A replacement invalidates every approval made against the old identity.
+    #: A replacement ends every call authorized under the old identity.
     replaces_identity: bool = True
 
 
@@ -508,7 +507,7 @@ async def update_connection(
 ) -> ConnectionView:
     """Edit a connection.
 
-    A target change invalidates its approvals and drops the stored credential.
+    A target change refuses calls being prepared for the old one and drops the stored credential.
     """
     job_store = _require_store(store)
     existing = await _owned_connection(job_store, connection_id, user)
@@ -745,5 +744,4 @@ async def get_capabilities(
 
 # Copied in rather than included, so the public router stays flat.
 router.routes.extend(authorization_router.routes)
-router.routes.extend(invocations_router.routes)
 router.routes.extend(thread_bindings_router.routes)

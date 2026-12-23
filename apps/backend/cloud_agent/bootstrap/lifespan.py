@@ -18,7 +18,6 @@ from cloud_agent.workers.attempts import reap_expired_attempts
 from cloud_agent.workers.change_wakes import NotifyOutbox, ProcessWakes
 from cloud_agent.workers.environment_maintenance import run_environment_maintenance
 from cloud_agent.workers.job_event_signal import JobEventSignal
-from cloud_agent.workers.mcp_decision_signal import McpDecisionSignal
 from cloud_agent.workers.notification_maintenance import run_notification_maintenance
 from cloud_agent.workers.notifications import listen
 from cloud_agent.workers.owner_change_signal import OwnerChangeSignal
@@ -340,10 +339,11 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
     entered = False
     primary: BaseException | None = None
     try:
-        # Wakes this process's streams at commit, and the others' through the outbox.
+        # Wakes this process's streams at commit, and the others' through the outbox. A relay
+        # serves no stream, so it has no listening connection to send an outbox through.
         outbox = NotifyOutbox()
         wakes = ProcessWakes(outbox)
-        storage = Storage(pool, wakes=wakes)
+        storage = Storage(pool, wakes=wakes if background else None)
         await initialize_settings(storage.settings, seed=background)
         from cloud_agent.bootstrap.identity import (
             account_tasks,
@@ -471,7 +471,6 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
                     outbox,
                 ),
             )
-            app.state.mcp_decision_signal = None
             logger.info("cloud agent control plane started")
         else:
             app.state.profiling_policy_worker = None
@@ -479,23 +478,11 @@ async def lifespan(  # noqa: PLR0915 complexity baseline, #771
             app.state.work_signal = None
             app.state.job_event_signal = None
             app.state.owner_change_signal = None
-            # The relay holds tool calls for their owners' decisions.
-            app.state.mcp_decision_signal = McpDecisionSignal()
-            _spawn(
-                app,
-                "notification_listener_task",
-                partial(listen, dsn, (app.state.mcp_decision_signal,), outbox),
-            )
             logger.info("cloud agent relay listener started")
 
         entered = True
-        # Every listener owns upstream MCP sockets and reaps them; only the
-        # background one expires and applies approvals.
-        _spawn(
-            app,
-            "mcp_maintenance_task",
-            partial(maintain_host_sessions, storage, background=background),
-        )
+        # Every listener owns upstream MCP sockets and reaps them.
+        _spawn(app, "mcp_maintenance_task", partial(maintain_host_sessions, storage))
         started_writer = MeasurementWriter()
         reset_writer(started_writer)
         writer = started_writer

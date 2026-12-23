@@ -7,7 +7,7 @@ credential that attempt's owner enabled.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from fastapi import HTTPException
@@ -35,7 +35,7 @@ logger = get_logger("cloud_agent.api.mcp_relay")
 
 @dataclass
 class Authorized:
-    """The current fenced connection and any dispatch receipts for one request."""
+    """The current fenced connection of one request."""
 
     job_id: str
     user_id: str
@@ -47,11 +47,10 @@ class Authorized:
     snapshot: Any
     #: The decrypted upstream credential, or ``None`` for a connection without one.
     secret: str | None = None
-    #: The attempt and lease every invocation record and fenced write belongs to.
+    #: The attempt and lease the call belongs to.
     attempt_id: int | None = None
     lease_generation: int = 0
     residency_generation: int | None = None
-    dispatches: list[tuple[int, int]] = field(default_factory=list, compare=False)
 
 
 class BindingDisabled(HTTPException):

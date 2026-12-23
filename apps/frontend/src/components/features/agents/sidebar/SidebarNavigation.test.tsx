@@ -514,7 +514,7 @@ describe('sidebar navigation interactions', () => {
     api.projects.mockClear();
     vi.useFakeTimers();
 
-    for (const kind of ['usage', 'mcp', 'queue'] as const) {
+    for (const kind of ['usage', 'queue'] as const) {
       act(() => {
         receiveHint(kind, kind === 'queue' ? 'thread-a' : 'a');
         vi.advanceTimersByTime(PUSH_BATCH_MS);
@@ -527,7 +527,7 @@ describe('sidebar navigation interactions', () => {
   });
 
   it.each(['job', 'thread', 'resync'] as const)(
-    'refreshes project and conversation lists for a %s change alongside tool activity',
+    'refreshes project and conversation lists for a %s change alongside a usage hint',
     async (kind) => {
       render(<AgentsSidebar />);
       await screen.findByText('Task a');
@@ -537,7 +537,6 @@ describe('sidebar navigation interactions', () => {
 
       await act(async () => {
         receiveHint('usage', 'a');
-        receiveHint('mcp', 'a');
         if (kind === 'job')
           receiveJobChange({ id: 'a', thread_id: 'thread-a', revision: 1, state: 'running' });
         else if (kind === 'thread')

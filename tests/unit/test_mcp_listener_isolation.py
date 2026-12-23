@@ -86,7 +86,7 @@ def test_a_tool_call_on_the_control_plane_finds_no_route(
 def test_the_owner_facing_mcp_surface_stays_on_the_control_plane(
     control_plane_paths: set[str],
 ) -> None:
-    """Moving the relay must not take connections, OAuth or approvals with it."""
+    """Moving the relay must not take connections or OAuth with it."""
     from fastapi import FastAPI
 
     from cloud_agent.api import mcp_connections
@@ -100,7 +100,7 @@ def test_the_owner_facing_mcp_surface_stays_on_the_control_plane(
 
 
 def test_connection_management_is_not_reachable_from_a_sandbox(mcp_paths: set[str]) -> None:
-    """Adding a connection or approving a call is owner work, not sandbox work."""
+    """Adding a connection or changing a selection is owner work, not sandbox work."""
     prefix = _MCP_PREFIX + "/"
     management = sorted(path for path in mcp_paths if path.startswith(prefix))
     assert not management, f"the sandbox listener serves management routes: {management}"

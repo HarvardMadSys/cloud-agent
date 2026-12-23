@@ -298,8 +298,6 @@ export function createFixture() {
       });
     else if (api === '/v1/agent/model-connections/kept-models') json(res, { offers: [] });
     else if (api === '/v1/agent/mcp/connections') json(res, { connections: [] });
-    else if (api === '/v1/agent/mcp/invocations')
-      json(res, { invocations: [], has_more: false, next_before_id: null });
     else if (api === '/v1/agent/environments')
       json(res, { environments: [], globals: globalEnvironment, snapshots_enabled: false });
     else if (api === '/v1/agent/projects')

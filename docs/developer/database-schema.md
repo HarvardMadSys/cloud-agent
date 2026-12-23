@@ -157,15 +157,16 @@ Triggers keep a few things true whichever code path writes the rows. Six of
 them announce changes on four `pg_notify` channels. A notification carries
 identifiers only, and the listener reads the rows: the channel names are in
 `apps/backend/cloud_agent/ports/change_wakes.py`, and
-`apps/backend/cloud_agent/workers/notifications.py` listens.
+`apps/backend/cloud_agent/workers/notifications.py` listens, on every channel
+but `agent_mcp_decisions`, which is unused.
 
 | Trigger function | Fires on | What it does |
 |---|---|---|
 | `agent_notify_work_available` | `agent_jobs`: a job inserted as `queued`, or a state change to anything but `running` | Wakes a waiting host on `agent_work_available`. The payload names the one host that can take the turn (its group's host, or the host new chats are pinned to), or `:` and the turn's id when any host can. |
 | `agent_notify_job_state_changed` | `agent_jobs`: a state change | Notifies `agent_job_events` with the job's id. |
 | `agent_notify_owner_change` | `agent_threads`, `agent_jobs` | Records the change in `agent_notification_changes` and wakes the owner's open tabs on `agent_owner_changes`. |
-| `agent_notify_queue_changed`, `agent_notify_mcp_changed` | `agent_pending_messages`, `agent_mcp_invocations` | Wake the owner's open tabs on `agent_owner_changes`. |
-| `agent_notify_mcp_decided` | `agent_mcp_invocations`: a call leaving `pending` | Notifies `agent_mcp_decisions` with the call's id. |
+| `agent_notify_queue_changed` | `agent_pending_messages` | Wakes the owner's open tabs on `agent_owner_changes`. |
+| `agent_notify_mcp_changed`, `agent_notify_mcp_decided` | `agent_mcp_invocations` | Unused: nothing writes the table. |
 | `agent_bump_revision` | `agent_threads`, `agent_jobs`: an update that changes the row, other than in `agent_threads.last_activity_at` alone | Increments `revision`. |
 | `agent_track_conversation_activity`, `agent_track_turn_activity` | `agent_threads`: an insert, or a change of `updated_at` or `last_activity_at`; `agent_jobs`: an insert, a delete, or a change of `updated_at` or `thread_id` | Keep `agent_threads.last_activity_at`, which the conversation list pages by, equal to the later of the conversation's `updated_at` and its newest turn's, and `NULL` while it has no turn. A turn's write locks its conversation, so a writer of turns takes the conversation first. |
 | `agent_project_recent_request`, `agent_project_recent_thread` | `agent_thread_messages`; a change of `agent_threads.deleted_at` | Keep `agent_recent_requests` equal to the owner's own requests in conversations that are not deleted. |
@@ -428,7 +429,7 @@ conversation's rules take their `policy_revision` from the sequence
 | `agent_mcp_oauth_flows` | One OAuth sign-in for a connection, valid for 15 minutes and keyed by the hash of its `state`, with the encrypted PKCE verifier and client secret. Disconnecting the connection, or changing what it reaches, deletes it. | `baseline/connections.py` |
 | `agent_mcp_capabilities` | A connection's latest discovery: its tools, resources, resource templates and prompts. | `baseline/connections.py` |
 | `agent_mcp_thread_bindings` | One conversation's use of one connection: its alias, whether it is on, and the rule for each tool, resource and prompt. A Fork copies its source's rows. | `baseline/connections.py` |
-| `agent_mcp_invocations` | One MCP call held for the owner's approval: its encrypted arguments, the revisions it was held under, the decision (due within 10 minutes by default) and how the call ended. Settled calls are kept. | `baseline/connections.py` |
+| `agent_mcp_invocations` | Unused: nothing writes or reads it. It recorded the MCP calls held for the owner's approval, before agents ran without tool approvals. | `baseline/connections.py` |
 | `agent_mcp_transport_sessions` | Unused: nothing writes or reads it. It recorded the upstream MCP protocol sessions a control-plane listener held. | `baseline/connections.py` |
 | `agent_mcp_catalog_snapshots` | The cached MCP registry directory that Admin settings name, refreshed hourly by default and saved only if the settings did not change meanwhile: when, from which registry and under which settings revision it was saved. Its servers are the rows of `agent_mcp_catalog_entries`. | `baseline/connections.py` |
 | `agent_mcp_catalog_entries` | One server of the cached MCP directory, numbered by its place in it. A save replaces every row in the transaction that updates the snapshot. | `0150_mcp_catalog_entry_rows.py` |

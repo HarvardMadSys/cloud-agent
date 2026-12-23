@@ -25,7 +25,7 @@ _T = TypeVar("_T")
 
 #: Kinds the stream forwards without reading anything: the tab reads that one
 #: thing again.
-HINT_KINDS = ("usage", "queue", "mcp", "question")
+HINT_KINDS = ("usage", "queue", "question")
 
 
 @dataclass

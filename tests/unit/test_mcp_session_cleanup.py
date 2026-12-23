@@ -334,36 +334,26 @@ async def test_reaping_deadline_rotates_past_a_stalled_prefix(monkeypatch):
     await built.aclose()
 
 
-@pytest.mark.parametrize("background", [True, False])
-async def test_only_the_background_listener_runs_the_global_approval_passes(
-    monkeypatch, background
-):
-    """Every listener reaps its own sessions; the global passes run in one of them."""
+async def test_maintenance_keeps_reaping_this_listeners_sessions(monkeypatch):
     reaped = asyncio.Event()
-    sweeps = 0
+    stores = []
 
     async def reap(store):
-        nonlocal sweeps
-        sweeps += 1
-        if sweeps == 2:
+        stores.append(store)
+        if len(stores) == 2:
             reaped.set()
 
-    expiry = AsyncMock(side_effect=[RuntimeError("database restarting"), 1])
-    remembered = AsyncMock(return_value=0)
-    store = SimpleNamespace(
-        mcp=SimpleNamespace(expire_mcp_invocations=expiry, apply_pending_mcp_allow_rules=remembered)
-    )
+    store = SimpleNamespace()
     monkeypatch.setattr(mcp_runtime, "_HOST_MAINTENANCE_INTERVAL_S", 0.001)
     monkeypatch.setattr(mcp_runtime, "reap_host_sessions", reap)
-    task = asyncio.create_task(mcp_runtime.maintain_host_sessions(store, background=background))
+    task = asyncio.create_task(mcp_runtime.maintain_host_sessions(store))
     try:
         await asyncio.wait_for(reaped.wait(), timeout=0.5)
     finally:
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-    assert expiry.await_count == (2 if background else 0)
-    assert remembered.await_count == (2 if background else 0)
+    assert stores[:2] == [store, store]
 
 
 async def test_relay_lifespan_runs_maintenance_and_releases_upstream_sessions(monkeypatch):
@@ -375,10 +365,8 @@ async def test_relay_lifespan_runs_maintenance_and_releases_upstream_sessions(mo
     monkeypatch.setattr("asyncpg.create_pool", AsyncMock(return_value=AsyncMock()))
     monkeypatch.setattr("cloud_agent.settings.initialize_settings", AsyncMock())
     started = asyncio.Event()
-    backgrounds: list[bool] = []
 
-    async def maintain(store, *, background):
-        backgrounds.append(background)
+    async def maintain(store):
         started.set()
         await asyncio.Event().wait()
 
@@ -386,7 +374,6 @@ async def test_relay_lifespan_runs_maintenance_and_releases_upstream_sessions(mo
     app = FastAPI()
     async with lifespan(app, background=False):
         await asyncio.wait_for(started.wait(), timeout=0.5)
-        assert backgrounds == [False]
         assert app.state.reaper_task is None
         assert app.state.sandbox_deletion_task is None
         assert not current.transport.closed

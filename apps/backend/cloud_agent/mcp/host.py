@@ -7,7 +7,6 @@ the runtimes render. A stdio server runs in the task's sandbox instead.
 from __future__ import annotations
 
 import asyncio
-import base64
 import contextlib
 import hashlib
 import json
@@ -682,23 +681,3 @@ def _input_responses(requests: Any) -> dict[str, Any]:
             "the server asked for input this platform cannot supply", kind="protocol_incompatible"
         )
     return {str(key): {"roots": []} for key in asked}
-
-
-def arguments_digest(arguments: Mapping[str, Any] | None) -> str:
-    """A digest of a call's arguments that does not depend on their key order."""
-    payload = json.dumps(arguments or {}, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(payload.encode()).hexdigest()
-
-
-def encode_arguments(arguments: Mapping[str, Any] | None) -> str:
-    """Serialize a call's arguments for protected storage."""
-    return base64.b64encode(
-        json.dumps(arguments or {}, separators=(",", ":"), default=str).encode()
-    ).decode()
-
-
-def decode_arguments(payload: str) -> dict[str, Any]:
-    """Read back a protected argument body."""
-    raw = base64.b64decode(payload.encode())
-    document = json.loads(raw)
-    return document if isinstance(document, dict) else {}

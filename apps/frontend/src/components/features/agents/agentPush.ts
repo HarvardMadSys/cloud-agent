@@ -44,8 +44,6 @@ export interface AgentRecordsChange {
   usageValues: Record<string, AgentJobUsageApi>;
   /** Conversations whose waiting messages changed. */
   queues: string[];
-  /** Jobs whose tool calls awaiting approval changed. */
-  mcp: string[];
   /** Conversations whose native pending-question set changed. */
   questionThreads: string[];
   /** Changes may have been missed: read again rather than trust patches. */
@@ -55,7 +53,6 @@ export interface AgentRecordsChange {
 const HINT_FIELD = {
   usage: 'usage',
   queue: 'queues',
-  mcp: 'mcp',
   question: 'questionThreads',
 } as const satisfies Record<AgentChangeHint, keyof AgentRecordsChange>;
 
@@ -94,7 +91,6 @@ function queue(update: (change: AgentRecordsChange) => void): void {
     usage: [],
     usageValues: {},
     queues: [],
-    mcp: [],
     questionThreads: [],
     resync: false,
   };

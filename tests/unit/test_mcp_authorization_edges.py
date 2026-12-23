@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from cloud_agent.mcp import authorization, invocations
+from cloud_agent.mcp import authorization
 from cloud_agent.mcp.models import (
     Capability,
     CapabilityKind,
@@ -191,49 +191,6 @@ class TestSelecting:
         assert binding.resource_rules == {"repo://notes": ToolPolicy.ALLOW}
         assert binding.prompt_rules == {"summarize": ToolPolicy.CONFIRM}
         assert binding.rules == {}
-
-
-class TestWhatTheOwnerIsTold:
-    """The sentence beside a call that is not waiting any more."""
-
-    @pytest.mark.parametrize(
-        ("status", "expected"),
-        [
-            (invocations.InvocationStatus.PENDING, ""),
-            (invocations.InvocationStatus.OUTCOME_UNKNOWN, invocations.RECOVERY_GUIDANCE),
-        ],
-    )
-    def test_a_call_with_nothing_to_explain_says_nothing(
-        self, status: invocations.InvocationStatus, expected: str
-    ) -> None:
-        """An empty string, not a sentence that means "fine"."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=1,
-            thread_id="t",
-            connection_id="7",
-            capability_name="search",
-            arguments_digest="d",
-            status=status,
-        )
-        assert invocations.recovery_note(invocation) == expected
-
-    def test_an_expired_approval_tells_the_owner_to_ask_again(self) -> None:
-        """The call is gone, so the action is to re-request it."""
-        invocation = invocations.Invocation(
-            invocation_id="1",
-            job_id="j",
-            attempt_id="a",
-            lease_generation=1,
-            thread_id="t",
-            connection_id="7",
-            capability_name="search",
-            arguments_digest="d",
-            status=invocations.InvocationStatus.EXPIRED,
-        )
-        assert "expired" in invocations.recovery_note(invocation)
 
 
 @pytest.mark.parametrize("kind", list(CapabilityKind))

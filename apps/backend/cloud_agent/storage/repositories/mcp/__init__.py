@@ -1,4 +1,4 @@
-"""Postgres persistence for MCP connections and fenced invocations, one mixin per concern."""
+"""Postgres persistence for MCP connections and selections, one mixin per concern."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 from cloud_agent.storage.repositories.mcp.capabilities import CapabilitiesMixin
 from cloud_agent.storage.repositories.mcp.connections import ConnectionsMixin
 from cloud_agent.storage.repositories.mcp.credentials import CredentialsMixin
-from cloud_agent.storage.repositories.mcp.invocations import InvocationsMixin
 
 if TYPE_CHECKING:
     import asyncpg
@@ -17,11 +16,9 @@ class PostgresMcpConnectionRepository(
     ConnectionsMixin,
     CredentialsMixin,
     CapabilitiesMixin,
-    InvocationsMixin,
 ):
-    """Per-user connections, session selections, and MCP execution state."""
+    """Per-user connections, and session selections."""
 
     def __init__(self, pool: asyncpg.Pool) -> None:
         """Use the control plane pool."""
         self._pool = pool
-        self._allow_after: tuple[str, int] | None = None

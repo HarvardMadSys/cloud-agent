@@ -32,7 +32,7 @@ TEST_BASELINE = {
     "tests/unit/test_agent_sandbox_manager.py": 2826,
     "tests/unit/test_chat_sandbox.py": 2685,
     "tests/unit/test_host_pool_api.py": 2327,
-    "tests/unit/test_mcp_connections_api.py": 2463,
+    "tests/unit/test_mcp_connections_api.py": 2058,
     "tests/unit/test_runner_host_service.py": 2191,
     "tests/unit/test_shared_session_supervisor.py": 4213,
 }

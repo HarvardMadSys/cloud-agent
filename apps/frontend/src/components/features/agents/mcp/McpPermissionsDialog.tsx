@@ -10,12 +10,10 @@ import { DeferredMcpSessionPanel } from './DeferredMcpSessionPanel';
  * agent.
  */
 export function McpPermissionsDialog({
-  jobId,
   threadId,
   onClose,
   returnFocus,
 }: {
-  jobId: string;
   threadId: string;
   onClose: () => void;
   /** The menu item that opened it is gone by then. */
@@ -30,14 +28,14 @@ export function McpPermissionsDialog({
       onClose={onClose}
       returnFocus={returnFocus}
     >
-      <DeferredMcpSessionPanel jobId={jobId} threadId={threadId} />
+      <DeferredMcpSessionPanel threadId={threadId} />
     </DialogFrame>
   );
 }
 
 /** `open` is absent before the conversation has a thread to bind tools to. */
 export function useMcpPermissionsDialog(
-  job: { id: string; threadId?: string | null },
+  job: { threadId?: string | null },
   returnFocus?: RefObject<HTMLElement>,
 ): {
   open?: () => void;
@@ -50,7 +48,6 @@ export function useMcpPermissionsDialog(
     open: () => setShown(true),
     dialog: shown ? (
       <McpPermissionsDialog
-        jobId={job.id}
         threadId={threadId}
         onClose={() => setShown(false)}
         returnFocus={returnFocus}

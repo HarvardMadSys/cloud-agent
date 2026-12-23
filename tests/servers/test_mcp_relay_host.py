@@ -10,14 +10,12 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from tests.support.mcp_held_calls import held_confirm_rules as held_confirm_rules
 from tests.support.storage import AllCapabilities, OneFake
 
 from cloud_agent.api import _mcp_relay_callers, mcp_relay as agent_mcp_router
 from cloud_agent.api.deps import get_storage
 from cloud_agent.mcp import protocol, runtime as mcp_runtime
 from cloud_agent.mcp.host import ContentBlock, Session, ToolResult
-from cloud_agent.mcp.invocations import MAX_HELD_ARGUMENTS_BYTES
 from cloud_agent.mcp.net_policy import EgressPolicy
 from cloud_agent.mcp.protocol import Handshake
 from cloud_agent.mcp.registry import mcp_cipher
@@ -162,7 +160,6 @@ class FakeStore(AllCapabilities):
         connections: dict[int, dict[str, Any]] | None = None,
         bindings: list[dict[str, Any]] | None = None,
         snapshots: dict[int, dict[str, Any]] | None = None,
-        approved: dict[str, Any] | None = None,
     ) -> None:
         """Build a store from explicit connections rather than one default."""
         self.live = live
@@ -182,12 +179,6 @@ class FakeStore(AllCapabilities):
             7: _snapshot(7, "get_issue"),
             8: _snapshot(8, "search"),
         }
-        self.approved = approved
-        self.created_invocations: list[dict[str, Any]] = []
-        self.claimed: list[int] = []
-        self.wait_action = "expired"
-        self.finished = []
-        self.invocation_created = asyncio.Event()
         self.search_admission = WebSearchAdmission(call_id="search-call-1", reason="admitted")
         self.search_admission_error = False
         self.search_acquired: list[dict[str, Any]] = []
@@ -241,44 +232,6 @@ class FakeStore(AllCapabilities):
     async def get_mcp_capabilities(self, *, connection_id: int) -> dict[str, Any] | None:
         row = self.snapshots.get(int(connection_id))
         return dict(row) if row is not None else None
-
-    async def find_approved_mcp_invocation(self, **kwargs: Any) -> dict[str, Any] | None:
-        if self.approved is not None and self.approved.get("residency_generation") != kwargs.get(
-            "residency_generation"
-        ):
-            return None
-        return self.approved
-
-    async def claim_mcp_invocation(
-        self, *, invocation_id: int, **fence: Any
-    ) -> dict[str, Any] | None:
-        if self.approved is None or int(self.approved["id"]) != int(invocation_id):
-            return None
-        if self.approved.get("residency_generation") != fence.get("residency_generation"):
-            return None
-        self.claimed.append(invocation_id)
-        return {**self.approved, "status": "dispatching", "dispatch_generation": 1}
-
-    async def create_mcp_invocation(self, **kwargs: Any) -> dict[str, Any]:
-        invocation = {"id": 41 + len(self.created_invocations), "status": "pending", **kwargs}
-        self.created_invocations.append(invocation)
-        self.invocation_created.set()
-        return invocation
-
-    async def get_mcp_invocation(self, *, invocation_id):
-        if self.approved is not None and self.approved["id"] == invocation_id:
-            return self.approved
-        row = next(item for item in self.created_invocations if item["id"] == invocation_id)
-        return {**row, "status": self.wait_action}
-
-    async def expire_mcp_invocation(self, *, invocation_id):
-        row = next(item for item in self.created_invocations if item["id"] == invocation_id)
-        row["status"] = "expired"
-        return True
-
-    async def finish_mcp_invocation(self, **kwargs):
-        self.finished.append(kwargs)
-        return True
 
     async def acquire_web_search(
         self,
@@ -623,75 +576,6 @@ class TestRoutingACall:
         )
         assert "result" in response.json()
         assert host.called[-1]["name"] == "get_issue"
-        assert store.created_invocations == []
-
-    @pytest.mark.usefixtures("held_confirm_rules")
-    async def test_a_held_call_is_recorded_and_not_dispatched(
-        self, client: AsyncClient, store: FakeStore, host: StubHost
-    ) -> None:
-        """``confirm`` holds the call and records it for the owner to decide."""
-        store.bindings = [
-            _binding(7, "github", rules={"get_issue": {"policy": "confirm", "fingerprint": ""}})
-        ]
-        response = await client.post(
-            _HOST_URL,
-            json=_rpc("tools/call", name="github__get_issue", arguments={"number": 7}),
-            headers=_auth(),
-        )
-        assert response.status_code == 200
-        assert "expired" in response.json()["error"]["message"]
-        assert host.called == []
-        assert len(store.created_invocations) == 1
-        assert store.created_invocations[0]["capability_name"] == "get_issue"
-
-    @pytest.mark.usefixtures("held_confirm_rules")
-    async def test_a_call_too_large_to_review_is_refused_rather_than_held(
-        self, client: AsyncClient, store: FakeStore, host: StubHost
-    ) -> None:
-        """A held call's arguments are stored for its owner, so they are bounded."""
-        store.bindings = [
-            _binding(7, "github", rules={"get_issue": {"policy": "confirm", "fingerprint": ""}})
-        ]
-        arguments = {"body": "x" * MAX_HELD_ARGUMENTS_BYTES}
-
-        response = await client.post(
-            _HOST_URL,
-            json=_rpc("tools/call", name="github__get_issue", arguments=arguments),
-            headers=_auth(),
-        )
-
-        assert response.status_code == 200
-        assert response.json()["error"]["code"] == -32602
-        assert "not held or sent" in response.json()["error"]["message"]
-        assert store.created_invocations == []
-        assert host.opened == []
-        assert host.called == []
-
-    @pytest.mark.usefixtures("held_confirm_rules")
-    async def test_an_approved_retry_is_dispatched_once(
-        self, client: AsyncClient, store: FakeStore, host: StubHost
-    ) -> None:
-        """The approval is consumed by the retry that matches it."""
-        store.approved = {
-            "id": 11,
-            "status": "approved",
-            "arguments_digest": "",
-            "capability_name": "get_issue",
-            # Approved for the residency the credential names.
-            "residency_generation": _RESIDENCY,
-        }
-        store.bindings = [
-            _binding(7, "github", rules={"get_issue": {"policy": "confirm", "fingerprint": ""}})
-        ]
-        response = await client.post(
-            _HOST_URL,
-            json=_rpc("tools/call", name="github__get_issue", arguments={"number": 7}),
-            headers=_auth(),
-        )
-        assert response.status_code == 200
-        assert "result" in response.json()
-        assert store.claimed == [11]
-        assert len(host.called) == 1
 
 
 class TestTheHandshake:
