@@ -7,15 +7,16 @@ import type { AdminOverview, AdminOverviewTopUsers } from '@/lib/api/adminOvervi
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Fact, Facts } from '@/components/ui/Facts';
 import { DATA_ROW, DATA_TABLE, DATA_TD, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
+import { compactCount } from '@/lib/metricFormat';
 
 import { AccountName } from '../accountNames';
 import { EMPTY_VALUE, FINE_PRINT } from '../console';
-import { describeActor, describeAuditEntry, describeWhen, auditOutcome } from '../audit/describe';
+import { describeActor, describeAuditEntry, auditOutcome } from '../audit/describe';
 import { State } from '../hosts/ComputeServerList';
 import type { ServerSummary } from '../hosts/serverStatus';
 import { SERVERS_HREF } from '../serverName';
-import { dateTime, number, timeTitle } from '../shared';
-import { compactCount, notFinal, reportedTokens } from '../usage/dashboard';
+import { dateTime, number, timeTitle, ago } from '../shared';
+import { notFinal, reportedTokens } from '../usage/dashboard';
 import { LIST_HEADING, LIST_ROW, OverviewSection, type AreaRead } from './OverviewSection';
 import {
   AUDIT_HREF,
@@ -343,7 +344,7 @@ function SensitiveAction({
         title={timeTitle(entry.created_at)}
         className="col-start-2 row-start-1 shrink-0 text-xs tabular-nums text-muted sm:col-start-3"
       >
-        {describeWhen(entry.created_at)}
+        {ago(entry.created_at)}
       </time>
     </li>
   );

@@ -9,7 +9,7 @@ import { useLiveClock } from '@/lib/liveClock';
 import { ReadNotice } from '../ReadNotice';
 import { Notice, WARNING_TEXT } from '../console';
 import { liveAgeSeconds } from './capacity';
-import { formatAge } from './format';
+import { formatAge } from '../shared';
 
 interface QuietServer {
   host: string;

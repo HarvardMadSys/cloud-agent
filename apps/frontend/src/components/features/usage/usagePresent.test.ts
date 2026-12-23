@@ -6,7 +6,6 @@ import type { OwnerResourceDay } from '@/lib/api/ownerUsage';
 import {
   cachedShare,
   chartDays,
-  compactCount,
   coreHours,
   dayValue,
   decimal,
@@ -74,13 +73,9 @@ describe('numbers', () => {
     expect(formatMemory(4 * GIB)).toBe('4 GB');
     expect(formatMemory(1.5 * GIB)).toBe('1.5 GB');
     expect(formatMemory(512 * 1024 ** 2)).toBe('512 MB');
+    // Just under a gibibyte, which was once "1,024 MB".
+    expect(formatMemory(GIB - 1)).toBe('1 GB');
     expect(formatMemory(null)).toBe('—');
-  });
-
-  it('shorten counts only past ten thousand', () => {
-    expect(compactCount(9907)).toBe('9,907');
-    expect(compactCount(1_234_567)).toBe('1.2M');
-    expect(compactCount(null)).toBe('—');
   });
 
   it('read running time in minutes under an hour', () => {

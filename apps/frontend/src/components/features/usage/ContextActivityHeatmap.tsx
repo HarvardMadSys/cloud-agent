@@ -6,13 +6,13 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { useLocale } from '@/components/providers';
 import type { ContextActivityDay } from '@/lib/api/ownerUsage';
+import { compactCount } from '@/lib/metricFormat';
 import {
   heatmapWeeks,
   heatmapWindow,
   type HeatmapCell,
   type HeatmapWeek,
 } from './contextInsightsPresent';
-import { compactCount } from './usagePresent';
 
 const LEVEL_CLASS = [
   'bg-surface-muted',

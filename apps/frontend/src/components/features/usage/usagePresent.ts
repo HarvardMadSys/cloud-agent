@@ -6,6 +6,7 @@ import type {
   UsageBucket,
   UsageRange,
 } from '@/lib/api/ownerUsage';
+import { compactCount, formatFileSize } from '@/lib/metricFormat';
 
 export const CHART_METRICS = ['tokens', 'running', 'cpu', 'memory'] as const;
 export type ChartMetric = (typeof CHART_METRICS)[number];
@@ -37,18 +38,7 @@ export function decimal(value: number): string {
 /** Docker's binary units, named as people say them: 4 GB is 4 GiB. */
 export function formatMemory(bytes: number | null | undefined): string {
   const value = finite(bytes);
-  if (value === null) return '—';
-  if (value >= GIB) return `${decimal(value / GIB)} GB`;
-  return `${Math.round(value / 1024 ** 2).toLocaleString('en-US')} MB`;
-}
-
-const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-
-/** 9,907 stays whole; 1,234,567 reads 1.2M. */
-export function compactCount(value: number | null | undefined): string {
-  const amount = finite(value);
-  if (amount === null) return '—';
-  return amount < 10_000 ? amount.toLocaleString('en-US') : COMPACT.format(amount);
+  return value === null ? '—' : formatFileSize(value);
 }
 
 /** Hours of running time, or minutes when under one hour. */

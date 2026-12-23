@@ -24,7 +24,7 @@ import { AdminPage } from '../AdminPage';
 import { auditLog } from '../reads/audit';
 import { runnerPool } from '../reads/servers';
 import { useAdminRead } from '../measurements/useAdminRead';
-import { AdminRequired, Time } from '../shared';
+import { AdminRequired, Time, ago } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../users/filters';
 import { AuditActor } from './AuditActor';
@@ -37,7 +37,6 @@ import {
   describeAuditEntry,
   describeResult,
   describeStale,
-  describeWhen,
   since,
   STALE_AFTER_HOURS,
 } from './describe';
@@ -283,7 +282,7 @@ function AuditRow({
           className={`${cell} ${NUMERIC} cursor-pointer whitespace-nowrap text-muted`}
           onClick={onToggle}
         >
-          <Time value={entry.created_at}>{describeWhen(entry.created_at)}</Time>
+          <Time value={entry.created_at}>{ago(entry.created_at)}</Time>
         </td>
       </tr>
       <TableDetailRow open={open} columns={4} className="border-b border-border/60 p-0">

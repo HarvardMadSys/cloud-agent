@@ -2,7 +2,7 @@
 
 import { TabStrip } from '@/components/ui/TabStrip';
 import { FormField } from '@/components/ui/FormField';
-import { formatBytes } from '@/lib/attachmentLimits';
+import { formatFileSize } from '@/lib/metricFormat';
 
 import { getErrorMessage } from '@/lib/utils/errors';
 
@@ -83,7 +83,7 @@ export function SkillImportDialog({
         // Checked before reading the file; without /config, the API's own cap applies.
         const maxBytes = limits?.max_skill_bytes ?? MAX_SKILL_BYTES;
         if (file.size > maxBytes)
-          throw new Error(`SKILL.md must be no larger than ${formatBytes(maxBytes)}.`);
+          throw new Error(`SKILL.md must be no larger than ${formatFileSize(maxBytes)}.`);
         input = { content: await skillText(file) };
       }
       const result = await previewSkillImport(input);
@@ -241,7 +241,7 @@ export function SkillImportDialog({
               label="Skill file"
               hint={
                 <>
-                  {limits ? `Up to ${formatBytes(limits.max_skill_bytes)}. ` : ''}Include YAML
+                  {limits ? `Up to ${formatFileSize(limits.max_skill_bytes)}. ` : ''}Include YAML
                   frontmatter with name and description, followed by Markdown instructions.
                 </>
               }

@@ -7,10 +7,9 @@ import { Select } from '@/components/ui/Select';
 
 import { ReadNotice } from '../ReadNotice';
 import { sandboxInventory } from '../reads/sandboxes';
-import { countOf } from '../hosts/format';
 import { FINE_PRINT, PAGE_STACK } from '../console';
 import { Outlined } from '../outlines';
-import { Time, TOOLBAR_SELECT } from '../shared';
+import { Time, TOOLBAR_SELECT, countOf } from '../shared';
 import type { FilterChange } from '../users/filters';
 import { DEFAULT_SANDBOX_FILTERS, STATE_OPTIONS, type SandboxFilters } from './filters';
 import type { SandboxInventorySnapshot } from './inventorySync';

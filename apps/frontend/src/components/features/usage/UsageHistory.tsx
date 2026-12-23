@@ -14,10 +14,10 @@ import { usageResources, usageTokens } from './usageReads';
 import { ByModelOutline } from './UsageOutlines';
 import { FOOTNOTE, LoadError, RangeNote, errorKey } from './UsageParts';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
+import { compactCount } from '@/lib/metricFormat';
 import {
   cachedShare,
   chartDays,
-  compactCount,
   coreHours,
   decimal,
   duration,

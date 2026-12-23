@@ -39,7 +39,8 @@ import {
   useFocusAdded,
 } from './UsageParts';
 import { Stat, StatStrip } from '@/components/ui/StatStrip';
-import { cachedShare, compactCount, formatShare, relativeTime } from './usagePresent';
+import { compactCount } from '@/lib/metricFormat';
+import { cachedShare, formatShare, relativeTime } from './usagePresent';
 import '@/lib/i18n/dictionaries/contextParity';
 import '@/lib/i18n/dictionaries/contextRequest';
 import '@/lib/i18n/dictionaries/contextDashboard';

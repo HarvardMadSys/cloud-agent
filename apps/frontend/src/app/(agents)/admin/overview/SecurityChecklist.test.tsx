@@ -119,7 +119,7 @@ describe('the security checklist card', () => {
     ]);
     expect(card).toHaveTextContent('2 failed · 3 warnings · 1 passed');
     expect(card).toHaveTextContent(
-      '3 actions in the last 7 days used ADMIN_TOKEN, most recently 2 h ago. They name no person.',
+      '3 actions in the last 7 days used ADMIN_TOKEN, most recently 2h ago. They name no person.',
     );
   });
 

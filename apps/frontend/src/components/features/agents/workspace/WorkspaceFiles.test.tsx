@@ -307,7 +307,7 @@ describe('workspace navigation and copying', () => {
     respondWith(textFile('x', { size: 1024 * 1024 - 1 }));
     render(<WorkspaceFiles job={JOB} active />);
     openPath('notes.txt');
-    expect(await screen.findByText('1.0 MB')).toBeInTheDocument();
+    expect(await screen.findByText('1 MB')).toBeInTheDocument();
   });
 
   it('keeps a refused path editable and retries just that file', async () => {

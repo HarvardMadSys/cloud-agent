@@ -162,7 +162,7 @@ describe('admin Audit log', () => {
     const rows = records();
     expect(within(rows[0]).getByText('You')).toBeInTheDocument();
     expect(within(rows[0]).getByText('Done')).toBeInTheDocument();
-    expect(within(rows[0]).getByText('2 min ago')).toBeInTheDocument();
+    expect(within(rows[0]).getByText('2m ago')).toBeInTheDocument();
     // The end of the id tells apart accounts made together.
     expect(within(rows[1]).getByText('juncheng')).toBeInTheDocument();
     expect(within(rows[1]).getByText('…EG598F')).toBeInTheDocument();

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import toast from 'react-hot-toast';
 
 import { useT } from '@/components/providers/LocaleProvider';
-import { formatBytes } from '@/lib/attachmentLimits';
+import { formatFileSize } from '@/lib/metricFormat';
 import { isComposingText } from '@/lib/keyboardShortcuts';
 import type { PendingMessageApi } from '@/lib/api/pendingMessages';
 
@@ -53,7 +53,7 @@ function attachmentSummary(message: PendingMessageApi, t: Translate): string | n
     files.length === 1
       ? t('queue.attachmentsOne')
       : t('queue.attachmentsMany', { count: String(files.length) });
-  return `${count} · ${names}${more} · ${formatBytes(bytes)}`;
+  return `${count} · ${names}${more} · ${formatFileSize(bytes)}`;
 }
 
 export function notDeliveredText(reason: string, t: Translate): string {

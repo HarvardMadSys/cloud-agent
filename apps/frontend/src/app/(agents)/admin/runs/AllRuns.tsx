@@ -31,7 +31,7 @@ import { useAdminView } from '../adminKept';
 import { turns } from '../reads/activity';
 import { serverTitle } from '../serverName';
 import { RowRoom, useRowSteps } from '../rowSteps';
-import { ago, number, timeTitle } from '../shared';
+import { ago, number, timeTitle, repoName } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 
 // The column set is fixed: this list is metadata only, so every cell maps to a
@@ -108,13 +108,6 @@ export function TurnResults({
       <RunsTable runs={runs} user={filters.user_id} onUser={onUser} />
     </CursorList>
   );
-}
-
-/** The repository's own name; the owner is the same for nearly every row. */
-function repoName(repo: string | null): string {
-  // A temporary workspace has no repository.
-  if (repo === null) return 'Scratch';
-  return repo.split('/').pop() || repo;
 }
 
 //: Why a turn has no title here. A title taken from the owner's prompt is

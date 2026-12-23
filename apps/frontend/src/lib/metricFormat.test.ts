@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  compactCount,
+  formatBinaryBytes,
   formatBytes,
   formatCpu,
   formatDuration,
+  formatFileSize,
   formatTokens,
   rounded,
   trim,
@@ -92,6 +95,42 @@ describe('formatters', () => {
     expect(formatDuration(4_200)).toBe('4.2s');
     expect(formatDuration(42_000)).toBe('42s');
     expect(formatDuration(125_000)).toBe('2m 5s');
+  });
+
+  it('reads the way the size of a file is written', () => {
+    expect(formatFileSize(512)).toBe('512 B');
+    expect(formatFileSize(2048)).toBe('2 KB');
+    expect(formatFileSize(1_887_436)).toBe('1.8 MB');
+    expect(formatFileSize(5 * 1024 * 1024)).toBe('5 MB');
+    expect(formatFileSize(20 * 1024 * 1024)).toBe('20 MB');
+  });
+
+  it('names the binary units in Admin', () => {
+    expect(formatBinaryBytes(1536)).toBe('1.5 KiB');
+    expect(formatBinaryBytes(1_288_490_189)).toBe('1.2 GiB');
+    expect(formatBinaryBytes(null)).toBeNull();
+    expect(formatBinaryBytes(-1)).toBeNull();
+  });
+
+  it.each([
+    [1023, '1023 B'],
+    [1023 * 1024, '1023 KB'],
+    [1024 * 1024 - 1, '1 MB'],
+    [5 * 1024 * 1024, '5 MB'],
+  ])('writes %i bytes as %s, in the unit of the rounded size', (bytes, expected) => {
+    expect(formatFileSize(bytes)).toBe(expected);
+    expect(formatBytes(bytes)).toBe(expected.replace(' ', ''));
+    expect(formatBinaryBytes(bytes)).toBe(expected.replace(/([KM])B/, '$1iB'));
+  });
+
+  it('shortens a count only past ten thousand', () => {
+    expect(compactCount(9_907)).toBe('9,907');
+    expect(compactCount(22_512)).toBe('22.5K');
+    expect(compactCount(87_297_535)).toBe('87.3M');
+    expect(compactCount(1_234_567)).toBe('1.2M');
+    expect(compactCount(1_027_441_902)).toBe('1B');
+    expect(compactCount(null)).toBe('—');
+    expect(compactCount(-1)).toBe('—');
   });
 
   it('refuses to render a number it was not given', () => {

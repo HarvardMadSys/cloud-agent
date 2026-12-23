@@ -13,7 +13,6 @@ import {
   curveSource,
   curveSourceHosts,
   everyInterval,
-  formatAge,
   hostStatusLabel,
   runtimeMenu,
 } from './format';
@@ -31,16 +30,6 @@ describe('check interval', () => {
     // A server whose account the provider rejected is read hourly.
     expect(everyInterval(3600)).toBe('every hour');
     expect(everyInterval(7200)).toBe('every 2 hours');
-  });
-});
-
-describe('formatting', () => {
-  it('reports poll age in the largest unit that stays readable', () => {
-    expect(formatAge(12)).toBe('12s ago');
-    expect(formatAge(59.6)).toBe('1m ago');
-    expect(formatAge(120)).toBe('2m ago');
-    expect(formatAge(7200)).toBe('2h ago');
-    expect(formatAge(172800)).toBe('2d ago');
   });
 });
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { formatBytes } from '@/lib/attachmentLimits';
+import { formatFileSize } from '@/lib/metricFormat';
 import { useT } from '@/components/providers';
 import { useAddedFade } from '../conversation/useArrivals';
 import type { Translator } from '@/lib/i18n/translate';
@@ -129,7 +129,7 @@ function FileChip({
             ? fileCountText(t, group.members.length)
             : uploading
               ? t('attach.uploading')
-              : formatBytes(group.bytes)}
+              : formatFileSize(group.bytes)}
       </span>
       <IconButton
         disabled={disabled}

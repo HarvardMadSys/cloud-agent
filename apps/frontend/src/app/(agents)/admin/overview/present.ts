@@ -4,9 +4,9 @@
 import type { AdminAuditLogEntry } from '@/lib/api/admin';
 
 import { remainingTime } from '../hosts/compute-ui';
-import { countOf } from '../hosts/format';
 import type { ServerSummary } from '../hosts/serverStatus';
 import { urlFor } from '../usage/present';
+import { countOf } from '../shared';
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;

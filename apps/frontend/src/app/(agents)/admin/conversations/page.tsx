@@ -38,7 +38,7 @@ import { TurnResults } from '../runs/AllRuns';
 import { RunStatus } from '../runs/RunStatus';
 import { UserCell } from '../runs/UserCell';
 import { SandboxResults } from '../sandboxes/SandboxResults';
-import { AdminRequired, ago, timeTitle } from '../shared';
+import { AdminRequired, ago, timeTitle, repoName } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 
 /**
@@ -252,13 +252,6 @@ function SessionResults({
       {page && <ConversationsTable page={page} filters={filters} onUser={onUser} />}
     </CursorList>
   );
-}
-
-/** The repository's own name; the owner is the same for nearly every row. */
-function repoName(repo: string | null): string {
-  // A temporary workspace has no repository.
-  if (repo === null) return 'Scratch';
-  return repo.split('/').pop() || repo;
 }
 
 //: Whether the table has room for the latest agent and model in a column of

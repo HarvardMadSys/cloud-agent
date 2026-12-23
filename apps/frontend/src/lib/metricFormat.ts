@@ -25,21 +25,49 @@ export function formatDuration(ms: number | null | undefined): string | null {
   return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }
 
-export function formatBytes(bytes: number | null | undefined): string | null {
-  if (typeof bytes !== 'number' || !Number.isFinite(bytes) || bytes < 0) return null;
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+/** A size in the largest unit it reaches, chosen by the rounded value: never "1024 KB". */
+function scaled(bytes: number, units: readonly string[], gap: string): string {
   let value = bytes;
   let unit = 0;
   while (rounded(value) >= 1024 && unit < units.length - 1) {
     value /= 1024;
     unit += 1;
   }
-  return `${trim(value)}${units[unit]}`;
+  return `${trim(value)}${gap}${units[unit]}`;
+}
+
+const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];
+const BINARY_UNITS = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+
+const measured = (bytes: number | null | undefined): bytes is number =>
+  typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 0;
+
+/** 1.2GB, as tight as the durations it stands among. */
+export function formatBytes(bytes: number | null | undefined): string | null {
+  return measured(bytes) ? scaled(bytes, UNITS, '') : null;
+}
+
+/** 1.8 MB, for the size of a file. */
+export function formatFileSize(bytes: number): string {
+  return scaled(bytes, UNITS, ' ');
+}
+
+/** 1.2 GiB: Admin names the binary unit, which is what the sandbox and the host report in. */
+export function formatBinaryBytes(bytes: number | null | undefined): string | null {
+  return measured(bytes) ? scaled(bytes, BINARY_UNITS, ' ') : null;
 }
 
 export function formatCpu(usec: number | null | undefined): string | null {
   if (typeof usec !== 'number' || !Number.isFinite(usec) || usec < 0) return null;
   return formatDuration(usec / 1000);
+}
+
+const COMPACT = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
+
+/** 9,907 stays whole; 1,234,567 reads 1.2M. A dash for a count nobody reported. */
+export function compactCount(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return '—';
+  return value < 10_000 ? value.toLocaleString('en-US') : COMPACT.format(value);
 }
 
 const TOKEN_UNITS: ReadonlyArray<readonly [number, string]> = [
