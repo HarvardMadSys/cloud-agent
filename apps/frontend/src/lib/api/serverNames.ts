@@ -1,4 +1,4 @@
-import { getComputeServers } from './compute';
+import type { ComputeServerSnapshot } from './compute';
 
 export interface ServerName {
   name: string;
@@ -6,8 +6,7 @@ export interface ServerName {
 }
 
 /** By host id (`compute-…`); a host that no server claims is absent. */
-export async function getServerNames(signal?: AbortSignal): Promise<Map<string, ServerName>> {
-  const snapshot = await getComputeServers(signal);
+export function serverNames(snapshot: ComputeServerSnapshot): Map<string, ServerName> {
   const names = new Map(snapshot.allocations.map((item) => [item.id, item.name]));
   const byHost = new Map<string, ServerName>();
   for (const host of snapshot.hosts) {

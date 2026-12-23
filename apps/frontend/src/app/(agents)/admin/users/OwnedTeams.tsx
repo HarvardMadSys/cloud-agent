@@ -3,13 +3,16 @@
 // so erasing the owner never deletes one that others use: an administrator
 // hands it to one of them first, as the owner's own ownership transfer would.
 // A team the account owns alone is deleted when it is erased.
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { Select } from '@/components/ui/Select';
 import { useT } from '@/components/providers/LocaleProvider';
-import { listOwnedTeams, transferOwnedTeam, type OwnedTeam } from '@/lib/api/accountAdmin';
+import { transferOwnedTeam, type OwnedTeam } from '@/lib/api/accountAdmin';
 import { getErrorMessage } from '@/lib/utils/errors';
+import { useAdminView } from '../adminKept';
+import { accountTeams } from '../reads/users';
 import { Notice } from '../console';
+import { useAdminRead } from '../measurements/useAdminRead';
 
 function TeamRow({
   accountId,
@@ -89,6 +92,9 @@ function TeamRow({
   );
 }
 
+/** The reads of the page this is on say so. */
+const ignoreDenied = () => {};
+
 export function OwnedTeams({
   accountId,
   reload,
@@ -100,23 +106,12 @@ export function OwnedTeams({
   onHandedOver?: () => void;
 }) {
   const t = useT();
-  const [teams, setTeams] = useState<OwnedTeam[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        setTeams((await listOwnedTeams(accountId, signal)).teams);
-      } catch (cause) {
-        if (!signal?.aborted) setError(getErrorMessage(cause));
-      }
-    },
-    [accountId],
+  const { data, error, replace } = useAdminRead(
+    useAdminView(accountTeams, accountId),
+    reload,
+    ignoreDenied,
   );
-  useEffect(() => {
-    const controller = new AbortController();
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load, reload]);
+  const teams = data?.teams;
   if (error) return <Notice error>{error}</Notice>;
   if (!teams || teams.length === 0) return null;
   return (
@@ -130,7 +125,7 @@ export function OwnedTeams({
             accountId={accountId}
             team={team}
             onChanged={(next) => {
-              setTeams(next);
+              replace({ teams: next });
               onHandedOver?.();
             }}
           />

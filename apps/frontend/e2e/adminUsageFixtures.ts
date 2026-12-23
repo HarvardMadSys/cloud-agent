@@ -86,17 +86,21 @@ function daysBefore(since: string, until: string) {
 
 export type UsageAnswer = ReturnType<typeof usage>;
 
+/** The answer to a usage read, by the window its address asks for. */
+export function usageAnswer(params: URLSearchParams): { answer: UsageAnswer; previous: boolean } {
+  const since = params.get('since') ?? iso(Date.now() - 7 * DAY_MS);
+  const until = params.get('until') ?? iso(Date.now());
+  const previous = Date.parse(until) < Date.now() - DAY_MS;
+  return { answer: usage(since, until, previous), previous };
+}
+
 /** `edit` changes an answer before it is sent; routed again, it takes over. */
 export async function routeAdminUsage(
   page: Page,
   edit?: (answer: UsageAnswer, previous: boolean) => void,
 ) {
   await page.route('**/api/admin/agent/usage?*', (route) => {
-    const params = new URL(route.request().url()).searchParams;
-    const since = params.get('since') ?? iso(Date.now() - 7 * DAY_MS);
-    const until = params.get('until') ?? iso(Date.now());
-    const previous = Date.parse(until) < Date.now() - DAY_MS;
-    const answer = usage(since, until, previous);
+    const { answer, previous } = usageAnswer(new URL(route.request().url()).searchParams);
     edit?.(answer, previous);
     return route.fulfill({ json: answer });
   });

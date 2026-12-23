@@ -3,16 +3,13 @@
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { useLocale } from '@/components/providers/LocaleProvider';
 import type { AgentRunnerHostPool } from '@/lib/api/admin';
-import { getAgentRunnerHosts, setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
+import { setAgentHostSettings, setAgentRuntimeVersion } from '@/lib/api/admin';
 import type { ArchiveBucketRefusal, SandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
-import {
-  archiveBucketRefusal,
-  getSandboxArchiveSettings,
-  updateSandboxArchiveSettings,
-} from '@/lib/api/adminArchiveSettings';
+import { archiveBucketRefusal, updateSandboxArchiveSettings } from '@/lib/api/adminArchiveSettings';
 import { useMountedRef } from '@/lib/useMountedRef';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
@@ -60,7 +57,10 @@ import {
   SETTINGS_CONTENT,
 } from './settingRows';
 import { AdminNavigation } from '../AdminNavigation';
+import { useAgainAfterChange } from '../adminKept';
 import { ADMIN_PAGE } from '../adminPage';
+import { runnerPool } from '../reads/servers';
+import { archiveSettings as archiveSettingsRead } from '../reads/settings';
 import type { NamedHost } from '../hosts/HostSettings';
 import { runtimeMenu, serverInventory } from '../hosts/format';
 import { Below, GroupOutline, Outlined } from '../outlines';
@@ -192,6 +192,18 @@ function openEnclosingDetails(target: HTMLElement) {
   }
 }
 
+/** What the last visit read of the servers and the archives, shown until it is read again. */
+function useKeptServerSettings() {
+  const account = useSignedInAccount();
+  const [kept] = useState(() => {
+    const servers = runnerPool.last(account);
+    const archive = archiveSettingsRead.last(account);
+    if (!servers || !archive) return { pool: null, archive: null };
+    return { pool: servers.pool, archive: archive.settings };
+  });
+  return { account, kept };
+}
+
 /** Unmounted once a read or a save says admin access is gone, which stops every poll. */
 function SettingsView({ onDenied }: { onDenied: () => void }) {
   const { locale, t } = useLocale();
@@ -202,10 +214,13 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   const [searchTarget, setSearchTarget] = useState<string | null>(null);
   const sectionNav = useRef<HTMLElement>(null);
   const focusedTab = useRef<HTMLElement | null>(null);
-  const [pool, setPool] = useState<AgentRunnerHostPool | null>(null);
-  const [archiveSettings, setArchiveSettings] = useState<SandboxArchiveSettings | null>(null);
+  const { account, kept } = useKeptServerSettings();
+  const [pool, setPool] = useState<AgentRunnerHostPool | null>(kept.pool);
+  const [archiveSettings, setArchiveSettings] = useState<SandboxArchiveSettings | null>(
+    kept.archive,
+  );
   const [archiveEditorReset, setArchiveEditorReset] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(kept.pool === null);
   const [busy, setBusy] = useState(false);
   // A failed read of the Sandbox and Agent versions settings.
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -215,7 +230,8 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
   const [notice, setNotice] = useState<TabMessage | null>(null);
   const mounted = useMountedRef();
   const writing = useRef(false);
-  const request = useRef<AbortController | null>(null);
+  /** The last read sent, or the last save: an earlier read may hold what was there before it. */
+  const latest = useRef(0);
 
   const selectUrlTab = useCallback((tab: string) => {
     const url = new URL(window.location.href);
@@ -284,25 +300,24 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
 
   const load = useCallback(async () => {
     if (writing.current) return;
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
+    const sent = (latest.current += 1);
+    const current = () => mounted.current && sent === latest.current;
     try {
-      const [nextPool, nextArchiveSettings] = await Promise.all([
-        getAgentRunnerHosts(controller.signal),
-        getSandboxArchiveSettings(controller.signal),
+      const [{ pool: nextPool }, { settings: nextArchiveSettings }] = await Promise.all([
+        runnerPool.read(account),
+        archiveSettingsRead.read(account),
       ]);
-      if (controller.signal.aborted) return;
+      if (!current()) return;
       setPool(nextPool);
       setArchiveSettings(nextArchiveSettings);
       setRefusals((current) => withArchiveSettings(current, nextArchiveSettings));
       setLoadError(null);
     } catch (cause) {
-      if (!controller.signal.aborted) fail(cause);
+      if (current()) fail(cause);
     } finally {
-      if (!controller.signal.aborted) setLoading(false);
+      if (current()) setLoading(false);
     }
-  }, [fail]);
+  }, [account, fail, mounted]);
 
   const updates = useRuntimeUpgrades({
     enabled: selectedTab === 'versions',
@@ -333,11 +348,9 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     const timer = setInterval(() => {
       if (!document.hidden) void load();
     }, 30_000);
-    return () => {
-      request.current?.abort();
-      clearInterval(timer);
-    };
+    return () => clearInterval(timer);
   }, [load]);
+  useAgainAfterChange(() => void load());
 
   /** Once `subject` is saved again or its draft is discarded. */
   const forgetRefusal = (subject: string) =>
@@ -363,7 +376,7 @@ function SettingsView({ onDenied }: { onDenied: () => void }) {
     forgetRefusal(subject);
     setNotice(null);
     // A poll started before a save must never restore the old value afterwards.
-    request.current?.abort();
+    latest.current += 1;
     try {
       const next = await action();
       if (!mounted.current) return { saved: false };

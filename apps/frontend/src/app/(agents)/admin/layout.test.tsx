@@ -6,12 +6,18 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider, useAuth } from '@/components/providers/AuthProvider';
 import { getSessionUser, type AgentAccessApi } from '@/lib/api/session';
+import { adminKept } from './adminKept';
 import AdminLayout from './layout';
+import { usePreloadedAdminPages } from './usePreloadedAdminPages';
 
+// Tested in `adminPreload.test.tsx`; here it would read once the test is over.
+vi.mock('./usePreloadedAdminPages', () => ({ usePreloadedAdminPages: vi.fn() }));
 vi.mock('@/lib/api/session', () => ({ getSessionUser: vi.fn(), endSession: vi.fn() }));
 vi.mock('@/lib/api/adminSettings', () => ({ getAgentAdminSettings: vi.fn() }));
 
 const readAdminData = vi.fn();
+/** What another admin page would show at once. */
+const kept = adminKept('layout-test', async () => 'kept for an administrator');
 const adminAccess: AgentAccessApi = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
 
 function AdminPage() {
@@ -63,6 +69,7 @@ describe('admin layout', () => {
     expect(screen.getByText('This page is visible to admins only.')).toBeVisible();
     expect(screen.queryByText('Private admin data')).not.toBeInTheDocument();
     expect(readAdminData).not.toHaveBeenCalled();
+    expect(usePreloadedAdminPages).not.toHaveBeenCalled();
   });
 
   it('mounts the page for an explicit admin permission, removes it while revalidating, then shows a revoked permission', async () => {
@@ -77,10 +84,14 @@ describe('admin layout', () => {
         resolveAccess = resolve;
       }),
     );
+    expect(usePreloadedAdminPages).toHaveBeenCalled();
+    await kept.read('user-1');
+    expect(kept.last('user-1')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Refresh access' }));
     await waitFor(() => expect(screen.queryByText('Private admin data')).not.toBeInTheDocument());
     resolveAccess({ id: 'user-1', agent_access: { allowed: true, permissions: ['agent.use'] } });
     expect(await screen.findByRole('heading', { name: 'Admin access required' })).toBeVisible();
     expect(readAdminData).toHaveBeenCalledOnce();
+    expect(kept.last('user-1')).toBeNull();
   });
 });

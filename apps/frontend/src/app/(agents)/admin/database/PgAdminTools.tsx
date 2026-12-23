@@ -3,62 +3,71 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { FormField } from '@/components/ui/FormField';
 import { ExternalIcon } from '@/components/features/settings/icons';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
-import { getDatabaseTools, setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
+import { setupPgAdmin, type DatabaseTools } from '@/lib/api/adminDatabase';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { SECTION_HEADING } from '@/components/ui/Section';
+import { useAgainAfterChange } from '../adminKept';
+import { databaseTools } from '../reads/database';
 import { settingsChanged, settingsChangeFailed } from '../adminReads';
 import { FINE_PRINT } from '../console';
 import { accessDenied } from '../shared';
 
 export function usePgAdmin(onDenied: () => void) {
-  const [tools, setTools] = useState<DatabaseTools | null>(null);
+  const account = useSignedInAccount();
+  const [tools, setTools] = useState<DatabaseTools | null>(() => databaseTools.last(account));
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  /** Not while an answer kept from the last visit is shown. */
+  const [loading, setLoading] = useState(tools === null);
   const [reload, setReload] = useState(0);
   const [starting, setStarting] = useState(false);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let left = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let polls = 0;
-    setLoading(true);
     setError(null);
     async function refresh() {
-      if (controller.signal.aborted) return;
       try {
-        const next = await getDatabaseTools(controller.signal);
-        if (controller.signal.aborted) return;
+        const next = await databaseTools.read(account);
+        if (left) return;
         setTools(next);
         if (next.enabled && !next.available && !next.setup_required && polls++ < 40) {
           timer = setTimeout(() => void refresh(), 3000);
         }
       } catch (cause: unknown) {
-        if (controller.signal.aborted) return;
+        if (left) return;
         if (accessDenied(cause)) onDenied();
         else setError(getErrorMessage(cause));
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!left) setLoading(false);
       }
     }
     void refresh();
     return () => {
-      controller.abort();
+      left = true;
       clearTimeout(timer);
     };
-  }, [onDenied, reload]);
+  }, [account, onDenied, reload]);
+  useAgainAfterChange(() => setReload((value) => value + 1));
+
+  const checkAgain = () => {
+    setLoading(true);
+    setReload((value) => value + 1);
+  };
 
   return {
     tools,
-    error,
+    error: error && tools ? `${error} What follows is from the previous check.` : error,
     loading,
     starting,
-    checkAgain: () => setReload((value) => value + 1),
+    checkAgain,
     created: (next: DatabaseTools) => {
+      databaseTools.keep(account, next);
       setTools(next);
       setStarting(true);
-      setReload((value) => value + 1);
+      checkAgain();
     },
   };
 }
