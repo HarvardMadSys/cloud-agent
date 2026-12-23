@@ -2316,8 +2316,12 @@ off, and turning the import off keeps the memories already imported
 | `GET /v1/agent/memories/projects` | The repositories the owner worked in or keeps memories for |
 
 Refusals: `memory_changed` (409, stale version), `memory_scope_full` (409),
-`memory_invalid` (422: credentials, over 240 characters, or limited to the
-current task) and `memory_not_found` (404). No response echoes memory text.
+`memory_not_found` (404) and, for text that is not a memory (422),
+`memory_credential` (a credential value, such as `token=…` or a password after
+`:` or `is`; a rule that only speaks of a token or a secret is kept),
+`memory_temporary` (worded for this task alone, such as "this branch" or "for
+now"; "the current branch" is a lasting rule), `memory_too_long` (over 240
+characters) or `memory_invalid` (empty). No response echoes memory text.
 
 ### Avatars and home suggestions
 

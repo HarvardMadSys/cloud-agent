@@ -15,6 +15,7 @@ from cloud_agent.memory.agent_memory import (
     MEMORY_CONTENT_LIMIT,
     AgentMemoryDisabled,
     AgentMemoryFull,
+    AgentMemoryInvalid,
     AgentMemoryNotFound,
     AgentMemoryTaskEnded,
 )
@@ -107,6 +108,18 @@ _INVALID_CONTENT = (
     "Nothing was saved: a memory must be one lasting rule of at most 240 characters, "
     "without credentials or wording limited to this task."
 )
+#: What to change when the text broke one rule, named so the agent can fix it.
+_BROKEN_RULE = {
+    "too_long": "Nothing was saved: a memory must be at most 240 characters. Shorten it.",
+    "credential": (
+        "Nothing was saved: the memory holds what looks like a credential value. "
+        "Say where the credential is kept instead of the value."
+    ),
+    "temporary": (
+        "Nothing was saved: the memory is worded for this task alone (such as 'this branch' "
+        "or 'for now'). State a rule that holds for future tasks."
+    ),
+}
 
 
 def _error(text: str) -> dict[str, Any]:
@@ -170,6 +183,8 @@ async def call(
         return _error(
             "This scope is full of memories the owner wrote. Nothing was saved; tell the owner."
         )
+    except AgentMemoryInvalid as exc:
+        return _error(_BROKEN_RULE.get(exc.reason, _INVALID_CONTENT))
     except ValueError:
         return _error(_INVALID_CONTENT)
     except Exception:

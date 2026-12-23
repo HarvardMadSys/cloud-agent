@@ -36,15 +36,27 @@ const PROBLEMS = {
   error: 'settings.memory.error',
   conflict: 'settings.memory.conflict',
   invalid: 'settings.memory.invalid',
+  credential: 'settings.memory.credential',
+  temporary: 'settings.memory.temporary',
+  tooLong: 'settings.memory.tooLong',
   full: 'settings.memory.full',
   exists: 'settings.memory.exists',
 } as const;
 type Problem = keyof typeof PROBLEMS;
 
+/** The rule a refused memory broke, by the API's typed reason. */
+const BROKEN_RULES: Partial<Record<string, Problem>> = {
+  memory_scope_full: 'full',
+  memory_exists: 'exists',
+  memory_credential: 'credential',
+  memory_temporary: 'temporary',
+  memory_too_long: 'tooLong',
+};
+
 function problemOf(cause: unknown): Problem {
   if (cause instanceof APIError) {
-    if (cause.code === 'memory_scope_full') return 'full';
-    if (cause.code === 'memory_exists') return 'exists';
+    const broken = BROKEN_RULES[cause.code];
+    if (broken) return broken;
     if (cause.statusCode === 409) return 'conflict';
     if (cause.statusCode === 400 || cause.statusCode === 422) return 'invalid';
   }

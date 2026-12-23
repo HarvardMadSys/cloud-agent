@@ -7,9 +7,10 @@ import time
 
 import pytest
 
-from cloud_agent.domain.user_text import CREDENTIAL
+from cloud_agent.domain.user_text import CREDENTIAL, STATED_CREDENTIAL
 from cloud_agent.memory.agent_memory import (
     TASK_CONTEXT_LIMIT,
+    AgentMemoryInvalid,
     claim_native_import,
     describe,
     fit_task_memories,
@@ -35,6 +36,62 @@ def test_invalid_memories_are_rejected(content):
 
 
 @pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        ("", "empty"),
+        ("Use token=privatevalue", "credential"),
+        ("x" * 241, "too_long"),
+        ("Skip tests for this PR", "temporary"),
+        ("On my current branch, skip the linter", "temporary"),
+        ("Current task: fix the login page", "temporary"),
+        ("Use pnpm for now", "temporary"),
+    ],
+)
+def test_a_refusal_names_the_rule_the_text_broke(content, reason):
+    with pytest.raises(AgentMemoryInvalid) as refused:
+        normalize_memory(content)
+    assert refused.value.reason == reason
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "Never commit an API key or token: use environment variables.",
+        "If a secret is needed, ask me first.",
+        "The password is required on staging, so ask me for it.",
+        "Read the token from $GITHUB_TOKEN, never from a file.",
+        "Run the tests before pushing the current branch.",
+        "Rebase the current branch on dev before opening a PR.",
+    ],
+)
+def test_ordinary_rules_about_credentials_and_branches_are_kept(rule):
+    """#2134: these were refused as credentials or as limited to a temporary task."""
+    assert normalize_memory(rule) == rule
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "password: hunter2",
+        "the password is 'hunter'",
+        "secret: p@ssw0rd",
+        "api key is abcdefghijklmnopqrstuvwxyzab",
+        "token=privatevalue",
+    ],
+)
+def test_a_stated_credential_value_is_still_refused(secret):
+    with pytest.raises(AgentMemoryInvalid) as refused:
+        normalize_memory(f"Deploy with {secret}")
+    assert refused.value.reason == "credential"
+
+
+def test_sandbox_notes_keep_the_strict_pattern():
+    """A note may hold a sibling chat's credential in any wording, so its check stays wide."""
+    text = "Never commit an API key or token: use environment variables."
+    assert CREDENTIAL.search(text) and not STATED_CREDENTIAL.search(text)
+
+
+@pytest.mark.parametrize(
     "secret",
     [
         "eyJhbGciOi.eyJzdWIi.c2ln",
@@ -53,6 +110,7 @@ def test_credentials_are_looked_for_in_linear_time(text):
     """A sandbox's text is scanned on an event loop every owner shares: 64 KB took 20 seconds."""
     started = time.perf_counter()
     assert CREDENTIAL.search(text) is None
+    assert STATED_CREDENTIAL.search(text) is None
     with pytest.raises(ValueError, match="at most 240"):
         normalize_memory(text * 20)
     assert time.perf_counter() - started < 2

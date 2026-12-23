@@ -9,15 +9,29 @@ from typing import Any
 # It scans text a sandbox writes, on an event loop, so no alternative may rescan a run of text
 # from each place in it that could start a match: an encoded token is looked for once per run,
 # and a URL's user name ends at its first colon.
-CREDENTIAL = re.compile(
+_SHAPED = (
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----|"
     r"\b(?:sk-[A-Za-z0-9_-]{12,}|github_pat_[A-Za-z0-9_]+|gh[pousr]_[A-Za-z0-9]+|"
     r"(?:AKIA|ASIA)[A-Z0-9]{16})\b|"
     r"(?<![A-Za-z0-9_-])(?=[A-Za-z0-9_-]*\beyJ[A-Za-z0-9_-])"
     r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b|"
+    r"\bbearer\s+[A-Za-z0-9._~+/-]{8,}|https?://[^\s/@:]*:[^\s/@]+@"
+)
+_NAMED = (
     r"\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|auth[_ -]?token|"
-    r"password|passwd|secret|credential|token)[\"'`]?\s*(?:[:=]|\bis\b)\s*\S+|"
-    r"\bbearer\s+[A-Za-z0-9._~+/-]{8,}|https?://[^\s/@:]*:[^\s/@]+@",
+    r"password|passwd|secret|credential|token)[\"'`]?\s*"
+)
+CREDENTIAL = re.compile(
+    rf"{_SHAPED}|{_NAMED}(?:[:=]|\bis\b)\s*\S+",
+    re.IGNORECASE,
+)
+#: A credential in a rule a person or an agent states, which may speak of a token or a
+#: secret: a value after ``:`` or ``is`` counts only when it looks like one (quoted, with a
+#: digit or a symbol, or one long word), so "a token: use the environment" is a rule. A
+#: sandbox's notes keep the stricter ``CREDENTIAL``.
+STATED_CREDENTIAL = re.compile(
+    rf"{_SHAPED}|{_NAMED}(?:=\s*\S|(?::|\bis\b)\s*(?:[\"'`]\S|"
+    r"(?=[^\s,.;!?]*[0-9!@#%^&*+/=~|\\])|[^\s,.;!?]{24}))",
     re.IGNORECASE,
 )
 

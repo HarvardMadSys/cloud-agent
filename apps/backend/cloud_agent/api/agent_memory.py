@@ -18,6 +18,7 @@ from cloud_agent.memory.agent_memory import (
     AgentMemoryConflict,
     AgentMemoryExists,
     AgentMemoryFull,
+    AgentMemoryInvalid,
     AgentMemoryNotFound,
     AgentMemoryScopeView,
     AgentMemoryView,
@@ -29,7 +30,22 @@ if TYPE_CHECKING:
     from cloud_agent.ports.agent_memory import AgentMemoryRepository
 
 
-_INVALID_MESSAGE = "Memory must be one lasting rule of at most 240 characters, without credentials."
+_INVALID = (
+    "memory_invalid",
+    "Memory must be one lasting rule of at most 240 characters, without credentials.",
+)
+#: Each rule a memory's text can break, as its typed reason and fixed text.
+_BROKEN_RULE = {
+    "too_long": ("memory_too_long", "A memory must be at most 240 characters."),
+    "credential": (
+        "memory_credential",
+        "A memory must not hold a credential such as a key, token or password value.",
+    ),
+    "temporary": (
+        "memory_temporary",
+        "A memory must be a lasting rule, not one limited to this task, branch or change.",
+    ),
+}
 
 
 class _MemoryValidationRoute(SensitiveRoute):
@@ -39,11 +55,10 @@ class _MemoryValidationRoute(SensitiveRoute):
         """Answer with the memory's typed reason, or a fixed message, instead of the errors."""
         assert isinstance(exc, RequestValidationError)
         errors = exc.errors()
-        detail: Any = (
-            error_detail("memory_invalid", _INVALID_MESSAGE)
-            if errors and all(tuple(error["loc"]) == ("body", "content") for error in errors)
-            else "Check the required memory fields and values."
-        )
+        detail: Any = "Check the required memory fields and values."
+        if errors and all(tuple(error["loc"]) == ("body", "content") for error in errors):
+            too_long = all(error["type"] == "string_too_long" for error in errors)
+            detail = error_detail(*(_BROKEN_RULE["too_long"] if too_long else _INVALID))
         return JSONResponse(status_code=422, content={"detail": detail})
 
 
@@ -103,7 +118,9 @@ def _failure(exc: ValueError) -> HTTPException:
             "memory_scope_full",
             "This scope is full of memories you wrote. Remove one before adding another.",
         )
-    return typed_error(422, "memory_invalid", _INVALID_MESSAGE)
+    if isinstance(exc, AgentMemoryInvalid) and exc.reason in _BROKEN_RULE:
+        return typed_error(422, *_BROKEN_RULE[exc.reason])
+    return typed_error(422, *_INVALID)
 
 
 @router.get("", response_model=AgentMemoryScopeView)

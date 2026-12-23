@@ -337,6 +337,21 @@ describe('one scope of durable memories', () => {
     );
   });
 
+  it.each([
+    ['memory_credential', 'must not hold a credential value'],
+    ['memory_temporary', 'not one for this task, branch or change alone'],
+    ['memory_too_long', 'at most 240 characters'],
+  ])('says which rule a refused memory broke (%s)', async (code, words) => {
+    vi.mocked(addMemory).mockRejectedValueOnce(new APIError(code, 'Refused.', 422));
+    render(panel());
+    await screen.findByText(saved.content);
+    fireEvent.change(screen.getByRole('textbox', { name: 'New memory' }), {
+      target: { value: 'Another rule' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+  });
+
   it('explains a paused scope and retries a failed load', async () => {
     vi.mocked(getMemories)
       .mockRejectedValueOnce(new Error('offline'))
