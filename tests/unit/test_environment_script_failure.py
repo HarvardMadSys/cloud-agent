@@ -21,6 +21,7 @@ from cloud_agent_host.environment_preparation import (
     EnvironmentScriptFailed,
     script_error_output,
 )
+from cloud_agent_host.manager_api.context import TERMINAL_UNAVAILABLE
 from cloud_agent_host.sandbox_manager import create_app
 from cloud_agent_host.sandbox_manager_client import SandboxManagerClient, SandboxManagerError
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
@@ -236,6 +237,23 @@ async def test_any_other_sandbox_error_of_a_preparation_stays_generic(monkeypatc
         "detail": "sandbox manager failed unexpectedly "
         "(SandboxError in POST /workspaces/{workspace_id}/environment/prepare)"
     }
+
+
+@pytest.mark.asyncio
+async def test_a_terminal_hides_dockers_text_from_its_owner_and_logs_it_masked(monkeypatch, caplog):
+    variable = {"name": "TOKEN", "value": _SECRET, "phase": "setup"}
+    bound = {"environment": {**_BOUND["environment"], "variables": [variable]}}
+
+    response = await _refused(monkeypatch, "terminals", bound, SandboxError(f"{_DOCKER} {_SECRET}"))
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": TERMINAL_UNAVAILABLE}
+    logged = [
+        record.getMessage()
+        for record in caplog.records
+        if getattr(record, "event", None) == "terminal_request_failed"
+    ]
+    assert logged == [f"terminal request failed: SandboxError: {_DOCKER} [secret:TOKEN]"]
 
 
 def test_the_runner_records_the_script_failure_as_the_runs_reason(monkeypatch):
