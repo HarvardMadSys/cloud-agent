@@ -1,4 +1,4 @@
-"""The time a request body carries, held as one instant in UTC."""
+"""The time a request carries, held as one instant in UTC."""
 
 from __future__ import annotations
 
