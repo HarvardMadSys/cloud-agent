@@ -143,6 +143,8 @@ async def test_defaults_are_the_last_seven_days_and_filters_pass_through(setup):
         # Past the calendar's edges in UTC: no default week before the year
         # 1, no UTC instant for a boundary whose offset crosses it.
         "until=0001-01-03T00:00:00Z",
+        # Nor days before the first to compare the window with.
+        "since=0001-01-01T00:00:00Z&until=0001-01-03T00:00:00Z",
         "since=9999-12-31T00:00:00Z&until=9999-12-31T23:00:00-05:00",
         "user_id=",
     ],

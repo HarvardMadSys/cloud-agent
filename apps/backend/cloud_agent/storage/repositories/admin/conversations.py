@@ -150,7 +150,9 @@ class PostgresAdminConversationQueries(AdminConversationQueries):
                 return None
             rows = await conn.fetch(
                 f"""
-                SELECT {_RUN_COLUMNS}, j.fork_source_job_id, ({_MATCH}) AS matches_filters
+                SELECT {_RUN_COLUMNS}, j.fork_source_job_id,
+                       -- Null for a chat without a repository when one is asked for.
+                       COALESCE(({_MATCH}), FALSE) AS matches_filters
                 FROM agent_jobs j JOIN agent_threads t ON t.id = j.thread_id
                 WHERE j.thread_id = $9
                   AND ($10::integer IS NULL OR j.turn_no < $10)
