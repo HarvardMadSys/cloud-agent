@@ -73,6 +73,8 @@ class FakeCloud:
         #: Every DELETE sent, and the experiments one of them ended.
         self.released: list[str] = []
         self.deleted: set[str] = set()
+        #: Allocations whose acquisition had what it set aside freed again.
+        self.freed: list[str] = []
 
     # Registered as CloudLab, so a refusal carries CloudLab's diagnostics.
     observation_diagnostics = staticmethod(CloudLabProvider.observation_diagnostics)
@@ -163,6 +165,9 @@ class FakeCloud:
 
     async def extend(self, ref, request):
         raise AssertionError("no extension is requested in these tests")
+
+    async def release_unacquired(self, intent):
+        self.freed.append(intent.allocation_id)
 
 
 class FakeNodes:

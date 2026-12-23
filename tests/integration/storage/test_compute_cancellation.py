@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import pytest
 from tests.support.compute_resources import autoscale_acquisition, fence, operation, resource
+from tests.support.compute_rotation import rig, run_all
+
+from cloud_agent.ports.external.compute_provider import ProviderReceipt
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 
@@ -114,6 +117,51 @@ async def test_a_cancelled_acquisition_says_the_provider_was_never_asked(
 
     assert cancelled["message"] == "Acquisition cancelled before provider submission."
     assert cancelled["completed_at"] is not None
+
+
+async def _freed(r, pool, allocation_id: str) -> None:
+    """Run what was queued; the provider freed what this server's acquisition set aside."""
+    [discard] = await r.repo.list_operations(allocation_id=allocation_id, kinds=["discard"])
+    await run_all(r, pool)
+    discard = await r.repo.get_operation(discard["id"])
+    assert discard["state"] == "succeeded", discard
+    assert discard["result"]["release_evidence"] == {"source": "never_created"}
+    assert r.cloud.freed == [allocation_id]
+    assert r.cloud.released == []
+    assert (await r.repo.get_allocation(allocation_id))["observed_state"] == "absent"
+
+
+async def test_an_acquisition_confirmed_to_have_created_nothing_frees_what_it_set_aside(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    """Chameleon may have allocated a public IP before the create it never answered."""
+    r = await rig(host_pool_store, hosts, monkeypatch)
+
+    async def unanswered(request, intent):
+        return ProviderReceipt(outcome="unknown")
+
+    monkeypatch.setattr(r.cloud, "acquire", unanswered)
+    await run_all(r, host_pool_db)
+    [acquire] = await r.repo.list_operations(allocation_id=r.allocation_id)
+    assert acquire["state"] == "unknown", acquire
+
+    await r.repo.confirm_acquisition_absent(operation_id=acquire["id"])
+
+    await _freed(r, host_pool_db, r.allocation_id)
+
+
+async def test_a_cancelled_autoscaled_acquisition_frees_what_it_set_aside(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    await run_all(r, host_pool_db)
+    allocation_id, op = await autoscale_acquisition(
+        host_pool_db, host_pool_store, request_id="frees", result={"external_pending": False}
+    )
+
+    await r.repo.cancel_operation(op["id"])
+
+    await _freed(r, host_pool_db, allocation_id)
 
 
 async def test_an_acquisition_whose_server_is_being_retired_stays_as_it_was(

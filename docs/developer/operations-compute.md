@@ -712,10 +712,10 @@ allocates on demand. When the lease cannot reserve one, the server allocates a
 floating IP from the public network on demand instead and leases the host
 alone. That IP is not the lease's: it carries the description
 `cloud-agent allocation <server ID>`, and the control plane deletes it when it
-releases the server or first finds the lease ended. It never touches a
-floating IP without that description. When neither kind is free, the server
-waits and tries again, saying it has no public IP, and reserves no host
-meanwhile.
+releases the server, first finds the lease ended, or ends an acquisition that
+got no lease. It never touches a floating IP without that description. When
+neither kind is free, the server waits and tries again, saying it has no public
+IP, and reserves no host meanwhile.
 
 A lease name you choose under Advanced must not already be taken in the
 project. If a lease create times out, the control plane looks for exactly one
