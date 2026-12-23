@@ -5,6 +5,11 @@ import type { AgentEvent, ToolUseEvent } from '../../types';
 import type { SetupState, LifecycleEvent } from '../transcriptStatus';
 import type { SubagentLaunch } from '../activityOverview';
 
+/**
+ * How many rows of a group Standard draws before it folds the rest under its last line. One more
+ * than these is drawn too, since that line would take the room of the row it hides.
+ */
+export const GROUP_ROWS = 5;
 /** The last lines of a command's output its open row shows, and of a failed one's. */
 export const OUTPUT_LINES = 10;
 export const FAILED_OUTPUT_LINES = 20;
@@ -92,4 +97,13 @@ export interface WorkStretchBlock {
   notes?: boolean;
 }
 
-export type ChatBlock = { kind: 'row'; row: ChatRow } | WorkStretchBlock;
+/** What the agent did between two things it said, on one ground. */
+export interface StepGroupBlock {
+  kind: 'group';
+  /** The same while the run grows. */
+  key: string;
+  /** Steps, subagents, and in Detailed the reasoning around them. */
+  rows: ChatRow[];
+}
+
+export type ChatBlock = { kind: 'row'; row: ChatRow } | StepGroupBlock | WorkStretchBlock;

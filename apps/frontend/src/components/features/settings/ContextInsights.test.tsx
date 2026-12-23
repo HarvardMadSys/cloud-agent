@@ -14,6 +14,12 @@ import { LOCALE_STORAGE_KEY } from '@/lib/i18n/locales';
 import { deferred } from '@/test/deferred';
 
 import { ContextInsights, PROFILING_RETRY_MS } from './ContextInsights';
+import { usageInsights } from './settingsReads';
+
+vi.mock('@/components/providers/AuthProvider', async (original) => ({
+  ...(await original<object>()),
+  useSignedInAccount: () => 'alice',
+}));
 
 vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api/ownerUsage')>()),
@@ -297,6 +303,42 @@ describe('ContextInsights', () => {
     });
   });
 
+  it('keeps the last visit’s rows and those of Show more while runs are still being read', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+    const pending = { pending_attempts: 9, pending_capped: false, complete: false };
+    const all = Array.from({ length: 40 }, (_, index) => row(`${index}`));
+    const part = (from: number, to: number) =>
+      page({
+        profiling: pending,
+        conversations: all.slice(from, to),
+        next_cursor: to < all.length ? `${to}` : null,
+      });
+    usageInsights.keep('alice', part(0, 25), 'all');
+    const behind = deferred<ContextInsightsPage>();
+    vi.mocked(getContextInsights)
+      .mockReturnValueOnce(behind.promise)
+      .mockImplementation(async ({ cursor, limit = 25 }) => {
+        const from = Number(cursor ?? 0);
+        return part(from, from + limit);
+      });
+    show();
+    expect(screen.getAllByRole('listitem')).toHaveLength(25);
+    // A retry joins the read still behind the rows, and sends no second one.
+    await pass(PROFILING_RETRY_MS);
+    expect(getContextInsights).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await pass(0);
+    expect(screen.getAllByRole('listitem')).toHaveLength(40);
+    await act(async () => behind.resolve(part(0, 25)));
+    expect(screen.getAllByRole('listitem')).toHaveLength(40);
+
+    await pass(PROFILING_RETRY_MS);
+    expect(getContextInsights).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 40 }));
+    expect(screen.getAllByRole('listitem')).toHaveLength(40);
+  });
+
   it('reads another ranking and continues a list from its cursor', async () => {
     show();
     await screen.findByRole('link', { name: 'Conversation a' });
@@ -318,6 +360,24 @@ describe('ContextInsights', () => {
         expect.objectContaining({ sort: 'peak', range: 'all' }),
       ),
     );
+  });
+
+  it('keeps the rows of Show more when the first page is still being read behind them', async () => {
+    usageInsights.keep('alice', page(), 'all');
+    const first = deferred<ContextInsightsPage>();
+    vi.mocked(getContextInsights).mockImplementation(({ cursor }) =>
+      cursor
+        ? Promise.resolve(page({ conversations: [row('c')], next_cursor: 'next-2' }))
+        : first.promise,
+    );
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(await screen.findByText('Conversation c')).toBeInTheDocument();
+    await act(async () => first.resolve(page({ conversations: [row('new'), row('a')] })));
+    expect(screen.getByText('Conversation c')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show more' })).toBeEnabled();
+    // The next visit opens with the newer first page.
+    expect(usageInsights.last('alice', 'all')?.conversations[0].thread_id).toBe('new');
   });
 
   it('reads the range it is given and has no range control of its own', async () => {

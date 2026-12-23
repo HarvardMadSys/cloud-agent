@@ -109,6 +109,24 @@ deployment has a status page, and marks the area the page is in. An item's
 `aria-current` is `page` on the page it opens and `true` elsewhere in that area
 (`AccountMenu.tsx`).
 
+Moving between the settings pages does not wait for the API either. Each page
+shows the last answer the account got, and reads it again behind that. The
+answers are kept in the browser's memory under the account they were read for
+([`settingsReads.ts`](../../apps/frontend/src/components/features/settings/settingsReads.ts)),
+and a session that ends or changes drops them all. Once Settings is open
+and the browser is idle, it reads what the other pages open with, three
+requests at a time, so that the first click on one shows its content too
+([`settingsPreload.ts`](../../apps/frontend/src/components/features/settings/settingsPreload.ts)).
+Context insights on the Usage page is not read ahead, because it is the heaviest
+read. A read sent before a change never replaces what the change left, and one
+that finishes while a profile is being edited leaves the edits alone. A kept
+Integrations answer older than eight minutes hides its links until it is read
+again, since the authorization they start is refused after ten. A new settings
+page keeps its read with
+[`keptRead`](../../apps/frontend/src/lib/query/keptRead.ts) and adds it to the
+reads ahead
+([`settings-tabs.spec.ts`](../../apps/frontend/e2e/settings-tabs.spec.ts)).
+
 ### Forks in the list
 
 A Fork or an Edit & rewind stands under the conversation it was copied from,
@@ -1011,8 +1029,8 @@ the agent runs.
 | --- | --- | --- | --- |
 | Messages the user sent, the final answer, changed files | Shown | Shown | Shown |
 | Questions, an error that ended the run, commands left in the background | Shown | Shown | Shown |
-| Steps | One line for each stretch of work | One row each, with its result | The same rows, open |
-| Steps that failed | Counted in the line | A red row with the reason | The end of the output too |
+| Steps | One line for each stretch of work | One row each, with its result; a long group folds after five | Every row, open |
+| Steps that failed | Counted in the line | A red row with the reason, or counted in the line that folds it | The end of the output too |
 | What the agent says as it works | In the line | Shown | Shown |
 | Sandbox setup | In the line once ready, else a row | One row | One row |
 | Reasoning | Not shown | Not shown | Its first line, which opens in full |
@@ -1031,10 +1049,22 @@ agent says along the way is in the line too. Only a turn that completed says
 agent works, the line of the current stretch says what it is doing, and after
 how many steps. A stretch that has only the agent's words and no step reads
 **Agent notes**. Work folds the same way in running, completed, failed and
-stopped turns. The line opens to the rows **Standard** draws. The final answer
-is what the agent says after its last step, so an answer shows as it is
-written. While a question or a plan of the agent's waits for the owner, what it
-said just before stays in view too.
+stopped turns. The line opens to the rows **Standard** draws, with no group
+folded. The final answer is what the agent says after its last step, so an
+answer shows as it is written. While a question or a plan of the agent's waits
+for the owner, what it said just before stays in view too.
+
+Steps with no message between them are one group, on a ground of their own
+(`steps/StepGroup.tsx`). In **Standard**, a group of more than six rows draws the
+first five, and its last line says how many steps follow and how many of them
+failed, such as "4 more steps · 1 failed". Pressed, the line opens them above
+itself: the first of them takes its place on screen (`data-opens-above` in
+`heldDisclosure.ts`), and the line, now **Show fewer steps**, ends the group.
+A row the reader pressed or moved the focus to is not folded as more steps come.
+After a group, the line that says what the agent does is the last row on the
+group's ground, where the next step will stand. It names a running call whose own
+row is folded, too. **Detailed** folds no steps, and has the reasoning between
+two of them in their group.
 
 A step is one row (`steps/StepRow.tsx`): an icon for the kind of call, a title,
 its result and how long it took. The title is the description the agent wrote
@@ -1042,7 +1072,9 @@ for a command, and otherwise words made from the call, such as "Edit
 wordstats.py"; the command itself is in the open row. The result is a few plain
 words, such as "5 failed, 1 passed", an exit code, or the lines an edit adds and
 removes (`steps/stepReading.ts`). A row says nothing of a result that was only
-received, since receiving one does not mean the call worked.
+received, since receiving one does not mean the call worked. A question to the
+owner reads as what was asked and the recorded answer, and opens to its options
+(`steps/questionReading.ts`).
 
 Two or more neighbouring edits of one file are one row with their count.
 Reasoning or a to-do call between two edits does not separate them, but a
@@ -1622,8 +1654,9 @@ and [`Term.tsx`](../../apps/frontend/src/components/ui/Term.tsx).
 When the turn being read has settled and started commands in the background
 with no end recorded, a note under it lists them: each command, the file its
 output goes to when the runtime named one, and **Open terminal**, which opens
-the chat's Terminal tab. The note says a command started and may still be
-running, never that it runs, because the platform does not watch the process.
+the chat's Terminal tab. The note says that the sandbox stopped them when the
+turn ended: the host reaps every process a member's turn leaves behind
+([Member process cleanup](operations.md#member-process-cleanup)).
 For a run that stopped or failed, the list is a part of its card, and **Open
 terminal** is one of the card's actions.
 
@@ -1643,8 +1676,6 @@ none.
 The output file is under `/tmp/claude-<uid>/`, which Claude Code makes
 readable by its member only. The Terminal runs as another user, so the note
 says that only the agent can read the file.
-A command in the background ends when the sandbox stops, including after
-`AGENT_CHAT_IDLE_TIMEOUT_S` without activity.
 
 Sources: [`TurnBackgroundCommands.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnBackgroundCommands.tsx),
 [`backgroundCommands.ts`](../../apps/frontend/src/components/features/agents/adapt/backgroundCommands.ts)

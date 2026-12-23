@@ -4,10 +4,10 @@ import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useAuth, useLocale } from '@/components/providers';
 import { Select } from '@/components/ui/Select';
-import { getMemoryProjects } from '@/lib/api/agentMemory';
 import { MemoryScopePanel } from './MemoryScopePanel';
 import { RefreshIcon } from './icons';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { memoryProjects } from './settingsReads';
 
 /** Per-repository memory, chosen from the repositories the user has worked in. */
 export function ProjectMemorySettings() {
@@ -16,7 +16,7 @@ export function ProjectMemorySettings() {
   const userId = state.user?.id;
 
   return userId ? (
-    <ProjectMemorySelector key={`user:${userId}`} />
+    <ProjectMemorySelector key={`user:${userId}`} account={userId} />
   ) : (
     <SettingsSection title={t('settings.projectMemory.hint')}>
       <SettingsGroup>
@@ -26,41 +26,40 @@ export function ProjectMemorySettings() {
   );
 }
 
-function ProjectMemorySelector() {
+function ProjectMemorySelector({ account }: { account: string }) {
   const { t } = useLocale();
-  const [projects, setProjects] = useState<string[]>([]);
-  const [repo, setRepo] = useState('');
+  const [projects, setProjects] = useState(() => memoryProjects.last(account) ?? []);
+  const [repo, setRepo] = useState(projects[0] ?? '');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
-  const request = useRef<AbortController | null>(null);
-  const mounted = useRef(false);
+  /** The read sent last: the only one that may land, and none once the page is left. */
+  const latest = useRef(0);
   const selectId = useId();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
 
-  const loadProjects = useCallback(async () => {
-    request.current?.abort();
-    const controller = new AbortController();
-    request.current = controller;
-    setLoading(true);
-    setError(false);
-    try {
-      const next = await getMemoryProjects(controller.signal);
-      if (!mounted.current || controller.signal.aborted) return;
-      setProjects(next);
-      setRepo((current) => (next.includes(current) ? current : (next[0] ?? '')));
-    } catch {
-      if (mounted.current && !controller.signal.aborted) setError(true);
-    } finally {
-      if (mounted.current && !controller.signal.aborted) setLoading(false);
-    }
-  }, []);
+  const loadProjects = useCallback(
+    async (opening = false) => {
+      const request = ++latest.current;
+      setLoading(!opening || memoryProjects.last(account) === null);
+      setError(false);
+      try {
+        const next = await (opening ? memoryProjects.read : memoryProjects.reread)(account);
+        if (request !== latest.current) return;
+        setProjects(next);
+        setRepo((current) => (next.includes(current) ? current : (next[0] ?? '')));
+      } catch {
+        if (request === latest.current) setError(true);
+      } finally {
+        if (request === latest.current) setLoading(false);
+      }
+    },
+    [account],
+  );
 
   useEffect(() => {
-    mounted.current = true;
-    void loadProjects();
+    void loadProjects(true);
     return () => {
-      mounted.current = false;
-      request.current?.abort();
+      latest.current += 1;
     };
   }, [loadProjects]);
 
@@ -112,7 +111,7 @@ function ProjectMemorySelector() {
       }
     >
       {repo ? (
-        <MemoryScopePanel key={repo} repo={repo} headerSlot={slot} />
+        <MemoryScopePanel key={repo} account={account} repo={repo} headerSlot={slot} />
       ) : (
         <SettingsGroup>
           <SettingsRow description={notice ?? t('settings.projectMemory.noProjects')} />

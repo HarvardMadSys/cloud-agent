@@ -405,25 +405,36 @@ async def test_a_running_beat_retires_no_checkpoint_of_another_sandbox(
     assert await _checkpoint_states(job_pool) == {CHECKPOINT: "reported"}
 
 
-@pytest.mark.parametrize("carried", [False, True], ids=["left out", "carried"])
+@pytest.mark.parametrize(
+    ("counted", "running_carries", "stopped_carries"),
+    [(False, False, False), (False, True, True), (True, False, True)],
+    ids=["left out", "carried", "counted, carried with the stop"],
+)
 async def test_a_stop_requested_of_a_running_container_keeps_no_older_restore_point(
-    job_pool, job_store: Storage, carried: bool
+    job_pool, job_store: Storage, counted: bool, running_carries: bool, stopped_carries: bool
 ):
     """A Fork sent again starts the container; a stop is requested before the next beat.
 
     The host's sandbox manager restarted during the first request, so the
     group has the checkpoint of that run as its restore point. The host leaves
-    the receipt out of most beats, since the control plane holds it.
+    the receipt out of most beats, since the control plane holds it. The Fork
+    counts its start. Where that count is missing, only a running beat shows
+    that the container has started again.
     """
     job, group = await restores.settled_stopped_group(job_pool, job_store)
     fork = {"source_job_id": job["id"], "user_id": "user-1", "idempotency_key": "fork-again"}
     first = await job_store.session_fork.prepare_session_fork(**fork)
     assert first is not None
-    receipt = restores.receipt(group, job, start_seq=first["start_seq"])
+    start = {key: group[key] for key in ("thread_id", "host", "generation")}
+    _, first_run = await job_store.sandbox.fence_workspace_start(**start)
+    receipt = restores.receipt(group, job, start_seq=first_run)
     await _beat(job_store, group, job, running=False, checkpoint=receipt)
     assert (await _group(job_pool))["restore_checkpoint_id"] == CHECKPOINT
     again = await job_store.session_fork.prepare_session_fork(**fork)
-    assert again is not None and again["start_seq"] is None
+    assert again is not None and again["id"] == first["id"]
+    if counted:
+        _, second_run = await job_store.sandbox.fence_workspace_start(**start)
+        assert second_run > first_run
     assert await job_store.session_fork.claim_session_fork_materialization(
         operation_id=again["id"], coordinator_token="coordinator", lease_seconds=990
     )
@@ -443,11 +454,14 @@ async def test_a_stop_requested_of_a_running_container_keeps_no_older_restore_po
         == "accepted"
     )
 
-    repeated = receipt if carried else None
-    await _beat(job_store, group, job, running=True, checkpoint=repeated)
+    await _beat(
+        job_store, group, job, running=True, checkpoint=receipt if running_carries else None
+    )
     row = await _group(job_pool)
     assert (row["state"], row["restore_checkpoint_id"]) == ("stopping", None)
-    await _beat(job_store, group, job, running=False, checkpoint=repeated)
+    await _beat(
+        job_store, group, job, running=False, checkpoint=receipt if stopped_carries else None
+    )
 
     row = await _group(job_pool)
     assert (row["state"], row["restore_checkpoint_id"]) == ("stopped", None)

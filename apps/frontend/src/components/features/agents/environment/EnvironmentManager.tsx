@@ -5,6 +5,7 @@ import { FormField } from '@/components/ui/FormField';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useT } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import {
   SettingsGroup,
   SettingsLoading,
@@ -14,6 +15,7 @@ import {
 import { Badge } from '@/components/ui/Badge';
 import { StatusText } from '@/components/ui/StatusText';
 import { SettingsPage } from '@/components/features/settings/SettingsPage';
+import { environments as environmentsRead } from '@/components/features/settings/settingsReads';
 import { Select } from '@/components/ui/Select';
 import { RowMenu } from '@/components/ui/RowMenu';
 import { getAgentConfig } from '@/lib/api/agents';
@@ -21,7 +23,6 @@ import {
   copyEnvironment,
   deleteEnvironment,
   deleteEnvironmentSnapshot,
-  listEnvironments,
   rebuildEnvironmentSnapshot,
   setEnvironmentDefault,
 } from '@/lib/api/environments';
@@ -132,8 +133,10 @@ async function editableTeams(): Promise<EnvironmentTeam[]> {
  */
 export function EnvironmentManager() {
   const t = useT();
-  const [items, setItems] = useState<SavedEnvironment[] | null>(null);
-  const [globals, setGlobals] = useState(emptyEnvironment(null));
+  const account = useSignedInAccount();
+  const [kept] = useState(() => environmentsRead.last(account));
+  const [items, setItems] = useState<SavedEnvironment[] | null>(kept?.environments ?? null);
+  const [globals, setGlobals] = useState(kept?.globals ?? emptyEnvironment(null));
   const [repos, setRepos] = useState<string[]>([]);
   const [editing, setEditing] = useState<EnvironmentConfig | null>(null);
   // Said as it is shown: the effect that sets it needs no `t`.
@@ -157,23 +160,28 @@ export function EnvironmentManager() {
   const heading = useRef<HTMLHeadingElement>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [discarding, setDiscarding] = useState<string | null>(null);
-  const [snapshotsEnabled, setSnapshotsEnabled] = useState(false);
+  const [snapshotsEnabled, setSnapshotsEnabled] = useState(Boolean(kept?.snapshots_enabled));
   // Only the most recently sent read may land: a poll sent before an action must not put back the
   // list that action changed.
   const latest = useRef(0);
-  const load = useCallback(async () => {
-    const request = ++latest.current;
-    try {
-      const result = await listEnvironments();
-      if (request !== latest.current) return;
-      setItems(result.environments);
-      setGlobals(result.globals);
-      setSnapshotsEnabled(Boolean(result.snapshots_enabled));
-    } catch (e) {
-      // A newer read is on its way and reports for itself.
-      if (request === latest.current) throw e;
-    }
-  }, []);
+  const load = useCallback(
+    async ({ opening = false }: { opening?: boolean } = {}) => {
+      const request = ++latest.current;
+      try {
+        const result = await (opening
+          ? environmentsRead.read(account)
+          : environmentsRead.reread(account));
+        if (request !== latest.current) return;
+        setItems(result.environments);
+        setGlobals(result.globals);
+        setSnapshotsEnabled(Boolean(result.snapshots_enabled));
+      } catch (e) {
+        // A newer read is on its way and reports for itself.
+        if (request === latest.current) throw e;
+      }
+    },
+    [account],
+  );
   // A snapshot builds, and a test runs, on some host for a few minutes; follow
   // them until they settle.
   const building = (items ?? []).some(
@@ -189,7 +197,7 @@ export function EnvironmentManager() {
   }, [building, load]);
   useEffect(() => {
     let active = true;
-    void load().catch((e) => {
+    void load({ opening: true }).catch((e) => {
       if (active) setError(failure(e, 'common.failed'));
     });
     void getAgentConfig()

@@ -1336,9 +1336,9 @@ the sandbox's name.
   `container_exited` (a `die` nobody asked for), `memory_high` and `pids_high`
   (a reading at 90% of the limit), `browser_crashed`, `mcp_server_failed` (a
   sandbox MCP program could not start or exited on its own; it names the chat and
-  the server), and `archive_too_large` (the workspace was
-  [too large to archive](#sandbox-archives)). A stop or deletion the platform made
-  is not an incident.
+  the server), `archive_too_large` and `archive_no_space` (the workspace was
+  [not archived](#sandbox-archives), for its size or because the host's disk was
+  full). A stop or deletion the platform made is not an incident.
 - **Repeats.** Repeats of a kind within a minute become one `.repeated` row with
   a count. A sandbox records at most 60 rows an hour, and one `dropped` row
   counts the rest.
@@ -2247,11 +2247,27 @@ size raises the limit on uncompressed bytes with it.
 **Disk space and time for an archive.** A host builds archives on the disk that
 holds its containers. One build takes up to five times the maximum archive size
 there, and the builds of a host together at most 20 GiB. A build that would leave
-less than 1 GiB free fails: a clean stop is tried again until there is space, and
-its chat waits for that, while a first prompt ends with an error. Building may
-take 8 of the 12 minutes an archive operation has. A clean stop that runs out of
-them is tried again too. If its workspace holds more uncompressed bytes than the
-maximum archive size, it counts as too large after three such builds.
+less than 1 GiB free fails, and so does one during which the disk or a quota fills
+up:
+
+- A clean stop is tried again until there is space, and its chats wait for that.
+  The host tries one such stop at a time: after 1 minute, after 5 more, and then
+  every 10 minutes. They take turns, and one that failed with as much free space
+  as there is now goes after those that did not. A stop does not wait for that
+  delay when at least 256 MiB more is free than when it last failed, or when
+  another one has just succeeded. A stop that is asked for, as at the end of the
+  Sandbox Manager, tries at once.
+- A first prompt ends with an error.
+
+The sandbox gets an `archive_no_space` [incident](#sandbox-incidents), at most once
+an hour while the stop waits, and the host logs `sandbox_archive_no_space` for
+every try. Free disk space on the host. The host's next try follows within 10
+minutes, and that of one chat when its turn comes.
+
+Building may take 8 of the 12 minutes an archive operation has. A clean stop that
+runs out of them is tried again too. If its workspace holds more uncompressed
+bytes than the maximum archive size, it counts as too large after three such
+builds.
 
 **The bucket is set once.** It decides where new archives go, and where
 checkpoints and environment snapshots are read back and deleted: by the exact
@@ -2391,10 +2407,10 @@ permissions, and each object is written once.
   or an operation is open, the stop is not recorded; a later heartbeat records it
   once that work has ended.
 - A heartbeat that reports the container running takes the group's checkpoint out
-  of use. A Fork request sent again can start the container without advancing the
-  fence. When a heartbeat reports the container running and repeats a receipt
-  recorded under the current fence, that checkpoint becomes `superseded` and
-  never covers the group again.
+  of use. A Fork request sent again advances the fence, as the first one does.
+  When a heartbeat reports the container running and repeats a receipt recorded
+  under the current fence, that checkpoint becomes `superseded` and never covers
+  the group again.
 
 #### Restoring a removed host's sandboxes
 
@@ -2616,9 +2632,11 @@ group it cannot reconcile is logged as `shared_sandbox_reconcile_group_failed`
 without affecting the others. Closing a terminal by hand counts as activity, and
 a running container found with no attempt or deadline gets one fresh 30-minute
 window. A sandbox manager that restarts while a terminal is open stops the
-container under it. That sandbox gets the same window: unless it is used again,
-the control plane keeps it as running until the window ends and then records it
-as stopped.
+container under it. The control plane records that stop at once when a heartbeat
+brings a receipt that covers the group
+([Restorable checkpoints](#restorable-checkpoints)). Without one, the sandbox
+gets the same window: unless it is used again, the control plane keeps it as
+running until the window ends and then records it as stopped.
 
 #### Lost attempt leases
 
@@ -4400,6 +4418,20 @@ pages show only that the script failed, and its exit code. Any other failure of
 a preparation, such as one of Docker's, records only
 `sandbox manager failed unexpectedly` with the error's type and the route. Its
 message stays in the sandbox manager's log.
+
+A terminal's owner sees the same script message when the script runs because
+they opened a terminal, and never the text of a Docker or host error. When the
+workspace cannot be reached or started for a terminal, the owner sees only
+`terminal is unavailable`. The sandbox manager logs the cause as
+`terminal request failed`, with the environment's Secrets masked.
+
+The Files and Git views and the workspace download never show an owner the text
+of a Docker or host error either. A failure whose text could quote one is
+answered with `workspace is unavailable`, `retained workspace operation failed`
+or `git workspace inspection failed`, and the sandbox manager logs the cause as
+`workspace request failed`. A terminal request can also be answered with
+`workspace is unavailable`, because the control plane registers the chat with
+its host first.
 
 The output of tests, preparation and actions is stored masked and bounded, with
 each NUL and unpaired surrogate replaced by U+FFFD, because Postgres stores

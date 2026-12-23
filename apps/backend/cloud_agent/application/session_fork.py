@@ -15,12 +15,17 @@ from cloud_agent.crypto.credential_cipher import CredentialCipherError
 from cloud_agent.domain.errors import Refused, Unavailable
 from cloud_agent.domain.execution import SUCCEEDED, TERMINAL_STATES
 from cloud_agent.domain.model_connections import ModelConnectionUnusable
-from cloud_agent.environments.environments import EnvironmentAccessRevoked
+from cloud_agent.environments.environments import (
+    EnvironmentAccessRevoked,
+    EnvironmentEncryptionError,
+    EnvironmentNotFound,
+)
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.session_fork import ForkRefusalCode, ForkRefused
 from cloud_agent.sandbox_manager.sandbox_manager_client import (
     ENVIRONMENT_PREPARATION_TIMEOUT_S,
     SHARED_PLUGIN_SESSION_FORK_TIMEOUT_S,
+    SHARED_SANDBOX_TIMEOUT_S,
     SHARED_SESSION_FORK_TIMEOUT_S,
     SandboxManagerError,
     identity_from_row,
@@ -38,6 +43,7 @@ if TYPE_CHECKING:
         HostPoolRepository,
         ModelConnectionRepository,
         ResidencyRepository,
+        SandboxRepository,
         SessionForkRepository,
     )
     from cloud_agent.ports.environments import EnvironmentBindingRepository
@@ -55,6 +61,7 @@ class _ForkMaterializationStorage(Protocol):
     host_pool: HostPoolRepository
     model_connections: ModelConnectionRepository
     residency: ResidencyRepository
+    sandbox: SandboxRepository
     session_fork: SessionForkRepository
 
     @property
@@ -97,6 +104,12 @@ class _HeldByAnotherRequest(Refused):
             "This native Fork is already being materialized; retry shortly.",
             retry_after_seconds=2,
         )
+
+
+def _fence_changed() -> Refused:
+    return Refused(
+        "conflict", "fork_fence_changed", "The source session changed before Fork could start."
+    )
 
 
 def _credential_refused(exc: Exception) -> Refused | Unavailable:
@@ -160,41 +173,75 @@ async def _required_environment(
     """The source's environment, or ``None`` when it has nothing to prepare."""
     if not source_job.get("environment_binding_id"):
         return None
-    environment = await job_store.environments.get_environment_binding(
-        source_job["user_id"], source_job["environment_binding_id"]
-    )
+    try:
+        environment = await job_store.environments.get_environment_binding(
+            source_job["user_id"], source_job["environment_binding_id"]
+        )
+    except (EnvironmentEncryptionError, EnvironmentNotFound) as exc:
+        raise Unavailable(
+            "environment_unavailable", "This chat's environment could not be read."
+        ) from exc
     return environment if environment.required else None
 
 
-async def _prepare_environment(
+async def _count_start(job_store: _ForkMaterializationStorage, operation: dict[str, Any]) -> int:
+    """Count one start of the source's container, and return the fence its host requests name.
+
+    Counted only for the host and the generation the registration named.
+    """
+    fenced = await job_store.sandbox.fence_workspace_start(
+        thread_id=str(operation["source_thread_id"]),
+        host=str(operation["host"]),
+        generation=int(operation["sandbox_generation"]),
+    )
+    # Only a checkpoint holds a cold or restoring group: its next turn restores it elsewhere.
+    if fenced is None or fenced[0] in {"cold", "restoring"} or fenced[1] is None:
+        raise _fence_changed()
+    return fenced[1]
+
+
+async def _ready_host(
     job_store: _ForkMaterializationStorage,
     sandbox_manager: SandboxManagerClient,
     operation: dict[str, Any],
-    environment: BoundEnvironment,
+    environment: BoundEnvironment | None,
     coordinator_token: str,
-) -> None:
-    """Prepare the source's environment on its host, before any residency is minted.
+) -> dict[str, Any]:
+    """Have the source's host ready to fork, before any residency is minted.
 
-    The operation is held meanwhile, so a repeated request neither prepares beside this one
-    nor fails the Fork under it.
+    Returns the operation with the start fence the Fork must name. Every request of a Fork, a
+    repeated one too, counts a start of its own, and only once it holds the operation and the host
+    has answered it. Counted while another request works on the Fork, it would leave the checkpoint
+    of that request's run one behind the group. Counted for a host that is down, it would drop the
+    restore point another host can take the chat from.
     """
     operation_id = str(operation["id"])
     await _coordinate(
-        job_store,
-        operation_id,
-        coordinator_token,
-        host_timeout_s=ENVIRONMENT_PREPARATION_TIMEOUT_S,
+        job_store, operation_id, coordinator_token, host_timeout_s=SHARED_SANDBOX_TIMEOUT_S
     )
-    # The preparation may start the container. Without the Fork's fence the host would count the
-    # whole run as unfenced, and its checkpoint would cover no chat of the group.
-    fenced = sandbox_manager.with_start_seq(operation.get("start_seq"))
     try:
-        await fenced.prepare_environment(str(operation["source_thread_id"]), environment)
-    except SandboxManagerError as exc:
+        await sandbox_manager.register_shared_sandbox(_recorded_group(operation))
+        start_seq = await _count_start(job_store, operation)
+        if environment is not None:
+            # Scripts can run for minutes. The operation is held meanwhile, so a repeated request
+            # neither prepares beside this one nor fails the Fork under it.
+            await _coordinate(
+                job_store,
+                operation_id,
+                coordinator_token,
+                host_timeout_s=ENVIRONMENT_PREPARATION_TIMEOUT_S,
+            )
+            await sandbox_manager.with_start_seq(start_seq).prepare_environment(
+                str(operation["source_thread_id"]), environment
+            )
+    except (SandboxManagerError, Refused) as exc:
         await job_store.session_fork.release_session_fork_materialization(
             operation_id=operation_id, coordinator_token=coordinator_token
         )
-        raise ForkHostFailed(exc) from exc
+        if isinstance(exc, SandboxManagerError):
+            raise ForkHostFailed(exc) from exc
+        raise
+    return {**operation, "start_seq": start_seq}
 
 
 async def materialize_session_fork(
@@ -208,11 +255,11 @@ async def materialize_session_fork(
     Raises:
         Refused: an incomplete manifest, a fork already being materialized, a
             changed fence, or a connection that cannot serve it.
-        Unavailable: an unreachable host, unreadable connection keys, or a
-            receipt that does not match.
+        Unavailable: an unreachable host, unreadable connection keys or
+            environment, or a receipt that does not match.
         EnvironmentAccessRevoked: the owner left the team whose environment it uses.
-        ForkHostFailed: the retaining host's own failure to prepare the environment
-            or to fork.
+        ForkHostFailed: the retaining host's own failure to register the group, to
+            prepare the environment or to fork.
     """
     operation_id = str(operation["id"])
 
@@ -258,9 +305,9 @@ async def materialize_session_fork(
     environment = await _required_environment(job_store, source_job)
     if environment is not None:
         launch_common["environment"] = environment_payload(environment)
-        await _prepare_environment(
-            job_store, sandbox_manager, operation, environment, coordinator_token
-        )
+    operation = await _ready_host(
+        job_store, sandbox_manager, operation, environment, coordinator_token
+    )
     await _coordinate(
         job_store,
         operation_id,
@@ -281,9 +328,7 @@ async def materialize_session_fork(
             operation_id=operation_id,
             coordinator_token=coordinator_token,
         )
-        raise Refused(
-            "conflict", "fork_fence_changed", "The source session changed before Fork could start."
-        )
+        raise _fence_changed()
     try:
         source_fields, target_fields = await _fork_credentials(job_store, source_job, residencies)
     except (ModelConnectionUnusable, CredentialCipherError) as exc:

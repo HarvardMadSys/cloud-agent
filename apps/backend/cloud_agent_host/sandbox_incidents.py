@@ -4,7 +4,7 @@ Three sources, one outbox ("Sandbox incidents" in ``docs/developer/operations.md
 
 - **Docker events**: a container's ``oom`` and ``die``. A ``die`` preceded by Docker's
   ``kill`` was asked for, and is not an incident.
-- **Resource readings** near a limit, and archives skipped for their size.
+- **Resource readings** near a limit, and archives that were not built for lack of room.
 - **In-sandbox journals**: the browser service and each slot's MCP runner append failures
   to a bounded JSONL journal, read in one exec per sandbox from the last cursor held.
 
@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from cloud_agent_host.observe.sandbox_resources import DockerResourceReading
+    from cloud_agent_shared.sandbox_incidents import UnarchivedKind
 
 logger = get_logger(__name__)
 
@@ -552,13 +553,15 @@ class SandboxIncidents:
                 details={"peak": int(value), "limit": int(limit)},
             )
 
-    def observe_archive_too_large(self, sandbox_id: str, container_id: str, limit: int) -> None:
-        """A workspace was not archived: ``limit`` is the most bytes an archive may have."""
+    def observe_unarchived(
+        self, kind: UnarchivedKind, sandbox_id: str, container_id: str, limit: int
+    ) -> None:
+        """A workspace was not archived: ``limit`` is the bytes allowed, or the disk's room."""
         now = self._clock()
         self.outbox.observe(
             sandbox_id,
-            "archive_too_large",
-            incident_id=f"archive:{container_id[:12]}:{int(now)}",
+            kind,
+            incident_id=f"{kind}:{container_id[:12]}:{int(now)}",
             observed_at=now,
             details={"limit": limit},
         )

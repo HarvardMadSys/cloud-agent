@@ -11,6 +11,9 @@ export function cacheUserProfile(userId: string, profile: UserProfile) {
   profiles.write(userId, profile);
 }
 
+/** The profile as the app last read or saved it, or null. */
+export const lastUserProfile = (userId: string): UserProfile | null => profiles.last(userId);
+
 export function useUserProfile(userId?: string) {
   const { data: profile, loading } = profiles.useResource(userId);
 

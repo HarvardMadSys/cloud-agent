@@ -7,6 +7,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocale } from '@/components/providers';
+import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import { Select } from '@/components/ui/Select';
 import {
   CONTEXT_SORTS,
@@ -25,6 +26,7 @@ import { Bar, ContextCompositionChart } from './ContextCompositionChart';
 import { ContextInsightsFilterBar, ContextProjectGroups } from './ContextInsightsFilters';
 import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
+import { INSIGHTS_PAGE, usageInsights } from './settingsReads';
 import { Badge } from '@/components/ui/Badge';
 import { CompositionOutline } from './UsageOutlines';
 import {
@@ -44,7 +46,6 @@ import '@/lib/i18n/dictionaries/contextDashboard';
 
 /** How soon to ask again while runs are still being read. */
 export const PROFILING_RETRY_MS = 2_500;
-const PAGE = 25;
 const MAX_PAGE = 50;
 
 const SORT_LABEL: Record<ContextSort, TranslationKey> = {
@@ -55,23 +56,25 @@ const SORT_LABEL: Record<ContextSort, TranslationKey> = {
 };
 
 interface InsightsQuery {
+  account: string | undefined;
   range: UsageRangePreset;
   sort: ContextSort;
   filters: ContextInsightsFilters;
 }
 
 /** The first page, and with it as many rows as `shown`, so a repeated read keeps what is shown. */
-async function readShown(query: InsightsQuery, shown: number, signal: AbortSignal) {
-  const first = await getContextInsights({
-    ...query,
-    limit: Math.min(MAX_PAGE, Math.max(PAGE, shown)),
-    signal,
-  });
+async function readShown({ account, ...query }: InsightsQuery, shown: number, signal: AbortSignal) {
+  // Only the section as it opens is kept for the next visit.
+  const opening = query.sort === 'recent' && !hasFilters(query.filters) && shown <= INSIGHTS_PAGE;
+  const limit = Math.min(MAX_PAGE, Math.max(INSIGHTS_PAGE, shown));
+  const first = await (opening
+    ? usageInsights.read(account, query.range)
+    : getContextInsights({ ...query, limit, signal }));
   let rows = first.conversations;
   let cursor = first.next_cursor;
   while (cursor && shown > MAX_PAGE && rows.length < shown && !signal.aborted) {
-    const limit = Math.min(MAX_PAGE, shown - rows.length);
-    const next = await getContextInsights({ ...query, cursor, limit, signal });
+    const left = Math.min(MAX_PAGE, shown - rows.length);
+    const next = await getContextInsights({ ...query, cursor, limit: left, signal });
     rows = [...rows, ...next.conversations];
     cursor = next.next_cursor;
   }
@@ -80,15 +83,22 @@ async function readShown(query: InsightsQuery, shown: number, signal: AbortSigna
 
 /** The first page for a range, sort and filters, later pages on request, and a retry. */
 function useInsights(range: UsageRangePreset, sort: ContextSort, filters: ContextInsightsFilters) {
-  const [page, setPage] = useState<ContextInsightsPage | null>(null);
-  const [rows, setRows] = useState<ConversationContext[]>([]);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const account = useSignedInAccount();
+  const [page, setPage] = useState<ContextInsightsPage | null>(() =>
+    usageInsights.last(account, range),
+  );
+  const [rows, setRows] = useState<ConversationContext[]>(page?.conversations ?? []);
+  const [cursor, setCursor] = useState<string | null>(page?.next_cursor ?? null);
   const [error, setError] = useState<TranslationKey | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(page === null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const latest = useRef(0);
-  const shown = useRef(0);
+  const shown = useRef(rows.length);
+  /** Whether what is on screen is the last visit's, which this one reads again behind it. */
+  const opened = useRef(page !== null);
+  /** That read, until it ends. */
+  const behind = useRef(0);
 
   const show = useCallback((read: Awaited<ReturnType<typeof readShown>>) => {
     shown.current = read.rows.length;
@@ -99,15 +109,20 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
   }, []);
 
   // Another ranking starts from its first page.
-  useEffect(() => {
-    shown.current = 0;
-  }, [range, sort, filters]);
+  useEffect(
+    () => () => {
+      shown.current = 0;
+    },
+    [account, range, sort, filters],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
     const request = ++latest.current;
-    setLoading(true);
-    readShown({ range, sort, filters }, shown.current, controller.signal)
+    setLoading(!opened.current);
+    behind.current = opened.current ? request : 0;
+    opened.current = false;
+    readShown({ account, range, sort, filters }, shown.current, controller.signal)
       .then(
         (read) => {
           if (request === latest.current) show(read);
@@ -118,9 +133,10 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
       )
       .finally(() => {
         if (request === latest.current) setLoading(false);
+        if (request === behind.current) behind.current = 0;
       });
     return () => controller.abort();
-  }, [range, sort, filters, attempt, show]);
+  }, [account, range, sort, filters, attempt, show]);
 
   // Ask again while the ranking is incomplete; a later read profiles more runs. A read the owner
   // asked for goes first: the poll stops for it, and starts again once it has answered.
@@ -130,22 +146,32 @@ function useInsights(range: UsageRangePreset, sort: ContextSort, filters: Contex
     if (!polling) return undefined;
     return pollWhileVisible(async (signal) => {
       try {
-        const read = await readShown({ range, sort, filters }, shown.current, signal);
+        const read = await readShown({ account, range, sort, filters }, shown.current, signal);
         if (!signal.aborted) show(read);
       } catch (cause) {
         if (!signal.aborted) setError(errorKey(cause));
       }
       return PROFILING_RETRY_MS;
     }, PROFILING_RETRY_MS);
-  }, [polling, range, sort, filters, show]);
+  }, [polling, account, range, sort, filters, show]);
 
   /** Reads the next page; once the last is read, returns its first row. */
   const showMore = async (): Promise<string | undefined> => {
     if (!cursor || loadingMore) return undefined;
     setLoadingMore(true);
+    // The next page follows on from the rows on screen, so a first page still being read behind
+    // them no longer replaces them. The next visit opens with it.
+    if (behind.current) latest.current += 1;
+    behind.current = 0;
     const request = latest.current;
     try {
-      const next = await getContextInsights({ range, sort, filters, cursor, limit: PAGE });
+      const next = await getContextInsights({
+        range,
+        sort,
+        filters,
+        cursor,
+        limit: INSIGHTS_PAGE,
+      });
       if (request !== latest.current) return undefined;
       shown.current += next.conversations.length;
       setRows((current) => [...current, ...next.conversations]);
@@ -221,7 +247,8 @@ export function ContextInsights({ range }: { range: UsageRangePreset }) {
         <InsightsTiles page={page} loading={loading} />
         {page?.activity ? (
           <ContextActivityHeatmap
-            key={`${page.period.since}:${page.period.until}`}
+            // It draws whole days, so a later read of the same range changes only its cells.
+            key={`${page.period.since.slice(0, 10)}:${page.period.until.slice(0, 10)}`}
             since={page.period.since}
             until={page.period.until}
             activity={page.activity}

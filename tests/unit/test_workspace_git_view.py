@@ -93,6 +93,22 @@ def _sign_head(repo: Path) -> None:
     _git("update-ref", "HEAD", sha, cwd=repo)
 
 
+@pytest.mark.parametrize("inspect", [run_git, run_git_metadata])
+def test_a_failed_git_view_logs_what_git_or_docker_said_and_hides_it(
+    backend, tmp_path, caplog, inspect
+):
+    repo = _repo(tmp_path / "ws")
+
+    with pytest.raises(HTTPException) as refused:
+        inspect(backend, repo, "f" * 40)
+
+    assert refused.value.status_code == 502
+    assert refused.value.detail == "git workspace inspection failed"
+    (record,) = [r for r in caplog.records if r.name == "cloud_agent_host.sandbox_manager"]
+    assert record.event == "workspace_request_failed"
+    assert "fatal: " in record.getMessage()
+
+
 def test_git_view_runs_no_command_the_workspace_config_names(backend, tmp_path):
     repo = _repo(tmp_path / "ws")
     fsmonitor, fsmonitor_ran = _planted(tmp_path, "fsmonitor", "exit 1")

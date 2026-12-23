@@ -113,12 +113,15 @@ async def reserve(
 
 
 async def settled_stopped_group(
-    pool, store: Storage, sandbox_id: str = "asbx_restore"
+    pool, store: Storage, sandbox_id: str = "asbx_restore", **created: Any
 ) -> tuple[dict, dict]:
-    """One chat that ran a turn on ``runner-a`` and whose container stopped."""
+    """One chat that ran a turn on ``runner-a`` and whose container stopped.
+
+    ``created`` changes what its job is created with.
+    """
     await enable_archives(store)
     await enrol_host(store, "runner-a", ARCHIVE_HOST)
-    job = await _create_job(store)
+    job = await _create_job(store, **created)
     claim = await claim_on_host(store, "runner-a", ARCHIVE_HOST)
     assert claim is not None and claim["id"] == job["id"]
     sandbox = await reserve(store, job, claim, "runner-a", sandbox_id)
@@ -201,8 +204,10 @@ def receipt(group: dict, job: dict, **changes: Any) -> dict[str, Any]:
     return values
 
 
-async def covered(pool, store: Storage, sandbox_id: str = "asbx_restore") -> tuple[dict, dict]:
-    job, group = await settled_stopped_group(pool, store, sandbox_id)
+async def covered(
+    pool, store: Storage, sandbox_id: str = "asbx_restore", **created: Any
+) -> tuple[dict, dict]:
+    job, group = await settled_stopped_group(pool, store, sandbox_id, **created)
     assert await store.sandbox.record_sandbox_checkpoint(
         host="runner-a", thread_id=job["thread_id"], checkpoint=receipt(group, job)
     )
