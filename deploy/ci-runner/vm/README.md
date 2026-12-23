@@ -58,8 +58,10 @@ You need root on the server and an owner of the GitHub organization.
 
 - A VM's console is in the server's journal: `journalctl -u ci-vm@1`. That is all
   that is left of a VM afterwards.
-- To change the number of slots or deny another range, run the installer again. It
-  remembers the denied ranges, in `/etc/ci-vm/deny`.
+- To change a setting, run the installer again. It remembers the denied ranges, in
+  `/etc/ci-vm/deny`. A VM that is waiting or at work keeps the old settings until it
+  has done a job; run `install.sh --stop` first to have the new ones at once.
+  Lowering the number of slots ends the jobs of the slots it removes.
 - To take a server out of service, run
   `sudo deploy/ci-runner/vm/install.sh --stop`. That ends the jobs it is running.
 - To rebuild the image now, run `sudo systemctl start ci-vm-image`. VMs already

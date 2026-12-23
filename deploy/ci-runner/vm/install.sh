@@ -26,8 +26,9 @@
 #   --stop           take the machine out of service, for good or until the next
 #                    install: ends its VMs and the jobs in them
 #
-# Safe to run again: it replaces the settings, and a VM already running finishes
-# its job on the old ones.
+# Safe to run again: it replaces the settings. A VM that is waiting or at work keeps
+# the old ones, its label included, until it has done a job; --stop first to have
+# them at once. Lowering --slots ends the jobs of the slots it removes.
 
 set -Eeuo pipefail
 # The VMs' accounts read what this writes; the App's key gets a mode of its own.
@@ -38,7 +39,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LIBEXEC=/usr/local/libexec/ci-vm
 SETTINGS=/etc/ci-vm
 UNITS=/etc/systemd/system
-IMAGE=/var/lib/ci-vm/image.qcow2
+TMPFILES=/etc/tmpfiles.d
+IMAGES=/var/lib/ci-vm
 CPUS=4
 MEMORY_GIB=16
 DISK_GIB=60
@@ -57,6 +59,9 @@ log() { printf '[ci-vm] %s\n' "$*"; }
 die() {
   printf '[ci-vm] ERROR: %s\n' "$*" >&2
   exit 1
+}
+is_ipv4_range() {
+  python3 -I -c 'import ipaddress, sys; ipaddress.IPv4Network(sys.argv[1])' "$1" 2>/dev/null
 }
 usage() { awk 'NR > 1 { if (!/^#/) exit; print }' "$0"; }
 
@@ -106,7 +111,7 @@ Remove them first, and reinstall the machine if they ran code nobody had reviewe
   # Full disks of every slot must fit, or one job could starve the others.
   free="$(df --output=avail -BG /var/lib | tail -n 1 | tr -dc 0-9)"
   # The directories are not there before the first install.
-  used="$({ du -sc -BG /var/lib/ci-vm /var/lib/private/ci-vm-slots /var/lib/private/ci-vm-image 2>/dev/null || true; } |
+  used="$({ du -sc -BG "$IMAGES" /var/lib/private/ci-vm-slots /var/lib/private/ci-vm-image 2>/dev/null || true; } |
     tail -n 1 | tr -dc 0-9)"
   need=$((SLOTS * DISK_GIB + HOST_DISK_GIB))
   ((need <= free + used)) ||
@@ -115,19 +120,24 @@ Remove them first, and reinstall the machine if they ran code nobody had reviewe
 
 write_files() {
   local cidr networks denied=("${DENIED[@]}")
-  openssl pkey -in "$APP_KEY" -noout 2>/dev/null || die "${APP_KEY} is not a private key"
-  install -d -m 0755 "$SETTINGS" /var/lib/ci-vm "$LIBEXEC" "${LIBEXEC}/guest" "${UNITS}/ci-vm@.service.d"
-  [[ "$APP_KEY" -ef "${SETTINGS}/app-key.pem" ]] || install -m 0600 "$APP_KEY" "${SETTINGS}/app-key.pem"
-  install -m 0755 "${HERE}/ci-vm" "${HERE}/build-image.sh" "$LIBEXEC"
+  mkdir -p "$SETTINGS"
   touch "${SETTINGS}/deny"
   if ((${#EXTRA_DENIED[@]})); then
-    printf '%s\n' "${EXTRA_DENIED[@]}" >>"${SETTINGS}/deny"
-    sort -u -o "${SETTINGS}/deny" "${SETTINGS}/deny"
+    # The blank line keeps a file edited by hand, without a last newline, whole.
+    printf '\n%s' "${EXTRA_DENIED[@]}" >>"${SETTINGS}/deny"
   fi
+  while read -r cidr; do
+    is_ipv4_range "$cidr" || die "${SETTINGS}/deny: ${cidr} is not an IPv4 range"
+    denied+=("$cidr")
+  done < <(awk '{ sub(/#.*/, "") } NF { print $1 }' "${SETTINGS}/deny" | sort -u)
+  openssl pkey -in "$APP_KEY" -noout 2>/dev/null || die "${APP_KEY} is not a private key"
+  install -d -m 0755 "$SETTINGS" "$IMAGES" "$LIBEXEC" "${LIBEXEC}/guest" "${UNITS}/ci-vm@.service.d"
+  [[ "$APP_KEY" -ef "${SETTINGS}/app-key.pem" ]] || install -m 0600 "$APP_KEY" "${SETTINGS}/app-key.pem"
+  install -m 0755 "${HERE}/ci-vm" "${HERE}/build-image.sh" "$LIBEXEC"
   networks="$("${LIBEXEC}/ci-vm" networks)"
   while read -r cidr; do
     [[ -z "$cidr" ]] || denied+=("$cidr")
-  done < <(cat "${SETTINGS}/deny" - <<<"$networks")
+  done <<<"$networks"
 
   # Each VM's own account reads this file, so nothing secret goes in it.
   cat >"${SETTINGS}/config" <<CONFIG
@@ -135,7 +145,7 @@ write_files() {
 GITHUB_ORG=${ORG}
 GITHUB_APP_ID=${APP_ID}
 RUNNER_LABEL=${LABEL}
-VM_IMAGE=${IMAGE}
+VM_IMAGE=${IMAGES}/image.qcow2
 VM_ACCEL=${ACCEL}
 VM_CPU=${CPU}
 VM_CPUS=${CPUS}
@@ -150,14 +160,14 @@ CONFIG
 
   install -m 0644 "${HERE}"/guest/* "${HERE}/../provision.sh" "${HERE}/../job-started.sh" "${LIBEXEC}/guest"
   install -m 0644 "${HERE}"/units/*.service "${HERE}"/units/*.timer "$UNITS"
-  install -m 0644 "${HERE}/units/ci-vm.conf" /etc/tmpfiles.d/ci-vm.conf
-  systemd-tmpfiles --create /etc/tmpfiles.d/ci-vm.conf
+  install -m 0644 "${HERE}/units/ci-vm.conf" "${TMPFILES}/ci-vm.conf"
+  systemd-tmpfiles --create "${TMPFILES}/ci-vm.conf"
   systemctl daemon-reload
 }
 
 start() {
   local unit slot
-  if [[ ! -e "$IMAGE" ]]; then
+  if [[ ! -e "${IMAGES}/image.qcow2" ]]; then
     log "building the VM image; follow it with: journalctl -fu ci-vm-image"
     systemctl start ci-vm-image.service || die "the image was not built: see journalctl -u ci-vm-image"
   fi
@@ -183,10 +193,21 @@ stop() {
   log "stopped: no slot runs or will start again"
 }
 
+# Whether slot $1 has a VM, or gets one within two minutes: between two VMs a slot
+# has none, for up to a minute.
+has_vm() {
+  local tries
+  for ((tries = 0; tries < 24; tries++)); do
+    [[ "$(systemctl show -p SubState --value "$1")" != running ]] || return 0
+    sleep 5
+  done
+  return 1
+}
+
 check() {
-  local denied unit state count=0 failed=0
-  denied="$(sed -n 's/^IPAddressDeny=//p' "${UNITS}/ci-vm@.service.d/network.conf" 2>/dev/null | paste -sd' ')"
-  [[ -n "$denied" ]] || die "not installed on this machine"
+  local denied unit count=0 failed=0
+  [[ -e "${UNITS}/ci-vm@.service.d/network.conf" ]] || die "not installed on this machine"
+  denied="$(sed -n 's/^IPAddressDeny=//p' "${UNITS}/ci-vm@.service.d/network.conf" | paste -sd' ')"
   # The filter every slot has, tried in a unit of its own.
   if systemd-run --quiet --wait --pipe --collect -p DynamicUser=yes -p IPAddressDeny="$denied" \
     "${LIBEXEC}/ci-vm" sealed; then
@@ -201,9 +222,8 @@ check() {
   fi
   for unit in $(slots); do
     count=$((count + 1))
-    state="$(systemctl show -p SubState --value "$unit")"
-    if [[ "$state" != running ]]; then
-      log "PROBLEM: ${unit} has no VM running (${state}): see journalctl -u ${unit} -u ${unit/@/-ticket@}"
+    if ! has_vm "$unit"; then
+      log "PROBLEM: ${unit} has no VM: see journalctl -u ${unit} -u ${unit/@/-ticket@}"
       failed=1
     fi
   done
@@ -237,8 +257,7 @@ while (($#)); do
         --slots) SLOTS="$2" ;;
         --label) LABEL="$2" ;;
         --deny)
-          python3 -I -c 'import ipaddress, sys; ipaddress.IPv4Network(sys.argv[1])' "$2" 2>/dev/null ||
-            die "--deny $2 is not an IPv4 range"
+          is_ipv4_range "$2" || die "--deny $2 is not an IPv4 range"
           EXTRA_DENIED+=("$2")
           ;;
       esac

@@ -9,6 +9,7 @@ README.md beside the scripts says how to check a host.
 from __future__ import annotations
 
 import base64
+import errno
 import importlib.machinery
 import importlib.util
 import itertools
@@ -120,7 +121,9 @@ class Host:
     def tickets(self) -> Path:
         return self.root / "tickets"
 
-    def run(self, *arguments: str, **environment: str) -> subprocess.CompletedProcess[str]:
+    def run(
+        self, *arguments: str, timeout: float = 60, **environment: str
+    ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, "-I", str(SCRIPT), *arguments],
             env={
@@ -134,7 +137,7 @@ class Host:
             },
             capture_output=True,
             text=True,
-            timeout=60,
+            timeout=timeout,
             check=False,
         )
 
@@ -361,14 +364,32 @@ def test_what_was_seen_of_an_earlier_vm_says_nothing_of_the_next(host: Host) -> 
     assert host.restarted() == []
 
 
-def test_reap_leaves_a_vm_it_cannot_judge(host: Host) -> None:
+def test_reap_leaves_a_vm_it_cannot_judge_and_sees_to_the_others(host: Host) -> None:
     host.record("1", 1, age=3600)
-    # Signing in works; the question about the runner does not.
+    host.record("2", 2, age=3600)
+    # Signing in works; the question about the first runner does not.
     answer = host.github.answer
     host.github.answer = lambda method, path: (  # type: ignore[method-assign]
         (500, {}) if path == f"{RUNNERS}/1" else answer(method, path)
     )
     assert host.run("reap").returncode == 1
+    assert host.restarted() == ["2"]
+
+
+def test_reap_leaves_a_slot_that_has_moved_on_to_its_next_vm(host: Host) -> None:
+    host.record("1", 1, age=3600)
+    answer = host.github.answer
+
+    def moved_on(method: str, path: str) -> tuple[int, dict]:
+        # The next ticket is written while GitHub answers about the last one.
+        if path == f"{RUNNERS}/1":
+            (host.tickets / "1/runner.json").write_text(
+                json.dumps({"id": 9, "name": "next", "created": 0})
+            )
+        return answer(method, path)
+
+    host.github.answer = moved_on  # type: ignore[method-assign]
+    assert host.run("reap").returncode == 0
     assert host.restarted() == []
 
 
@@ -418,19 +439,28 @@ def test_every_denied_range_is_tried(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert tried == ["10.0.0.1", "203.0.113.7", "::1"]
 
 
-def test_a_machine_that_joined_another_network_starts_no_vm(
-    host: Host, monkeypatch: pytest.MonkeyPatch
+def test_a_machine_that_joined_another_network_starts_no_vm(host: Host) -> None:
+    host.addresses("10.1.2.3/24", "198.51.100.4/24")
+    with pytest.raises(subprocess.TimeoutExpired) as waiting:
+        host.run("ticket", "1", timeout=3, CI_VM_RETRY_SECONDS="0.2")
+    assert b"198.51.100.0/24, which is open to the VMs" in (waiting.value.stderr or b"")
+    # It asks GitHub for no runner while it waits for the installer.
+    assert host.github.requests == []
+
+
+def test_a_range_that_cannot_be_judged_counts_as_open(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     module = _load()
-    monkeypatch.setattr(module, "CONFIG", host.root / "config")
-    monkeypatch.setenv("PATH", str(host.root / "bin"), prepend=os.pathsep)
-    module.covered()
-    host.addresses("10.1.2.3/24", "198.51.100.4/24")
-    with pytest.raises(module.Failure, match=r"198\.51\.100\.0/24, which is open to the VMs"):
-        module.covered()
-    # Before it registers a runner, not after.
-    source = SCRIPT.read_text()
-    assert source.index("            covered()") < source.index("            register(slot)")
+    (tmp_path / "config").write_text("DENIED=10.0.0.0/8\n")
+    monkeypatch.setattr(module, "CONFIG", tmp_path / "config")
+
+    def refuse(*_: object) -> None:
+        raise OSError(errno.ENOBUFS, "No buffer space available")
+
+    monkeypatch.setattr(module.socket, "socket", refuse)
+    with pytest.raises(module.Failure, match="cannot tell whether"):
+        module.sealed()
 
 
 def test_the_vm_is_given_no_way_around_the_filter(
@@ -472,7 +502,109 @@ def test_the_vms_unit_checks_the_filter_before_it_starts_the_vm() -> None:
     assert wanted <= set(unit.splitlines())
 
 
+@pytest.mark.parametrize(
+    ("unit", "directives"),
+    [
+        # A new ticket for every VM, and a new VM after every one.
+        (
+            "units/ci-vm@.service",
+            ["Requires=ci-vm-ticket@%i.service", "Restart=always", "StartLimitIntervalSec=0"],
+        ),
+        # The console is the job's to flood.
+        ("units/ci-vm@.service", ["LogRateLimitIntervalSec=30s", "LogRateLimitBurst=1000"]),
+        (
+            "units/ci-vm-ticket@.service",
+            ["TimeoutStartSec=infinity", "ReadWritePaths=/run/ci-vm-tickets"],
+        ),
+        ("units/ci-vm-reap.service", ["ReadWritePaths=/run/ci-vm-tickets"]),
+        # One job, then off; and what it printed reaches the server's journal.
+        ("guest/ci-runner.service", ["ExecStopPost=+/usr/bin/systemctl --no-block poweroff"]),
+        ("guest/ci-runner.service", ["StandardOutput=file:/dev/ttyS0", "LoadCredential=jitconfig"]),
+    ],
+)
+def test_the_units_say_what_the_design_rests_on(unit: str, directives: list[str]) -> None:
+    assert set(directives) <= set((VM / unit).read_text().splitlines())
+
+
 # ── The installer and the image ──────────────────────────────────────────
+
+
+def _write_files(root: Path, deny: str, *extra: str) -> subprocess.CompletedProcess[str]:
+    """Run the installer's `write_files` with every path under `root`."""
+    functions = (VM / "install.sh").read_text().partition('\nORG=""')[0]
+    fakes = root / "bin"
+    fakes.mkdir(exist_ok=True)
+    for name, body in {
+        "systemctl": "",
+        "systemd-tmpfiles": "",
+        "ip": """echo '[{"addr_info": [{"local": "198.51.100.4", "prefixlen": 24}]}]'""",
+        "openssl": "",
+    }.items():
+        (fakes / name).write_text(f"#!/bin/sh\n{body}\n")
+        (fakes / name).chmod(0o755)
+    for folder in ("settings", "tmpfiles"):
+        (root / folder).mkdir(exist_ok=True)
+    (root / "settings/deny").write_text(deny)
+    (root / "key").write_text("key")
+    # An administrator's shell may give what it writes to no one else.
+    script = f"""umask 077
+{functions}
+HERE={VM} LIBEXEC={root}/libexec SETTINGS={root}/settings UNITS={root}/units
+TMPFILES={root}/tmpfiles IMAGES={root}/images APP_KEY={root}/key
+ORG=o APP_ID=1 LABEL=ci-vm ACCEL=kvm CPU=host SLOTS=1 EXTRA_DENIED=({" ".join(extra)})
+write_files
+"""
+    return subprocess.run(
+        ["bash", "-c", script],
+        env={"PATH": f"{fakes}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_installer_closes_the_same_ranges_in_the_unit_and_in_the_settings(
+    tmp_path: Path,
+) -> None:
+    # As someone may leave the file: a comment, and no newline at the end.
+    deny = "# the lab\n203.0.113.0/24 # its public range"
+    result = _write_files(tmp_path, deny, "192.0.2.0/24")
+    assert result.returncode == 0, result.stderr
+    drop_in = (tmp_path / "units/ci-vm@.service.d/network.conf").read_text()
+    closed = re.findall(r"^IPAddressDeny=(.*)$", drop_in, re.MULTILINE)
+    settings = (tmp_path / "settings/config").read_text()
+    assert re.findall(r"^DENIED=(.*)$", settings, re.MULTILINE) == [" ".join(closed)]
+    assert {
+        "127.0.0.0/8",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",  # cloud metadata
+        "::/0",
+        "203.0.113.0/24",  # from the file
+        "192.0.2.0/24",  # from --deny
+        "198.51.100.0/24",  # the machine's own network
+    } <= set(closed)
+    # Kept for the next install.
+    assert "192.0.2.0/24" in (tmp_path / "settings/deny").read_text().splitlines()
+
+
+def test_the_vms_accounts_can_read_the_settings_and_not_the_key(tmp_path: Path) -> None:
+    assert _write_files(tmp_path, "").returncode == 0
+    settings = tmp_path / "settings"
+    assert stat.S_IMODE((settings / "app-key.pem").stat().st_mode) == 0o600
+    assert stat.S_IMODE((settings / "config").stat().st_mode) == 0o644
+    assert stat.S_IMODE((tmp_path / "libexec/ci-vm").stat().st_mode) == 0o755
+    assert stat.S_IMODE(settings.stat().st_mode) == 0o755
+
+
+@pytest.mark.parametrize("line", ["203.0.113.5/24", "example", "2001:db8::/32"])
+def test_the_installer_refuses_a_deny_file_it_cannot_read(tmp_path: Path, line: str) -> None:
+    result = _write_files(tmp_path, f"203.0.113.0/24\n{line}\n")
+    assert result.returncode == 1
+    assert f"deny: {line} is not an IPv4 range" in result.stderr
+    # Before it changed anything a slot reads.
+    assert not (tmp_path / "settings/config").exists()
 
 
 @pytest.mark.parametrize("cidr", ["10.0.0.1/8", "example", "2001:db8::/32"])
