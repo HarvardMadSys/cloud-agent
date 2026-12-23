@@ -118,12 +118,23 @@ async def test_a_new_server_is_recorded_created_confirmed_deployed_and_verified_
 
 
 @pytest.mark.asyncio
-async def test_an_enrolled_host_is_deployed_without_a_new_token(monkeypatch):
+async def test_a_host_with_a_heartbeat_is_deployed_without_a_new_token(monkeypatch):
     h = harness(monkeypatch)
     deploy = h.bootstrap.deploy
     effects = await _run(h)
     assert "issue_enroll_token" not in effects
     assert deploy.await_args.args[3] is None
+
+
+@pytest.mark.asyncio
+async def test_an_enrolled_host_that_never_sent_a_heartbeat_gets_a_new_token(monkeypatch):
+    """Its credential may have been stored here without ever reaching the node."""
+    h = harness(monkeypatch)
+    enrolled = h.allocation["hosts"][0]
+    h.host_pool.get_host.side_effect = [{**enrolled, "last_heartbeat_at": None}, enrolled]
+    deploy = h.bootstrap.deploy
+    assert "issue_enroll_token" in await _run(h)
+    assert deploy.await_args.args[3].get_secret_value()
 
 
 @pytest.mark.asyncio

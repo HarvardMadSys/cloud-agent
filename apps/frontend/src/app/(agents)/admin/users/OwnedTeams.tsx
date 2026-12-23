@@ -51,9 +51,10 @@ function TeamRow({
       <p className="text-sm font-medium break-all text-foreground">
         {team.name} <span className="font-mono text-xs text-muted">{team.id}</span>
       </p>
-      {team.members.length === 0 ? (
+      {team.members.length === 0 && team.ineligible_members === 0 && (
         <p className="text-xs text-secondary">{t('adminAccounts.teams.alone')}</p>
-      ) : (
+      )}
+      {team.members.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <FormField layout="inline" label={t('adminAccounts.teams.newOwner')}>
             <Select
@@ -75,6 +76,13 @@ function TeamRow({
               : t('adminAccounts.teams.handOver')}
           </button>
         </div>
+      )}
+      {team.ineligible_members > 0 && (
+        <p className="text-xs text-secondary">
+          {team.ineligible_members === 1
+            ? t('adminAccounts.teams.ineligibleOne')
+            : t('adminAccounts.teams.ineligible', { count: team.ineligible_members })}
+        </p>
       )}
       {error && <Notice error>{error}</Notice>}
     </li>

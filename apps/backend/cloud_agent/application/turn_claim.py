@@ -50,6 +50,7 @@ from cloud_agent.source_control.entitlement import (
 )
 from cloud_agent.tokens import mint_worker_token
 from cloud_agent_shared.environment import environment_payload
+from cloud_agent_shared.event_payloads import flattened_event_payload
 from cloud_agent_shared.runtime_catalog import runtimes_supporting_mcp
 
 if TYPE_CHECKING:
@@ -181,7 +182,8 @@ async def hand_over_claim(
         # Aliases only: the runner learns nothing about where a connection points.
         mcp_bindings=mcp_aliases,
         sandbox_mcp_servers=sandbox_mcp_servers,
-        metadata=claim["metadata"],
+        # Refusing one nested too deep to answer with would strand the turn on its lease.
+        metadata=claim["metadata"] and flattened_event_payload(claim["metadata"]),
     )
 
 

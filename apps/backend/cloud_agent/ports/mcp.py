@@ -195,6 +195,9 @@ class McpConnectionRepository(Protocol):
         same response, and writing NULL over it, which is what this column did,
         leaves every connection unable to renew once its access token expires.
 
+        A client secret belongs to the client that ``auth_config_patch`` names:
+        naming another client without a secret clears the stored one.
+
         ``bump_epoch`` is for a *manual* replacement, where the identity behind
         the credential may be a different account so a call being prepared under
         the old one is refused. A normal refresh keeps the epoch and only moves
@@ -219,7 +222,10 @@ class McpConnectionRepository(Protocol):
         client_id: str,
         client_secret_ciphertext: str | None,
     ) -> bool:
-        """Record the OAuth client a connection authorizes as.
+        """Record the OAuth client its owner supplied for a connection to authorize as.
+
+        It is stored as ``preregistered``, so a later sign-in keeps it for as
+        long as the issuer knows it.
 
         The target is unchanged, so neither the config revision nor the
         authorization epoch moves: a client id says *who is asking*, not *what

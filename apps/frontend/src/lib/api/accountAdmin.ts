@@ -118,6 +118,8 @@ export interface OwnedTeam {
   name: string;
   revision: number;
   members: { user_id: string; role: string; label: string | null }[];
+  /** Other active members, whose account may not use Agent now. */
+  ineligible_members: number;
 }
 export const listOwnedTeams = (accountId: string, signal?: AbortSignal) =>
   getJson<{ teams: OwnedTeam[] }>(accountPath(accountId, '/teams'), signal);

@@ -16,6 +16,7 @@ from cloud_agent.application.owner_access import (
     owner_may_use_agent,
 )
 from cloud_agent.application.pending_messages import settle_queue
+from cloud_agent.domain.execution import TERMINAL_STATES
 from cloud_agent.domain.goals import GoalAction, GoalReport
 from cloud_agent.domain.queued_turns import MAX_QUEUED_TURNS_SETTING, QueuedTurnLimitReached
 from cloud_agent.goals.decision import GoalContext, decide
@@ -133,6 +134,13 @@ async def consume_wakeup(
     if stale is not None:
         await _finish(store, wakeup, stale)
         return "none"
+    stopped = await _stopped_turn(store, wakeup)
+    if stopped is not None:
+        # Before the queue: a message the owner sent after the Stop does not start the goal again.
+        context = _context_for(goal, stopped, owner_triggered=False)
+        return await _stop(
+            store, wakeup=wakeup, action=decide(context), turn_job_id=context.turn_job_id
+        )
     # The owner's waiting message goes before any round the goal would add.
     settled = await settle_queue(
         store, thread_id=thread_id, owners=owners, app_credentials=app_credentials
@@ -158,6 +166,15 @@ async def consume_wakeup(
     if action.kind == "queue_work_round":
         return await _queue_round(store, wakeup=wakeup, goal=goal, context=context)
     return await _stop(store, wakeup=wakeup, action=action, turn_job_id=context.turn_job_id)
+
+
+async def _stopped_turn(store: Any, wakeup: dict[str, Any]) -> dict[str, Any] | None:
+    """The turn a ``finish`` wakeup is about, if its owner stopped it and it has ended."""
+    job_id = _completed_by(wakeup)
+    turn = None if job_id is None else await store.conversation_queries.get_job(job_id)
+    if turn is None or not turn["cancel_requested"] or turn["state"] not in TERMINAL_STATES:
+        return None
+    return turn
 
 
 async def _finish(store: Any, wakeup: dict[str, Any], detail: str, conn: Any = None) -> None:
@@ -244,6 +261,7 @@ def _context_for(
         turn_job_id=turn["id"],
         turn_goal_id=turn["goal_id"],
         turn_state="succeeded" if owner_triggered else turn["state"],
+        turn_stopped=turn["cancel_requested"] and not owner_triggered,
         report_parse=report_parse,
         report=report,
         report_detail=turn["goal_report_detail"],

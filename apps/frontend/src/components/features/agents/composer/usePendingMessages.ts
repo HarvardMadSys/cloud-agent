@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { deleteAttachment } from '@/lib/api/attachments';
 import {
   conflictCurrent,
   deletePendingMessage,
@@ -382,7 +383,18 @@ export function usePendingMessages({
     (message: PendingMessageApi) =>
       mutate(
         message,
-        () => deletePendingMessage(String(threadRef.current), message.id, message.revision),
+        async () => {
+          const result = await deletePendingMessage(
+            String(threadRef.current),
+            message.id,
+            message.revision,
+          );
+          // No page offers its files again. Kept, they would use up the room for new ones until the
+          // control plane collects them.
+          for (const { id } of message.attachments ?? [])
+            void deleteAttachment(id, { keepalive: true }).catch(() => {});
+          return result;
+        },
         { removing: true },
       ),
     [mutate],

@@ -48,6 +48,8 @@ async function refused(locale: Locale, provider: string, status: number, body: u
 
 const typed = (type: string, message: string) => ({ detail: { error: { type, message } } });
 const EXPIRED = 'The source-control authorization expired or is invalid.';
+const BUSY =
+  'Earlier connection changes are still in progress. Nothing was changed. Start connecting again in a minute.';
 const FAILED = 'The source-control authorization could not be completed. Please try again.';
 
 it.each([
@@ -59,6 +61,12 @@ it.each([
   await refused('zh-CN', provider, 400, typed(type, message));
   expect(await screen.findByText(said)).toBeInTheDocument();
   expect(screen.queryByText(message)).not.toBeInTheDocument();
+});
+
+it('says in Chinese that the change did not get its turn', async () => {
+  await refused('zh-CN', 'github', 503, typed('source_control_busy', BUSY));
+  expect(await screen.findByText(/请一分钟后重新开始连接。$/)).toBeInTheDocument();
+  expect(screen.queryByText(BUSY)).not.toBeInTheDocument();
 });
 
 it('says the same refusal in English on an English page', async () => {

@@ -87,7 +87,7 @@ class _Connections:
         self.pool = _Pool(pool_size)
         self.rows: dict[str, dict[str, Any]] = {}
         self.locks: dict[str, asyncio.Lock] = {}
-        #: Times anyone went for an account lock, either way.
+        #: Times anyone tried an account lock.
         self.lock_attempts = 0
         self.reads = 0
         #: Raised by the next try of the lock, as a lost connection would be.
@@ -128,12 +128,6 @@ class _Connections:
         for waited, count, reached in self._waiters:
             if waited == counter and getattr(self, counter) >= count:
                 reached.set()
-
-    @asynccontextmanager
-    async def serialize_gitlab_account(self, *, user_id: str):
-        self._count("lock_attempts")
-        async with self.pool.connection(), self.lock(user_id):
-            yield _Session(self)
 
     @asynccontextmanager
     async def try_serialize_gitlab_account(self, *, user_id: str):

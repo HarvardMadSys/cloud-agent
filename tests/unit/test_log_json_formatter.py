@@ -131,6 +131,19 @@ def test_an_exception_is_carried_in_the_object(module) -> None:
     assert "ValueError: boom" in payload["exc"]
 
 
+def test_a_failure_with_its_own_reason_carries_it_instead_of_a_traceback() -> None:
+    class Unreachable(RuntimeError):
+        log_reason = "host-a:8092 ConnectError: refused"
+
+    with _isolated_logger(shared, "reason") as (logger, stream):
+        try:
+            raise Unreachable("Try again.")
+        except Unreachable:
+            logger.exception("agent_probe_failed")
+
+    assert json.loads(stream.getvalue())["exc"] == "host-a:8092 ConnectError: refused"
+
+
 def test_text_is_still_the_default(module, monkeypatch) -> None:
     """An operator reading `docker logs` by eye sees what they saw before."""
     monkeypatch.delenv(module.ENV_LOG_FORMAT, raising=False)

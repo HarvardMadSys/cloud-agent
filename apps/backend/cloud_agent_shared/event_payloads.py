@@ -192,7 +192,7 @@ def flattened_event_payload(payload: dict[str, Any]) -> dict[str, Any]:
     Only for a payload already redacted. Workers choose the depth, so the walks
     keep their own stacks rather than recursing.
     """
-    if not _nested_past(payload, MAX_EVENT_PAYLOAD_DEPTH):
+    if not nested_past(payload, MAX_EVENT_PAYLOAD_DEPTH):
         return payload
     pending: list[tuple[Any, dict[Any, Any] | list[Any], int]] = []
 
@@ -224,7 +224,7 @@ def needs_flattening(payload: Any, text: str) -> bool:
         text.count("{") + text.count("[") <= MAX_EVENT_PAYLOAD_DEPTH
     ):
         return False
-    return _nested_past(payload, MAX_EVENT_PAYLOAD_DEPTH)
+    return nested_past(payload, MAX_EVENT_PAYLOAD_DEPTH)
 
 
 #: The last long line walked and what it was read as: the sandbox manager reads
@@ -307,7 +307,7 @@ def _cut(line: str) -> str:
     return "".join(pieces)
 
 
-def _nested_past(value: Any, depth: int) -> bool:
+def nested_past(value: Any, depth: int) -> bool:
     """Whether an object or array in ``value`` lies deeper than ``depth`` levels."""
     return _containers_within(value, depth) is None
 

@@ -16,6 +16,17 @@ _RECORD_ATTRS = frozenset(logging.LogRecord("", logging.NOTSET, "", 0, "", None,
 }
 
 
+def _log_reason(record: logging.LogRecord) -> str | None:
+    """What the record's exception says to log in place of its traceback, if it does.
+
+    For a failure that is expected and repeats, such as a host that does not answer: the
+    exception sets ``log_reason``. One raised while handling it keeps the whole chain.
+    """
+    exc = record.exc_info[1] if record.exc_info else None
+    reason = getattr(exc, "log_reason", None)
+    return reason if isinstance(reason, str) else None
+
+
 class JsonLogFormatter(logging.Formatter):
     """Render a record as one JSON object, with ``extra`` fields at the top level under it."""
 
@@ -33,7 +44,7 @@ class JsonLogFormatter(logging.Formatter):
             if key not in _RECORD_ATTRS and key not in payload:
                 payload[key] = value
         if record.exc_info:
-            payload["exc"] = self.formatException(record.exc_info)
+            payload["exc"] = _log_reason(record) or self.formatException(record.exc_info)
         if record.stack_info:
             payload["stack"] = self.formatStack(record.stack_info)
         # A formatter that raises loses the record.
@@ -58,6 +69,13 @@ class TextLogFormatter(logging.Formatter):
 
     def __init__(self) -> None:
         super().__init__(TEXT_FORMAT)
+
+    def format(self, record: logging.LogRecord) -> str:
+        """Return the line, then the traceback unless a reason in the line stands for it."""
+        if reason := _log_reason(record):
+            shown = {**record.__dict__, "exc_info": None, "exc_text": None, "exc": reason}
+            record = logging.makeLogRecord(shown)
+        return super().format(record)
 
     def formatMessage(self, record: logging.LogRecord) -> str:
         """Return the text line with the record's ``extra`` fields appended."""

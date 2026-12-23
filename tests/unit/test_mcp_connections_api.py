@@ -223,10 +223,11 @@ class FakeStore(AllCapabilities):
         row["access_token_ciphertext"] = kwargs.get("access_token_ciphertext")
         if kwargs.get("refresh_token_ciphertext"):
             row["refresh_token_ciphertext"] = kwargs["refresh_token_ciphertext"]
-        if kwargs.get("client_secret_ciphertext") is not None:
-            row["client_secret_ciphertext"] = kwargs["client_secret_ciphertext"]
-        if kwargs.get("auth_config_patch"):
-            row["auth_config"] = {**(row["auth_config"] or {}), **kwargs["auth_config_patch"]}
+        previous = row["auth_config"] or {}
+        row["auth_config"] = {**previous, **(kwargs.get("auth_config_patch") or {})}
+        secret, client_id = kwargs.get("client_secret_ciphertext"), previous.get("client_id")
+        if secret is not None or client_id not in (None, row["auth_config"].get("client_id")):
+            row["client_secret_ciphertext"] = secret
         for key in (
             "expires_at",
             "issuer",
@@ -276,10 +277,9 @@ class FakeStore(AllCapabilities):
             return False
         previous = (row["auth_config"] or {}).get("client_id")
         row["auth_config"] = {**(row["auth_config"] or {}), "client_id": client_id}
-        if client_secret_ciphertext:
+        if client_secret_ciphertext or previous != client_id:
             row["client_secret_ciphertext"] = client_secret_ciphertext
-        elif previous != client_id:
-            row["client_secret_ciphertext"] = None
+        row["registration"] = "preregistered"
         row["oauth_generation"] += 1
         return True
 
