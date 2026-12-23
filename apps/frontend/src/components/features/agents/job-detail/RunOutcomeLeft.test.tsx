@@ -130,7 +130,7 @@ describe('the commands a stopped run left in the background', () => {
     expect(within(left).getByText('sleep 90')).toBeInTheDocument();
     expect(within(left).getByText(`Output: ${OUTPUT}`)).toBeInTheDocument();
     expect(left).toHaveTextContent(
-      'This run recorded no end for it, so it may still be running. Only the agent can read its output file.',
+      'The sandbox stopped it when the turn ended. Only the agent can read its output file.',
     );
     fireEvent.click(within(card()).getByRole('button', { name: 'Open terminal' }));
     expect(onOpenTerminal).toHaveBeenCalledOnce();

@@ -137,13 +137,13 @@ async def test_a_server_that_was_ready_is_not_given_up_for_a_restart(monkeypatch
     assert h.operation["result"]["boot_waited_seconds"] == 0
 
 
-async def test_a_server_ready_after_all_is_no_longer_marked_as_timed_out(monkeypatch):
+async def test_a_server_ready_after_all_is_no_longer_marked_as_given_up(monkeypatch):
     """The control plane stopped after it marked the server and before it released it."""
-    h = _booting(monkeypatch, waited=BOOT_LIMIT, pool=True, boot_timed_out=True)
+    h = _booting(monkeypatch, waited=BOOT_LIMIT, pool=True, gave_up="boot_timeout")
     h.provider.inspect.return_value = observed()
     await h.reconciler.execute(h.operation)
     assert h.operation["state"] == "succeeded"
-    assert "boot_timed_out" not in h.operation["result"]
+    assert "gave_up" not in h.operation["result"]
 
 
 async def test_a_server_with_its_host_deployed_is_never_released_for_a_restart(monkeypatch):
@@ -186,7 +186,9 @@ async def test_a_release_that_has_begun_is_finished_though_the_server_became_rea
 
 
 async def test_a_release_retried_and_confirmed_by_a_later_read_still_says_why(monkeypatch):
-    h = _booting(monkeypatch, waited=timedelta(0), looked_ago=None, pool=True, boot_timed_out=True)
+    h = _booting(
+        monkeypatch, waited=timedelta(0), looked_ago=None, pool=True, gave_up="boot_timeout"
+    )
     h.operation["step"] = "releasing_failed"
     h.provider.inspect.return_value = observed(state="terminated")
     await h.reconciler.execute(h.operation)

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentJobEventApi } from '@/lib/api/agents';
 import type { AgentEvent } from '../types';
 import { toDisplayEvent } from './events';
+import { ownerFailureMessage } from './jobState';
 
 const AT = '2026-12-20T10:00:00Z';
 
@@ -322,6 +323,19 @@ describe('tool_result', () => {
 });
 
 describe('error', () => {
+  it("says the agent stopped responding, without its server's internal requests", () => {
+    const failure =
+      'agent server failed: event stream lost: timed out; native abort failed: POST /session/ses_a/abort failed: timed out';
+    const text = 'The agent stopped responding, so this response could not finish.';
+    expectRow(stored('error', { text: failure }, AT), {
+      kind: 'lifecycle',
+      text,
+      sourceEventId: 7,
+    });
+    // The turn's own row words the same stored reason through this.
+    expect(ownerFailureMessage(failure)).toBe(text);
+  });
+
   it("gives the owner's reading of the error", () => {
     expectRow(stored('error', { detail: 'sandbox failed: exit 137', text: 'ignored' }, AT), {
       kind: 'lifecycle',

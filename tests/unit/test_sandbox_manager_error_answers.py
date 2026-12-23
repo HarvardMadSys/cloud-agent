@@ -15,7 +15,12 @@ from cloud_agent_host.container.chat_sandbox import RetainedChatLost
 from cloud_agent_host.container.chat_sandbox_models import SandboxRestoreFailed
 from cloud_agent_host.container.sandbox import ProcessBackend, SandboxError
 from cloud_agent_host.drivers import DriverError
-from cloud_agent_host.manager_api.context import TERMINAL_UNAVAILABLE, WORKSPACE_UNAVAILABLE
+from cloud_agent_host.manager_api.context import (
+    FORK_FAILED,
+    TERMINAL_UNAVAILABLE,
+    WORKSPACE_UNAVAILABLE,
+)
+from cloud_agent_host.resident_launch_config import SharedResidentLaunchConfig
 from cloud_agent_host.retained_workspace import RetainedWorkspaceError
 from cloud_agent_host.runtimes import RuntimeEffortUnsupportedError
 from cloud_agent_host.sandbox_manager import create_app
@@ -27,7 +32,10 @@ from cloud_agent_host.session_lifecycle import (
     SessionInTransition,
     SessionLeaseLost,
 )
+from cloud_agent_host.subscription_sign_in import SubscriptionSignInRequired
 from cloud_agent_host.supervisor.group_archive_policy import ControllerArchivePolicy
+from cloud_agent_shared.kept_logins import encode_login, login_digest
+from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -87,6 +95,7 @@ DRIVER_FAILURE = Failure(
     503,
     "the CLI did not start",
     {LISTED_MODELS_HEADER: "model-a,model-b"},
+    raw=True,
 )
 
 _SANDBOX = "sandbox"
@@ -207,8 +216,8 @@ ROUTES = (
         _SANDBOX_VALUE,
     ),
     # Fork makes two calls, and either can fail.
-    Route("POST", f"{_MEMBER}/fork", _FORK, "register_manifest", _ALL_THREE),
-    Route("POST", f"{_MEMBER}/fork", _FORK, "fork_native", _ALL_THREE),
+    Route("POST", f"{_MEMBER}/fork", _FORK, "register_manifest", _ALL_THREE, hidden_as=FORK_FAILED),
+    Route("POST", f"{_MEMBER}/fork", _FORK, "fork_native", _ALL_THREE, hidden_as=FORK_FAILED),
     Route("GET", "/sandboxes", None, "list", _ONLY_SANDBOX),
     Route("GET", "/sandboxes?thread_id=athr_source", None, "list_for_thread", _ONLY_SANDBOX),
     Route(
@@ -422,3 +431,68 @@ async def test_no_route_translates_an_answer_a_runtime_refusal_or_an_unknown_fai
 
     for error in (RuntimeError("private"), OSError("private")):
         _assert_unexpected(await _answer(monkeypatch, route, error), route, type(error).__name__)
+
+
+_FORK_ROUTE = Route(
+    "POST", f"{_MEMBER}/fork", _FORK, "fork_native", _ALL_THREE, hidden_as=FORK_FAILED
+)
+
+
+@pytest.mark.asyncio
+async def test_a_fork_still_tells_the_owner_to_sign_in(monkeypatch, caplog):
+    vendor = subscription_vendor("claude-code")
+    assert vendor is not None
+    error = SubscriptionSignInRequired(vendor)
+
+    response = await _answer(monkeypatch, _FORK_ROUTE, error)
+
+    assert (response.status_code, response.json()) == (503, {"detail": str(error)[:300]})
+    assert not [r for r in caplog.records if getattr(r, "event", None) == "fork_request_failed"]
+
+
+def test_a_launchs_secrets_include_its_local_token_and_each_token_of_a_kept_login():
+    token = "kept-login-access-token-0123456789"
+    login = f'{{"accessToken": "{token}"}}'.encode()
+    kept = {
+        "runtime": "codex",
+        "state": "kept",
+        "content": encode_login(login),
+        "digest": login_digest(login),
+    }
+    launch = SharedResidentLaunchConfig.model_validate(
+        {**_launch(), "inference_local_token": "ab" * 32, "kept_login": kept}
+    )
+
+    assert {token, encode_login(login), "ab" * 32, "provider-key"} <= set(launch.secrets().values())
+
+
+@pytest.mark.asyncio
+async def test_a_forks_hidden_cause_is_logged_without_the_launchs_secrets(monkeypatch, caplog):
+    launch = {
+        **_launch(),
+        "github_credential": "github-token-1",
+        "mcp_credential": "mcp-token-22",
+        "environment": {
+            "binding_id": "bound",
+            "variables": [{"name": "TOKEN", "value": "saved-value-3"}],
+        },
+        "sandbox_mcp_servers": [
+            {
+                "alias": "notes",
+                "command": "npx",
+                "env": {"KEY": "secret://KEY"},
+                "secret_env": {"KEY": "server-value-4"},
+            }
+        ],
+    }
+    route = _FORK_ROUTE._replace(body={**_FORK, "target_launch": launch})
+    said = "provider-key github-token-1 mcp-token-22 saved-value-3 server-value-4"
+
+    response = await _answer(monkeypatch, route, DriverError(f"stderr: {said}"))
+
+    assert (response.status_code, response.json()) == (503, {"detail": FORK_FAILED})
+    (record,) = [r for r in caplog.records if getattr(r, "event", None) == "fork_request_failed"]
+    assert record.getMessage() == (
+        "fork request failed: DriverError: 'stderr: [secret:credential] "
+        "[secret:github_credential] [secret:mcp_credential] [secret:TOKEN] [secret:KEY]'"
+    )

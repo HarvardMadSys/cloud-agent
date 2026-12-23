@@ -26,6 +26,7 @@ import {
   statedExitCode,
   type CallOutput,
 } from './outputReading';
+import { askedQuestions, type AskedQuestion } from './questionReading';
 import { stepFailed } from './rowOutcome';
 
 export interface StepReading {
@@ -67,6 +68,7 @@ type CallShape =
   | { kind: 'command'; command?: string }
   | { kind: 'file'; verb: FileVerb; path: string }
   | { kind: 'patch'; verb: FileVerb; paths: string[]; added: number; removed: number }
+  | { kind: 'question'; questions: AskedQuestion[] }
   | { kind: 'search' | 'web' | 'mcp' | 'delegation' | 'other' };
 
 function pathOf(input: Record<string, unknown>): string | undefined {
@@ -130,6 +132,8 @@ function fileVerb(event: ToolUseEvent, key: string): FileVerb | undefined {
 function shapeOf(event: ToolUseEvent, reading: ToolCallReading | null, icon: ToolKind): CallShape {
   if (reading?.kind === 'command') return { kind: 'command', command: reading.command };
   if (icon === 'mcp') return { kind: 'mcp' };
+  const questions = askedQuestions(event);
+  if (questions) return { kind: 'question', questions };
   const input = asParsedRecord(event.input);
   const key = event.nativeKind ? '' : toolKey(event.tool);
   const verb = fileVerb(event, key);
@@ -158,6 +162,7 @@ function iconOf(event: ToolUseEvent): ToolKind {
 
 /** A call that makes a whole file is marked by the file, and one that changes a part by a pen. */
 function rowIcon(shape: CallShape, icon: ToolKind): ToolKind {
+  if (shape.kind === 'question') return 'question';
   const makes = 'verb' in shape && (shape.verb === 'create' || shape.verb === 'write');
   return makes ? 'file' : icon;
 }
@@ -230,12 +235,19 @@ function delegationTitle(event: ToolUseEvent, t: Translator): string {
   return description ?? (activity ? activityTitle(t, activity.title) : toolSummary(event));
 }
 
+function questionTitle(questions: readonly AskedQuestion[], t: Translator): string {
+  return questions.length === 1
+    ? t('step.ask', { question: questions[0].question })
+    : t('step.askSeveral', { count: questions.length });
+}
+
 function titleOf(event: ToolUseEvent, shape: CallShape, t: Translator): string {
   if (shape.kind === 'command') return commandTitle(event, shape.command, t);
   if (shape.kind === 'file') return fileTitle(shape.verb, [shape.path], t);
   if (shape.kind === 'patch') return fileTitle(shape.verb, shape.paths, t);
   if (shape.kind === 'mcp') return mcpTitle(event);
   if (shape.kind === 'delegation') return delegationTitle(event, t);
+  if (shape.kind === 'question') return questionTitle(shape.questions, t);
   if (event.nativeKind) return event.tool;
   const input = asParsedRecord(event.input);
   const query = shape.kind === 'other' ? undefined : queryTitle(shape.kind, input, t);
@@ -380,6 +392,10 @@ function receivedResult(
   if (shape.kind === 'file' || shape.kind === 'patch') return changeResult(reading, shape, t);
   if (shape.kind === 'search') return searchResult(event, output, t);
   if (shape.kind === 'delegation') return delegationResult(event, output, t);
+  if (shape.kind === 'question') {
+    const answers = shape.questions.flatMap(({ answer }) => answer ?? []);
+    if (answers.length > 0) return answers.join(', ');
+  }
   const line = output ? firstLine(output) : undefined;
   // Claude Code's web search answers with the query again, then its links as JSON.
   return line?.startsWith('Web search results for ') ? undefined : line;
