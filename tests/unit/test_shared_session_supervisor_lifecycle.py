@@ -8,7 +8,10 @@ import json
 from tests.support.archive_policy import hooked_supervisor
 from tests.support.group_lifecycle import set_flags
 from tests.support.sandbox_manager_stand_ins import QuestionlessTurn
-from tests.support.supervisor_stand_ins import StandInTurn as _Turn
+from tests.support.supervisor_stand_ins import (
+    StandInTurn as _Turn,
+    sample_and_checkpoint,
+)
 from tests.unit.test_shared_session_supervisor import (
     _HELD_S,
     _UNBLOCKED_S,
@@ -1128,7 +1131,7 @@ def test_the_census_reads_the_journal_only_for_a_checkpoint():
     for second in range(16):
         member.window.next_census_mono = 0.0
         manager.append_journal(_journal_sample_line(measurement, second + 1))
-        assert supervisor.sample_open_windows() == 1
+        assert sample_and_checkpoint(supervisor) == 1
         checkpoint = supervisor.take_reported_checkpoint("athr_source", turn)
         if checkpoint is not None:
             checkpoints.append(checkpoint)
@@ -1374,7 +1377,7 @@ async def test_a_stream_that_outlives_its_turn_never_takes_the_next_turns_checkp
         streams.append(second)
         window = supervisor.state.groups["asbx_shared"].members["athr_source"].window
         assert window is not None
-        supervisor.sample_open_windows()
+        sample_and_checkpoint(supervisor)
 
         # The first stream resumes. It takes before it reads, finds nothing,
         # and ends on its own stale lease.
@@ -1428,7 +1431,7 @@ def test_a_journal_read_that_outlives_its_turn_does_not_move_the_next_windows_fe
     first_measurement = member.observer_cursor.measurement_id
     manager.append_journal(_journal_sample_line(first_measurement, 2))
     manager.hold_next_read = True
-    census, outcome = _in_thread(supervisor.sample_open_windows)
+    census, outcome = _in_thread(lambda: sample_and_checkpoint(supervisor))
     try:
         assert read_held.wait(timeout=_HELD_S)
         supervisor.complete_turn("athr_source", lease.token, first)
@@ -1446,10 +1449,64 @@ def test_a_journal_read_that_outlives_its_turn_does_not_move_the_next_windows_fe
 
     # Released, the held read lands on the window it was made for. The next
     # tick checkpoints the next window, whose first read starts where it opened.
-    supervisor.sample_open_windows()
+    sample_and_checkpoint(supervisor)
     reads = [offset for measurement, offset in manager.reads if measurement == fence.measurement_id]
     assert reads[:1] == [fence.offset]
     supervisor.complete_turn("athr_source", lease.token, second)
+
+
+def test_a_wedged_checkpoint_read_holds_up_no_census_and_is_never_doubled():
+    """A guest that does not answer costs its own checkpoints, not another member's census."""
+    read_held, release_read = threading.Event(), threading.Event()
+
+    class WedgedManager(_RotatingJournalManager):
+        """Holds the first journal read, its slice already taken, until the test releases it."""
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.offsets: list[int] = []
+
+        def member_window_journal_delta(self, spec, cursor):
+            self.offsets.append(cursor.offset)
+            read = super().member_window_journal_delta(spec, cursor)
+            if len(self.offsets) == 1:
+                read_held.set()
+                assert release_read.wait(timeout=_HELD_S)
+            return read
+
+    manager = WedgedManager()
+    supervisor, lease = _windowed_supervisor(manager)
+    turn = supervisor.start_turn(
+        "athr_source", lease.token, prompt="work", model="glm-5.1", reasoning_effort=None
+    )
+    window = supervisor.state.groups["asbx_shared"].members["athr_source"].window
+    first_line = _journal_sample_line(window.handle.measurement_id, 1)
+    manager.append_journal(first_line)
+    try:
+        for _ in range(3):
+            window.next_census_mono = 0.0
+            tick, outcome = _in_thread(supervisor.sample_open_windows)
+            tick.join(timeout=_UNBLOCKED_S)
+            assert not tick.is_alive()
+            assert outcome == {"value": 1}
+            assert read_held.wait(timeout=_HELD_S)
+        # The ticks after the first left the window to the read it already has.
+        assert manager.offsets == [0]
+        assert supervisor.take_reported_checkpoint("athr_source", turn) is None
+    finally:
+        release_read.set()
+    supervisor._windows.quiesce()
+    first = supervisor.take_reported_checkpoint("athr_source", turn)
+    assert (first["report_seq"], first["memory"]["valid_samples"]) == (1, 1)
+
+    # The next one goes on where the held read ended.
+    manager.append_journal(_journal_sample_line(window.handle.measurement_id, 2))
+    sample_and_checkpoint(supervisor)
+    second = supervisor.take_reported_checkpoint("athr_source", turn)
+    assert manager.offsets == [0, len(first_line)]
+    assert (second["report_seq"], second["memory"]["valid_samples"]) == (2, 2)
+    telemetry = supervisor.complete_turn("athr_source", lease.token, turn)
+    assert telemetry.turn_resources["report_seq"] == 3
 
 
 def test_a_turn_refused_at_admission_closes_the_window_it_opened():
