@@ -5,6 +5,7 @@ import { useId, useRef, useState, type MouseEvent } from 'react';
 import { useT } from '@/components/providers';
 import { glideAround } from '@/lib/glide';
 import { CheckCircleIcon, CloseIcon, ForwardIcon } from '@/components/ui/icons';
+import { ScrollArea } from '@/components/ui/ScrollArea';
 import type { ActivityOverview } from './activityOverview';
 import type { ActivityTask } from './toolActivity';
 import {
@@ -265,11 +266,9 @@ export function ActivityWindow({
       ) : (
         <div className="mx-4 h-px bg-border" />
       )}
-      <div
-        role="region"
-        aria-label={t('activityWindow.details', { title: listTitle })}
-        tabIndex={0}
-        className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+      <ScrollArea
+        label={t('activityWindow.details', { title: listTitle })}
+        className="flex-1 overflow-x-hidden"
       >
         {kind === 'todos' ? (
           <div className="px-1 pb-3 pt-2">
@@ -335,7 +334,7 @@ export function ActivityWindow({
             })}
           </ul>
         )}
-      </div>
+      </ScrollArea>
     </>
   );
 }

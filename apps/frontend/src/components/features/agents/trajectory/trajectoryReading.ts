@@ -1,16 +1,8 @@
 // The arithmetic behind the step list's reading position (`useTrajectoryScroll`).
 
+import { END_SLACK_PX, isAtEnd, type ScrollEnd } from '@/lib/scroll';
 import { stepKeyOf, type TodoSection } from './planSections';
 import type { TrajectoryStep } from './trajectorySteps';
-
-/** Slack for sub-pixel layout rounding when asking whether the end is reached. */
-const END_SLACK_PX = 2;
-
-/** A scroll offset and the largest one the layout allowed. */
-export interface ListEnd {
-  top: number;
-  max: number;
-}
 
 /** A row and its distance below the list's sticky header. */
 export interface RowPlace {
@@ -18,15 +10,11 @@ export interface RowPlace {
   offset: number;
 }
 
-export function atListEnd({ top, max }: ListEnd): boolean {
-  return top >= max - END_SLACK_PX;
-}
-
 /**
  * Whether the view was scrolled away from the end since it was last `seen` there. Steps added
  * below, or a list that got shorter, are not a scroll away.
  */
-export function leftListEnd(seen: ListEnd | null, now: ListEnd): boolean {
+export function leftListEnd(seen: ScrollEnd | null, now: ScrollEnd): boolean {
   if (seen === null) return false;
   return now.top < Math.min(seen.max, now.max) - END_SLACK_PX;
 }
@@ -35,8 +23,8 @@ export function leftListEnd(seen: ListEnd | null, now: ListEnd): boolean {
  * Whether the view moved up only because the list got shorter: the browser takes it to the new
  * end.
  */
-export function clampedToEnd(seen: ListEnd | null, now: ListEnd): boolean {
-  return seen !== null && now.max < seen.max && now.top < seen.top && atListEnd(now);
+export function clampedToEnd(seen: ScrollEnd | null, now: ScrollEnd): boolean {
+  return seen !== null && now.max < seen.max && now.top < seen.top && isAtEnd(now);
 }
 
 /** The first of `count` rows, in order down the page, that ends below `edge`. */

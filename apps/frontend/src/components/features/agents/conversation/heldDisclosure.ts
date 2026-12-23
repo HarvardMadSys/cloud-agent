@@ -4,7 +4,7 @@
 // this module says where.
 
 import { glideAround, glideShift } from '@/lib/glide';
-import { clampScrollTop } from './readingPosition';
+import { clampScrollTop } from '@/lib/scroll';
 
 /**
  * How long after the press a layout change is the disclosure's own: long enough for what it opened

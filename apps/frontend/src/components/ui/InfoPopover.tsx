@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { SCROLL_AREA } from './ScrollArea';
 import { createPortal } from 'react-dom';
 import { pageLanguage, popoverContainer, useAnchoredPopover } from './anchoredPopover';
 import { useTopLayerEscape } from './useTopLayerEscape';
@@ -76,7 +77,7 @@ export function InfoPopover({ label, children }: { label: string; children: Reac
               setOpen(false);
               trigger.current?.focus();
             }}
-            className="z-[110] overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface-raised p-3 text-xs leading-5 text-foreground shadow-lg outline-none"
+            className={`z-[110] rounded-lg border border-border bg-surface-raised p-3 text-xs leading-5 text-foreground shadow-lg outline-none ${SCROLL_AREA}`}
           >
             {children}
           </div>,

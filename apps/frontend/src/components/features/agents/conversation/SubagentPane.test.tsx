@@ -108,7 +108,8 @@ describe('SubagentPane', () => {
     geometry.height = 500;
     rerender(<Pane agent={subagent(replied)} />);
     expect(screen.getByText('No dead code found.')).toBeInTheDocument();
-    expect(geometry.top).toBe(500);
+    // The end: the content's height less the 100px that show.
+    expect(geometry.top).toBe(400);
   });
 
   it('leaves a reader who scrolled up where they are when the reply arrives', () => {

@@ -16,6 +16,7 @@ import type { TranslationKey, Translator } from '@/lib/i18n/translate';
 import { formatBytes } from '@/lib/metricFormat';
 import { saveFile } from '@/lib/saveFile';
 import { Callout } from '@/components/ui/Callout';
+import { SCROLL_AREA, SCROLL_FOCUS } from '@/components/ui/ScrollArea';
 import { isTruncatedPayload } from './payload';
 import type { StepStatus } from './trajectorySteps';
 
@@ -314,7 +315,7 @@ export function TabPanel({
       role="tabpanel"
       aria-labelledby={`${idPrefix}-tab-${tab}`}
       tabIndex={0}
-      className="ui-enter min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-[12px] focus:outline-none"
+      className={`ui-enter min-h-0 flex-1 space-y-4 p-4 text-[12px] ${SCROLL_AREA} ${SCROLL_FOCUS}`}
     >
       {children}
     </div>

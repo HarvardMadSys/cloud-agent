@@ -7,6 +7,7 @@ import { memo, useCallback, useEffect, useId, useRef, useState, type CSSProperti
 
 import { ExitGhost } from '@/lib/exitGhost';
 import { useT } from '@/components/providers';
+import { SCROLL_AREA } from '@/components/ui/ScrollArea';
 
 import type { ConversationTurnNavigationEntry } from './conversationTurnNavigation';
 
@@ -273,7 +274,7 @@ function TurnRailRail({
       <div
         ref={scrollerRef}
         onScroll={syncScrollState}
-        className="h-full overflow-y-auto overscroll-contain"
+        className={`h-full ${SCROLL_AREA}`}
         style={{ scrollbarWidth: 'none', ...railMask(scrollLimits.up, scrollLimits.down) }}
       >
         <div className="relative" style={{ height: naturalHeight }}>

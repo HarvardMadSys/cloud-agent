@@ -6,6 +6,7 @@ import { useT } from '@/components/providers';
 import { useAnchoredPopover } from '@/components/ui/anchoredPopover';
 import { MENU_POSITIONED, MENU_SURFACE } from '@/components/ui/menuStyles';
 import { useTopLayerEscape } from '@/components/ui/useTopLayerEscape';
+import { SCROLL_AREA_BOTH } from '@/components/ui/ScrollArea';
 import type { AgentConfigApi, ModelEffortOfferApi } from '@/lib/api/agents';
 import type { Translator } from '@/lib/i18n/translate';
 import { USABLE_HEIGHT, useComposerPlacement } from './composerFrame';
@@ -270,7 +271,7 @@ export function RunSetting({
     return (
       <div
         data-run-setting={name}
-        className="min-w-0 shrink-0 overflow-auto overscroll-contain border-b border-border p-1.5 sm:w-44 sm:border-b-0 sm:border-r"
+        className={`min-w-0 shrink-0 border-b border-border p-1.5 sm:w-44 sm:border-b-0 sm:border-r ${SCROLL_AREA_BOTH}`}
       >
         {children}
       </div>

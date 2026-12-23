@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  atListEnd,
   clampedToEnd,
   leftListEnd,
   newStepCount,
@@ -11,14 +10,15 @@ import {
   stepsSeen,
   topRowIndex,
 } from './trajectoryReading';
+import { isAtEnd } from '@/lib/scroll';
 import type { TrajectoryStep } from './trajectorySteps';
 
 const steps = (keys: string) => keys.split('').map((key) => ({ key }) as TrajectoryStep);
 
 describe('the list’s end', () => {
   it('is reached within a rounding error', () => {
-    expect(atListEnd({ top: 99, max: 100 })).toBe(true);
-    expect(atListEnd({ top: 90, max: 100 })).toBe(false);
+    expect(isAtEnd({ top: 99, max: 100 })).toBe(true);
+    expect(isAtEnd({ top: 90, max: 100 })).toBe(false);
   });
 
   it('is not left when steps are added or taken away, only when the view moves up', () => {
