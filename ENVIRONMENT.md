@@ -680,8 +680,8 @@ Kilo runs only its pin, a source build carrying a reviewed isolation patch.
 
 Changing a pin claims that the new version's event stream still fits its adapter
 in `cloud_agent_host/runtimes/`. `tests/external/test_runtime_stream_conformance.py`
-tests that claim for `claude-code` only; the other four runtimes have contract
-fixtures and adapter unit tests, so their pin changes need careful review. The
+tests that claim for `claude-code` only; the other runtimes have contract
+fixtures or adapter unit tests alone, so their pin changes need careful review. The
 suite reads the candidate from the Dockerfile's `ARG` line and runs that exact
 version with `npx` against a fake model provider, so **put the version on the
 `ARG` line** first:

@@ -1626,11 +1626,7 @@ msgstr ""
 msgid "Chameleon bare-metal servers"
 msgstr "Chameleon 裸金属服务器"
 
-<<<<<<< HEAD
-#: ../developer/operations-compute.md:661
-=======
 #: ../developer/operations-compute.md:660
->>>>>>> jason/zen-carson-n1cg9p
 msgid ""
 "Chameleon Cloud's bare-metal sites, CHI@TACC and CHI@UC, are a second "
 "testbed next to CloudLab. KVM@TACC and the edge site are not supported. "
@@ -1667,11 +1663,7 @@ msgstr ""
 "account**，提供方选 **Chameleon**。填写站点、凭据 ID 和 secret，然后点 **Save and "
 "check**。校验会列出项目的租约，并且只接受该站点自己的 HTTPS 端点。"
 
-<<<<<<< HEAD
-#: ../developer/operations-compute.md:675
-=======
 #: ../developer/operations-compute.md:674
->>>>>>> jason/zen-carson-n1cg9p
 msgid ""
 "Provide a public HTTPS control-plane address, as for [CloudLab "
 "registration](#cloudlab-nodes-that-register-their-own-host-keys). The "
