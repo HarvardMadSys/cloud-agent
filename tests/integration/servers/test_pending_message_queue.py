@@ -447,6 +447,43 @@ async def test_two_tabs_editing_one_message_one_wins_and_the_other_sees_it(api: 
     ]
 
 
+async def test_an_edit_is_checked_with_the_model_the_message_keeps(api: Api):
+    """What the edit leaves out is the waiting message's own choice, not the newest turn's."""
+    job = await api.create()
+    thread_id = job["thread_id"]
+    await api.start(job)
+    second = await verified_connection(api.store, _OWNER, name="second", models=("other-model",))
+    sent = await api.send(
+        thread_id, "on the other one", model="other-model", model_connection_id=second["id"]
+    )
+    assert sent.status_code == 201, sent.text
+
+    async def serve(connection: dict[str, Any], enabled: bool) -> None:
+        await api.pool.execute(
+            "UPDATE agent_model_connections SET enabled = $2 WHERE id = $1",
+            connection["id"],
+            enabled,
+        )
+
+    await serve(api.connection, False)
+    edited = await api.edit(thread_id, sent.json()["pending"], skill_ids=[])
+    assert edited.status_code == 200, edited.text
+    message = edited.json()["pending"]
+    assert (message["model"], message["model_connection_id"]) == ("other-model", second["id"])
+
+    await serve(api.connection, True)
+    await serve(second, False)
+    refused = await api.edit(thread_id, message, skill_ids=[])
+    assert refused.status_code >= 400, refused.text
+    # Asking for the conversation's own model again still inherits it.
+    inherits = await api.edit(thread_id, message, model=None)
+    assert inherits.status_code == 200, inherits.text
+    assert inherits.json()["pending"]["model"] is None
+
+    gone = await api.edit(thread_id, {**message, "id": "apm_missing"}, skill_ids=[])
+    assert gone.status_code == 404, gone.text
+
+
 async def test_two_replicas_settling_at_once_create_one_turn(api: Api):
     job = await api.create()
     thread_id = job["thread_id"]

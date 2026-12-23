@@ -484,6 +484,15 @@ async def get_thread_queue(
     )
 
 
+async def _waiting_message(
+    job_store: _TurnsStorage, thread_id: str, message_id: str, user_id: str
+) -> dict[str, Any] | None:
+    """The message as it waits now, or ``None`` once it does not."""
+    queue = await job_store.pending_messages.queue_state(thread_id=thread_id, user_id=user_id)
+    messages = queue["messages"] if queue is not None else []
+    return next((message for message in messages if message["id"] == message_id), None)
+
+
 @router.patch("/threads/{thread_id}/messages/{message_id}", response_model=AgentThreadMessageResult)
 async def edit_thread_message(
     thread_id: str,
@@ -506,16 +515,25 @@ async def edit_thread_message(
     changes = {
         field: getattr(body, field) for field in body.model_fields_set if field != "revision"
     }
-    if changes.keys() & {"skill_ids", "attachment_ids", "model", "reasoning_effort"}:
-        # A changed choice is checked now, while its author is still looking at it.
+    checked = changes.keys() & {"skill_ids", "attachment_ids", "model", "reasoning_effort"}
+    waiting = (
+        await _waiting_message(job_store, thread_id, message_id, user["user_id"])
+        if checked
+        else None
+    )
+    # A message no longer waiting is refused below, by the edit itself.
+    if waiting is not None:
+        # A changed choice is checked now, while its author is still looking at it, together
+        # with what the message keeps. A source always comes from where its model does.
+        source = changes if "model" in changes else waiting
         prepared = await prepare_follow_up(
             latest,
             user=user,
             skill_ids=changes.get("skill_ids"),
             attachment_ids=changes.get("attachment_ids"),
-            model=changes.get("model"),
-            model_connection_id=changes.get("model_connection_id"),
-            reasoning_effort=changes.get("reasoning_effort"),
+            model=source.get("model"),
+            model_connection_id=source.get("model_connection_id"),
+            reasoning_effort={**waiting, **changes}["reasoning_effort"],
             store=job_store,
             # Strict: without the App the repository check would see only the allowlist.
             app_credentials=get_agent_app_credentials(source_control),
