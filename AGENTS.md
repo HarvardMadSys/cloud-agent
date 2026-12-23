@@ -270,7 +270,12 @@ design change, not a configuration.
 ### Credentials in the sandbox
 
 - MCP tool calls are served only on the MCP-only listener. The public main API
-  must not expose them, and the MCP tunnel targets that listener.
+  must not expose them, and the MCP tunnel targets that listener. What a
+  sandbox can make it hold at once is bounded: once a request's credential is
+  accepted and before its body is read, requests in flight, per residency and in
+  all, the body bytes held and the time a body takes to arrive are capped,
+  answered 429 with `Retry-After` (408 for a late body). How long a tool runs is
+  not capped by these.
 - Platform-held long-lived account and service credentials never enter the
   sandbox.
 - Each member gets its own scoped inference and MCP credentials, which a

@@ -162,7 +162,14 @@ async def _post(app: FastAPI, body: bytes, *, placeholder: str | None = None) ->
 
 
 def _nothing_held(limits: RelayLimits) -> bool:
-    return (limits.in_flight, limits.held, limits.residency_in_flight(_RESIDENCY)) == (0, 0, 0)
+    """Nothing in flight, no body held, and the residency may take its whole share again."""
+    if (limits.in_flight, limits.held) != (0, 0):
+        return False
+    assert limits.per_residency <= limits.total
+    share = [limits.admit(_RESIDENCY) for _ in range(limits.per_residency)]
+    for slot in share:
+        slot.release()
+    return True
 
 
 # -- the turn, before the body -----------------------------------------------------
@@ -207,7 +214,7 @@ async def test_a_residency_past_its_requests_in_flight_is_answered_429_before_it
         held = [_Request(app), _Request(app)]
         for request in held:
             await asyncio.wait_for(request.heard.wait(), 5)
-        assert limits.residency_in_flight(_RESIDENCY) == 2
+        assert limits.in_flight == 2
 
         refused = _Request(app, path="/v1/messages")
         status, headers, body = await refused.response()
@@ -237,7 +244,7 @@ async def test_a_residency_past_its_requests_in_flight_is_answered_429_before_it
 
 async def test_the_relay_past_its_requests_in_flight_refuses_another_residency_at_once():
     store, provider = _Threads(), _Answers()
-    limits = RelayLimits(per_residency=8, total=2)
+    limits = RelayLimits(per_residency=2, total=2)
     async with _upstream(provider.handle) as upstream:
         app = _relay(store, upstream, limits)
         held = [_Request(app), _Request(app)]
@@ -273,11 +280,21 @@ def test_requests_in_flight_are_counted_per_residency_and_in_all() -> None:
         limits.admit("c")
     first.release()
     first.release()
-    assert (limits.in_flight, limits.residency_in_flight("a")) == (2, 1)
+    assert limits.in_flight == 2
+    # Given back once only: "a" still has one, so there is room for one more of its two.
+    again = limits.admit("a")
+    with pytest.raises(RelayBusy, match="already has 2"):
+        limits.admit("a")
+    again.release()
     third = limits.admit("c")
     for slot in (second, other, third):
         slot.release()
-    assert limits.in_flight == 0 and limits.residency_in_flight("a") == 0
+    assert limits.in_flight == 0
+    share = [limits.admit("a"), limits.admit("a")]
+    with pytest.raises(RelayBusy, match="already has 2"):
+        limits.admit("a")
+    for slot in share:
+        slot.release()
 
 
 # -- bodies held -------------------------------------------------------------------

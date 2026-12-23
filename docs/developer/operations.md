@@ -1063,6 +1063,16 @@ it was authenticated with, and the relay checks both again after waiting for
 OAuth, an approval or an upstream session. Memory writes, Web Search admission
 and approval claims also check the residency inside their transactions.
 
+What a sandbox can make the relay hold at once is bounded (`_LIMITS` in
+`api/mcp_relay.py`). Once its credential is accepted, and before any of its body
+is read, a request takes one of 64 places per residency and 1,000 in all, and
+keeps it until it is answered. How long a tool runs is not bounded here. A
+body is at most 4 MiB, and counts toward 64 MiB per residency and 512 MiB in all
+until its request is answered. A request past a bound is answered `429` with
+`Retry-After: 5`, and a body that does not arrive within two minutes `408`. The
+bounds are per process: run one `mcp-relay` replica, or expect each to keep its
+own.
+
 ### Listeners and connections
 
 The MCP listener is a separate FastAPI app on port 8001 that serves only the MCP

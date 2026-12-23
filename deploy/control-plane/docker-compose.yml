@@ -289,6 +289,12 @@ services:
       - "8001"
     restart: unless-stopped
     logging: *logging
+    # As the GitHub relay's: up to 1,000 requests in flight (`_LIMITS` in
+    # api/mcp_relay.py), two sockets each.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
     ports:
       # Loopback: only the remote host's tunnel should reach this.
       - "${AGENT_MCP_RELAY_BIND:-127.0.0.1}:${AGENT_MCP_RELAY_PORT:-8001}:8001"

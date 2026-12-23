@@ -1422,3 +1422,10 @@ def test_the_tunnel_forwards_one_fixed_destination():
     assert "-L " in script
     for proxy_flag in ("-D ", "DynamicForward", "ProxyCommand"):
         assert proxy_flag not in script, proxy_flag
+
+
+@pytest.mark.parametrize("relay", ["mcp-relay", "github-relay", "model-relay"])
+def test_every_relay_may_open_the_sockets_its_requests_in_flight_need(relay: str) -> None:
+    """Two sockets each for 1,000 requests pass a container's default of 1,024 descriptors."""
+    service = yaml.safe_load(_CONTROL_PLANE_COMPOSE.read_text())["services"][relay]
+    assert service["ulimits"]["nofile"] == {"soft": 65536, "hard": 65536}
