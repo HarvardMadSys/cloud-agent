@@ -10,7 +10,13 @@ from uuid import uuid4
 import pytest
 from tests.support.admin_sandboxes import member, seed
 from tests.support.attempt_ledger import seed_attempt as _seed_attempt
-from tests.support.compute_resources import fence, operation, resource
+from tests.support.compute_resources import (
+    audit_results,
+    fence,
+    operation,
+    record_request,
+    resource,
+)
 from tests.support.db import wait_for_lock_wait as _wait_for_lock_wait
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -286,24 +292,6 @@ async def test_removal_cleans_owned_metadata_and_preserves_user_history(
                 "SELECT * FROM agent_sandbox_events WHERE sandbox_id='removed-history' ORDER BY id"
             )
         ] == events_before
-
-
-async def record_request(store, action, operation_id):
-    """Record a server request as its admin route does once the operation is queued."""
-    return await store.audit.record_admin_action(
-        action=f"agent.compute.{action}",
-        actor_id="admin:u-1",
-        admin_ip="203.0.113.9",
-        details={"operation_id": operation_id},
-    )
-
-
-async def audit_results(store):
-    """Each recorded row's final result and when it came, by the row's id."""
-    return {
-        row["id"]: (row["result"], row["result_at"])
-        for row in await store.audit_log.list_admin_actions(limit=50)
-    }
 
 
 @pytest.mark.parametrize(

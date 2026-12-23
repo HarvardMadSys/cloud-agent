@@ -982,13 +982,14 @@ its target (`target_type`, `target_id`) and the user it affected
 - **Outcome** is `applied`, `refused`, `failed`, `replayed`, or `requested` for
   work that runs later. A requested sandbox deletion or compute operation
   carries its final result; the worker's steps are in the sandbox's trajectory.
-  Removing a server deletes its operations and keeps their results, `cancelled`
-  for one that had not ended. While a compute operation runs, `progress_at` is
-  when it last changed. A request with no result and no change for 6 hours
-  reads as stale, with how long since that change; a sandbox deletion, which
-  has no operation to read, counts from the request. A server request whose
-  operation is gone and whose result was not kept has the result `unrecorded`
-  and reads *Outcome no longer recorded*.
+  Removing a server deletes its operations and keeps their results. One that
+  had not ended is kept as `cancelled`, but the release of a server already
+  gone as `applied`. While a compute operation runs, `progress_at` is when it
+  last changed. A request with no result and no change for 6 hours reads as
+  stale, with how long since that change; a sandbox deletion, which has no
+  operation to read, counts from the request. A server request whose operation
+  is gone and whose result was not kept has the result `unrecorded` and reads
+  *Outcome no longer recorded*.
 - **Filters.** `user=<account id>` shows everything about an account, and
   `target_type=` with `target_id=` everything about one host, sandbox or server
   operation. `action=` keeps one exact action; `actor=` matches text in the

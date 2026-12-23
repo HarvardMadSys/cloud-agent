@@ -442,7 +442,11 @@ class AllocationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
                 "WHERE predecessor_id=$1",
                 allocation_id,
             )
-            await keep_operation_results(conn, allocation_id=allocation_id)
+            await keep_operation_results(
+                conn,
+                allocation_id=allocation_id,
+                gone=allocation["observed_state"] in TERMINAL_STATES,
+            )
             await conn.execute(
                 "DELETE FROM agent_compute_operations WHERE allocation_id=$1", allocation_id
             )

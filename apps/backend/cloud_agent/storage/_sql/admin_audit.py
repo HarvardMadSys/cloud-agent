@@ -71,7 +71,10 @@ OPERATION_RESULT_SQL = """CASE o.state
 
 _KEEP_OPERATION_RESULTS_SQL = f"""
 INSERT INTO agent_admin_audit_outcomes (event_id, outcome, reported_by, details, created_at)
-SELECT l.id, COALESCE({OPERATION_RESULT_SQL}, 'cancelled'), 'compute-server-removal',
+SELECT l.id,
+       COALESCE({OPERATION_RESULT_SQL},
+           CASE WHEN o.kind = 'retire' AND $2 THEN 'applied' ELSE 'cancelled' END),
+       'compute-server-removal',
        jsonb_build_object('operation_state', o.state), COALESCE(o.completed_at, NOW())
 FROM agent_compute_operations o
 JOIN agent_admin_audit_log l ON {COMPUTE_REQUEST_SQL} AND l.correlation_id = o.id
@@ -258,15 +261,16 @@ async def report_final_outcome(
         )
 
 
-async def keep_operation_results(conn: Any, *, allocation_id: str) -> None:
+async def keep_operation_results(conn: Any, *, allocation_id: str, gone: bool) -> None:
     """Keep the results of a removed server's operations before they are deleted; never raise.
 
     Call it in the deleting transaction. An operation that had not ended is ended by the
-    deletion, so its requests read as cancelled.
+    deletion, so its requests read as cancelled. A release of a server already ``gone``
+    reads as applied, as its own next run would have settled it.
     """
     try:
         async with conn.transaction():
-            await conn.execute(_KEEP_OPERATION_RESULTS_SQL, allocation_id)
+            await conn.execute(_KEEP_OPERATION_RESULTS_SQL, allocation_id, gone)
     except Exception:
         logger.error(
             "agent_admin_audit_outcome_write_failed",
