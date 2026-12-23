@@ -98,6 +98,13 @@ def allows(scope: str, method: str, route: str) -> bool:
     return (method, route) in WRITES.get(scope, frozenset())
 
 
+def is_administrator(actor: str | None) -> bool:
+    """Whether an administrator asked, not the control plane itself."""
+    return actor == SHARED_ADMIN_TOKEN_ACTOR or (actor or "").startswith(
+        ("admin:", NAMED_TOKEN_ACTOR)
+    )
+
+
 def token_actor(token_id: str) -> str:
     """The audit actor of the named token ``token_id``."""
     return f"{NAMED_TOKEN_ACTOR}{token_id}"
