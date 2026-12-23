@@ -356,6 +356,7 @@ def _draft(
     *,
     declared_inputs: Mapping[str, Any],
 ) -> ImportDraft:
+    entry = _with_codex_keys(entry)
     warnings: list[str] = []
     url = _first_string(entry, "url", "serverUrl", "endpoint", "httpUrl")
     command = _first_string(entry, "command")
@@ -442,6 +443,41 @@ def _refuse_lost_headers(declared: Mapping[str, Any], *, kept: HeaderAuth | None
             "an imported server keeps only one header, the one that carries its key or token; "
             f"this entry would lose {', '.join(lost)}"
         )
+
+
+def _with_codex_keys(entry: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Say what Codex writes in keys of its own as ``headers`` and ``env``, as the others do.
+
+    A name of a variable on the user's computer becomes a ``${...}`` reference to it.
+    """
+    headers = dict(_codex_table(entry, "http_headers"))
+    for header, variable in _codex_table(entry, "env_http_headers").items():
+        headers[header] = f"${{{_text(variable, 'env_http_headers')}}}"
+    if token := _first_string(entry, "bearer_token_env_var"):
+        headers["Authorization"] = f"Bearer ${{{token}}}"
+
+    env: dict[str, str] = {}
+    forwarded = entry.get("env_vars")
+    for item in forwarded if isinstance(forwarded, list) else ():
+        variable = item.get("name") if isinstance(item, Mapping) else item
+        if isinstance(variable, str) and variable:
+            env[variable] = f"${{{variable}}}"
+
+    merged = dict(entry)
+    for key, extra in (("headers", headers), ("env", env)):
+        own = entry.get(key)
+        if extra and (own is None or isinstance(own, Mapping)):
+            merged[key] = {**extra, **(own or {})}
+    return merged
+
+
+def _codex_table(entry: Mapping[str, Any], key: str) -> Mapping[str, Any]:
+    raw = entry.get(key)
+    if raw is None:
+        return {}
+    if not isinstance(raw, Mapping):
+        raise ImportError_(f"{key} must be an object")
+    return raw
 
 
 def _text(value: Any, where: str) -> str:
