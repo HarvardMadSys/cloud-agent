@@ -49,7 +49,7 @@ from cloud_agent.logging_utils import get_logger
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.ports.external.compute_provider import ProviderError, ResourceRef
 from cloud_agent.ports.external.host_bootstrap import DeploymentProfile
-from cloud_agent.providers.compute.compute_config import current_observation_seconds
+from cloud_agent.providers.compute.compute_config import observation_seconds
 from cloud_agent.providers.compute.setup_tunnels import tunnel_leftovers
 from cloud_agent.schemas.compute import (
     AddComputeConnection,
@@ -66,7 +66,6 @@ if TYPE_CHECKING:
     from cloud_agent.application.compute_setup import AutomaticComputeSetup
     from cloud_agent.ports.compute_resources import ComputeResourceRepository
     from cloud_agent.ports.external.host_bootstrap import HostBootstrap
-    from cloud_agent.providers.compute.compute_config import ComputeConfiguration
     from cloud_agent.providers.compute.compute_registry import (
         ComputeProviderRegistration,
         ComputeProviderRegistry,
@@ -171,7 +170,6 @@ class ComputeCommands:
         repository: ComputeResourceRepository,
         registry: ComputeProviderRegistry,
         secrets: ComputeSecretStore,
-        configuration: ComputeConfiguration,
         automatic_setup: AutomaticComputeSetup | None = None,
         cloudlab_inventory: CloudLabNodeInventory | None = None,
         bootstrap: HostBootstrap | None = None,
@@ -179,7 +177,6 @@ class ComputeCommands:
         self.repository = repository
         self.registry = registry
         self.secrets = secrets
-        self.configuration = configuration
         self.automatic_setup = automatic_setup
         self.cloudlab_inventory = cloudlab_inventory
         self.bootstrap = bootstrap
@@ -187,7 +184,7 @@ class ComputeCommands:
             repository,
             registry,
             secrets,
-            observation_seconds=lambda: current_observation_seconds(configuration),
+            observation_seconds=observation_seconds,
         )
 
     async def catalog(self) -> dict[str, Any]:

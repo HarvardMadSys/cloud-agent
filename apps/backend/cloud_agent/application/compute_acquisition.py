@@ -621,7 +621,7 @@ class ComputeAcquisition:
         self, operation: dict[str, Any], allocation: dict[str, Any]
     ) -> NodeRegistration:
         """Mint the one-time token this acquisition's node registers its host keys with."""
-        url = compute_config.current_registration_url(self.commands.configuration)
+        url = compute_config.registration_url()
         if not url:
             raise ProviderError(
                 "registration_unavailable",

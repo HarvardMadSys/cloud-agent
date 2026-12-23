@@ -15,7 +15,6 @@ from cloud_agent.application import compute_reconcile
 from cloud_agent.application.compute_reconcile import ComputeReconciler
 from cloud_agent.application.compute_setup import HostRelease
 from cloud_agent.ports.external.host_bootstrap import BootstrapResult
-from cloud_agent.providers.compute.compute_config import ComputeConfiguration
 from cloud_agent_shared.shared_protocol import shared_deployment_capability
 
 pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
@@ -67,7 +66,6 @@ async def test_a_superseded_upgrade_ends_cancelled_and_keeps_why_it_waited(
     reconciler = ComputeReconciler(
         commands=SimpleNamespace(
             repository=repo,
-            configuration=ComputeConfiguration(),
             queue_inspection=AsyncMock(),
         ),
         host_pool=host_pool_store.host_pool,
