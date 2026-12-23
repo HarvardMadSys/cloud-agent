@@ -107,11 +107,12 @@ def spawn_target(
     env: dict[str, str] | None = None,
     *,
     not_running: str = NOT_RUNNING,
+    offline: bool = False,
 ) -> tuple[ChatSandboxInspection, dict[str, str]]:
     """Inspect the container a process is spawned into, refusing a same-name replacement.
 
     Also the environment it starts with: ``env`` over the GitHub relay's trust, which every process
-    in the sandbox gets.
+    in the sandbox gets but an ``offline`` one, whose caller allows it no connection.
     """
     current = manager.exact.require(spec)
     proven = manager.exact.proven.get(spec)
@@ -119,4 +120,5 @@ def spawn_target(
         raise RetainedChatLost("chat sandbox container identity changed")
     if not current.running:
         raise SandboxError(not_running)
-    return current, {**ensure_github_relay_trust(manager, spec), **(env or {})}
+    trust = {} if offline else ensure_github_relay_trust(manager, spec)
+    return current, {**trust, **(env or {})}

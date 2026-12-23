@@ -120,6 +120,7 @@ class RetainedChatBackend(SandboxBackend):
             user_uid=self.manager.backend.uid,
             user_gid=self.manager.backend.gid,
             process_pidfile=pidfile,
+            offline=spec.offline,
         )
 
     def spawn_environment_script(

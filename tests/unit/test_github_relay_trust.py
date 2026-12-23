@@ -16,7 +16,8 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxSpec,
 )
 from cloud_agent_host.container.exact_container import ExactContainer
-from cloud_agent_host.container.sandbox import ContainerBackend
+from cloud_agent_host.container.retained_backend import RetainedChatBackend
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxSpec
 from cloud_agent_host.github_relay_trust import (
     _INSTALL,
     CA_BUNDLE_PATH,
@@ -25,6 +26,7 @@ from cloud_agent_host.github_relay_trust import (
     ensure_github_relay_trust,
     trust_env,
 )
+from cloud_agent_host.turn import source_preparation
 
 _CA = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
 
@@ -205,6 +207,37 @@ def test_every_spawned_process_trusts_the_relay_and_its_own_value_wins(monkeypat
     assert {key: script[key] for key in trust_env()} == trust_env()
     assert member["REQUESTS_CA_BUNDLE"] == "/workspace/corp.pem"
     assert member["SSL_CERT_FILE"] == CA_BUNDLE_PATH
+
+
+def test_a_command_that_opens_no_connection_installs_no_trust(monkeypatch):
+    """The install is a root exec of its own, paid by every follow-up's base check."""
+    spec, manager, popens = _spawn_harness(monkeypatch)
+    installs = []
+
+    def install(_manager, _spec):
+        installs.append(_spec)
+        return trust_env()
+
+    monkeypatch.setattr(
+        "cloud_agent_host.container.chat_sandbox_exec.ensure_github_relay_trust", install
+    )
+    monkeypatch.setattr(manager, "require_network", lambda _spec, **_kwargs: None)
+    monkeypatch.setattr(source_preparation, "_read_bounded", lambda *_args, **_kwargs: "")
+    backend = RetainedChatBackend(manager, spec)
+
+    assert source_preparation._sandbox_has_commit("/workspace", "a" * 40, backend)
+    source_preparation._retained_head(backend)
+
+    assert installs == []
+    for argv, kwargs in popens:
+        env = _exec_env(argv, kwargs.get("env") or {})
+        assert not env.keys() & trust_env().keys()
+        # What makes them offline: Git may open no transport and fetch no missing object.
+        assert (env["GIT_ALLOW_PROTOCOL"], env["GIT_NO_LAZY_FETCH"]) == ("", "1")
+
+    # A setup script on the same backend may clone, so it gets the trust.
+    backend.spawn(SandboxSpec(argv=["/bin/sh", "-c", "true"], workdir="/workspace"))
+    assert installs == [spec]
 
 
 def test_a_terminal_trusts_the_relay(monkeypatch):
