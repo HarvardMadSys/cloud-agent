@@ -1,8 +1,9 @@
 """The PostgreSQL fixtures the integration tests share.
 
 Each hands one test a pool over this worker's test database at head, emptied
-before and after. ``db`` skips the test when PostgreSQL is out of reach;
-``pool`` fails it. ``storage`` is the storage assembly over ``pool``.
+before and after, and migrated only when not at head already. ``db`` skips
+the test when PostgreSQL is out of reach, unless the run selected the dbtest
+tier; ``pool`` always fails it. ``storage`` is the storage assembly over ``pool``.
 
 A module that needs something else defines a fixture of the same name, which
 takes precedence over these.
@@ -22,12 +23,13 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
     import asyncpg
+    import pytest
 
 
 @pytest_asyncio.fixture
-async def db() -> AsyncIterator[asyncpg.Pool]:
+async def db(request: pytest.FixtureRequest) -> AsyncIterator[asyncpg.Pool]:
     """A pool of ten over the emptied database; skipped without PostgreSQL."""
-    async with emptied_database() as pool:
+    async with emptied_database(request) as pool:
         yield pool
 
 
