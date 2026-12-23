@@ -2698,7 +2698,7 @@ export interface ApiSchemas {
     max_rounds?: number | null;
     objective: string;
     pause_detail?: string | null;
-    pause_reason?: 'user' | 'fork' | 'needs_input' | 'round_limit' | 'execution_failed' | 'cancelled' | 'report_invalid' | 'report_unavailable' | 'runtime_unsupported' | 'context_lost' | 'access_denied' | 'quota_unavailable' | 'scheduling_failed' | 'archived' | null;
+    pause_reason?: 'user' | 'fork' | 'needs_input' | 'round_limit' | 'execution_failed' | 'cancelled' | 'report_invalid' | 'report_unavailable' | 'runtime_unsupported' | 'context_lost' | 'access_denied' | 'scheduling_failed' | 'archived' | null;
     revision: number;
     rounds_used: number;
     state: 'active' | 'paused' | 'complete';

@@ -24,7 +24,6 @@ export type GoalPauseReason =
   | 'runtime_unsupported'
   | 'context_lost'
   | 'access_denied'
-  | 'quota_unavailable'
   | 'scheduling_failed'
   | 'archived';
 

@@ -41,7 +41,6 @@ export const goalEn = english({
   'goal.pauseRuntimeUnsupported': 'this task’s agent cannot report goal progress',
   'goal.pauseContextLost': 'the sandbox context was lost',
   'goal.pauseAccessDenied': 'the repository is no longer accessible',
-  'goal.pauseQuotaUnavailable': 'the inference quota is unavailable',
   'goal.pauseSchedulingFailed': 'the next round could not be scheduled',
   'goal.pauseArchived': 'the task was archived',
   'goal.pauseUnknown': 'it stopped',

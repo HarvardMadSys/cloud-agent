@@ -493,7 +493,6 @@ def _pause_detail(reason: str) -> str:
         "runtime_unsupported": "this session's runtime cannot report goal progress",
         "context_lost": "the conversation's session is gone",
         "access_denied": "this conversation no longer has access to its repository",
-        "quota_unavailable": "the account's inference quota is not available",
         "scheduling_failed": "the platform could not schedule the next round",
         "archived": "the conversation was archived",
     }.get(reason, reason)
