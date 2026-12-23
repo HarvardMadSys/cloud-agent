@@ -26,7 +26,7 @@ import { Bar, ContextCompositionChart } from './ContextCompositionChart';
 import { ContextInsightsFilterBar, ContextProjectGroups } from './ContextInsightsFilters';
 import { NO_FILTERS, hasFilters, recordedSlices } from './contextInsightsPresent';
 import { SettingsGroup, SettingsRow, SettingsSection } from './layout';
-import { INSIGHTS_PAGE, usageInsights } from './settingsReads';
+import { INSIGHTS_PAGE, usageInsights } from './usageReads';
 import { Badge } from '@/components/ui/Badge';
 import { CompositionOutline } from './UsageOutlines';
 import {
@@ -361,6 +361,8 @@ function InsightsTiles({ page, loading }: { page: ContextInsightsPage | null; lo
   if (summary && summary.subagent_requests > 0) {
     subagents = t('contextInsights.requestsSubagent', { count: count(summary.subagent_requests) });
   }
+  // Requests were made, and none of them had its size reported.
+  const unsized = Boolean(summary?.main_requests) && summary?.peak_prompt_tokens === null;
   return (
     <StatStrip framed busy={loading}>
       <Stat
@@ -380,7 +382,8 @@ function InsightsTiles({ page, loading }: { page: ContextInsightsPage | null; lo
       />
       <Stat
         label={t('contextInsights.peak')}
-        value={compactCount(summary?.peak_prompt_tokens)}
+        value={unsized ? t('context.sizeNotReported') : compactCount(summary?.peak_prompt_tokens)}
+        words={unsized}
         note={t('contextInsights.peakDetail')}
       />
     </StatStrip>
@@ -413,6 +416,57 @@ function InsightsNotes({ page }: { page: ContextInsightsPage | null }) {
   );
 }
 
+/** The largest and the latest request on the window. The provider may have reported no size. */
+function RequestSizes({ row, widest }: { row: ConversationContext; widest: number }) {
+  const { t } = useLocale();
+  const { peak_prompt_tokens: peak, latest_prompt_tokens: latest } = row;
+  const window = row.context_window ? compactCount(row.context_window) : null;
+  if (peak === null) {
+    if (row.main_requests === 0) {
+      return <p className="text-[13px] text-muted">{t('contextInsights.notObserved')}</p>;
+    }
+    return (
+      <>
+        <p className="text-foreground">{t('context.sizeNotReported')}</p>
+        <p className="mt-0.5 text-[13px] text-muted">
+          {window
+            ? t('context.reportedWindow', { window })
+            : t('contextInsights.windowNotReported')}
+        </p>
+      </>
+    );
+  }
+  const bar = contextBar(peak, latest, row.context_window, widest);
+  return (
+    <>
+      <p className="tabular-nums text-foreground">
+        {compactCount(peak)} ·{' '}
+        {latest === null ? t('dashboard.tokens.notReported') : compactCount(latest)}
+      </p>
+      <div
+        aria-hidden="true"
+        className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-surface-hover"
+      >
+        <span
+          className="absolute inset-y-0 left-0 rounded-full bg-accent/40"
+          style={{ width: `${bar.peak * 100}%` }}
+        />
+        {bar.latest !== null ? (
+          <span
+            className="absolute inset-y-0 w-0.5 bg-accent"
+            style={{ left: `calc(${bar.latest * 100}% - 1px)` }}
+          />
+        ) : null}
+      </div>
+      <p className="mt-0.5 text-[13px] text-muted">
+        {window
+          ? t('contextInsights.ofWindow', { window })
+          : t('contextInsights.windowNotReported')}
+      </p>
+    </>
+  );
+}
+
 function ConversationRow({
   row,
   widest,
@@ -423,12 +477,6 @@ function ConversationRow({
   nowMs: number;
 }) {
   const { t, locale } = useLocale();
-  const bar = contextBar(
-    row.peak_prompt_tokens,
-    row.latest_prompt_tokens,
-    row.context_window,
-    widest,
-  );
   const usage = row.usage;
   const title = row.title || t('settings.usage.untitled');
   // Without an observation, both counts are unknown, not zero.
@@ -460,35 +508,7 @@ function ConversationRow({
         <RowComposition row={row} />
       </div>
       <div className="min-w-0">
-        {row.peak_prompt_tokens === null ? (
-          <p className="text-[13px] text-muted">{t('contextInsights.notObserved')}</p>
-        ) : (
-          <>
-            <p className="tabular-nums text-foreground">
-              {compactCount(row.peak_prompt_tokens)} · {compactCount(row.latest_prompt_tokens)}
-            </p>
-            <div
-              aria-hidden="true"
-              className="relative mt-1 h-1.5 overflow-hidden rounded-full bg-surface-hover"
-            >
-              <span
-                className="absolute inset-y-0 left-0 rounded-full bg-accent/40"
-                style={{ width: `${bar.peak * 100}%` }}
-              />
-              {bar.latest !== null ? (
-                <span
-                  className="absolute inset-y-0 w-0.5 bg-accent"
-                  style={{ left: `calc(${bar.latest * 100}% - 1px)` }}
-                />
-              ) : null}
-            </div>
-            <p className="mt-0.5 text-[13px] text-muted">
-              {row.context_window
-                ? t('contextInsights.ofWindow', { window: compactCount(row.context_window) })
-                : t('contextInsights.windowNotReported')}
-            </p>
-          </>
-        )}
+        <RequestSizes row={row} widest={widest} />
         {row.attempts_profiled < row.attempts ? (
           <p className="text-[13px] text-secondary">
             {t('contextInsights.partlyProfiled', {

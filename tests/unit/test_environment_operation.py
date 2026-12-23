@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from tests.support.named_processes import NAMES, NamedProcesses, named_processes as named_processes
 
 from cloud_agent_host import environment_process
 from cloud_agent_host.container.sandbox import SandboxError
@@ -135,6 +139,22 @@ def test_each_step_keeps_its_own_error(status, message):
     assert (kwargs["user_uid"], kwargs["user_gid"], kwargs["workdir"]) == (30001, 10001, "/")
     # Each step's own limit, and the runner's start beside them.
     assert kwargs["timeout_s"] == 40
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="needs /proc")
+@pytest.mark.parametrize("name", NAMES.values(), ids=NAMES.keys())
+def test_the_reap_ends_a_process_whatever_it_calls_itself(
+    named_processes: NamedProcesses, monkeypatch, name: bytes
+):
+    child = named_processes.start(name)
+    named_processes.fence(monkeypatch)
+    monkeypatch.setattr(sys, "argv", ["-c", str(os.getuid())])
+
+    with pytest.raises(SystemExit) as stop:
+        exec(compile(environment_process._REAP, "<reap>", "exec"), {"__name__": "__main__"})
+
+    assert not stop.value.code
+    assert child.poll() == -signal.SIGTERM
 
 
 def test_an_unreserved_identity_is_refused_before_anything_runs():

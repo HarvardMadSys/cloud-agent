@@ -90,6 +90,9 @@ class _Hooks:
     def finals_waiting_for_space(self, container_ids) -> frozenset[str]:
         return frozenset()
 
+    def final_waits_for_space(self, container_id) -> bool:
+        return False
+
     def forget(self, sandbox_id, *, before=None) -> None:
         if self.on_forget is not None:
             self.on_forget(sandbox_id, before)

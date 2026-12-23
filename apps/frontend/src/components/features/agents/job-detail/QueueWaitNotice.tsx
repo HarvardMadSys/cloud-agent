@@ -9,30 +9,35 @@ import { useEffect, useState, type ReactNode } from 'react';
 /** The server answers from a 15 s look. */
 export const QUEUE_STATUS_POLL_MS = 30_000;
 
-const NOTHING_KNOWN: OwnerQueueStatus = { stalled: null, at_running_turn_cap: false };
+const NOTHING_KNOWN: OwnerQueueStatus = {
+  stalled: null,
+  at_running_turn_cap: false,
+  waits_for_disk_space: false,
+};
 
 /**
  * Why turn `jobId` is not starting, asked while `waiting` and the page is visible. A failed read
- * keeps the last answer rather than claiming an outage.
+ * keeps the last answer rather than claiming an outage. When a server took the turn and hands it
+ * back, the last answer shows until the next one, which is asked for at once.
  */
 function useQueueStatus(jobId: string, waiting: boolean): OwnerQueueStatus {
-  const [status, setStatus] = useState(NOTHING_KNOWN);
+  const [last, setLast] = useState({ jobId, status: NOTHING_KNOWN });
   useEffect(() => {
-    setStatus(NOTHING_KNOWN);
     if (!waiting) return undefined;
     return pollWhileVisible(async (signal) => {
       const next = await getQueueStatus(jobId, signal).catch(() => null);
-      if (next && !signal.aborted) setStatus(next);
+      if (next && !signal.aborted) setLast({ jobId, status: next });
       return QUEUE_STATUS_POLL_MS;
     });
   }, [jobId, waiting]);
-  return status;
+  return last.jobId === jobId ? last.status : NOTHING_KNOWN;
 }
 
 const STALL_TEXT = {
   execution_unconfigured: 'jobPage.queueStall.executionUnconfigured',
   queued_without_host: 'jobPage.queueStall.noHost',
   queue_not_starting: 'jobPage.queueStall.notStarting',
+  disk_full: 'jobPage.queueStall.diskFull',
 } as const;
 
 /** What a turn no host has taken yet is waiting for. */
@@ -46,12 +51,17 @@ export function WaitingLine({ children }: { children: ReactNode }) {
 }
 
 /**
- * The queued turn's "Waiting to start" line, with the reason when there is one. Only turns stalled
- * for everyone are a warning.
+ * The queued turn's "Waiting to start" line, with the reason when there is one. Only what an
+ * administrator has to put right is a warning.
  */
 export function QueueWaitNotice({ jobId, waiting }: { jobId: string; waiting: boolean }) {
   const t = useT();
-  const { stalled: stall, at_running_turn_cap: atCap } = useQueueStatus(jobId, waiting);
+  const {
+    stalled,
+    at_running_turn_cap: atCap,
+    waits_for_disk_space: diskFull,
+  } = useQueueStatus(jobId, waiting);
+  const stall = stalled ?? (diskFull ? 'disk_full' : null);
   if (!waiting) return null;
   if (!stall) {
     return (

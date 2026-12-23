@@ -78,6 +78,7 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.window.observedNote':
     '服务商为那次请求报告的输入，包含缓存读取和写入；不是此刻的窗口。',
   'dashboard.window.free': '报告的窗口还剩 {free}',
+  'dashboard.window.noSize': '服务商没有报告这次请求的输入有多大，因此不显示比例。',
   'dashboard.window.noWindow': '没有报告窗口大小，因此不显示比例。',
   'dashboard.window.beforeCompaction': '压缩前的最后一次请求',
   'dashboard.window.parts': '各部分（估算）',
@@ -91,6 +92,8 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
     '报告的输入中没有任何记录逐项列出的部分：存下时被截短的文字、分叉时复制过来的运行，以及估算的误差。这部分不标大小。',
   'dashboard.window.estimate':
     '各部分按文字的大小估算，合计 {estimate}。服务商报告的整个请求为 {observed}。',
+  'dashboard.window.estimateAlone':
+    '各部分按文字的大小估算，合计 {estimate}。服务商没有报告整个请求的大小。',
   'dashboard.window.exceeds':
     '各部分按文字的大小估算，合计 {estimate}，超过服务商报告的 {observed}：估算较粗，或 CLI 发送的内容少于存储的内容。',
   'dashboard.window.noRecorded': '这次请求没有记录的构成。',
@@ -138,6 +141,7 @@ export const contextDashboardZhCN: Record<keyof typeof contextDashboardEn, strin
   'dashboard.trend.observedLegend': '观测输入（报告）',
   'dashboard.trend.durationLegend': '时长',
   'dashboard.trend.missing': '{count} 个没有类别（断开）',
+  'dashboard.trend.unsized': '{count} 个没有报告大小（线条中断处）',
   'dashboard.trend.dnaLoading': '正在读取条目…',
   'dashboard.trend.dnaNote': '条目大小为记录估算。',
   'dashboard.trend.window': '显示 {count} 个中的 {from}–{to}',

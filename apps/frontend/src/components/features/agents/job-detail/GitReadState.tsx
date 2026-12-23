@@ -10,7 +10,7 @@ import { ErrorText } from '@/components/ui/ErrorText';
 /** `'too-large'`: the read was larger than the host returns. */
 export type GitReadFailure = 'too-large' | Message;
 
-interface GitRead {
+export interface GitRead {
   live: AgentGitWorkspaceApi | null;
   loading: boolean;
   failure: GitReadFailure | null;

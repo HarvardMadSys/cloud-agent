@@ -1,5 +1,6 @@
-import type { AgentGitWorkspaceMetadataApi } from '@/lib/api/agents';
+import type { AgentGitWorkspaceApi, AgentGitWorkspaceMetadataApi } from '@/lib/api/agents';
 
+import { toDiffFileDetails, unquoteGitPath } from '../adapt/diff';
 import type { AgentDiffFile, AgentJob, AgentWorkspaceGitChange } from '../types';
 
 export interface WorkspaceGitOptions {
@@ -72,6 +73,46 @@ export function knownChangeCount(
   return unread ? undefined : changedFileCount(job);
 }
 
+const viewFiles = new WeakMap<AgentGitWorkspaceApi, AgentDiffFile[]>();
+
+/** The changed files of a full view, by its patch. */
+export function fullViewFiles(view: AgentGitWorkspaceApi): AgentDiffFile[] {
+  let files = viewFiles.get(view);
+  if (files === undefined) {
+    files = toDiffFileDetails(view.patch);
+    viewFiles.set(view, files);
+  }
+  return files;
+}
+
+/**
+ * A full view as the status that counts and names its files. They come from the patch: the view's
+ * own `changes` leave out what the task has committed.
+ */
+export function fullViewStatus(view: AgentGitWorkspaceApi): AgentGitWorkspaceMetadataApi {
+  const files = fullViewFiles(view);
+  return {
+    available: view.available,
+    revision: view.revision,
+    branch: view.branch,
+    changes: files.map((file) => ({
+      code: deletedByDiff(file) ? 'D ' : 'M ',
+      path: file.path,
+      from: renamedFrom(file),
+    })),
+    change_count: files.length,
+  };
+}
+
+const RENAMED_FROM = 'rename from ';
+
+/** The name a renamed file had. */
+function renamedFrom(file: AgentDiffFile): string | undefined {
+  const line = file.lines.find(({ text }) => text.startsWith(RENAMED_FROM));
+  const name = line?.text.slice(RENAMED_FROM.length);
+  return name?.startsWith('"') ? (unquoteGitPath(name.slice(1, -1)) ?? undefined) : name;
+}
+
 function deletedByDiff(file: AgentDiffFile): boolean {
   let deleted = false;
   for (const line of file.lines) {
@@ -89,5 +130,6 @@ export function deletedWorkspacePaths(
   return new Set([
     ...(details ?? []).filter(deletedByDiff).map((entry) => entry.path),
     ...(changes ?? []).filter((change) => change.code.includes('D')).map((change) => change.path),
+    ...(changes ?? []).flatMap((change) => change.from ?? []),
   ]);
 }

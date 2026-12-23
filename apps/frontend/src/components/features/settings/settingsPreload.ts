@@ -7,7 +7,6 @@ import { listKeptModels, listModelConnections } from '@/lib/api/modelConnections
 import { listSkills } from '@/lib/api/skills';
 import { keptRead } from '@/lib/query/keptRead';
 import {
-  FIRST_USAGE_RANGE,
   authOptions,
   environments,
   integrations,
@@ -19,9 +18,6 @@ import {
   ownTeams,
   sshServers,
   teamDetails,
-  usageContainers,
-  usageResources,
-  usageTokens,
 } from './settingsReads';
 
 // Kept by hooks of their own (`useAgentConfig`, `useSkillLibrary`, `lastModelAnswers.ts`), whose
@@ -33,10 +29,7 @@ const keptModels = keptRead('kept-models', (signal) => listKeptModels(signal));
 
 type Preload = (account: string) => Promise<unknown>;
 
-/**
- * In the order of the pages' links, the slow ones last. Not the context insights: they are the
- * heaviest read, and stand below what the Usage page opens on.
- */
+/** In the order of the pages' links, the slow one last. */
 const PRELOADS: Preload[] = [
   (account) => ownAccount.preload(account),
   (account) => authOptions.preload(account),
@@ -58,9 +51,6 @@ const PRELOADS: Preload[] = [
     const { teams } = (await ownTeams.preload(account)) ?? { teams: [] };
     if (teams.length === 1) await teamDetails.preload(account, teams[0].id, manages(teams[0]));
   },
-  (account) => usageContainers.preload(account),
-  (account) => usageTokens.preload(account, FIRST_USAGE_RANGE),
-  (account) => usageResources.preload(account, FIRST_USAGE_RANGE),
   (account) => integrations.preload(account),
 ];
 

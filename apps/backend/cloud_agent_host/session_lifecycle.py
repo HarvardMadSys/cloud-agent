@@ -16,6 +16,8 @@ class SessionBusy(SandboxError):
 
     #: What the refused acquire had already done to the container (CONTAINER_ACTION_HEADER).
     container_action: str | None = None
+    #: The group's final archive waits for the disk to have room.
+    disk_full: bool = False
 
 
 class SessionInTransition(SessionBusy):
@@ -49,7 +51,16 @@ CONFLICT_TRANSITION = "transition"
 CONFLICT_BUSY = "busy"
 CONFLICT_CHANGED = "changed"
 CONFLICT_LEASE_LOST = "lease_lost"
-CONFLICTS = frozenset({CONFLICT_TRANSITION, CONFLICT_BUSY, CONFLICT_CHANGED, CONFLICT_LEASE_LOST})
+CONFLICT_DISK_FULL = "disk_full"
+CONFLICTS = frozenset(
+    {
+        CONFLICT_TRANSITION,
+        CONFLICT_BUSY,
+        CONFLICT_CHANGED,
+        CONFLICT_LEASE_LOST,
+        CONFLICT_DISK_FULL,
+    }
+)
 
 #: On a refused acquire's 409: what it had already done to the group's container
 #: (``SandboxActionFacts``' literals, or ``none``). A repeat of the request would
@@ -98,7 +109,7 @@ def conflict_kind(exc: SessionBusy | SessionLeaseLost) -> str:
     if isinstance(exc, SessionInTransition):
         return CONFLICT_TRANSITION
     if isinstance(exc, SessionBusy):
-        return CONFLICT_BUSY
+        return CONFLICT_DISK_FULL if exc.disk_full else CONFLICT_BUSY
     if isinstance(exc, SessionChanged):
         return CONFLICT_CHANGED
     return CONFLICT_LEASE_LOST

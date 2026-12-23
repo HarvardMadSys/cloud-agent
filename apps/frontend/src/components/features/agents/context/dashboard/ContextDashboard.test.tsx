@@ -570,6 +570,31 @@ describe('ContextDashboard', () => {
     expect(notesOf(selected)).toHaveTextContent('so no share is shown.');
   });
 
+  it('says when the size was not reported, and still shows the window and the parts', async () => {
+    const data = view();
+    const unsized = { prompt_tokens: null, cache_read_tokens: null, delta_tokens: null };
+    const latest = { ...data.requests[3], ...unsized, context_window: 200_000 };
+    data.requests[3] = latest;
+    data.latest = { ...data.latest!, point: latest };
+    data.peak = data.requests[2];
+    vi.mocked(getRequestComposition).mockResolvedValue({ ...composition(103), request: latest });
+    show({ data });
+    const now = card('What the agent sees now');
+    expect(within(now).getByText('Size not reported')).toBeInTheDocument();
+    expect(within(now).getByText('Reported window: 200K')).toBeInTheDocument();
+    expect(await within(now).findByText('Tool results')).toBeInTheDocument();
+    expect(within(now).queryByText('0')).toBeNull();
+    expect(within(now).queryByText(/left in the reported window/)).toBeNull();
+    expect(notesOf(now)).toHaveTextContent('did not report how large this request’s input was');
+    expect(notesOf(now)).toHaveTextContent('reported no size for the whole request');
+    const trend = card('Context trend');
+    // In the selected request's strip and in the chart's tip.
+    expect(within(trend).getAllByText('Request 4 · run 2 · Size not reported')).toHaveLength(2);
+    expect(
+      within(trend).getByText('1 without a reported size (gaps in the line)'),
+    ).toBeInTheDocument();
+  });
+
   it('keeps the selected request in a strip of the trend card, following the selection', async () => {
     show();
     const trend = card('Context trend');
