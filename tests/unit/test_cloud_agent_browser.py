@@ -1125,6 +1125,15 @@ def test_a_write_that_failed_leaves_nothing_in_the_next_ones_way(tmp_path):
     assert json.loads(record.read_text()) == {"running": True}
 
 
+def test_a_killed_services_temporary_file_does_not_stop_the_next_ones_writes(tmp_path):
+    """The next one can have the same pid: its every write failed with FileExistsError."""
+    record = tmp_path / "daemon.json"
+    (tmp_path / f"daemon.json.{os.getpid()}.tmp").write_text('{"pid": 1, "runn')
+    browser.write_shared(str(record), '{"running": true}')
+    assert json.loads(record.read_text()) == {"running": True}
+    assert os.listdir(tmp_path) == ["daemon.json"]
+
+
 def test_a_record_the_disk_took_a_part_of_does_not_replace_the_last_one(tmp_path):
     """The cut-off record did, and the service that still ran looked stopped."""
     record = tmp_path / "daemon.json"
@@ -1522,6 +1531,30 @@ def test_a_download_with_no_courier_is_reported_canceled(
 
     asyncio.run(scenario())
     assert ("no courier for uid" in capfd.readouterr().err) is not log_full
+
+
+def test_a_client_stays_when_its_downloads_cannot_be_staged(fake_paths, monkeypatch, tmp_path):
+    """The error ended its connection, without a reply."""
+    monkeypatch.setattr(browser, "browser_can_write", lambda path: False)
+    makedirs = os.makedirs
+
+    def full(path, *args, **kwargs):
+        if str(path).startswith(fake_paths.downloads + os.sep):
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        makedirs(path, *args, **kwargs)
+
+    async def scenario():
+        async with _running(fake_paths) as (_daemon, url):
+            client = await _connected(url)
+            monkeypatch.setattr(os, "makedirs", full)
+            await client.call(
+                "Browser.setDownloadBehavior",
+                {"behavior": "allow", "downloadPath": str(tmp_path / "theirs")},
+            )
+            assert (await client.call("Browser.getVersion"))["product"] == "FakeChrome/1"
+            await client.socket.close()
+
+    asyncio.run(scenario())
 
 
 def test_a_download_chromium_can_write_is_left_alone(fake_paths, tmp_path):

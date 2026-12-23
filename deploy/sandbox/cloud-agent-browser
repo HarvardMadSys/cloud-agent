@@ -249,6 +249,9 @@ def write_shared(path: str, data: str) -> None:
     Raises, and leaves the old file, when the disk has no room for all of it.
     """
     tmp = f"{path}.{os.getpid()}.tmp"
+    # From a service with this pid that was killed while it wrote.
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(tmp)
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o640)
     try:
         try:
@@ -260,7 +263,6 @@ def write_shared(path: str, data: str) -> None:
             os.close(fd)
         os.replace(tmp, path)
     except BaseException:
-        # Left behind, this file would fail every later O_EXCL open.
         with contextlib.suppress(OSError):
             os.unlink(tmp)
         raise
@@ -978,8 +980,12 @@ class Daemon:
             return message
         self._staging_count += 1
         staging = os.path.join(self.paths.downloads, f"{client.name}-{self._staging_count}")
-        os.makedirs(staging, mode=0o750, exist_ok=True)
-        os.chmod(staging, 0o750)
+        try:
+            os.makedirs(staging, mode=0o750, exist_ok=True)
+            os.chmod(staging, 0o750)
+        except OSError as exc:
+            log_line(f"no staging directory for {client.name}'s downloads: {exc}")
+            return message  # Chromium cannot write there, so the download fails
         peer.routes.append(DownloadRoute(target, staging, behavior == "allowAndName"))
         return {**message, "params": {**params, "downloadPath": staging}}
 
