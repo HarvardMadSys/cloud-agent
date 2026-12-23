@@ -21,7 +21,7 @@ from cloud_agent_host.container.chat_sandbox import (
     ChatSandboxStatus,
 )
 from cloud_agent_host.container.sandbox import SandboxError
-from cloud_agent_host.drivers import InputOutcome
+from cloud_agent_host.drivers import CommandsLeft, InputOutcome
 from cloud_agent_host.observe.guest_observer import GuestObservation, GuestObserverCursor
 from cloud_agent_host.resident_transport import ResidentTransport
 from cloud_agent_shared import operation_profiling
@@ -258,6 +258,17 @@ class StandInManager:
     def reap_member_processes_except(self, spec: ChatSandboxSpec, **kwargs) -> None:
         self.events.append(("reap-except", kwargs["slot_id"], kwargs["baseline"]))
 
+    def reap_member_processes_leaving_commands(self, spec: ChatSandboxSpec, **kwargs) -> None:
+        self.events.append(
+            (
+                "reap-leaving-commands",
+                kwargs["slot_id"],
+                kwargs["resident"],
+                kwargs["baseline"],
+                kwargs["started_too"],
+            )
+        )
+
     def normalize_member_files(self, spec: ChatSandboxSpec, **kwargs) -> None:
         self.events.append(("normalize", kwargs["slot_id"]))
 
@@ -311,9 +322,13 @@ class StandInTurn:
         self.interrupted = False
         self.questions: list[dict[str, Any]] = []
         self.question_answers: list[tuple[str, dict[str, list[str]], bool]] = []
+        self.left = CommandsLeft.NONE
 
     def interrupt(self) -> None:
         self.interrupted = True
+
+    def commands_left(self) -> CommandsLeft:
+        return self.left
 
     def pending_questions(self) -> list[dict[str, Any]]:
         return self.questions
@@ -346,6 +361,7 @@ class StandInTurn:
 
 class StandInTransport:
     retire_after_turn = False
+    resident_processes: tuple[tuple[int, int], ...] | None = None
 
     def __init__(self, launch: ResidentLaunch) -> None:
         self.launch = launch
@@ -371,8 +387,17 @@ class StandInTransport:
         held = ResidentTransport(launch=self.launch, session=SimpleNamespace())
         return held.incompatible_fields(launch)
 
+    def reserve(self) -> bool:
+        return self.alive
+
     def close(self) -> None:
         self.alive = False
+
+    def close_cli(self) -> None:
+        self.alive = False
+
+    def end_left_commands(self) -> None:
+        """A stand-in's agent leaves nothing."""
 
     def start_turn(self, **_kwargs) -> StandInTurn:
         turn = StandInTurn()

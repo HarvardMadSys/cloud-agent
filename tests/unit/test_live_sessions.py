@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import queue
 import threading
 from dataclasses import replace
 from pathlib import Path
@@ -80,6 +81,36 @@ class _LiveProcess:
     def request_prefixes(self) -> list[dict]:
         """No request meter runs beside this stand-in."""
         return []
+
+
+class _AnsweringProcess(_LiveProcess):
+    """A resident process that stays silent until a prompt, then writes that turn's script."""
+
+    def __init__(self, *turns: list[str]) -> None:
+        super().__init__()
+        self._turns = list(turns)
+        self._stdout: queue.Queue[str | None] = queue.Queue()
+
+    def write_line(self, text: str) -> None:
+        super().write_line(text)
+        for line in self._turns.pop(0):
+            self._stdout.put(line)
+
+    def lines(self):
+        while (line := self._stdout.get()) is not None:
+            yield line
+
+    def close_stdin(self) -> None:
+        super().close_stdin()
+        self._stdout.put(None)
+
+
+def _nothing_unread(session) -> bool:
+    try:
+        session.next_line(0.05)
+    except queue.Empty:
+        return True
+    return False
 
 
 def _live(
@@ -236,49 +267,50 @@ def test_claude_turn_does_not_wait_for_a_background_shell_or_take_its_answer_as_
     tmp_path,
 ):
     """A shell may never end, so the turn does not wait for it."""
-    process = _LiveProcess()
+    process = _AnsweringProcess(
+        _turn_lines(_running(("shell-1", "local_bash")), _say("server up"), _RESULT),
+        # The server exits as the next prompt is sent.
+        _turn_lines(
+            _running(),
+            _finished("shell-1"),
+            _INIT,
+            _say("the server exited"),
+            _NOTIFIED,
+            _read("is it up?"),
+            _INIT,
+            _say("no, it exited"),
+            _RESULT,
+        ),
+    )
     session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
-    process.feed = _turn_lines(_running(("shell-1", "local_bash")), _say("server up"), _RESULT)
     assert session.start_turn(TurnInput(prompt="serve", model="m")).wait().final_output == (
         "server up"
-    )
-
-    process.feed = _turn_lines(
-        _running(),
-        _finished("shell-1"),
-        _INIT,
-        _say("the server exited"),
-        _NOTIFIED,
-        _read("is it up?"),
-        _INIT,
-        _say("no, it exited"),
-        _RESULT,
     )
     second = session.start_turn(TurnInput(prompt="is it up?", model="m"))
 
     assert second.wait().final_output == "the server exited\n\nno, it exited"
-    assert process.feed == []
+    assert _nothing_unread(session)
 
 
 def test_claude_turn_ends_with_a_notification_turn_that_took_its_prompt(tmp_path):
     """Read while Claude answers a notification, the prompt is answered in that turn."""
-    process = _LiveProcess()
-    session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
-    process.feed = _turn_lines(_running(("shell-1", "local_bash")), _RESULT)
-    session.start_turn(TurnInput(prompt="serve", model="m")).wait()
-
-    process.feed = _turn_lines(
-        _running(),
-        _finished("shell-1"),
-        _INIT,
-        _read("is it up?"),
-        _say("it exited just now"),
-        _NOTIFIED,
+    process = _AnsweringProcess(
+        _turn_lines(_running(("shell-1", "local_bash")), _RESULT),
+        _turn_lines(
+            _running(),
+            _finished("shell-1"),
+            _INIT,
+            _read("is it up?"),
+            _say("it exited just now"),
+            _NOTIFIED,
+        ),
     )
+    session = driver_for(ClaudeCodeRuntime()).launch_live(_live(process, tmp_path)[0])
+    session.start_turn(TurnInput(prompt="serve", model="m")).wait()
     second = session.start_turn(TurnInput(prompt="is it up?", model="m"))
 
     assert second.wait().final_output == "it exited just now"
-    assert process.feed == []
+    assert _nothing_unread(session)
 
 
 @pytest.mark.parametrize("stopped", [True, False])

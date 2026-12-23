@@ -21,7 +21,13 @@ from cloud_agent_host.container.chat_sandbox import (
     SandboxActionFacts,
 )
 from cloud_agent_host.container.sandbox import KATA_RUNTIME, SandboxError
-from cloud_agent_host.drivers import DialectRuntime, HarnessTurn, InputOutcome, PendingInput
+from cloud_agent_host.drivers import (
+    CommandsLeft,
+    DialectRuntime,
+    HarnessTurn,
+    InputOutcome,
+    PendingInput,
+)
 from cloud_agent_host.kept_logins import (
     KeptLoginCopy,
     mark_kept_login,
@@ -67,6 +73,7 @@ from cloud_agent_shared.shared_protocol import INPUT_TURN_ENDED
 
 if TYPE_CHECKING:
     import builtins
+    from collections.abc import Callable
 
     from cloud_agent_host.archive.sandbox_checkpoints import CheckpointRestore
     from cloud_agent_host.observe.member_window_census import MemberWindow
@@ -427,6 +434,8 @@ class MemberSessions:
                 runtime_id=transport.launch.runtime_id,
                 sample_interval_s=self._sample_interval_s,
             )
+            if transport.resident_processes is None:
+                transport.resident_processes = fences.activation_processes
             with self._state.lock:
                 self._state.wait_for_start_locked(group)
                 group.lifecycle.admit(Operation.MUTATION)
@@ -520,6 +529,9 @@ class MemberSessions:
             observer_cursor = member.observer_cursor
             tool_mark_reader = member.tool_mark_reader
             window = member.window
+            resident_processes = (
+                None if member.transport is None else member.transport.resident_processes
+            )
             closing_census = window.census_seq + 1 if window is not None else 0
         # The closing census must land inside the journal slice the observation freezes.
         if window is not None:
@@ -537,7 +549,12 @@ class MemberSessions:
             turn_resources=turn_resources,
         )
         boundary_error = self._enforce_activation_boundary(
-            group, thread_id, slot_id=slot_id, activation_processes=activation_processes
+            group,
+            thread_id,
+            slot_id=slot_id,
+            activation_processes=activation_processes,
+            resident_processes=resident_processes,
+            commands_left=turn.commands_left(),
         )
         detached = False
         lost_turn: _LostTurn | None = None
@@ -640,21 +657,35 @@ class MemberSessions:
         *,
         slot_id: int,
         activation_processes: tuple[tuple[int, int], ...] | None,
+        resident_processes: tuple[tuple[int, int], ...] | None,
+        commands_left: CommandsLeft,
     ) -> Exception | None:
         """Reap the member's leftover processes and normalize its files.
 
-        Returns the failure: the caller must still detach the turn before it fails closed.
+        Only commands the turn says it left in the background keep running. Returns the
+        failure: the caller must still detach the turn before it fails closed.
         """
         try:
             if activation_processes is None:
                 raise SandboxError("member activation process baseline is missing")
-            self._manager.reap_member_processes_except(
-                group.spec,
-                slot_id=slot_id,
-                user_uid=MEMBER_UID_BASE + slot_id,
-                user_gid=self._manager.backend.gid,
-                baseline=activation_processes,
-            )
+            if commands_left is CommandsLeft.NONE or resident_processes is None:
+                self._manager.reap_member_processes_except(
+                    group.spec,
+                    slot_id=slot_id,
+                    user_uid=MEMBER_UID_BASE + slot_id,
+                    user_gid=self._manager.backend.gid,
+                    baseline=activation_processes,
+                )
+            else:
+                self._manager.reap_member_processes_leaving_commands(
+                    group.spec,
+                    slot_id=slot_id,
+                    user_uid=MEMBER_UID_BASE + slot_id,
+                    user_gid=self._manager.backend.gid,
+                    resident=resident_processes,
+                    baseline=activation_processes,
+                    started_too=commands_left is CommandsLeft.ALL,
+                )
             self._manager.normalize_member_files(
                 group.spec,
                 slot_id=slot_id,
@@ -913,12 +944,13 @@ class MemberSessions:
                 # Retiring waits for the CLI to flush, so it runs outside this lock. Meanwhile
                 # the member lock keeps the next process from resuming that history, and the
                 # group stays busy so no capture freezes the CLI mid-flush. Whoever holds the
-                # member lock already waits for this one, so then the CLI retires here.
+                # member lock already waits for this one, so then the CLI retires here, and only
+                # its commands end outside: that spares a CLI the holder has started since.
                 if member.turn_lock.acquire(blocking=False):
                     retire_later = retiring
                     group.operation_tokens[retire_key] = thread_id
                 else:
-                    self._retire(retiring, thread_id)
+                    self._retire(retiring.close_cli, thread_id)
             member.lease_token = None
             member.lease_owner = None
             self._state.arm_idle_if_quiescent(group)
@@ -926,12 +958,14 @@ class MemberSessions:
             member.settlement_receipt = (token, descriptor)
         if retire_later is not None:
             try:
-                self._retire(retire_later, thread_id)
+                self._retire(retire_later.close, thread_id)
             finally:
                 with self._state.lock:
                     group.operation_tokens.pop(retire_key, None)
                     self._state.arm_idle_if_quiescent(group)
                 member.turn_lock.release()
+        elif retiring is not None:
+            retiring.end_left_commands()
         return descriptor
 
     @staticmethod
@@ -970,13 +1004,13 @@ class MemberSessions:
         return settled_session_id
 
     @staticmethod
-    def _retire(transport: ResidentTransport[DialectRuntime], thread_id: str) -> None:
+    def _retire(close: Callable[[], None], thread_id: str) -> None:
         """Close a settled member's CLI; the settlement stands whatever the close says.
 
         A process whose exit is unconfirmed is left to the member's next launch, which reaps.
         """
         try:
-            transport.close()
+            close()
         except Exception as exc:
             logger.warning(
                 "retiring shared member CLI did not confirm its exit",
@@ -1184,6 +1218,7 @@ class MemberSessions:
                 and current.alive
                 and current.compatible_with(launch)
                 and same_residency
+                and current.reserve()
             ):
                 if launch.residency_generation:
                     member.residency_generation = launch.residency_generation

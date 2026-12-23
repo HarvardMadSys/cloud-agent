@@ -1,19 +1,28 @@
 'use client';
 
-// The commands a settled turn started in the background with no end recorded. The turn's end
-// stopped them: the host reaps every process a member's turn leaves behind.
+// The commands a settled turn started in the background with no end recorded, and what is known of
+// them since. It never says a command still runs: the platform does not watch the process.
 
 import { useMemo } from 'react';
 import { useT } from '@/components/providers';
 import { TerminalIcon } from '@/components/ui/icons';
 import { backgroundCommandsWithoutEnd } from '../adapt/backgroundCommands';
-import type { AgentEvent, AgentJobState } from '../types';
+import { commandsEndedBy } from '../conversationJob';
+import type { AgentEvent, AgentJob } from '../types';
 import { hasSettledTurn } from './recordedTurnOutputs';
 
 /** Commands listed by name; the rest are counted. */
 const SHOWN = 3;
 
 type BackgroundCommands = ReturnType<typeof backgroundCommandsWithoutEnd>;
+type TurnState = Parameters<typeof commandsEndedBy>[0];
+
+/** What the note says of its commands, by `commandsEndedBy`. */
+const STATUS = {
+  stop: ['backgroundCommands.stopped.one', 'backgroundCommands.stopped.other'],
+  sandbox: ['backgroundCommands.asleep.one', 'backgroundCommands.asleep.other'],
+  none: ['backgroundCommands.status.one', 'backgroundCommands.status.other'],
+} as const;
 
 /** On its own under a turn, or as a part of the card that says why the turn ended. */
 const LOOKS = {
@@ -37,7 +46,7 @@ const LOOKS = {
 
 /** The commands a settled turn left with no end recorded. */
 export function useBackgroundCommands(
-  state: AgentJobState | undefined,
+  state: AgentJob['state'] | undefined,
   events: readonly AgentEvent[],
 ): BackgroundCommands {
   const settled = hasSettledTurn(state);
@@ -45,23 +54,32 @@ export function useBackgroundCommands(
 }
 
 export function TurnBackgroundCommands({
-  state,
+  job,
   events,
   onOpenTerminal,
 }: {
-  state: AgentJobState | undefined;
+  job: TurnState;
   events: readonly AgentEvent[];
   onOpenTerminal: () => void;
 }) {
-  const commands = useBackgroundCommands(state, events);
-  return <BackgroundCommandList commands={commands} look="box" onOpenTerminal={onOpenTerminal} />;
+  const commands = useBackgroundCommands(job.state, events);
+  return (
+    <BackgroundCommandList
+      job={job}
+      commands={commands}
+      look="box"
+      onOpenTerminal={onOpenTerminal}
+    />
+  );
 }
 
 export function BackgroundCommandList({
+  job,
   commands,
   look,
   onOpenTerminal,
 }: {
+  job: TurnState;
   commands: BackgroundCommands;
   look: keyof typeof LOOKS;
   /** Absent where the actions beside the list open the Terminal. */
@@ -115,7 +133,7 @@ export function BackgroundCommandList({
         </p>
       ) : null}
       <p className={`text-xs leading-5 text-secondary ${classes.status}`}>
-        {t(one ? 'backgroundCommands.status.one' : 'backgroundCommands.status.other')}
+        {t(STATUS[commandsEndedBy(job) ?? 'none'][one ? 0 : 1])}
         {anyOutputFile ? ` ${t('backgroundCommands.askAgent')}` : null}
       </p>
     </section>

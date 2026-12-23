@@ -1,7 +1,7 @@
-"""Exercise the production normalizer with real Linux UID/DAC boundaries.
+"""Exercise the production normalizer and reaper with real Linux UIDs and processes.
 
 Set AGENT_PERMISSION_TEST_IMAGE to a locally available Python image. Containers
-have no network or mounts, and normalization runs without Linux capabilities.
+have no network or mounts, and both programs run without Linux capabilities.
 """
 
 from __future__ import annotations
@@ -9,7 +9,9 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import uuid
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -172,3 +174,148 @@ def test_claude_process_registry_does_not_break_member_settlement(
     else:
         assert observed["returncode"] == 0, observed
         assert observed["history_mode"] & 0o060 == 0o060, observed
+
+
+#: Stands in for Claude Code: a command in the background is its child, in a session of its own.
+#: One of the two ignores SIGTERM, and a third process was detached by a call that has ended.
+_CLI = r"""
+import json, subprocess, sys, time
+
+def command(script):
+    child = subprocess.Popen(["sh", "-c", script], stdout=subprocess.PIPE, text=True,
+                             start_new_session=True)
+    return child.pid, int(child.stdout.readline())
+
+polite, polite_child = command("sleep 600 & echo $!; wait")
+stubborn, stubborn_child = command("trap '' TERM; sleep 600 & echo $!; while :; do wait; done")
+call = subprocess.run(["sh", "-c", "setsid sleep 600 >/dev/null 2>&1 & echo $!"],
+                      stdout=subprocess.PIPE, text=True, start_new_session=True)
+print(json.dumps({"commands": [polite, polite_child, stubborn, stubborn_child],
+                  "detached": [int(call.stdout)]}), flush=True)
+time.sleep(600)
+"""
+
+#: Stands in for a sign-in in the owner's Terminal, which the host runs as the member.
+_SIGN_IN = "sleep 600 & echo $! $$; wait"
+
+#: Every live process of the caller's UID but the caller: its PID, start time and parent.
+_CENSUS = r"""
+import json, os
+from pathlib import Path
+
+found = []
+for entry in Path("/proc").iterdir():
+    if entry.name.isdigit() and int(entry.name) != os.getpid():
+        try:
+            fields = (entry / "stat").read_bytes().rsplit(b") ", 1)[1].split()
+            if entry.stat().st_uid == os.getuid() and fields[0] not in (b"Z", b"X"):
+                found.append([int(entry.name), int(fields[19]), int(fields[1])])
+        except (OSError, IndexError):
+            pass
+print(json.dumps(found))
+"""
+
+
+def test_a_closed_clis_commands_end_and_the_owners_sign_in_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The reaper's rules rest on what the kernel records of an exec, a command and an orphan."""
+    image = os.environ.get("AGENT_PERMISSION_TEST_IMAGE")
+    if not image:
+        pytest.skip("set AGENT_PERMISSION_TEST_IMAGE to enable the Linux process regression")
+    manager = ChatSandboxManager(ContainerBackend(image="unused"))
+    spec = ChatSandboxSpec(
+        thread_id="athr_commands",
+        sandbox_id="asbx_commands",
+        generation=1,
+        runtime_id="claude-code",
+        resident_slot_capacity=2,
+    )
+    container = f"left-commands-test-{uuid.uuid4().hex}"
+    who: dict[str, Any] = {
+        "slot_id": 1,
+        "user_uid": MEMBER_UID_BASE + 1,
+        "user_gid": manager.backend.gid,
+    }
+    member = ["docker", "exec", "--interactive", f"--user={who['user_uid']}:{who['user_gid']}"]
+    execs: list[subprocess.Popen[str]] = []
+
+    def start(*argv: str) -> str:
+        """Run ``argv`` as the member for the rest of the test; its first line."""
+        process = subprocess.Popen(
+            [*member, container, *argv], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+        )
+        execs.append(process)
+        assert process.stdout is not None
+        return process.stdout.readline()
+
+    def run(argv: list[str], input_bytes: bytes = b"") -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            [*member, container, *argv],
+            input=input_bytes,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+
+    def census() -> dict[int, tuple[int, int]]:
+        answer = run(["python3", "-I", "-c", _CENSUS])
+        assert answer.returncode == 0, answer.stderr
+        return {pid: (started, parent) for pid, started, parent in json.loads(answer.stdout)}
+
+    monkeypatch.setattr(
+        manager,
+        "exec_capture",
+        lambda _spec, argv, *, input_bytes=b"", **_kwargs: run(list(argv), input_bytes),
+    )
+    subprocess.run(
+        [
+            *("docker", "run", "--detach", "--rm", "--init", "--pull=never", f"--name={container}"),
+            *("--network=none", "--cap-drop=ALL", "--security-opt=no-new-privileges"),
+            *("--entrypoint=sleep", image, "300"),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    try:
+        sign_in = [int(pid) for pid in start("sh", "-c", _SIGN_IN).split()]
+        before = census()
+        # As the host starts a CLI: a session leader under the exec's own shell.
+        started = json.loads(
+            start("sh", "-c", 'setsid --fork --wait "$@"; :', "sh", "python3", "-c", _CLI)
+        )
+        table = census()
+        assert table[sign_in[1]][1] == 0, "an exec of the host's has a parent in the sandbox"
+        (cli,) = {table[pid][1] for pid in started["commands"][::2]}
+        assert table[started["detached"][0]][1] == 1
+        resident = {cli, table[cli][1], table[table[cli][1]][1]} - {0}
+
+        def identities(pids: set[int]) -> tuple[tuple[int, int], ...]:
+            return tuple((pid, table[pid][0]) for pid in sorted(pids))
+
+        manager.reap_member_processes_leaving_commands(
+            spec,
+            **who,
+            resident=identities(resident),
+            baseline=identities(resident | set(before)),
+            started_too=True,
+        )
+        assert set(census()) == {*resident, *started["commands"], *sign_in}
+
+        run(["sh", "-c", f"kill -KILL -{cli}"])
+        execs[-1].wait(timeout=30)
+        left = census()
+        assert set(left) == {*started["commands"], *sign_in}, "a killed CLI's commands go on"
+
+        manager.reap_after_member_cli(spec, **who)
+        assert set(census()) == set(sign_in)
+    finally:
+        subprocess.run(
+            ["docker", "rm", "--force", "--volumes", container],
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+        for process in execs:
+            process.communicate(timeout=30)

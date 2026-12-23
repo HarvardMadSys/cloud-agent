@@ -66,8 +66,10 @@ PRIVATE_MEMBER_HOME_COLLECTIONS = tuple(
 #: word. That root alone may be absent.
 #:
 #: An entry that already has its bits is left alone: no chmod, and no new ctime for Git's index to
-#: re-check. A mount is not entered. Any other failure is reported once the walk ends, by the root's
-#: name only, since a hostile tree could make it print without bound.
+#: re-check. A mount is not entered. An entry that is gone by the time the walk reaches it is no
+#: failure: a command left in the background, or a sibling's turn, deletes files meanwhile. Any other
+#: failure is reported once the walk ends, by the root's name only, since a hostile tree could make
+#: it print without bound.
 _OPEN_TO_GROUP_PROGRAM = r"""
 import json, os, resource, stat, sys
 
@@ -123,6 +125,8 @@ def open_entries(directory, device, skip):
                     below.append(entry.name)
                 if missing_bits(info):
                     open_to_group(entry.name, directory)
+            except FileNotFoundError:
+                pass
             except OSError:
                 complete = False
     return below, complete
@@ -157,6 +161,8 @@ def walk(root, skip, history):
             below, dealt_with = open_entries(directory, info.st_dev, skipped)
             levels[-1][1].extend(below)
             complete = complete and dealt_with
+        except FileNotFoundError:
+            pass
         except OSError:
             complete = False
     return complete

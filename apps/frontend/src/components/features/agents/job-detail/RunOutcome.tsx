@@ -372,7 +372,7 @@ function StoppedCard({
       ) : null}
       <RunGuidance job={job} laterTurn={laterTurn} started={started} />
       {left && mayKeepEdits(job, laterTurn) ? <SavedEditsNote events={left.events} /> : null}
-      <BackgroundCommandList commands={commands} look="part" />
+      <BackgroundCommandList job={job} commands={commands} look="part" />
       <div className="mt-3 flex flex-wrap items-center gap-2 empty:hidden">
         {recovery ? <RunRecoveryActions recovery={recovery} /> : null}
         {changes || terminal ? (
@@ -458,7 +458,7 @@ export function OutcomeCard({
   return (
     <>
       {left && !cardSaysWhatIsLeft(job, signIn) ? (
-        <TurnBackgroundCommands state={job.state} {...left} />
+        <TurnBackgroundCommands job={job} {...left} />
       ) : null}
       {settled ? (
         <OutcomeNotice

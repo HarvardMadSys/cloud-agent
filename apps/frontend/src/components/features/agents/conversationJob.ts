@@ -43,6 +43,19 @@ export function lostContextCause(
   if (job.nativeState !== 'lost') return undefined;
   return job.contextStatus && !laterTurn ? 'sandbox' : 'unknown';
 }
+/**
+ * What is known to have ended every command a settled turn left in the background, whatever the
+ * turn recorded of them; `undefined` while one may still run. `stop`: Stop ends what its run
+ * started. `sandbox`: the chat's sandbox stopped. A lost session or a restarting agent process
+ * proves no end: a command can outlive the process that started it.
+ */
+export function commandsEndedBy(
+  job: Pick<AgentJob, 'state' | 'nativeState' | 'contextStatus' | 'residentState'>,
+): 'stop' | 'sandbox' | undefined {
+  if (hasLostContext(job)) return undefined;
+  if (job.state === 'cancelled') return 'stop';
+  return job.nativeState === 'ready' && job.residentState === 'stopped' ? 'sandbox' : undefined;
+}
 /** The sandbox stopped while idle with its session saved; the next message resumes it. */
 export function sandboxAsleep(
   job: Pick<AgentJob, 'nativeState' | 'residentState' | 'state' | 'conversationState'>,

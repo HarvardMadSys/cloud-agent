@@ -5,7 +5,12 @@ export const backgroundCommandsEn = {
   'backgroundCommands.openTerminal': 'Open terminal',
   'backgroundCommands.output': 'Output: {path}',
   'backgroundCommands.more': '{count} more',
-  'backgroundCommands.status.one': 'The sandbox stopped it when the turn ended.',
-  'backgroundCommands.status.other': 'The sandbox stopped them when the turn ended.',
+  'backgroundCommands.status.one': 'This run recorded no end for it, so it may still be running.',
+  'backgroundCommands.status.other':
+    'This run recorded no end for them, so they may still be running.',
+  'backgroundCommands.stopped.one': 'It ended when the run was stopped.',
+  'backgroundCommands.stopped.other': 'They ended when the run was stopped.',
+  'backgroundCommands.asleep.one': 'It is no longer running, because the sandbox has stopped.',
+  'backgroundCommands.asleep.other': 'They are no longer running, because the sandbox has stopped.',
   'backgroundCommands.askAgent': 'Only the agent can read its output file.',
 };

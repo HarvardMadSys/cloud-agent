@@ -1,0 +1,366 @@
+"""The end of a turn leaves the agent's background commands running, and nothing else.
+
+The reaper ends every process of its UID that it does not keep, so no test here lets it send a
+signal: a run under this user's own UID would end the user's other programs.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import os
+import signal
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+
+from cloud_agent_host.container import left_commands_reaper as reaper
+from cloud_agent_host.container.chat_sandbox import ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox_members import left_commands_reaper_source
+from cloud_agent_host.container.chat_sandbox_models import MEMBER_UID_BASE, ChatSandboxSpec
+from cloud_agent_host.container.left_commands_reaper import Process
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
+
+_INIT = 1
+#: What the kernel shows as the parent of an exec of the host's.
+_OUTSIDE = 0
+#: The cleanup itself, as one.
+_HOSTS_EXEC = Process(910, _OUTSIDE, 91)
+_WRAPPER, _CLI, _METER = 40, 41, 42
+#: The CLI leads a session of its own under the exec that started it.
+_RESIDENT = {
+    _WRAPPER: Process(400, _OUTSIDE, _WRAPPER),
+    _CLI: Process(410, _WRAPPER, _CLI),
+    _METER: Process(420, _CLI, _CLI),
+}
+
+
+@pytest.fixture(autouse=True)
+def signals(monkeypatch) -> list[tuple[int, signal.Signals]]:
+    """What the reaper would have signalled; nothing is."""
+    sent: list[tuple[int, signal.Signals]] = []
+    monkeypatch.setattr(
+        reaper,
+        "os",
+        SimpleNamespace(
+            kill=lambda pid, sig: sent.append((pid, sig)),
+            getpid=os.getpid,
+            getuid=lambda: 11001,
+            listdir=lambda _path: [],
+            stat=os.stat,
+        ),
+    )
+    monkeypatch.setattr(reaper.time, "sleep", lambda _seconds: None)
+    return sent
+
+
+def _identities(processes: dict[int, Process]) -> set[tuple[int, int]]:
+    return {(pid, process.started) for pid, process in processes.items()}
+
+
+def _kept(processes, *, baseline=None, started_too=True) -> set[int]:
+    """What stays besides the CLI and what it runs on."""
+    left = reaper.kept(
+        {**_RESIDENT, **processes},
+        resident=_identities(_RESIDENT),
+        baseline=_identities({**_RESIDENT, **(baseline or {})}),
+        started_too=started_too,
+    )
+    assert set(_RESIDENT) <= left
+    return left - set(_RESIDENT)
+
+
+def test_a_commands_whole_tree_is_kept_and_what_a_tool_call_detached_is_not():
+    command = {
+        50: Process(500, _CLI, 50),  # npm run dev, as Claude starts it
+        51: Process(510, 50, 50),  # its server
+        52: Process(520, 51, 52),  # a worker the server gave a session of its own
+        53: Process(530, 52, 52),
+    }
+    detached = {
+        60: Process(600, _INIT, 59),  # `server &` in a tool call that has ended
+        61: Process(610, _INIT, 61),  # `setsid server` in another
+        62: Process(620, 61, 61),
+    }
+    beside_the_cli = {70: Process(700, _CLI, _CLI)}  # a hook of the CLI's still running
+
+    assert _kept({**command, **detached, **beside_the_cli}) == set(command)
+
+
+def test_a_stopped_turn_keeps_only_the_commands_from_before_it():
+    earlier = {50: Process(500, _CLI, 50)}
+    forked_since = {51: Process(900, 50, 50)}
+    started_by_the_turn = {80: Process(800, _CLI, 80), 81: Process(810, 80, 80)}
+    processes = {**earlier, **forked_since, **started_by_the_turn}
+
+    assert _kept(processes, baseline=earlier, started_too=False) == {50, 51}
+    assert _kept(processes, baseline=earlier) == set(processes)
+
+
+def test_a_pid_given_to_a_later_process_is_not_the_command_that_had_it():
+    earlier = {50: Process(500, _CLI, 50)}
+
+    assert _kept({50: Process(900, _CLI, 50)}, baseline=earlier, started_too=False) == set()
+
+
+def test_what_an_ended_command_leaves_behind_goes_at_the_end_of_the_next_turn():
+    """The census before a turn names the orphan too, which is no reason to keep it."""
+    orphan = {51: Process(510, _INIT, 50)}
+    restarted_tool_server = {70: Process(700, _CLI, _CLI)}
+    sign_in = {30: Process(300, _OUTSIDE, 30), 31: Process(310, 30, 30)}
+    before = {**orphan, **restarted_tool_server, **sign_in}
+
+    assert _kept(before, baseline=before) == {70, *sign_in}
+
+
+def test_a_closed_clis_commands_are_ended_and_what_the_host_runs_is_not():
+    sign_in = {
+        30: Process(300, _OUTSIDE, 30),  # `claude auth login` in the owner's Terminal
+        31: Process(310, 30, 30),
+    }
+    newer_cli = {
+        90: Process(900, _OUTSIDE, 90),
+        91: Process(910, 90, 91),
+        92: Process(920, 91, 92),  # and a command of its agent's
+    }
+    left = {
+        50: Process(500, _INIT, 50),  # `npm run dev`, whose CLI was killed
+        51: Process(510, 50, 50),
+        52: Process(520, 51, 52),
+        60: Process(600, _INIT, 59),  # what an ended command left
+    }
+
+    assert reaper.under_the_host({**sign_in, **newer_cli, **left}) == {*sign_in, *newer_cli}
+
+
+def test_the_kernel_records_a_command_as_the_reaper_expects():
+    """Started as Claude Code 2.1.337 starts one: a child that leads a session of its own."""
+    command = subprocess.Popen(
+        ["/bin/bash", "-c", "sleep 60 & echo $!; wait"],
+        stdout=subprocess.PIPE,
+        text=True,
+        start_new_session=True,
+    )
+    try:
+        assert command.stdout is not None
+        child = int(command.stdout.readline())
+        found = {
+            pid: reaper.read_process(pid, os.getuid()) for pid in (os.getpid(), command.pid, child)
+        }
+    finally:
+        os.killpg(command.pid, signal.SIGKILL)
+        command.communicate()
+
+    cli = found.pop(os.getpid())
+    assert cli is not None
+    table = {pid: process for pid, process in found.items() if process is not None}
+    assert set(table) == {command.pid, child}
+    left = reaper.kept(
+        {os.getpid(): cli, **table},
+        resident={(os.getpid(), cli.started)},
+        baseline=set(),
+        started_too=True,
+    )
+    assert left == {os.getpid(), command.pid, child}
+    assert reaper.read_process(command.pid, os.getuid()) is None
+
+
+def _reaper() -> reaper.Reaper:
+    return reaper.Reaper(
+        11001,
+        lambda processes: reaper.kept(
+            processes, resident=_identities(_RESIDENT), baseline=set(), started_too=True
+        ),
+    )
+
+
+def test_only_what_is_not_kept_is_signalled(monkeypatch, signals):
+    table = {
+        **_RESIDENT,
+        50: Process(500, _CLI, 50),
+        51: Process(510, 50, 50),
+        60: Process(600, _INIT, 59),
+    }
+    monkeypatch.setattr(reaper, "read_process", lambda pid, _uid: table.get(pid))
+
+    def scan(_uid):
+        if signals:
+            table.pop(60, None)  # It ended on the first signal.
+            table[52] = Process(900, 50, 50)  # The command started another process meanwhile.
+        return dict(table)
+
+    monkeypatch.setattr(reaper, "read_processes", scan)
+
+    _reaper().reap()
+
+    assert signals == [(60, signal.SIGTERM)]
+    assert set(table) == {*_RESIDENT, 50, 51, 52}
+
+
+def test_the_reaper_fails_when_something_survives_its_kill(monkeypatch, signals):
+    stubborn = {77: Process(770, _INIT, 77)}
+    monkeypatch.setattr(reaper, "read_processes", lambda _uid: dict(stubborn))
+    monkeypatch.setattr(reaper, "read_process", lambda pid, _uid: stubborn[pid])
+
+    with pytest.raises(RuntimeError, match="survived cleanup: 77:770"):
+        _reaper().reap()
+    assert signals.count((77, signal.SIGTERM)) == 20
+    assert signals.count((77, signal.SIGKILL)) == 64
+
+
+def test_a_pid_reused_between_the_census_and_the_signal_is_not_signalled(monkeypatch, signals):
+    census = iter([{77: Process(500, _INIT, 77)}, {}])
+    monkeypatch.setattr(reaper, "read_processes", lambda _uid: next(census))
+    monkeypatch.setattr(reaper, "read_process", lambda *_args: Process(501, _INIT, 77))
+
+    _reaper().reap()
+
+    assert signals == []
+
+
+@pytest.mark.parametrize("uid", ["11002", "0", "root"])
+def test_the_program_reaps_no_uid_but_its_own(monkeypatch, uid):
+    monkeypatch.setattr(reaper, "Reaper", lambda *_a, **_k: pytest.fail("it began to reap"))
+
+    assert reaper.main(["-c", uid]) == 64
+
+
+@pytest.mark.parametrize(
+    "request_body",
+    [b"{}", b"no json", b'{"resident": [[41]]}', b'{"cli_closed": false, "resident": [[41]]}'],
+)
+def test_the_program_reaps_nothing_on_a_request_it_cannot_read(monkeypatch, request_body):
+    monkeypatch.setattr(reaper, "Reaper", lambda *_a, **_k: pytest.fail("it began to reap"))
+    monkeypatch.setattr(
+        reaper.sys, "stdin", SimpleNamespace(buffer=io.BytesIO(request_body)), raising=True
+    )
+
+    assert reaper.main(["-c", "11001"]) == 45
+
+
+def test_the_program_ends_a_turn_or_what_a_closed_cli_left(monkeypatch):
+    """One request names what the turn may leave; the other says that the CLI is gone."""
+    command = {50: Process(500, _CLI, 50)}
+    orphan = {60: Process(600, _INIT, 60)}
+    table = {**_RESIDENT, **command, **orphan}
+    kept: list[set[int]] = []
+    monkeypatch.setattr(
+        reaper,
+        "Reaper",
+        lambda _uid, keep: SimpleNamespace(reap=lambda: kept.append(keep(dict(table)))),
+    )
+    monkeypatch.setattr(reaper, "read_process", lambda _pid, _uid: _HOSTS_EXEC)
+    turn = {
+        "cli_closed": False,
+        "resident": sorted(_identities(_RESIDENT)),
+        "baseline": [],
+        "started_too": False,
+    }
+
+    for request in (turn, {**turn, "started_too": True}, {"cli_closed": True}):
+        body = io.BytesIO(json.dumps(request).encode())
+        monkeypatch.setattr(reaper.sys, "stdin", SimpleNamespace(buffer=body))
+        assert reaper.main(["-c", "11001"]) == 0
+
+    assert kept == [set(_RESIDENT), {*_RESIDENT, *command}, {*_RESIDENT, *command}]
+
+
+_RUNNER = 90
+
+
+@pytest.mark.parametrize(
+    ("own", "chain", "sure"),
+    [
+        pytest.param(_HOSTS_EXEC, {}, True, id="an exec of its own"),
+        pytest.param(
+            Process(910, _RUNNER, _RUNNER),
+            {_RUNNER: Process(900, _OUTSIDE, _RUNNER)},
+            True,
+            id="under the host's step runner",
+        ),
+        pytest.param(Process(910, _INIT, 91), {}, False, id="under the sandbox's init"),
+        pytest.param(
+            Process(910, _RUNNER, _RUNNER),
+            {_RUNNER: Process(900, _INIT, _RUNNER)},
+            False,
+            id="a runner under the sandbox's init",
+        ),
+        pytest.param(Process(910, 7, 91), {}, False, id="under another user's process"),
+        pytest.param(None, {}, False, id="it cannot read itself"),
+    ],
+)
+def test_nothing_is_ended_where_the_hosts_processes_cannot_be_told(
+    monkeypatch, capsys, signals, own, chain, sure
+):
+    """The host started this program, so it must find itself among what the host runs."""
+    newer_cli = {70: Process(700, _INIT, 70)}  # What such a sandbox would show of one.
+    table = {**chain, **newer_cli}
+    monkeypatch.setattr(
+        reaper, "read_process", lambda pid, _uid: own if pid == os.getpid() else table.get(pid)
+    )
+
+    def scan(_uid):
+        if signals:
+            table.pop(70, None)
+        return dict(table)
+
+    monkeypatch.setattr(reaper, "read_processes", scan)
+    body = io.BytesIO(b'{"cli_closed": true}')
+    monkeypatch.setattr(reaper.sys, "stdin", SimpleNamespace(buffer=body))
+
+    assert reaper.main(["-c", "11001"]) == (0 if sure else 45)
+    assert signals == ([(70, signal.SIGTERM)] if sure else [])
+    assert ("cannot tell the host's own processes" in capsys.readouterr().err) is not sure
+
+
+def test_the_host_sends_the_reaper_to_an_isolated_interpreter(monkeypatch):
+    spec = ChatSandboxSpec(
+        thread_id="athr_shared",
+        sandbox_id="asbx_shared",
+        generation=1,
+        runtime_id="claude-code",
+        resident_slot_capacity=2,
+    )
+    manager = ChatSandboxManager(ContainerBackend(image="img"))
+    calls: list[tuple[list[str], dict]] = []
+    answer = SimpleNamespace(returncode=0, stdout=b"", stderr=b"")
+
+    def exec_capture(_spec, argv, **kwargs):
+        calls.append((list(argv), kwargs))
+        return answer
+
+    monkeypatch.setattr(manager, "exec_capture", exec_capture)
+
+    def reap() -> None:
+        manager.reap_member_processes_leaving_commands(
+            spec,
+            slot_id=1,
+            user_uid=MEMBER_UID_BASE + 1,
+            user_gid=manager.backend.gid,
+            resident=((41, 410),),
+            baseline=((50, 500), (41, 410)),
+            started_too=False,
+        )
+
+    reap()
+    manager.reap_after_member_cli(
+        spec, slot_id=1, user_uid=MEMBER_UID_BASE + 1, user_gid=manager.backend.gid
+    )
+    for argv, kwargs in calls:
+        assert argv[:3] == ["python3", "-I", "-c"]
+        assert argv[3:] == [left_commands_reaper_source(), str(MEMBER_UID_BASE + 1)]
+        assert kwargs["user_uid"] == MEMBER_UID_BASE + 1
+    assert [json.loads(kwargs["input_bytes"]) for _argv, kwargs in calls] == [
+        {
+            "cli_closed": False,
+            "resident": [[41, 410]],
+            "baseline": [[41, 410], [50, 500]],
+            "started_too": False,
+        },
+        {"cli_closed": True},
+    ]
+
+    answer.returncode, answer.stderr = 45, b"member processes survived cleanup: 77:770"
+    with pytest.raises(SandboxError, match="77:770"):
+        reap()

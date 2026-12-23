@@ -318,12 +318,67 @@ def test_the_member_pass_never_follows_a_symlink_swapped_in_under_it(
     assert victim.is_symlink(), "the swap never happened"
     assert _mode(private) == 0o700
     assert _mode(credential) == 0o600
-    # A directory gone by the time it is entered was not walked, so the pass says so.
+    # A directory replaced by the time it is entered was not walked, so the pass says so.
     assert result.returncode == (1 if directory else 0), result.stderr
     if step != "pin":
         aside = _mode(workspace / "victim.aside")
         wanted = 0o2070 if directory else 0o060
         assert aside & wanted == wanted, "the entry it had pinned is the one it opens"
+
+
+#: ``rm -rf build`` at one exact step of the pass, which has read the directory above by then.
+_DELETE_BEFORE = """
+import os, shutil
+_listing, _open, _gone = os.scandir, os.open, []
+def _delete():
+    if not _gone:
+        _gone.append(BUILD)
+        shutil.rmtree(BUILD)
+class _Listing:
+    def __init__(self, entries):
+        self.entries = entries
+    def __enter__(self):
+        return self
+    def __exit__(self, *_error):
+        self.entries.close()
+    def __iter__(self):
+        for entry in self.entries:
+            if STEP == "stat" and entry.name == "build":
+                _delete()
+            yield entry
+def _scandir(directory):
+    if STEP == "list" and os.readlink("/proc/self/fd/%d" % directory) == BUILD:
+        _delete()
+    return _Listing(_listing(directory))
+def _open_after(path, flags, **kwargs):
+    if path == "build" and bool(flags & os.O_PATH) == (STEP == "pin") and STEP in ("pin", "enter"):
+        _delete()
+    return _open(path, flags, **kwargs)
+os.scandir, os.open = _scandir, _open_after
+"""
+
+
+@pytest.mark.parametrize("step", ["stat", "pin", "enter", "list"])
+def test_the_member_pass_stands_a_command_deleting_files_under_it(monkeypatch, tmp_path, step):
+    """A command left in the background goes on working while the turn's end opens its files."""
+    workspace = _make(tmp_path / "workspace", 0o2775, directory=True)
+    _make(tmp_path / "agent-state", 0o2775, directory=True)
+    build = workspace / "build"
+    _make(build / "out" / "a.o", 0o600)
+    os.chmod(build, 0o700)
+    beside = [_make(workspace / name, 0o600) for name in ("a.txt", "z.txt")]
+    prefix = f"STEP, BUILD = {step!r}, {str(build)!r}\n{_DELETE_BEFORE}"
+
+    result = subprocess.run(
+        _member_pass(monkeypatch, tmp_path, prefix=prefix),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert not build.exists(), "the deletion never happened"
+    assert (result.returncode, result.stderr) == (0, "")
+    assert all(_mode(path) & 0o060 == 0o060 for path in beside)
 
 
 @pytest.mark.skipif(os.geteuid() != 0, reason="needs root to mount")

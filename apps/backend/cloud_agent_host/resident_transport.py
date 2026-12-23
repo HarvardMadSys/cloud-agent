@@ -83,6 +83,8 @@ from cloud_agent_shared.runtime_catalog import runtime_forks
 from cloud_agent_shared.subscriptions import subscription_vendor
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from cloud_agent_host.launch.facet import LaunchFacet
     from cloud_agent_shared.environment import BoundEnvironment
     from cloud_agent_shared.kept_logins import KeptLogin
@@ -216,9 +218,16 @@ class ResidentTransport(Generic[_RuntimeT]):
         *,
         launch: ResidentLaunch,
         session: HarnessSession[_RuntimeT],
+        end_left_commands: Callable[[], None] | None = None,
     ) -> None:
         self.launch = launch
         self.session = session
+        self._end_left_commands = end_left_commands
+        #: Whether this closed CLI may have left commands that nothing has ended yet.
+        self._left_commands = False
+        #: The member's processes before this CLI's first prompt: the CLI and what it runs on,
+        #: and nothing its agent started. ``None`` until a turn has been armed.
+        self.resident_processes: tuple[tuple[int, int], ...] | None = None
 
     @property
     def native_session_id(self) -> str | None:
@@ -282,9 +291,47 @@ class ResidentTransport(Generic[_RuntimeT]):
             TurnInput(prompt=prompt, model=model, reasoning_effort=reasoning_effort)
         )
 
+    def reserve(self) -> bool:
+        """Whether the process is alive and is kept for a turn about to start."""
+        return self.session.reserve()
+
     def close(self) -> None:
-        """Flush/terminate this process generation without deleting state."""
+        """Flush/terminate this process generation and its commands, without deleting state.
+
+        Never under the supervisor's state lock: ending the commands is an exec in the sandbox.
+        """
+        try:
+            self.close_cli()
+        finally:
+            self.end_left_commands()
+
+    def close_cli(self) -> None:
+        """:meth:`close` without that exec, which the caller owes once it holds no state lock."""
+        if self.session.leaves_commands and not self.session.closed:
+            self._left_commands = True
         self.session.close()
+
+    def end_left_commands(self) -> None:
+        """End, once, the commands that the closed CLI's agent left in the background.
+
+        A failure is logged: the history is flushed all the same, and the member's next launch
+        reaps again.
+        """
+        if not self._left_commands or self._end_left_commands is None:
+            return
+        self._left_commands = False
+        try:
+            self._end_left_commands()
+        except Exception as exc:
+            logger.warning(
+                "background commands of a closed CLI could not be ended: %s",
+                exc,
+                extra={
+                    "event": "shared_member_left_commands_cleanup_failed",
+                    "thread_id": self.launch.thread_id,
+                    "resident_slot_id": self.launch.slot_id,
+                },
+            )
 
 
 class ResidentTransportFactory:
@@ -340,7 +387,16 @@ class ResidentTransportFactory:
             )
             if not session.process_alive():
                 raise DriverError(f"runtime {runtime_id!r} resident process is not alive")
-            return ResidentTransport(launch=launch, session=session)
+            return ResidentTransport(
+                launch=launch,
+                session=session,
+                end_left_commands=lambda: self._manager.reap_after_member_cli(
+                    spec,
+                    slot_id=launch.slot_id,
+                    user_uid=MEMBER_UID_BASE + launch.slot_id,
+                    user_gid=self._manager.backend.gid,
+                ),
+            )
         except Exception as exc:
             # A CLI that listed its sign-in's models and then refused the turn's has no
             # turn to report them: the failure carries them.

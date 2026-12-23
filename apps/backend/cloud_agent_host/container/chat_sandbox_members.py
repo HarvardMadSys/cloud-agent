@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import re
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cloud_agent_host.bounded_output import (
@@ -79,16 +81,34 @@ def member_inference_env_path(slot_id: int) -> str:
     return f"{MEMBER_TMPFS_ROOT}/{slot_id}/inference-env.sh"
 
 
+def _cleanup_failure(stderr: bytes) -> SandboxError:
+    return SandboxError(
+        "member activation process cleanup failed: " + stderr.decode("utf-8", "replace")[:300]
+    )
+
+
 def _reap_step(user_uid: int, baseline: bytes) -> member_preparation.MemberStep:
     """Reap every process of ``user_uid`` that ``baseline`` does not name."""
     return member_preparation.MemberStep(
         ("python3", "-I", MEMBER_REAPER_TARGET, "reap", str(user_uid)),
         timeout_s=30,
-        failure=lambda stderr: SandboxError(
-            "member activation process cleanup failed: " + stderr.decode("utf-8", "replace")[:300]
-        ),
+        failure=_cleanup_failure,
         input_bytes=baseline,
         reaps=True,
+    )
+
+
+def left_commands_reaper_source() -> str:
+    """The guest program that ends a turn or a closed CLI (:mod:`.left_commands_reaper`)."""
+    return Path(__file__).with_name("left_commands_reaper.py").read_text(encoding="utf-8")
+
+
+def _left_commands_step(user_uid: int, request: dict[str, object]) -> member_preparation.MemberStep:
+    return member_preparation.MemberStep(
+        ("python3", "-I", "-c", left_commands_reaper_source(), str(user_uid)),
+        timeout_s=30,
+        failure=_cleanup_failure,
+        input_bytes=json.dumps(request).encode("ascii"),
     )
 
 
@@ -442,6 +462,45 @@ class MemberExecMixin(GuestRootExec):
         step = _reap_step(user_uid, self._encode_member_processes(baseline))
         member_preparation.run_member_steps(self, spec, step, user_uid=user_uid, user_gid=user_gid)
 
+    def reap_member_processes_leaving_commands(
+        self,
+        spec: ChatSandboxSpec,
+        *,
+        slot_id: int,
+        user_uid: int,
+        user_gid: int,
+        resident: tuple[tuple[int, int], ...],
+        baseline: tuple[tuple[int, int], ...],
+        started_too: bool,
+    ) -> None:
+        """Reap as :meth:`reap_member_processes_except`, but leave the CLI's background commands.
+
+        ``resident`` is the census from before the CLI's first prompt, so it names the CLI and no
+        process of the agent's. Without ``started_too`` only commands that ``baseline``, the census
+        from before this turn, already names are left (:mod:`.left_commands_reaper`).
+        """
+        self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
+        request: dict[str, object] = {
+            "cli_closed": False,
+            "resident": self._canonical_member_processes(resident),
+            "baseline": self._canonical_member_processes(baseline),
+            "started_too": started_too,
+        }
+        step = _left_commands_step(user_uid, request)
+        member_preparation.run_member_steps(self, spec, step, user_uid=user_uid, user_gid=user_gid)
+
+    def reap_after_member_cli(
+        self, spec: ChatSandboxSpec, *, slot_id: int, user_uid: int, user_gid: int
+    ) -> None:
+        """End what a member's closed CLI left running, such as its background commands.
+
+        Each command leads a session of its own, so the CLI's kill, which goes to its process
+        group, misses it. What the host itself runs as the member stays, a newer CLI included.
+        """
+        self._validate_member_identity(spec, slot_id=slot_id, user_uid=user_uid)
+        step = _left_commands_step(user_uid, {"cli_closed": True})
+        member_preparation.run_member_steps(self, spec, step, user_uid=user_uid, user_gid=user_gid)
+
     @staticmethod
     def _validate_member_identity(
         spec: ChatSandboxSpec,
@@ -476,10 +535,16 @@ class MemberExecMixin(GuestRootExec):
         return tuple(sorted(found))
 
     @staticmethod
-    def _encode_member_processes(processes: tuple[tuple[int, int], ...]) -> bytes:
-        canonical = MemberExecMixin._parse_member_processes(
+    def _canonical_member_processes(
+        processes: tuple[tuple[int, int], ...],
+    ) -> tuple[tuple[int, int], ...]:
+        return MemberExecMixin._parse_member_processes(
             "".join(f"{pid} {started}\n" for pid, started in processes).encode("ascii")
         )
+
+    @staticmethod
+    def _encode_member_processes(processes: tuple[tuple[int, int], ...]) -> bytes:
+        canonical = MemberExecMixin._canonical_member_processes(processes)
         return "".join(f"{pid} {started}\n" for pid, started in canonical).encode("ascii")
 
     def operation_writer_uids(self, spec: ChatSandboxSpec) -> builtins.list[int]:

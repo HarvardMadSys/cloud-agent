@@ -52,6 +52,14 @@ def is_task_notification(record: dict[str, Any]) -> bool:
     return isinstance(origin, dict) and origin.get("kind") == "task-notification"
 
 
+def is_task_record(record: dict[str, Any]) -> bool:
+    """Whether this record says which background tasks are running, or that one ended."""
+    return record.get("type") == "system" and record.get("subtype") in (
+        "background_tasks_changed",
+        "task_notification",
+    )
+
+
 def notified_tasks(record: dict[str, Any], text: str, known: set[str]) -> frozenset[str] | None:
     """The tasks a replayed message tells Claude finished; ``None`` for any other message.
 
@@ -138,12 +146,37 @@ class SessionTasks:
         #: Every notification Claude has read, whose ``task_notification`` may come later,
         #: even in the next turn's slice.
         self.read: set[str] = set()
+        #: The tasks Claude's last list named: what is running.
+        self.running: set[str] = set()
+        #: The ``Monitor`` calls of the agent and its subagents, and the call of each task.
+        self._monitor_calls: set[str] = set()
+        self._calls: dict[str, str] = {}
+        #: Whether a turn has ended with a command still running.
+        self.left_commands = False
+
+    @property
+    def monitors(self) -> set[str]:
+        """The Monitors among the running tasks, which Claude lists as shells like any command."""
+        return {task for task in self.running if self._calls.get(task) in self._monitor_calls}
+
+    def observe_calls(self, record: dict[str, Any]) -> None:
+        """Note each ``Monitor`` that an ``assistant`` record, or a subagent's, calls."""
+        message = record.get("message")
+        content = message.get("content") if isinstance(message, dict) else None
+        for block in content if isinstance(content, list) else []:
+            if isinstance(block, dict) and block.get("name") == "Monitor":
+                self._monitor_calls.add(str(block.get("id")))
+
+    def observe_start(self, record: dict[str, Any]) -> None:
+        """Note which call started a task (``task_started``)."""
+        self._calls[str(record.get("task_id"))] = str(record.get("tool_use_id"))
 
 
 class BackgroundWork:
     """What one turn still waits for: running agents and unread notifications."""
 
     def __init__(self, session: SessionTasks) -> None:
+        self._session = session
         self._known = session.known
         self._read = session.read
         self.running_agents: set[str] = set()
@@ -195,6 +228,7 @@ class BackgroundWork:
             tasks: list[dict[str, Any]] = record.get("tasks") or []
             listed = {str(task["task_id"]): task for task in tasks if task.get("task_id")}
             self._known |= set(listed)
+            self._session.running = set(listed)
             self.running_agents = {
                 task_id
                 for task_id, task in listed.items()
@@ -216,6 +250,8 @@ class BackgroundWork:
                 self._unmatched_reads -= 1
                 return
             self._unread.add(task_id)
+        elif subtype == "task_started":
+            self._session.observe_start(record)
         elif subtype == "init":
             # The turn Claude opens reads every notification still queued.
             self._unread.clear()
