@@ -27,7 +27,7 @@ from cloud_agent.source_control.github_user_token import (
     UserTokenUnavailable,
     user_access_token,
 )
-from cloud_agent.source_control.source_control import SourceControlCipher
+from cloud_agent.source_control.source_control import SourceControlCipher, SourceControlError
 
 _USER = "user-owner"
 _OTHER = "user-other"
@@ -441,6 +441,20 @@ async def test_a_caller_without_the_lease_waits_for_a_lapsed_token_to_be_renewed
 
     assert token is not None and token.value == "ghu_from_the_other_caller"
     assert app.refreshed_with == []
+
+
+@pytest.mark.parametrize("expires_in", [timedelta(minutes=2), -timedelta(hours=1)])
+async def test_a_token_this_key_cannot_read_is_said_at_once_not_renewed(expires_in):
+    """A renewal needs the same key, and its lease would have the next callers wait and retry."""
+    app = _App()
+    store = _Store(app, expires_in=expires_in)
+    app.cipher = SourceControlCipher("the key that replaced it")
+
+    for _ in range(2):
+        with pytest.raises(SourceControlError):
+            await user_access_token(_USER, store=store, app_credentials=app)
+
+    assert app.refreshed_with == [] and not store.lease_held
 
 
 async def test_no_stored_token_means_connect_again():

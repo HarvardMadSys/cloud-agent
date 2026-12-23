@@ -351,6 +351,18 @@ services:
       - /etc/cloud-agent/github-relay/relay.pem
       - --ssl-keyfile
       - /etc/cloud-agent/github-relay/relay.key
+      # A relay that stops refuses every chat's new git and gh requests while it
+      # waits for the open ones, so it waits ten seconds, not the minutes a large
+      # clone or push can take. One still running then is cut: git reports it as
+      # failed and the agent has to run it again. A cut push may still have
+      # reached GitHub, and running it again then says so.
+      - --timeout-graceful-shutdown
+      - "10"
+    # Docker kills after ten seconds by default. This covers the ten above, then
+    # up to six for the pull requests not recorded yet
+    # (api/_github_relay_records.py) and up to thirty for a token renewal in
+    # flight. A relay with nothing left to do stops sooner.
+    stop_grace_period: 1m
     restart: unless-stopped
     logging: *logging
     # A relayed request holds two sockets, and the relay may hold 1,000
