@@ -1,7 +1,6 @@
 'use client';
 
-import { useModalDialog } from '@/components/ui/useModalDialog';
-import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
+import { DialogFrame } from '@/components/ui/DialogFrame';
 import { Select } from '@/components/ui/Select';
 import { TabStrip } from '@/components/ui/TabStrip';
 
@@ -18,7 +17,6 @@ import {
 } from '@/lib/api/mcp';
 import { failureText } from '@/lib/utils/errors';
 import { ErrorText } from '@/components/ui/ErrorText';
-import { ExitGhost } from '@/lib/exitGhost';
 
 const ADD_METHODS = [
   { value: 'servers', label: 'MCP servers' },
@@ -39,7 +37,6 @@ export function McpAddDialog({
   onClose: () => void;
   onAdded: (connections: McpConnectionApi[]) => void;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
   const submission = useRef(false);
   const [mode, setMode] = useState<McpAddMode>('servers');
   const [selected, setSelected] = useState<McpTemplateApi | null>(null);
@@ -47,8 +44,6 @@ export function McpAddDialog({
   const [secret, setSecret] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useModalDialog(panel, { busy: saving, onClose });
 
   async function connect() {
     if (!selected || submission.current) return;
@@ -239,37 +234,15 @@ export function McpAddDialog({
   );
 
   return (
-    <div lang="en" className="fixed inset-0 z-[60] flex items-center justify-center p-4">
-      <button
-        type="button"
-        aria-label="Close add server dialog"
-        disabled={saving}
-        onClick={onClose}
-        tabIndex={-1}
-        className="ui-scrim absolute inset-0 cursor-default"
-      />
-      <div
-        ref={panel}
-        role="dialog"
-        lang="en"
-        aria-modal="true"
-        aria-labelledby="mcp-add-title"
-        className="ui-dialog-panel relative flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-gray-900 shadow-card"
-      >
-        <div className="flex shrink-0 items-start justify-between gap-4 px-6 pt-5 pb-4">
-          <div>
-            <h2
-              id="mcp-add-title"
-              className="text-lg font-semibold text-gray-900 dark:text-gray-100"
-            >
-              Add MCP server
-            </h2>
-            <p className="mt-1 text-sm text-secondary">
-              Connect your tools and data to your agents.
-            </p>
-          </div>
-          <DialogCloseButton label="Close" onClick={onClose} disabled={saving} />
-        </div>
+    <DialogFrame
+      size="2xl"
+      title="Add MCP server"
+      description="Connect your tools and data to your agents."
+      closeLabel="Close"
+      onClose={onClose}
+      busy={saving}
+      lang="en"
+      toolbar={
         <TabStrip
           kind="pressed"
           landmark
@@ -281,25 +254,25 @@ export function McpAddDialog({
             setError(null);
           }}
           disabled={saving}
-          className="shrink-0 px-6"
+          className="px-6"
         />
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          <div hidden={mode !== 'json'}>
-            <McpImportStep onAdded={onAdded} onBusyChange={setSaving} />
-          </div>
-          {mode === 'servers' ? presetBrowser : null}
-          {mode === 'directory' ? (
-            <McpCatalogBrowser
-              disabled={saving}
-              onAdded={onAdded}
-              onBusyChange={setSaving}
-              fallback={presetBrowser}
-            />
-          ) : null}
+      }
+    >
+      <div className="pt-5">
+        <div hidden={mode !== 'json'}>
+          <McpImportStep onAdded={onAdded} onBusyChange={setSaving} />
         </div>
+        {mode === 'servers' ? presetBrowser : null}
+        {mode === 'directory' ? (
+          <McpCatalogBrowser
+            disabled={saving}
+            onAdded={onAdded}
+            onBusyChange={setSaving}
+            fallback={presetBrowser}
+          />
+        ) : null}
       </div>
-      <ExitGhost />
-    </div>
+    </DialogFrame>
   );
 }
 

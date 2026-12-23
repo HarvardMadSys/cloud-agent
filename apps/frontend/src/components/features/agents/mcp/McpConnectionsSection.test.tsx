@@ -33,6 +33,7 @@ import {
   saveMcpImport,
 } from '@/lib/api/mcp';
 import { expectWaiting, held, press } from '@/test/heldRequest';
+import { answerConfirmations, REFUSALS } from '@/test/dialogs';
 
 const mockedList = listMcpConnections as unknown as ReturnType<typeof vi.fn>;
 const mockedTest = testMcpConnection as unknown as ReturnType<typeof vi.fn>;
@@ -66,12 +67,11 @@ const connection: McpConnectionApi = {
 
 const api: McpConnectionsApi = { connections: [connection], templates: [] };
 
+let confirm: ReturnType<typeof answerConfirmations>;
+
 beforeEach(() => {
   mockedList.mockResolvedValue(api);
-  vi.stubGlobal(
-    'confirm',
-    vi.fn(() => true),
-  );
+  confirm = answerConfirmations();
 });
 
 afterEach(() => {
@@ -283,6 +283,17 @@ describe('McpConnectionsSection', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Team wiki disconnected.');
   });
 
+  it.each(REFUSALS)('leaves the connection alone after %s', async (_name, refuse) => {
+    confirm.stop();
+    render(<McpConnectionsSection />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Server details: Team wiki' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+    await screen.findByRole('dialog', { name: 'Disconnect MCP server' });
+    refuse();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(mockedDisconnect).not.toHaveBeenCalled();
+  });
+
   it('says what failed when its error came with no words of its own', async () => {
     mockedDisconnect.mockRejectedValue(new APIError('UNKNOWN_ERROR', '', 500));
 
@@ -294,10 +305,7 @@ describe('McpConnectionsSection', () => {
   });
 
   it('renders what a connection is, where it runs and what it offers, and leaves it alone when the disconnect confirmation is refused', async () => {
-    vi.stubGlobal(
-      'confirm',
-      vi.fn(() => false),
-    );
+    confirm.mockReturnValue(false);
 
     render(<McpConnectionsSection />);
 
@@ -314,6 +322,12 @@ describe('McpConnectionsSection', () => {
     expect(screen.getByText('2025-06-18')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
 
+    await waitFor(() =>
+      expect(confirm).toHaveBeenCalledWith(
+        'Disconnect Team wiki? Agents can no longer use it, and its stored credential is cleared.',
+      ),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(mockedDisconnect).not.toHaveBeenCalled();
   });
 

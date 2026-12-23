@@ -71,6 +71,7 @@ import {
 import { formatAge, runtimeMenu } from './format';
 import AdminHostsPage from './page';
 import { chooseOption, openSelect, optionNames } from '@/components/ui/__tests__/select';
+import { answerConfirmations } from '@/test/dialogs';
 
 // Exercise the parent's Host commands and polling through its scoped render contract.
 // ComputeResources.test verifies the real drawer selection and navigation.
@@ -468,8 +469,7 @@ describe('AdminHostsPage', () => {
     mocked.remove.mockResolvedValue(
       pool([host({ status: 'draining', removal_pending: true, slots_used: 2 })]),
     );
-    const confirm = vi.fn();
-    vi.stubGlobal('confirm', confirm);
+    const confirm = answerConfirmations();
     renderPage();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Remove from pool' }));
@@ -510,7 +510,7 @@ describe('AdminHostsPage', () => {
   it('forgets only a disabled Host record after explaining the scope', async () => {
     mocked.list.mockResolvedValue(pool([host({ host: 'retired', status: 'disabled' })]));
     mocked.forget.mockResolvedValue(pool([]));
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirm = answerConfirmations();
     renderPage();
     fireEvent.click(await screen.findByText('Unavailable servers and removed Host records'));
     fireEvent.click(await screen.findByRole('button', { name: 'Forget retired' }));
@@ -528,7 +528,7 @@ describe('AdminHostsPage', () => {
     mocked.forget.mockRejectedValue(
       new APIError('resource_bound', 'Retained sandboxes block forgetting.', 409),
     );
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    answerConfirmations();
     renderPage();
     fireEvent.click(await screen.findByText('Unavailable servers and removed Host records'));
     fireEvent.click(await screen.findByRole('button', { name: 'Forget retired' }));
@@ -542,13 +542,12 @@ describe('AdminHostsPage', () => {
     mocked.list.mockResolvedValue(
       pool([host({ status: 'draining', removal_pending: true, slots_used: 2 })]),
     );
-    const confirm = vi.fn().mockReturnValue(false);
-    vi.stubGlobal('confirm', confirm);
+    const confirm = answerConfirmations(false);
     renderPage();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Remove now' }));
 
-    expect(confirm).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
     // The consequence has to be in the prompt: force ends the host's running
     // attempts now, requeueing them or marking a chat lost.
     expect(confirm.mock.calls[0][0]).toMatch(/Removing it now ends the attempts/);
@@ -564,8 +563,7 @@ describe('AdminHostsPage', () => {
     mocked.remove.mockRejectedValueOnce(
       new APIError('no_move_target', 'No other server can take the sandboxes', 409),
     );
-    const confirm = vi.fn().mockReturnValue(false);
-    vi.stubGlobal('confirm', confirm);
+    const confirm = answerConfirmations(false);
     renderPage();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Remove from pool' }));
@@ -589,8 +587,7 @@ describe('AdminHostsPage', () => {
       new APIError('cannot_move', 'Some sandboxes have no checkpoint', 409),
     );
     mocked.remove.mockResolvedValueOnce(pool([]));
-    const confirm = vi.fn().mockReturnValue(true);
-    vi.stubGlobal('confirm', confirm);
+    const confirm = answerConfirmations();
     renderPage();
 
     fireEvent.click(await screen.findByRole('button', { name: 'Remove from pool' }));

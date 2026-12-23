@@ -1,6 +1,8 @@
+import type { ConfirmQuestion } from '@/components/ui/useConfirm';
 import { deleteAdminSandbox, type AdminSandbox } from '@/lib/api/adminSandboxes';
 import { getErrorMessage } from '@/lib/utils/errors';
 
+import { sandboxQuestion } from '../actionLabels';
 import {
   deleteBlockedReason,
   deletionBusyReason,
@@ -104,6 +106,7 @@ export function deletionRequest(
     discardBlocked: string | null;
     deletionRetryExhausted: boolean;
   },
+  confirm: (question: ConfirmQuestion) => Promise<boolean>,
 ): (discard?: boolean) => Promise<boolean> {
   return async function requestDeletion(discard = false) {
     if (!sandbox || (discard ? discardBlocked : deleteBlocked) || actionRequest.current)
@@ -113,7 +116,8 @@ export function deletionRequest(
       force: forceDelete,
       resume: deletionRetryExhausted,
     });
-    if (!window.confirm(confirmation)) return false;
+    const question = sandboxQuestion(discard ? 'discard' : 'delete', 1, confirmation);
+    if (!(await confirm(question)) || actionRequest.current) return false;
 
     const controller = new AbortController();
     actionRequest.current = controller;

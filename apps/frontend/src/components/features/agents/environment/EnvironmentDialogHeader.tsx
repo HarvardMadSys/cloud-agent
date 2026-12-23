@@ -1,45 +1,22 @@
 'use client';
 
 import { useT } from '@/components/providers';
-import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
+import type { Translator } from '@/lib/i18n/translate';
 import { Select } from '@/components/ui/Select';
 import type { EnvironmentConfig, EnvironmentTeam } from '@/lib/api/environments';
 import { OwnerSelect } from './OwnerSelect';
 
-/** The environment dialog's title: what is edited, its repository and version, and Close. */
-export function EnvironmentDialogTitle({
-  titleId,
-  value,
-  global,
-  isNew,
-  busy,
-  requestClose,
-}: {
-  /** The id the dialog is labelled by. */
-  titleId: string;
-  value: EnvironmentConfig;
-  /** Whether these are the owner's global variables. */
-  global: boolean;
-  /** Whether the environment is still to be saved for the first time. */
-  isNew: boolean;
-  busy: boolean;
-  requestClose: () => void;
-}) {
-  const t = useT();
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0">
-        <h2 id={titleId} className="truncate text-lg font-semibold text-foreground">
-          {global ? t('environment.globalVariables') : isNew ? t('environment.new') : value.name}
-        </h2>
-        <p className="mt-0.5 truncate text-sm text-secondary">
-          {global ? t('environment.globalDescription') : value.repo}
-          {!isNew ? ` · ${t('environment.versionLabel', { revision: value.revision })}` : ''}
-        </p>
-      </div>
-      <DialogCloseButton label={t('environment.close')} disabled={busy} onClick={requestClose} />
-    </div>
-  );
+/** The dialog's title and the line under it: what is edited, its repository and its version. */
+export function environmentHeading(t: Translator, value: EnvironmentConfig) {
+  const global = value.repo === null;
+  const version = value.id
+    ? ` · ${t('environment.versionLabel', { revision: value.revision })}`
+    : '';
+  const named = value.id ? value.name : t('environment.new');
+  return {
+    title: global ? t('environment.globalVariables') : named,
+    description: `${global ? t('environment.globalDescription') : value.repo}${version}`,
+  };
 }
 
 /**

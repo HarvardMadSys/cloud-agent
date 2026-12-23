@@ -4,13 +4,11 @@
 // sign-up asks again. Text shown here can be agreed to once its end has been on screen; a link
 // elsewhere cannot be measured, and the dialog says so.
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers/LocaleProvider';
 import { DialogCloseButton } from '@/components/ui/DialogCloseButton';
-import { useModalDialog } from '@/components/ui/useModalDialog';
+import { ModalLayer } from '@/components/ui/DialogFrame';
 import { TermsBody, TermsDates, termsLang, type TextTerms } from './TermsDocument';
 import { parseTerms, type ShownTerms } from './termsContent';
-import { ExitGhost } from '@/lib/exitGhost';
 
 type TermsConsentStatus = 'pending' | 'agreed' | 'declined' | 'changed';
 
@@ -141,97 +139,80 @@ function hintFor(consent: TermsConsentState, t: ReturnType<typeof useT>): string
 function TermsDialog({ consent, scroll }: { consent: TermsConsentState; scroll: { top: number } }) {
   const t = useT();
   const id = useId();
-  const panel = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const { terms } = consent;
-  useModalDialog(panel, {
-    onClose: consent.close,
-    initialFocus: '[data-terms-text]',
-    returnFocus: consent.opener,
-  });
   useEndReached(box, end, terms.kind === 'text' && !consent.reached, consent.markReached);
   // Reopening returns to where the reader stopped.
   useEffect(() => {
     if (box.current) box.current.scrollTop = scroll.top;
   }, [scroll]);
-  if (typeof document === 'undefined') return null;
-  return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-6 [@media(max-height:32rem)]:py-2">
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={t('terms.close')}
-        onClick={consent.close}
-        className="ui-scrim absolute inset-0 cursor-default"
-      />
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={`${id}-title`}
-        aria-describedby={`${id}-hint`}
-        className="ui-dialog-panel relative flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-card"
-      >
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 pb-4 pt-5 sm:px-8 sm:pt-6 [@media(max-height:32rem)]:py-2.5">
-          <h2
-            id={`${id}-title`}
-            className="font-serif text-2xl font-semibold leading-tight tracking-[-0.02em] sm:text-[28px] [@media(max-height:32rem)]:text-xl"
-          >
-            {t('terms.title')}
-          </h2>
-          <DialogCloseButton label={t('terms.close')} onClick={consent.close} />
-        </div>
-        <div
-          ref={box}
-          data-terms-text=""
-          tabIndex={0}
-          role="region"
-          aria-label={t('terms.textLabel')}
-          onScroll={(event) => {
-            scroll.top = event.currentTarget.scrollTop;
-          }}
-          className="ui-focus-ring min-h-[3rem] flex-1 overflow-y-auto overscroll-contain px-5 py-5 focus-visible:-outline-offset-2 focus-visible:outline-focus sm:px-8 sm:py-6 [@media(max-height:32rem)]:py-3"
+  return (
+    <ModalLayer
+      labelledBy={`${id}-title`}
+      describedBy={`${id}-hint`}
+      onClose={consent.close}
+      initialFocus="[data-terms-text]"
+      returnFocus={consent.opener}
+      layerClassName="p-2 sm:p-6 [@media(max-height:32rem)]:py-2"
+      className="max-w-2xl overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-card"
+    >
+      <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-5 pb-4 pt-5 sm:px-8 sm:pt-6 [@media(max-height:32rem)]:py-2.5">
+        <h2
+          id={`${id}-title`}
+          className="font-serif text-2xl font-semibold leading-tight tracking-[-0.02em] sm:text-[28px] [@media(max-height:32rem)]:text-xl"
         >
-          {terms.kind === 'text' ? (
-            <DialogText terms={terms} />
-          ) : terms.kind === 'url' ? (
-            <ExternalTerms url={terms.url} />
-          ) : (
-            <p className="text-[15px] leading-7">{t('terms.none')}</p>
-          )}
-          <div ref={end} aria-hidden="true" className="h-px" />
-        </div>
-        <div className="flex shrink-0 flex-col gap-3 border-t border-border bg-surface-muted/50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8 [@media(max-height:32rem)]:gap-2 [@media(max-height:32rem)]:py-2.5">
-          <p
-            id={`${id}-hint`}
-            aria-live="polite"
-            className="text-[13px] leading-5 text-secondary [@media(max-height:32rem)]:text-xs [@media(max-height:32rem)]:leading-4"
+          {t('terms.title')}
+        </h2>
+        <DialogCloseButton label={t('terms.close')} onClick={consent.close} />
+      </div>
+      <div
+        ref={box}
+        data-terms-text=""
+        tabIndex={0}
+        role="region"
+        aria-label={t('terms.textLabel')}
+        onScroll={(event) => {
+          scroll.top = event.currentTarget.scrollTop;
+        }}
+        className="ui-focus-ring min-h-[3rem] flex-1 overflow-y-auto overscroll-contain px-5 py-5 focus-visible:-outline-offset-2 focus-visible:outline-focus sm:px-8 sm:py-6 [@media(max-height:32rem)]:py-3"
+      >
+        {terms.kind === 'text' ? (
+          <DialogText terms={terms} />
+        ) : terms.kind === 'url' ? (
+          <ExternalTerms url={terms.url} />
+        ) : (
+          <p className="text-[15px] leading-7">{t('terms.none')}</p>
+        )}
+        <div ref={end} aria-hidden="true" className="h-px" />
+      </div>
+      <div className="flex shrink-0 flex-col gap-3 border-t border-border bg-surface-muted/50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8 [@media(max-height:32rem)]:gap-2 [@media(max-height:32rem)]:py-2.5">
+        <p
+          id={`${id}-hint`}
+          aria-live="polite"
+          className="text-[13px] leading-5 text-secondary [@media(max-height:32rem)]:text-xs [@media(max-height:32rem)]:leading-4"
+        >
+          {hintFor(consent, t)}
+        </p>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
+          <button
+            type="button"
+            className="ui-button ui-button-secondary"
+            onClick={consent.disagree}
           >
-            {hintFor(consent, t)}
-          </p>
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:shrink-0">
-            <button
-              type="button"
-              className="ui-button ui-button-secondary"
-              onClick={consent.disagree}
-            >
-              {t('terms.disagreeButton')}
-            </button>
-            <button
-              type="button"
-              className="ui-button ui-button-primary"
-              disabled={!consent.reached}
-              onClick={consent.agree}
-            >
-              {t('terms.agreeButton')}
-            </button>
-          </div>
+            {t('terms.disagreeButton')}
+          </button>
+          <button
+            type="button"
+            className="ui-button ui-button-primary"
+            disabled={!consent.reached}
+            onClick={consent.agree}
+          >
+            {t('terms.agreeButton')}
+          </button>
         </div>
       </div>
-      <ExitGhost />
-    </div>,
-    document.body,
+    </ModalLayer>
   );
 }
 

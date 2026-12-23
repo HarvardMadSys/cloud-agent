@@ -3,6 +3,7 @@
 // page at a time. Cancelling a scheduled message is confirmed first.
 import { useCallback, useEffect, useState } from 'react';
 import { useLocale, useT } from '@/components/providers/LocaleProvider';
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import {
   MAIL_PAGE,
   RECIPIENT_PAGE,
@@ -216,33 +217,24 @@ function MailList({ reload }: { reload: number }) {
               )}
             </div>
             {cancelling === entry.id && (
-              <div className="mt-2 flex flex-wrap items-center gap-2" role="alertdialog">
-                <span className="text-sm text-foreground">
-                  {t(
-                    entry.recipient_count === 1
-                      ? 'adminAccounts.mail.cancelConfirmOne'
-                      : 'adminAccounts.mail.cancelConfirm',
-                    { count: entry.recipient_count },
-                  )}
-                </span>
-                <button
-                  className="ui-button ui-button-danger"
-                  onClick={() =>
-                    void cancelMail(entry.id)
-                      .then(() => setTick((v) => v + 1))
-                      .catch((cause) => setError(getErrorMessage(cause)))
-                      .finally(() => setCancelling(null))
-                  }
-                >
-                  {t('adminAccounts.mail.cancelMessage')}
-                </button>
-                <button
-                  className="ui-button ui-button-secondary"
-                  onClick={() => setCancelling(null)}
-                >
-                  {t('adminAccounts.mail.keep')}
-                </button>
-              </div>
+              <ConfirmInline
+                className="mt-3"
+                title={t(
+                  entry.recipient_count === 1
+                    ? 'adminAccounts.mail.cancelConfirmOne'
+                    : 'adminAccounts.mail.cancelConfirm',
+                  { count: entry.recipient_count },
+                )}
+                confirmLabel={t('adminAccounts.mail.cancelMessage')}
+                cancelLabel={t('adminAccounts.mail.keep')}
+                onConfirm={() =>
+                  void cancelMail(entry.id)
+                    .then(() => setTick((v) => v + 1))
+                    .catch((cause) => setError(getErrorMessage(cause)))
+                    .finally(() => setCancelling(null))
+                }
+                onCancel={() => setCancelling(null)}
+              />
             )}
             {open === entry.id && <Recipients id={entry.id} />}
           </li>

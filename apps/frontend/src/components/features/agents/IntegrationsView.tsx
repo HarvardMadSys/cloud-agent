@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useLocale, useT } from '@/components/providers';
+import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import {
   MENU_ACTIONS,
   MENU_POSITIONED,
@@ -41,7 +42,6 @@ const PROVIDERS: AgentIntegrationProvider[] = ['github', 'gitlab'];
 
 const COARSE = '[@media(pointer:coarse)]:min-h-11';
 const ACTION = `ui-button ui-button-secondary min-h-8 ${COARSE}`;
-const QUIET = `ui-button ui-button-ghost min-h-8 ${COARSE}`;
 
 /** What `disconnecting` holds while the whole GitHub connection is going. */
 const GITHUB_ACCOUNT = 'github-account';
@@ -430,26 +430,19 @@ export function IntegrationsView({
                 }
                 details={
                   confirming?.provider === provider ? (
-                    <div className="flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
-                      <p className="mr-auto min-w-0 flex-[1_1_16rem] text-[13px] leading-5 text-foreground">
-                        {t('integrations.disconnectConfirm', { name: confirming.label })}
-                      </p>
-                      <button type="button" className={QUIET} onClick={() => setConfirming(null)}>
-                        {t('integrations.cancel')}
-                      </button>
-                      <button
-                        type="button"
-                        className={`${ACTION} text-status-error`}
-                        disabled={disconnecting !== null}
-                        onClick={() =>
-                          void (confirming.id === GITHUB_ACCOUNT
-                            ? disconnectGitHub()
-                            : disconnect(provider, confirming.id, confirming.label))
-                        }
-                      >
-                        {t('integrations.disconnect')}
-                      </button>
-                    </div>
+                    <ConfirmInline
+                      className="border-t border-border/60 pt-3"
+                      title={t('integrations.disconnectConfirm', { name: confirming.label })}
+                      confirmLabel={t('integrations.disconnect')}
+                      cancelLabel={t('integrations.cancel')}
+                      busy={disconnecting !== null}
+                      onConfirm={() =>
+                        void (confirming.id === GITHUB_ACCOUNT
+                          ? disconnectGitHub()
+                          : disconnect(provider, confirming.id, confirming.label))
+                      }
+                      onCancel={() => setConfirming(null)}
+                    />
                   ) : undefined
                 }
               >

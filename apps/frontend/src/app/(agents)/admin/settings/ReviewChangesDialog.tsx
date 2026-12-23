@@ -1,12 +1,10 @@
 'use client';
 
-import { useId, useRef, type ReactNode, type RefObject } from 'react';
-import { createPortal } from 'react-dom';
+import type { ReactNode, RefObject } from 'react';
 
-import { useModalDialog } from '@/components/ui/useModalDialog';
+import { DialogFrame } from '@/components/ui/DialogFrame';
 
 import { SettingsIcon } from './SettingsIcon';
-import { ExitGhost } from '@/lib/exitGhost';
 import { ErrorText } from '@/components/ui/ErrorText';
 
 const BUTTON_CLASS = 'ui-button ui-button-secondary';
@@ -62,49 +60,29 @@ export function ReviewChangesDialog({
   held?: boolean;
   confirmLabel?: string;
 }) {
-  const panel = useRef<HTMLDivElement>(null);
-  const id = useId();
-  useModalDialog(panel, { busy, onClose, initialFocus: '[data-cancel]', returnFocus });
-  // Outside the page's English root, so it says it is English itself.
-  return createPortal(
-    <div lang="en" className="ui-scrim fixed inset-0 z-[100] flex items-center justify-center p-4">
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={`${id}-title`}
-        aria-describedby={`${id}-description`}
-        className="ui-dialog-panel ui-card max-h-[calc(100dvh-2rem)] w-full max-w-2xl overflow-y-auto rounded-2xl p-0 shadow-2xl"
-      >
-        <div className="flex items-center gap-3 px-5 pt-5 sm:px-6 sm:pt-6">
-          <span
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${reset ? 'bg-status-error/10 text-status-error' : 'bg-surface-muted text-foreground'}`}
-          >
-            <SettingsIcon kind={reset ? 'lock' : 'review'} className="h-5 w-5" />
+  return (
+    <DialogFrame
+      size="2xl"
+      title={title}
+      icon={<SettingsIcon kind={reset ? 'lock' : 'review'} className="h-5 w-5" />}
+      iconTone={reset ? 'danger' : 'neutral'}
+      description={description}
+      headerEnd={
+        !reset && (
+          <span className="shrink-0 rounded-full bg-surface-muted px-2.5 py-1 text-xs text-muted">
+            {rows.length} {rows.length === 1 ? 'change' : 'changes'}
           </span>
-          <h2 id={`${id}-title`} className="text-lg font-semibold tracking-tight text-foreground">
-            {title}
-          </h2>
-          {!reset && (
-            <span className="ml-auto shrink-0 rounded-full bg-surface-muted px-2.5 py-1 text-xs text-muted">
-              {rows.length} {rows.length === 1 ? 'change' : 'changes'}
-            </span>
-          )}
-        </div>
-        <p id={`${id}-description`} className="mt-3 px-5 text-sm leading-6 text-secondary sm:px-6">
-          {description}
-        </p>
-        <div className="mx-5 my-5 divide-y divide-border sm:mx-6 sm:my-6">
-          {rows.map((row) => (
-            <ReviewRowValues key={row.key} row={row} reset={reset} />
-          ))}
-        </div>
-        {(stale ?? refusal) && (
-          <ErrorText role="alert" className="mx-5 mb-5 text-sm sm:mx-6">
-            {stale ?? refusal}
-          </ErrorText>
-        )}
-        <div className="flex flex-wrap justify-end gap-2 border-t border-border bg-surface-muted/50 px-5 py-4 sm:px-6">
+        )
+      }
+      closeLabel="Close"
+      onClose={onClose}
+      busy={busy}
+      initialFocus="[data-cancel]"
+      returnFocus={returnFocus}
+      // Outside the page's English root, so it says it is English itself.
+      lang="en"
+      footer={
+        <>
           <button
             data-cancel
             type="button"
@@ -122,11 +100,20 @@ export function ReviewChangesDialog({
           >
             {busy ? 'Applying…' : confirmLabel}
           </button>
-        </div>
+        </>
+      }
+    >
+      <div className="divide-y divide-border">
+        {rows.map((row) => (
+          <ReviewRowValues key={row.key} row={row} reset={reset} />
+        ))}
       </div>
-      <ExitGhost />
-    </div>,
-    document.body,
+      {(stale ?? refusal) && (
+        <ErrorText role="alert" className="mt-5 text-sm">
+          {stale ?? refusal}
+        </ErrorText>
+      )}
+    </DialogFrame>
   );
 }
 

@@ -54,6 +54,7 @@ import {
   undrainAgentRunnerHost,
 } from '@/lib/api/admin';
 import type { ComputeServerSnapshot } from '@/lib/api/compute';
+import { useConfirm } from '@/components/ui/useConfirm';
 import { APIError, getErrorMessage } from '@/lib/utils/errors';
 
 import CapacityPanel from './CapacityPanel';
@@ -75,7 +76,7 @@ import { countOf, curveSource, curveSourceHosts, formatAge, serverInventory } fr
 import { serverLoad } from './serverLoad';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE, AdminPageHeader } from '../AdminPageHeader';
-import { accessDenied, AdminRequired } from '../shared';
+import { accessDenied, ADMIN_CONFIRM, AdminRequired } from '../shared';
 
 // A host heartbeats every 30 seconds, busy or idle, so ten missed heartbeats
 // mean it has gone quiet, not that it is busy.
@@ -424,6 +425,8 @@ function HostsView() {
   // Every action returns the whole pool, so they all end the same way. An
   // action whose effect is visible on the row it changed passes no notice:
   // the row is the confirmation, and a banner restating it is noise.
+  const { confirm, confirmation } = useConfirm(ADMIN_CONFIRM);
+
   const run = useCallback(
     async (
       action: () => Promise<AgentRunnerHostPool>,
@@ -488,10 +491,14 @@ function HostsView() {
           if (!(e instanceof APIError)) throw e;
           const why = UNMOVED_REASONS[e.code];
           if (why === undefined) throw e;
-          const anyway = window.confirm(
-            `${why(host)} Removing it anyway leaves them on it, and their chats cannot ` +
+          const anyway = await confirm({
+            title: 'Remove server',
+            danger: true,
+            confirmLabel: 'Remove anyway',
+            children:
+              `${why(host)} Removing it anyway leaves them on it, and their chats cannot ` +
               'continue until it returns. Remove anyway?',
-          );
+          });
           return anyway ? removeAgentRunnerHost(host, false, true) : getAgentRunnerHosts();
         }
       },
@@ -507,13 +514,17 @@ function HostsView() {
     );
 
   // The way out of waiting, with the consequence stated before the request.
-  const handleRemoveNow = (host: string, slotsUsed: number, sandboxesLeft: number) => {
-    const ok = window.confirm(
-      `${host} is still running ${countOf(slotsUsed, 'attempt', 'attempts')} and holds ${countOf(sandboxesLeft, 'sandbox', 'sandboxes')} ` +
+  const handleRemoveNow = async (host: string, slotsUsed: number, sandboxesLeft: number) => {
+    const ok = await confirm({
+      title: 'Remove server now',
+      danger: true,
+      confirmLabel: 'Remove now',
+      children:
+        `${host} is still running ${countOf(slotsUsed, 'attempt', 'attempts')} and holds ${countOf(sandboxesLeft, 'sandbox', 'sandboxes')} ` +
         'not yet moved. Removing it now ends the attempts: their leases expire now, and the ' +
         'work is requeued once, or a chat whose turn may already have run is marked lost. ' +
         'Sandboxes not yet moved stay on it. Remove now?',
-    );
+    });
     if (!ok) return;
     void run(() => removeAgentRunnerHost(host, true), `Removed ${host} from the pool.`);
   };
@@ -522,20 +533,22 @@ function HostsView() {
   const handleRemoveClick = (host: AgentRunnerHost) => {
     const sandboxesLeft = host.sandboxes_left ?? 0;
     if (host.removal_pending && (host.slots_used > 0 || sandboxesLeft > 0)) {
-      handleRemoveNow(host.host, host.slots_used, sandboxesLeft);
+      void handleRemoveNow(host.host, host.slots_used, sandboxesLeft);
     } else {
       handleRemove(host.host);
     }
   };
 
-  const handleForget = (host: string) => {
-    if (
-      !window.confirm(
+  const handleForget = async (host: string) => {
+    const ok = await confirm({
+      title: 'Forget server',
+      danger: true,
+      confirmLabel: 'Forget',
+      children:
         `Forget the management record for ${host}? This leaves the machine and its files intact. ` +
-          'Retained sandboxes, running work, placement references, or managed cloud resources block this action.',
-      )
-    )
-      return;
+        'Retained sandboxes, running work, placement references, or managed cloud resources block this action.',
+    });
+    if (!ok) return;
     void run(
       () => forgetAgentRunnerHost(host),
       `Forgot ${host}. The machine and its files were not deleted.`,
@@ -701,6 +714,7 @@ function HostsView() {
 
   return (
     <div lang="en" className="min-w-0 flex-1 overflow-y-auto">
+      {confirmation}
       <section className={ADMIN_PAGE}>
         <ComputeResources
           header={
@@ -745,7 +759,7 @@ function HostsView() {
               servers={servers}
               hosts={hosts}
               busy={busy}
-              onForget={handleForget}
+              onForget={(host) => void handleForget(host)}
             />
           }
           loadOf={(ids) =>

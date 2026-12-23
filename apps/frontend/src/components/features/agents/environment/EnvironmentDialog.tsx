@@ -1,11 +1,9 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { useT } from '@/components/providers';
-import { AfterLoadingDialog } from '@/components/ui/dialogMotion';
+import { DialogFrame } from '@/components/ui/DialogFrame';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
-import { useModalDialog } from '@/components/ui/useModalDialog';
 import {
   getEnvironmentHistory,
   getEnvironmentRun,
@@ -25,12 +23,11 @@ import { variableEdits } from './VariableEditor';
 import { actionProblem, EnvironmentActions } from './EnvironmentActions';
 import { useEnvironmentTestRun } from './useEnvironmentTestRun';
 import { EnvironmentDialogFooter } from './EnvironmentDialogFooter';
-import { EnvironmentDialogTitle, EnvironmentFields } from './EnvironmentDialogHeader';
+import { EnvironmentFields, environmentHeading } from './EnvironmentDialogHeader';
 import { HistoryTab } from './HistoryTab';
 import { ScriptsTab, type ScriptSuggestion } from './ScriptsTab';
 import { TestTab } from './TestTab';
 import { VariablesTab, type ImportPreview } from './VariablesTab';
-import { ExitGhost } from '@/lib/exitGhost';
 import '@/lib/i18n/dictionaries/environmentEditor';
 import '@/lib/i18n/dictionaries/environmentActions';
 
@@ -69,7 +66,6 @@ export function EnvironmentDialog({
 }) {
   const t = useT();
   const titleId = useId();
-  const panel = useRef<HTMLDivElement>(null);
   const global = initial.repo === null;
   const [value, setValue] = useState(initial);
   const [variables, setVariables] = useState<VariableEdit[]>(() =>
@@ -108,12 +104,6 @@ export function EnvironmentDialog({
     if (dirty) setConfirmingClose(true);
     else onClose();
   }
-  useModalDialog(panel, {
-    busy,
-    onClose: requestClose,
-    initialFocus:
-      isNew && !global ? '[data-environment-name]' : '[role="tab"][aria-selected="true"]',
-  });
 
   // The last test of the saved version, shown when the Test tab first opens.
   useEffect(() => {
@@ -273,35 +263,21 @@ export function EnvironmentDialog({
     ),
   };
 
-  if (typeof document === 'undefined') return null;
-  return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4">
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-label={t('environment.close')}
-        onClick={requestClose}
-        className="ui-scrim absolute inset-0 cursor-default"
-      />
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        className={`ui-dialog-panel relative flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-card ${
-          // A fixed height, so moving between sections does not resize the dialog.
-          tabs.length > 1 ? 'h-[min(46rem,100%)]' : ''
-        }`}
-      >
-        <div className="shrink-0 space-y-3 px-6 pb-3 pt-5">
-          <EnvironmentDialogTitle
-            titleId={titleId}
-            value={value}
-            global={global}
-            isNew={isNew}
-            busy={busy}
-            requestClose={requestClose}
-          />
+  return (
+    <DialogFrame
+      size="3xl"
+      tall={tabs.length > 1}
+      {...environmentHeading(t, value)}
+      closeLabel={t('environment.close')}
+      // It asks before it drops a change.
+      closeOnScrim
+      onClose={requestClose}
+      busy={busy}
+      initialFocus={
+        isNew && !global ? '[data-environment-name]' : '[role="tab"][aria-selected="true"]'
+      }
+      toolbar={
+        <div className="space-y-3 px-6 pb-3 empty:hidden">
           {global ? null : (
             <EnvironmentFields
               initial={initial}
@@ -337,17 +313,8 @@ export function EnvironmentDialog({
             />
           ) : null}
         </div>
-        <div
-          id={`${titleId}-panel`}
-          role={tabs.length > 1 ? 'tabpanel' : undefined}
-          aria-labelledby={tabs.length > 1 ? `${titleId}-tab-${tab}` : undefined}
-          className="min-h-0 flex-1 overflow-y-auto px-6 pb-5 pt-2"
-        >
-          {/* Read-only disables every control but a test's own. */}
-          <fieldset disabled={readOnly && tab !== 'test'} className="m-0 min-w-0 border-0 p-0">
-            {tabPanels[tab]()}
-          </fieldset>
-        </div>
+      }
+      footer={
         <EnvironmentDialogFooter
           confirmingClose={confirmingClose}
           setConfirmingClose={setConfirmingClose}
@@ -365,10 +332,19 @@ export function EnvironmentDialog({
           save={save}
           perform={perform}
         />
+      }
+    >
+      <div
+        id={`${titleId}-panel`}
+        role={tabs.length > 1 ? 'tabpanel' : undefined}
+        aria-labelledby={tabs.length > 1 ? `${titleId}-tab-${tab}` : undefined}
+        className="pt-2"
+      >
+        {/* Read-only disables every control but a test's own. */}
+        <fieldset disabled={readOnly && tab !== 'test'} className="m-0 min-w-0 border-0 p-0">
+          {tabPanels[tab]()}
+        </fieldset>
       </div>
-      <AfterLoadingDialog />
-      <ExitGhost />
-    </div>,
-    document.body,
+    </DialogFrame>
   );
 }

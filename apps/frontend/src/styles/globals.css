@@ -980,8 +980,7 @@
   .ui-scrim,
   .ui-dialog-panel,
   .ui-drawer-enter,
-  .ui-arrive,
-  .backdrop\:ui-scrim::backdrop {
+  .ui-arrive {
     animation: ui-fade-in var(--ui-duration-fast) var(--ui-ease) backwards !important;
   }
 

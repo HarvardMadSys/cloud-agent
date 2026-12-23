@@ -18,6 +18,7 @@ import {
   type AdminTeamStateFilter,
   type AdminTeamSummary,
 } from '@/lib/api/adminTeams';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { getErrorMessage } from '@/lib/utils/errors';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 
@@ -33,7 +34,6 @@ import {
   NUMERIC,
   PAGE_HEAD,
   PAGE_STACK,
-  QUICK_VIEW,
   Status,
   TABLE_SCROLL,
 } from '../../console';
@@ -42,10 +42,10 @@ import { UsersTabs } from '../UsersTabs';
 import { cannotAct, OWNER_HINT, STANDING_LABELS } from './standing';
 import { accessDenied, AdminRequired, BUTTON, INPUT, LoadMore, Time } from '../../shared';
 
-const STATES: { key: AdminTeamStateFilter; label: string }[] = [
-  { key: 'active', label: 'Active' },
-  { key: 'deleted', label: 'Deleted' },
-  { key: 'all', label: 'All' },
+const STATES: { value: AdminTeamStateFilter; label: string }[] = [
+  { value: 'active', label: 'Active' },
+  { value: 'deleted', label: 'Deleted' },
+  { value: 'all', label: 'All' },
 ];
 
 interface TeamFilters {
@@ -56,7 +56,7 @@ interface TeamFilters {
 /** What a query asks for; a state the page does not offer reads as Active. */
 function filtersFromQuery(query: string): TeamFilters {
   const params = new URLSearchParams(query);
-  const state = STATES.find((item) => item.key === params.get('state'))?.key ?? 'active';
+  const state = STATES.find((item) => item.value === params.get('state'))?.value ?? 'active';
   return { q: (params.get('q') ?? '').trim().slice(0, 256), state };
 }
 
@@ -192,19 +192,13 @@ function AdminTeams() {
               Search
             </button>
           </form>
-          <div role="group" aria-label="Show" className="flex flex-wrap gap-0.5">
-            {STATES.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                aria-pressed={item.key === state}
-                onClick={() => setFilters((current) => ({ ...current, state: item.key }))}
-                className={`ui-focus-ring ${QUICK_VIEW}`}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            kind="pressed"
+            label="Show"
+            items={STATES}
+            value={state}
+            onChange={(next) => setFilters((current) => ({ ...current, state: next }))}
+          />
         </div>
 
         {error && (

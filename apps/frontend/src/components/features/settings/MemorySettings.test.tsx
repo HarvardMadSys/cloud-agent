@@ -123,7 +123,7 @@ describe('memory settings card', () => {
 
     fireEvent.click(project.getByRole('button', { name: 'Clear' }));
     expect(
-      project.getByRole('group', { name: `Clear the memory of ${repo}?` }),
+      project.getByRole('alertdialog', { name: `Clear the memory of ${repo}?` }),
     ).toBeInTheDocument();
     fireEvent.click(project.getByRole('button', { name: 'Yes, clear' }));
     await waitFor(() => expect(clearMemories).toHaveBeenCalledWith(repo, expect.any(AbortSignal)));
