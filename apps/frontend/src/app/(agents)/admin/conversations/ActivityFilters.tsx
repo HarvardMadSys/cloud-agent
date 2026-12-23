@@ -4,7 +4,7 @@ import { Select } from '@/components/ui/Select';
 import type { AgentJobApiState } from '@/lib/api/agents';
 import type { AdminRunFilters } from '@/lib/api/adminRuns';
 
-import { windowFilters, windowOfLength, type ActivitySelection } from './filters';
+import { windowFilters, type ActivitySelection } from './filters';
 import { UserFilter } from './UserFilter';
 import { FILTER_ROW } from '../console';
 import { shortDay } from '../usage/dashboard';
@@ -40,14 +40,6 @@ function resultOptions(
   return [{ value: '', label: 'All results' }, ...STATES.map((value) => ({ value, label: value }))];
 }
 
-const DEFAULT_WINDOW_MS = 7 * 86_400_000;
-
-/** How long the applied window is, read from the window itself. */
-function windowLength(filters: AdminRunFilters): number {
-  const span = Date.parse(filters.until ?? '') - Date.parse(filters.since ?? '');
-  return Number.isFinite(span) && span > 0 ? span : DEFAULT_WINDOW_MS;
-}
-
 /** The exact ends of a linked window, local and then UTC, for its label's hover. */
 function windowTitle({ since, until }: AdminRunFilters): string {
   const ends = (utc: boolean) => `${dateTime(since, { utc })} – ${dateTime(until, { utc })}`;
@@ -62,7 +54,8 @@ function windowTitle({ since, until }: AdminRunFilters): string {
 export function ActivityFilters({
   view,
   select,
-  loading,
+  reading,
+  onRefresh,
   note,
 }: {
   /**
@@ -72,7 +65,9 @@ export function ActivityFilters({
   note?: string;
   view: ActivitySelection;
   select: (change: SelectionChange) => void;
-  loading: boolean;
+  /** Whether the list is being read, also behind the rows on screen. */
+  reading: boolean;
+  onRefresh: () => void;
 }) {
   const { filters } = view;
   // The window the admin is actually looking at, so the control names it
@@ -139,19 +134,8 @@ export function ActivityFilters({
         type="button"
         aria-label="Refresh"
         title="Refresh"
-        disabled={loading}
-        onClick={() =>
-          select((current) => ({
-            ...current,
-            // A linked window is absolute and stays as linked. Any other
-            // window keeps its own length and re-anchors at now, which is
-            // what refreshing a list is for.
-            filters:
-              current.days === null
-                ? { ...current.filters }
-                : windowOfLength(windowLength(current.filters), current.filters),
-          }))
-        }
+        disabled={reading}
+        onClick={onRefresh}
       >
         <svg
           aria-hidden

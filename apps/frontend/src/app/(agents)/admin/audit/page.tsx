@@ -2,7 +2,7 @@
 
 import { StatusText } from '@/components/ui/StatusText';
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { useAuth } from '@/components/providers';
 import type {
@@ -10,7 +10,7 @@ import type {
   AdminAuditLogResponse,
   HostSettingDefinition,
 } from '@/lib/api/admin';
-import { getAgentRunnerHosts, listAdminAuditLog } from '@/lib/api/admin';
+import { listAdminAuditLog } from '@/lib/api/admin';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import { LoadingLine } from '@/components/ui/LoadingLine';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -19,9 +19,13 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { DATA_TABLE, DATA_TD, DATA_TD_BUTTON, DATA_TH, NUMERIC } from '@/components/ui/dataTable';
 import { TableScroll } from '@/components/ui/TableScroll';
 
+import { useAdminView } from '../adminKept';
 import { AdminNavigation } from '../AdminNavigation';
 import { ADMIN_PAGE } from '../adminPage';
+import { auditLog } from '../reads/audit';
+import { runnerPool } from '../reads/servers';
 import { PAGE_STACK } from '../console';
+import { useAdminRead } from '../measurements/useAdminRead';
 import { AdminRequired, LoadMore, Time } from '../shared';
 import { useCursorPages } from '../useCursorPages';
 import { useQueryFilters } from '../users/filters';
@@ -54,39 +58,37 @@ const merge = (previous: AuditPage, next: AuditPage): AuditPage => ({
   entries: [...previous.entries, ...next.entries],
 });
 
+/** Without these a settings change still reads, with the setting's key in place of its name. */
+const NO_DEFINITIONS: HostSettingDefinition[] = [];
+
+/** What each setting a change names is called. */
+function useSettingDefinitions(onDenied: () => void): HostSettingDefinition[] {
+  const { data } = useAdminRead(useAdminView(runnerPool), 0, onDenied);
+  return data?.pool.host_setting_definitions ?? NO_DEFINITIONS;
+}
+
 export default function AdminAuditLogPage() {
   const userId = useAuth().state.user?.id ?? null;
   const [filters, setFilters] = useQueryFilters(auditFiltersFromQuery, queryFromAuditFilters);
   const [failures, setFailures] = useState<AdminAuditLogResponse['write_failures'] | null>(null);
   const [denied, setDenied] = useState(false);
-  // Without these a settings change still reads, with the setting's key in place of its name.
-  const [definitions, setDefinitions] = useState<HostSettingDefinition[]>([]);
+  const onDenied = useCallback(() => setDenied(true), []);
+  const definitions = useSettingDefinitions(onDenied);
 
   const queryKey = queryFromAuditFilters(filters);
   const query = useMemo(() => auditQuery(auditFiltersFromQuery(queryKey)), [queryKey]);
-  const read = useCallback(
-    async (before: number | null, signal: AbortSignal): Promise<AuditPage> => {
-      const page = await listAdminAuditLog({ ...query, before }, signal);
-      if (!signal.aborted) setFailures(page.write_failures);
-      return { ...page, next_cursor: page.next_before };
+  const { page, loading, moreLoading, error, stale, loadMore, reload } = useCursorPages<AuditPage>({
+    first: useAdminView(auditLog, queryKey),
+    next: async (before, _last, signal) => {
+      const next = await listAdminAuditLog({ ...query, before }, signal);
+      return { ...next, next_cursor: next.next_before };
     },
-    [query],
-  );
-  const { page, loading, moreLoading, error, loadMore, reload } = useCursorPages({
-    first: useCallback((signal: AbortSignal) => read(null, signal), [read]),
-    next: (before, _last, signal) => read(before, signal),
     merge,
-    onDenied: useCallback(() => setDenied(true), []),
+    onDenied,
   });
   const entries = page?.entries ?? null;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    getAgentRunnerHosts(controller.signal)
-      .then((pool) => setDefinitions(pool.host_setting_definitions))
-      .catch(() => undefined);
-    return () => controller.abort();
-  }, []);
+  // Of the whole log, so they stay while other filters are read.
+  if (page && page.write_failures !== failures) setFailures(page.write_failures);
 
   if (denied) return <AdminRequired message="The audit log is visible to admins only." />;
 
@@ -107,7 +109,12 @@ export default function AdminAuditLogPage() {
           {failures && failures.count > 0 && <WriteFailures failures={failures} />}
 
           {error && (
-            <RetryNotice className="text-sm" message={error} label="Retry" onRetry={reload} />
+            <RetryNotice
+              className="text-sm"
+              message={stale ? `${error} The rows below are from the previous read.` : error}
+              label="Retry"
+              onRetry={reload}
+            />
           )}
 
           {loading && <LoadingLine>Loading…</LoadingLine>}

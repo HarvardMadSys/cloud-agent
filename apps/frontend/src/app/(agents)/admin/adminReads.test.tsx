@@ -31,6 +31,8 @@ import { applicationSnapshot } from './settings/settingsTestFixtures';
 
 const ADMIN = { allowed: true, permissions: ['agent.use', 'agent.admin'] };
 const auth = vi.hoisted(() => ({ user: { id: 'admin-a', agent_access: {} as unknown } }));
+// Tested in `adminPreload.test.tsx`; here it would read once the test is over.
+vi.mock('./usePreloadedAdminPages', () => ({ usePreloadedAdminPages: vi.fn() }));
 vi.mock('@/components/providers', () => ({
   useAuth: () => ({ state: { loading: false, user: auth.user } }),
 }));
