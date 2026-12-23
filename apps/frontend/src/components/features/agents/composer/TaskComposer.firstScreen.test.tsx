@@ -27,6 +27,7 @@ import { held } from '@/test/heldRequest';
 
 import { githubAccessUrl, leaveFor } from '../githubAccess';
 import { TaskComposer } from './TaskComposer';
+import { stubMedia } from '@/lib/mediaTestSupport';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -91,15 +92,7 @@ const disconnected = () =>
 
 /** A device whose main pointer is fine (a mouse) or not (a touch screen). */
 function pointer(fine: boolean) {
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn((media: string) => ({
-      matches: fine && media === '(pointer: fine)',
-      media,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    })),
-  );
+  stubMedia((query) => fine && query === '(pointer: fine)');
 }
 
 const taskBox = () => screen.findByRole('textbox', { name: 'What shall we build?' });

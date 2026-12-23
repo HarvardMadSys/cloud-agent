@@ -11,6 +11,7 @@ import { cancelAgentJob, getAgentAttemptTelemetry } from '@/lib/api/agents';
 import { uploadAttachment } from '@/lib/api/attachments';
 import { JobDetail } from './JobDetail';
 import type { AgentEvent } from './types';
+import { stubMedia } from '@/lib/mediaTestSupport';
 
 answerQueue('job-running', 'running', { mid_turn_input_supported: true });
 
@@ -101,19 +102,7 @@ it('does not stop the run on an Escape a layer above it claimed, such as a turn 
 });
 
 it('closes the step inspector before an Escape in the empty message box stops the run', async () => {
-  vi.stubGlobal(
-    'matchMedia',
-    vi.fn((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  );
+  stubMedia(() => false);
   vi.mocked(getAgentAttemptTelemetry).mockResolvedValue({
     attempt_id: 1,
     attempt_no: 1,

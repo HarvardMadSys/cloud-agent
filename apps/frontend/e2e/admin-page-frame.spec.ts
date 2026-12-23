@@ -171,3 +171,18 @@ for (const width of [390, 1280])
       await expectOneScroller(page);
     });
   });
+
+test('on a phone the one icon of a page stands beside its title', async ({ page }) => {
+  await routeAdmin(page);
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto('/admin/sessions/thread_1');
+  const title = page.locator('#agents-workspace').getByRole('heading', { level: 1 });
+  await expect(title).toContainText('a-name-without-a-break');
+  const refresh = page.locator('#agents-workspace').getByRole('button', { name: /^Refresh/ });
+  const [text, icon] = [(await title.boundingBox())!, (await refresh.boundingBox())!];
+  expect(icon.x).toBeGreaterThanOrEqual(text.x + text.width);
+  expect(icon.y).toBeLessThan(text.y + text.height);
+  // The column's edge, which the page's other blocks end at.
+  const main = (await page.locator('#agents-workspace header').first().boundingBox())!;
+  expect(icon.x + icon.width).toBeCloseTo(main.x + main.width, 0);
+});
