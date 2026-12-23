@@ -6,9 +6,9 @@ agent. Read it first.
 ## 1. What this is
 
 Cloud Agent runs coding agents (Claude Code, Codex, pi, OpenCode, Kilo, Grok
-Build) in sandboxed containers against a user's repository. When the owner
-asks, the agent pushes a branch and opens a pull request itself, as that owner,
-through the platform's GitHub relay.
+Build, Muse Code, Antigravity) in sandboxed containers against a user's
+repository. When the owner asks, the agent pushes a branch and opens a pull
+request itself, as that owner, through the platform's GitHub relay.
 
 It began inside the HybridInference LLM gateway
 (`HarvardMadSys/hybridInference`) and is now a separate service with its own
@@ -29,7 +29,7 @@ apps/
 │   ├── migrations/            Alembic migrations (agent-owned database only)
 │   └── openapi.json           the committed snapshot of this service's OpenAPI
 └── frontend/                  Next.js user UI + admin dashboard
-deploy/{control-plane,host,sandbox,local,release}/
+deploy/{control-plane,host,sandbox,local,release,ci-runner,cloudlab,monitoring,preflight}/
 tests/{unit,servers,integration,external}/  # plus fixtures/ and support/
 docs/{developer,agents}/       maintained guides and design records
 ```
@@ -194,9 +194,10 @@ names its `parent_job_id`. An attempt is one run of a job on one host, under a
 lease with a fencing generation. The store rejects a superseded attempt's
 writes, which keeps retries safe and prevents duplicate pull requests.
 
-**Model connection.** Every turn runs on a model connection: a provider's Base
-URL, an API key and verified model ids. Usually it is the owner's own, and the
-claim and residency of the owner's turn hand its key to the host for the
+**Model connection.** A turn runs on a model connection (a provider's Base URL,
+an API key and verified model ids) or on its owner's own subscription
+([§7](#bring-your-own-subscription)). A connection is usually the owner's own, and
+the claim and residency of the owner's turn hand its key to the host for the
 member's CLI. A deployment may also provide connections: an administrator saves
 an endpoint and the deployment's key, every admitted owner may use it, and the
 key stays in the control plane behind the model relay
@@ -367,8 +368,7 @@ CLI runs
 
 A team's owner and admins may save an environment that every active member
 uses for their own tasks, in their own sandboxes. Members of a team are one
-trust domain for its environments, as for a repository they can all push to
-([design](docs/agents/specs/2026-10-15-team-shared-workspace-design.zh-CN.md)):
+trust domain for its environments, as for a repository they can all push to:
 
 - Its Secrets are readable by every member who runs it. The write-only editor
   hides them on screen, not between members, and the dialog says so.
@@ -435,9 +435,9 @@ so a saved key is never sent to another endpoint.
 
 **Runtimes.** A model without current facts runs on nothing. A runtime uses its
 own API when that API is verified for the model (Chat Completions: OpenCode,
-Kilo, pi; Responses: Codex; Anthropic Messages: Claude Code). Grok Build runs
-on no connection, only on its owner's own sign-in. Codex and Claude
-Code may also use a model verified only for Chat Completions, through a
+Kilo, pi; Responses: Codex; Anthropic Messages: Claude Code). Grok Build, Muse
+Code and Antigravity run on no connection, only on their owner's own sign-in.
+Codex and Claude Code may also use a model verified only for Chat Completions, through a
 member-private translator: a loopback service forked as the same member UID,
 bound to that one upstream, key and model, and dying with the CLI. It answers
 only a platform-issued token scoped to the owner, member, connection revision,
@@ -558,8 +558,9 @@ sixteen) to every admitted owner alike, with no setup on their part
 
 An administrator may let owners run an agent on their own vendor subscription
 (Claude Code on a Claude plan, Codex on a ChatGPT plan, Grok Build on a Grok
-plan) instead of a model connection. Each agent is off by default, and the vendor's terms decide whether
-a deployment may turn it on
+plan, Muse Code on a Meta account, Antigravity on a Google account) instead
+of a model connection. Each agent is off by default, and the vendor's terms
+decide whether a deployment may turn it on
 ([operations](docs/developer/operations.md#bring-your-own-subscription)).
 
 - The owner signs in with the agent's own, unmodified CLI and its own login
@@ -573,13 +574,16 @@ a deployment may turn it on
   no checkpoint, archive, deletion backup or Fork copy carries it out of the
   sandbox. Claude Code is pointed there with `CLAUDE_SECURESTORAGE_CONFIG_DIR`;
   Codex's `auth.json` is a link there, which holds only because Codex writes
-  that file in place; Grok Build is given its file there with `GROK_AUTH_PATH`.
+  that file in place; Grok Build is given its file there with `GROK_AUTH_PATH`;
+  Muse Code is pointed there with `XDG_CONFIG_HOME`, and Antigravity with
+  `--gemini-dir`.
   A pinned CLI that moves its login, or renames a new file over the link,
   breaks this boundary: check both on every upgrade.
 - Before the CLI starts, the host runs the CLI's own status command as the
-  member and reads only its exit status. Grok Build has none: the host only
-  checks that its login file is there and not empty, never what it holds, and
-  its session refuses to open without a login.
+  member and reads only its exit status. Grok Build, Muse Code and
+  Antigravity have none: each one's session refuses to open without a login. For
+  Grok Build the host also checks first that its login file is there and not
+  empty, never what it holds.
 - No setting lists a subscription's models: each owner is offered what their
   signed-in CLI listed when it last started, kept per owner and agent, else
   the vendor's defaults (`cloud_agent_shared.subscription_models`).

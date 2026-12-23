@@ -75,7 +75,7 @@ out before its lease ends.
 
 ## Failed turns
 
-All five CLIs keep the native session after a failed turn, so a follow-up can
+Every CLI keeps the native session after a failed turn, so a follow-up can
 continue it, but only when the native turn verifiably ended, activation
 cleanup completed, and the transport and native locator are still usable. A
 command rejection, dead transport or timeout is not settlement. A turn the
@@ -89,6 +89,7 @@ the native session. A stopped turn without that evidence loses its context.
 | Codex | `turn/completed` for the active native turn ID |
 | Pi | `agent_end`; the last assistant's `stopReason` determines failure |
 | OpenCode / Kilo | Bridge `settled` for the active turn at native idle |
+| Grok Build / Muse Code / Antigravity | The result that answers the turn's `session/prompt`; its `stopReason` determines failure. An error answer is not evidence |
 
 Pi reports terminal API errors as failures, not as empty successful turns.
 OpenCode and Kilo collect only assistant-owned text, by message role, so user

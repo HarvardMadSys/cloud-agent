@@ -108,12 +108,8 @@ own status line gives.
 
 ### Codebase
 
-- [Restructuring the code: a plan](agents/specs/2026-11-28-code-restructure-plan.md): proposed; only step 0b, a dead-module deletion, has shipped.
+- [Restructuring the code: a plan](agents/specs/2026-11-28-code-restructure-plan.md): proposed; steps 0b, 0c, 4a and 4b have shipped.
 - [Refactoring the frontend: a plan](agents/specs/2026-12-20-frontend-refactor.md): accepted; Waves A, B and C merged except C17; Wave D not scheduled.
-
-### Teams
-
-- [Teams and team environments](agents/specs/2026-10-15-team-shared-workspace-design.zh-CN.md), in Chinese: implemented; admin recovery when a team's owner loses admission not built.
 
 ### Accounts
 
@@ -129,7 +125,3 @@ own status line gives.
 ### Memory
 
 - [Importing the memory an agent keeps in its sandbox](agents/specs/2026-12-12-sandbox-memory-import.md): implemented for Claude Code.
-
-### Compute
-
-- [Chameleon Cloud bare-metal servers](agents/specs/2026-12-13-chameleon-provider.md): implemented for the bare-metal sites CHI@TACC and CHI@UC.

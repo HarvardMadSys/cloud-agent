@@ -613,7 +613,7 @@ plane creates from the Cloud Agent profile:
    `small-lan`'s `phystype`, `osImage`, `dataMount` and `dataSize`.
 2. Provide a public HTTPS control-plane address as **Public API URL**
    (**Admin → Settings → General**) or **Compute node registration URL**
-   (**Admin → Settings → Compute**, under Advanced in **Compute services**),
+   (**Admin → Settings → Compute**, under Advanced in **Managed servers**),
    initially
    `AGENT_PUBLIC_API_URL` or `AGENT_COMPUTE_REGISTRATION_URL`.
 3. Each acquisition passes a one-time token in the experiment parameters; the
@@ -661,8 +661,8 @@ checks the response shape and refuses redirects. See the
 Chameleon Cloud's bare-metal sites, CHI@TACC and CHI@UC, are a second testbed
 next to CloudLab. KVM@TACC and the edge site are not supported. Each Chameleon
 server is one node: a lease with one host reservation and one reserved
-floating IP, and one instance booted on that reservation. The design record is
-[`2026-12-13-chameleon-provider.md`](../agents/specs/2026-12-13-chameleon-provider.md).
+floating IP, and one instance booted on that reservation. The adapter is tested
+against a fake site, not a live one, so watch the first server at each site.
 
 1. In Chameleon, open the site's **Identity → Application Credentials**, create
    a credential with **Unrestricted** checked and an expiry after the servers'
@@ -674,7 +674,9 @@ floating IP, and one instance booted on that reservation. The design record is
    lists the project's leases and accepts only the site's own HTTPS endpoints.
 3. Provide a public HTTPS control-plane address, as for
    [CloudLab registration](#cloudlab-nodes-that-register-their-own-host-keys).
-   The node posts its host keys to it at first boot.
+   The node posts its host keys to it at first boot, with a one-time token from
+   its user data. Members of the Chameleon project can read that token and
+   already reach every project node, so keep the project membership small.
 4. Choose [the SSH key every machine signs in
    with](#the-ssh-key-every-machine-signs-in-with), if none is chosen yet: a
    saved and verified SSH key. The control plane installs its public half for
