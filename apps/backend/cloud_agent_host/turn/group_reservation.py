@@ -12,8 +12,7 @@ from cloud_agent_host.container.chat_sandbox import ChatSandboxManager, ChatSand
 from cloud_agent_host.container.sandbox import ContainerBackend
 from cloud_agent_host.logging_utils import get_logger
 from cloud_agent_host.service.local_settings import (
-    local_shared_resident_capacity,
-    sandbox_resource_setting,
+    host_setting,
 )
 from cloud_agent_host.turn.run_failure import (
     control_plane_failure,
@@ -106,7 +105,7 @@ def plan_group(
     capacity = int(
         existing["resident_slot_capacity"]
         if existing
-        else settings.get("shared_resident_capacity") or local_shared_resident_capacity()
+        else host_setting("shared_resident_capacity", settings)
     )
     if not MIN_RESIDENT_SLOTS <= capacity <= MAX_RESIDENT_SLOTS:
         raise GroupRefused(
@@ -177,9 +176,9 @@ def _group_limits(
             int(existing["disk_limit_mib"]),
         )
     try:
-        memory_limit = f"{sandbox_resource_setting('sandbox_memory_mib', settings)}m"
-        cpu_limit = f"{sandbox_resource_setting('sandbox_cpu_millicores', settings) / 1000:g}"
-        disk_limit_mib = sandbox_resource_setting("sandbox_disk_mib", settings)
+        memory_limit = f"{int(host_setting('sandbox_memory_mib', settings))}m"
+        cpu_limit = f"{host_setting('sandbox_cpu_millicores', settings) / 1000:g}"
+        disk_limit_mib = int(host_setting("sandbox_disk_mib", settings))
     except ValueError as exc:
         raise GroupRefused(str(exc)) from exc
     if job.execution_profile == UNTRUSTED_EXECUTION_PROFILE and not disk_limit_mib:

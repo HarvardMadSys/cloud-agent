@@ -813,29 +813,11 @@ RAW_SETTING_READS: dict[tuple[str, str, str], str] = {
 #: Where a host process reads a HOST_SETTINGS variable from its own
 #: environment, by (module, function), and why that is its bootstrap value.
 HOST_BOOTSTRAP_READS: dict[tuple[str, str], str] = {
-    ("apps/backend/cloud_agent_host/service/local_settings.py", "_local_agent_timeout_s"): (
-        "AGENT_TIMEOUT_S as the --agent-timeout default, the turn limit until a settings "
-        "answer replaces it"
-    ),
-    ("apps/backend/cloud_agent_host/service/local_settings.py", "_chat_idle_timeout_s"): (
-        "the idle clock's bootstrap value"
-    ),
-    ("apps/backend/cloud_agent_host/service/local_settings.py", "_runner_local_settings"): (
-        "the runner's local values, reported as settings_local and used only before the "
-        "first settings heartbeat"
-    ),
-    ("apps/backend/cloud_agent_host/service/local_settings.py", "source_import_max_bytes"): (
-        "the import limit's local value, feeding _runner_local_settings"
-    ),
-    ("apps/backend/cloud_agent_host/service/local_settings.py", "_new_sandbox_storage_error"): (
-        "the storage reserve when the turn carries no settings"
-    ),
-    ("apps/backend/cloud_agent_host/service/local_settings.py", "sandbox_resource_setting"): (
-        "a sandbox resource limit when the turn carries no settings"
-    ),
-    ("apps/backend/cloud_agent_host/service/local_settings.py", "local_shared_resident_capacity"): (
-        "sessions per sandbox before the first settings heartbeat; an unusable local "
-        "value is the default, so it cannot withhold the shared-live capabilities"
+    ("apps/backend/cloud_agent_host/service/local_settings.py", "host_setting"): (
+        "the runner's own value of each setting it applies: the --agent-timeout default, "
+        "the values reported as settings_local, and a turn's value when it carries none. The "
+        "first settings heartbeat replaces them; an unusable sessions-per-sandbox value is the "
+        "default, so it cannot withhold the shared-live capabilities"
     ),
     ("apps/backend/cloud_agent_host/runner.py", "_env_lease_ttl"): (
         "AGENT_LEASE_TTL as the --lease-ttl default, the claim lease until a settings "
@@ -852,7 +834,7 @@ HOST_BOOTSTRAP_READS: dict[tuple[str, str], str] = {
 REGISTRY_READS: dict[tuple[str, str], Literal["HOST_SETTINGS"]] = {
     (
         "apps/backend/cloud_agent_host/service/local_settings.py",
-        "sandbox_resource_setting",
+        "host_setting",
     ): "HOST_SETTINGS",
     ("apps/backend/cloud_agent_host/sandbox_manager.py", "_local_settings"): "HOST_SETTINGS",
 }

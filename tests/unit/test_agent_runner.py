@@ -19,7 +19,7 @@ from tests.support.process_state import flush_profiling_sink, forget_profiling
 from tests.support.turn_outcomes import completed_turn
 
 from cloud_agent.schemas.workers import WorkerSandboxAbandonRequest
-from cloud_agent_host import control_plane_client, sandbox_manager_client, session_lifecycle
+from cloud_agent_host import control_plane_client, sandbox_manager_client
 from cloud_agent_host.claimed_job import ClaimedJob, LeaseLost
 from cloud_agent_host.container.chat_sandbox import ChatSandboxSpec
 from cloud_agent_host.container.sandbox import ContainerBackend, ProcessBackend, SandboxError
@@ -162,15 +162,6 @@ def test_shared_live_attestation_refuses_a_non_container_backend(monkeypatch):
         )
         == []
     )
-
-
-def test_chat_idle_timeout_has_one_canonical_setting(monkeypatch):
-    monkeypatch.setenv("AGENT_SESSION_IDLE_TIMEOUT_S", "12")
-    monkeypatch.delenv("AGENT_CHAT_IDLE_TIMEOUT_S", raising=False)
-    assert local_settings._chat_idle_timeout_s() == session_lifecycle.DEFAULT_CHAT_IDLE_TIMEOUT_S
-
-    monkeypatch.setenv("AGENT_CHAT_IDLE_TIMEOUT_S", "34")
-    assert local_settings._chat_idle_timeout_s() == 34
 
 
 def test_resume_requires_the_exact_native_session():
