@@ -280,7 +280,7 @@ export function McpCatalogBrowser({
           <p className="mb-3 text-xs text-secondary">
             {recommended
               ? 'Selected for common coding workflows. Search or browse all servers for more.'
-              : `${data?.total.toLocaleString()} ${query.trim() ? 'matching servers' : 'servers'}`}
+              : `${data?.total.toLocaleString('en-US')} ${query.trim() ? 'matching servers' : 'servers'}`}
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             {data?.entries.map((entry) => (

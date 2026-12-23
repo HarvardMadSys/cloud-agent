@@ -1,8 +1,9 @@
 'use client';
 
-import { useT } from '@/components/providers';
+import { useLocale, useT } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import type { AgentGitWorkspaceApi } from '@/lib/api/agents';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { isTemporaryWorkspace } from '@/lib/temporaryWorkspace';
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toDiffFileDetails } from '../adapt/diff';
@@ -47,7 +48,8 @@ const diffHeight = (file: AgentDiffFile) =>
 const PREVIEW_HEIGHT = 'min(28rem, 60vh)';
 
 function DiffLinesView({ file }: { file: AgentDiffFile }) {
-  const t = useT();
+  const { locale, t } = useLocale();
+  const lang = LOCALE_HTML_LANG[locale];
   const region = useRef<HTMLPreElement>(null);
   const { lines, facts } = diffDisplay(file);
   // Rows the owner has asked to see. A new diff of the file starts again from its first rows.
@@ -57,7 +59,7 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
   const shown = lines.slice(0, current ? drawn.rows : MAX_DIFF_LINES);
   const remaining = lines.length - shown.length;
   const rest = t(remaining === 1 ? 'gitPanel.showRest.one' : 'gitPanel.showRest.other', {
-    count: remaining.toLocaleString(),
+    count: remaining.toLocaleString(lang),
   });
   return (
     <>
@@ -83,8 +85,8 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-[12px] text-secondary">
           <p>
             {t('gitPanel.diffLimited', {
-              shown: shown.length.toLocaleString(),
-              total: lines.length.toLocaleString(),
+              shown: shown.length.toLocaleString(lang),
+              total: lines.length.toLocaleString(lang),
             })}
           </p>
           <button
@@ -97,7 +99,7 @@ function DiffLinesView({ file }: { file: AgentDiffFile }) {
             className="ui-button ui-button-secondary ui-button-compact"
           >
             {remaining > MAX_DIFF_LINES
-              ? t('gitPanel.showMore', { count: MAX_DIFF_LINES.toLocaleString() })
+              ? t('gitPanel.showMore', { count: MAX_DIFF_LINES.toLocaleString(lang) })
               : rest}
           </button>
         </div>

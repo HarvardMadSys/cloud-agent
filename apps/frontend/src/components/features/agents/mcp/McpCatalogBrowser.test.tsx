@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { McpCatalogBrowser } from './McpCatalogBrowser';
 import { listMcpCatalog, previewMcpImport, saveMcpImport, type McpCatalogApi } from '@/lib/api/mcp';
+import { setBrowserNumberLocale } from '@/test/browserNumberLocale';
 import { chooseOption } from '@/components/ui/__tests__/select';
 
 vi.mock('@/lib/api/mcp', () => ({
@@ -180,4 +181,12 @@ it('shows cached results and sends complex installs to documentation', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Docs' }));
   expect(screen.getByText(/This server needs additional setup/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Add 1 server/ })).not.toBeInTheDocument();
+});
+
+it('counts the servers in English, the language of the page, whatever the browser’s', async () => {
+  setBrowserNumberLocale('de-DE');
+  vi.mocked(listMcpCatalog).mockResolvedValue({ ...catalog, total: 1234 });
+  show();
+  fireEvent.click(await screen.findByRole('button', { name: 'All servers' }));
+  expect(await screen.findByText('1,234 servers')).toBeInTheDocument();
 });

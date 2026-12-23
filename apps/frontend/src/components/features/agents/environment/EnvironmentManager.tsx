@@ -4,7 +4,7 @@ import { ConfirmInline } from '@/components/ui/ConfirmInline';
 import { FormField } from '@/components/ui/FormField';
 import { ErrorText } from '@/components/ui/ErrorText';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useT } from '@/components/providers';
+import { useLocale, useT } from '@/components/providers';
 import { useSignedInAccount } from '@/components/providers/AuthProvider';
 import {
   SettingsGroup,
@@ -29,6 +29,7 @@ import {
 import type { EnvironmentConfig, EnvironmentTeam, SavedEnvironment } from '@/lib/api/environments';
 import { listTeams } from '@/lib/api/teams';
 import { failure, say, type Message, type Translator } from '@/lib/i18n/translate';
+import { LOCALE_HTML_LANG } from '@/lib/i18n/locales';
 import { emptyEnvironment } from './emptyEnvironment';
 import { EnvironmentDialog } from './EnvironmentDialog';
 import { OwnerSelect } from './OwnerSelect';
@@ -97,9 +98,12 @@ function RowDescription({
   snapshots: boolean;
 }) {
   const t = useT();
+  const { locale } = useLocale();
   // An environment with nothing to install has nothing to prebuild.
   const snapshot =
-    snapshots && environment.setup_script ? snapshotStatus(environment.snapshot) : null;
+    snapshots && environment.setup_script
+      ? snapshotStatus(environment.snapshot, LOCALE_HTML_LANG[locale])
+      : null;
   return (
     <>
       {variableCount(t, environment.variables.length)} ·{' '}
