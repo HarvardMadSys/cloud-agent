@@ -388,8 +388,8 @@ test.describe('the sections of the app', () => {
       await expect(heading(page)).toHaveText('已归档任务');
       // The app ran the click itself: the page was not loaded again.
       expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
-      // Pages of the app go on being fetched ahead, and a script must not outlast the test.
-      await page.unrouteAll({ behavior: 'wait' });
+      // A chunk still being read as the test ends would fail it.
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
   });
 });

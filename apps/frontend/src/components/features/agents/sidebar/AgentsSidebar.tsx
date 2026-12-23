@@ -255,7 +255,7 @@ export function AgentsSidebar({
   useEffect(() => {
     if (!active) return;
     const unsubscribe = onAgentRecordsChanged((change) => {
-      // Tool approvals, usage and queue hints belong to detail panes.
+      // Usage and queue hints belong to detail panes.
       if (!change.resync && change.jobs.length === 0 && change.threads.length === 0) return;
       if (changesSidebarRows(change, pushedRecords)) {
         if (activityRefresh.current) clearTimeout(activityRefresh.current);

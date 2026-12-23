@@ -27,11 +27,6 @@ _LEGACY_CIPHERTEXTS = (
         "gAAAAABlU_EAOo06vANwP6ShICwvQLfeJFT3vB7IXSXnBfXFAAOz26lI2jNe7DTed_C8RAcELHUsVaJIw-AZb_M5ncl3SKP4hQ==",
     ),
     (
-        b"hybridinference/mcp-invocation/v1",
-        "invocation-value",
-        "gAAAAABlU_EAWJ55LpuBQCy7mHBbKUv5JJ4xPYVNjM8h-sD0MFZwXRJoxQTmNUYYx5C2p9-YsXgsVJ-IxTqmcOjSsdn67woruE_ZJSkmBZfvG4R4r8rpMig=",
-    ),
-    (
         b"hybridinference/mcp-oauth/v1",
         "oauth-value",
         "gAAAAABlU_EA0FKYIpG50rwEKm_Xa1waXNRIqyfRN_z-a0cy8_rQMpATQPvQ4CW2Zk24DUFWf0U29ZUNbXVxw4f4vJrWC4L0vw==",

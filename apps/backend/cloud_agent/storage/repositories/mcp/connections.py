@@ -285,12 +285,6 @@ class ConnectionsMixin(McpRepositoryBase, McpConnectionRepository):
                 user_id,
                 enabled,
             )
-            if row is not None and not enabled:
-                await conn.execute(
-                    f"UPDATE agent_mcp_invocations SET {self._EXPIRED} "
-                    "WHERE connection_id = $1 AND status IN ('pending', 'approved')",
-                    connection_id,
-                )
         return self._mcp_connection(row) if row is not None else None
 
     @override

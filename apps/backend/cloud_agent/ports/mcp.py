@@ -1,4 +1,4 @@
-"""Port for a user's MCP connections, selections, and execution state."""
+"""Port for a user's MCP connections and selections."""
 
 from __future__ import annotations
 
@@ -48,8 +48,8 @@ class McpConnectionRepository(Protocol):
         repeat.
 
         ``reuse_pending`` resumes an identical remote setup without credentials
-        instead of inserting another row. Existing credentials, settings, and
-        approvals are never changed; authenticated accounts remain independent.
+        instead of inserting another row. Existing credentials and settings are
+        never changed; authenticated accounts remain independent.
 
         ``access_token_ciphertext`` and ``sealed_launch_spec`` are written in
         the same transaction as the insert. A rejected write raises
@@ -86,10 +86,8 @@ class McpConnectionRepository(Protocol):
 
         Every field that decides *what is reached* -- endpoint, launch spec,
         authentication -- moves both the config revision and the authorization
-        epoch, which invalidates the thread bindings that were approved against
-        the previous target. A label edit moves neither: renaming a connection
-        is not a reason to make every session re-approve the tools it already
-        has.
+        epoch, so a call being prepared for the previous target is refused. A
+        label edit moves neither.
 
         Target changes reset diagnosis and remove the old discovery and OAuth
         flows, finished ones included, in the same transaction as the edit. A
@@ -201,9 +199,9 @@ class McpConnectionRepository(Protocol):
         naming another client without a secret clears the stored one.
 
         ``bump_epoch`` is for a *manual* replacement, where the identity behind
-        the credential may be a different account and every approval made
-        against the old one has to be re-made. A normal refresh keeps the epoch
-        and only moves the credential version.
+        the credential may be a different account so a call being prepared under
+        the old one is refused. A normal refresh keeps the epoch and only moves
+        the credential version.
 
         ``reset_status`` publishes a new authorization's draft state with its
         credential, so a later discovery cannot be overwritten by the callback.
@@ -380,169 +378,4 @@ class McpConnectionRepository(Protocol):
         With merge=True only named servers change. Otherwise unmentioned
         existing bindings become disabled opt-outs instead of disappearing.
         """
-        ...
-
-    async def create_mcp_invocation(
-        self,
-        *,
-        job_id: str,
-        attempt_id: int | None,
-        lease_generation: int,
-        thread_id: str,
-        connection_id: int,
-        capability_name: str,
-        arguments_digest: str,
-        arguments_ciphertext: str | None,
-        config_revision: int,
-        authorization_epoch: int,
-        capability_revision: int,
-        policy_revision: int,
-        expires_at: Any,
-        capability_kind: str = "tool",
-        residency_generation: int | None = None,
-    ) -> dict[str, Any]:
-        """Record a call that is waiting for its owner."""
-        ...
-
-    async def get_mcp_invocation(self, *, invocation_id: int) -> dict[str, Any] | None:
-        """One invocation by id."""
-        ...
-
-    async def list_mcp_invocations(
-        self,
-        *,
-        job_id: str | None = None,
-        thread_id: str | None = None,
-        statuses: list[str] | None = None,
-        user_id: str | None = None,
-        limit: int = 50,
-        before_id: int | None = None,
-    ) -> list[dict[str, Any]]:
-        """Invocations filtered by job, thread, state or owner, newest first.
-
-        ``user_id`` scopes through the job rather than a column on the
-        invocation, because an invocation belongs to whoever owns the job that
-        made it. Filtering the *list* is not a convenience: the rows carry the
-        decrypted arguments, so a listing that does not scope by owner hands one
-        user another user's tool call bodies. Callers that serve a request must
-        pass it. Owner-scoped reads omit deleted conversations; unscoped
-        internal audit reads retain their invocation history.
-
-        ``before_id`` continues strictly below the previous page's last id,
-        so new calls cannot shift rows between pages. A pending state filter
-        omits calls whose deadline has passed, even before the expiry worker
-        persists that transition. Reads never change invocation state.
-
-        A read of all the owner's calls, such as the pending inbox every tab
-        polls, is planned for the owner every time (``CUSTOM_PLANS_SQL``). Its
-        generic plan gathered every job the owner has ever run before reading
-        a call: with 50,000 jobs, 150 ms instead of half a millisecond. A job
-        or a conversation narrows the read to its own calls in either plan.
-        """
-        ...
-
-    async def decide_mcp_invocation(
-        self,
-        *,
-        invocation_id: int,
-        approve: bool,
-        decided_by: str,
-        always_allow_rule: dict[str, Any] | None = None,
-    ) -> dict[str, Any] | None:
-        """Approve or deny one pending call.
-
-        Only a pending call may be decided, enforced in the predicate rather
-        than by reading first: an approval that arrives after the call expired
-        must not revive it, and a check-then-write would let exactly that race
-        through.
-        """
-        ...
-
-    async def apply_pending_mcp_allow_rules(
-        self, *, thread_id: str | None = None, connection_id: int | None = None
-    ) -> int:
-        """Save queued Always allow decisions once their held calls have advanced.
-
-        Durable intents are merged under thread, connection and binding locks.
-        A cancelled pass resumes after its last attempted group.
-        """
-        ...
-
-    async def claim_mcp_invocation(
-        self,
-        *,
-        invocation_id: int,
-        config_revision: int | None = None,
-        authorization_epoch: int | None = None,
-        capability_revision: int | None = None,
-        policy_revision: int | None = None,
-        attempt_id: int | None = None,
-        lease_generation: int | None = None,
-        residency_generation: int | None = None,
-    ) -> dict[str, Any] | None:
-        """Take exclusive ownership of dispatching one approved call.
-
-        The final ``UPDATE ... WHERE status = 'approved'`` is the
-        mutual-exclusion point. Two workers may both arrive; one matches the
-        row, the other matches nothing and must not send. ``dispatch_generation``
-        is bumped so that a worker whose lease was superseded can be refused by
-        the upstream side even if it still holds this record.
-
-        The fence is in the same predicate, for the same reason the status is:
-        the window between "this approval is still valid" and "I am dispatching
-        it" is exactly where a connection gets repointed, and a check performed
-        before the ``UPDATE`` is a check that races with it. Requiring the
-        versions here means an approval whose target moved is not merely
-        discouraged but unmatchable.
-        """
-        ...
-
-    async def finish_mcp_invocation(
-        self,
-        *,
-        invocation_id: int,
-        dispatch_generation: int,
-        status: str,
-        result_summary: str | None = None,
-    ) -> bool:
-        """Record the outcome of a dispatched call, fenced by generation."""
-        ...
-
-    async def find_approved_mcp_invocation(
-        self,
-        *,
-        job_id: str,
-        connection_id: int,
-        capability_name: str,
-        arguments_digest: str,
-        capability_kind: str = "tool",
-        config_revision: int | None = None,
-        authorization_epoch: int | None = None,
-        capability_revision: int | None = None,
-        policy_revision: int | None = None,
-        attempt_id: int | None = None,
-        lease_generation: int | None = None,
-        residency_generation: int | None = None,
-    ) -> dict[str, Any] | None:
-        """The oldest approval of one call that is still valid for it.
-
-        Matching on the argument digest as well as the name is what makes an
-        approval an approval *of something*: a session-wide "allow" is a rule,
-        while this is one decision about one call, and reusing it for different
-        arguments would turn a single confirmation into a standing grant.
-
-        The fence is part of the lookup, not a check after it. An approval was
-        given for a target, a catalogue and a session *as they were*, and the
-        owner agreed to that call and nothing else -- so once the connection is
-        repointed, the catalogue grows or the job changes hands, the approval
-        describes something that no longer exists and must not be found at all.
-        """
-        ...
-
-    async def expire_mcp_invocations(self) -> int:
-        """Expire every pending or approved call whose deadline has passed."""
-        ...
-
-    async def expire_mcp_invocation(self, *, invocation_id: int) -> bool:
-        """Expire one undispatched call when its waiting client or authorization is gone."""
         ...

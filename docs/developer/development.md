@@ -334,8 +334,8 @@ python3 scripts/ci_affected.py plan --event pull_request --base origin/dev --hea
 node apps/frontend/scripts/affected-unit-tests.mjs $(git diff --name-only origin/dev -- apps/frontend)
 ```
 
-Of the 15 real-CLI MCP cases, Kilo's three run as separate
-`MCP conformance (kilo, …)` jobs and the other twelve in the sandbox image job,
+Of the 10 real-CLI MCP cases, Kilo's two run as separate
+`MCP conformance (kilo, …)` jobs and the other eight in the sandbox image job,
 on hosted VMs for every event. Pull requests only read the Actions cache.
 After each push to `dev`, the optional `pr-caches.yml` workflow refills the uv,
 npm and sandbox-image layer caches under the `dev` scope, and saves the web

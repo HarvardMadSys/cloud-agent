@@ -155,7 +155,6 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
                     if connection_id not in supplied
                 ],
             ]
-            changed: set[int] = set()
             for binding in bindings:
                 connection_id = int(binding["connection_id"])
                 old = previous.get(connection_id)
@@ -177,17 +176,6 @@ class CapabilitiesMixin(McpRepositoryBase, McpConnectionRepository):
                     int(old["policy_revision"])
                     if unchanged and old is not None
                     else int(await conn.fetchval("SELECT nextval('agent_mcp_policy_revision_seq')"))
-                )
-                if not unchanged:
-                    changed.add(connection_id)
-            if changed:
-                # A call already dispatching keeps its outcome; it is never replayed.
-                await conn.execute(
-                    f"UPDATE agent_mcp_invocations SET {self._EXPIRED} "
-                    "WHERE thread_id = $1 AND connection_id = ANY($2::bigint[]) "
-                    "AND status IN ('pending', 'approved')",
-                    thread_id,
-                    list(changed),
                 )
             await conn.execute(
                 "DELETE FROM agent_mcp_thread_bindings WHERE thread_id = $1", thread_id
