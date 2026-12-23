@@ -341,10 +341,25 @@ SETTLE_THREAD_SANDBOX_GROUP_SQL = f"""
                     RETURNING g.workspace_epoch, g.published_base_sha
                     """
 
+#: Whether recorded checkpoint ``c`` ended the last run of group ``g``: the
+#: group is stopped, in the container it was taken from, and no request that may
+#: start that container has been fenced since. A checkpoint without a
+#: ``start_seq`` never matches.
+CHECKPOINT_ENDED_RUN_SQL = f"""(
+    g.id = c.sandbox_id AND g.host = c.host AND g.generation = c.generation
+    AND g.container_id = c.container_id AND g.start_seq = c.start_seq
+    AND g.state = {GroupState.STOPPED.sql}
+)"""
+
+#: Makes checkpoint ``$2`` the restore point of group ``$1``. Only a checkpoint
+#: just recorded (``$3``) replaces another.
 RECORD_SANDBOX_CHECKPOINT_GROUP_SQL = f"""
-                    UPDATE agent_sandboxes
-                    SET restore_checkpoint_id = $2, updated_at = NOW()
-                    WHERE id = $1 AND state = {GroupState.STOPPED.sql} AND start_seq = $3
+                    UPDATE agent_sandboxes g
+                    SET restore_checkpoint_id = c.id, updated_at = NOW()
+                    FROM agent_sandbox_checkpoints c
+                    WHERE g.id = $1 AND c.id = $2 AND {CHECKPOINT_ENDED_RUN_SQL}
+                      AND ($3::boolean OR g.restore_checkpoint_id IS NULL)
+                    RETURNING g.id
                     """
 
 ABANDON_THREAD_SANDBOX_MEMBERS_SQL = f"""

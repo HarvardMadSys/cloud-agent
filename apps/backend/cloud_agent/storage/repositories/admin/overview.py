@@ -37,7 +37,8 @@ class PostgresAdminOverviewQueries(AdminOverviewQueries):
         async with self._pool.acquire() as conn:
             count = await conn.fetchval(
                 "SELECT count(*) FROM agent_jobs "
-                "WHERE state = 'failed' AND created_at >= $1 AND created_at < $2",
+                "WHERE state = 'failed' AND created_at >= $1 AND created_at < $2 "
+                "AND fork_source_job_id IS NULL",
                 since,
                 until,
             )

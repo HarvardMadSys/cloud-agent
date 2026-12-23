@@ -12,7 +12,10 @@ from cloud_agent.storage._sql.hosts import (
     MOVING_OUT_HOST_SQL,
     release_covered_sandboxes,
 )
-from cloud_agent.storage._sql.sandbox_transitions import RECORD_SANDBOX_CHECKPOINT_GROUP_SQL
+from cloud_agent.storage._sql.sandbox_transitions import (
+    CHECKPOINT_ENDED_RUN_SQL,
+    RECORD_SANDBOX_CHECKPOINT_GROUP_SQL,
+)
 from cloud_agent.storage.repositories.sandbox._common import SandboxRepositoryBase
 from cloud_agent_shared.sandbox_archive_keys import checkpoint_object_key, recorded_version_id
 
@@ -31,7 +34,13 @@ class CheckpointMixin(SandboxRepositoryBase, SandboxRepository):
             return {}
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
-                "SELECT id, host FROM agent_sandbox_checkpoints WHERE id = ANY($1::text[])",
+                f"""
+                SELECT c.id, c.host FROM agent_sandbox_checkpoints c
+                WHERE c.id = ANY($1::text[]) AND NOT EXISTS (
+                    SELECT 1 FROM agent_sandboxes g
+                    WHERE g.restore_checkpoint_id IS NULL AND {CHECKPOINT_ENDED_RUN_SQL}
+                )
+                """,
                 list(checkpoint_ids),
             )
         return {row["id"]: row["host"] for row in rows}
@@ -109,19 +118,20 @@ class CheckpointMixin(SandboxRepositoryBase, SandboxRepository):
                 thread_id,
                 start_seq,
             )
-            if inserted and start_seq is not None:
-                await conn.execute(
-                    RECORD_SANDBOX_CHECKPOINT_GROUP_SQL,
-                    checkpoint["sandbox_id"],
-                    checkpoint["checkpoint_id"],
-                    start_seq,
+            restore_point = await conn.fetchval(
+                RECORD_SANDBOX_CHECKPOINT_GROUP_SQL,
+                checkpoint["sandbox_id"],
+                checkpoint["checkpoint_id"],
+                bool(inserted),
+            )
+            if restore_point is not None and await conn.fetchval(
+                "SELECT " + MOVING_OUT_HOST_SQL.format(host="$1"), host
+            ):
+                # The group's chats are waiting for it on another Host.
+                await release_covered_sandboxes(
+                    conn, [host], sandbox_ids=[checkpoint["sandbox_id"]], live_host=True
                 )
-                if await conn.fetchval("SELECT " + MOVING_OUT_HOST_SQL.format(host="$1"), host):
-                    # The group's chats are waiting for it on another Host.
-                    await release_covered_sandboxes(
-                        conn, [host], sandbox_ids=[checkpoint["sandbox_id"]], live_host=True
-                    )
-        return bool(inserted)
+        return bool(inserted) or restore_point is not None
 
 
 def _names_its_own_key(checkpoint: dict[str, Any]) -> bool:

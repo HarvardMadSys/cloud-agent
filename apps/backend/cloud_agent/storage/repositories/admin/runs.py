@@ -125,6 +125,7 @@ class PostgresAdminRunQueries(AdminRunQueries):
                 SELECT {_RUN_COLUMNS}
                 FROM agent_jobs j LEFT JOIN agent_threads t ON t.id = j.thread_id
                 WHERE j.created_at >= $1 AND j.created_at < $2
+                  AND j.fork_source_job_id IS NULL
                   AND ($3::text IS NULL OR j.user_id = $3)
                   AND ($4::text IS NULL OR t.repo = $4)
                   AND ($5::text IS NULL OR j.state = $5)
