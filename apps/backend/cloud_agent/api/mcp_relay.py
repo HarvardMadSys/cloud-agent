@@ -190,7 +190,7 @@ def _binding_error(request_id: Any, exc: HTTPException) -> dict[str, Any]:
 # one name before the job starts.
 
 
-async def _host_session(authorized: Authorized, authorization: str | None) -> Any:
+async def _host_session(authorized: Authorized) -> Any:
     """Open or reuse the host session for one connection, fenced to this attempt.
 
     The owner lease generation is part of the session key, so a takeover gets a new session
@@ -209,7 +209,6 @@ async def _host_post(
     identity: dict[str, Any],
     store: McpRelayStorage,
     request: Request,
-    authorization: str | None,
     slot: RelaySlot,
 ) -> Any:
     """Dispatch one JSON-RPC message addressed to the merged surface.
@@ -246,7 +245,6 @@ async def _host_post(
                 identity=identity,
                 store=store,
                 request=request,
-                authorization=authorization,
             ),
             status_code=200,
             headers=_SSE_HEADERS,
@@ -257,7 +255,6 @@ async def _host_post(
         identity=identity,
         store=store,
         request=request,
-        authorization=authorization,
     )
 
 
@@ -286,7 +283,6 @@ async def _host_call_stream(
     identity: dict[str, Any],
     store: McpRelayStorage,
     request: Request,
-    authorization: str | None,
 ) -> AsyncIterator[bytes]:
     """Keep one request alive without dispatching it again or retaining it after disconnect."""
     task = asyncio.create_task(
@@ -295,7 +291,6 @@ async def _host_call_stream(
             identity=identity,
             store=store,
             request=request,
-            authorization=authorization,
         )
     )
     try:
@@ -334,7 +329,6 @@ async def _host_document(
     identity: dict[str, Any],
     store: McpRelayStorage,
     request: Request,
-    authorization: str | None,
 ) -> Any:
     """Handle the already-bounded document for either JSON or SSE replies."""
     payloads = document if isinstance(document, list) else [document]
@@ -388,7 +382,6 @@ async def _host_document(
                     request_id=request_id,
                     identity=identity,
                     store=store,
-                    authorization=authorization,
                     stateless=stateless,
                     request=request,
                 )
@@ -417,7 +410,6 @@ async def _host_document(
                     request_id=request_id,
                     identity=identity,
                     store=store,
-                    authorization=authorization,
                     stateless=stateless,
                     request=request,
                 )
@@ -484,7 +476,6 @@ async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
     request_id: Any,
     identity: dict[str, Any],
     store: McpRelayStorage,
-    authorization: str | None,
     stateless: bool,
     request: Request | None = None,
 ) -> dict[str, Any]:
@@ -566,7 +557,7 @@ async def _host_fetch(  # noqa: PLR0912 complexity baseline, #771
         return held
 
     try:
-        session = await _host_session(authorized, authorization)
+        session = await _host_session(authorized)
         await recheck_authorized(authorized, store)
         if reading:
             result = await _host().read_resource(session, uri=original_uri)
@@ -754,7 +745,6 @@ async def _host_call(
     request_id: Any,
     identity: dict[str, Any],
     store: McpRelayStorage,
-    authorization: str | None,
     stateless: bool,
     request: Request | None = None,
 ) -> dict[str, Any]:
@@ -823,7 +813,7 @@ async def _host_call(
         return held
 
     try:
-        session = await _host_session(authorized, authorization)
+        session = await _host_session(authorized)
         await recheck_authorized(authorized, store)
         schema = getattr(capability, "input_schema", None)
         outcome = await _host().call_tool(
@@ -873,9 +863,7 @@ async def mcp_host_post(
     except RelayBusy as busy:
         return _busy(busy).response
     try:
-        response = await _host_post(
-            identity=identity, store=store, request=request, authorization=authorization, slot=slot
-        )
+        response = await _host_post(identity=identity, store=store, request=request, slot=slot)
     except BaseException:
         slot.release()
         raise

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import asyncpg
 import pytest
 from tests.support.db import live_session_account
+from tests.support.held_claims import recorded
 from tests.support.local_accounts import (
     LOCAL_SECRET,
     PASSWORD,
@@ -27,7 +29,7 @@ from cloud_agent.domain.accounts import (
     SelfDeleteRefused,
     permissions_for,
 )
-from cloud_agent.ports.accounts import BrowserFull
+from cloud_agent.ports.accounts import BrowserFull, BrowserState
 from cloud_agent.storage._sql.accounts import local_access_ended
 
 if TYPE_CHECKING:
@@ -482,6 +484,77 @@ async def test_a_browser_holds_five_accounts_and_rotates_its_cookie_on_each(stor
         new_token_hash=tokens.browser_hash(token),
         ttl_s=600,
     )
+
+
+async def test_a_browser_is_read_in_one_statement_whatever_it_holds(storage):
+    """Every request with a session cookie reads it; an empty browser is still a browser."""
+    token, members = await _browser_with(storage, 2)
+    empty = tokens.new_browser_token()
+    await storage.local_accounts.create_browser(
+        browser_id="browser-empty", token_hash=tokens.browser_hash(empty), ttl_s=600
+    )
+    captured: list[Any] = []
+    async with recorded(captured) as counted:
+        read = counted.local_accounts.browser_state
+
+        async def statements(cookie: str) -> tuple[Any, int]:
+            captured.clear()
+            state = await read(tokens.browser_hash(cookie))
+            await asyncio.sleep(0)  # The logger hears each statement just after it.
+            return state, len([entry for entry in captured if "browser" in entry.query])
+
+        full, full_count = await statements(token)
+        none, none_count = await statements(empty)
+        unknown, unknown_count = await statements(tokens.new_browser_token())
+    assert [member.account.id for member in full.accounts] == members
+    assert (full.id, full.active_account_id) == ("browser-cap", members[-1])
+    assert none == BrowserState(id="browser-empty", active_account_id=None, accounts=[])
+    assert unknown is None
+    assert (full_count, none_count, unknown_count) == (1, 1, 1)
+
+
+async def test_reading_a_browser_reads_its_own_accounts_and_no_others(storage, pool):
+    """Joined freely, the planner read every account on every signed-in request."""
+    token, _members = await _browser_with(storage, 2)
+    captured: list[Any] = []
+    async with recorded(captured) as counted:
+        await counted.local_accounts.browser_state(tokens.browser_hash(token))
+        await asyncio.sleep(0)  # The logger hears each statement just after it.
+    [read] = [entry for entry in captured if "browser" in entry.query]
+
+    def most_rows(node: dict[str, Any]) -> int:
+        here = node["Actual Rows"] + node.get("Rows Removed by Filter", 0)
+        return int(max([here, *(most_rows(child) for child in node.get("Plans", []))]))
+
+    async with pool.acquire() as conn:
+        # Rolled back, the statistics included.
+        transaction = conn.transaction()
+        await transaction.start()
+        try:
+            await conn.execute(
+                """
+                WITH made AS (
+                    INSERT INTO agent_local_accounts (id)
+                    SELECT lpad(n::text, 26, '0') FROM generate_series(1, 3000) n RETURNING id
+                ), admitted AS (
+                    INSERT INTO agent_local_admissions (account_id) SELECT id FROM made
+                )
+                INSERT INTO agent_local_login_identities
+                    (account_id, kind, value, value_normalized, verified_at, verified_by)
+                SELECT id, 'email', id || '@example.edu', id || '@example.edu', NOW(), 'link'
+                FROM made
+                """
+            )
+            await conn.execute(
+                "ANALYZE agent_local_accounts, agent_local_admissions, agent_local_login_identities"
+            )
+            explained = await conn.fetchval(
+                f"EXPLAIN (ANALYZE, FORMAT JSON) {read.query}", *read.args
+            )
+        finally:
+            await transaction.rollback()
+    [plan] = json.loads(explained)
+    assert most_rows(plan["Plan"]) < 100
 
 
 async def test_switching_and_signing_out_keep_the_browser_consistent(storage):

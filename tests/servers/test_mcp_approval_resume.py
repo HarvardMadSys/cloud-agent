@@ -261,7 +261,6 @@ async def _streamed_call(store):
         identity=identity,
         store=store,
         request=request,
-        authorization=_auth()["Authorization"],
     )
 
 
