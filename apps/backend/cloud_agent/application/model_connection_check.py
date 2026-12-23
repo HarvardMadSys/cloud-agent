@@ -76,8 +76,11 @@ logger = get_logger(__name__)
 
 #: How many checks one owner may run in an hour, across replicas.
 CHECKS_PER_HOUR = 20
-#: Models one save verifies side by side; each is three checks of two requests.
+#: Models one save verifies side by side at first; each is three checks of two requests.
 VERIFY_CONCURRENCY = 4
+#: Models one save verifies side by side once the provider has accepted as many requests as
+#: ``VERIFY_CONCURRENCY`` and rate limited none.
+MOST_MODELS_AT_ONCE = 8
 #: Models one save verifies side by side once the provider has rate limited it.
 _FEWEST_MODELS_AT_ONCE = 2
 _CONNECT_TIMEOUT_S = 10.0
@@ -302,12 +305,16 @@ def _now() -> float:
 class _Pace:
     """How one save asks one provider: how many models at once, and when to send.
 
-    A rate limit any check meets slows them all, so the others do not each run into it.
+    It starts with a few and verifies more once the provider takes them, which it says when
+    its answers begin, long before they end. A rate limit any check meets slows them all for
+    the rest of the save, so the others do not each run into it.
     """
 
     def __init__(self) -> None:
         self.models_at_once = VERIFY_CONCURRENCY
         self._running = 0
+        self._accepted = 0
+        self._limited = False
         self._turn = asyncio.Condition()
         #: When the save may send again, on ``_now``'s clock; past is now.
         self._hold_until = 0.0
@@ -332,8 +339,20 @@ class _Pace:
         if delay > _CLOCK_SLACK_S:
             await _pause(delay + _RATE_LIMIT_JITTER_S * secrets.randbelow(1001) / 1000)
 
+    async def accepted(self) -> None:
+        """Note a request the provider began to answer; enough of them let more models start."""
+        self._accepted += 1
+        if self._limited or self._accepted != VERIFY_CONCURRENCY:
+            return
+        async with self._turn:
+            # Waiting for the lock may have let a rate limit in.
+            if not self._limited:
+                self.models_at_once = MOST_MODELS_AT_ONCE
+                self._turn.notify_all()
+
     def rate_limited(self, wait: float | None) -> bool:
         """Note a 429; with ``wait``, hold every request that long. ``False`` if it cannot."""
+        self._limited = True
         self.models_at_once = min(self.models_at_once, _FEWEST_MODELS_AT_ONCE)
         if wait is None:
             return False
@@ -469,8 +488,12 @@ async def _stream(
     dialect: _Dialect,
     *,
     observe: Callable[[bytes], None] | None = None,
+    accepted: Callable[[], Awaitable[None]] | None = None,
 ) -> StreamedTurn:
-    """One streamed answer, refused unless it ended successfully."""
+    """One streamed answer, refused unless it ended successfully.
+
+    ``accepted`` is told once the provider begins one, before any of it is read.
+    """
     turn = dialect.new_turn()
     headers = {**dialect.headers(api_key), "accept": "text/event-stream"}
     try:
@@ -482,6 +505,8 @@ async def _stream(
                     http_status=response.status_code,
                     retry_after=_retry_after(response) if category == "rate_limited" else None,
                 )
+            if accepted is not None:
+                await accepted()
             async for payload in sse_events(response, observe=observe):
                 turn.events += 1
                 if payload is not None:
@@ -518,7 +543,7 @@ async def _stream_retrying(
     while True:
         await pace.ready()
         try:
-            return await _stream(client, url, api_key, body, dialect)
+            return await _stream(client, url, api_key, body, dialect, accepted=pace.accepted)
         except CheckStop as stop:
             if stop.category != "rate_limited":
                 raise

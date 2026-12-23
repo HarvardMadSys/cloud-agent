@@ -572,6 +572,57 @@ async def test_a_rate_limited_save_verifies_fewer_models_at_a_time(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    ("limited", "peak_expected"), [(False, 8), (True, 2)], ids=["taken", "rate-limited"]
+)
+async def test_a_save_verifies_more_models_once_the_provider_takes_the_first(
+    monkeypatch, limited, peak_expected
+):
+    """While the first models' answers still run; never after a rate limit."""
+    running = 0
+    peak = 0
+    started: list[str] = []
+
+    async def verify(*, model: str, pace: Any, **kwargs: Any) -> dict[str, Any]:
+        nonlocal running, peak
+        running += 1
+        started.append(model)
+        if limited and model == "m0":
+            pace.rate_limited(None)
+        await asyncio.sleep(0)
+        await pace.accepted()
+        await asyncio.sleep(0.02)
+        if len(started) > 4:
+            peak = max(peak, running)
+        running -= 1
+        return {"checked_at": "", "protocols": {}}
+
+    monkeypatch.setattr(model_connection_check, "verify_model", verify)
+    models = [f"m{i}" for i in range(16)]
+    results = await model_connection_check.verify_models(
+        base_url=_BASE, api_key=_KEY, models=models
+    )
+
+    assert list(results) == models
+    assert peak == peak_expected
+    assert model_connection_check.MOST_MODELS_AT_ONCE == 8
+
+
+async def test_only_an_answer_the_provider_begins_counts_as_taken():
+    pace = model_connection_check._Pace()
+    for upstream in (_Upstream(httpx.Response(404)), _Upstream(_chat_tool_call, _chat_answer)):
+        await check_connection(
+            base_url=_BASE,
+            api_key=_KEY,
+            protocol="chat_completions",
+            model="gpt-4.1",
+            resolve=_resolver("93.184.216.34"),
+            transport=upstream.transport(),
+            pace=pace,
+        )
+    assert pace._accepted == 2
+
+
+@pytest.mark.parametrize(
     ("header", "seconds"),
     [
         ("7", 7.0),
