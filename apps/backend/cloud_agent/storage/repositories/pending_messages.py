@@ -98,9 +98,11 @@ async def _continue_if_idle(conn: Any, *, thread_id: str) -> bool:
 
     Clears the pause and marks the newest turn's ending as seen, or a settlement looking at it
     afresh would pause the queue straight back. With a turn still running, nothing is recorded.
+    One the owner has stopped does not count as running: they continue past its ending too.
     """
     live = await conn.fetchval(
-        f"SELECT EXISTS (SELECT 1 FROM agent_jobs WHERE thread_id = $1 AND {LIVE_TURN_SQL})",
+        "SELECT EXISTS (SELECT 1 FROM agent_jobs "
+        f"WHERE thread_id = $1 AND {LIVE_TURN_SQL} AND NOT cancel_requested)",
         thread_id,
     )
     if live:
