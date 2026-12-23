@@ -8,6 +8,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from tests.support.bridge_clock import pass_bridge_close_at_once
 from tests.support.model_urls import connection_url
 
 from cloud_agent_host.drivers import (
@@ -592,7 +593,10 @@ def _json_settlement(runtime_id: str) -> dict:
 
 
 @pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
-def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(tmp_path, runtime_id):
+def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(
+    tmp_path, monkeypatch, runtime_id
+):
+    pass_bridge_close_at_once(monkeypatch)
     process = _LiveProcess()
     session, turn = _json_runtime_turn(runtime_id, process, tmp_path)
     process.feed = _turn_lines(_json_settlement(runtime_id))
@@ -616,7 +620,8 @@ def test_json_runtime_cancel_between_settlement_and_wait_is_idempotent(tmp_path,
 
 
 @pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
-def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, runtime_id):
+def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, monkeypatch, runtime_id):
+    pass_bridge_close_at_once(monkeypatch)
     process = _LiveProcess()
     session, first = _json_runtime_turn(runtime_id, process, tmp_path)
     process.feed = _turn_lines(_json_settlement(runtime_id))
@@ -636,7 +641,10 @@ def test_json_runtime_late_cancel_cannot_interrupt_a_successor(tmp_path, runtime
 
 
 @pytest.mark.parametrize("runtime_id", ["codex", "opencode", "pi"])
-def test_json_runtime_settlement_racing_an_admitted_interrupt_retires_safely(tmp_path, runtime_id):
+def test_json_runtime_settlement_racing_an_admitted_interrupt_retires_safely(
+    tmp_path, monkeypatch, runtime_id
+):
+    pass_bridge_close_at_once(monkeypatch)
     process = _LiveProcess()
     interrupt_entered = threading.Event()
     release_interrupt = threading.Event()
