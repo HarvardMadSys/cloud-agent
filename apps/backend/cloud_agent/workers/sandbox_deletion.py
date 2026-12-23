@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Any, TypedDict
 from urllib.parse import urlparse
 
@@ -15,6 +15,7 @@ import httpx
 from cloud_agent.domain.compute import RECLAIMED_QUIET_SECONDS
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.sandbox_archive.sandbox_archive import (
+    ArchiveParts,
     S3SandboxArchiveStore,
     SandboxArchiveConfiguration,
     SandboxArchiveError,
@@ -30,15 +31,25 @@ from cloud_agent.sandbox_manager.sandbox_manager_routing import (
     sandbox_manager_for_host,
 )
 from cloud_agent.schemas.capacity_protocol import FRESH_AFTER_SECONDS
+from cloud_agent_shared.sandbox_archive_settings import GIB, MAX_DELETION_ARCHIVE_BYTES
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable
+    from collections.abc import Awaitable, Callable, Coroutine
 
     from cloud_agent.ports.sandbox import DeletionFailureDecision
     from cloud_agent.storage.assembly import Storage
 
 logger = get_logger(__name__)
-CLAIM_TTL_SECONDS = 3900
+#: Outlasts every step but the archive's packing and upload, which renew the claim. A request
+#: whose worker was killed is taken up again this long after its last renewal.
+CLAIM_TTL_SECONDS = 900
+CLAIM_RENEWAL_SECONDS = 120.0
+#: The parts one host call sends: 1 GiB of the host's 16 MiB parts, which a host with 5 MB/s
+#: sends before their signed requests expire. A slower host sends some, and the rest are signed
+#: again.
+PARTS_PER_CALL = 64
+#: The pauses after calls in which S3 accepted no part, and after calls a host did not answer.
+RETRY_PAUSES_SECONDS = (5.0, 15.0, 30.0)
 POLL_SECONDS = 5.0
 ATTEMPT_TELEMETRY_TIMEOUT_SECONDS = 0.25
 #: Neither is urgent: the chats are already hidden.
@@ -101,6 +112,15 @@ _DISCARD_REFUSALS = {
 }
 
 
+#: Why a host refused to pack a sandbox, by the status it answers.
+_PACKING_REFUSALS = {
+    413: "The sandbox is larger than an archive may be "
+    f"({MAX_DELETION_ARCHIVE_BYTES // GIB} GiB). It can only be deleted without an archive. ",
+    507: "The owning host has too little free disk space to pack the sandbox. "
+    "Free some on that host, or delete the sandbox without an archive. ",
+}
+
+
 def _discard_failure_reason(cause: BaseException, host: dict[str, Any] | None) -> str:
     """Classify sandbox manager failures without persisting their text or request URLs."""
     transport = cause.__cause__ if isinstance(cause, SandboxManagerError) else cause
@@ -126,10 +146,10 @@ def _deletion_failure_details(stage: str, cause: BaseException) -> tuple[str, in
     """Map a failure to bounded diagnostics without persisting provider text."""
     if isinstance(cause, SandboxManagerError):
         status = cause.status_code
+        if status in {401, 403, 404, 409, 410} or status in _PACKING_REFUSALS:
+            return "sandbox_manager_precondition", status, "operator_action"
         if status in {408, 425, 429} or status >= 500:
             return "sandbox_manager_unavailable", status, "transient"
-        if status in {401, 403, 404, 409, 410}:
-            return "sandbox_manager_precondition", status, "operator_action"
         retry_class = "permanent" if status in {400, 422} else "operator_action"
         return "sandbox_manager_rejected", status, retry_class
     if isinstance(cause, SandboxArchiveUnavailable):
@@ -393,21 +413,30 @@ async def _archive_and_delete(attempt: _Attempt) -> None:
         "container_id": fence["container_id"],
         "archive_key": key,
     }
+    composite_sha256: str | None
     if verified:
         sha256 = str(claim["deletion_sha256"])
         size_bytes = int(claim["deletion_size_bytes"])
+        composite_sha256 = claim.get("deletion_composite_sha256")
     else:
-        sha256, size_bytes = await _upload_archive(
+        archive = await _while_claimed(
             attempt,
-            sandbox_manager,
-            archives,
-            thread_id=thread_id,
-            key=key,
-            payload=payload,
-            expected=expected,
+            _upload_archive(
+                attempt,
+                sandbox_manager,
+                archives,
+                thread_id=thread_id,
+                key=key,
+                payload=payload,
+                expected=expected,
+            ),
         )
+        sha256, size_bytes = archive.sha256, archive.size_bytes
+        composite_sha256 = archive.composite_sha256
     await attempt.reach("archive_verification")
-    receipt = await archives.verify_archive(str(archive_location or key), sha256, size_bytes)
+    receipt = await archives.verify_archive(
+        str(archive_location or key), sha256, size_bytes, composite_sha256
+    )
     attempt.archive_verified = True
     if not verified:
         await attempt.reach("durable_receipt")
@@ -417,6 +446,7 @@ async def _archive_and_delete(attempt: _Attempt) -> None:
             sha256=sha256,
             size_bytes=size_bytes,
             archive_version_id=receipt.version_id,
+            composite_sha256=composite_sha256,
         )
         if not recorded:
             raise ValueError("The sandbox archive lost its durable request fence.")
@@ -435,6 +465,47 @@ async def _archive_and_delete(attempt: _Attempt) -> None:
         raise ValueError("Container deletion lost its durable request fence.")
 
 
+async def _while_claimed(
+    attempt: _Attempt, work: Coroutine[Any, Any, ArchiveParts]
+) -> ArchiveParts:
+    """Run ``work``, which may take hours, renewing the request's claim until it ends.
+
+    A lost claim cancels it: another worker has the request.
+    """
+    task = asyncio.create_task(work)
+    try:
+        while not (await asyncio.wait({task}, timeout=CLAIM_RENEWAL_SECONDS))[0]:
+            try:
+                owned = await attempt.store.sandbox.renew_admin_sandbox_deletion_claim(
+                    **attempt.fence, ttl_seconds=CLAIM_TTL_SECONDS
+                )
+            except Exception:
+                # The claim outlasts several failed renewals.
+                logger.warning("Sandbox deletion claim could not be renewed")
+                continue
+            if not owned:
+                raise ValueError("Sandbox deletion lost its claim.")
+    finally:
+        task.cancel()
+        await asyncio.wait({task})
+    return task.result()
+
+
+async def _answered(call: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
+    """Make a host call, again when the connection broke before its answer.
+
+    The host keeps each phase it finished and joins one it still runs, so asking again is safe.
+    """
+    for pause in RETRY_PAUSES_SECONDS:
+        try:
+            return await call()
+        except SandboxManagerError as exc:
+            if exc.answered or isinstance(exc.__cause__, httpx.TimeoutException):
+                raise
+        await asyncio.sleep(pause)
+    return await call()
+
+
 async def _upload_archive(
     attempt: _Attempt,
     sandbox_manager: SandboxManagerClient,
@@ -444,8 +515,8 @@ async def _upload_archive(
     key: str,
     payload: dict[str, Any],
     expected: dict[str, Any],
-) -> tuple[str, int]:
-    """Have the host pack the stopped container and upload it; answer its SHA-256 and size."""
+) -> ArchiveParts:
+    """Have the host pack the stopped container and upload it; answer what it packed."""
     fence = attempt.fence
     await attempt.reach("stop_verification")
     status = await sandbox_manager.shared_chat_sandbox_status(thread_id, timeout=10)
@@ -460,40 +531,85 @@ async def _upload_archive(
     )
     attempt.prepare_started = True
     await attempt.reach("archive_prepare")
-    prepared = await sandbox_manager.prepare_sandbox_deletion(thread_id, payload)
+    prepared = await _answered(lambda: sandbox_manager.prepare_sandbox_deletion(thread_id, payload))
     _validate_receipt(prepared, expected)
-    sha256 = str(prepared.get("sha256") or "")
-    raw_size = prepared.get("size_bytes")
-    if not re.fullmatch(r"[0-9a-f]{64}", sha256):
-        raise ValueError("Sandbox archive omitted its SHA-256 checksum.")
-    if not isinstance(raw_size, int) or isinstance(raw_size, bool) or raw_size <= 0:
-        raise ValueError("Sandbox archive omitted its byte length.")
-    size_bytes = raw_size
+    archive = ArchiveParts.from_receipt(prepared)
     await attempt.reach("upload_authorization")
-    upload = await archives.prepare_upload(
-        fence["sandbox_id"], fence["request_id"], sha256, size_bytes
-    )
-    if upload.key != key:
-        raise ValueError("Sandbox archive upload destination changed.")
+    with contextlib.suppress(SandboxArchiveVerificationError):
+        # An earlier attempt stored it, and ended before that was recorded.
+        await archives.verify_archive(
+            key, archive.sha256, archive.size_bytes, archive.composite_sha256
+        )
+        return archive
+    upload_id = await archives.start_upload(key)
     await attempt.reach("archive_upload")
-    uploaded = await sandbox_manager.upload_sandbox_deletion_archive(
-        thread_id,
-        {
-            **payload,
-            "sha256": sha256,
-            "size_bytes": size_bytes,
-            "upload_url": upload.upload_url,
-            "upload_headers": upload.headers,
-        },
-    )
-    _validate_receipt(uploaded, {**expected, "sha256": sha256, "size_bytes": size_bytes})
-    if uploaded.get("uploaded") is not True:
-        raise ValueError("The host did not confirm the sandbox archive upload.")
-    return sha256, size_bytes
+    try:
+        etags = await _send_parts(
+            sandbox_manager,
+            archives,
+            archive,
+            thread_id=thread_id,
+            upload_id=upload_id,
+            payload=payload,
+            expected=expected,
+        )
+        await archives.complete_upload(key, upload_id, archive, etags)
+    except BaseException:
+        await archives.abort_upload(key, upload_id)
+        raise
+    return archive
+
+
+async def _send_parts(
+    sandbox_manager: SandboxManagerClient,
+    archives: S3SandboxArchiveStore,
+    archive: ArchiveParts,
+    *,
+    thread_id: str,
+    upload_id: str,
+    payload: dict[str, Any],
+    expected: dict[str, Any],
+) -> dict[int, str]:
+    """Have the host send every part, some in each call; answer S3's ETag of each.
+
+    A part left out of an answer is signed again: S3 refused it, or its request was about to expire.
+    """
+    receipt = {"sha256": archive.sha256, "size_bytes": archive.size_bytes}
+    etags: dict[int, str] = {}
+
+    async def send(numbers: list[int]) -> dict[str, Any]:
+        parts = await archives.sign_parts(payload["archive_key"], upload_id, archive, numbers)
+        return await sandbox_manager.upload_sandbox_deletion_archive(
+            thread_id, {**payload, **receipt, "upload_id": upload_id, "parts": parts}
+        )
+
+    pauses = iter(RETRY_PAUSES_SECONDS)
+    while missing := [
+        number for number in range(1, len(archive.part_sha256s) + 1) if number not in etags
+    ]:
+        numbers = missing[:PARTS_PER_CALL]
+        answer = await _answered(partial(send, numbers))
+        _validate_receipt(answer, {**expected, **receipt})
+        accepted = {
+            part["number"]: str(part["etag"])
+            for part in answer.get("parts") or []
+            if part["number"] in numbers
+        }
+        etags |= accepted
+        if accepted:
+            pauses = iter(RETRY_PAUSES_SECONDS)
+        elif (pause := next(pauses, None)) is not None:
+            await asyncio.sleep(pause)
+        else:
+            raise SandboxArchiveError("S3 accepted none of the archive's parts.")
+    return etags
 
 
 async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
     """Abort what the host started, decide whether to retry, and record why.
+
+    A control plane that shuts down aborts nothing: the host keeps the archive it packed, and the
+    next worker goes on with it.
 
     Upload URLs are credentials: persist or log no SDK or HTTP error's text.
     """
@@ -506,7 +622,8 @@ async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
     await attempt.record(sandbox_manager_status)
     abort_acknowledged = False
     if (
-        not attempt.discarding
+        isinstance(cause, Exception)
+        and not attempt.discarding
         and not attempt.archive_verified
         and attempt.sandbox_manager is not None
         and attempt.payload is not None
@@ -558,7 +675,12 @@ async def _record_failure(attempt: _Attempt, cause: BaseException) -> None:
             + "Deletion will be retried."
         )
     else:
-        error = "S3 archive or sandbox deletion could not complete. " + (
+        refusal = (
+            _PACKING_REFUSALS.get(cause.status_code, "")
+            if isinstance(cause, SandboxManagerError)
+            else ""
+        )
+        error = f"S3 archive or sandbox deletion could not complete. {refusal}" + (
             "The verified archive is retained; deletion will be retried."
             if attempt.archive_verified
             else (

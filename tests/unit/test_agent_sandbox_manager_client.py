@@ -114,7 +114,7 @@ def _shared_snapshot() -> dict:
 @pytest.mark.parametrize(
     ("method_name", "suffix", "timeout"),
     [
-        ("prepare_sandbox_deletion", "prepare", 1800),
+        ("prepare_sandbox_deletion", "prepare", 7200),
         ("upload_sandbox_deletion_archive", "upload", 1800),
         ("commit_sandbox_deletion", "commit", 120),
         ("abort_sandbox_deletion", "abort", 120),

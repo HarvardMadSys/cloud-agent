@@ -3,6 +3,7 @@
 import asyncio
 import json
 
+import asyncpg
 import pytest
 from tests.support.admin_sandboxes import archive_request, member, seed
 from tests.support.agent_jobs import (
@@ -94,6 +95,29 @@ async def test_discard_deletes_without_an_archive_receipt(ledger_db, ledger_stor
     listed = await ledger_store.admin_sandboxes.list_sandboxes(cursor=None, limit=100, state="all")
     assert [row.id for row in listed.sandboxes] == ["asbx_discard"]
     assert await archive_request(ledger_store, "asbx_discard", archived=True) == "accepted"
+
+
+async def test_a_retry_gets_the_checksum_of_an_archive_stored_in_parts(ledger_db, ledger_store):
+    """S3 verifies the object again by it before the container goes."""
+    composite = "A" * 43 + "=-6400"
+    origin = await seed(ledger_db, ledger_store, "asbx_parts", state="stopped")
+    await member(ledger_db, "asbx_parts", origin, 0)
+    assert await request_delete(ledger_store, "asbx_parts") == "accepted"
+    claim = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+    assert claim is not None and claim["deletion_composite_sha256"] is None
+    with pytest.raises(asyncpg.CheckViolationError):
+        await checkpoint_archive(ledger_store, claim, composite_sha256=DIGEST)
+    assert await checkpoint_archive(ledger_store, claim, composite_sha256=composite)
+    assert await checkpoint_archive(ledger_store, claim, composite_sha256=composite)
+    assert not await checkpoint_archive(ledger_store, claim)
+    await ledger_store.sandbox.fail_admin_sandbox_deletion(
+        **worker_fence(claim), error="lost answer", retain_pending=True, retry_class="transient"
+    )
+    async with ledger_db.acquire() as conn:
+        await conn.execute("UPDATE agent_sandboxes SET deletion_retry_at = NOW()")
+    again = await ledger_store.sandbox.claim_due_admin_sandbox_deletion(ttl_seconds=3600)
+    assert again is not None
+    assert (again["deletion_state"], again["deletion_composite_sha256"]) == ("archived", composite)
 
 
 async def test_deletion_requires_verified_archive_and_retains_native_and_job_ledger(

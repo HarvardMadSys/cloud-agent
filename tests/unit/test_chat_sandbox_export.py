@@ -1,105 +1,148 @@
-"""What a failed workspace export does with the ``docker cp`` client it started."""
+"""What ends the export of a stopped container: its size, the disk, a changed identity."""
 
 from __future__ import annotations
 
-import errno
-import io
-import os
-import selectors
-import signal
-import subprocess
+import json
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
 
 import pytest
+from tests.unit.test_chat_sandbox import _inspect_payload, _spec
 
-from cloud_agent_host.container import chat_sandbox_workspace
-from cloud_agent_host.container.chat_sandbox_workspace import WorkspaceFilesMixin
-from cloud_agent_host.container.sandbox import SandboxError
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-
-def _manager(tmp_path: Path, script: str) -> Any:
-    """The export code alone, with ``script`` standing in for the Docker client."""
-    docker = tmp_path / "docker"
-    docker.write_text(f"#!/bin/sh\n{script}\n")
-    docker.chmod(0o755)
-    manager: Any = WorkspaceFilesMixin.__new__(WorkspaceFilesMixin)
-    manager.backend = SimpleNamespace(docker_binary=str(docker))
-    manager.exact = SimpleNamespace(require=lambda _spec: SimpleNamespace(container_id="c1"))
-    return manager
+from cloud_agent_host.container import chat_sandbox as chat_sandbox_mod
+from cloud_agent_host.container.chat_sandbox import CHAT_NAMESPACE_LABEL, ChatSandboxManager
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
+from cloud_agent_host.container.sandbox import ContainerBackend, SandboxError
 
 
-@pytest.fixture
-def clients(monkeypatch) -> Any:
-    """Every client the export starts, stopped after the test whatever it left running."""
-    started: list[subprocess.Popen[bytes]] = []
-    popen = subprocess.Popen
+def test_archive_export_rejects_oversize_and_changed_identity_after_export(monkeypatch, tmp_path):
+    spec = _spec()
+    manager = ChatSandboxManager(ContainerBackend(image="image", sandbox_namespace="deployment-a"))
+    labels = {**spec.docker_labels(), CHAT_NAMESPACE_LABEL: "deployment-a"}
+    inspections = 0
 
-    def recording(*args: Any, **kwargs: Any) -> subprocess.Popen[bytes]:
-        client = popen(*args, **kwargs)
-        started.append(client)
-        return client
+    def run(argv, *, timeout):
+        nonlocal inspections
+        inspections += 1
+        payload = json.loads(_inspect_payload(spec, status="exited", labels=labels))
+        if inspections > 2:
+            payload[0]["Id"] = "replacement"
+        return SimpleNamespace(returncode=0, stdout=json.dumps(payload), stderr="")
 
-    monkeypatch.setattr(chat_sandbox_workspace.subprocess, "Popen", recording)
-    yield started
-    for client in started:
-        client.kill()
-        client.wait()
+    class ExportProcess:
+        returncode = 0
+
+        def __init__(self, argv, *, stdout, stderr):
+            stdout.write(b"export data")
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(manager.exact, "run", run)
+    monkeypatch.setattr(chat_sandbox_mod.subprocess, "Popen", ExportProcess)
+    with (
+        (tmp_path / "rootfs.tar").open("wb") as output,
+        pytest.raises(SandboxError, match="size limit"),
+    ):
+        manager.export_stopped_archive(
+            spec,
+            container_id="sha256:container-one",
+            output=output,
+            max_bytes=1,
+            check=lambda _missing: None,
+        )
+    inspections = 0
+    with (
+        (tmp_path / "rootfs.tar").open("wb") as output,
+        pytest.raises(SandboxError, match="durable sandbox record"),
+    ):
+        manager.export_stopped_archive(
+            spec,
+            container_id="sha256:container-one",
+            output=output,
+            max_bytes=1024,
+            check=lambda _missing: None,
+        )
 
 
-def test_an_export_copies_what_the_client_writes(tmp_path: Path, clients: Any) -> None:
-    destination = io.BytesIO()
-    copied = _manager(tmp_path, "printf archive").export_archive(
-        None, "/workspace", destination, max_bytes=1024
-    )
-    assert copied == 7
-    assert destination.getvalue() == b"archive"
-    assert clients[0].returncode == 0
-    assert clients[0].stdout.closed
+def _sized_export(monkeypatch, sizes):
+    """A manager whose Docker answers ``sizes`` for the stopped container, and its exports."""
+    spec = _spec()
+    manager = ChatSandboxManager(ContainerBackend(image="image", sandbox_namespace="deployment-a"))
+    labels = {**spec.docker_labels(), CHAT_NAMESPACE_LABEL: "deployment-a"}
+    exports = []
+
+    def run(argv, *, timeout):
+        if "--size" in argv:
+            assert argv[-1] == "sha256:container-one"
+            return SimpleNamespace(returncode=0, stdout=sizes, stderr="")
+        return SimpleNamespace(
+            returncode=0, stdout=_inspect_payload(spec, status="exited", labels=labels), stderr=""
+        )
+
+    class ExportProcess:
+        """An export that writes 10 bytes and goes on until it is killed."""
+
+        returncode = None
+
+        def __init__(self, argv, *, stdout, stderr):
+            stdout.write(b"0123456789")
+            stdout.flush()
+            exports.append(self)
+
+        def poll(self):
+            return self.returncode
+
+        def kill(self):
+            self.returncode = -9
+
+        def wait(self, timeout):
+            return self.returncode
+
+    monkeypatch.setattr(manager.exact, "run", run)
+    monkeypatch.setattr(chat_sandbox_mod.subprocess, "Popen", ExportProcess)
+
+    def export(output, *, max_bytes, check):
+        return manager.export_stopped_archive(
+            spec,
+            container_id="sha256:container-one",
+            output=output,
+            max_bytes=max_bytes,
+            check=check,
+        )
+
+    return export, exports
+
+
+def test_a_container_over_the_archive_limit_is_not_exported(monkeypatch, tmp_path):
+    """Its image's files do not count: the container may have replaced them."""
+    export, exports = _sized_export(monkeypatch, "101 5000\n")
+    checked = []
+    with (
+        (tmp_path / "rootfs.tar").open("wb") as output,
+        pytest.raises(ArchiveExportTooLarge, match="size limit"),
+    ):
+        export(output, max_bytes=100, check=checked.append)
+    assert (exports, checked) == ([], [])
 
 
 @pytest.mark.parametrize(
-    ("said", "number"),
-    [
-        ("Error response from daemon: mkdir /x: no space left on device", errno.ENOSPC),
-        ("write /dev/stdout: disk quota exceeded", errno.EDQUOT),
-        ("Error response from daemon: container is not running", None),
-    ],
+    ("sizes", "missing"), [("20 50\n", [50, 40]), ("<nil> <nil>\n", [0, 0]), ("", [0, 0])]
 )
-def test_an_export_that_a_full_disk_ended_says_so(
-    tmp_path: Path, clients: Any, said: str, number: int | None
-) -> None:
-    manager = _manager(tmp_path, f"echo '{said}' >&2; exit 1")
+def test_an_export_is_checked_for_what_it_has_yet_to_write_and_can_be_stopped(
+    monkeypatch, tmp_path, sizes, missing
+):
+    export, exports = _sized_export(monkeypatch, sizes)
+    checked = []
 
-    with pytest.raises(SandboxError, match="archive export failed") as failed:
-        manager.export_archive(None, "/workspace", io.BytesIO(), max_bytes=1024)
+    def check(size):
+        checked.append(size)
+        if len(checked) == 2:
+            raise SandboxError("no more room")
 
-    assert getattr(failed.value.__cause__, "errno", None) == number
-    assert clients[0].returncode == 1
-
-
-@pytest.mark.parametrize("step", ["create", "register"])
-@pytest.mark.parametrize("exited", [False, True], ids=["running", "exited"])
-def test_an_export_that_cannot_watch_its_client_leaves_none_behind(
-    tmp_path: Path, monkeypatch, clients: Any, step: str, exited: bool
-) -> None:
-    error = OSError(errno.EMFILE, "Too many open files")
-
-    def fail(*_args: Any, **_kwargs: Any) -> Any:
-        if exited:
-            os.waitid(os.P_PID, clients[0].pid, os.WEXITED | os.WNOWAIT)
-        raise error
-
-    if step == "create":
-        monkeypatch.setattr(selectors, "DefaultSelector", fail)
-    else:
-        monkeypatch.setattr(selectors.DefaultSelector, "register", fail)
-    manager = _manager(tmp_path, "exit 0" if exited else "exec sleep 60")
-    with pytest.raises(OSError) as raised:
-        manager.export_archive(None, "/workspace", io.BytesIO(), max_bytes=1024)
-    assert raised.value is error
-    assert clients[0].returncode == (0 if exited else -signal.SIGKILL)
-    assert clients[0].stdout.closed
+    with (
+        (tmp_path / "rootfs.tar").open("wb") as output,
+        pytest.raises(SandboxError, match="no more room"),
+    ):
+        export(output, max_bytes=100, check=check)
+    assert checked == missing
+    assert [process.returncode for process in exports] == [-9]

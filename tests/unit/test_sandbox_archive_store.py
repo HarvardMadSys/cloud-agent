@@ -15,15 +15,19 @@ from botocore.exceptions import ClientError
 from cloud_agent.sandbox_archive import sandbox_archive
 from cloud_agent.sandbox_archive.sandbox_archive import (
     DELETION_ARCHIVE_PREFIX,
-    MAX_ARCHIVE_BYTES,
-    UPLOAD_EXPIRES_SECONDS,
+    ArchiveParts,
     S3SandboxArchiveStore,
     SandboxArchiveConfiguration,
     SandboxArchiveError,
     SandboxArchiveUnavailable,
     SandboxArchiveVerificationError,
 )
+from cloud_agent.schemas.archive_requests import ARCHIVE_REQUEST_EXPIRES_S
+from cloud_agent_host.archive.deletion_upload import ARCHIVE_PART_BYTES
 from cloud_agent_shared.sandbox_archive_settings import (
+    MAX_DELETION_ARCHIVE_BYTES,
+    MAX_MULTIPART_PARTS,
+    MIN_MULTIPART_PART_BYTES,
     SandboxArchivePolicy,
     SandboxArchivePolicyError,
 )
@@ -31,6 +35,13 @@ from cloud_agent_shared.sandbox_archive_settings import (
 DIGEST = hashlib.sha256(b"archive").hexdigest()
 CHECKSUM = base64.b64encode(bytes.fromhex(DIGEST)).decode("ascii")
 SIZE = 7
+#: The same seven bytes, split after the fourth.
+PARTS = ArchiveParts(
+    DIGEST,
+    SIZE,
+    4,
+    tuple(base64.b64encode(hashlib.sha256(part).digest()).decode() for part in (b"arch", b"ive")),
+)
 KEY = "cloud-agent/sandbox/deletion/sandbox-one/request-one/archive.tar"
 ACCESS_KEY_ID = "AKIAIOSFODNN7EXAMPLE"
 SECRET_ACCESS_KEY = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
@@ -75,33 +86,60 @@ def store(**configuration):
     ), client
 
 
-async def test_upload_binds_one_immutable_object_complete_checksum_and_byte_length():
+async def test_each_part_is_signed_for_its_exact_checksum_and_byte_length():
     archives, client = store()
-    upload = await archives.prepare_upload("sandbox-one", "request-one", DIGEST, SIZE)
-    assert upload.key == archives.key_for("sandbox-one", "request-one") == KEY
-    assert upload.headers == {
-        "Content-Type": "application/octet-stream",
-        "Content-Length": str(SIZE),
-        "x-amz-checksum-sha256": CHECKSUM,
-        "If-None-Match": "*",
+    [last] = await archives.sign_parts(KEY, "upload-one", PARTS, [2])
+    assert last == {
+        "number": 2,
+        "url": "https://s3.example/scoped-upload",
+        "headers": {"Content-Length": "3", "x-amz-checksum-sha256": PARTS.part_sha256s[1]},
+        "expires_in": ARCHIVE_REQUEST_EXPIRES_S,
     }
     client.generate_presigned_url.assert_called_once_with(
-        "put_object",
+        "upload_part",
         Params={
             "Bucket": "archive-bucket",
             "Key": KEY,
-            "ContentType": "application/octet-stream",
-            "ContentLength": SIZE,
-            "ChecksumSHA256": CHECKSUM,
-            "IfNoneMatch": "*",
+            "UploadId": "upload-one",
+            "PartNumber": 2,
+            "ContentLength": 3,
+            "ChecksumSHA256": PARTS.part_sha256s[1],
         },
-        ExpiresIn=UPLOAD_EXPIRES_SECONDS,
+        ExpiresIn=ARCHIVE_REQUEST_EXPIRES_S,
         HttpMethod="PUT",
     )
-    assert archives.key_for("sandbox-one", "request-two") != upload.key
+    assert archives.key_for("sandbox-one", "request-one") == KEY
+    assert archives.key_for("sandbox-one", "request-two") != KEY
     assert archives.key_for("sandbox/two", "request/three") == (
         f"{DELETION_ARCHIVE_PREFIX}/sandbox%2Ftwo/request%2Fthree/archive.tar"
     )
+
+
+async def test_the_object_is_created_only_whole_and_only_where_none_is():
+    archives, client = store()
+    client.create_multipart_upload.return_value = {"UploadId": "upload-one"}
+    assert await archives.start_upload(KEY) == "upload-one"
+    client.create_multipart_upload.assert_called_once_with(
+        Bucket="archive-bucket",
+        Key=KEY,
+        ContentType="application/octet-stream",
+        ChecksumAlgorithm="SHA256",
+    )
+    await archives.complete_upload(KEY, "upload-one", PARTS, {2: "etag-2", 1: "etag-1"})
+    client.complete_multipart_upload.assert_called_once_with(
+        Bucket="archive-bucket",
+        Key=KEY,
+        UploadId="upload-one",
+        MultipartUpload={
+            "Parts": [
+                {"PartNumber": 1, "ETag": "etag-1", "ChecksumSHA256": PARTS.part_sha256s[0]},
+                {"PartNumber": 2, "ETag": "etag-2", "ChecksumSHA256": PARTS.part_sha256s[1]},
+            ]
+        },
+        MpuObjectSize=SIZE,
+        IfNoneMatch="*",
+    )
+    client.abort_multipart_upload.assert_not_called()
 
 
 async def test_sdk_signature_requires_all_upload_headers_without_any_s3_request():
@@ -115,12 +153,10 @@ async def test_sdk_signature_requires_all_upload_headers_without_any_s3_request(
     archives = S3SandboxArchiveStore(
         SandboxArchiveConfiguration(bucket="archive-bucket"), client=client
     )
-    upload = await archives.prepare_upload("sandbox-one", "request-one", DIGEST, SIZE)
-    query = parse_qs(urlsplit(upload.upload_url).query)
-    assert query["X-Amz-SignedHeaders"] == [
-        "content-length;content-type;host;if-none-match;x-amz-checksum-sha256"
-    ]
-    assert query["X-Amz-Expires"] == [str(UPLOAD_EXPIRES_SECONDS)]
+    [part] = await archives.sign_parts(KEY, "upload-one", PARTS, [1])
+    query = parse_qs(urlsplit(part["url"]).query)
+    assert query["X-Amz-SignedHeaders"] == ["content-length;host;x-amz-checksum-sha256"]
+    assert query["X-Amz-Expires"] == [str(ARCHIVE_REQUEST_EXPIRES_S)]
 
 
 async def test_an_upload_is_signed_for_the_buckets_regional_endpoint():
@@ -128,34 +164,61 @@ async def test_an_upload_is_signed_for_the_buckets_regional_endpoint():
     archives = S3SandboxArchiveStore(
         SandboxArchiveConfiguration.from_policy(policy(region="ap-southeast-3"))
     )
-    upload = await archives.prepare_upload("sandbox-one", "request-one", DIGEST, SIZE)
-    assert urlsplit(upload.upload_url).hostname == "archive-bucket.s3.ap-southeast-3.amazonaws.com"
+    [part] = await archives.sign_parts(KEY, "upload-one", PARTS, [1])
+    assert urlsplit(part["url"]).hostname == "archive-bucket.s3.ap-southeast-3.amazonaws.com"
 
 
-@pytest.mark.parametrize("size", [0, True, MAX_ARCHIVE_BYTES + 1])
-async def test_single_put_cap_is_enforced_before_presigning(size):
-    archives, client = store()
-    with pytest.raises(SandboxArchiveError, match="5 GiB"):
-        await archives.prepare_upload("sandbox-one", "request-one", DIGEST, size)
-    client.generate_presigned_url.assert_not_called()
+def receipt(**changed):
+    """What a host answers once it packed the archive."""
+    return {
+        "sha256": DIGEST,
+        "size_bytes": SIZE,
+        "part_bytes": 4,
+        "part_sha256s": list(PARTS.part_sha256s),
+    } | changed
 
 
-async def test_exact_five_gib_is_allowed():
-    archives, client = store()
-    upload = await archives.prepare_upload("sandbox-one", "request-one", DIGEST, MAX_ARCHIVE_BYTES)
-    assert upload.headers["Content-Length"] == str(MAX_ARCHIVE_BYTES)
-    assert (
-        client.generate_presigned_url.call_args.kwargs["Params"]["ContentLength"]
-        == MAX_ARCHIVE_BYTES
+@pytest.mark.parametrize("size", [0, True, MAX_DELETION_ARCHIVE_BYTES + 1])
+def test_an_archive_over_the_limit_is_refused(size):
+    with pytest.raises(SandboxArchiveError, match="100 GiB"):
+        ArchiveParts.from_receipt(receipt(size_bytes=size))
+
+
+def test_an_archive_of_exactly_the_limit_fits_the_parts_s3_allows():
+    count = MAX_DELETION_ARCHIVE_BYTES // ARCHIVE_PART_BYTES
+    archive = ArchiveParts.from_receipt(
+        receipt(
+            size_bytes=MAX_DELETION_ARCHIVE_BYTES,
+            part_bytes=ARCHIVE_PART_BYTES,
+            part_sha256s=[CHECKSUM] * count,
+        )
     )
+    assert count <= MAX_MULTIPART_PARTS and ARCHIVE_PART_BYTES >= MIN_MULTIPART_PART_BYTES
+    assert archive.composite_sha256.endswith(f"-{count}")
 
 
-@pytest.mark.parametrize("digest", ["a" * 63, "g" * 64])
-async def test_upload_requires_an_actual_sha256_digest(digest):
-    archives, client = store()
+@pytest.mark.parametrize("digest", ["a" * 63, "g" * 64, None])
+def test_an_archive_requires_an_actual_sha256_digest(digest):
     with pytest.raises(SandboxArchiveError, match="SHA-256"):
-        await archives.prepare_upload("sandbox-one", "request-one", digest, SIZE)
-    client.generate_presigned_url.assert_not_called()
+        ArchiveParts.from_receipt(receipt(sha256=digest))
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"part_sha256s": [CHECKSUM]},
+        {"part_sha256s": [CHECKSUM] * 3},
+        {"part_sha256s": [CHECKSUM, DIGEST]},
+        {"part_sha256s": [CHECKSUM, None]},
+        {"part_sha256s": None},
+        {"part_bytes": 0},
+        {"part_bytes": True},
+        {"part_bytes": None},
+    ],
+)
+def test_parts_that_are_not_the_whole_archive_are_refused(changed):
+    with pytest.raises(ValueError, match="parts"):
+        ArchiveParts.from_receipt(receipt(**changed))
 
 
 async def test_missing_configuration_is_unavailable_without_sdk_or_credential_lookup(monkeypatch):
@@ -166,7 +229,7 @@ async def test_missing_configuration_is_unavailable_without_sdk_or_credential_lo
     with pytest.raises(SandboxArchiveUnavailable):
         archives.key_for("sandbox-one", "request-one")
     with pytest.raises(SandboxArchiveUnavailable):
-        await archives.prepare_upload("sandbox-one", "request-one", DIGEST, SIZE)
+        await archives.start_upload(KEY)
     with pytest.raises(SandboxArchiveUnavailable):
         await archives.verify_archive(KEY, DIGEST, SIZE)
     sdk.assert_not_called()
@@ -190,7 +253,7 @@ async def test_the_deployment_archive_policy_is_the_destination_and_credential(m
     client.generate_presigned_url.return_value = "https://s3.example/scoped-upload"
     sdk = MagicMock(return_value=client)
     monkeypatch.setattr(sandbox_archive.boto3, "client", sdk)
-    await archives.prepare_upload("sandbox-one", "request-one", DIGEST, SIZE)
+    await archives.sign_parts(KEY, "upload-one", PARTS, [1])
     assert sdk.call_args.args == ("s3",)
     kwargs = sdk.call_args.kwargs
     assert set(kwargs) == {"region_name", "config", "aws_access_key_id", "aws_secret_access_key"}
@@ -212,7 +275,7 @@ async def test_a_policy_without_an_access_key_uses_the_standard_aws_chain(monkey
     client.generate_presigned_url.return_value = "https://s3.example/scoped-upload"
     sdk = MagicMock(return_value=client)
     monkeypatch.setattr(sandbox_archive.boto3, "client", sdk)
-    await archives.prepare_upload("sandbox-one", "request-one", DIGEST, SIZE)
+    await archives.sign_parts(KEY, "upload-one", PARTS, [1])
     assert set(sdk.call_args.kwargs) == {"region_name", "config"}
 
 
@@ -257,6 +320,50 @@ async def test_mismatched_incomplete_or_metadata_only_objects_cannot_permit_dele
     client.head_object.return_value = remote
     with pytest.raises(SandboxArchiveVerificationError, match="checksum or size"):
         await archives.verify_archive(KEY, DIGEST, SIZE)
+
+
+def composite(*parts: bytes) -> str:
+    digests = b"".join(hashlib.sha256(part).digest() for part in parts)
+    return f"{base64.b64encode(hashlib.sha256(digests).digest()).decode()}-{len(parts)}"
+
+
+async def test_an_archive_stored_in_parts_is_attested_by_the_checksum_over_all_its_parts():
+    archives, client = store()
+    assert PARTS.composite_sha256 == composite(b"arch", b"ive")
+    client.head_object.return_value = {
+        "ContentLength": SIZE,
+        "ChecksumSHA256": composite(b"arch", b"ive"),
+        "ChecksumType": "COMPOSITE",
+    }
+    assert (
+        await archives.verify_archive(KEY, DIGEST, SIZE, PARTS.composite_sha256)
+    ).archive_uri == f"s3://archive-bucket/{KEY}"
+
+
+@pytest.mark.parametrize(
+    "remote",
+    [
+        {"ChecksumSHA256": composite(b"arch", b"ivf")},
+        {"ChecksumSHA256": composite(b"ive", b"arch")},
+        {"ChecksumSHA256": composite(b"arch")},
+        {"ChecksumSHA256": composite(b"arch", b"ive").partition("-")[0]},
+        {"ChecksumSHA256": composite(b"arch", b"ive"), "ContentLength": SIZE + 1},
+        # A full-object checksum of the same bytes: not what this archive was stored with.
+        {"ChecksumSHA256": CHECKSUM, "ChecksumType": "FULL_OBJECT"},
+        {"ChecksumSHA256": composite(b"arch", b"ive"), "ChecksumType": "FULL_OBJECT"},
+        {"ChecksumSHA256": None, "ETag": PARTS.composite_sha256},
+        {"ChecksumSHA256": None, "Metadata": {"sha256": PARTS.composite_sha256}},
+    ],
+)
+async def test_other_parts_or_metadata_never_attest_an_archive_stored_in_parts(remote):
+    archives, client = store()
+    client.head_object.return_value = {
+        "ContentLength": SIZE,
+        "ChecksumType": "COMPOSITE",
+        **remote,
+    }
+    with pytest.raises(SandboxArchiveVerificationError, match="checksum or size"):
+        await archives.verify_archive(KEY, DIGEST, SIZE, PARTS.composite_sha256)
 
 
 async def test_head_failure_cannot_return_a_receipt_or_echo_provider_sensitive_text():

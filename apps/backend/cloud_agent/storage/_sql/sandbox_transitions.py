@@ -106,7 +106,8 @@ REQUEST_ADMIN_DELETION_SQL = f"""
                     deletion_cleanup_required = FALSE, deletion_cleanup_archive_key = NULL,
                     deletion_discard = $4,
                     deletion_archive_key = NULL, deletion_archive_version_id = NULL,
-                    deletion_sha256 = NULL, deletion_size_bytes = NULL, deletion_error = NULL,
+                    deletion_sha256 = NULL, deletion_composite_sha256 = NULL,
+                    deletion_size_bytes = NULL, deletion_error = NULL,
                     updated_at = NOW()
                 WHERE id = $1
                 """
@@ -164,7 +165,8 @@ CLAIM_DUE_DELETION_SQL = f"""
                           g.deletion_state, g.deletion_discard, g.deletion_claim_token,
                           g.deletion_cleanup_required, g.deletion_cleanup_archive_key,
                           g.deletion_archive_key, g.deletion_archive_version_id,
-                          g.deletion_sha256, g.deletion_size_bytes, g.deletion_retry_count,
+                          g.deletion_sha256, g.deletion_composite_sha256,
+                          g.deletion_size_bytes, g.deletion_retry_count,
                           g.deletion_retry_started_at
                 """
 
@@ -172,7 +174,8 @@ RECORD_ADMIN_SANDBOX_ARCHIVE_GROUP_SQL = f"""
                 UPDATE agent_sandboxes
                 SET deletion_state = {DeletionState.ARCHIVED.sql}, deletion_archive_key = $2,
                     deletion_sha256 = $3, deletion_size_bytes = $4,
-                    deletion_archive_version_id = $5, deletion_error = NULL, updated_at = NOW()
+                    deletion_archive_version_id = $5, deletion_composite_sha256 = $6,
+                    deletion_error = NULL, updated_at = NOW()
                 WHERE id = $1
                 """
 

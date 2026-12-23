@@ -7,7 +7,10 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 
 from cloud_agent_host.archive.archive_failure_diagnostics import archive_failure_http_detail
+from cloud_agent_host.archive.sandbox_archive_presigned import SignedArchiveRequest
+from cloud_agent_host.archive.sandbox_archives import ArchiveNoSpace
 from cloud_agent_host.archive.sandbox_deletion_backup import ArchiveIdentity
+from cloud_agent_host.container.chat_sandbox_models import ArchiveExportTooLarge
 from cloud_agent_host.container.sandbox import SandboxError
 from cloud_agent_host.manager_api.context import shared_spec, supervised
 from cloud_agent_host.manager_api.models import (  # noqa: TC001 — FastAPI resolves the request models.
@@ -105,17 +108,22 @@ class ArchiveRoutes:
         """Prepare one admin deletion's archive of the exact stopped group."""
         self._context.require_shared_supervisor()
         with supervised(SandboxError, ValueError):
-            return await self._context.endpoint_calls.run_on(
-                self._context.archive_pool,
-                self._context.deletion_backup.prepare,
-                _sandbox_archive_identity(thread_id, body),
-            )
+            try:
+                return await self._context.endpoint_calls.run_on(
+                    self._context.archive_pool,
+                    self._context.deletion_backup.prepare,
+                    _sandbox_archive_identity(thread_id, body),
+                )
+            except ArchiveExportTooLarge as exc:
+                raise HTTPException(status_code=413, detail=str(exc)) from exc
+            except ArchiveNoSpace as exc:
+                raise HTTPException(status_code=507, detail=str(exc)) from exc
 
     @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/upload")
     async def upload_sandbox_archive(
         self, thread_id: str, body: SandboxArchiveUploadRequest
     ) -> dict[str, Any]:
-        """Upload the prepared archive to the single object the control plane signed."""
+        """Send some of the prepared archive's parts with requests the control plane signed."""
         self._context.require_shared_supervisor()
         with supervised(SandboxError, ValueError):
             return await self._context.endpoint_calls.run_on(
@@ -124,8 +132,16 @@ class ArchiveRoutes:
                 _sandbox_archive_identity(thread_id, body),
                 sha256=body.sha256,
                 size_bytes=body.size_bytes,
-                upload_url=body.upload_url,
-                upload_headers=body.upload_headers,
+                upload_id=body.upload_id,
+                parts={
+                    part.number: SignedArchiveRequest(
+                        method="PUT",
+                        url=part.url,
+                        headers=part.headers,
+                        expires_in=part.expires_in,
+                    )
+                    for part in body.parts
+                },
             )
 
     @route("POST", "/shared-sandboxes/{thread_id}/admin-delete/commit")

@@ -350,9 +350,10 @@ without an archive. Each request writes one object,
 
 The control plane signs and verifies the upload with the policy's saved access
 key or, without one, its standard AWS SDK credential chain, preferably an IAM
-workload role. That identity needs `s3:PutObject` and `s3:GetObject` on
+workload role. That identity needs `s3:PutObject`, `s3:GetObject` and
+`s3:AbortMultipartUpload` on
 `arn:aws:s3:::<bucket>/cloud-agent/sandbox/deletion/*` (the lifecycle grant on
-`cloud-agent/sandbox/*` already includes both), plus `kms:GenerateDataKey` and
+`cloud-agent/sandbox/*` already includes them), plus `kms:GenerateDataKey` and
 `kms:Decrypt` on the key if the bucket applies SSE-KMS by default. It does not
 need `s3:DeleteObject`. A policy's expected bucket owner is asserted on the
 `HeadObject`.
@@ -376,12 +377,32 @@ modes. For shared profiles, mount the files read-only and set
 `AWS_SHARED_CREDENTIALS_FILE`, `AWS_CONFIG_FILE` and `AWS_PROFILE`. Neither path
 gives AWS credentials to sandboxes, the web app or the MCP relay.
 
-The host gets a 15-minute presigned PUT with a fixed byte length, a full-object
-SHA-256 and `If-None-Match: *`. An archive over **5 GiB** is refused and the
-container kept, and a retry after a successful upload can get HTTP 412. Before
-deleting, the control plane reads `HeadObject` with `ChecksumMode=ENABLED` and
-requires the exact SHA-256 and length that S3 verified; ETags and supplied
-metadata do not count.
+The host packs the container on its own disk and hashes the archive once, as a
+whole and in parts of 16 MiB. The control plane starts a multipart upload and
+gives the host a presigned request for each part, valid for five minutes and
+bound to the part's length and SHA-256. It signs again every part that S3 has
+not accepted, so an upload can take longer than one signature lasts. Only the
+control plane completes the upload, with `If-None-Match: *`, which leaves an
+object that is already at the key as it is. A failed attempt aborts its upload.
+After a control plane that was killed, the bucket's
+`AbortIncompleteMultipartUpload` rule removes the parts.
+
+Before deleting, the control plane reads `HeadObject` with
+`ChecksumMode=ENABLED`; ETags and supplied metadata do not count. For an object
+stored in parts, S3 answers a composite checksum: the SHA-256 of the parts'
+SHA-256 digests, with the number of parts. The control plane computes that value
+from the digests the host took of the packed archive, and requires the same
+checksum and the exact length. For an archive that an earlier release stored
+with one PUT, it requires the SHA-256 of the whole object.
+
+An archive may have up to **100 GiB**; the container of a larger one is kept.
+Neither the container nor the archive is compressed on the way, so the limit
+bounds the disk space and the time one deletion takes on a host. The host
+refuses an archive that would leave less than 1 GiB of the disk under
+`AGENT_SANDBOX_ARCHIVE_STATE_DIR` free, checks again while it packs, and gives
+the space back when it stops. An hour is the most one export may take. The
+control plane handles one deletion at a time, so others wait while a large
+archive is packed and sent.
 
 Use a private bucket with public access blocked, encryption, retention and
 recovery access. Other principals must keep the objects immutable too: a bucket
@@ -718,11 +739,12 @@ whole retained filesystem (`manifest.json` and `container-rootfs.tar`, with the
 workspace and native session files) has been uploaded to the
 **Sandbox archives** bucket and verified
 ([Sandbox archive storage](#sandbox-archive-storage)). New turns, Fork and
-workspace operations wait while the archive is prepared. An archive over 5 GiB
-is refused, and a failed upload keeps the container. The host removes the
-container only after the object's SHA-256 and length match and the receipt is
-committed; if the host reports the container missing or changed first, the
-request fails for operator review. Once an archive is verified, an uncertain
+workspace operations wait while the archive is prepared. An archive over 100 GiB
+is refused, and so is one the host has no disk space for; the details say which.
+A refusal or a failed upload keeps the container. The host removes the container
+only after the object's checksum and length match and the receipt is committed;
+if the host reports the container missing or changed first, the request fails for
+operator review. Once an archive is verified, an uncertain
 deletion acknowledgement keeps admission blocked and retries the same request,
 and the sandbox manager keeps its deletion receipts on its persistent volume
 across restarts.

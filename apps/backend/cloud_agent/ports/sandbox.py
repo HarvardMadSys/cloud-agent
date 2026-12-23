@@ -147,8 +147,12 @@ class SandboxRepository(Protocol):
         sha256: str,
         size_bytes: int,
         archive_version_id: str | None = None,
+        composite_sha256: str | None = None,
     ) -> bool:
-        """Checkpoint an independently verified S3 receipt under the live worker lease."""
+        """Checkpoint an independently verified S3 receipt under the live worker lease.
+
+        ``composite_sha256`` is S3's checksum of an archive stored in parts.
+        """
         ...
 
     async def complete_admin_sandbox_deletion(

@@ -646,6 +646,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
         sha256: str,
         size_bytes: int,
         archive_version_id: str | None = None,
+        composite_sha256: str | None = None,
     ) -> bool:
         if not archive_key.startswith("s3://") or not re.fullmatch(r"[0-9a-f]{64}", sha256):
             raise ValueError("verified archive requires an S3 location and SHA256 digest")
@@ -665,6 +666,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                     and group["deletion_sha256"] == sha256
                     and group["deletion_size_bytes"] == size_bytes
                     and group["deletion_archive_version_id"] == archive_version_id
+                    and group["deletion_composite_sha256"] == composite_sha256
                 )
             if group["deletion_state"] != "pending":
                 return False
@@ -691,6 +693,7 @@ class AdminDeletionMixin(SandboxRepositoryBase, SandboxRepository):
                 sha256,
                 size_bytes,
                 archive_version_id,
+                composite_sha256,
             )
         return True
 

@@ -869,6 +869,56 @@ msgid ""
 "table and the functions back, empty."
 msgstr "此修订版获取每个锁最多等待五秒，拿不到就失败且不做任何更改；重新应用即可。降级会恢复这张表和这些函数，但表是空的。"
 
+#: ../developer/upgrade-notes.md:483
+msgid "Archives of deleted sandboxes are uploaded in parts"
+msgstr "已删除沙箱的归档改为分段上传"
+
+#: ../developer/upgrade-notes.md:485
+msgid ""
+"`0174_deletion_composite_sha256` adds a nullable column to "
+"`agent_sandboxes`: the checksum S3 answers for a deletion's archive that "
+"was stored in parts. It is empty for every archive stored before, and "
+"those are still verified by the SHA-256 of the whole object. The control "
+"plane being replaced serves on the revision. The revision waits at most "
+"five seconds for its lock and fails without a change when it cannot get "
+"it; apply it again."
+msgstr ""
+"`0174_deletion_composite_sha256` 为 `agent_sandboxes` "
+"增加一个可为空的列：删除时分段存储的归档，S3 返回的校验和。此前存储的归档，这一列都为空，仍按整个对象的 SHA-256 "
+"校验。被替换的控制平面可以在这个版本上继续服务。迁移最多等待锁五秒，拿不到锁就失败，不做任何改动；重新应用即可。"
+
+#: ../developer/upgrade-notes.md:492
+msgid ""
+"**Archive to S3 and delete** needs a control plane and a host of this "
+"release. While only one of them is updated, each such request fails and "
+"the container stays, and an administrator has to make the request again "
+"after the rollout. That includes the requests the control plane makes for"
+" the sandboxes of deleted chats, and requests whose archive the host had "
+"packed before its update. Deletions that an earlier release had already "
+"verified in S3 finish as before, and so does **Delete without archive**. "
+"Update the hosts soon after the control plane."
+msgstr ""
+"**Archive to S3 and delete** "
+"要求控制平面和主机都是这个版本。只更新了其中一方时，这类请求都会失败，容器保留，发布完成后需要管理员重新发起请求。这也包括控制平面为已删除聊天的沙箱发起的请求，以及主机在更新前已经打包好归档的请求。较早版本已在"
+" S3 中校验过的删除会照常完成，**Delete without archive** 也不受影响。更新控制平面后，请尽快更新主机。"
+
+#: ../developer/upgrade-notes.md:500
+msgid ""
+"The archive's S3 identity needs `s3:AbortMultipartUpload` on `cloud-"
+"agent/sandbox/deletion/*`. A bucket set up as [operations](operations.md"
+"#sandbox-archives) describes grants it already."
+msgstr ""
+"归档使用的 S3 身份需要 `cloud-agent/sandbox/deletion/*` 上的 "
+"`s3:AbortMultipartUpload`。按[运维](operations.md#sandbox-"
+"archives)所述设置的存储桶已经授予这项权限。"
+
+#: ../developer/upgrade-notes.md:504
+msgid ""
+"The downgrade drops the column. A control plane of the earlier release "
+"cannot verify an archive stored in parts, so let deletions finish before "
+"it."
+msgstr "降级会删除这一列。较早版本的控制平面无法校验分段存储的归档，所以请先让删除请求完成，再降级。"
+
 #: ../developer/upgrade-notes.md:473
 msgid "Requests that span the upgrade"
 msgstr "跨越升级的请求"
