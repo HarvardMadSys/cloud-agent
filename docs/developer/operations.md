@@ -2386,6 +2386,15 @@ permissions, and each object is written once.
   resuming paused ones cannot start the container and leave the fence alone.
 - The checkpoint holds the writable layer (workspace, native session state and
   anything installed outside `/workspace`), not the credential tmpfs mounts.
+- A heartbeat that reports the container stopped, with a receipt that covers the
+  group, records the stop whatever is left of the idle window. While a turn runs
+  or an operation is open, the stop is not recorded; a later heartbeat records it
+  once that work has ended.
+- A heartbeat that reports the container running takes the group's checkpoint out
+  of use. A Fork request sent again can start the container without advancing the
+  fence. When a heartbeat reports the container running and repeats a receipt
+  recorded under the current fence, that checkpoint becomes `superseded` and
+  never covers the group again.
 
 #### Restoring a removed host's sandboxes
 
@@ -2435,6 +2444,11 @@ returns to `cold` and the turn to the queue without spending an attempt, and is
 not claimed again for 30 seconds, 5 minutes and 30 minutes after its first three
 failures; the fourth marks it lost and fails its queued turns.
 
+The Sandbox Manager gives the load 12 minutes, including its wait for a capture
+slot. The runner waits 15 minutes for the whole request, and counts a restore
+without an answer by then as failed. A Stop during a restore ends the turn when
+the Sandbox Manager answers.
+
 A turn that was running when its host disappeared is not covered and ends as
 LOST. A group created from a locally built image cannot move, so autoscaled hosts
 should pull the published image (`AGENT_SANDBOX_IMAGE_PULL=true`, see
@@ -2475,6 +2489,9 @@ stored like a checkpoint.
 - **Failed loads.** A snapshot whose object does not match its record (size,
   SHA-256 or archive checks) is deleted. Any other failure to fetch or load one
   logs `environment_snapshot_unavailable` and leaves it on offer.
+  The runner waits 15 minutes for a load, as for a restore. Without an answer
+  the turn goes back to the queue. From its third attempt on it fails instead,
+  whatever ended the attempts before.
 - **Retention.** A newer snapshot, or a change to the install script or a
   setup-time variable or Secret, supersedes older ones, which are deleted after
   24 hours. A snapshot is not offered after 25 days, and is deleted after 7 days

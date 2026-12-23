@@ -42,7 +42,7 @@ function Claim({
     >
       <h2
         id={id}
-        className="break-keep text-[clamp(26px,3.1vw,34px)] font-semibold leading-[1.14] tracking-[-0.032em] text-foreground"
+        className="break-keep font-title text-[clamp(29px,3.4vw,38px)] font-semibold leading-[1.1] tracking-[-0.018em] text-foreground"
       >
         {t(lead)}
         <br />
@@ -117,7 +117,7 @@ export function ClosingSection({ actions }: { actions: ReactNode }) {
     >
       <h2
         id="landing-closing"
-        className="text-balance text-[clamp(30px,4.6vw,48px)] font-semibold leading-[1.08] tracking-[-0.036em] text-foreground"
+        className="text-balance font-title text-[clamp(33px,5vw,54px)] font-semibold leading-[1.04] tracking-[-0.02em] text-foreground"
       >
         {t('landing.closingTitle')}
       </h2>

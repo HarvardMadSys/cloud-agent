@@ -7,11 +7,25 @@
 import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useT } from '@/components/providers/LocaleProvider';
 import type { TranslationKey } from '@/lib/i18n/translate';
-import { visibleTerminal, type DemoExample, type DemoFrame, type TermTone } from './demoScript';
-import { ChevronIcon, CloseIcon, ExpandIcon, PlusIcon } from './ProductWindowIcons';
+import {
+  changedFiles,
+  visibleTerminal,
+  type DemoExample,
+  type DemoFrame,
+  type TermTone,
+} from './demoScript';
+import {
+  ChevronIcon,
+  CloseIcon,
+  ExpandIcon,
+  PlusIcon,
+  SplitIcon,
+  TerminalIcon,
+  TrashIcon,
+} from './ProductWindowIcons';
 import styles from './ProductDemo.module.css';
 
-export function Diffstat({ added, removed }: { added?: number; removed?: number }) {
+function Diffstat({ added, removed }: { added?: number; removed?: number }) {
   return (
     <span>
       {added ? <span className={styles.ok}>+{added}</span> : null}
@@ -164,9 +178,11 @@ function GitView({ example }: { example: DemoExample }) {
         </span>
       </div>
       <div className={styles.gitViews} aria-hidden="true">
-        <span data-on="true">{t('landing.demo.diff')}</span>
-        <span>{t('landing.demo.review')}</span>
-        <span>{t('landing.demo.commits')}</span>
+        <span className={styles.gitSegments}>
+          <span data-on="true">{t('landing.demo.diff')}</span>
+          <span>{t('landing.demo.review')}</span>
+          <span>{t('landing.demo.commits')}</span>
+        </span>
         <span className={`${styles.gitStat} ${styles.mono}`}>
           <Diffstat added={example.pr.added} removed={example.pr.removed} />
         </span>
@@ -211,6 +227,31 @@ function GitView({ example }: { example: DemoExample }) {
   );
 }
 
+/** The Terminal view: a bar with the open terminals and their controls, then what one printed. */
+function TerminalView({ frame, example }: { frame: DemoFrame; example: DemoExample }) {
+  const t = useT();
+  return (
+    <div className={styles.terminalCard}>
+      <div className={styles.terminalBar} aria-hidden="true">
+        <TerminalIcon />
+        <span className={styles.terminalTab}>{t('landing.demo.terminalTab')}</span>
+        <span className={styles.terminalTools}>
+          <PlusIcon size={13} />
+          <SplitIcon />
+          <TrashIcon />
+        </span>
+      </div>
+      <div className={`${styles.terminal} ${styles.mono}`}>
+        {visibleTerminal(example, frame).map((line, key) => (
+          <div key={key} className={TERM_TONE[line.tone]}>
+            {line.text}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function Workspace({ frame, example }: { frame: DemoFrame; example: DemoExample }) {
   const [manualPane, setManualPane] = useState<Pane | null>(null);
   useEffect(() => {
@@ -218,8 +259,7 @@ export function Workspace({ frame, example }: { frame: DemoFrame; example: DemoE
   }, [frame.pane, example.agent]);
   const activePane = manualPane ?? frame.pane;
   const id = useId();
-  // The Git tab counts the task's changed files once the work is done.
-  const changed = frame.worked === 'done' ? example.pr.files : 0;
+  const changed = changedFiles(example, frame);
   return (
     <div className={styles.workspace} data-open={frame.sent}>
       <Tabs id={id} pane={activePane} changed={changed} onSelect={setManualPane} />
@@ -238,13 +278,7 @@ export function Workspace({ frame, example }: { frame: DemoFrame; example: DemoE
           </div>
         </ViewPanel>
         <ViewPanel id={id} pane="terminal" active={activePane}>
-          <div className={`${styles.terminal} ${styles.mono}`}>
-            {visibleTerminal(example, frame).map((line, key) => (
-              <div key={key} className={TERM_TONE[line.tone]}>
-                {line.text}
-              </div>
-            ))}
-          </div>
+          <TerminalView frame={frame} example={example} />
         </ViewPanel>
         <ViewPanel id={id} pane="changes" active={activePane}>
           <GitView example={example} />
