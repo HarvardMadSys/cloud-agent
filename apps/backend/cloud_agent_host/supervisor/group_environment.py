@@ -81,16 +81,18 @@ class GroupEnvironmentPreparation:
                 group, member, activation_owner=activation_owner, start_seq=start_seq
             )
         monitor_stop = threading.Event()
-        monitor_thread = self._start_lease_fence(
-            group,
-            member,
-            generation=generation,
-            activation_owner=activation_owner,
-            cancelled=cancelled,
-            monitor_stop=monitor_stop,
-        )
+        monitor_thread: threading.Thread | None = None
         manifest = None
         try:
+            # A thread the host cannot start must still end the hold.
+            monitor_thread = self._start_lease_fence(
+                group,
+                member,
+                generation=generation,
+                activation_owner=activation_owner,
+                cancelled=cancelled,
+                monitor_stop=monitor_stop,
+            )
             # A boot that runs no script only makes the tool home and records the start.
             manifest = (
                 None
@@ -109,7 +111,8 @@ class GroupEnvironmentPreparation:
             return result
         finally:
             monitor_stop.set()
-            monitor_thread.join(timeout=1)
+            if monitor_thread is not None:
+                monitor_thread.join(timeout=1)
             try:
                 if manifest is not None:
                     # The only intentional new writers are registered environment services.
