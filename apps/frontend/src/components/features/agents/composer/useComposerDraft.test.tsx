@@ -5,11 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearComposerDrafts,
   composerDraftStorageKey,
-  useComposerDraft,
   useComposerDraftStore,
   useComposerDraftValue,
   type ComposerDraftStore,
 } from './useComposerDraft';
+
+/** The draft with its text, for a hook that reads both. */
+function useComposerDraft(options: Parameters<typeof useComposerDraftStore>[0]) {
+  const draft = useComposerDraftStore(options);
+  return { ...draft, value: useComposerDraftValue(draft) };
+}
 
 beforeEach(() => localStorage.clear());
 afterEach(() => {

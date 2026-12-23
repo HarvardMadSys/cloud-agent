@@ -3,6 +3,7 @@
 import { useT } from '@/components/providers';
 import { getQueueStatus, type OwnerQueueStatus } from '@/lib/api/queueStatus';
 import { Callout } from '@/components/ui/Callout';
+import { pollWhileVisible } from '@/lib/visiblePolling';
 import { useEffect, useState, type ReactNode } from 'react';
 
 /** The server answers from a 15 s look. */
@@ -11,28 +12,19 @@ export const QUEUE_STATUS_POLL_MS = 30_000;
 const NOTHING_KNOWN: OwnerQueueStatus = { stalled: null, at_running_turn_cap: false };
 
 /**
- * Why turn `jobId` is not starting, asked while `waiting`. A failed read keeps the last answer
- * rather than claiming an outage.
+ * Why turn `jobId` is not starting, asked while `waiting` and the page is visible. A failed read
+ * keeps the last answer rather than claiming an outage.
  */
 function useQueueStatus(jobId: string, waiting: boolean): OwnerQueueStatus {
   const [status, setStatus] = useState(NOTHING_KNOWN);
   useEffect(() => {
     setStatus(NOTHING_KNOWN);
-    if (!waiting) return;
-    const controller = new AbortController();
-    const read = () => {
-      getQueueStatus(jobId, controller.signal)
-        .then((next) => {
-          if (!controller.signal.aborted) setStatus(next);
-        })
-        .catch(() => undefined);
-    };
-    read();
-    const timer = setInterval(read, QUEUE_STATUS_POLL_MS);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
+    if (!waiting) return undefined;
+    return pollWhileVisible(async (signal) => {
+      const next = await getQueueStatus(jobId, signal).catch(() => null);
+      if (next && !signal.aborted) setStatus(next);
+      return QUEUE_STATUS_POLL_MS;
+    });
   }, [jobId, waiting]);
   return status;
 }

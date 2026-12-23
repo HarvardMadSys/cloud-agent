@@ -7,12 +7,41 @@ import type { SubagentRecord } from '../conversation/SubagentPane';
 import type { StoredEvent, TrajectoryStep } from '../trajectory/trajectorySteps';
 import type { AgentEvent } from '../types';
 
+interface EventIndex {
+  events: readonly StoredEvent[];
+  byId: Map<number, StoredEvent>;
+  /** Where the records naming a call or a thread are, in order. */
+  byName: Map<string, number[]>;
+}
+
+/** One index per stored list, shared by the pane and the open subagent. */
+const indexes = new WeakMap<readonly StoredEvent[], EventIndex>();
+
+function eventIndex(events: readonly StoredEvent[]): EventIndex {
+  const known = indexes.get(events);
+  if (known) return known;
+  const index: EventIndex = { events, byId: new Map(), byName: new Map() };
+  events.forEach((event, at) => {
+    if (!index.byId.has(event.id)) index.byId.set(event.id, event);
+    const names = [event.payload?.parent_tool_use_id, event.payload?.agent_thread_id];
+    for (const name of new Set(names)) {
+      if (typeof name !== 'string' || !name) continue;
+      const places = index.byName.get(name);
+      if (places) places.push(at);
+      else index.byName.set(name, [at]);
+    }
+  });
+  indexes.set(events, index);
+  return index;
+}
+
 /**
  * Which stored records can be a subagent's, and whom they name as their owner. Codex threads
  * outlive a turn, so only the turn and attempt that started one are read.
  */
-function subagentScope(events: readonly StoredEvent[], jobId: string, agent: OverviewSubagent) {
-  const source = events.find((event) => event.id === agent.sourceEvent.sourceEventId);
+function subagentScope(index: EventIndex, jobId: string, agent: OverviewSubagent) {
+  const { sourceEventId } = agent.sourceEvent;
+  const source = sourceEventId === undefined ? undefined : index.byId.get(sourceEventId);
   return {
     inScope: (event: StoredEvent) =>
       (!('job_id' in event) || event.job_id === jobId) &&
@@ -21,19 +50,17 @@ function subagentScope(events: readonly StoredEvent[], jobId: string, agent: Ove
   };
 }
 
-/** One subagent's transcript, as its own conversation reads it. */
-export function subagentTranscript(
-  events: readonly StoredEvent[],
-  jobId: string,
-  agent: OverviewSubagent,
-  threadJobs: readonly AgentJobApi[],
-): AgentEvent[] {
-  const { inScope, owner } = subagentScope(events, jobId, agent);
-  return subagentDisplayEvents(
-    events.filter(inScope),
-    owner,
-    threadJobs.find((turn) => turn.id === jobId),
+/** The records of one subagent, asking `ownedBySubagent` only of those naming it. */
+function subagentSources(index: EventIndex, jobId: string, agent: OverviewSubagent) {
+  const { inScope, owner } = subagentScope(index, jobId, agent);
+  const places = new Set(
+    [owner.callId, ...owner.threads].flatMap((name) => (name && index.byName.get(name)) || []),
   );
+  const sources = [...places]
+    .sort((a, b) => a - b)
+    .map((at) => index.events[at])
+    .filter((event) => inScope(event) && ownedBySubagent(event.payload, owner));
+  return { sources, owner };
 }
 
 /** The trajectory narrowed to one subagent: the call that started it, then what it recorded. */
@@ -43,7 +70,7 @@ export function subagentSteps(
   jobId: string,
   agent: OverviewSubagent,
 ): TrajectoryStep[] {
-  const { inScope, owner } = subagentScope(events, jobId, agent);
+  const { inScope, owner } = subagentScope(eventIndex(events), jobId, agent);
   return steps.filter(
     (step) =>
       step.sourceEvents.some(inScope) &&
@@ -59,8 +86,8 @@ interface CachedTranscript {
 }
 
 /**
- * Every subagent's transcript, rebuilt only when its own records change, so a streamed event draws
- * one box again. Nothing is read while `enabled` is false.
+ * The given subagents' transcripts, each rebuilt only when its own records change, so a streamed
+ * event draws one box again. Nothing is read while `enabled` is false.
  */
 export function useSubagentTranscripts({
   enabled,
@@ -81,12 +108,10 @@ export function useSubagentTranscripts({
     const turnJob = threadJobs.find((turn) => turn.id === jobId);
     // Whether a call still waits on its result depends on the turn's state.
     const turn = JSON.stringify([jobId, turnJob?.state, turnJob?.current_attempt_id]);
+    const index = eventIndex(events);
     const next = new Map<string, CachedTranscript>();
     const records = subagents.map((agent) => {
-      const { inScope, owner } = subagentScope(events, jobId, agent);
-      const sources = events.filter(
-        (event) => inScope(event) && ownedBySubagent(event.payload, owner),
-      );
+      const { sources, owner } = subagentSources(index, jobId, agent);
       const cached = cache.current.get(agent.key);
       const same =
         cached !== undefined &&

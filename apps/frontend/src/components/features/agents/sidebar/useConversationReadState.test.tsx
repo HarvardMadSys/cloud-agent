@@ -529,4 +529,58 @@ describe('conversation completion read receipts', () => {
     expect(list.mock.calls[3][0]).toBe('11');
     expect(save).toHaveBeenCalledOnce();
   });
+
+  it('is not drawn again by a refresh that brings nothing new', async () => {
+    vi.useFakeTimers();
+    try {
+      list.mockResolvedValue(page([cloudReceipt]));
+      let draws = 0;
+      const { result } = renderHook(() => {
+        draws += 1;
+        return useConversationReadState('alice');
+      });
+      await act(async () => {});
+      expect(result.current.isUnread(row())).toBe(false);
+      const before = draws;
+      for (const receipts of [[], [cloudReceipt], [], [cloudReceipt]]) {
+        list.mockResolvedValue(page(receipts));
+        await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      }
+      expect(list).toHaveBeenCalledTimes(5);
+      // React may call a component once more to find that its state is the same.
+      expect(draws - before).toBeLessThanOrEqual(1);
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
+  });
+
+  it('stores an acknowledgement that brings nothing new', async () => {
+    list.mockResolvedValue(page([cloudReceipt]));
+    markConversationRead(row(), 'alice');
+    const { result } = renderHook(() => useConversationReadState('alice'));
+    await waitFor(() => expect(result.current.ready).toBe(true));
+    const saved = JSON.parse(localStorage.getItem(conversationReadStorageKey('alice'))!);
+    expect(Object.keys(saved.acknowledged)).toEqual(['thread-1']);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('reads once for the two events of one return to the tab, and again for the next', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get');
+    list.mockResolvedValue(page());
+    renderHook(() => useConversationReadState('alice'));
+    await act(async () => {});
+    expect(list).toHaveBeenCalledTimes(1);
+    const back = async () => {
+      visibility.mockReturnValue('hidden');
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      visibility.mockReturnValue('visible');
+      await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+      await act(async () => window.dispatchEvent(new Event('focus')));
+    };
+    await back();
+    expect(list).toHaveBeenCalledTimes(2);
+    await back();
+    expect(list).toHaveBeenCalledTimes(3);
+  });
 });

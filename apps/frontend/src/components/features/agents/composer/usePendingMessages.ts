@@ -127,6 +127,8 @@ export function usePendingMessages({
   const threadRef = useRef(threadId);
   const readSeq = useRef(0);
   const appliedSeq = useRef(0);
+  /** The newest read's number until it is answered. */
+  const reading = useRef<number | null>(null);
   /** The last snapshot applied from a read, for noticing a message that became a turn. */
   const snapshot = useRef<{ ids: Set<string>; latestJobId: string | null } | null>(null);
   /** Messages this page removed itself, which did not become turns. */
@@ -181,6 +183,7 @@ export function usePendingMessages({
     const target = threadRef.current;
     if (!target || document.visibilityState === 'hidden') return;
     const seq = ++readSeq.current;
+    reading.current = seq;
     const newest = () => seq === readSeq.current && target === threadRef.current;
     try {
       const queue = await getThreadQueue(target);
@@ -195,6 +198,8 @@ export function usePendingMessages({
       if (quiet) return;
       if (mounted.current && target === threadRef.current && seq >= appliedSeq.current)
         setRefreshError(getErrorMessage(cause));
+    } finally {
+      if (reading.current === seq) reading.current = null;
     }
   }, [applyRead, mounted]);
   useEffect(
@@ -208,6 +213,7 @@ export function usePendingMessages({
   // Another conversation's queue is not this one's.
   useEffect(() => {
     threadRef.current = threadId;
+    reading.current = null;
     snapshot.current = null;
     removedHere.current = new Set();
     announced.current = new Set();
@@ -256,7 +262,10 @@ export function usePendingMessages({
   }, [refresh, threadId]);
   useEffect(() => {
     if (interval === null) return undefined;
-    const timer = setInterval(() => void refresh(), interval);
+    // Only the clock waits for a slow answer: every other reason to read is news it may predate.
+    const timer = setInterval(() => {
+      if (reading.current === null) void refresh();
+    }, interval);
     return () => clearInterval(timer);
   }, [interval, refresh]);
 
