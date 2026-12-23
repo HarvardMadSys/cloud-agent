@@ -410,7 +410,7 @@ export function JobDetail({
           job={job}
           userId={userId}
           config={config}
-          events={events}
+          {...{ events, eventsLoading, eventsFailed }}
           threadJobs={threadJobs}
           lineage={lineage}
           terminalWorkspaceReady={terminalWorkspaceReady}

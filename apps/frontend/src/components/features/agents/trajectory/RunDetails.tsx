@@ -16,12 +16,14 @@ import type { AgentReadScope } from '@/lib/api/agentReadScope';
 import type { StoredEvent } from './trajectorySteps';
 import { useAgentReads } from '../AgentReadProvider';
 
+import { useAttemptNumbers } from '../job-detail/attemptNumbers';
 import { TabPanel } from './StepDetailParts';
 import { useGoToTask } from '../taskMove';
 import { untilNamed } from '../taskOpening';
 import type { AgentJob } from '../types';
 import { isOlderUsage, onAgentRecordsChanged } from '../agentPush';
 import { runFacts } from './runFacts';
+import { RunMeasurementsTab } from './RunMeasurementsTab';
 import { RunOverviewTab } from './RunOverviewTab';
 import { RunRawTab } from './RunRawTab';
 import { RunUsageTab } from './RunUsageTab';
@@ -124,22 +126,36 @@ function useJobUsage(jobId: string): {
 
 /**
  * The number each of a turn's attempts has within the turn, by its id, as far as the page knows
- * it. The turn's own record numbers the attempts it lists; the turn the page has loaded fills in
- * what that leaves out. A number the record gives one attempt is never given to another.
+ * it. The turn's own record and the attempts' timing (`timed`) number the attempts they list; the
+ * turn the page has loaded fills in what those leave out. A number they give one attempt is never
+ * given to another.
  */
 export function turnAttemptNumbers(
   record: AgentJobApi | null | undefined,
   loaded: AgentJob | null | undefined,
+  timed: ReadonlyMap<number, number> = new Map(),
 ): Map<number, number> {
-  const numbers = new Map(
-    (record?.attempt_telemetry ?? []).map((attempt) => [attempt.attempt_id, attempt.attempt_no]),
-  );
+  const numbers = new Map(timed);
+  for (const attempt of record?.attempt_telemetry ?? []) {
+    numbers.set(attempt.attempt_id, attempt.attempt_no);
+  }
   const recorded = new Set(numbers.values());
   for (const attempt of loaded?.attempts ?? []) {
     if (attempt.id === undefined || numbers.has(attempt.id) || recorded.has(attempt.no)) continue;
     numbers.set(attempt.id, attempt.no);
   }
   return numbers;
+}
+
+/** The attempt a host is running now, or null. A turn that waits to run again has none. */
+function runningAttempt(
+  record: AgentJobApi | null | undefined,
+  loaded: AgentJob | null,
+): number | null {
+  const [state, attemptId] = record
+    ? [record.state, record.current_attempt_id]
+    : [loaded?.state, loaded?.currentAttemptId];
+  return state === 'running' ? (attemptId ?? null) : null;
 }
 
 export function RunDetails({
@@ -149,6 +165,8 @@ export function RunDetails({
   job,
   fallback,
   events,
+  eventsLoading = false,
+  eventsFailed = false,
   onOpenGitDiff,
 }: {
   jobId: string;
@@ -158,6 +176,10 @@ export function RunDetails({
   /** The turn the page has loaded, which may be another one. */
   fallback?: AgentJob | null;
   events: StoredEvent[];
+  /** The page is still reading the conversation's events. */
+  eventsLoading?: boolean;
+  /** The page's last read of them failed: some may be missing. */
+  eventsFailed?: boolean;
   onOpenGitDiff: () => void;
 }) {
   const t = useT();
@@ -188,7 +210,8 @@ export function RunDetails({
   const loadedTurn = fallback?.id === jobId ? fallback : null;
   const facts = runFacts(job, loadedTurn, t);
   const { turnFallback, repo, prompt, model } = facts;
-  const attemptNumbers = turnAttemptNumbers(job, loadedTurn);
+  const timed = useAttemptNumbers().get(jobId);
+  const attemptNumbers = turnAttemptNumbers(job, loadedTurn, timed);
 
   async function restartInNewSession() {
     if (restarting || !repo || !prompt || !model) return;
@@ -222,6 +245,19 @@ export function RunDetails({
     return (
       <TabPanel idPrefix={idPrefix} tab="usage">
         <RunUsageTab turnNo={turnNo} usage={usage} loaded={loaded} error={error} />
+      </TabPanel>
+    );
+  }
+
+  if (tab === 'measurements') {
+    return (
+      <TabPanel idPrefix={idPrefix} tab="measurements">
+        <RunMeasurementsTab
+          // Another run's figures are another read.
+          key={jobId}
+          runningAttemptId={runningAttempt(job, loadedTurn)}
+          {...{ turnNo, jobId, job, attempts, attemptNumbers, eventsLoading, eventsFailed }}
+        />
       </TabPanel>
     );
   }

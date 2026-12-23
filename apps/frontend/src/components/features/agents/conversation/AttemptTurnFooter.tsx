@@ -1,13 +1,13 @@
 'use client';
 
-import { useContext, useEffect, useState } from 'react';
+import { useContext } from 'react';
 
 import { useT } from '@/components/providers';
-import { getAgentAttemptTelemetry, type AgentAttemptTelemetryApi } from '@/lib/api/agents';
-import { onRetryReads, readAnswered, readFailed } from '@/lib/api/serverReach';
+import type { AgentAttemptTelemetryApi } from '@/lib/api/agents';
 import { useSkeleton } from '@/lib/useSkeleton';
 
 import { toAttemptTelemetry } from '../adapt/resources';
+import { useAttemptTelemetry } from '../measurements/useAttemptTelemetry';
 import { TurnFooter, type TurnFooterVariant } from './TurnFooter';
 import { EventsRead } from './useArrivals';
 import type { FooterDisclosure } from './useFooterDisclosure';
@@ -54,41 +54,8 @@ export function AttemptTurnFooter({
   const t = useT();
   const eventsRead = useContext(EventsRead);
   const attemptId = shownAttemptId(job, attemptNo);
-  const enabled = attemptId !== undefined;
-  const [retry, setRetry] = useState(0);
-  const key = enabled ? `${job.id}:${attemptId}:${job.state}:${retry}` : null;
-  const [loaded, setLoaded] = useState<{
-    key: string;
-    data?: AgentAttemptTelemetryApi;
-    failed?: boolean;
-  } | null>(null);
-
-  useEffect(() => {
-    if (key === null || attemptId === undefined) return;
-    const controller = new AbortController();
-    let stopRetrying = () => {};
-    getAgentAttemptTelemetry(job.id, attemptId, controller.signal)
-      .then((data) => {
-        readAnswered();
-        if (data.attempt_id !== attemptId) throw new Error('Attempt identity mismatch');
-        if (!controller.signal.aborted) setLoaded({ key, data });
-      })
-      .catch((cause: unknown) => {
-        if (controller.signal.aborted) return;
-        // Unanswered by the server: still loading, and read again when asked.
-        if (readFailed(cause)) stopRetrying = onRetryReads(() => setRetry((value) => value + 1));
-        else setLoaded({ key, failed: true });
-      });
-    return () => {
-      controller.abort();
-      stopRetrying();
-    };
-  }, [key, job.id, attemptId]);
-
-  // Matching the key during render prevents one frame of stale data when switching attempts.
-  const result = loaded?.key === key ? loaded : null;
-  const loading = enabled && !result;
-  const reserved = variant === 'settled' && enabled;
+  const { data, failed, loading, retry } = useAttemptTelemetry(job.id, attemptId, job.state);
+  const reserved = variant === 'settled' && attemptId !== undefined;
   // Only the first read: a reload has the events of the last one on screen.
   const details = attemptNo === 0 && !eventsRead;
   const { phase } = useSkeleton(loading && reserved, `turn-figures:${job.id}:${attemptId}`);
@@ -96,16 +63,16 @@ export function AttemptTurnFooter({
   return (
     <>
       <TurnFooter
-        job={result?.data ? withTelemetry(job, attemptNo, result.data) : job}
+        job={data ? withTelemetry(job, attemptNo, data) : job}
         attemptNo={attemptNo}
         variant={variant}
         disclosure={disclosure}
         pending={reserved ? { usage: loading, details, drawn: phase === 'shown' } : undefined}
         failure={
-          result?.failed ? (
+          failed ? (
             <span role="status" className="text-secondary">
               {t('turnFooter.attemptUnavailable')}{' '}
-              <button type="button" onClick={() => setRetry((value) => value + 1)}>
+              <button type="button" onClick={retry}>
                 {t('common.retry')}
               </button>
             </span>

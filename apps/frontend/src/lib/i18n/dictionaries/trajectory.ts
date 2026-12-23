@@ -107,6 +107,36 @@ export const trajectoryEn = english({
 
   'stepDetails.gone': 'This step is no longer in the stored trajectory.',
   'stepDetails.heading': '{kind} · Run {turn} · Step {step}',
+  'stepDetails.headingUnnumbered': '{kind} · Run {turn}',
+  'trajectory.setup.took': 'From the host taking the run until the sandbox was ready',
+  'trajectory.setup.workspaceTook':
+    'Preparing the workspace. When the host took the run is not recorded.',
+  'stepDetails.setup.stages': 'Setup stages',
+  'stepDetails.setup.stage': 'Stage',
+  'stepDetails.setup.offset': 'At',
+  'stepDetails.setup.offsetTip': 'When the stage was recorded',
+  'stepDetails.setup.took': 'Took',
+  'stepDetails.setup.tookTip': 'Time since the stage above it was recorded',
+  'stepDetails.setup.container': 'Container',
+  'stepDetails.setup.workspace': 'Workspace',
+  'stepDetails.setup.notRun': 'did not run',
+  'stepDetails.setup.running': 'Still setting up',
+  'stepDetails.setup.failedHere':
+    'The attempt failed after this stage, before the sandbox was ready.',
+  'stepDetails.setup.stoppedHere':
+    'The run was stopped after this stage, before the sandbox was ready.',
+  'stepDetails.setup.unfinishedHere': 'The attempt did not finish. No later stage was recorded.',
+  'stepDetails.setup.unknownHere': 'No later stage was recorded.',
+  'stepDetails.setup.unfinished': 'Did not finish',
+  'stepDetails.setup.leaseExpired':
+    'The platform ended it because its host stopped renewing the lease.',
+  'stepDetails.setup.fromClaim': 'Times count from the host taking the run.',
+  'stepDetails.setup.fromFirst': 'Times count from the first recorded stage.',
+  'stepDetails.setup.scriptsNote':
+    'A script that ran in an earlier run keeps its result and time from then.',
+  'stepDetails.setup.script.setup': 'Setup script',
+  'stepDetails.setup.script.update': 'Update script',
+  'stepDetails.setup.script.start': 'Start script',
   'stepDetails.kind.user': 'User',
   'stepDetails.kind.assistant': 'Assistant',
   'stepDetails.kind.tool': 'Tool',
@@ -267,6 +297,13 @@ export const trajectoryEn = english({
   'runDetails.attemptIdEvents.other': 'Attempt ID {id} · {count} events',
   'runDetails.exportNote':
     'This export covers Run {number} only. The Download log button above the trajectory list exports the whole task.',
+  'runDetails.measurementsTitle': 'Run {number} measurements',
+  'runDetails.notMeasured': 'CPU, memory and network were not measured.',
+  'runDetails.measuredAtEnd': 'CPU, memory and network are reported when the run ends.',
+  'runDetails.eventsUnread':
+    'The run’s records could not all be read, so tool calls may be missing here.',
+  'runDetails.noToolCalls': 'No tool calls were recorded.',
+  'runDetails.noAttempts': 'This run has no recorded attempts.',
   'runDetails.runtime': 'Runtime',
   'runDetails.reasoning': 'Reasoning effort',
   'runDetails.attempts': 'Attempts',

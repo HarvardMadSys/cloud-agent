@@ -19,7 +19,9 @@ const OTHER_TABLES = [
   // A chart: a bar for each stage, on one time line.
   'app/(agents)/admin/measurements/Timeline.tsx',
   // The small print under a turn, and in the trajectory's panel.
-  'components/features/agents/conversation/TurnFooter.tsx',
+  'components/features/agents/measurements/ProcessObservationTable.tsx',
+  'components/features/agents/measurements/ToolTimingTable.tsx',
+  'components/features/agents/trajectory/SetupStepDetails.tsx',
   'components/features/agents/trajectory/TrajectoryTimeBreakdown.tsx',
   // What a chat or a file wrote.
   'components/features/agents/workspace/WorkspaceMarkdown.tsx',

@@ -69,31 +69,33 @@ export async function copyText(text: string, what: string, t: Translator): Promi
   }
 }
 
-/** A titled block whose heading can jump to the tab that expands it. */
+/** A block whose heading, where it has one, can jump to the tab that expands it. */
 export function DetailSection({
   title,
   onOpen,
   children,
 }: {
-  title: string;
+  title?: string;
   onOpen?: () => void;
   children: ReactNode;
 }) {
   const t = useT();
   return (
     <section className="space-y-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <h4 className="text-[12px] font-medium text-secondary">{title}</h4>
-        {onOpen ? (
-          <button
-            type="button"
-            onClick={onOpen}
-            className="rounded px-1 text-[12px] text-secondary transition-colors hover:text-foreground"
-          >
-            {t('stepDetails.openTab')}
-          </button>
-        ) : null}
-      </div>
+      {title === undefined ? null : (
+        <div className="flex items-baseline justify-between gap-2">
+          <h4 className="text-[12px] font-medium text-secondary">{title}</h4>
+          {onOpen ? (
+            <button
+              type="button"
+              onClick={onOpen}
+              className="rounded px-1 text-[12px] text-secondary transition-colors hover:text-foreground"
+            >
+              {t('stepDetails.openTab')}
+            </button>
+          ) : null}
+        </div>
+      )}
       {children}
     </section>
   );

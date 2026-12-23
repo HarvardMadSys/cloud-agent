@@ -22,9 +22,9 @@ const SETUP_PHASES: ReadonlySet<string> = new Set([
  * The agent announcing itself, which its CLI can do again later in a turn, so a run of these alone
  * is not the sandbox's setup.
  */
-const AGENT_START: ReadonlySet<string> = new Set(['init', 'system']);
+export const AGENT_START: ReadonlySet<string> = new Set(['init', 'system']);
 
-const READY_PHASES: ReadonlySet<string> = new Set(['workspace_ready', 'init', 'system']);
+export const READY_PHASES: ReadonlySet<string> = new Set(['workspace_ready', 'init', 'system']);
 
 /** A stop or an interruption: a milestone crossed rather than ticked, and never folded away. */
 export function lifecycleNeedsAttention(text: string): boolean {

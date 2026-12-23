@@ -1246,6 +1246,23 @@ room back once both are read. After 150ms the labels show with a bar for each
 value (`lib/useSkeleton.ts`). If the figures can't be read, the line says so in
 their place, with **Retry**.
 
+The same figures are in the Trajectory, under **Measurements** in a run's
+details. There every attempt of the run has them, one after another: CPU, peak
+memory and network, the time split, the table of calls and the table of the
+programs they ran. What the line opens on a click, such as the share of the run
+that was sampled, stands there as text. The attempts and their numbers come
+from the attempts' timing (`attemptNumbers.tsx`), because only the loaded
+turn's row lists its attempts. An attempt that stored no event is listed too.
+
+The host reports an attempt's figures when it ends. While it runs, the tab says
+that they come then, and lists its calls from the events. Only the attempt that
+ran is read again when it ends, and what the tab shows stays while it is read.
+If an attempt's figures can't be read, the tab says so with **Retry** and still
+lists the calls with the times their records give. It says that no call was
+recorded only once the turn's events have been read. Both places draw one set of tables (`measurements/`) and read an
+attempt with one hook (`useAttemptTelemetry.ts`). A run's token counts are in
+the **Usage** tab beside it, and one call's own timing is in its step.
+
 A run's reported token counts are in the Context tab, on the **Run N usage**
 line above its dashboard. A turn that ran on a model this deployment provides
 says so in the conversation. That note sits below the row while the turn runs,
@@ -1263,6 +1280,8 @@ job id followed by `:footer`.
 Sources: [`TurnActionRow.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnActionRow.tsx),
 [`AttemptTurnFooter.tsx`](../../apps/frontend/src/components/features/agents/conversation/AttemptTurnFooter.tsx),
 [`TurnFooter.tsx`](../../apps/frontend/src/components/features/agents/conversation/TurnFooter.tsx),
+[`AttemptMeasurements.tsx`](../../apps/frontend/src/components/features/agents/measurements/AttemptMeasurements.tsx),
+[`RunMeasurementsTab.tsx`](../../apps/frontend/src/components/features/agents/trajectory/RunMeasurementsTab.tsx),
 [`LedgerUsage.tsx`](../../apps/frontend/src/components/features/agents/conversation/LedgerUsage.tsx)
 and [`RunOutcome.tsx`](../../apps/frontend/src/components/features/agents/job-detail/RunOutcome.tsx).
 
@@ -1479,7 +1498,7 @@ says what it counts and names the other view's number where the two differ:
 | Timing stats slices | The share bar and the strip of Timing stats in Context | Each execution's first recorded event to its last, divided by `GET …/thread/context/timing` into tool runs, thinking, answers, tool arguments and model + harness. **Start-up and wrap-up** is the rest of the elapsed time. It is drawn only when every turn is loaded, every attempt has ended and has its length, and the elapsed time is longer than the spans; only then does the bar add up to the total over it. Otherwise the bar is the spans alone, and on a partly loaded page the total's tooltip says that runs are left out. The strip draws the recorded spans in order; its axis marks no end, since its length is not the elapsed time. |
 | Tool runs | Timing stats in Context | Each call to its result as the platform received them, outside model requests, overlapping calls once. It times the same calls as **Using tools** from the stored events, so the two can differ by a few seconds of delivery. |
 | Tool calls | The composer's status line | The steps of `executionSteps` that start from a tool call's record, from every turn, loaded or not. Every runtime writes one record per call, so the count means the same for each. |
-| Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**, and the lane chips above the list count the same steps, so they add up to the step count. They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |
+| Steps | The step count in the Trajectory | `executionSteps` of the trajectory's projection: every step but the runtime records. A runtime that records a message's identity makes one step per message, and one that does not makes one per record, so the same work can give different counts on different runtimes. Each step is on one of the overview's lanes, **User**, **Assistant**, **Tools** or **Other**. The rows listed without a number, such as **Sandbox setup**, are not steps and are not in this count (see [The platform's records in the Trajectory](#the-platforms-records-in-the-trajectory)). They are not model requests. The tool-call count is lower than **Tools** when the Tools lane holds diff records or results whose call was not stored. |
 | Model requests | The line over the Context dashboard | The main agent's requests, with the subagents' given apart. |
 | Reported tokens, cache hit, output speed | Token stats in Context, **Reported** (the default) | `GET …/thread/stats`, the per-attempt rollups that the latest run's **Run N usage** line in Context also reads (see [Usage](operations.md#usage)). Token stats splits the input into uncached input, cache reads and cache writes. |
 | Input tokens | **Run N usage** in Context, the Usage tab of a run's details, and **Settings → Usage** | Cache reads and cache writes included: `normalized_input_tokens`, read by `reportedInput`. An agent whose counters do not say whether its input includes the cache has no input tokens; the Usage tab shows its own count as **Input, as the agent counted it**. |
@@ -1685,6 +1704,51 @@ are never one group, and a search or a filter lists its matches as rows.
 [`call-groups.spec.ts`](../../apps/frontend/e2e/call-groups.spec.ts) checks
 the group's line and its rows in a browser.
 
+### The platform's records in the Trajectory
+
+Most of the platform's own records are not steps, and the list leaves them out:
+they are in **Raw** in a run's details. A few of them are rows of the list
+without a step number (`platformRecords.ts`). They are in no count of steps, on
+no lane of the overview and in no to-do's count, so they change no step's
+number:
+
+- **Sandbox setup**: one row for each attempt, before its first setup record.
+  It says how many stages the setup had, or how far it got, and how long it
+  took, by the same clock as the **Sandbox ready** row in Chat.
+- **Agent finished**: the agent's closing record, with the facts its runtime
+  gave. A subagent's own closing record is not listed.
+- **Agent ready**: an agent announcing itself outside a setup, such as again
+  after its first step.
+- **Some tools encountered errors**: the notice of a shared agent session, with
+  its count.
+
+The details of **Sandbox setup** list every stage in the order it was recorded,
+with two times. **At** counts from the host claiming the run, or from the first
+stage when the claim is not recorded. **Took** is the time since the stage
+above it, because most stages are recorded when they end. The scripts of the
+task's environment are below the stage that ran them, each with its result and
+its own time; a script that ran in an earlier run keeps both from then. **Raw**
+has the stored records of all stages.
+
+No stage records its own failure. The host records the environment's scripts
+only after all of them succeeded or were skipped, so no stored record names the
+script that failed. A setup that failed therefore says after which stage it
+did, with the reason in the attempt's own `error` record, or the run's recorded
+reason when the attempt has none. An attempt that a later one replaced is
+**Failed** when it has such an `error` record, and **Errors** then keeps its
+row. Without one the row says that the attempt did not finish. When the record
+of its end (`attempt_superseded`) gives an expired lease as the cause, the
+details say so.
+
+What the host and the agent say about a failure are steps with a number: the
+reason a runtime reports, such as Claude Code's `[ede_diagnostic]` line, and the
+host's count of failed calls, which the run's outcome shows. Each update of the
+agent's to-dos is the step of the call that made it.
+
+Sources: [`platformRecords.ts`](../../apps/frontend/src/components/features/agents/trajectory/platformRecords.ts),
+[`sandboxSetup.ts`](../../apps/frontend/src/components/features/agents/trajectory/sandboxSetup.ts)
+and [`SetupStepDetails.tsx`](../../apps/frontend/src/components/features/agents/trajectory/SetupStepDetails.tsx).
+
 ### Finding steps in the Trajectory
 
 Chips above the step list keep only the **Errors** steps or the steps of one
@@ -1706,7 +1770,8 @@ step where it was on screen, or, with none selected, the row at the top.
 The list's role labels use the same names for
 the user's and the assistant's steps, and a tool's step is named by its tool; a step on **Other** keeps
 the label of what recorded it, such as **Runtime** or **Workspace**. The lane
-chips count every step once, so they add up to the step count. A failed step's row has a red left edge and a light red tint. When the
+chips count every row of the list once, so they add up to the step count and
+the rows without a number. A failed step's row has a red left edge and a light red tint. When the
 step open in the inspector does not match the chip, the inspector says so and
 offers **Show all steps**, as it does for the search.
 
