@@ -65,6 +65,8 @@ export const contextZhCN: Record<keyof typeof contextEn, string> = {
   'context.diagnostics.caption': '事件、文件活动和命令',
   'context.commands.partial': '部分结果未读取。',
   'context.liveDetail': '这里的 Agent CLI 都不会实时报告窗口有多满。',
+  'context.sizeNotReported': '未报告大小',
+  'context.reportedWindow': '报告的窗口：{window}',
   'context.peak': '最大的一次请求',
   'context.peakDetail': '第 {turn} 次运行',
   'context.requests': '模型请求',

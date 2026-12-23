@@ -77,6 +77,23 @@ def subagent_owned(payload: Mapping[str, Any] | None) -> bool:
     )
 
 
+def codex_usage_is_estimate(usage: Mapping[str, Any]) -> bool:
+    """Whether a Codex ``tokenUsage`` holds Codex's own estimate and no model request.
+
+    After compacting, and when a request exceeds the window, Codex 0.174.0 sends a total
+    with every count beside it 0: in ``last``, or in ``total`` once it stands for a full
+    window. A request whose endpoint reported no counts has no total either.
+    """
+    return any(
+        isinstance(counts, dict)
+        and counts.get("inputTokens") == 0
+        and counts.get("outputTokens") == 0
+        and isinstance(counts.get("totalTokens"), int)
+        and counts["totalTokens"] > 0
+        for counts in (usage.get("last"), usage.get("total"))
+    )
+
+
 def session_title_payload(title: object) -> dict[str, Any] | None:
     """The payload reporting the name an agent gave its session; ``None`` without visible text."""
     if not isinstance(title, str) or not title.strip():

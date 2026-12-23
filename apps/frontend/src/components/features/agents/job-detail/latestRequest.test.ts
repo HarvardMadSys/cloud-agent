@@ -197,6 +197,31 @@ describe('readLatestRequest', () => {
     expect(readLatestRequest(next)).toMatchObject({ tokens: 8_000, compactedAfter: false });
   });
 
+  it('keeps the request before a record that is no request', () => {
+    const none = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, totalTokens: 0 };
+    const usage = (last: object, total: object): Row => {
+      const params = { tokenUsage: { last, total, modelContextWindow: 258_400 } };
+      const notification = { method: 'thread/tokenUsage/updated', params };
+      return ['raw', { protocol: 'codex-app-server', notification }];
+    };
+    const thread = { ...none, inputTokens: 2400, outputTokens: 10, totalTokens: 2410 };
+    // Codex's own estimate after compacting, and when a request exceeded the window.
+    const compacted = usage({ ...none, totalTokens: 9000 }, thread);
+    const full = usage(none, { ...none, totalTokens: 258_400 });
+    for (const estimate of [compacted, full]) {
+      expect(readLatestRequest(events(['raw', codex(1200)], estimate))?.tokens).toBe(1200);
+      expect(readLatestRequest(events(estimate))).toBeNull();
+    }
+    // A request whose endpoint reported no counts has no total either.
+    expect(readLatestRequest(events(['raw', codex(1200)], usage(none, thread)))).toMatchObject({
+      tokens: null,
+    });
+    // A message Claude Code wrote itself, such as an API error, is stored without usage.
+    const own: Row = ['message', { text: 'Prompt is too long', usage: null, usage_id: 'own' }];
+    const answered: Row = ['message', claude('msg_1', 10, 1000, 200)];
+    expect(readLatestRequest(events(answered, own))?.tokens).toBe(1210);
+  });
+
   it('reads pi’s usage event and the window of its snapshot', () => {
     const log = events(
       [
@@ -255,6 +280,63 @@ describe('readLatestRequest', () => {
     );
     // ceil(101 / 4) + 6 + ceil(5 / 2)
     expect(readLatestRequest(log)?.tools).toEqual({ count: 34, tokens: 35 });
+  });
+
+  describe('when the endpoint counts no input as the answer begins', () => {
+    const before: Row = ['message', claude('msg_1', 10, 1000, 200)];
+    const unsized: Row = ['thinking', claude('msg_2', 0, 0, 0)];
+    const outputOnly: Row = ['usage', { usage_id: 'msg_2', usage: { output_tokens: 7 } }];
+
+    it('takes the size that the end of the answer reports', () => {
+      const sized: Row = ['usage', claude('msg_2', 100, 48_000, 0)];
+      expect(readLatestRequest(events(before, unsized, sized))?.tokens).toBe(48_100);
+      // Answered wholly from the cache: it has a size all the same.
+      const cached: Row = ['usage', claude('msg_2', 0, 48_000, 0)];
+      expect(readLatestRequest(events(before, unsized, cached))?.tokens).toBe(48_000);
+    });
+
+    it('says that the size is unknown when nothing reports it, and never 0', () => {
+      const window: Row = ['lifecycle', { phase: 'result', context_windows: { m: 200_000 } }];
+      expect(readLatestRequest(events(before, unsized, outputOnly, window))).toMatchObject({
+        tokens: null,
+        window: 200_000,
+      });
+      const pi: Row = ['usage', { input_tokens: 0, cache_read_tokens: 0 }];
+      const step = bridge({
+        type: 'message.part.updated',
+        properties: { part: { type: 'step-finish', tokens: { input: 0, output: 7 } } },
+      });
+      for (const row of [['raw', codex(0)], ['raw', step], pi] as Row[]) {
+        expect(readLatestRequest(events(before, row))).toMatchObject({ tokens: null });
+      }
+    });
+
+    it('takes no size for a request whose blocks are not held, as on the server', () => {
+      const late: Row = ['usage', claude('msg_2', 100, 48_000, 0)];
+      const delegated: Row = ['message', { ...unsized[1], parent_tool_use_id: 'toolu_1' }];
+      const otherAttempt: Row = ['message', unsized[1], 2];
+      for (const rows of [[], [delegated], [otherAttempt]] as Row[][]) {
+        expect(readLatestRequest(events(...rows, before, late))?.tokens).toBe(1210);
+      }
+      expect(readLatestRequest(events(late))).toBeNull();
+      // The size it began with stays.
+      const sized: Row = ['message', claude('msg_2', 5, 1300, 50)];
+      expect(readLatestRequest(events(before, sized, late))?.tokens).toBe(1355);
+    });
+
+    it('keeps the request before it while the answer still streams', () => {
+      const own: Row[] = [
+        unsized,
+        ['raw', { preview_id: 'msg_2:1', delta: 'I am' }],
+        ['thinking', { ...claude('msg_9', 5, 5, 5), parent_tool_use_id: 'toolu_1' }],
+        ['message', claude('msg_2', 0, 0, 0)],
+      ];
+      expect(readLatestRequest(events(before, ...own))?.tokens).toBe(1210);
+      expect(readLatestRequest(events(...own))).toBeNull();
+      for (const end of [outputOnly, ['tool_result', {}], ['lifecycle', {}]] as Row[]) {
+        expect(readLatestRequest(events(before, ...own, end))).toMatchObject({ tokens: null });
+      }
+    });
   });
 
   it('is null when no event reports a request', () => {
