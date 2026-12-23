@@ -894,7 +894,7 @@ export interface ApiSchemas {
     cpu_missing_reason?: string | null;
     cpu_percent?: number | null;
     cpu_window_seconds?: number | null;
-    freshness: 'fresh' | 'stale' | 'unavailable';
+    freshness: 'fresh' | 'stale';
     inventory: ApiSchemas['HostCapacityInventory'];
     linux_boot_id?: string | null;
     memory_available_bytes?: number | null;

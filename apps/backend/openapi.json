@@ -5236,8 +5236,7 @@
           "freshness": {
             "enum": [
               "fresh",
-              "stale",
-              "unavailable"
+              "stale"
             ],
             "title": "Freshness",
             "type": "string"
