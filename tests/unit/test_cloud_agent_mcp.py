@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import errno
 import hashlib
 import importlib.util
 import json
 import os
 import shutil
 import socket
+import stat
 import struct
 import sys
 import tempfile
@@ -930,3 +932,262 @@ def test_a_report_counts_only_when_the_relay_accepted_it(reply, accepted):
         assert gateway._post_report(url, TOKEN, "{}") is accepted
     finally:
         server.shutdown()
+
+
+# -- a full disk ---------------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def _disk_full(room=0):
+    """While it lasts, files take ``room`` more bytes in all: a short count, then an error."""
+    write = os.write
+
+    def taken(fd, data):
+        nonlocal room
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return write(fd, data)
+        if not room:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        count = write(fd, data[:room])
+        room -= count
+        return count
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(os, "write", taken)
+        yield
+
+
+@contextlib.contextmanager
+def _log_full():
+    """While it lasts, stderr, a gateway's or runner's log, is on a full disk."""
+    log = os.fdopen(os.open("/dev/full", os.O_WRONLY), "w", encoding="utf-8")
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys, "stderr", log)
+        yield
+    with contextlib.suppress(OSError):  # closing it writes once more
+        log.close()
+
+
+ROOM = pytest.mark.parametrize("room", [0, 8], ids=["no-room", "room-for-a-part"])
+
+
+@ROOM
+def test_a_file_the_disk_has_no_room_for_keeps_the_last_one(tmp_path, room):
+    """A cut-off file replaced it, or a temporary one failed every later write."""
+    path = tmp_path / "gateway.json"
+    gateway.write_file(str(path), '{"pid": 1}')
+    with _disk_full(room), pytest.raises(OSError) as full:
+        gateway.write_file(str(path), '{"pid": 2, "started_at": 3}')
+    assert full.value.errno == errno.ENOSPC
+    assert path.read_text() == '{"pid": 1}'
+    assert os.listdir(tmp_path) == ["gateway.json"]
+    gateway.write_file(str(path), '{"pid": 2, "started_at": 3}')
+    assert path.read_text() == '{"pid": 2, "started_at": 3}'
+
+
+def test_a_file_written_in_several_parts_is_whole(tmp_path, monkeypatch):
+    write = os.write
+    monkeypatch.setattr(os, "write", lambda fd, data: write(fd, data[:7]))
+    gateway.write_file(str(tmp_path / "secrets.json"), '{"files": {"KEY": "schlüssel"}}')
+    monkeypatch.undo()
+    written = (tmp_path / "secrets.json").read_text(encoding="utf-8")
+    assert written == '{"files": {"KEY": "schlüssel"}}'
+
+
+def test_a_killed_processs_temporary_file_does_not_stop_the_next_ones_writes(tmp_path):
+    """The next one can have the same pid: its every write failed with FileExistsError."""
+    (tmp_path / f"runner.json.{os.getpid()}.tmp").write_text('{"pid": 1, "sl')
+    gateway.write_file(str(tmp_path / "runner.json"), '{"pid": 2}')
+    assert os.listdir(tmp_path) == ["runner.json"]
+    assert (tmp_path / "runner.json").read_text() == '{"pid": 2}'
+
+
+@ROOM
+def test_an_incident_the_disk_has_no_room_for_costs_no_other(tmp_path, room):
+    journal = tmp_path / "events.jsonl"
+    gateway.append_incident(str(journal), "mcp_server_failed", alias="first")
+    with _disk_full(room), _log_full():
+        gateway.append_incident(str(journal), "mcp_server_failed", alias="lost")
+    gateway.append_incident(str(journal), "mcp_server_failed", alias="second")
+    entries = [json.loads(line) for line in journal.read_text().splitlines()]
+    assert [entry["alias"] for entry in entries] == ["first", "second"]
+    assert os.listdir(tmp_path) == ["events.jsonl"]
+
+
+@ROOM
+def test_a_slot_is_not_admitted_when_its_admission_cannot_be_written(paths, room):
+    """It counted as admitted, or the slot kept the servers of an earlier member."""
+    _admit(paths, 0, _server("theirs"), token=OTHER)
+    with _disk_full(room), pytest.raises(gateway.GatewayError, match="No space left"):
+        _admit(paths, 0, _server("files"))
+    assert os.listdir(paths.admissions) == []
+    admissions = gateway.Admissions(paths)
+    assert admissions.for_token(TOKEN) is None and admissions.for_token(OTHER) is None
+
+    _admit(paths, 0, _server("files"))
+    assert [spec.alias for spec in admissions.for_token(TOKEN).servers] == ["files"]
+
+
+@ROOM
+def test_a_runner_is_not_started_when_its_secrets_cannot_be_written(served, monkeypatch, room):
+    """It counted as started, without its keys or with an earlier member's."""
+    monkeypatch.setattr(gateway, "RUNNER_UID_BASE", os.getuid())
+    spawned = []
+    monkeypatch.setattr(gateway, "_spawn", lambda argv, log: spawned.append(argv[0]))
+    monkeypatch.setattr(gateway, "_running", lambda *_: {"pid": 1} if spawned else None)
+    _give_secrets(served, 0, {"files": {"KEY": "theirs"}})
+    mine = {"secrets": {"files": {"KEY": "mine"}}}
+    runner = gateway.Runner(served, 0, idle_s=60)  # reads them as one already up would
+
+    with _disk_full(room), pytest.raises(gateway.GatewayError, match="No space left"):
+        gateway.runner_start(served, 0, idle_s=60, secrets=mine)
+    assert spawned == []
+    assert runner.secrets() == {}
+
+    gateway.runner_start(served, 0, idle_s=60, secrets=mine)
+    assert spawned == ["_runner"]
+    assert runner.secrets() == {"files": {"KEY": "mine"}}
+
+
+@pytest.fixture
+def own_port(paths, monkeypatch):
+    """A state directory, and whichever port is free, for a gateway this test runs."""
+    os.makedirs(paths.state)
+    monkeypatch.setattr(gateway, "PORT", 0)
+
+
+async def _started(process):
+    """``process.run`` up to its ready line: that line, and the running task."""
+    ready_r, ready_w = os.pipe()
+    ready = asyncio.Event()
+    asyncio.get_running_loop().add_reader(ready_r, ready.set)
+    task = asyncio.create_task(process.run(ready_w))
+    waiting = asyncio.create_task(ready.wait())
+    await asyncio.wait({task, waiting}, return_when=asyncio.FIRST_COMPLETED)
+    waiting.cancel()
+    asyncio.get_running_loop().remove_reader(ready_r)
+    if task.done():
+        task.result()  # raises what ended it
+    with os.fdopen(ready_r, "rb") as line:
+        return line.readline().decode(), task
+
+
+@ROOM
+@pytest.mark.parametrize("kind", ["gateway", "runner"])
+def test_a_process_that_cannot_write_its_record_ends_and_says_why(paths, own_port, kind, room):
+    """With a cut-off record it ran on, where nobody could find it."""
+
+    def process():
+        if kind == "gateway":
+            return gateway.Gateway(paths)
+        return gateway.Runner(paths, 0, idle_s=60)
+
+    async def scenario():
+        with _disk_full(room):
+            line, task = await _started(process())
+            assert line.startswith("error cannot write") and "No space left" in line
+            assert await task == 1
+        assert os.listdir(paths.state) == os.listdir(paths.slot_dir(0)) == []
+
+        again = process()
+        line, task = await _started(again)
+        assert line.startswith("ok")
+        again.stopping.set()
+        assert await task == 0
+
+    asyncio.run(asyncio.wait_for(scenario(), 30))
+
+
+def test_a_gateway_and_a_runner_serve_with_no_room_for_their_logs(served, own_port, monkeypatch):
+    """Each ended right after its ready line."""
+    _admit(served, 0, _server("files"))
+    monkeypatch.setattr(gateway, "RUNNER_UID_BASE", os.getuid())
+
+    async def scenario():
+        processes = [gateway.Gateway(served), gateway.Runner(served, 0, idle_s=60)]
+        started = [await _started(process) for process in processes]
+        assert all(line.startswith("ok") for line, _ in started)
+        _, reply = await _rpc(processes[0], "tools/list", host=f"127.0.0.1:{gateway.PORT}")
+        assert [tool["name"] for tool in reply["result"]["tools"]] == ["files__echo", "files__slow"]
+        for process in processes:
+            process.stopping.set()
+        assert await asyncio.gather(*(task for _, task in started)) == [0, 0]
+        assert not os.path.exists(served.runner_socket(0))
+
+    with _log_full():
+        asyncio.run(asyncio.wait_for(scenario(), 30))
+
+
+def test_a_request_is_answered_with_no_room_for_its_log_line(served):
+    """The line came first and raised, so every request ended without an answer."""
+    _admit(served, 0, _server())
+
+    async def scenario():
+        response, reply = await _rpc(gateway.Gateway(served), "initialize")
+        assert response.status == "200 OK" and "result" in reply
+
+    with _log_full():
+        asyncio.run(scenario())
+
+
+def test_a_broken_server_costs_no_other_its_tools_with_no_room_to_log_it(served):
+    _admit(served, 0, _server("bad", env={"FAKE_BROKEN": "1"}), _server("good", "pkg@1.0.0"))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        try:
+            tools = await runner.list_tools()
+            assert [tool["name"] for tool in tools] == ["good__echo", "good__slow"]
+        finally:
+            _stop_all(runner)
+
+    with _log_full():
+        asyncio.run(asyncio.wait_for(scenario(), 30))
+
+
+def test_every_withdrawn_server_is_stopped_with_no_room_to_log_it(served):
+    """The first one's line raised, and ended the runner's watch over all of them."""
+    _admit(served, 0, _server("one", "pkg@1.0.0"), _server("two", "pkg@2.0.0"))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        await runner.list_tools()
+        processes = [backend.process for backend in runner.backends.values()]
+        gateway.admit(served, 0, _admission())
+        runner.retire()
+        assert not runner.backends
+        assert [await process.wait() for process in processes] == [-15, -15]
+
+    with _log_full():
+        asyncio.run(asyncio.wait_for(scenario(), 30))
+
+
+def test_a_crash_is_journalled_with_no_room_to_log_it(served):
+    _admit(served, 0, _server("crashes", env={"FAKE_EXIT_AFTER_LIST": "1"}))
+
+    async def scenario():
+        runner = gateway.Runner(served, 0, idle_s=60)
+        await runner.list_tools()
+        [backend] = runner.backends.values()
+        await backend.reader_task
+
+    with _log_full():
+        asyncio.run(asyncio.wait_for(scenario(), 30))
+    assert [entry["phase"] for entry in _incidents(served)] == ["crashed"]
+
+
+def test_a_report_the_relay_did_not_take_is_sent_again_with_no_room_to_log_it(paths):
+    """The line raised, so the tools counted as reported."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as closed:
+        closed.bind(("127.0.0.1", 0))  # and does not listen
+        url = f"http://127.0.0.1:{closed.getsockname()[1]}/v1/agent/mcp"
+        admission = gateway.parse_admission(0, {**_admission(_server()), "report_url": url})
+
+        async def scenario():
+            gw = gateway.Gateway(paths)
+            gw.report(admission, TOKEN, {"files": [{"name": "echo"}]})
+            await asyncio.gather(*gw._reports)
+            assert gw.reported == {}
+
+        with _log_full():
+            asyncio.run(asyncio.wait_for(scenario(), 30))

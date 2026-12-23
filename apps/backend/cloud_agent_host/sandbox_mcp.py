@@ -7,7 +7,9 @@ address and runs nothing; and the slot's runner, ``agent-mcp-<slot>``, which run
 servers and answers only the gateway. A member cannot switch to any of them.
 
 A launch whose admission fails is not told of the ``sandbox`` server at all: its CLI would send
-its MCP credential to whatever held the gateway's fixed address.
+its MCP credential to whatever held the gateway's fixed address. When only the gateway or the
+runner fails, the admission is removed again: a runner that is already up would start the servers
+without this launch's secret values.
 
 A launch that names no sandbox servers removes the slot's admission, so a server the user
 turned off is not reachable even with an earlier credential. That exec is skipped only for a
@@ -142,12 +144,14 @@ def admit_sandbox_mcp(
             thread_id=thread_id,
             slot=slot_id,
         )
+    admitted = False
     try:
         _step(manager, spec, "admission", ["admit", str(slot_id)], ROOT_UID, document)
         if not servers:
             with _known_clean_lock:
                 _known_clean.add(key)
             return False
+        admitted = True
         # The gateway first: no server the runner starts can then take its fixed address.
         _step(manager, spec, "gateway", ["service", "start"], MCP_SERVICE_UID)
         uid = MCP_RUNNER_UID_BASE + slot_id
@@ -156,5 +160,7 @@ def admit_sandbox_mcp(
         _step(manager, spec, "server runner", ["runner", "start", str(slot_id)], uid, secrets)
     except _StepFailed as exc:
         logger.warning("sandbox MCP for %s slot %s: %s", spec.container_name, slot_id, exc)
+        if admitted:
+            admit_sandbox_mcp(manager, spec, slot_id=slot_id, credential=credential, servers=())
         return False
     return True
