@@ -80,7 +80,7 @@ export function EnvironmentDialog({
   const [confirmingClose, setConfirmingClose] = useState(false);
   const [importing, setImporting] = useState(false);
   const [dotenv, setDotenv] = useState('');
-  const [preview, setPreview] = useState<ImportPreview[] | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [suggestions, setSuggestions] = useState<ScriptSuggestion[] | null>(null);
   const [history, setHistory] = useState<EnvironmentConfig[] | null>(null);
   const [restoring, setRestoring] = useState<number | null>(null);
