@@ -151,11 +151,12 @@ class SourceControlRepository(GitHubAccountSession, GitLabAccountSession, Protoc
         each bound database mutation commits before its provider call.
 
         A session keeps one pooled connection for those provider calls, so a
-        process holds only a few at once. ``None`` means that another session
-        holds the lock or that this process holds as many as it may. It comes
-        at once and with nothing held: whoever waits for its turn
+        process holds only a few at once for each provider. ``None`` means that
+        another session holds the lock or that this process holds as many as it
+        may. It comes at once and with nothing held: whoever waits for its turn
         (:func:`~cloud_agent.source_control.token_renewal.when_unlocked`) tries
-        again and keeps no connection meanwhile. Waiters have no order.
+        again and keeps no connection meanwhile. The lock itself keeps no order
+        among those who try.
 
         This orders live callers; it cannot make GitHub's external revoke
         atomic with the database across a process crash, so revocation retains
@@ -171,8 +172,7 @@ class SourceControlRepository(GitHubAccountSession, GitLabAccountSession, Protoc
         The lock spans token exchange/revocation as well as the local mutation,
         so whichever operation enters first completes before the other starts.
         Refresh rotation takes the same lock for claim, provider I/O and store.
-        ``None`` means what it does in :meth:`try_serialize_github_account`,
-        and both draw on the same few sessions.
+        ``None`` means what it does in :meth:`try_serialize_github_account`.
         """
         ...
 

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from typing import TYPE_CHECKING, Any, Protocol
+from weakref import WeakValueDictionary
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -90,29 +93,61 @@ class _SourceControlStorage(Protocol):
 #: How long a connection change waits for its turn: under the minute after which a proxy in front
 #: of the service may give up, so that the answer still reaches the owner.
 _TURN_WAIT_S = 30.0
+#: How long the answer to a disconnect waits for one provider's repositories. A token that is due
+#: may wait far longer to be renewed, and its renewal goes on without this answer.
+_LISTING_WAIT_S = 10.0
+#: Each owner's connection changes in this process, by provider: they are made in the order they
+#: came, so a disconnect that waited never undoes a connect begun after it.
+_CHANGES: WeakValueDictionary[tuple[str, str], asyncio.Lock] = WeakValueDictionary()
+
+
+def _busy(advice: str, **headers: str) -> HTTPException:
+    """The refusal of a change whose turn did not come."""
+    return typed_error(
+        503,
+        "source_control_busy",
+        f"Earlier connection changes are still in progress. Nothing was changed. {advice}",
+        **headers,
+    )
+
+
+def _connect_busy() -> HTTPException:
+    """Without ``Retry-After``: the one-time state is used, so only a new authorization helps."""
+    return _busy("Start connecting again in a minute.")
+
+
+def _disconnect_busy() -> HTTPException:
+    return _busy("Try again in a minute.", **{"Retry-After": "60"})
 
 
 async def _in_turn[S, T](
-    lock: Callable[[], AbstractAsyncContextManager[S | None]],
+    provider: str,
+    user_id: str,
+    try_lock: Callable[..., AbstractAsyncContextManager[S | None]],
     change: Callable[[S], Awaitable[T]],
+    *,
+    busy: HTTPException,
 ) -> T:
-    """Make one connection change holding the owner's account lock, or refuse it as busy.
+    """Make one connection change holding the owner's account lock, or refuse it as ``busy``.
 
-    A request that waits for its turn holds nothing, so one whose client left while it waited
-    keeps nothing from the others.
+    A request that waits for its turn holds no database connection, so one whose client left
+    while it waited keeps nothing from the others.
     """
-    return await when_unlocked(
-        lock,
-        change,
-        wait_s=_TURN_WAIT_S,
-        busy=typed_error(
-            503,
-            "source_control_busy",
-            "Earlier connection changes are still in progress. Nothing was changed. "
-            "Try again in a minute.",
-            **{"Retry-After": "60"},
-        ),
-    )
+    give_up_at = time.monotonic() + _TURN_WAIT_S
+    earlier = _CHANGES.setdefault((provider, user_id), asyncio.Lock())
+    try:
+        await asyncio.wait_for(earlier.acquire(), _TURN_WAIT_S)
+    except TimeoutError:
+        raise busy from None
+    try:
+        return await when_unlocked(
+            lambda: try_lock(user_id=user_id),
+            change,
+            wait_s=max(0.0, give_up_at - time.monotonic()),
+            busy=busy,
+        )
+    finally:
+        earlier.release()
 
 
 def _oauth_error(exc: Exception) -> HTTPException:
@@ -244,13 +279,16 @@ async def _connect_github_for_user(
     # GitHub revokes a user's whole App authorization, not one token: serialized before the code
     # is exchanged, so a concurrent disconnect cannot revoke the just-minted grant.
     profile, installations = await _in_turn(
-        lambda: store.source_control.try_serialize_github_account(user_id=user_id),
+        "github",
+        user_id,
+        store.source_control.try_serialize_github_account,
         lambda account_store: _complete_github_connection(
             body=body,
             user_id=user_id,
             account_store=account_store,
             app_credentials=app_credentials,
         ),
+        busy=_connect_busy(),
     )
     install_url = None
     # Offered whenever the App is not on the user's own account: a member of an organization
@@ -352,11 +390,13 @@ async def _source_control_providers(
     gitlab_oauth: GitLabOAuthClient | None,
     github_load_status: LoadStatus,
     gitlab_load_status: LoadStatus,
+    listing_wait_s: float | None = None,
 ) -> list[SourceControlProviderResponse]:
     """Build user-scoped provider status with no credential material.
 
     An unavailable provider has no client, so it offers no connect link, while the user's own
-    connections still come from their records.
+    connections still come from their records. A provider whose repositories take longer than
+    ``listing_wait_s`` is answered without them.
     """
     github_install_url = (setting_env("AGENT_GITHUB_APP_INSTALL_URL") or "").strip()
     github_configured = github_connect_configured(app_credentials)
@@ -395,12 +435,17 @@ async def _source_control_providers(
                 extra={"event": "agent_github_manage_url_unavailable", "reason": str(exc)},
             )
 
-    github_repos = await repos_for_user(
-        user_id,
-        store=store.source_control,
-        app_credentials=app_credentials,
-        env={"AGENT_REPO_ALLOWLIST": ""},
-    )
+    github_repos: list[str] = []
+    try:
+        async with asyncio.timeout(listing_wait_s):
+            github_repos = await repos_for_user(
+                user_id,
+                store=store.source_control,
+                app_credentials=app_credentials,
+                env={"AGENT_REPO_ALLOWLIST": ""},
+            )
+    except TimeoutError:
+        github_error = github_error or "GitHub repositories are temporarily unavailable."
     providers = [
         SourceControlProviderResponse(
             provider="github",
@@ -439,10 +484,11 @@ async def _source_control_providers(
                 store.source_control, user_id=user_id
             )
             if gitlab_connection:
-                gitlab_projects = await gitlab_oauth.projects_for_connection(
-                    store.source_control, gitlab_connection
-                )
-        except SourceControlError:
+                async with asyncio.timeout(listing_wait_s):
+                    gitlab_projects = await gitlab_oauth.projects_for_connection(
+                        store.source_control, gitlab_connection
+                    )
+        except (SourceControlError, TimeoutError):
             if gitlab_connection:
                 gitlab_error = "GitLab repositories are temporarily unavailable."
             else:
@@ -571,7 +617,9 @@ async def connect_gitlab_integration(
         if verifier is None:
             raise OAuthStateError("The source-control authorization expired or is invalid.")
         connection_id, profile, projects = await _in_turn(
-            lambda: job_store.source_control.try_serialize_gitlab_account(user_id=user["user_id"]),
+            "gitlab",
+            user["user_id"],
+            job_store.source_control.try_serialize_gitlab_account,
             lambda account_store: _complete_gitlab_connection(
                 code=body.code,
                 verifier=verifier,
@@ -579,6 +627,7 @@ async def connect_gitlab_integration(
                 account_store=account_store,
                 gitlab_oauth=gitlab_oauth,
             ),
+            busy=_connect_busy(),
         )
     except HTTPException:
         raise
@@ -634,8 +683,11 @@ async def disconnect_gitlab_integration(
                 logger.warning("agent_gitlab_revoke_failed", exc_info=True)
 
     await _in_turn(
-        lambda: job_store.source_control.try_serialize_gitlab_account(user_id=user["user_id"]),
+        "gitlab",
+        user["user_id"],
+        job_store.source_control.try_serialize_gitlab_account,
         disconnect,
+        busy=_disconnect_busy(),
     )
     return SourceControlIntegrationsResponse(
         providers=await _source_control_providers(
@@ -645,6 +697,7 @@ async def disconnect_gitlab_integration(
             gitlab_oauth=gitlab_oauth,
             github_load_status=github.load_status,
             gitlab_load_status=gitlab_load_status,
+            listing_wait_s=_LISTING_WAIT_S,
         ),
         # This response replaces the page's whole state.
         mcp=await _mcp_integrations(user_id=user["user_id"], store=job_store),
@@ -706,8 +759,11 @@ async def disconnect_github_account(
             credentials.forget_user(user["user_id"])
 
     await _in_turn(
-        lambda: job_store.source_control.try_serialize_github_account(user_id=user["user_id"]),
+        "github",
+        user["user_id"],
+        job_store.source_control.try_serialize_github_account,
         disconnect,
+        busy=_disconnect_busy(),
     )
     logger.info("agent_github_disconnected", extra={"event": "agent_github_disconnected"})
     return SourceControlIntegrationsResponse(
@@ -718,6 +774,7 @@ async def disconnect_github_account(
             gitlab_oauth=gitlab_oauth,
             github_load_status=github.load_status,
             gitlab_load_status=gitlab_load_status,
+            listing_wait_s=_LISTING_WAIT_S,
         ),
         mcp=await _mcp_integrations(user_id=user["user_id"], store=job_store),
     )

@@ -25,7 +25,7 @@ from cloud_agent.source_control.source_control import (
 )
 from cloud_agent.source_control.token_renewal import when_unlocked
 from cloud_agent.storage.repositories.source_control import (
-    ACCOUNT_SESSIONS_AT_ONCE,
+    ACCOUNT_SESSIONS_PER_PROVIDER,
     PostgresSourceControlRepository,
 )
 
@@ -399,32 +399,29 @@ async def test_the_account_lock_holds_across_control_plane_processes(pool, store
         await asyncio.gather(*pending, return_exceptions=True)
 
 
-async def test_a_process_holds_only_a_few_account_locks_of_all_users_and_providers(
-    pool, store
-) -> None:
+async def test_a_process_holds_only_a_few_account_locks_for_each_provider(pool, store) -> None:
     """Each lock keeps a pooled connection, so past the limit a try gets none and takes none."""
-    locks = [
-        store.try_serialize_github_account(user_id=_OWNER),
-        store.try_serialize_gitlab_account(user_id=_OWNER),
-        store.try_serialize_github_account(user_id="user-2"),
-        store.try_serialize_github_account(user_id="user-3"),
-    ]
-    assert len(locks) > ACCOUNT_SESSIONS_AT_ONCE
+    users = [f"user-{number}" for number in range(ACCOUNT_SESSIONS_PER_PROVIDER)]
     in_use = pool.get_size() - pool.get_idle_size()
     async with contextlib.AsyncExitStack() as held:
-        for lock in locks[:ACCOUNT_SESSIONS_AT_ONCE]:
-            assert await held.enter_async_context(lock) is not None
-        for lock in locks[ACCOUNT_SESSIONS_AT_ONCE:]:
-            async with lock as session:
+        for provider_locks in (
+            store.try_serialize_github_account,
+            store.try_serialize_gitlab_account,
+        ):
+            for user_id in users:
+                session = await held.enter_async_context(provider_locks(user_id=user_id))
+                assert session is not None
+            async with provider_locks(user_id="one-more") as session:
                 assert session is None
-                assert pool.get_size() - pool.get_idle_size() - in_use == ACCOUNT_SESSIONS_AT_ONCE
+        taken = pool.get_size() - pool.get_idle_size() - in_use
+        assert taken == 2 * ACCOUNT_SESSIONS_PER_PROVIDER
         # Another control-plane process has its own few.
         async with PostgresSourceControlRepository(pool).try_serialize_github_account(
-            user_id="user-3"
+            user_id="one-more"
         ) as session:
             assert session is not None
 
-    async with store.try_serialize_github_account(user_id="user-3") as session:
+    async with store.try_serialize_github_account(user_id="one-more") as session:
         assert session is not None
 
 

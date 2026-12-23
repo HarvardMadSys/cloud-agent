@@ -58,14 +58,14 @@ export interface GitHubConnectionApi {
   install_url: string | null;
 }
 
-/** Refusals said in the reader's language, by code (`_in_turn` in `api/source_control.py`). */
-const CHANGE_REFUSALS: Readonly<Record<string, TranslationKey>> = {
+/** Refusals said in the reader's language, by code (`_busy` in `api/source_control.py`). */
+const DISCONNECT_REFUSALS: Readonly<Record<string, TranslationKey>> = {
   source_control_busy: 'integrations.refused.busy',
 };
 
-/** The same for connecting (`_oauth_error` there). */
+/** The same for connecting (`_busy` and `_oauth_error` there). */
 const CONNECT_REFUSALS: Readonly<Record<string, TranslationKey>> = {
-  ...CHANGE_REFUSALS,
+  source_control_busy: 'integrations.refused.connectBusy',
   oauth_state_invalid: 'integrations.refused.expired',
   source_control_connect_failed: 'integrations.refused.failed',
 };
@@ -94,7 +94,7 @@ export async function connectGitLab(
 export async function disconnectGitHubAccount(): Promise<AgentIntegrationsApi> {
   return requestJson<AgentIntegrationsApi>('/v1/agent/integrations/github', {
     method: 'DELETE',
-  }).catch(worded(CHANGE_REFUSALS));
+  }).catch(worded(DISCONNECT_REFUSALS));
 }
 
 export async function disconnectAgentIntegration(
@@ -104,7 +104,7 @@ export async function disconnectAgentIntegration(
   await requestOk(
     `/v1/agent/integrations/${provider}/connections/${encodeURIComponent(connectionId)}`,
     { method: 'DELETE' },
-  ).catch(worded(CHANGE_REFUSALS));
+  ).catch(worded(DISCONNECT_REFUSALS));
 }
 
 export interface RepoBranchesApi {
