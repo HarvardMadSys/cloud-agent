@@ -133,7 +133,7 @@ it('says the run’s state and time in one pill, and offers Stop until the run h
   );
 
   const pill = screen.getByRole('group', { name: 'Run status' });
-  expect(pill).toHaveTextContent(/^Finishing·1m 1[56]s$/);
+  expect(pill).toHaveTextContent(/^Finishing 1m 1[56]s$/);
   expect(pill.firstElementChild).toHaveClass('ui-pulse', 'motion-reduce:animate-none');
   const stop = screen.getByRole('button', { name: 'Stop' });
   expect(stop).toHaveClass('ui-button-secondary');
@@ -143,11 +143,32 @@ it('says the run’s state and time in one pill, and offers Stop until the run h
 
   const finishedAt = new Date(Date.parse(startedAt) + 123_000).toISOString();
   rerender(header(undefined, { ...job, state: 'needs_review', startedAt, finishedAt }, 'done'));
-  expect(screen.getByRole('group', { name: 'Run status' })).toHaveTextContent(/^Done·2m 3s$/);
+  expect(screen.getByRole('group', { name: 'Run status' })).toHaveTextContent(/^Done 2m 3s$/);
   expect(screen.getByRole('group', { name: 'Run status' }).firstElementChild).not.toHaveClass(
     'ui-pulse',
   );
   expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+});
+
+it('gives ticking seconds two digits, and the time of a run that has ended as it is elsewhere', () => {
+  vi.useFakeTimers();
+  try {
+    const startedAt = new Date(Date.now() - 124_000).toISOString();
+    const { rerender } = render(
+      header(undefined, { ...job, state: 'running', startedAt }, 'thinking'),
+    );
+    const pill = screen.getByRole('group', { name: 'Run status' });
+    expect(pill).toHaveTextContent(/^Thinking 2m 04s$/);
+    expect(pill).toHaveAttribute('title', 'Thinking · 2m 4s');
+    act(() => vi.advanceTimersByTime(6000));
+    expect(pill).toHaveTextContent(/^Thinking 2m 10s$/);
+
+    const finishedAt = new Date(Date.parse(startedAt) + 124_000).toISOString();
+    rerender(header(undefined, { ...job, state: 'needs_review', startedAt, finishedAt }, 'done'));
+    expect(pill).toHaveTextContent(/^Done 2m 4s$/);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('shows the whole title on one line, cut by the width it has, with the title as its tooltip', () => {

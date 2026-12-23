@@ -7,7 +7,7 @@ import { SidebarMotionSignal, type ListMotion } from '../sidebar/sidebarMotionSi
 
 /**
  * The narrowest header, in rem of its content box, whose one row holds every control that can show
- * at once and a title of 11rem, measured in English, which needs the most
+ * at once and a title of 12rem, measured in English, which needs the most
  * (`steady-header.spec.ts`).
  */
 export const ONE_ROW_FITS_REM = 71;

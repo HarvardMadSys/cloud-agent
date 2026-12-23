@@ -86,7 +86,7 @@ it.each([
       </LocaleProvider>,
     );
     const pill = screen.getByRole('group', { name: 'Run status' });
-    expect(pill).toHaveTextContent(`${label}·3s`);
+    expect(pill).toHaveTextContent(`${label} 3s`);
     const icon = screen.getByRole('img', { name: label });
     expect(colour(pill.firstElementChild)).toBe(expected);
     expect(colour(icon.querySelector('svg'))).toBe(expected);
@@ -126,7 +126,7 @@ it.each([
       </LocaleProvider>,
     );
     const pill = screen.getByRole('group', { name: 'Run status' });
-    expect(pill).toHaveTextContent(`${label}·3s`);
+    expect(pill).toHaveTextContent(`${label} 3s`);
     const icon = screen.getByRole('img', { name: label });
     expect(colour(pill.firstElementChild)).toBe(expected);
     expect(colour(icon.querySelector('svg'))).toBe(expected);

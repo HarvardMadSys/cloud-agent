@@ -14,11 +14,16 @@ import {
 } from '../runState';
 import { RUN_STATE_TONES, TONE_FILL } from '../stateTones';
 
+/** "2m 05s" while the seconds tick, so that the pill does not change width twice a minute. */
+const steadySeconds = (clock: string) => clock.replace(/m (?=\ds$)/, 'm 0');
+
 /**
- * The run's state in the task header, and how long it has taken. Not a live region: the
- * transcript's status line announces what the agent does. In a header narrower than 42rem it shows
- * the time while the run is live, and the state once it has ended (`agent-conversation-status` in
- * `globals.css`).
+ * The run's state in the task header, and how long it has taken, which stands at the pill's end.
+ * While the run is live, the state has the room of the longest that a working run goes back to, so
+ * that neither moves as it changes; once the run has ended, the pill is as wide as its words. Not a
+ * live region: the transcript's status line announces what the agent does. In a header narrower
+ * than 42rem it shows the time while the run is live, and the state once it has ended
+ * (`agent-conversation-status` in `globals.css`).
  */
 export function RunStatusPill({
   job,
@@ -43,7 +48,8 @@ export function RunStatusPill({
       role="group"
       aria-label={t('runState.region')}
       title={clock ? `${label} · ${clock}` : label}
-      className="agent-conversation-status inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-muted px-2 text-xs text-foreground ring-1 ring-inset ring-border/70"
+      data-live={live}
+      className="agent-conversation-status inline-flex h-6 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-surface-muted pl-2 pr-2.5 text-xs text-foreground ring-1 ring-inset ring-border/70"
     >
       <span
         aria-hidden="true"
@@ -53,19 +59,18 @@ export function RunStatusPill({
       />
       {/* One state's words fade into the next's while the dot's colour eases to
           it. The time beside them is left alone. */}
-      <CrossfadeLabel id={run} className={live && clock ? 'agent-conversation-label' : ''}>
+      <CrossfadeLabel
+        id={run}
+        className={`agent-conversation-state ${live && clock ? 'agent-conversation-label' : ''}`}
+      >
         {label}
-      </CrossfadeLabel>
+      </CrossfadeLabel>{' '}
       {clock ? (
-        <>
-          {/* Below 42rem only one of the two shows, so the dot between them goes too. */}
-          <span aria-hidden="true" className="agent-conversation-label text-muted">
-            ·
-          </span>
-          <span className={`tabular-nums text-muted ${live ? '' : 'agent-conversation-label'}`}>
-            {clock}
-          </span>
-        </>
+        <span
+          className={`agent-conversation-clock tabular-nums text-muted ${live ? '' : 'agent-conversation-label'}`}
+        >
+          {live ? steadySeconds(clock) : clock}
+        </span>
       ) : null}
     </span>
   );
