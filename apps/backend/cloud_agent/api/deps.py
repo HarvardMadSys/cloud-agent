@@ -186,7 +186,7 @@ def get_gitlab_load_status(
     source_control: SourceControlRuntime | None = Depends(get_source_control),
     gitlab_oauth: Any | None = Depends(get_agent_gitlab_oauth),
 ) -> LoadStatus:
-    """GitLab's load status, which cannot change after startup."""
+    """GitLab's load status; saved settings that change GitLab's configuration load it again."""
     if source_control is not None:
         return source_control.gitlab.load_status
     return "ready" if gitlab_oauth is not None else "unconfigured"

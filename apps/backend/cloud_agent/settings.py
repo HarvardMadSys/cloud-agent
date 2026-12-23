@@ -842,7 +842,8 @@ def _validate_relations(
             )
             if problems is None or smaller in changed or larger in changed:
                 raise ValueError(message)
-            # The pairs share no key, and every default pair is ordered.
+            # Every default pair is ordered. The two upload pairs share a key, whose default is also
+            # its maximum: using it leaves the pair before still ordered.
             problems.append(f"{message}; using the defaults for both instead")
             values[smaller] = SETTINGS_BY_KEY[smaller].default
             values[larger] = SETTINGS_BY_KEY[larger].default
