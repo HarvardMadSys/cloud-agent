@@ -1,4 +1,4 @@
-"""A server its provider created and never shows ready."""
+"""A server its provider created that never becomes usable."""
 
 from __future__ import annotations
 
@@ -131,6 +131,11 @@ async def _pool(r, db) -> None:
                    deployment_profiles=ARRAY['slot-a']"""
         )
         await conn.execute(
+            """UPDATE agent_compute_allocations
+               SET connection_id='pool-cloudlab',ssh_connection_id='pool-ssh' WHERE id=$1""",
+            r.allocation_id,
+        )
+        await conn.execute(
             """INSERT INTO agent_cloudlab_autoscaling_profile_reservations
                (deployment_profile,profile_snapshot,allocation_id)
                VALUES ('slot-a','{"id":"slot-a"}',$1)""",
@@ -143,8 +148,8 @@ async def _pool(r, db) -> None:
         )
 
 
-async def _timeouts(r) -> dict:
-    return (await r.repo.get_cloudlab_autoscaling())["runtime"]["last_decision"]["boot_timeouts"]
+async def _failures(r) -> dict:
+    return (await r.repo.get_cloudlab_autoscaling())["runtime"]["last_decision"]["failed_servers"]
 
 
 async def test_the_pool_releases_its_server_that_never_boots_and_adds_another(
@@ -176,7 +181,7 @@ async def test_the_pool_releases_its_server_that_never_boots_and_adds_another(
         ("acquire", "pending")
     ]
     # Counted once, and kept by the decision that added the next one.
-    assert (await _timeouts(r))["count"] == 1
+    assert (await _failures(r))["count"] == 1
 
 
 async def test_a_release_cut_short_after_its_answer_keeps_its_reason_and_is_counted(
@@ -208,21 +213,21 @@ async def test_a_release_cut_short_after_its_answer_keeps_its_reason_and_is_coun
     await CloudLabAutoscaler(
         repository=r.repo, host_pool=host_pool_store.host_pool, expected_deployment_sha=""
     ).reconcile()
-    assert (await _timeouts(r))["count"] == 1
+    assert (await _failures(r))["count"] == 1
 
 
-async def test_a_pool_stopped_by_boot_timeouts_goes_on_once_its_settings_are_saved(
+async def test_a_pool_stopped_by_failed_servers_goes_on_once_its_settings_are_saved(
     host_pool_db, host_pool_store, hosts, monkeypatch
 ):
     r = await _stuck(host_pool_store, hosts, monkeypatch)
     await _look(r, host_pool_db)
     await _pool(r, host_pool_db)
     async with host_pool_db.acquire() as conn:
-        # Two servers timed out before this one, and their records are gone.
+        # Two servers failed before this one, and their records are gone.
         await conn.execute(
             """UPDATE agent_cloudlab_autoscaling_runtime SET last_decision=
                '{"action":"steady",
-                 "boot_timeouts":{"count":2,"until":"2026-01-01T00:00:00+00:00"}}'"""
+                 "failed_servers":{"count":2,"until":"2026-01-01T00:00:00+00:00"}}'"""
         )
     await _look(r, host_pool_db, waited=BOOT_LIMIT)
     alert = AsyncMock()
@@ -237,7 +242,7 @@ async def test_a_pool_stopped_by_boot_timeouts_goes_on_once_its_settings_are_sav
         await autoscaler.reconcile()
 
     pool = await r.repo.get_cloudlab_autoscaling()
-    assert pool["runtime"]["blocker_code"] == "boot_timeouts"
+    assert pool["runtime"]["blocker_code"] == "failed_servers"
     assert len(await r.repo.list_operations()) == 1
     alert.assert_awaited_once()
 
@@ -252,5 +257,81 @@ async def test_a_pool_stopped_by_boot_timeouts_goes_on_once_its_settings_are_sav
 
     pool = await r.repo.get_cloudlab_autoscaling()
     assert pool["runtime"]["blocker_code"] is None
-    assert (await _timeouts(r))["count"] == 0
+    assert (await _failures(r))["count"] == 0
     assert len(await r.repo.list_operations()) == 2
+
+
+async def test_the_pool_releases_a_server_that_never_registers_its_keys(
+    host_pool_db, host_pool_store, hosts, monkeypatch
+):
+    r = await _stuck(host_pool_store, hosts, monkeypatch)
+    await _pool(r, host_pool_db)
+    await _look(r, host_pool_db)
+    ((external_id, experiment),) = r.cloud.experiments.items()
+    r.cloud.experiments[external_id] = experiment.model_copy(
+        update={"state": "ready", "raw_state": "ready", "scope_complete": True}
+    )
+    waiting = await _look(r, host_pool_db)
+    assert (waiting["state"], waiting["step"]) == ("waiting", "waiting_for_registration")
+    async with host_pool_db.acquire() as conn:
+        await conn.execute(
+            "UPDATE agent_compute_node_registrations SET expires_at=NOW()-INTERVAL '1 minute'"
+        )
+
+    ended = await _look(r, host_pool_db)
+
+    assert (ended["state"], _reasons(ended)) == ("failed", ["resource_failed"])
+    assert ended["message"] == (
+        "This server did not register its SSH host keys in time; it was released"
+    )
+    diagnostic = ended["result"]["provider_diagnostic"]
+    assert diagnostic["provider_reason_code"] == "registration_expired"
+    assert r.cloud.released == [external_id]
+    assert r.nodes.calls == []
+    await CloudLabAutoscaler(
+        repository=r.repo, host_pool=host_pool_store.host_pool, expected_deployment_sha=""
+    ).reconcile()
+    pool = await r.repo.get_cloudlab_autoscaling()
+    assert [member["state"] for member in pool["members"]] == ["released", "provisioning"]
+    assert (await _failures(r))["count"] == 1
+
+
+@pytest.mark.parametrize("placed", [True, False])
+async def test_a_pool_whose_servers_fail_at_once_waits_between_them_and_stops_unless_none_is_free(
+    host_pool_db, host_pool_store, hosts, monkeypatch, placed
+):
+    r = await rig(host_pool_store, hosts, monkeypatch)
+    (r.cloud.broken_types if placed else r.cloud.failing_types).add("first")
+    await _pool(r, host_pool_db)
+    alert = AsyncMock()
+    autoscaler = CloudLabAutoscaler(
+        repository=r.repo,
+        host_pool=host_pool_store.host_pool,
+        expected_deployment_sha="",
+        alert=alert,
+    )
+
+    async def cooldown(offset: str) -> None:
+        async with host_pool_db.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_cloudlab_autoscaling_runtime SET cooldown_until=NOW()+$1::text::interval",
+                offset,
+            )
+
+    # As when the pool requested its first server.
+    await cooldown("10 minutes")
+    for number in range(1, 6):
+        assert (await _look(r, host_pool_db))["state"] == "failed"
+        # The pool is below its minimum, and stays so while the cooldown runs.
+        for _ in range(3):
+            await autoscaler.reconcile()
+        assert len(await r.repo.list_operations()) == number
+        await cooldown("-1 second")
+        await autoscaler.reconcile()
+        if len(await r.repo.list_operations()) == number:
+            break
+
+    pool = await r.repo.get_cloudlab_autoscaling()
+    assert len(r.cloud.created) == len(r.cloud.released) == (3 if placed else 5)
+    assert pool["runtime"]["blocker_code"] == ("failed_servers" if placed else None)
+    assert alert.await_count == (1 if placed else 0)

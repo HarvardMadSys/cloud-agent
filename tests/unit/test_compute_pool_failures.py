@@ -1,4 +1,4 @@
-"""The auto-scaling pool stops after several servers in a row that never booted."""
+"""The auto-scaling pool stops after several servers in a row that failed."""
 
 from __future__ import annotations
 
@@ -26,7 +26,10 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.asyncio
 
 
-def _ended(name: str, *, minutes: int, booted: bool = False) -> dict[str, Any]:
+REASON = "CloudLab did not make this server ready within 2 hours; it was released"
+
+
+def _ended(name: str, *, minutes: int, booted: bool = False, placed: bool = True) -> dict[str, Any]:
     """A server of the pool whose acquisition ended that many minutes after ``NOW``."""
     ended = NOW + timedelta(minutes=minutes)
     if booted:
@@ -34,7 +37,8 @@ def _ended(name: str, *, minutes: int, booted: bool = False) -> dict[str, Any]:
     return {
         **member(name, state="released", operation_state="failed"),
         "latest_acquire_completed_at": ended,
-        "latest_acquire_boot_timed_out": True,
+        "latest_acquire_message": REASON,
+        "latest_acquire_server_failed": placed,
     }
 
 
@@ -62,26 +66,28 @@ async def _pass(repository: Repository, alert: AsyncMock) -> dict[str, Any]:
     return repository.state["runtime"]
 
 
-async def test_the_pool_stops_after_three_servers_in_a_row_that_never_booted() -> None:
+async def test_the_pool_stops_after_three_servers_in_a_row_that_failed() -> None:
     repository, alert = _pool()
     for number in range(1, 4):
-        # The records of the one before are deleted by the time the next one times out.
+        # The records of the one before are deleted by the time the next one fails.
         repository.state["members"] = [_ended(f"server-{number}", minutes=120 * number)]
         stored = await _pass(repository, alert)
-        assert stored["last_decision"]["boot_timeouts"]["count"] == number
+        assert stored["last_decision"]["failed_servers"]["count"] == number
         assert len(repository.scale_ups) == min(number, 2)
 
-    assert stored["blocker_code"] == "boot_timeouts"
-    assert stored["blocker_message"].startswith("3 servers in a row did not boot within 2 hours")
+    assert stored["blocker_code"] == "failed_servers"
+    assert stored["blocker_message"].startswith("3 servers in a row failed before they were ready")
+    assert REASON in stored["blocker_message"]
     alert.assert_awaited_once_with(
-        "compute_pool_boot_timeouts",
-        {"provider": "cloudlab", "reason": "3 servers in a row not ready after 2 hours"},
+        "compute_pool_failed_servers",
+        {"provider": "cloudlab", "reason": "3 servers in a row failed before they were ready"},
     )
 
     # Nothing changes on later passes, once the last records are gone too.
     repository.state["members"] = []
     stored = await _pass(repository, alert)
-    assert stored["blocker_code"] == "boot_timeouts"
+    assert stored["blocker_code"] == "failed_servers"
+    assert REASON in stored["blocker_message"]
     assert len(repository.scale_ups) == 2
     alert.assert_awaited_once()
 
@@ -95,7 +101,7 @@ async def test_a_server_that_becomes_ready_starts_the_count_again() -> None:
         min_hosts=2,
     )
     stored = await _pass(repository, alert)
-    assert stored["last_decision"]["boot_timeouts"]["count"] == 1
+    assert stored["last_decision"]["failed_servers"]["count"] == 1
     assert stored["blocker_code"] is None
     assert len(repository.scale_ups) == 1
 
@@ -107,8 +113,39 @@ async def test_a_server_that_booted_before_the_others_failed_does_not_reset_the_
         min_hosts=2,
     )
     stored = await _pass(repository, alert)
-    assert stored["blocker_code"] == "boot_timeouts"
+    assert stored["blocker_code"] == "failed_servers"
     assert repository.scale_ups == []
+
+
+async def test_a_server_without_a_free_node_neither_counts_nor_resets_the_count() -> None:
+    repository, alert = _pool(
+        _ended("a", minutes=10),
+        _ended("b", minutes=20),
+        *(_ended(f"full-{n}", minutes=30 + n, placed=False) for n in range(5)),
+    )
+    stored = await _pass(repository, alert)
+    assert stored["last_decision"]["failed_servers"]["count"] == 2
+    assert stored["blocker_code"] is None
+    assert len(repository.scale_ups) == 1
+
+
+@pytest.mark.parametrize(
+    ("newest", "cooling_down", "added"),
+    [("failed", True, 0), ("failed", False, 1), ("booted", True, 1)],
+)
+async def test_below_its_minimum_the_pool_waits_out_its_cooldown_after_a_failure(
+    newest: str, cooling_down: bool, added: int
+) -> None:
+    repository, alert = _pool(
+        _ended("first", minutes=-20, booted=newest == "failed", placed=False),
+        _ended("second", minutes=-5, booted=newest == "booted", placed=False),
+        min_hosts=2,
+    )
+    minutes = 5 if cooling_down else -1
+    repository.state["runtime"]["cooldown_until"] = NOW + timedelta(minutes=minutes)
+    stored = await _pass(repository, alert)
+    assert len(repository.scale_ups) == added
+    assert stored["last_decision"].get("code") == (None if added else "cooldown_after_failure")
 
 
 async def test_a_failed_alert_does_not_stop_the_pass() -> None:
@@ -116,12 +153,12 @@ async def test_a_failed_alert_does_not_stop_the_pass() -> None:
         *(_ended(name, minutes=120 * number) for number, name in enumerate("abc", 1))
     )
     alert.side_effect = OSError("no route")
-    assert (await _pass(repository, alert))["blocker_code"] == "boot_timeouts"
+    assert (await _pass(repository, alert))["blocker_code"] == "failed_servers"
 
 
-async def test_a_pool_without_timeouts_keeps_no_count() -> None:
+async def test_a_pool_without_failures_keeps_no_count() -> None:
     repository, alert = _pool(_ended("a", minutes=0, booted=True))
-    assert "boot_timeouts" not in (await _pass(repository, alert))["last_decision"]
+    assert "failed_servers" not in (await _pass(repository, alert))["last_decision"]
 
 
 async def test_a_pool_that_adds_no_servers_still_releases_idle_ones() -> None:
@@ -132,9 +169,9 @@ async def test_a_pool_that_adds_no_servers_still_releases_idle_ones() -> None:
     )
     repository.state["runtime"] |= {
         "idle_since": NOW - timedelta(hours=2),
-        "last_decision": {"action": "steady", "boot_timeouts": {"count": 3, "until": str(NOW)}},
+        "last_decision": {"action": "steady", "failed_servers": {"count": 3, "until": str(NOW)}},
     }
     await _pass(repository, alert)
-    assert repository.runtime_updates[-1]["blocker_code"] == "boot_timeouts"
+    assert repository.runtime_updates[-1]["blocker_code"] == "failed_servers"
     assert [queued["allocation_id"] for queued in repository.scale_downs] == ["new"]
-    assert repository.scale_downs[0]["decision"]["boot_timeouts"]["count"] == 3
+    assert repository.scale_downs[0]["decision"]["failed_servers"]["count"] == 3
