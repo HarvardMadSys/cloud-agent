@@ -10,6 +10,7 @@ from datetime import datetime  # noqa: TC003 - Pydantic resolves response fields
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic_core import PydanticCustomError
 
 from cloud_agent.domain.accounts import (
     AccountStanding,  # noqa: TC001 - Pydantic resolves response fields at runtime.
@@ -49,9 +50,35 @@ _REQUEST_KEY_PATTERN = r"^[A-Za-z0-9._:-]{1,128}$"
 _USER_ID_MAX_CHARS = 256
 
 
+#: The error type of a name refused for a character nobody can see.
+NAME_CHARACTERS_REFUSED = "invalid_name_characters"
+NAME_CHARACTERS_MESSAGE = (
+    "This name contains an invisible or text-direction character. "
+    "Remove it, or type the name again."
+)
+#: Zero-width non-joiner and joiner: Persian spelling and emoji such as a woman technologist.
+_JOINERS = frozenset("\u200c\u200d")
+
+
+def _is_control(char: str) -> bool:
+    return unicodedata.category(char) in {"Cc", "Cf", "Cs"}
+
+
+def _hides_a_character(value: str) -> bool:
+    """Whether ``value`` has an invisible character other than a joiner between visible ones."""
+    for index, char in enumerate(value):
+        if char in _JOINERS:
+            neighbours = value[max(index - 1, 0) : index] + value[index + 1 : index + 2]
+            if len(neighbours) < 2 or any(c.isspace() or _is_control(c) for c in neighbours):
+                return True
+        elif _is_control(char):
+            return True
+    return False
+
+
 def _clean_name(value: str) -> str:
-    if any(unicodedata.category(char) in {"Cc", "Cf", "Cs"} for char in value):
-        raise ValueError("Team names must not contain control characters")
+    if _hides_a_character(value):
+        raise PydanticCustomError(NAME_CHARACTERS_REFUSED, NAME_CHARACTERS_MESSAGE)
     value = value.strip()
     if not value:
         raise ValueError("Enter a team name")

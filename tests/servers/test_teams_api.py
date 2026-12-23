@@ -181,6 +181,54 @@ async def test_an_invitation_token_is_returned_once_and_only_its_hash_is_stored(
     assert replay.json()["invitation"]["id"] == "atinv_1"
 
 
+_JOINED_NAMES = [
+    "\U0001f469\u200d\U0001f4bb Dev",
+    "\u2764\ufe0f\u200d\U0001f525",
+    "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+]
+
+
+@pytest.mark.parametrize("name", _JOINED_NAMES)
+async def test_a_name_may_join_visible_characters(app, name):
+    app.state.repository.create_team.return_value = TEAM
+    app.state.repository.rename_team.return_value = TEAM
+    created = await call(app, "POST", "/v1/agent/teams", json={"name": name, "request_key": "k"})
+    renamed = await call(
+        app, "PATCH", "/v1/agent/teams/ateam_1", json={"name": name, "expected_revision": 1}
+    )
+    assert (created.status_code, renamed.status_code) == (201, 200)
+    for write in (app.state.repository.create_team, app.state.repository.rename_team):
+        assert write.await_args.kwargs["name"] == name
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "a\u202eb",
+        "a\u200bb",
+        "a\x07b",
+        "\u200d",
+        "\u200dDev",
+        "Dev\u200c",
+        "a \u200db",
+        "a\u200d\u3000b",
+        "a\u200d\u200cb",
+        "a\u200d\u202eb",
+    ],
+)
+async def test_a_name_with_an_invisible_character_is_refused_for_that_reason(app, name):
+    created = await call(app, "POST", "/v1/agent/teams", json={"name": name, "request_key": "k"})
+    renamed = await call(
+        app, "PATCH", "/v1/agent/teams/ateam_1", json={"name": name, "expected_revision": 1}
+    )
+    for response in (created, renamed):
+        assert response.status_code == 422
+        assert response.json()["error"]["type"] == "invalid_name_characters"
+        assert name not in response.text
+    app.state.repository.create_team.assert_not_called()
+    app.state.repository.rename_team.assert_not_called()
+
+
 async def test_claiming_sends_the_hash_and_shows_only_team_name_and_inviter(app):
     app.state.repository.claim_invitation.return_value = OWN_REQUEST
     response = await call(

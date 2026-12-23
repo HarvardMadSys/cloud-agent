@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
+import { isComposingText } from '@/lib/keyboardShortcuts';
 import { popupOpenIn } from './useTopLayerEscape';
 
 const FOCUSABLE =
@@ -169,8 +170,9 @@ export function useModalDialog(
     const keyboard = (event: KeyboardEvent) => {
       if (!isTop() || (event.key !== 'Escape' && event.key !== 'Tab')) return;
       if (popupTakesEscape(event, node) || popupTakesTab(event, node)) return;
-      event.preventDefault();
       event.stopImmediatePropagation();
+      if (isComposingText(event)) return;
+      event.preventDefault();
       if (event.key === 'Escape') {
         if (!options.current.busy) options.current.onClose();
         return;
