@@ -1820,7 +1820,7 @@ class TestBindings:
         assert store.bindings["thread-1"][0]["enabled"] is False
 
     def test_an_alias_that_cannot_be_a_url_segment_is_refused(self) -> None:
-        """The alias is a relay path segment and a tool-name prefix at once."""
+        """A relay path segment and a tool-name prefix; the request model caps its length."""
         store = FakeStore()
         connection_id = _seed(store)
         self._with_capabilities(store, connection_id)
@@ -1839,7 +1839,7 @@ class TestBindings:
                         ]
                     },
                 )
-                assert response.status_code == 400, alias
+                assert response.status_code == (422 if len(alias) > 40 else 400), alias
 
     def test_an_alias_is_derived_when_the_caller_gives_none(self) -> None:
         """A default that is valid by construction, so the common case is silent."""

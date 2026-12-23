@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from cloud_agent.api.errors import typed_error
 from cloud_agent.mcp import github_oauth
-from cloud_agent.mcp.models import CapabilityKind, ToolPolicy
+from cloud_agent.mcp.models import CapabilityKind
 from cloud_agent.mcp.net_policy import EgressPolicy, policy_from_environment
 from cloud_agent.settings import public_api_url, setting_env
 from cloud_agent_shared.event_payloads import flattened_event_payload
@@ -94,15 +94,6 @@ def _capability_payload(capability: Any) -> dict[str, Any]:
         "input_schema": capability.input_schema,
         "annotations": dict(capability.annotations),
     }
-
-
-def _parse_policy(value: str) -> ToolPolicy:
-    """Read a capability policy."""
-    try:
-        return ToolPolicy(str(value))
-    except ValueError as exc:
-        allowed = ", ".join(item.value for item in ToolPolicy)
-        raise _bad_request(f"unknown policy {value!r}; use one of: {allowed}") from exc
 
 
 def _require_store(store: _McpConnectionsStorage | None) -> _McpConnectionsStorage:
