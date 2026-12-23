@@ -202,3 +202,19 @@ describe('the live line in Compact', () => {
     expect(new Set(anchors()).size).toBe(3);
   });
 });
+
+describe('a subagent’s call drawn outside the row of its start', () => {
+  it('says so in its tooltip and its name', () => {
+    render(view([call(4, { parentToolUseId: 'toolu_gone' })], thinking(), 'standard'));
+    const row = screen.getByRole('button', { name: /^Do step 4 Subagent tool/ });
+    expect(row).toHaveAttribute('title', expect.stringContaining('Delegated by toolu_gone'));
+    expect(within(row).getByText('Subagent tool')).toHaveClass('sr-only');
+  });
+
+  it('is not said of a call under that row, nor of the agent’s own', () => {
+    const start = call(1, { tool: 'Agent', input: { description: 'Review it', prompt: 'Go.' } });
+    render(view([start, call(2, { parentToolUseId: 'call_1' }), call(3)], thinking(), 'detailed'));
+    expect(screen.getByRole('button', { name: /Do step 2/ })).toBeVisible();
+    expect(screen.queryByText('Subagent tool')).toBeNull();
+  });
+});

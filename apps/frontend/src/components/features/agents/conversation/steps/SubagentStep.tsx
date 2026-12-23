@@ -267,6 +267,7 @@ function SubagentEvidence({
             <StepRow
               key={step.key}
               row={step}
+              nested
               liveTool={
                 step.calls.some((call) => isLive(call.event, liveTool)) ? liveTool : undefined
               }
