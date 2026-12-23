@@ -39,8 +39,11 @@ def _mounts(service: dict) -> list[str]:
     return out
 
 
-def test_ci_runner_routing_isolates_every_pull_request() -> None:
-    """Every PR, fork or branch, selects a hosted runner; trusted events may use the local pools."""
+def test_ci_runner_routing_isolates_every_fork_pull_request() -> None:
+    """A fork's PR selects hosted runners; `changes` alone tells it from a branch's.
+
+    `test_ci_workflow_policy.py` evaluates where each job then runs.
+    """
     workflow = yaml.safe_load((WORKFLOW_DIR / "ci.yml").read_text())
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
@@ -63,6 +66,9 @@ def test_ci_runner_routing_isolates_every_pull_request() -> None:
             assert job["runs-on"] == expected, f"{name} left its pool"
             continue
         routing = job["runs-on"]
+        if expected == "needs.changes.outputs.general":
+            assert routing == f"${{{{ fromJSON({expected}) }}}}", f"{name} picks its own runner"
+            continue
         assert "github.event_name == 'pull_request'" in routing, name
         assert "head.repo" not in routing, f"{name} trusts a pull request by where it came from"
         assert "ubuntu-24.04" in routing, name

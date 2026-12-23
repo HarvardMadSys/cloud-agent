@@ -2,6 +2,8 @@
 
 import type { ReactNode, Ref } from 'react';
 
+import { ReplyActionsRoom } from './replyActions';
+
 export interface TurnParts {
   /** Its number in the conversation. */
   displayNo: number;
@@ -51,14 +53,16 @@ export function TurnSection({
       data-outgoing-message={outgoing ? '' : undefined}
       className={className}
     >
-      {opening}
-      <div ref={activityRef} aria-label={activityLabel} className="mt-2">
-        {rows}
-        {underRows}
-      </div>
-      {measurements}
-      {results}
-      {end}
+      <ReplyActionsRoom>
+        {opening}
+        <div ref={activityRef} aria-label={activityLabel} className="mt-2">
+          {rows}
+          {underRows}
+        </div>
+        {measurements}
+        {results}
+        {end}
+      </ReplyActionsRoom>
     </section>
   );
 }
