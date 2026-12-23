@@ -6,7 +6,9 @@ installs the recipe and copies the Host's state while the old node still
 serves. Claims then pause, the old node stops, the last changes are copied,
 the Host name is handed over and the Host starts on the new node with a fresh
 enrollment. Until the new node is verified, every failure rolls back to the old
-node, whose state is never touched before that point.
+node, whose state is never touched before that point. Once the old server has
+ended there is nothing to roll back to: a replacement with the final copy stays,
+and one with an earlier copy is kept until an administrator decides.
 
 The replacement's acquisition and copy run as its own ``acquire`` operation. The
 old allocation's ``rotate`` operation orchestrates the rest, and a ``discard``
@@ -27,6 +29,7 @@ from cloud_agent.application.compute_release import (
     recorded_evidence,
     release_evidence,
 )
+from cloud_agent.application.compute_rotation_ended import ENDED, EndedSource
 from cloud_agent.application.compute_setup import load_control_plane_host_release
 from cloud_agent.application.host_commands import HostCommands
 from cloud_agent.deployment.operational_health import deliver_event
@@ -198,6 +201,7 @@ class ComputeRotation:
         self.host_pool = reconciler.host_pool
         self.bootstrap = reconciler.bootstrap
         self.commands = reconciler.commands
+        self.ended_source = EndedSource(self)
         self._reminded: set[str] = set()
 
     # ---- scheduling ------------------------------------------------------
@@ -389,6 +393,9 @@ class ComputeRotation:
         if result.get("rebound"):
             await self._take_over(operation, allocation)
             return
+        if allocation.get("observed_state") in ENDED and not result.get("final_copied"):
+            await self.ended_source.settle(operation)
+            return
         slot = result.get("slot") or await self._begin(operation, allocation)
         if slot is None:
             return
@@ -510,13 +517,7 @@ class ComputeRotation:
         elif state in {"blocked", "failed", "cancelled", "missing", "succeeded"}:
             failure = classify_candidate_failure(acquire or {}, candidate)
         elif state == "unknown":
-            await self._block(
-                operation,
-                slot,
-                "candidate_acquisition_unknown",
-                "The replacement node's creation could not be confirmed. "
-                "Identify it with the provider before retrying.",
-            )
+            await self._block_unknown_candidate(operation, slot)
             return None
         else:
             unfinished = await self._unfinished_failure(operation, current, acquire, candidate)
@@ -530,6 +531,17 @@ class ComputeRotation:
             failure = unfinished
         await self._fail_candidate(operation, slot, current, *failure)
         return None
+
+    async def _block_unknown_candidate(
+        self, operation: dict[str, Any], slot: dict[str, Any] | None
+    ) -> None:
+        await self._block(
+            operation,
+            slot,
+            "candidate_acquisition_unknown",
+            "The replacement node's creation could not be confirmed. "
+            "Identify it with the provider before retrying.",
+        )
 
     async def _unfinished_failure(
         self,
@@ -550,28 +562,42 @@ class ComputeRotation:
             return "setup_failed", "candidate_timeout"
         return None
 
+    @staticmethod
+    def _candidate_request(operation: dict[str, Any]) -> str:
+        """The request that creates the replacement for the next attempt."""
+        attempts = operation["result"].get("attempts") or []
+        return f"rotate:{operation['id']}:{len(attempts) + 1}"
+
+    async def _unrecorded_candidate(self, operation: dict[str, Any]) -> dict[str, Any] | None:
+        """Record a replacement created just before an earlier run could save it."""
+        existing = await self.repository.list_operations(
+            request_id=self._candidate_request(operation)
+        )
+        if not existing:
+            return None
+        acquire = existing[0]
+        candidate = await self.steps.allocation(acquire["allocation_id"])
+        current = {
+            "id": candidate["id"],
+            "operation_id": acquire["id"],
+            "node_type": acquire["parameters"]["node_type"],
+            "profile": candidate["deployment_profile"]["id"],
+            "created_at": candidate["created_at"].isoformat(),
+        }
+        await self.steps.checkpoint(operation, "preparing_candidate", {"candidate": current})
+        return current
+
     async def _open_candidate(
         self, operation: dict[str, Any], allocation: dict[str, Any], slot: dict[str, Any]
     ) -> dict[str, Any] | None:
         """Allocate the next replacement node type, or block when none should be tried."""
+        recovered = await self._unrecorded_candidate(operation)
+        if recovered is not None:
+            return recovered
         result = operation["result"]
         policy = RenewalPolicy.model_validate(allocation.get("policy") or {})
         attempts = list(result.get("attempts") or [])
-        request_id = f"rotate:{operation['id']}:{len(attempts) + 1}"
-        # The allocation commits before this operation's checkpoint: recover it first.
-        existing = await self.repository.list_operations(request_id=request_id)
-        if existing:
-            acquire = existing[0]
-            candidate = await self.steps.allocation(acquire["allocation_id"])
-            current = {
-                "id": candidate["id"],
-                "operation_id": acquire["id"],
-                "node_type": acquire["parameters"]["node_type"],
-                "profile": candidate["deployment_profile"]["id"],
-                "created_at": candidate["created_at"].isoformat(),
-            }
-            await self.steps.checkpoint(operation, "preparing_candidate", {"candidate": current})
-            return current
+        request_id = self._candidate_request(operation)
         node_type, stop = next_node_type(policy, attempts[result.get("attempt_floor", 0) :])
         if node_type is None:
             await self._block(
@@ -671,6 +697,8 @@ class ComputeRotation:
         code: str,
     ) -> None:
         """Record one failed node type and queue the release of its node."""
+        if await self.ended_source.keeps_last_copy(operation, slot, current):
+            return
         result = operation["result"]
         attempts = list(result.get("attempts") or [])
         if not any(attempt.get("candidate") == current["id"] for attempt in attempts):
@@ -729,6 +757,8 @@ class ComputeRotation:
                 return
             await self.steps.checkpoint(operation, "copying", {"staged": True})
         source = await self.steps.allocation(allocation["predecessor_id"])
+        if source.get("observed_state") in ENDED:
+            raise ProviderError("source_ended", "The server this node copies from has ended")
         first = not result.get("copy_started")
         if first:
             await self.steps.checkpoint(operation, "copying", {"copy_started": True})
@@ -903,7 +933,12 @@ class ComputeRotation:
             )
             try:
                 deployed = await self.bootstrap.deploy(
-                    target, profile, intent, SecretStr(token), prerequisites=False
+                    target,
+                    profile,
+                    intent,
+                    SecretStr(token),
+                    prerequisites=False,
+                    reenroll=bool(result.get("reenroll_target")),
                 )
             except ProviderError as exc:
                 await self._start_rollback(operation, allocation, "takeover_failed", exc.code)
@@ -980,14 +1015,17 @@ class ComputeRotation:
         )
         source, profile, intent = self._source(operation, allocation, slot)
         target, _, _ = self._target(operation, candidate)
+        # The key and the copy on a server that has ended went with it, and nothing is left
+        # to release.
+        ended = allocation.get("observed_state") in ENDED
         if not result.get("transfer_revoked"):
             try:
-                await self.bootstrap.revoke_transfer(source, target)
+                await self.bootstrap.revoke_transfer(None if ended else source, target)
             except ProviderError as exc:
                 await self._defer_cleanup(operation, slot["host"], exc.code)
                 return
             await self.steps.checkpoint(operation, "cleaning_up", {"transfer_revoked": True})
-        if not result.get("retire_requested"):
+        if not result.get("retire_requested") and not ended:
             try:
                 if not result.get("source_wiped"):
                     await self.bootstrap.wipe(source, profile, intent)
@@ -1023,7 +1061,8 @@ class ComputeRotation:
             operation,
             "succeeded",
             "rotated",
-            f"The Host moved to {candidate['name']}. The old server is being released.",
+            f"The Host moved to {candidate['name']}. The old server "
+            f"{'has ended' if ended else 'is being released'}.",
             result={"blocked_reasons": [], "external_pending": False},
         )
         logger.warning(
@@ -1060,7 +1099,15 @@ class ComputeRotation:
         await self._roll_back(operation, allocation)
 
     async def _roll_back(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
-        """Return the Host to its original node, whose state was never changed."""
+        """Return the Host to its original node, unless that server has ended."""
+        current = await self.steps.allocation(allocation["id"])
+        if current.get("observed_state") in ENDED:
+            await self.ended_source.settle(operation)
+            return
+        await self._restore_source(operation, allocation)
+
+    async def _restore_source(self, operation: dict[str, Any], allocation: dict[str, Any]) -> None:
+        """Start the Host on its original node again, whose state was never changed."""
         result = operation["result"]
         rollback = dict(result["rollback"])
         slot = result["slot"]

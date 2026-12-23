@@ -14,10 +14,12 @@ from cloud_agent.domain.compute import (
     discard_request_id,
     fingerprint as operation_fingerprint,
     retirement_cancellable,
+    rotation_kept_last_copy,
 )
 from cloud_agent.ports.compute_resources import ComputeResourceRepository
 from cloud_agent.ports.errors import ConflictCode, StorageConflict
 from cloud_agent.storage._sql.compute_admission import lock_compute_entry
+from cloud_agent.storage._sql.compute_observation import TERMINAL_STATES
 from cloud_agent.storage._sql.rows import load_json
 from cloud_agent.storage.repositories.compute._common import (
     ComputeRepositoryBase,
@@ -462,7 +464,17 @@ class OperationsMixin(ComputeRepositoryBase, ComputeResourceRepository):
         result = load_json(row["result"]) or {}
         if row["state"] not in ("pending", "waiting", "blocked"):
             raise StorageConflict(ConflictCode.OPERATION_NOT_CANCELLABLE)
-        if result.get("source_stopping") or result.get("source_stopped") or result.get("rebound"):
+        source_state = await conn.fetchval(
+            "SELECT observed_state FROM agent_compute_allocations WHERE id=$1",
+            row["allocation_id"],
+        )
+        if result.get("rebound"):
+            raise StorageConflict(ConflictCode.ROTATION_SWITCHING)
+        if source_state in TERMINAL_STATES:
+            # Cancelling may delete the last copy of the Host's files: the move says so first.
+            if not rotation_kept_last_copy(result):
+                raise StorageConflict(ConflictCode.ROTATION_SOURCE_ENDED)
+        elif result.get("source_stopping") or result.get("source_stopped"):
             # Only the worker's own rollback can bring the Host back.
             raise StorageConflict(ConflictCode.ROTATION_SWITCHING)
         # Read from the servers themselves: a replacement exists before the move records it.

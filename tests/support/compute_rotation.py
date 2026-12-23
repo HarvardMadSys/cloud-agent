@@ -257,7 +257,8 @@ class FakeNodes:
         return TransferResult(bytes_transferred=1024, seconds=1.5, streams=6)
 
     async def revoke_transfer(self, source, target):
-        self.calls.append(("revoke", f"{source.display_name}->{target.display_name}"))
+        origin = source.display_name if source is not None else "ended"
+        self.calls.append(("revoke", f"{origin}->{target.display_name}"))
 
     async def wipe(self, node, profile, intent):
         self.calls.append(("wipe", node.display_name))

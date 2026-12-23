@@ -1259,12 +1259,15 @@ class SshHostBootstrap:
             streams=int(result.get("streams", 1)),
         )
 
-    async def revoke_transfer(self, source: NodeObservation, target: NodeObservation) -> None:
-        """Remove the one-off transfer key from both machines."""
+    async def revoke_transfer(
+        self, source: NodeObservation | None, target: NodeObservation
+    ) -> None:
+        """Remove the one-off transfer key from both machines; ``source`` is None once ended."""
         await self._transport.run(self._connection(target), _REVOKE_TRANSFER_TARGET)
-        await self._transport.run(
-            self._connection(source), "sudo -n rm -rf /var/lib/cloud-agent-transfer"
-        )
+        if source is not None:
+            await self._transport.run(
+                self._connection(source), "sudo -n rm -rf /var/lib/cloud-agent-transfer"
+            )
 
     async def wipe(
         self, node: NodeObservation, profile: DeploymentProfile, intent: BootstrapIntent

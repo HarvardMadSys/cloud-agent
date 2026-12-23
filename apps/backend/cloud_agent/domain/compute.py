@@ -145,6 +145,17 @@ def fingerprint(kind: str, parameters: dict[str, Any]) -> str:
     return hashlib.sha256(encoded.encode()).hexdigest()
 
 
+#: A move whose old server has ended while its replacement holds files of the Host. Only an
+#: administrator who was told so may cancel it, because that deletes them.
+SOURCE_ENDED_COPY_KEPT = "source_ended_copy_kept"
+
+
+def rotation_kept_last_copy(result: dict[str, Any]) -> bool:
+    """Whether a move stopped to say that its replacement may hold the last copy."""
+    reasons = result.get("blocked_reasons") or []
+    return any(reason.get("code") == SOURCE_ENDED_COPY_KEPT for reason in reasons)
+
+
 def discard_request_id(allocation_id: str) -> str:
     """The one release request of an abandoned replacement node."""
     return "discard:" + allocation_id
@@ -753,9 +764,12 @@ def public_operation(record: dict[str, Any], *, release_committed: bool = False)
     if (
         record.get("kind") == "rotate"
         and record.get("state") in {"pending", "waiting", "blocked"}
-        # Once the old node stops, only the worker's rollback restores service.
-        and not internal.get("source_stopping")
-        and not internal.get("source_stopped")
+        # Once the old node stops, only the worker's rollback restores service. An old
+        # node that has ended cannot be rolled back to.
+        and (
+            rotation_kept_last_copy(internal)
+            or not (internal.get("source_stopping") or internal.get("source_stopped"))
+        )
         and not internal.get("rebound")
         and not release_committed
     ):

@@ -1045,6 +1045,27 @@ error before the stop blocks and resumes claims. Cancellation works until the
 stop begins. Cleanup failures retry without interrupting the replacement, and
 releasing the source still passes the retained-state and allocation guards.
 
+A source whose provider confirms it gone before the takeover is verified ends
+the move, and no other type is tried. Each case sends
+`compute_rotation_failed`:
+
+- The replacement holds no copy: it is released and the move ends as `failed`
+  (`source_ended`).
+- It holds an earlier copy, whole or partial: that may be the last copy of the
+  Host's files, so it stays leased and the move blocks
+  (`source_ended_copy_kept`). The Host is never started from an earlier copy, and
+  its chats without a checkpoint are still marked lost, so take what you need
+  from the node over SSH. **Cancel** then releases it and deletes the copy. A
+  move that had blocked before the end was seen refuses **Cancel** until
+  **Retry** has checked this.
+- It holds the final copy but did not start: the move blocks with the same code
+  and claims stay paused. **Retry** starts the Host there.
+
+A replacement that failed after its copy began is also kept while the source
+Host has been silent for 90 seconds (`source_silent_copy_kept`): the provider may
+not have reported the end yet. **Retry** once the Host answers, or **Cancel** to
+release the replacement.
+
 ### Acceptance before enabling production traffic
 
 Use disposable staging conversations and dedicated profiles. Record operation

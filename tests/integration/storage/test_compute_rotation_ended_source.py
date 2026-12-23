@@ -1,0 +1,343 @@
+"""A node move whose old server ends before the replacement was verified.
+
+The provider ends the server, SSH to it stops answering, and only then is its end observed.
+What the replacement holds at that moment decides whether it is released, kept for an
+administrator, or started.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import asyncpg
+import pytest
+from tests.support.compute_rotation import ready_slot, rig, rotation_of, run_all, successor_of
+
+from cloud_agent.application import compute_rotation
+from cloud_agent.domain.compute import public_operation
+from cloud_agent.ports.errors import ConflictCode, StorageConflict
+from cloud_agent.ports.external.compute_provider import ProviderError
+from cloud_agent.schemas.compute import RotateComputeRequest
+
+pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
+
+
+class Move:
+    """A queued move of a serving Host, whose old server a test can end at any point."""
+
+    def __init__(self, r, db, source, host) -> None:
+        self.r, self.db, self.source, self.host = r, db, source, host
+        self.dead = False
+        self.alerts: list[tuple[str, str]] = []
+
+    @classmethod
+    async def queue(cls, db, store, hosts, monkeypatch) -> Move:
+        r = await rig(store, hosts, monkeypatch)
+        source, host = await ready_slot(r, db)
+        move = cls(r, db, source, host)
+        for name in ("deploy", "stop", "transfer", "wipe", "revoke_transfer"):
+            monkeypatch.setattr(r.nodes, name, move._unreachable_once_dead(name))
+
+        async def deliver(event, details):
+            move.alerts.append((event, details["reason"]))
+
+        monkeypatch.setattr(compute_rotation, "deliver_event", deliver)
+        # A restart over a lost connection is given up at once.
+        monkeypatch.setattr(compute_rotation, "_VERIFY_TIMEOUT", timedelta(0))
+        await r.commands.rotate(
+            r.allocation_id,
+            RotateComputeRequest(request_id="move-now", expected_revision=source["revision"]),
+            actor="admin",
+        )
+        return move
+
+    def _unreachable_once_dead(self, name):
+        original = getattr(self.r.nodes, name)
+
+        async def call(node, *args, **kwargs):
+            if self.dead and node is not None and node.display_name == "first-node":
+                raise ProviderError("ssh_connection_failed", "SSH verification failed")
+            return await original(node, *args, **kwargs)
+
+        return call
+
+    async def step(self) -> bool:
+        """Run one due operation; when none is due, let every wait elapse."""
+        operation = await self.r.repo.claim_operation(worker_id="rotation-test")
+        if operation is None:
+            async with self.db.acquire() as conn:
+                await conn.execute(
+                    "UPDATE agent_compute_operations SET next_attempt_at=NOW() WHERE state='waiting'"
+                )
+            return False
+        await self.r.worker.execute_claimed(operation)
+        return True
+
+    async def until(self, reached) -> None:
+        for _ in range(60):
+            if await reached():
+                return
+            await self.step()
+        raise AssertionError("the move never got there")
+
+    async def staged(self) -> bool:
+        return await self.acquire_state() == "succeeded"
+
+    async def acquire_state(self) -> str | None:
+        candidates = await successor_of(self.db, self.r.allocation_id)
+        if not candidates:
+            return None
+        operations = await self.r.repo.list_operations(
+            allocation_id=candidates[0]["id"], kinds=["acquire"]
+        )
+        return operations[0]["state"]
+
+    async def end_source(self, *, observed: bool = True) -> None:
+        self.dead = True
+        async with self.db.acquire() as conn:
+            await conn.execute(
+                "UPDATE agent_runner_hosts SET last_heartbeat_at=NOW()-INTERVAL '1 hour' "
+                "WHERE host=$1",
+                self.host,
+            )
+        if observed:
+            await self.observe_end()
+
+    async def observe_end(self) -> None:
+        """Save what an inspection of the ended server saves."""
+        await self.r.repo.observe_allocation(
+            allocation_id=self.r.allocation_id,
+            observation={
+                "external_id": self.source["external_id"],
+                "observed_state": "terminated",
+                "provider_state": "expired_not_found",
+                "scope_complete": True,
+            },
+        )
+
+    async def settle(self) -> dict:
+        await run_all(self.r, self.db)
+        return await rotation_of(self.r, self.r.allocation_id)
+
+    async def candidate(self) -> dict:
+        [candidate] = await successor_of(self.db, self.r.allocation_id)
+        return candidate
+
+    async def serving_server(self) -> str:
+        async with self.db.acquire() as conn:
+            return await conn.fetchval(
+                """SELECT n.allocation_id FROM agent_runner_hosts h
+                JOIN agent_compute_nodes n ON n.id=h.compute_node_id WHERE h.host=$1""",
+                self.host,
+            )
+
+    async def remove_source(self) -> None:
+        row = await self.r.repo.get_allocation(self.r.allocation_id)
+        await self.r.repo.remove_allocation(
+            allocation_id=row["id"], expected_revision=row["revision"]
+        )
+
+    def reason(self, rotation) -> str:
+        return rotation["result"]["blocked_reasons"][0]["code"]
+
+
+@pytest.fixture
+async def move(host_pool_db, host_pool_store, hosts, monkeypatch) -> Move:
+    return await Move.queue(host_pool_db, host_pool_store, hosts, monkeypatch)
+
+
+async def test_a_replacement_without_a_copy_is_released_and_no_other_type_is_leased(move):
+    async def acquiring() -> bool:
+        return await move.acquire_state() is not None
+
+    await move.until(acquiring)
+    await move.end_source()
+
+    rotation = await move.settle()
+
+    assert rotation["state"] == "failed", rotation
+    assert move.reason(rotation) == "source_ended"
+    assert move.alerts == [("compute_rotation_failed", "source_ended")]
+    assert move.r.cloud.created in (["first"], ["first", "t1"])
+    assert (await move.candidate())["observed_state"] in {"terminated", "absent"}
+    assert not [call for call in move.r.nodes.calls if call[0].startswith("transfer")]
+    await move.remove_source()
+
+
+async def test_a_replacement_the_move_never_recorded_is_released_too(move, monkeypatch):
+    checkpoint = move.r.repo.checkpoint_operation
+
+    async def lose_the_candidate(**kwargs):
+        if (kwargs.get("result") or {}).get("candidate"):
+            raise asyncpg.DeadlockDetectedError("deadlock detected")
+        return await checkpoint(**kwargs)
+
+    monkeypatch.setattr(move.r.repo, "checkpoint_operation", lose_the_candidate)
+
+    async def blocked() -> bool:
+        return (await rotation_of(move.r, move.r.allocation_id))["state"] == "blocked"
+
+    await move.until(blocked)
+    monkeypatch.setattr(move.r.repo, "checkpoint_operation", checkpoint)
+    await move.end_source()
+    rotation = await rotation_of(move.r, move.r.allocation_id)
+    assert not rotation["result"].get("candidate")
+    await move.r.repo.retry_operation(rotation["id"])
+
+    # The replacement went on with its own copy only if it got there before the end.
+    rotation = await move.settle()
+
+    assert rotation["state"] == "failed", rotation
+    assert (await move.candidate())["observed_state"] in {"terminated", "absent"}
+    await move.remove_source()
+
+
+async def test_a_copied_replacement_is_kept_until_an_administrator_cancels(move):
+    await move.until(move.staged)
+    await move.end_source()
+
+    rotation = await move.settle()
+
+    assert rotation["state"] == "blocked", rotation
+    assert move.reason(rotation) == "source_ended_copy_kept"
+    assert move.alerts == [("compute_rotation_failed", "source_ended_copy_kept")]
+    assert "deletes that copy" in rotation["message"]
+    assert (await move.candidate())["observed_state"] == "ready"
+    assert move.r.cloud.released == []
+    # Asking again changes nothing and leases nothing.
+    await move.r.repo.retry_operation(rotation["id"])
+    rotation = await move.settle()
+    assert move.reason(rotation) == "source_ended_copy_kept"
+    assert move.r.cloud.created == ["first", "t1"]
+    with pytest.raises(StorageConflict) as kept:
+        await move.remove_source()
+    assert kept.value.code is ConflictCode.ROTATION_IN_PROGRESS
+
+    assert "cancel" in public_operation(rotation)["allowed_actions"]
+    await move.r.repo.cancel_operation(rotation["id"])
+    await run_all(move.r, move.db)
+
+    candidate = await move.candidate()
+    assert candidate["observed_state"] == "terminated"
+    assert move.r.cloud.released == [candidate["external_id"]]
+    await move.remove_source()
+
+
+async def test_an_end_seen_only_after_a_failed_rollback_is_reported_before_a_cancel(move):
+    """SSH fails first; the provider reports the end once the move has already blocked."""
+    await move.until(move.staged)
+    await move.end_source(observed=False)
+    rotation = await move.settle()
+    assert (rotation["state"], move.reason(rotation)) == ("blocked", "rotation_rollback_failed")
+    with pytest.raises(StorageConflict) as switching:
+        await move.r.repo.cancel_operation(rotation["id"])
+    assert switching.value.code is ConflictCode.ROTATION_SWITCHING
+
+    await move.observe_end()
+    with pytest.raises(StorageConflict) as untold:
+        await move.r.repo.cancel_operation(rotation["id"])
+    assert untold.value.code is ConflictCode.ROTATION_SOURCE_ENDED
+    assert (await move.candidate())["observed_state"] == "ready"
+
+    await move.r.repo.retry_operation(rotation["id"])
+    rotation = await move.settle()
+    assert move.reason(rotation) == "source_ended_copy_kept"
+    assert move.alerts[-1] == ("compute_rotation_failed", "source_ended_copy_kept")
+    assert "cancel" in public_operation(rotation)["allowed_actions"]
+    await move.r.repo.cancel_operation(rotation["id"])
+    await run_all(move.r, move.db)
+    assert (await move.candidate())["observed_state"] == "terminated"
+    await move.remove_source()
+
+
+async def test_a_copy_is_not_released_while_the_old_host_is_silent(move, monkeypatch):
+    """The first contact with a dead old node may be the refresh of an aged copy."""
+    monkeypatch.setattr(compute_rotation, "_PRECOPY_FRESHNESS", timedelta(0))
+    await move.until(move.staged)
+    await move.end_source(observed=False)
+
+    rotation = await move.settle()
+
+    assert rotation["state"] == "blocked", rotation
+    assert move.reason(rotation) == "source_silent_copy_kept"
+    assert move.alerts[-1] == ("compute_rotation_blocked", "source_silent_copy_kept")
+    assert (await move.candidate())["observed_state"] == "ready"
+    # The old node answers again: the same replacement takes over.
+    move.dead = False
+    await move.r.hosts.record_host_heartbeat(host=move.host)
+    monkeypatch.setattr(compute_rotation, "_VERIFY_TIMEOUT", timedelta(minutes=10))
+    await move.r.repo.retry_operation(rotation["id"])
+    rotation = await move.settle()
+    assert rotation["state"] == "succeeded", rotation
+    assert move.r.cloud.created == ["first", "t1"]
+
+
+@pytest.mark.parametrize("handed_back", [False, True])
+async def test_a_replacement_with_the_final_copy_is_started_again_not_rolled_back(
+    move, monkeypatch, handed_back
+):
+    """The old server ends while its Host starts on the replacement, or on its way back."""
+    monkeypatch.setattr(compute_rotation, "_VERIFY_TIMEOUT", timedelta(minutes=10))
+    nodes = move.r.nodes
+    deploy = nodes.deploy
+    failed = False
+
+    async def fail_to_start(node, *args, **kwargs):
+        nonlocal failed
+        if node.display_name == "first-node" and handed_back and not move.dead:
+            await move.end_source()
+            raise ProviderError("ssh_connection_failed", "SSH verification failed")
+        if node.display_name == "t1-node" and not failed:
+            failed = True
+            if not handed_back:
+                await move.end_source()
+            raise ProviderError("deployment_failed", "The Host did not start")
+        return await deploy(node, *args, **kwargs)
+
+    monkeypatch.setattr(nodes, "deploy", fail_to_start)
+
+    rotation = await move.settle()
+
+    assert failed
+    assert rotation["state"] == "blocked", rotation
+    assert move.reason(rotation) == "source_ended_copy_kept"
+    assert move.alerts[-1] == ("compute_rotation_failed", "source_ended_copy_kept")
+    candidate = await move.candidate()
+    assert candidate["observed_state"] == "ready"
+    # The Host belongs to the replacement, so its chats are not lost with the old server.
+    assert await move.serving_server() == candidate["id"]
+    assert "cancel" not in public_operation(rotation)["allowed_actions"]
+    with pytest.raises(StorageConflict) as switching:
+        await move.r.repo.cancel_operation(rotation["id"])
+    assert switching.value.code is ConflictCode.ROTATION_SWITCHING
+
+    await move.r.repo.retry_operation(rotation["id"])
+    rotation = await move.settle()
+
+    assert rotation["state"] == "succeeded", rotation
+    assert ("deploy-reenroll" if handed_back else "deploy", "t1-node") in nodes.calls
+    assert ("wipe", "first-node") not in nodes.calls
+    assert ("revoke", "ended->t1-node") in nodes.calls
+    assert await move.serving_server() == candidate["id"]
+
+
+async def test_cleanup_ends_when_the_old_server_ended_first(move, monkeypatch):
+    monkeypatch.setattr(compute_rotation, "_VERIFY_TIMEOUT", timedelta(minutes=10))
+    revoke = move.r.nodes.revoke_transfer
+
+    async def end_then_revoke(source, target):
+        if not move.dead:
+            move.dead = True
+            raise ProviderError("ssh_connection_failed", "SSH verification failed")
+        return await revoke(source, target)
+
+    monkeypatch.setattr(move.r.nodes, "revoke_transfer", end_then_revoke)
+
+    async def cleaning_up() -> bool:
+        return move.dead
+
+    await move.until(cleaning_up)
+    await move.observe_end()
+    rotation = await move.settle()
+    assert rotation["state"] == "succeeded", rotation
+    assert move.alerts == [("compute_rotation_cleanup_failed", "ssh_connection_failed")]

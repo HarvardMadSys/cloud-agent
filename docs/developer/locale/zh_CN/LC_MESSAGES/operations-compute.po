@@ -2632,6 +2632,44 @@ msgstr ""
 " "
 "告警，认领保持暂停。停止之前出现的意外错误会受阻并恢复认领。停止开始之前都可以取消。清理失败会重试，但不会打断替换；释放源节点仍然要通过保留状态和分配的检查。"
 
+#: ../developer/operations-compute.md:949
+msgid ""
+"A source whose provider confirms it gone before the takeover is verified"
+" ends the move, and no other type is tried. Each case sends "
+"`compute_rotation_failed`:"
+msgstr "接管得到验证之前，如果服务商确认源节点已经不存在，这次迁移就此结束，不再尝试其他类型。以下每种情况都会发出 `compute_rotation_failed`："
+
+#: ../developer/operations-compute.md:949
+msgid ""
+"The replacement holds no copy: it is released and the move ends as "
+"`failed` (`source_ended`)."
+msgstr "替换节点上没有副本：释放它，迁移以 `failed` 结束（`source_ended`）。"
+
+#: ../developer/operations-compute.md:949
+msgid ""
+"It holds an earlier copy, whole or partial: that may be the last copy of"
+" the Host's files, so it stays leased and the move blocks "
+"(`source_ended_copy_kept`). The Host is never started from an earlier "
+"copy, and its chats without a checkpoint are still marked lost, so take "
+"what you need from the node over SSH. **Cancel** then releases it and "
+"deletes the copy. A move that had blocked before the end was seen "
+"refuses **Cancel** until **Retry** has checked this."
+msgstr "替换节点上有较早的副本，无论完整与否：这可能是 Host 文件的最后一份副本，所以它继续保留租约，迁移受阻（`source_ended_copy_kept`）。Host 不会从较早的副本启动，没有检查点的对话仍会被标记为丢失，所以请先通过 SSH 从该节点取出需要的内容。之后 **Cancel** 会释放它并删除这份副本。如果迁移在发现源节点结束之前就已受阻，要先用 **Retry** 完成这项检查，之后才接受 **Cancel**。"
+
+#: ../developer/operations-compute.md:949
+msgid ""
+"It holds the final copy but did not start: the move blocks with the same"
+" code and claims stay paused. **Retry** starts the Host there."
+msgstr "替换节点上有最终副本，但 Host 没有启动：迁移以同样的代码受阻，认领保持暂停。**Retry** 会在替换节点上启动 Host。"
+
+#: ../developer/operations-compute.md:949
+msgid ""
+"A replacement that failed after its copy began is also kept while the "
+"source Host has been silent for 90 seconds (`source_silent_copy_kept`): "
+"the provider may not have reported the end yet. **Retry** once the Host "
+"answers, or **Cancel** to release the replacement."
+msgstr "替换节点在开始复制之后失败，而源节点的 Host 已经静默 90 秒时，也会保留替换节点（`source_silent_copy_kept`）：服务商可能还没有报告源节点已结束。等 Host 恢复应答后用 **Retry**，或者用 **Cancel** 释放替换节点。"
+
 #: ../developer/operations-compute.md:1048
 msgid "Acceptance before enabling production traffic"
 msgstr "对生产流量开放之前的验收"

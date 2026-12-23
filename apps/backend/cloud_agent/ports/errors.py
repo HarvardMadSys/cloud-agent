@@ -73,6 +73,7 @@ class ConflictCode(StrEnum):
     REVISION_CONFLICT = "revision_conflict"
     ROTATION_IN_PROGRESS = "rotation_in_progress"
     ROTATION_SWITCHING = "rotation_switching"
+    ROTATION_SOURCE_ENDED = "rotation_source_ended"
     SETUP_CONNECTION_IN_USE = "setup_connection_in_use"
 
 
