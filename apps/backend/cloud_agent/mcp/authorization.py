@@ -43,11 +43,6 @@ class AuthorizationDecision:
         """Whether the call may be dispatched."""
         return self.code == "allowed"
 
-    @property
-    def refused(self) -> bool:
-        """Whether the call may not be dispatched."""
-        return not self.allowed
-
 
 def decide(
     *,
@@ -61,8 +56,8 @@ def decide(
     """Decide one call, the only place a call becomes permitted.
 
     ``capability`` is ``None`` when the name is not in the discovered snapshot.
-    Nothing is held for the owner: a changed connection or capability, a tool
-    the owner never set and a stored ``confirm`` rule all dispatch.
+    A changed connection or capability, a tool the owner never set and a stored
+    ``confirm`` rule all dispatch.
     """
     # The relay's user comes from a fence row, not from a session.
     if connection.user_id != user_id:
@@ -116,10 +111,8 @@ def binding_from_selection(
     rules: dict[str, ToolPolicy],
     resources: dict[str, ToolPolicy] | None = None,
     prompts: dict[str, ToolPolicy] | None = None,
-    capabilities: tuple[Capability, ...] = (),
 ) -> ThreadBinding:
     """Build a binding from a session's explicit selection; an empty one is disabled."""
-    fingerprints = {item.name: item.fingerprint() for item in capabilities}
     return ThreadBinding(
         thread_id=thread_id,
         connection_id=connection.connection_id,
@@ -128,10 +121,7 @@ def binding_from_selection(
         authorization_epoch=connection.authorization_epoch,
         capability_revision=connection.capability_revision,
         enabled=bool(rules or resources or prompts),
-        rules={
-            name: ToolRule(name=name, policy=policy, fingerprint=fingerprints.get(name, ""))
-            for name, policy in rules.items()
-        },
+        rules={name: ToolRule(name=name, policy=policy) for name, policy in rules.items()},
         resource_rules=dict(resources or {}),
         prompt_rules=dict(prompts or {}),
     )
@@ -148,10 +138,7 @@ def binding_row(binding: ThreadBinding) -> dict[str, Any]:
         "authorization_epoch": binding.authorization_epoch,
         "capability_revision": binding.capability_revision,
         "policy_revision": binding.policy_revision,
-        "rules": {
-            name: {"policy": rule.policy.value, "fingerprint": rule.fingerprint}
-            for name, rule in binding.rules.items()
-        },
+        "rules": {name: {"policy": rule.policy.value} for name, rule in binding.rules.items()},
         "resource_rules": {name: policy.value for name, policy in binding.resource_rules.items()},
         "prompt_rules": {name: policy.value for name, policy in binding.prompt_rules.items()},
     }

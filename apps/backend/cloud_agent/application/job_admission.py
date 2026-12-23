@@ -206,7 +206,6 @@ async def _resolve_mcp_bindings(
             rules=rules,
             resources=other_rules["resources"],
             prompts=other_rules["prompts"],
-            capabilities=tuple(snapshot.tools if snapshot else ()),
         )
         prepared.append(
             binding_row(

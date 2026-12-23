@@ -15,7 +15,7 @@ pytestmark = [pytest.mark.dbtest, pytest.mark.asyncio]
 _BEFORE = "0171_interrupted_operations"
 _REVISION = "0172_foreign_key_indexes"
 
-#: Each indexed foreign key: the referencing table and its columns.
+#: Each indexed foreign key whose table still stands: the table and its columns.
 _CHECKED = {
     "idx_agent_memberships_fork_anchor": (
         "agent_thread_sandbox_memberships",
@@ -25,7 +25,6 @@ _CHECKED = {
         "agent_session_forks",
         ("source_thread_id", "source_job_id"),
     ),
-    "idx_agent_mcp_invocations_attempt": ("agent_mcp_invocations", ("attempt_id",)),
     "idx_agent_sandboxes_restore_attempt": ("agent_sandboxes", ("restore_attempt_id",)),
 }
 
@@ -53,6 +52,7 @@ async def test_an_interrupted_index_build_is_finished_by_running_it_again(mcp_po
     """And the downgrade restores the very indexes the baseline made."""
     config = db_config()
     migration = _migration()
+    downgrade_to(config, _REVISION)
     after = await _indexes(mcp_pool)
     downgrade_to(config, _BEFORE)
     before = await _indexes(mcp_pool)
@@ -63,7 +63,7 @@ async def test_an_interrupted_index_build_is_finished_by_running_it_again(mcp_po
         "CREATE INDEX idx_agent_mcp_invocations_attempt ON agent_mcp_invocations (status)"
     )
     await mcp_pool.execute("DROP INDEX idx_agent_sandboxes_idle")
-    apply_migrations(config)
+    apply_migrations(config, _REVISION)
     assert await _indexes(mcp_pool) == after
 
 
