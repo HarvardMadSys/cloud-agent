@@ -358,14 +358,31 @@ def test_a_codex_call_reported_again_is_one_request():
             ("usage", call),
             ("usage", child),
             # Again, with another agent's call between, and as the host once stored Codex's
-            # estimate after compacting.
+            # estimate after compacting: before it kept the window.
             ("usage", call),
             ("usage", child),
-            ("usage", {**call, "input_tokens": 0, "cache_read_tokens": 0, "output_tokens": 0}),
+            ("usage", _codex_call(1500, 0, 0, 0)),
         )
     )
     assert [point[3] for point in profile["requests"]] == [1200]
     assert profile["subagent_requests"] == 1
+
+
+def test_a_codex_call_without_counts_is_a_request_of_unknown_size():
+    # It leaves the thread's total as it was, unlike a call with counts.
+    window = 272_000
+    counted = [
+        ("usage", _codex_call(1500, 1200, 1000, 300, context_window=window)),
+        ("usage", _codex_call(1500, 0, 0, 0, context_window=window)),
+    ]
+    reported = [
+        ("raw", _codex("thread/tokenUsage/updated", _codex_usage(1500, 1200, 1000, 300, window))),
+        ("raw", _codex("thread/tokenUsage/updated", _codex_usage(1500, 0, 0, 0, window))),
+    ]
+    for call, uncounted in (counted, reported):
+        profile = _profile(_events(call, uncounted, uncounted))
+        assert _sizes(profile) == [1200, None]
+        assert profile["summary"]["latest_prompt_tokens"] is None
 
 
 def test_a_codex_subagents_calls_are_not_the_conversations():

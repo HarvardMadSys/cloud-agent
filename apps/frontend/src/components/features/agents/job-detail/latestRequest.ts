@@ -86,8 +86,8 @@ function codexRequest(params: Payload): Request | null {
 }
 
 /**
- * What names a Codex call: its thread and the thread's running total, which only a new call raises.
- * It is the `usage_id` of a call the host counted.
+ * What names a Codex call: its thread and the thread's running total, which a call without counts
+ * leaves as it was. It is the `usage_id` of a call the host counted.
  */
 function codexCall(event: StoredEvent): string | null {
   if (event.event_type === 'usage') {
@@ -162,11 +162,21 @@ function lateRequest(events: readonly StoredEvent[], index: number): Request | n
 
 /**
  * Whether Codex reports an earlier call again: on a rate-limit update, and as it resumes the
- * conversation. The host once stored Codex's estimate after compacting under the call's name too.
+ * conversation. The host once stored Codex's estimate after compacting under the call's name too,
+ * with an input of 0 and before it kept the window (`_codex_call` on the server).
  */
 function isResent(events: readonly StoredEvent[], index: number): boolean {
-  const call = codexCall(events[index]);
-  return call !== null && events.slice(0, index).some((event) => codexCall(event) === call);
+  const event = events[index];
+  const call = codexCall(event);
+  if (call === null) return false;
+  const tokens = requestOf(event)?.tokens;
+  const isOldEstimate =
+    !tokens && event.event_type === 'usage' && !asRecord(event.payload).context_window;
+  return events
+    .slice(0, index)
+    .some(
+      (held) => codexCall(held) === call && (isOldEstimate || requestOf(held)?.tokens === tokens),
+    );
 }
 
 /**

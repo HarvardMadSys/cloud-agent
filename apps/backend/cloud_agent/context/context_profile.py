@@ -251,8 +251,9 @@ class ContextProfileAccumulator:
         self._by_usage_id: dict[str, _Request] = {}
         #: The newest Claude request while its size is unknown and its answer still streams.
         self._streaming: _Request | None = None
-        #: Each Codex thread's running total at its newest call ("" is the conversation's own).
-        self._codex_totals: dict[str, str] = {}
+        #: The running total and the input of each Codex thread's newest call ("" is the
+        #: conversation's own thread).
+        self._codex_calls: dict[str, tuple[str, int]] = {}
         #: The turns the conversation's own Codex thread started in this attempt.
         self._codex_turns: set[str] = set()
         #: The turn that a raw report named for a request, by the request's sequence number.
@@ -400,7 +401,6 @@ class ContextProfileAccumulator:
                 meta,
                 thread=payload.get("agent_thread_id"),
                 total=usage_id.rpartition(":")[2],
-                window=payload.get("context_window"),
             )
             return
         self._pi_usage(payload, meta)
@@ -446,11 +446,11 @@ class ContextProfileAccumulator:
                 "cache_read_tokens": last.get("cachedInputTokens"),
                 "cache_write_tokens": last.get("cacheWriteInputTokens"),
                 "output_tokens": last.get("outputTokens"),
+                "context_window": usage.get("modelContextWindow"),
             },
             meta,
             thread=thread,
             total=str(named) if named is not None else json.dumps([total, last], sort_keys=True),
-            window=usage.get("modelContextWindow"),
             turn=str(params.get("turnId") or ""),
         )
 
@@ -461,19 +461,23 @@ class ContextProfileAccumulator:
         *,
         thread: Any,
         total: str,
-        window: Any,
         turn: str = "",
     ) -> None:
         """Record one Codex call, whose input already includes cache reads and writes.
 
-        Codex reports a call again, with its thread's same total, on a rate-limit update. An
-        estimate the host once stored as a call repeats the total too, with an input of 0.
+        Codex reports a call again, with its thread's same total, on a rate-limit update. A
+        call without counts leaves the total as it was too, but its input is 0. So is that of
+        an estimate the host once stored as a call, before it kept the window.
         """
         agent = str(thread or "")
         prompt = _count(counts.get("input_tokens"))
-        if prompt is None or self._codex_totals.get(agent) == total:
+        if prompt is None:
             return
-        self._codex_totals[agent] = total
+        known, known_prompt = self._codex_calls.get(agent, (None, None))
+        old_estimate = not prompt and "context_window" not in counts
+        if known == total and (prompt == known_prompt or old_estimate):
+            return
+        self._codex_calls[agent] = (total, prompt)
         if not agent and self._of_earlier_turn(turn):
             return
         self.sources.add("codex_token_usage")
@@ -486,7 +490,8 @@ class ContextProfileAccumulator:
         if turn and not agent:
             self._codex_request_turns[meta[0]] = turn
         self._record(
-            _Request(*meta, *parts, output, window=_count(window) or None), subagent=bool(agent)
+            _Request(*meta, *parts, output, window=_count(counts.get("context_window")) or None),
+            subagent=bool(agent),
         )
 
     def _of_earlier_turn(self, turn: str) -> bool:

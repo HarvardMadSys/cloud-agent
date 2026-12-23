@@ -246,10 +246,26 @@ describe('readLatestRequest', () => {
       ['usage', codexCall(90_500, 90_000)],
       ['raw', codexCompacted],
       ['usage', codexCall(0, 80_000, child)],
-      // As the host once stored Codex's estimate after compacting.
-      ['usage', codexCall(90_500, 0)],
+      // As the host once stored Codex's estimate after compacting: before it kept the window.
+      ['usage', codexCall(90_500, 0, {})],
     );
     expect(readLatestRequest(log)).toMatchObject({ tokens: 90_000, compactedAfter: true });
+  });
+
+  it('says that a Codex call without counts has no known size', () => {
+    // It leaves the thread's total as it was, unlike a call with counts.
+    const counted: Row[] = [
+      ['usage', codexCall(1500, 1200)],
+      ['usage', codexCall(1500, 0)],
+    ];
+    const reported: Row[] = [
+      ['raw', codexReport(1500, 1200, 't1')],
+      ['raw', codexReport(1500, 0, 't1')],
+    ];
+    for (const [call, uncounted] of [counted, reported]) {
+      const log = events(call, uncounted, uncounted);
+      expect(readLatestRequest(log)).toMatchObject({ tokens: null });
+    }
   });
 
   it('takes a Codex call replayed on resume for the earlier run’s', () => {
