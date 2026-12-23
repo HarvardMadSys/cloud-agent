@@ -28,6 +28,24 @@ import { CHANGE_INK } from '@/components/features/agents/changeInks';
 import { CHIP } from '@/components/features/agents/chipInks';
 
 const OPERATIONS_PAGE = 40;
+
+/** A failed read of the files or of one file's operations, in the list's place or over its rows. */
+export function FileReadError({ onRetry }: { onRetry: () => void }) {
+  const { t } = useLocale();
+  return (
+    <p className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-xs text-secondary">
+      {t('files.loadError')}
+      <button
+        type="button"
+        onClick={onRetry}
+        className="ui-button ui-button-ghost min-h-7 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
+      >
+        {t('common.retry')}
+      </button>
+    </p>
+  );
+}
+
 export function FileRow({
   row,
   jobId,
@@ -188,20 +206,8 @@ function Operations({
         getAgentFileOperations(jobId, path, { limit: OPERATIONS_PAGE, cursor }, signal),
     );
 
-  if (error) {
-    return (
-      <p className="flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-secondary">
-        {t('files.loadError')}
-        <button
-          type="button"
-          onClick={retry}
-          className="ui-button ui-button-ghost min-h-8 px-2 text-[12px] [@media(pointer:coarse)]:min-h-11"
-        >
-          {t('common.retry')}
-        </button>
-      </p>
-    );
-  }
+  const failed = error ? <FileReadError onRetry={retry} /> : null;
+  if (failed && pages.length === 0) return failed;
   if (loading) {
     return <p className="border-t border-border px-3 py-2 text-muted">{t('common.loading')}</p>;
   }
@@ -209,6 +215,7 @@ function Operations({
   const last = pages.at(-1);
   return (
     <div className="mb-1 ml-4 mr-1 border-l-2 border-border py-1 pl-2">
+      {failed}
       {operations.length === 0 ? (
         <p className="text-[12px] text-secondary">{t('files.ops.none')}</p>
       ) : (
