@@ -3,7 +3,7 @@
 // One conversation's commands: a summary, its programs, what stands out, and a searchable list. One
 // read per (filter, sort, search, program) keeps the chips, counts and rows in agreement.
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useLocale } from '@/components/providers';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SearchField } from '@/components/ui/SearchField';
@@ -14,6 +14,7 @@ import type {
   ThreadCommandsApi,
 } from '@/lib/api/agents';
 import { say, type Message, type TranslationKey } from '@/lib/i18n/translate';
+import { useSearchText } from '@/lib/useSearchText';
 import { RetryNotice } from '@/components/ui/RetryNotice';
 import type { OpenPoint, OpenTurn } from '../ContextSections';
 import { DashCard } from '../dashboard/DashCard';
@@ -34,8 +35,6 @@ const SORT_LABEL: Record<CommandSort, TranslationKey> = {
   latest: 'executions.sort.latest',
   slowest: 'executions.sort.slowest',
 };
-
-const SEARCH_DEBOUNCE_MS = 250;
 
 export function CommandExecutions({
   jobId,
@@ -58,20 +57,12 @@ export function CommandExecutions({
     q: '',
     program: null,
   });
-  const [text, setText] = useState('');
   const [programText, setProgramText] = useState('');
   // A narrow card keeps the rail collapsed so the command list stays primary.
   const [railOpen, setRailOpen] = useState(false);
   const update = (patch: Partial<CommandQuery>) =>
     setQuery((previous) => ({ ...previous, ...patch }));
-  useEffect(() => {
-    if (text === query.q) return undefined;
-    const timer = window.setTimeout(
-      () => setQuery((previous) => ({ ...previous, q: text })),
-      SEARCH_DEBOUNCE_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [text, query.q]);
+  const [text, setText] = useSearchText(query.q, (q) => update({ q }));
   const { pages, error, moreError, loading, more, showMore } = useCommandPages(
     jobId,
     conversationKey,

@@ -27,7 +27,7 @@ import { held } from '@/test/heldRequest';
 import { LanguageMenu } from '@/test/locale';
 import { fakePollTimers } from '@/test/pollTimers';
 
-import { SEARCH_DEBOUNCE_MS } from './ContextInsightsFilters';
+import { SEARCH_SETTLE_MS } from '@/lib/useSearchText';
 import { CONTAINER_REFRESH_MS, UsageSections } from './UsageSections';
 
 vi.mock('@/lib/api/ownerUsage', async (importOriginal) => ({
@@ -657,7 +657,7 @@ describe('UsageSections: one range for History and Context insights', () => {
       target: { value: 'refactor' },
     });
     await act(async () => {
-      vi.advanceTimersByTime(SEARCH_DEBOUNCE_MS);
+      vi.advanceTimersByTime(SEARCH_SETTLE_MS);
     });
     vi.useRealTimers();
     await waitFor(() =>
