@@ -1084,22 +1084,28 @@ class _FullLog:
 
 
 @contextlib.contextmanager
-def _disk_full(directory, *, log_full):
+def _disk_full(directory, *, log_full, room=0):
     """While it lasts, writing to a file in ``directory`` fails, and with ``log_full`` the log.
 
-    Creating the file still works, as it does on a full disk.
+    Creating the file still works, as it does on a full disk. The first ``room``
+    bytes are still taken, with a short count and no error.
     """
     full = os.path.realpath(directory) + os.sep
     write = os.write
 
     def refused(fd, data):
+        nonlocal room
         try:
             target = os.readlink(f"/proc/self/fd/{fd}")
         except OSError:
             target = ""
-        if target.startswith(full):
+        if not target.startswith(full):
+            return write(fd, data)
+        if not room:
             raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
-        return write(fd, data)
+        taken = write(fd, data[:room])
+        room -= taken
+        return taken
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(os, "write", refused)
@@ -1117,6 +1123,39 @@ def test_a_write_that_failed_leaves_nothing_in_the_next_ones_way(tmp_path):
     assert os.listdir(tmp_path) == []
     browser.write_shared(str(record), '{"running": true}')
     assert json.loads(record.read_text()) == {"running": True}
+
+
+def test_a_record_the_disk_took_a_part_of_does_not_replace_the_last_one(tmp_path):
+    """The cut-off record did, and the service that still ran looked stopped."""
+    record = tmp_path / "daemon.json"
+    browser.write_shared(str(record), '{"pid": 1}')
+    disk = _disk_full(tmp_path, log_full=False, room=8)
+    with disk, pytest.raises(OSError) as full:
+        browser.write_shared(str(record), '{"pid": 1, "running": true}')
+    assert full.value.errno == errno.ENOSPC
+    assert record.read_text() == '{"pid": 1}'
+    assert os.listdir(tmp_path) == ["daemon.json"]
+
+
+def test_an_incident_the_disk_took_a_part_of_keeps_the_earlier_ones(tmp_path):
+    """The cut-off journal replaced the whole one."""
+    journal = tmp_path / "events.jsonl"
+    for _ in range(2):
+        browser.append_incident(str(journal), "browser_crashed")
+    before = journal.read_text()
+    with _disk_full(tmp_path, log_full=False, room=len(before) // 2):
+        browser.append_incident(str(journal), "browser_crashed")
+    assert journal.read_text() == before
+    assert os.listdir(tmp_path) == ["events.jsonl"]
+
+
+def test_a_file_written_in_several_parts_is_whole(tmp_path, monkeypatch):
+    write = os.write
+    monkeypatch.setattr(os, "write", lambda fd, data: write(fd, data[:7]))
+    browser.write_shared(str(tmp_path / "daemon.json"), '{"browser": "Chromium für Tests"}')
+    monkeypatch.undo()
+    written = (tmp_path / "daemon.json").read_text(encoding="utf-8")
+    assert written == '{"browser": "Chromium für Tests"}'
 
 
 @pytest.mark.parametrize(
