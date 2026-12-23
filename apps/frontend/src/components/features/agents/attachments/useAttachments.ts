@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent } from 'react';
 import { formatBytes, type AttachmentLimits } from '@/lib/attachmentLimits';
-import { isSafeUploadPath, uploadPathFor } from '@/lib/attachmentPath';
+import { isSafeUploadPath, isUploadNameTooLong, uploadPathFor } from '@/lib/attachmentPath';
 import { imagesFromClipboard } from '@/lib/clipboardImages';
 import { deleteAttachment, uploadAttachment } from '@/lib/api/attachments';
 import { getErrorMessage } from '@/lib/utils/errors';
@@ -121,6 +121,10 @@ export function useAttachments(t: Translator, limits: AttachmentLimits | undefin
         const path = uploadPathFor(file);
         const entry: AttachmentEntry = { key, path, size: file.size, status: 'uploading' };
         const reject = (error: string) => queued.push({ ...entry, status: 'rejected', error });
+        if (isUploadNameTooLong(path)) {
+          reject(t('attach.errorNameTooLong'));
+          continue;
+        }
         if (!isSafeUploadPath(path, limits?.max_path_length ?? Infinity)) {
           reject(t('attach.errorPath'));
           continue;

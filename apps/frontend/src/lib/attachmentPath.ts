@@ -7,10 +7,19 @@ const DRIVE_PREFIX = /^[A-Za-z]:[\\/]/;
 /** Includes the line breaks that would split one file reference into several prompt lines. */
 const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 
+/** The longest file or folder name the sandbox can write, `MAX_UPLOAD_NAME_BYTES` on the server. */
+const MAX_NAME_BYTES = 255;
+
+/** Whether a name in `path` is too long in UTF-8, where one Chinese character takes three bytes. */
+export function isUploadNameTooLong(path: string): boolean {
+  const encoder = new TextEncoder();
+  return path.split('/').some((name) => encoder.encode(name).length > MAX_NAME_BYTES);
+}
+
 export function isSafeUploadPath(path: string, maxLength: number): boolean {
   // Surrounding whitespace is part of a name; a path of only whitespace names nothing.
   if (!path.trim() || path.length > maxLength) return false;
-  if (path.startsWith('/') || DRIVE_PREFIX.test(path)) return false;
+  if (path.startsWith('/') || DRIVE_PREFIX.test(path) || isUploadNameTooLong(path)) return false;
   const parts = path.split('/');
   return parts.every(
     (part) =>
