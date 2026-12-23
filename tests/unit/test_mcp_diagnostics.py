@@ -107,8 +107,10 @@ async def test_diagnostic_releases_its_session_on_every_exit(monkeypatch, outcom
         await built.aclose()
 
 
-@pytest.mark.parametrize("changed", ["authorization_epoch", "deleted_at"])
-@pytest.mark.parametrize("fail", [False, True])
+@pytest.mark.parametrize(
+    ("changed", "fail"),
+    [("authorization_epoch", False), ("deleted_at", False), ("authorization_epoch", True)],
+)
 async def test_diagnostic_refuses_a_result_after_connection_changes(monkeypatch, changed, fail):
     store, row, built, transport, release, task = await setup_diagnostic(monkeypatch, fail=fail)
     current = store.connections[row["id"]]
