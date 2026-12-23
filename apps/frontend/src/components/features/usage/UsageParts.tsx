@@ -34,10 +34,10 @@ const ERROR_KEY: Partial<Record<string, TranslationKey>> = {
  * prose for logs and is never shown.
  */
 export function errorKey(cause: unknown): TranslationKey {
-  if (!(cause instanceof APIError)) return 'settings.usage.loadError';
+  if (!(cause instanceof APIError)) return 'usage.loadError';
   const key = ERROR_KEY[cause.code];
   if (key) return key;
-  return cause.statusCode === 503 ? 'usage.error.unavailable' : 'settings.usage.loadError';
+  return cause.statusCode === 503 ? 'usage.error.unavailable' : 'usage.loadError';
 }
 
 /** A group's last row when its list has more to read: the whole row is the button. */

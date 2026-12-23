@@ -70,8 +70,8 @@ const SETTINGS_HEADS: Record<(typeof SETTINGS_PATHS)[keyof typeof SETTINGS_PATHS
 };
 
 const USAGE_HEAD: SettingsHead = {
-  title: 'settings.usage.title',
-  description: 'settings.usage.description',
+  title: 'usage.title',
+  description: 'usage.description',
 };
 
 /**

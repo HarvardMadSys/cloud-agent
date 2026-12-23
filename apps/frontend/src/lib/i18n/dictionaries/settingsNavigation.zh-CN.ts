@@ -26,5 +26,5 @@ export const settingsNavigationZhCN: Record<keyof typeof settingsNavigationEn, s
 
   'teams.title': '团队',
   'security.title': '账号',
-  'settings.usage.title': '用量',
+  'usage.title': '用量',
 };
