@@ -39,10 +39,12 @@ from cloud_agent.api._github_relay_limits import (
     RelayLimits,
     RelaySlot,
 )
+from cloud_agent.api._github_relay_records import CreatedPullRequest, PullRequestRecords
 from cloud_agent.api._relay_response import RelayedAnswer
 from cloud_agent.api.deps import get_agent_app_credentials, get_storage
 from cloud_agent.logging_utils import get_logger
 from cloud_agent.settings import application_name
+from cloud_agent.source_control.github_app import GitHubAppError
 from cloud_agent.source_control.github_relay_policy import (
     API_HOST,
     MAX_PUSH_COMMAND_BYTES,
@@ -62,6 +64,7 @@ from cloud_agent.source_control.github_user_token import (
     forget_revoked_token,
     user_access_token,
 )
+from cloud_agent.source_control.source_control import SourceControlError
 from cloud_agent.tokens import InvalidAgentToken, SigningKeyMissing, parse_residency_github_token
 from cloud_agent_shared.shared_protocol import is_residency_github_credential
 
@@ -126,6 +129,9 @@ _PUSH_HEAD_DEADLINE_S = 60.0
 #: spend the owner's rate limit twice per request.
 _TOKEN_ACCEPTED_S = 60.0
 _TOKEN_ACCEPTED_MAX = 1024
+#: What reading the owner's token raises when GitHub's token endpoint fails for a moment, or when
+#: this deployment's key cannot read the stored one.
+_RENEWAL_FAILURES = (GitHubAppError, SourceControlError, httpx.RequestError)
 #: When each token was last accepted, by its digest and the monotonic clock.
 _token_accepted: dict[str, float] = {}
 
@@ -147,6 +153,20 @@ _LIMITS = RelayLimits()
 def get_limits() -> RelayLimits:
     """Dependency: the process's requests at GitHub (``api._github_relay_limits``)."""
     return _LIMITS
+
+
+#: A test replaces it through :func:`get_records`.
+_RECORDS = PullRequestRecords()
+
+
+def get_records() -> PullRequestRecords:
+    """Dependency: the process's pull requests not recorded yet (``api._github_relay_records``)."""
+    return _RECORDS
+
+
+async def close_records() -> None:
+    """Before the process stops: try each pull request not recorded yet once more."""
+    await _RECORDS.close()
 
 
 def relay_client(transport: httpx.AsyncBaseTransport | None = None) -> httpx.AsyncClient:
@@ -177,7 +197,12 @@ def database_unavailable_response(scope: Scope) -> Response:
 
 def _briefly_unavailable(host: str) -> Response:
     """A refusal that is this deployment's doing and not the credential's: try again."""
-    response = _refusal(host, 503, "GitHub is briefly unavailable here. Try again shortly.")
+    return _try_again(host, "GitHub is briefly unavailable here. Try again shortly.")
+
+
+def _try_again(host: str, message: str) -> Response:
+    """A refusal that passes by itself, with when to try again."""
+    response = _refusal(host, 503, message)
     response.headers["Retry-After"] = str(RETRY_AFTER_SECONDS)
     return response
 
@@ -450,13 +475,14 @@ async def _token_refused(http: httpx.AsyncClient | None, token: str) -> bool:
     methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
     include_in_schema=False,
 )
-async def relay(  # noqa: PLR0912 — one decision per branch, read top to bottom.
+async def relay(
     path: str,
     request: Request,
     store: _RelayStorage | None = Depends(get_storage),
     app_credentials: Any = Depends(get_agent_app_credentials),
     http: httpx.AsyncClient | None = Depends(get_relay_client),
     limits: RelayLimits = Depends(get_limits),
+    records: PullRequestRecords = Depends(get_records),
 ) -> Response:
     """Forward one request to GitHub as the conversation's owner, as nobody, or not at all."""
     del path  # The decision reads the decoded path from the request itself.
@@ -516,14 +542,26 @@ async def relay(  # noqa: PLR0912 — one decision per branch, read top to botto
     if decision.outcome is Outcome.ANONYMOUS:
         return await _forward_as_sent(request, http, limits, key, host=host, authorization=None)
 
+    token = await _owner_token(host, caller, store, app_credentials)
+    if isinstance(token, Response):
+        return token
+    return await _forward_as_owner(
+        request, http, store, caller, decision, host, token, limits=limits, key=key, records=records
+    )
+
+
+async def _owner_token(
+    host: str, caller: dict[str, Any], store: _RelayStorage, app_credentials: Any
+) -> LiveUserToken | Response:
+    """The owner's GitHub token, or the refusal of a request that cannot have it."""
     if app_credentials is None:
         return _refusal(host, 503, "GitHub is not configured on this deployment.")
     try:
-        token = await user_access_token(
+        token = await _token_or_the_stored_one(
             str(caller["user_id"]), store=store.source_control, app_credentials=app_credentials
         )
-    except UserTokenUnavailable:
-        return _refusal(host, 503, "The owner's GitHub token is being renewed. Try again.")
+    except (UserTokenUnavailable, *_RENEWAL_FAILURES):
+        return _try_again(host, "The owner's GitHub token is being renewed. Try again.")
     if token is None:
         return _refusal(
             host,
@@ -531,9 +569,27 @@ async def relay(  # noqa: PLR0912 — one decision per branch, read top to botto
             "The owner of this chat has not connected GitHub, or must reconnect it, "
             f"in {application_name()} before this chat can act on GitHub as them.",
         )
-    return await _forward_as_owner(
-        request, http, store, caller, decision, host, token, limits=limits, key=key
-    )
+    return token
+
+
+async def _token_or_the_stored_one(
+    user_id: str, *, store: SourceControlRepository, app_credentials: Any
+) -> LiveUserToken | None:
+    """The owner's token: renewed when due, or the stored one while it works if that fails.
+
+    Only the caller that started a failed renewal is told of it. It asks once more: the failed
+    attempt holds its lease a while longer, so that answer sends GitHub nothing and is the stored
+    token until it lapses, as for every other caller.
+    """
+    try:
+        return await user_access_token(user_id, store=store, app_credentials=app_credentials)
+    except _RENEWAL_FAILURES:
+        logger.warning(
+            "agent_github_relay_token_renewal_failed",
+            extra={"event": "agent_github_relay_token_renewal_failed"},
+            exc_info=True,
+        )
+    return await user_access_token(user_id, store=store, app_credentials=app_credentials)
 
 
 def _log_refusal(caller: dict[str, Any], method: str, host: str) -> None:
@@ -561,6 +617,7 @@ async def _forward_as_owner(
     *,
     limits: RelayLimits,
     key: Hashable,
+    records: PullRequestRecords,
 ) -> Response:
     # Taken before any of the body is read, so a body held while it arrives counts toward the
     # caller's share.
@@ -596,7 +653,9 @@ async def _forward_as_owner(
             await response.close()
         raise
     if decision.records_pull_request and response.status_code == 201:
-        await _record_pull_request(store, caller, response)
+        created = _created_pull_request(caller, response)
+        if created is not None:
+            await records.record(store, created)
     return response
 
 
@@ -643,41 +702,28 @@ def _pull_request_page(url: object, repo: str, number: int) -> str:
     return page[0]
 
 
-async def _record_pull_request(
-    store: _RelayStorage, caller: dict[str, Any], response: Response
-) -> None:
+def _created_pull_request(caller: dict[str, Any], response: Response) -> CreatedPullRequest | None:
+    """The pull request GitHub's answer describes, or ``None`` for an answer that names none."""
     try:
         created = json.loads(bytes(response.body))
         number = int(created["number"])
-        url = _pull_request_page(created["html_url"], str(caller["repo"]), number)
-        head_ref = str((created.get("head") or {}).get("ref") or "")
-        base_ref = str((created.get("base") or {}).get("ref") or "")
-    except (ValueError, KeyError, TypeError):
+        return CreatedPullRequest(
+            thread_id=str(caller["thread_id"]),
+            job_id=str(caller["job_id"]),
+            user_id=str(caller["user_id"]),
+            repo=str(caller["repo"]),
+            number=number,
+            url=_pull_request_page(created["html_url"], str(caller["repo"]), number),
+            head_ref=str((created.get("head") or {}).get("ref") or ""),
+            base_ref=str((created.get("base") or {}).get("ref") or ""),
+            draft=bool(created.get("draft")),
+        )
+    except (ValueError, KeyError, TypeError, AttributeError):
         logger.warning(
             "agent_github_relay_pull_request_unreadable",
             extra={"event": "agent_github_relay_pull_request_unreadable"},
         )
-        return
-    await store.github_relay.record_pull_request(
-        thread_id=str(caller["thread_id"]),
-        job_id=str(caller["job_id"]),
-        user_id=str(caller["user_id"]),
-        repo=str(caller["repo"]),
-        number=number,
-        url=url,
-        head_ref=head_ref,
-        base_ref=base_ref,
-        draft=bool(created.get("draft")),
-    )
-    logger.info(
-        "agent_github_relay_pull_request_recorded",
-        extra={
-            "event": "agent_github_relay_pull_request_recorded",
-            "thread_id": caller["thread_id"],
-            "job_id": caller["job_id"],
-            "pr_number": number,
-        },
-    )
+        return None
 
 
 async def _forward_as_sent(

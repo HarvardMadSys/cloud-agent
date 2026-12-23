@@ -1634,8 +1634,12 @@ repository its head is in, a fork if it came from one and the owner may push
 there.
 
 A pull request it sees created is recorded for the conversation when GitHub
-answers with that pull request's page in the conversation's repository. The
-control plane renews the owner's token, so a long turn does not outlive it.
+answers with that pull request's page in the conversation's repository. If the
+database cannot take the record, the agent still gets GitHub's answer, and the
+relay writes the record again for about nine minutes. The control plane renews
+the owner's token in its last five minutes, so a long turn does not outlive it.
+If a renewal fails, the relay uses the stored token until it ends, and then
+answers `503` with `Retry-After` until one succeeds.
 
 The relay keeps 1,000 connections to GitHub, and a request holds one from before
 any of its body is read until its answer has been relayed, so a body the relay

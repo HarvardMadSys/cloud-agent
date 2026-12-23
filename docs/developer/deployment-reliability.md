@@ -420,6 +420,9 @@ transcript shows what git or `gh` printed, and the owner asks again once the
 cause is fixed. The GitHub relay logs each request it refuses as
 `agent_github_relay_refused` (`agent_github_relay_push_refused` for a push) with
 the conversation and job, and each pull request it records as
-`agent_github_relay_pull_request_recorded`. A refusal from GitHub itself, such
-as branch protection, push protection or a missing App permission, appears only
-in the transcript. See [the GitHub relay](operations.md#the-github-relay).
+`agent_github_relay_pull_request_recorded`. A record it could not write is logged
+as `agent_github_relay_pull_request_retry` at each failed try, and as
+`agent_github_relay_pull_request_lost`, with the pull request's number, once the
+relay gives it up. A refusal from GitHub itself, such as branch protection, push
+protection or a missing App permission, appears only in the transcript. See
+[the GitHub relay](operations.md#the-github-relay).
