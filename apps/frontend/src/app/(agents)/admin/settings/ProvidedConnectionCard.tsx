@@ -157,7 +157,7 @@ function ListedModels({ connection }: { connection: OperatorModelConnection }) {
         }
       />
       {unpriced.length ? (
-        <p className="mt-2 text-xs leading-5 text-secondary">
+        <p className="mt-2 break-words text-xs leading-5 text-secondary">
           {t('adminModels.card.unpricedNote', { models: unpriced.join(', ') })}
         </p>
       ) : null}
