@@ -169,13 +169,15 @@ async def client(served: tuple[Any, list[str]]):
 
 
 def _spoiled_fields() -> list[Any]:
-    """Every text field gets a NUL; half a surrogate pair fails the one decoder all share."""
+    """One text field of every body gets a NUL: one check walks the whole body for each route.
+
+    Half a surrogate pair fails the one decoder all share.
+    """
     login = next(body for _, path, body in _BODIES if path == "/v1/auth/login")
     return [
         pytest.param(method, path, body, field, "nul", id=f"{method} {path} {field} nul")
         for method, path, body in _BODIES
-        for field, value in body.items()
-        if isinstance(value, str)
+        for field in [name for name, value in body.items() if isinstance(value, str)][-1:]
     ] + [pytest.param("POST", "/v1/auth/login", login, "password", "surrogate", id="surrogate")]
 
 

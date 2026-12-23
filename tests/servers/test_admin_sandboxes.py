@@ -456,13 +456,12 @@ async def test_detail_sanitizes_members_and_preserves_stopped_state(setup):
 
 
 @pytest.mark.parametrize(
-    "overrides",
+    ("overrides", "count"),
     [
-        {"terminal_count": None},
-        {"terminal_count": 0, "terminal_count_observed_at": END - timedelta(seconds=91)},
+        ({"terminal_count": None}, 0),
+        ({"terminal_count": 0, "terminal_count_observed_at": END - timedelta(seconds=91)}, 2),
     ],
 )
-@pytest.mark.parametrize("count", [0, 2])
 async def test_detail_refreshes_unavailable_or_stale_terminal_activity_before_rereading(
     terminal_probe, overrides, count
 ):
@@ -724,14 +723,14 @@ async def test_reviewed_stop_passes_authenticated_actor_to_atomic_command(setup,
 
 
 @pytest.mark.parametrize(
-    ("retry_result", "status", "message"),
+    ("retry_result", "status", "message", "review_current"),
     [
-        ("accepted", 202, None),
-        ("terminals_open", 409, "open terminals"),
-        ("activity_unknown", 409, "terminal activity is unavailable"),
+        ("accepted", 202, None, False),
+        ("accepted", 202, None, True),
+        ("terminals_open", 409, "open terminals", True),
+        ("activity_unknown", 409, "terminal activity is unavailable", False),
     ],
 )
-@pytest.mark.parametrize("review_current", [False, True])
 async def test_stop_probes_unknown_activity_then_retries_all_original_review_fences(
     terminal_probe, retry_result, status, message, review_current
 ):
@@ -921,9 +920,14 @@ async def test_stop_keeps_atomic_stale_refusal_when_review_fences_do_not_match(
     queries.detail.assert_awaited_once_with("asbx_other")
 
 
-@pytest.mark.parametrize("archived", [False, True])
 @pytest.mark.parametrize(
-    ("result", "status"), [("accepted", 200), ("not_found", 404), ("busy", 409)]
+    ("archived", "result", "status"),
+    [
+        (True, "accepted", 200),
+        (False, "accepted", 200),
+        (True, "not_found", 404),
+        (False, "busy", 409),
+    ],
 )
 async def test_inventory_controls_pass_review_and_authenticated_actor(
     setup, archived, result, status

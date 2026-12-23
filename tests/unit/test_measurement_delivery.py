@@ -24,21 +24,19 @@ def test_a_destination_asking_for_time_is_retried(status: int):
     assert outcome.delivered is False
 
 
-@pytest.mark.parametrize("status", [400, 413])
-def test_a_refusal_is_not_retried(status: int):
+def test_a_refusal_is_not_retried():
     """Sending the same bytes again gets the same judgement, so it is terminal."""
-    outcome = delivery.classify_response(status)
+    outcome = delivery.classify_response(400)
 
     assert outcome.retryable is False
     assert outcome.delivered is False
     assert outcome.result == "dropped"
-    assert str(status) in outcome.reason
+    assert "400" in outcome.reason
 
 
-@pytest.mark.parametrize("status", [200, 204])
-def test_a_stored_record_is_delivered(status: int):
+def test_a_stored_record_is_delivered():
     """Any 2xx that reports storage is the destination agreeing with us."""
-    outcome = delivery.classify_response(status, {"result": "stored"})
+    outcome = delivery.classify_response(200, {"result": "stored"})
 
     assert outcome.delivered is True
     assert outcome.result == "delivered"

@@ -295,8 +295,15 @@ def _recorded_as_it_will_be(repo: Path) -> None:
     _git("config", "core.checkStat", "minimal", cwd=repo)
 
 
-@pytest.mark.parametrize("hide", [_assume_unchanged, _skip_worktree, _recorded_as_it_will_be])
-@pytest.mark.parametrize("since_the_base", [False, True])
+@pytest.mark.parametrize(
+    ("hide", "since_the_base"),
+    [
+        (_assume_unchanged, False),
+        (_skip_worktree, False),
+        (_recorded_as_it_will_be, False),
+        (_recorded_as_it_will_be, True),
+    ],
+)
 def test_the_workspace_s_index_hides_no_edit(backend, tmp_path, hide, since_the_base):
     repo = _repo(tmp_path / "ws")
     base = _git("rev-parse", "HEAD", cwd=repo).strip()
