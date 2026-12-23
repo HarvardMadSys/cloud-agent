@@ -1,6 +1,6 @@
 // The Context tab of a long conversation: that its sections line up, and that the bar, the trend
 // and the browser answer one another.
-import { type Locator, type Page } from '@playwright/test';
+import { type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { EVENTS, REQUESTS, routeContext } from './contextFixture';
 import { configure, noUnknownCalls } from './fixture';
 import { settled } from './motion';
@@ -23,6 +23,25 @@ async function open(page: Page) {
   await expect(card(page, 'Context browser').getByText('Largest items')).toBeVisible();
   await expect(card(page, 'Timing stats').getByText('elapsed')).toBeVisible();
   await settled(page.locator('main').first());
+}
+
+/** Serves the task as one whose run is going, and collects the requests to stop it. */
+async function keepRunning(page: Page, request: APIRequestContext) {
+  const job = await (await request.get('/api/v1/agent/jobs/source')).json();
+  const thread = await (await request.get('/api/v1/agent/jobs/source/thread')).json();
+  const running = { ...job, state: 'running', conversation_state: 'running' };
+  const stops: string[] = [];
+  await page.route(/\/api\/v1\/agent\/jobs\/source(\?|$)/, (route) =>
+    route.fulfill({ json: running }),
+  );
+  await page.route(/\/api\/v1\/agent\/jobs\/source\/thread(\?|$)/, (route) =>
+    route.fulfill({ json: { ...thread, jobs: [running] } }),
+  );
+  await page.route('**/api/v1/agent/jobs/source/cancel', (route) => {
+    stops.push(route.request().method());
+    return route.fulfill({ json: { id: 'source', state: 'running', cancel_requested: true } });
+  });
+  return stops;
 }
 
 test.beforeEach(async ({ request }) => {
@@ -119,6 +138,25 @@ test.describe('on a wide window', () => {
     await expect(tip).toContainText(`Request ${LATEST - 1} · run`);
     await page.keyboard.press('Tab');
     await expect(tip).toHaveCount(0);
+  });
+
+  test('Escape puts the numbers away and keeps the run; the next Escape stops it', async ({
+    page,
+    request,
+  }) => {
+    const stops = await keepRunning(page, request);
+    await open(page);
+    const tip = page.locator('[data-trend-tip]');
+    await card(page, 'Context trend')
+      .getByRole('group', { name: /Context chart/ })
+      .focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(tip).toContainText(`Request ${LATEST - 1} · run`);
+    await page.keyboard.press('Escape');
+    await expect(tip).toHaveCount(0);
+    expect(stops).toEqual([]);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => stops).toEqual(['POST']);
   });
 
   test('nothing moves under the pointer while requests are stepped through', async ({ page }) => {
