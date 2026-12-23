@@ -194,15 +194,18 @@ msgstr "失败的轮次"
 
 #: ../developer/context-recall.md:78
 msgid ""
-"All five CLIs keep the native session after a failed turn, so a follow-up"
-" can continue it, but only when the native turn verifiably ended, "
+"Every CLI keeps the native session after a failed turn, so a follow-up "
+"can continue it, but only when the native turn verifiably ended, "
 "activation cleanup completed, and the transport and native locator are "
 "still usable. A command rejection, dead transport or timeout is not "
 "settlement. A turn the owner stopped is settled the same way: when the "
 "CLI ends the interrupted turn with the evidence below, the job ends "
 "cancelled and the next message continues the native session. A stopped "
 "turn without that evidence loses its context."
-msgstr "五个 CLI 在轮次失败后都会保留原生会话，让后续消息可以接着进行，但前提是原生轮次确实已结束、激活清理已完成，并且传输通道和原生定位信息仍然可用。命令被拒绝、传输中断或超时都不算结束。所有者停止的轮次按同样的规则判断：CLI 以下表中的证据结束被中断的轮次时，任务以取消结束，下一条消息接着原生会话进行；拿不到这份证据的停止轮次会丢失上下文。"
+msgstr ""
+"每个 CLI "
+"在轮次失败后都会保留原生会话，让后续消息可以接着进行，但前提是原生轮次确实已结束、激活清理已完成，并且传输通道和原生定位信息仍然可用。命令被拒绝、传输中断或超时都不算结束。所有者停止的轮次按同样的规则判断：CLI"
+" 以下表中的证据结束被中断的轮次时，任务以取消结束，下一条消息接着原生会话进行；拿不到这份证据的停止轮次会丢失上下文。"
 
 #: ../developer/context-recall.md
 msgid "CLI"
@@ -243,6 +246,16 @@ msgstr ""
 #: ../developer/context-recall.md
 msgid "Bridge `settled` for the active turn at native idle"
 msgstr "原生会话空闲时，bridge 为当前轮次发出的 `settled`"
+
+#: ../developer/context-recall.md
+msgid "Grok Build / Muse Code / Antigravity"
+msgstr ""
+
+#: ../developer/context-recall.md
+msgid ""
+"The result that answers the turn's `session/prompt`; its `stopReason` "
+"determines failure. An error answer is not evidence"
+msgstr "答复本轮 `session/prompt` 的结果；是否失败由其中的 `stopReason` 决定。错误答复不算证据"
 
 #: ../developer/context-recall.md:93
 msgid ""
@@ -393,4 +406,3 @@ msgstr ""
 "代码与检查：[`shared_live_attempt.py`](../../apps/backend/cloud_agent_host/turn/shared_live_attempt.py)、[`runtimes/claude/session.py`](../../apps/backend/cloud_agent_host/runtimes/claude/session.py)、[`shared_session_supervisor.py`](../../apps/backend/cloud_agent_host/supervisor/shared_session_supervisor.py)、[`shared_protocol.py`](../../apps/backend/cloud_agent_shared/shared_protocol.py)、[`check_model_context.py`](../../deploy/preflight/check_model_context.py)"
 " 和 "
 "[`test_claude_driver_context.py`](../../tests/external/test_claude_driver_context.py)。"
-
